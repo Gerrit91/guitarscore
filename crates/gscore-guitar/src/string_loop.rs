@@ -65,7 +65,11 @@ pub(crate) fn dispersion(sample_rate: f32, frequency: f32, b: f32) -> f32 {
         sum
     };
     let ratio = 0.5 * (5.0_f32.sqrt() - 1.0);
-    let (mut lo, mut hi) = (-0.95_f32, 0.0_f32);
+    // A low string asks for coefficients near -1 (2026-11-28: -0.96 on a bass's low B; the
+    // search stopped at -0.95, so the bass got under half its stretch). The allpasses
+    // together may take at most half the loop, whose delay line keeps the rest.
+    let most = 0.5 * period / stages;
+    let (mut lo, mut hi) = (((1.0 - most) / (1.0 + most)).max(-0.995), 0.0_f32);
     let mut a = hi - ratio * (hi - lo);
     let mut c = lo + ratio * (hi - lo);
     let (mut fa, mut fc) = (error(a), error(c));
@@ -129,11 +133,48 @@ pub(crate) struct Loop {
     design: (f32, f32, f32, f32, usize),
     darkness: f32,
     zero: f32,
+    /// One whole period at the pitch the loop is tuned to, in samples (its line's delay
+    /// plus its filters' phase delay at the fundamental).
+    full_period: f32,
+    /// A strike still going in: added where the wave leaves the line, one sample a step
+    /// from `strike_at` to `strike_len` (so it is heard at once, and the loop's filters
+    /// take it round like the rest of the wave).
+    strike: Vec<f32>,
+    strike_at: usize,
+    strike_len: usize,
+    /// The strike going in is a recorded pluck, longer than a period on purpose: it is not
+    /// cut to one period when the loop retunes.
+    strike_whole: bool,
+    /// What is heard of the loop (which runs in its own units, untouched by a contact).
+    /// A contact takes it from `level_from` to `level_target` along an S-curve (on a log
+    /// scale) over `level_fade` samples, `level_left` of them still to go: it starts and
+    /// ends gently (falling at once, it put a kink in the note).
+    level: f32,
+    level_from: f32,
+    level_target: f32,
+    level_fade: usize,
+    /// The gain gliding to the one designed last, by `gain_step` for `gain_left` samples.
+    gain_step: f32,
+    gain_left: usize,
+    /// The stiffness allpasses' coefficient gliding to the one designed last.
+    stiffness_step: f32,
+    stiffness_left: usize,
+    level_left: usize,
+    /// How many samples a contact takes (from the sample rate, at the last update).
+    contact_fade: usize,
 }
 
+/// How long the pick or finger touching a vibrating string takes its vibration down to
+/// what is left of it, in seconds.
+pub(crate) const CONTACT_SECONDS: f32 = 0.004;
+/// Below this level the line is scaled back to the wave itself (exact, and rare: a few
+/// strikes in a row on a ringing string).
+const RENORMALIZE: f32 = 1e-3;
+
 impl Loop {
-    /// A loop holding at least `samples` of delay.
-    pub(crate) fn new(samples: usize) -> Self {
+    /// A loop holding at least `samples` of delay, with room for a strike of `strike`
+    /// samples.
+    pub(crate) fn new(samples: usize, strike: usize) -> Self {
         let line = DelayLine::new(samples);
         Loop {
             taps: line.taps(MIN_DELAY),
@@ -152,18 +193,34 @@ impl Loop {
             design: (0.0, 0.0, 0.0, 0.0, 0),
             darkness: 0.0,
             zero: 0.0,
+            full_period: MIN_DELAY,
+            strike: crate::convolver::touched(strike.max(4), 0.0, 1.0),
+            strike_at: 0,
+            strike_len: 0,
+            strike_whole: false,
+            level: 1.0,
+            level_from: 1.0,
+            level_target: 1.0,
+            level_fade: 0,
+            level_left: 0,
+            contact_fade: 0,
+            gain_step: 0.0,
+            gain_left: 0,
+            stiffness_step: 0.0,
+            stiffness_left: 0,
         }
     }
 
-    /// The delay the loop is heading for, in samples (about one period).
-    pub(crate) fn period(&self) -> f32 {
-        self.delay_target
+    /// One whole period of the loop at its pitch, in samples.
+    pub(crate) fn full_period(&self) -> f32 {
+        self.full_period
     }
 
     /// Retunes the loop; the delay glides to its new value over `glide` samples (at once
     /// if 0).
     pub(crate) fn update(&mut self, sample_rate: f32, tuning: Tuning, glide: usize) {
         let frequency = tuning.frequency.max(8.0);
+        self.contact_fade = (CONTACT_SECONDS * sample_rate) as usize;
         let w = (TAU * frequency / sample_rate).min(3.0);
         // The loop's gain per period that decays 60 dB in `decay` seconds, for the
         // fundamental and for the harmonics around 2 kHz: the loss filter takes the highs
@@ -268,14 +325,51 @@ impl Loop {
                 )
             }
         };
-        self.gain = (per_period(tuning.decay) / loss_gain).min(MAX_LOOP_GAIN);
+        // The gain glides there sample by sample over the coming block: a damped string's
+        // gain falls a long way within a few blocks, and in steps it left steps in the
+        // wave that went round as clicks (2026-11-28, heard on bass notes ending damped).
+        let gain = (per_period(tuning.decay) / loss_gain).min(MAX_LOOP_GAIN);
+        if glide == 0 {
+            self.gain = gain;
+            self.gain_left = 0;
+        } else {
+            self.gain_step = (gain - self.gain) / glide as f32;
+            self.gain_left = glide;
+        }
         self.stages = tuning.stages.min(MAX_STIFFNESS_STAGES);
-        for stage in &mut self.stiffness {
-            stage.c = tuning.stiffness;
+        // The stiffness glides with the delay: its allpasses hold much of a low string's
+        // wave, and a new coefficient at once under it is a click (2026-11-28: a picked
+        // bass note changing fret while the string rang).
+        if glide == 0 {
+            self.stiffness_step = 0.0;
+            self.stiffness_left = 0;
+            for stage in &mut self.stiffness {
+                stage.c = tuning.stiffness;
+            }
+        } else {
+            let now = self
+                .stiffness
+                .first()
+                .map_or(tuning.stiffness, |stage| stage.c);
+            self.stiffness_step = (tuning.stiffness - now) / glide as f32;
+            self.stiffness_left = glide;
         }
         let filters = loss_delay + self.stages as f32 * allpass_delay(tuning.stiffness, w);
         let target = (sample_rate / frequency - filters).clamp(MIN_DELAY, self.line.max_delay());
         self.delay_target = target;
+        // The period the loop really has: shorter than the pitch's when the line cannot hold
+        // it (a pitch below the voice's lowest), and a strike longer than that would pile
+        // onto itself.
+        self.full_period = target + filters;
+        // A strike still going in is one period of the pitch it was made for: after a jump
+        // to a shorter period (a legato note on a long strike) what is left of it would
+        // go round the loop again and again while it goes in.
+        if !self.strike_whole {
+            let most = self
+                .strike_at
+                .saturating_add(self.full_period.ceil() as usize);
+            self.strike_len = self.strike_len.min(most);
+        }
         // Already there: no glide (adding a step of 0 every sample would change nothing).
         if glide == 0 || target.to_bits() == self.delay.to_bits() {
             self.delay = target;
@@ -312,9 +406,44 @@ impl Loop {
             self.taps_for = self.delay;
             self.line.read_at(&self.taps)
         };
+        if self.gain_left > 0 {
+            self.gain += self.gain_step;
+            self.gain_left = self.gain_left.saturating_sub(1);
+        }
+        if self.stiffness_left > 0 {
+            for stage in &mut self.stiffness {
+                stage.c += self.stiffness_step;
+            }
+            self.stiffness_left = self.stiffness_left.saturating_sub(1);
+        }
+        if self.level_left > 0 {
+            self.level_left = self.level_left.saturating_sub(1);
+            let x = 1.0 - self.level_left as f32 / self.level_fade.max(1) as f32;
+            let shape = x * x * (3.0 - 2.0 * x);
+            self.level = self.level_from
+                * (self.level_target / self.level_from.max(f32::MIN_POSITIVE)).powf(shape);
+        }
+        // The loop runs in its own units (line and filters alike, untouched by a contact);
+        // what is heard is that times the level. A strike is heard as it is and goes in
+        // divided by the level now, so what goes in stays continuous however the level
+        // moves (divided by the level the contact ends on, the rest of a pluck still going
+        // in jumped as a new strike began: fast picked notes, 2026-11-28). What goes in
+        // during a contact comes round a little softer, once: the first 4 ms of a strike
+        // on a vibrating string.
+        let (heard, into_loop) = if self.strike_at < self.strike_len {
+            let add = self.strike.get(self.strike_at).copied().unwrap_or(0.0);
+            self.strike_at = self.strike_at.saturating_add(1);
+            (
+                tap * self.level + add,
+                tap + add / self.level.max(RENORMALIZE * RENORMALIZE),
+            )
+        } else {
+            (tap * self.level, tap)
+        };
+        let tap = heard;
         let mut y = match &mut self.steep {
-            Some(steep) => steep.process(tap),
-            None => self.loss.process(tap),
+            Some(steep) => steep.process(into_loop),
+            None => self.loss.process(into_loop),
         };
         y *= self.gain;
         for stage in self.stiffness.iter_mut().take(self.stages) {
@@ -327,15 +456,112 @@ impl Loop {
         Some(tap)
     }
 
-    /// Changes the next `count` samples to be read (oldest first) with `change(position,
-    /// old)`: an excitation added to the vibrating loop.
-    pub(crate) fn reshape(&mut self, count: usize, change: impl FnMut(usize, f32) -> f32) {
-        self.line.reshape(count, change);
+    /// Strikes the loop: what vibrates is scaled by `contact`, and `count` samples of
+    /// `shape(position)` (one period, oldest first) go in where the wave leaves the line.
+    /// Allocates nothing (a period never exceeds the room made for the lowest pitch).
+    pub(crate) fn strike(
+        &mut self,
+        contact: f32,
+        count: usize,
+        mut shape: impl FnMut(usize) -> f32,
+    ) {
+        // The contact takes the vibration down smoothly over [`CONTACT_SECONDS`] (see
+        // `level`). Scaling the line at once against filters still holding the wave as it
+        // was left a step where they meet, and it went round the loop as a click every
+        // period (2026-11-28: half a low bass string's period sits in its stiffness
+        // allpasses; heard as a crackle on repicked notes); a level gliding inside the loop
+        // left the same filters behind while a pluck was going in (fast picked notes).
+        if self.level < RENORMALIZE {
+            self.rescale(self.level);
+        }
+        let fade = self.contact_fade.max(1);
+        let end = if self.level_left > 0 {
+            self.level_target
+        } else {
+            self.level
+        };
+        self.level_from = self.level;
+        self.level_target = end * contact.max(1e-6);
+        self.level_fade = fade;
+        self.level_left = fade;
+        // What is left of an earlier strike moves to the front and is taken down like the
+        // vibration, smoothly over the contact: at once it was a step in what goes in, heard
+        // at once and going round (2026-11-28: a recorded pluck still going in for about
+        // 115 ms, so every fast picked note cut the one before; a crackle on picked bass).
+        let left = self.strike_len.saturating_sub(self.strike_at);
+        if left > 0 {
+            self.strike.copy_within(self.strike_at..self.strike_len, 0);
+        }
+        let count = count.min(self.strike.len());
+        let contact = contact.max(1e-6);
+        let mut kept = 1.0_f32;
+        let kept_step = self.level_step_of(contact, fade);
+        for (position, sample) in self.strike.iter_mut().enumerate().take(count.max(left)) {
+            if position < fade {
+                kept *= kept_step;
+            }
+            let old = if position < left { *sample * kept } else { 0.0 };
+            let new = if position < count {
+                shape(position)
+            } else {
+                0.0
+            };
+            *sample = old + new;
+        }
+        self.strike_at = 0;
+        self.strike_len = count.max(left);
+        self.strike_whole = false;
+    }
+
+    /// Brings the loop's own units back to what is heard: everything it holds times
+    /// `factor`, the level divided by it (exact: the whole loop alike, at one instant).
+    fn rescale(&mut self, factor: f32) {
+        self.line.scale(factor);
+        self.loss.scale(factor);
+        if let Some(steep) = &mut self.steep {
+            steep.scale(factor);
+        }
+        for stage in &mut self.stiffness {
+            stage.scale(factor);
+        }
+        let factor = factor.max(f32::MIN_POSITIVE);
+        self.level /= factor;
+        self.level_from /= factor;
+        self.level_target /= factor;
+    }
+
+    /// The step a sample that takes a level down to `contact` over `fade` samples.
+    fn level_step_of(&self, contact: f32, fade: usize) -> f32 {
+        contact.powf(1.0 / fade.max(1) as f32)
+    }
+
+    /// Whether a strike is still going in.
+    pub(crate) fn striking(&self) -> bool {
+        self.strike_at < self.strike_len
+    }
+
+    /// Like [`Loop::strike`], for a recorded pluck: all of it goes in, however many periods
+    /// it lasts (up to the room made for the lowest pitch).
+    pub(crate) fn strike_recorded(
+        &mut self,
+        contact: f32,
+        count: usize,
+        shape: impl FnMut(usize) -> f32,
+    ) {
+        self.strike(contact, count, shape);
+        self.strike_whole = true;
     }
 
     /// Silence, nothing left in the loop.
     pub(crate) fn clear(&mut self) {
         self.line.clear();
+        self.level = 1.0;
+        self.level_from = 1.0;
+        self.level_target = 1.0;
+        self.level_fade = 0;
+        self.level_left = 0;
+        self.strike_at = 0;
+        self.strike_len = 0;
         self.loss.reset();
         if let Some(steep) = &mut self.steep {
             steep.reset();

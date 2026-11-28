@@ -59,7 +59,7 @@ impl Playback {
 
     /// Plays `excerpt` in place of the song (once the SoundFont has loaded, if it is
     /// loading).
-    fn hear(&mut self, excerpt: Sequence) -> Result<Heard, String> {
+    pub(super) fn hear(&mut self, excerpt: Sequence) -> Result<Heard, String> {
         if let Err(error) = self.connect() {
             return Ok(Heard::Skipped(error));
         }

@@ -262,7 +262,9 @@ impl StringsTab {
 
     fn tip(self) -> &'static str {
         match self {
-            StringsTab::Kind => "Which strings play the track: nylon, steel, electric or bass",
+            StringsTab::Kind => {
+                "Which strings play the track (nylon, steel, electric or bass) and how they are struck"
+            }
             StringsTab::Strike => {
                 "The picking hand: where and how hard it strikes, the pick's noise and the palm"
             }
@@ -309,6 +311,7 @@ pub(super) fn sound_knobs(
              bridge is thin and twangy, toward the middle round and hollow.",
         )
         .changed;
+        changed |= spot_choice(ui, sound);
         changed |= round_knob(
             ui,
             &mut sound.hardness,
@@ -700,7 +703,186 @@ fn pickup_knobs(ui: &mut egui::Ui, sound: &mut StringSound) -> bool {
         sound.pickup_position = *position;
         changed = true;
     }
+    ui.add_space(8.0);
+    let mut blend = sound.pickup_blend.unwrap_or(0.0);
+    if round_knob(
+        ui,
+        &mut blend,
+        ranges::PICKUP_BLEND,
+        "Blend",
+        "",
+        0.0,
+        false,
+        "How much of a second pickup is heard: 0 the first alone, 0.5 both equally (a bass \
+         with both pickups on, a guitar's middle switch position), 1 the second alone.",
+    )
+    .changed
+    {
+        sound.pickup_blend = Some(blend);
+        changed = true;
+    }
+    if blend > 0.0 {
+        let mut second = sound
+            .second_pickup
+            .unwrap_or(gscore_guitar::pickup_positions::NECK);
+        if round_knob(
+            ui,
+            &mut second,
+            ranges::PICKUP_POSITION,
+            "Second",
+            "",
+            gscore_guitar::pickup_positions::NECK,
+            false,
+            "Where the second pickup sits, as a share of the string from the bridge. Two \
+             pickups together cancel the overtones they hear half a wave apart: hollow and \
+             scooped.",
+        )
+        .changed
+        {
+            sound.second_pickup = Some(second);
+            changed = true;
+        }
+    }
     changed
+}
+
+/// The instrument the recorded plucks of strings of `kind` were played on.
+fn instrument(kind: StringKind) -> gscore_guitar::GuitarModel {
+    match kind {
+        StringKind::Nylon => gscore_guitar::GuitarModel::Nylon,
+        StringKind::Steel => gscore_guitar::GuitarModel::Steel,
+        StringKind::Electric => gscore_guitar::GuitarModel::Electric,
+        StringKind::Bass => gscore_guitar::GuitarModel::Bass,
+    }
+}
+
+/// The strikes strings of `kind` can play: the recorded ones there are for that
+/// instrument (fingers, pick), then the computed strike.
+pub(super) fn strikes(kind: StringKind) -> Vec<gscore_guitar::PluckStyle> {
+    use gscore_guitar::PluckStyle;
+    let model = instrument(kind);
+    PluckStyle::ALL
+        .into_iter()
+        .filter(|style| *style == PluckStyle::Computed || style.set(model).is_some())
+        .collect()
+}
+
+/// The strike `sound` plays as strings of `kind`: its own choice (a recorded one there is
+/// no recording of plays the computed strike), else the kind's own.
+pub(super) fn strike_of(sound: &StringSound, kind: StringKind) -> gscore_guitar::PluckStyle {
+    let style = sound.pluck.map_or_else(
+        || gscore_audio::default_string_model(kind).pluck,
+        crate::settings::PluckSetting::style,
+    );
+    if style.set(instrument(kind)).is_some() {
+        style
+    } else {
+        gscore_guitar::PluckStyle::Computed
+    }
+}
+
+/// The Kind tab's table of strikes for strings of `kind`: the recorded plucks of that
+/// instrument and the computed strike, the one played highlighted. Whether it changed.
+pub(super) fn strike_table(ui: &mut egui::Ui, kind: StringKind, sound: &mut StringSound) -> bool {
+    use gscore_guitar::PluckStyle;
+    let current = strike_of(sound, kind);
+    let name = kind_name(kind);
+    let rows: Vec<(PluckStyle, String, &str, &str)> = strikes(kind)
+        .into_iter()
+        .map(|style| match style {
+            PluckStyle::Finger => (
+                style,
+                format!("{name} \u{b7} fingers"),
+                "recorded",
+                "Each picked note is set going by a real pluck with the fingers, recorded on \
+                 this instrument. Palm mutes, dead notes and harmonics are computed.",
+            ),
+            PluckStyle::Pick => (
+                style,
+                format!("{name} \u{b7} pick"),
+                "recorded",
+                "Each picked note is set going by a real pluck with a pick, recorded on this \
+                 instrument. Palm mutes, dead notes and harmonics are computed.",
+            ),
+            PluckStyle::Computed => (
+                style,
+                "Computed".to_owned(),
+                "Strike tab",
+                "The strike is computed from the Strike tab's knobs: where and how hard it \
+                 strikes, its roundness and the pick's noise.",
+            ),
+        })
+        .collect();
+    ui.label(egui::RichText::new("Played with").strong());
+    let mut picked = None;
+    // A few rows at most: the table's surface without its scrolling (the window would
+    // squeeze a scrolling table to one row).
+    egui::Frame::new()
+        .fill(ui.visuals().extreme_bg_color)
+        .corner_radius(3.0)
+        .inner_margin(2)
+        .show(ui, |ui| {
+            for (style, label, detail, hint) in &rows {
+                let row = super::table::Row {
+                    label,
+                    detail: Some(detail),
+                    swatch: None,
+                    selected: *style == current,
+                    draggable: false,
+                    accessible: label,
+                    hint,
+                };
+                let (_, response) = super::table::row(ui, &row);
+                if response.clicked() && *style != current {
+                    picked = Some(*style);
+                }
+            }
+        });
+    if rows.len() == 1 {
+        ui.label(
+            egui::RichText::new(format!(
+                "There are no recorded plucks of the {} yet.",
+                name.to_lowercase()
+            ))
+            .weak(),
+        );
+    }
+    match picked {
+        Some(style) => {
+            sound.pluck = Some(style.into());
+            true
+        }
+        None => false,
+    }
+}
+
+/// Whether the pick and the pickups stay where they are on the instrument as a fret
+/// shortens the string; whether it changed.
+fn spot_choice(ui: &mut egui::Ui, sound: &mut StringSound) -> bool {
+    let items: [(&str, &str, &str, bool); 2] = [
+        (
+            "Fixed spots",
+            "Fixed spots",
+            "The pick and the pickups stay where they are on the instrument: a fretted note \
+             is picked and heard further along its shorter string, as on a real one",
+            true,
+        ),
+        (
+            "Moving spots",
+            "Moving spots",
+            "The pick and the pickups move with the fret: every note is picked and heard at \
+             the same share of its string",
+            true,
+        ),
+    ];
+    let fixed = sound.fixed_spots.unwrap_or(false);
+    match super::tiles::segments_with_tips_vertical(ui, &items, usize::from(!fixed)) {
+        Some(index) if (index == 0) != fixed => {
+            sound.fixed_spots = Some(index == 0);
+            true
+        }
+        _ => false,
+    }
 }
 
 /// A row of knobs, drawn only while its tab (`this`) is the one `shown`.

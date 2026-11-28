@@ -452,6 +452,108 @@ knob's middle darker than its heavy end. The palm mute needs a steeper loss filt
   one's (the DI: about the same), hidden through the amps; the clean amp's strike stays
   the furthest off.
 
+### The bass fitted (2026-11-28)
+
+The owner's bass recordings (`bass1`, outside the repo: a five-string bass with two
+active humbuckers, both on, EQ flat, played with the fingers 17 cm from the saddle; DI
+through an RNDI) were compared with the bass model note by note: the 45 finger-played
+single notes of `01` (the low B's pass included), rendered with `render_notes`
+(`model=bass`). Measured the same way on both: each band's level shortly after the pluck,
+each overtone's level by harmonic number (open, fret 5 and fret 12 apart), each band's
+decay early (0.1-1 s) and late (1-3 s), and the inharmonicity over the first 16 overtones.
+
+- **Two pickups** (new knobs `second_pickup` and `pickup_blend`, Pickup tab "Blend" and
+  "Second"): a second comb of the same kind mixed in, 0.5 both equally.
+- **Fixed spots** (new `fixed_spots`, Strike tab "Fixed spots" / "Moving spots"): the pick
+  and the pickups stay where they are on the instrument when a fret shortens the string, so
+  a fretted note is plucked and heard further along its shorter string. The DI shows it
+  clearly: plucked at 0.197 of the open string, the 12th fret's overtones dip where 0.39
+  of its half-length string puts the nodes. Only the bass has it on; the fitted electric
+  keeps moving spots.
+- **The strike covers one whole period** (a fix for every string): it was written into the
+  delay line over the line's own delay, but the stiffness allpasses hold part of the
+  period (8 % on an electric's low E, more on a bass), so the strike was squeezed, the pick
+  position's nodes filled in and broadband highs came in. Now it goes in where the wave
+  leaves the line, one sample a step over the loop's real period; a strike still going in
+  is cut to one period when the loop retunes (a legato jump). On the electric this brought
+  its spectrum closer to its DI (the first fit's measure, 33.8 to 26.7); its palm mutes'
+  highs fade a little further from the DI's.
+- **The stiffness search reaches further** (coefficients down to -0.995, the allpasses at
+  most half the loop): it stopped at -0.95, so a low B got about a fifth of its stretch.
+  Four equal first-order allpasses follow the stretch only over the first 16 overtones;
+  above them a bass's real stretch keeps growing and the model's does not (known gap).
+- **The fitted bass:** sustain 19.8 s (exponent 0.2), brilliance 2.6 s, treble corner
+  1780 Hz, fretted sustain 0.56, second vibration 0.5 (the two-stage decay: the DI's highs
+  fall two to four times as fast in the first second as later), humbuckers at 0.115 and 0.2
+  blended equally, tone 3090 Hz (resonance 0.74), bridge 0.36, pick 0.215, hardness 0.36,
+  softness 0.52, low cut 54 Hz, inharmonicity 3.4e-5, level 0.27 (as loud in the first
+  half second as before). Against the DI (the fit's error, decay weighted most): 2250
+  before, 180 now; each band's decay within a few dB/s.
+- **Measured, not reached:** the inharmonicity by string (low B 4.0e-4, E 1.5e-4, A, D and
+  G about 4.5e-5; the pitch rule gives 2.0e-4, 1.4e-4, 9e-5, 6e-5, 4e-5). The DI's first four
+  overtones are about equally loud and its top falls steeply from the 6th; the model is a
+  few dB weak in the 2nd to 4th and a little bright above (no knob combination reached
+  both). Picked palm mutes keep their 150-300 Hz on the DI (about 0.56 s to fall 20 dB);
+  the palm's shelf, fitted on the electric, takes that band down 17 dB and stops it in
+  0.2 s. The dynamics step 7.5 then 1.9 dB on the DI (p to mf to ff), 4.5 then 3.0 in the
+  model (the velocity curve the owner set by ear, kept).
+- The bass tracks' built-in tones carry their own string sounds, so they do not play the
+  fitted preset yet.
+- **Refit on the spectrum (later the same day):** the first fit weighted the decays and
+  left the strings thin and bright (80-315 Hz 4-13 dB short, 1.6-10 kHz 6-12 dB hot). The
+  strike, the pickups, the tone and the low cut were fitted again to the third-octave
+  levels of the lines and single-note tabs, the decays kept: tone 1495 Hz (resonance 0.5),
+  low cut 70 Hz, pick 0.134, pickups 0.077 and 0.299, hardness 0.58, softness 0.64. A
+  picked tone (the owner's, not built in) takes hardness 0.97, softness 0.35, pick 0.115.
+- **Bass amp:** the Amp block's Bass voice (`AmpVoice::Bass`), calibrated on the owner's
+  Quad Cortex bass preset: linear over everything the bass sends, clipping from about
+  -20 dBFS peak in.
+
+## Recorded plucks (2026-11-28)
+
+The owner's verdict after the bass refit: the strings sound "like noise exciting a string,
+not like a pick or a finger"; a real note has a build-up, a metallic pick attack and a
+non-metallic decay. The fitted decays and spectra were close; the strike was the gap. So
+the strike is now taken from the owner's DI recordings (commuted synthesis: the string is
+a fixed linear filter, so a real note divided by the model's response leaves the pluck
+that set the real string going). Module `gscore-guitar::plucks`, sets made by the `plucks`
+example from `data/plucks/manifest.txt`, played by `gscore-audio`'s `guitars::recorded`.
+
+- **Extraction.** The note from 40 ms before its onset; the model's response measured with
+  a strong click on the very voice that will play it (a weak lone click lets the voice
+  switch itself off as silent before the wave comes round); divided below 1.2 kHz (where
+  the model's overtones sit where the real ones do; above, the model's stretch is wrong
+  from the 16th overtone on and the division rings), fading out by 2.4 kHz, regularised at
+  1e-6 of the response's peak power. The **loop part** (75 ms after the pre-roll) goes into
+  the string; the **direct part** is what the loop part does not make of the real attack
+  (60 ms after the pre-roll): the pick's own sound, the transient, the build-up. It is heard
+  once beside the string and never rings in it: fed into the loop, the pick noise became
+  ringing metallic overtones (the owner heard the decay as metallic).
+- **Playing.** A recorded pluck plays through neutral output filters (low cut 25 Hz, tone
+  12 kHz flat): the recording carries the colour. A note takes the nearest string (by open
+  pitch), the nearest recorded fret and strength; a pluck carried to another note is played
+  by the ratio of the pitches (a shorter string's pluck happens faster: at its own speed
+  the old note's overtones fell between the new note's and came out up to 15 dB loud). It
+  starts 40 ms before the note (a look-ahead in playback; not while an earlier note on its
+  string is still to come). Picked notes only; palm mutes, dead notes, harmonics, legato
+  and slaps keep the computed strike.
+- **Level.** A set is scaled so that its pluck for the tone tool's reference note (an A2
+  at velocity 0.8) is as loud as the computed strike: tones keep their levels. The other
+  notes keep the recordings' balance: on the electric the low E is about 6-8 dB stronger
+  than the computed strike and the high E about 7 dB weaker (the computed strike is even
+  across strings).
+- **Sets.** Bass with the fingers (E, A, D, G at the open string, frets 5 and 12, p, mf
+  and ff), bass with a pick (open and fret 5, one strength), electric with a pick (six
+  strings, open, 5 and 12, p, mf, ff; one note missing in the recording). The low B has
+  no plucks of its own yet (it takes the E's, slower). About 1.2 MB, the loop part at
+  12 kHz. The owner approved shipping these short pieces of the recordings.
+- **Engine fixes found on the way** (they limited every strike): a strike was cut to one
+  period at the next retune, and a quietly starting strike could make the voice switch
+  itself off as silent.
+- **Known.** The tone's own tone and low-cut knobs do not act on recorded plucks; a tone
+  whose string knobs differ much from the preset the plucks were taken with plays them
+  less exactly.
+
 ## The effect chain (2026-11-06)
 
 - **The board** (owner's design): per kind of string, six boxes in a fixed row joined by

@@ -13,7 +13,7 @@
 #![allow(unused_crate_dependencies)]
 
 use gscore_guitar::{
-    Attack, GuitarModel, Pickup, Pluck, Release, StringModel, StringVoice, frequency,
+    Attack, GuitarModel, Pickup, Pluck, PluckStyle, Release, StringModel, StringVoice, frequency,
 };
 
 const RATE: f32 = 48_000.0;
@@ -216,6 +216,10 @@ fn a_high_note_keeps_the_sustain_its_model_asks_for() {
         inharmonicity: 0.0,
         fretted_sustain: 1.0,
         treble_corner: 0.0,
+        second_pickup: 0.26,
+        pickup_blend: 0.0,
+        fixed_spots: false,
+        pluck: PluckStyle::Computed,
     };
     for hz in [988.0_f32, 1_175.0, 1_318.5] {
         let mut voice = StringVoice::new(RATE, 20.0, model);
@@ -385,6 +389,10 @@ fn no_parameters_make_nan_or_runaway_output() {
             inharmonicity: random.wild(),
             fretted_sustain: random.wild(),
             treble_corner: random.wild(),
+            second_pickup: random.wild(),
+            pickup_blend: random.wild(),
+            fixed_spots: round % 2 == 0,
+            pluck: PluckStyle::Computed,
         };
         let rate = [8_000.0, 44_100.0, 192_000.0, random.wild()][round % 4];
         let mut voice = StringVoice::new(rate, random.wild(), model);
@@ -980,4 +988,90 @@ fn a_palm_muted_electric_chug_hits_with_a_low_mid_thud() {
     let db = 10.0 * (thud / body).log10();
     // (The owner's: +3 to +9 dB by band; without the thud the model made -2.5.)
     assert!(db > 3.0, "the hit's 100-600 Hz {db:.1} dB against the body");
+}
+
+/// The power of partial `n` of a note at `hz` on a string with inharmonicity `b`, from
+/// `from` to `to` seconds of `out`.
+fn partial_power(out: &[f32], hz: f32, b: f32, n: f32, from: f32, to: f32) -> f64 {
+    let stretched = n * hz * ((1.0 + b * n * n) / (1.0 + b)).sqrt();
+    power_at(seconds(out, from, to), stretched)
+}
+
+#[test]
+fn a_low_b_gets_its_whole_inharmonicity() {
+    // A stiff low B (a five-string bass's measured about 4e-4, 2026-11-28; this one
+    // 7e-4): its stiffness allpasses need coefficients past -0.95, where their search used
+    // to stop (it got half of this, whatever was asked).
+    let low_b = frequency(23, 0.0);
+    let model = StringModel {
+        inharmonicity: 1.2e-4,
+        ..GuitarModel::Bass.strings()
+    };
+    let expected = f64::from(model.inharmonicity_at(low_b, low_b));
+    let measured = measured_inharmonicity(low_b, low_b, model);
+    assert!(
+        (measured / expected - 1.0).abs() < 0.4,
+        "low B: {measured:.2e} against {expected:.2e}"
+    );
+}
+
+#[test]
+fn the_pick_positions_node_holds_on_a_stiff_low_string() {
+    // Plucked a fifth of the way along, the fifth overtone has a node at the pick. The
+    // strike is one whole period of the loop: on a stiff low string the stiffness
+    // allpasses hold part of it, and a strike squeezed into the delay line alone filled
+    // the node in (2026-11-28, measured on the owner's bass: the DI keeps it).
+    let low_e = frequency(28, 0.0);
+    let model = StringModel {
+        pick_position: 0.2,
+        softness: 1.0,
+        bridge: 0.0,
+        second: 0.0,
+        pickup: Pickup::None,
+        inharmonicity: 1.0e-4,
+        ..GuitarModel::Bass.strings()
+    };
+    let b = model.inharmonicity_at(low_e, low_e);
+    let mut voice = StringVoice::new(RATE, 20.0, model);
+    voice.set_open(low_e);
+    voice.pluck(pick(low_e));
+    let out = render(&mut voice, 0.6, |_| {});
+    let power = |n: f32| partial_power(&out, low_e, b, n, 0.05, 0.55);
+    let (fourth, fifth, sixth) = (power(4.0), power(5.0), power(6.0));
+    assert!(
+        fifth < 0.1 * fourth.min(sixth),
+        "4th {fourth:.2e}, 5th {fifth:.2e}, 6th {sixth:.2e}"
+    );
+}
+
+#[test]
+fn fixed_spots_pick_a_fretted_note_further_along_its_string() {
+    // A quarter of the way along the open string is half way along at the 12th fret:
+    // there every even overtone has a node at the pick. With moving spots the fretted
+    // note is picked a quarter of the way along its own string, and its octave sounds.
+    let open = frequency(28, 0.0);
+    let octave = |fixed_spots: bool| {
+        let model = StringModel {
+            pick_position: 0.25,
+            softness: 1.0,
+            bridge: 0.0,
+            second: 0.0,
+            pickup: Pickup::None,
+            inharmonicity: 0.0,
+            stiffness_stages: 0,
+            fixed_spots,
+            ..GuitarModel::Bass.strings()
+        };
+        let mut voice = StringVoice::new(RATE, 20.0, model);
+        voice.set_open(open);
+        voice.pluck(pick(open * 2.0));
+        let out = render(&mut voice, 0.6, |_| {});
+        let fundamental = partial_power(&out, open * 2.0, 0.0, 1.0, 0.05, 0.55);
+        partial_power(&out, open * 2.0, 0.0, 2.0, 0.05, 0.55) / fundamental
+    };
+    let (fixed, moving) = (octave(true), octave(false));
+    assert!(
+        fixed < 0.02 * moving,
+        "fixed {fixed:.2e}, moving {moving:.2e}"
+    );
 }

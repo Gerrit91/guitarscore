@@ -231,6 +231,50 @@ pub struct StringSound {
     /// its own `bridge` for them, as it played then.
     #[serde(default)]
     pub palm_bridge: Option<f32>,
+    /// A second pickup (where it sits, and how much of it is heard) and whether the pick
+    /// and pickups stay put on the instrument as frets shorten the string; a sound saved
+    /// before these knobs has none set: its kind's preset decides.
+    #[serde(default)]
+    pub second_pickup: Option<f32>,
+    #[serde(default)]
+    pub pickup_blend: Option<f32>,
+    #[serde(default)]
+    pub fixed_spots: Option<bool>,
+    /// Recorded plucks (the fingers or a pick) or the computed strike; a sound saved before
+    /// recorded plucks has none set: its kind's preset decides (a bass and an electric
+    /// play recorded plucks).
+    #[serde(default)]
+    pub pluck: Option<PluckSetting>,
+}
+
+/// [`gscore_guitar::PluckStyle`] as the settings file keeps it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PluckSetting {
+    Computed,
+    Finger,
+    Pick,
+}
+
+impl PluckSetting {
+    /// The engine's style.
+    pub fn style(self) -> gscore_guitar::PluckStyle {
+        match self {
+            PluckSetting::Computed => gscore_guitar::PluckStyle::Computed,
+            PluckSetting::Finger => gscore_guitar::PluckStyle::Finger,
+            PluckSetting::Pick => gscore_guitar::PluckStyle::Pick,
+        }
+    }
+}
+
+impl From<gscore_guitar::PluckStyle> for PluckSetting {
+    fn from(style: gscore_guitar::PluckStyle) -> Self {
+        match style {
+            gscore_guitar::PluckStyle::Computed => PluckSetting::Computed,
+            gscore_guitar::PluckStyle::Finger => PluckSetting::Finger,
+            gscore_guitar::PluckStyle::Pick => PluckSetting::Pick,
+        }
+    }
 }
 
 impl Default for StringSound {
@@ -268,6 +312,10 @@ impl From<gscore_guitar::StringModel> for StringSound {
             fretted_sustain: Some(model.fretted_sustain),
             treble_corner: Some(model.treble_corner),
             palm_bridge: Some(model.palm_bridge),
+            second_pickup: Some(model.second_pickup),
+            pickup_blend: Some(model.pickup_blend),
+            fixed_spots: Some(model.fixed_spots),
+            pluck: Some(model.pluck.into()),
         }
     }
 }
@@ -300,6 +348,14 @@ impl StringSound {
             fretted_sustain: self.fretted_sustain.unwrap_or(1.0),
             treble_corner: self.treble_corner.unwrap_or(0.0),
             palm_bridge: self.palm_bridge.unwrap_or(self.bridge),
+            second_pickup: self
+                .second_pickup
+                .unwrap_or(gscore_guitar::pickup_positions::NECK),
+            pickup_blend: self.pickup_blend.unwrap_or(0.0),
+            fixed_spots: self.fixed_spots.unwrap_or(false),
+            pluck: self
+                .pluck
+                .map_or(gscore_guitar::PluckStyle::Computed, PluckSetting::style),
         }
         .sanitized()
     }
@@ -325,6 +381,18 @@ impl StringSound {
         // Not the kind's: a sound from before the knob plays its palm mutes as it did.
         if self.palm_bridge.is_none() {
             self.palm_bridge = Some(self.bridge);
+        }
+        if self.second_pickup.is_none() {
+            self.second_pickup = Some(preset.second_pickup);
+        }
+        if self.pickup_blend.is_none() {
+            self.pickup_blend = Some(preset.pickup_blend);
+        }
+        if self.fixed_spots.is_none() {
+            self.fixed_spots = Some(preset.fixed_spots);
+        }
+        if self.pluck.is_none() {
+            self.pluck = Some(preset.pluck.into());
         }
         self
     }
@@ -1332,6 +1400,67 @@ mod tests {
     }
 
     #[test]
+    fn sounds_saved_before_the_second_pickup_get_their_kinds() {
+        use gscore_play::StringKind;
+        let text = serde_json::to_string(&StringSound::default()).unwrap_or_default();
+        let mut value: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+        if let Some(sound) = value.as_object_mut() {
+            for key in ["second_pickup", "pickup_blend", "fixed_spots"] {
+                assert!(sound.remove(key).is_some(), "{key}");
+            }
+        }
+        let older: StringSound = serde_json::from_value(value).unwrap_or_default();
+        // Without a kind: one pickup, spots moving with the fret (as they played).
+        assert_eq!(older.model().pickup_blend, 0.0);
+        assert!(!older.model().fixed_spots);
+        // For a kind, its preset's: the bass has both pickups and fixed spots.
+        for kind in [StringKind::Electric, StringKind::Bass] {
+            let preset = gscore_audio::default_string_model(kind);
+            let model = older.for_kind(kind).model();
+            assert_eq!(model.second_pickup, preset.second_pickup, "{kind:?}");
+            assert_eq!(model.pickup_blend, preset.pickup_blend, "{kind:?}");
+            assert_eq!(model.fixed_spots, preset.fixed_spots, "{kind:?}");
+        }
+        let bass = gscore_audio::default_string_model(StringKind::Bass);
+        assert!(bass.fixed_spots && bass.pickup_blend > 0.0);
+    }
+
+    #[test]
+    fn sounds_saved_before_recorded_plucks_get_their_kinds() {
+        use gscore_guitar::PluckStyle;
+        use gscore_play::StringKind;
+        let text = serde_json::to_string(&StringSound::default()).unwrap_or_default();
+        let mut value: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+        if let Some(sound) = value.as_object_mut() {
+            assert!(sound.remove("pluck").is_some());
+        }
+        let older: StringSound = serde_json::from_value(value).unwrap_or_default();
+        // Without a kind: the computed strike, as it played.
+        assert_eq!(older.model().pluck, PluckStyle::Computed);
+        // For a kind, its preset's: the bass and the electric pluck with recorded plucks.
+        for (kind, style) in [
+            (StringKind::Nylon, PluckStyle::Computed),
+            (StringKind::Steel, PluckStyle::Computed),
+            (StringKind::Electric, PluckStyle::Pick),
+            (StringKind::Bass, PluckStyle::Finger),
+        ] {
+            assert_eq!(older.for_kind(kind).model().pluck, style, "{kind:?}");
+        }
+        // A choice saved stays.
+        let pick = StringSound {
+            pluck: Some(PluckSetting::Pick),
+            ..older
+        };
+        let text = serde_json::to_string(&pick).unwrap_or_default();
+        assert!(text.contains("\"pluck\":\"pick\""), "{text}");
+        let back: StringSound = serde_json::from_str(&text).unwrap_or_default();
+        assert_eq!(
+            back.for_kind(StringKind::Bass).model().pluck,
+            PluckStyle::Pick
+        );
+    }
+
+    #[test]
     fn sounds_saved_before_the_inharmonicity_get_their_kinds() {
         use gscore_play::StringKind;
         let text = serde_json::to_string(&StringSound::default()).unwrap_or_default();
@@ -1381,7 +1510,8 @@ mod tests {
         let older: StringSounds = serde_json::from_value(value).unwrap_or_default();
         assert_eq!(older.steel.level, 0.3, "read");
         assert_eq!(older.get(StringKind::Steel).pickup, PickupSetting::None);
-        assert_eq!(older.get(StringKind::Bass).pickup, PickupSetting::None);
+        // The bass has humbuckers since its fit (2026-11-28).
+        assert_eq!(older.get(StringKind::Bass).pickup, PickupSetting::Humbucker);
         let electric = older.get(StringKind::Electric);
         assert_eq!(electric.pickup, PickupSetting::Humbucker);
         assert_eq!(

@@ -7282,3 +7282,91 @@ view) but never tested with an injected panic. `gscore_layout::testing` has a ch
 each (no-op unless the `test-support` feature is on): a panicking layout shows its message,
 the edit that caused it stands and is journaled, and the next edit lays out again; a
 panicking drawing shows its notice and the next frame draws.
+
+## 2026-11-28 — M22: the bass strings fitted to the owner's bass
+
+The owner's bass reference recordings (a five-string bass, DI and clean reamps, outside the
+repo) were checked: all five tabs complete and on the click, the low B's passes added,
+floor -88 dBFS, no gate, no clipping, tuning within about ±12 cents. The bass preset was
+fitted to the 45 single notes (see `docs/guitar-modelling.md`, "The bass fitted"): the old
+preset's highs died 5-10 times too fast above 400 Hz; now each band decays within a few
+dB/s of the DI's. New knobs: a second pickup and its blend (both on, as the owner plays),
+and fixed spots (the pick and the pickups stay put as frets shorten the string). Two fixes
+for every string: the strike now covers the loop's whole period (it was squeezed into the
+delay line's part, which filled in the pick position's nodes), and the stiffness search
+reaches far enough for a low B. `render_notes` takes `model=bass`. Known gaps: the low
+overtones' balance, picked palm mutes on the bass, the stretch above the 16th overtone.
+
+## 2026-11-28 — A bass track plays the tone chosen for it
+
+A bass track always played its program's built-in tone, whatever tone the song carried
+(a rule from when Guitar Pro's sounds came in as the track's own tone; they are mapped to
+built-in tones by name now). It also caught the tones picked on the track: a saved or
+imported bass tone could be clicked, but the track went on playing its built-in tone, so
+the row was never marked current and every bass tone sounded the same in the preview. A
+bass now plays the tone its song carries like any other track (`Playback::tone`, the
+chain sent to playback, the export and the track panel's current tone); a bass track
+without a tone of its own still plays its program's. Tested by picking two saved bass
+tones on a bass track: each is marked and plays its own chain.
+
+
+## 2026-11-28 — The bass refitted to its spectrum, a Bass amp voice, a picked bass tone
+
+The owner found the fitted bass thin and artificial. Measured against the DI (third-octave
+levels over the lines and single-note tabs): the strings were 4-13 dB short from 80 to
+315 Hz and 6-12 dB too hot from 1.6 to 10 kHz (the first fit weighted the decays). Refitted
+on the levels with the decays kept: tone 1495 Hz without a peak, low cut 70 Hz, pick 0.134,
+pickups 0.077 and 0.299, hardness 0.58, softness 0.64; the lines tab's error per band 5.4 to
+2.3 dB. The pick spot no longer matches the measured 0.197: it shapes the spectrum.
+
+New amp voice **Bass** (one stage, no tight cut to speak of, a little push at 90 Hz, gain
+0 to 30 dB, its drive mostly taken back at the output). The owner's Quad Cortex bass preset
+was measured with the sweeps: linear over the DI's whole range (soft and hard notes get the
+same gain), clipping from about -20 dBFS peak in; the Bass voice at half gain starts near
+-15 dBFS from the strings, which come in about 5 dB hotter than the DI. The owner's clean
+bass tone is now this amp plus a cab response worked out so that the two together equal the
+measured amp and cab: against the real reamps within about 1 dB in every band.
+
+A picked tone fitted to the picked notes and palm mutes of tab 02 (outside the repo, as a
+saved tone): hardness 0.97, softness 0.35, pick 0.115, palm mute 0.36, palm bridge 0.31;
+error per band ringing 3.2 to 2.5 dB (attacks 3.2 to 1.9), palm mutes 3.6 to 2.1. The
+amp editor's snapshot (a fourth voice) waits for the owner's look.
+
+## 2026-11-28 — Recorded plucks (commuted synthesis), engine side
+
+The owner's verdict on the modelled strings: the pluck sounds like noise exciting a string,
+not like a pick or a finger; a real note has a build-up, a metallic pick attack and a
+non-metallic decay. Prototype, offline first: a real DI note divided by the string's own
+response (measured with a strong click) leaves the pluck that set the real string going;
+the model is then struck with it instead of the computed shape and noise. Split in two:
+the part the string rings with (below about 1.2 kHz, where the model's overtones sit where
+the real ones do) goes into the loop; the rest of the real attack (the pick's own sound,
+the transient, 40 ms of build-up before the note) is heard once beside the string. The
+owner found both a note's own pluck and a pluck carried from the open string to frets 5
+and 12 convincing (listening files outside the repo).
+
+Engine: `StringVoice::pluck_recorded(frequency, amplitude, excitation, direct)`. Two fixes
+found on the way, which also limited every strike: a strike was cut to one period of the
+note at the next retune (now only a computed one is), and a strike starting quietly could
+make the voice switch itself off as silent (now never while a strike or a direct part is
+still going in). The strike's room is four periods of the lowest pitch (a pluck with its
+build-up is about 115 ms). Tested: the whole pluck goes in, the string is one fixed filter
+of it, plucks add up, the direct part is heard once and never rings in the string, and a
+computed pluck stops it. Not yet in playback: the plucks themselves, chosen per note.
+
+## 2026-11-28 — Recorded plucks in playback
+
+The owner found the prototype convincing on the bass and the electric ("as soon as the
+amp starts, we're good"), and approved shipping the plucks. Now in playback
+(`docs/guitar-modelling.md`, "Recorded plucks"): three sets made from the recordings by
+the `plucks` example, embedded (1.2 MB); a string model's pluck style (recorded fingers,
+recorded pick or computed; the bass preset plucks with the fingers, the electric with a
+pick, older saved sounds get their kind's style); the Strike tab's choice; picked notes
+take the nearest pluck, carried by the pitch ratio, started 40 ms early by a look-ahead.
+The sets load with the engine in about 15 ms (polyphase resampling; 0.4-0.6 s with the
+first resampler, which made two playback tests' steps fall behind) and are shared by
+engines at one rate. Calibrated on the tone tool's reference note so tones keep their
+levels. Tested: the sets read back, a note takes the nearest string, fret and strength,
+the string is one fixed filter of a pluck, a faster pluck goes in sooner, a recorded
+pluck starts before its note in playback, palm mutes and computed tones start on it, old
+saved sounds get their kind's style.

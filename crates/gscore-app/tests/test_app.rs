@@ -1605,7 +1605,8 @@ fn stop_goes_back_to_where_playback_started_when_asked() {
     cursor_to_measure(&mut harness, 1);
     // As the user does it: Space, then the toolbar's Stop.
     harness.key_press(egui::Key::Space);
-    harness.run();
+    // One step, not `run`: once it plays, the meters keep the window repainting.
+    harness.step();
     if let Some(why) = wait_until_playing(&mut harness) {
         eprintln!("skipped: no usable audio device ({why})");
         return;
@@ -1632,7 +1633,8 @@ fn stop_goes_back_to_where_playback_started_when_asked() {
 
     // Space while playing stops and goes back too.
     harness.key_press(egui::Key::Space);
-    harness.run();
+    // One step, not `run`: once it plays, the meters keep the window repainting.
+    harness.step();
     assert!(step_until(&mut harness, 10, |app| app.playback().state()
         == gscore_play::PlayState::Playing));
     let moved = (0..60).any(|_| {
@@ -1675,7 +1677,8 @@ fn the_song_end_goes_back_to_where_playback_started() {
     for run in 0..2 {
         harness.state_mut().set_return_on_stop(run == 0);
         harness.key_press(egui::Key::Space);
-        harness.run();
+        // One step, not `run`: once it plays, the meters keep the window repainting.
+        harness.step();
         if let Some(why) = wait_until_playing(&mut harness) {
             eprintln!("skipped: no usable audio device ({why})");
             return;

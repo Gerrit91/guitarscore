@@ -30,6 +30,7 @@ mod model;
 mod oversample;
 mod pick;
 mod pickup;
+mod plucks;
 mod reverb;
 mod string;
 mod string_loop;
@@ -46,8 +47,12 @@ pub use echo::{DelayKnobs, DelayNote, MAX_DELAY_SECONDS};
 pub use eq::{BANDS, BandShape, EqKnobs, EqResponse};
 pub use impulse::{ImpulseError, ImpulseResponse, MAX_SECONDS};
 pub use knobs::{BlockSettings, ImpulseKnobs, ReverbKnobs, RoomKnobs, knob_ranges};
-pub use model::{GuitarModel, StringModel, ranges};
+pub use model::{GuitarModel, PluckStyle, StringModel, ranges};
 pub use pickup::{Pickup, positions as pickup_positions};
+pub use plucks::{
+    LOOP_TOP, NEUTRAL_LOW_CUT, NEUTRAL_RESONANCE, NEUTRAL_TONE, PRE_SECONDS, PluckBank, PluckEntry,
+    PluckFile, PluckSet, PluckString, RecordedPluck, resample,
+};
 pub use reverb::{BUILT_IN_ROOM, built_in_room};
 pub use string::{Attack, Pluck, Release, StringVoice};
 pub use tail::{LENGTH_RANGE, MAX_LENGTHENED_SECONDS};

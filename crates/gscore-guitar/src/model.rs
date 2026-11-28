@@ -15,6 +15,33 @@ pub enum GuitarModel {
     Bass,
 }
 
+/// How a string's notes are set going (see [`StringModel::pluck`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PluckStyle {
+    /// The computed strike: a shape and noise, the model's knobs.
+    #[default]
+    Computed,
+    /// Recorded plucks played with the fingers.
+    Finger,
+    /// Recorded plucks played with a pick.
+    Pick,
+}
+
+impl PluckStyle {
+    /// Every style, in the order a user interface shows them.
+    pub const ALL: [PluckStyle; 3] = [PluckStyle::Finger, PluckStyle::Pick, PluckStyle::Computed];
+
+    /// The recorded set `model`'s strings play this style with, if there is one.
+    pub fn set(self, model: GuitarModel) -> Option<crate::PluckSet> {
+        match (model, self) {
+            (GuitarModel::Bass, PluckStyle::Finger) => Some(crate::PluckSet::BassFinger),
+            (GuitarModel::Bass, PluckStyle::Pick) => Some(crate::PluckSet::BassPick),
+            (GuitarModel::Electric, PluckStyle::Pick) => Some(crate::PluckSet::ElectricPick),
+            _ => None,
+        }
+    }
+}
+
 /// The parameters of one string model.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct StringModel {
@@ -64,6 +91,21 @@ pub struct StringModel {
     /// ...and where it sits, as a share of the string from the bridge
     /// ([`crate::pickup_positions`]).
     pub pickup_position: f32,
+    /// Where a second pickup of the same kind sits (share of the string from the bridge),
+    /// heard as much as `pickup_blend` says...
+    pub second_pickup: f32,
+    /// ...0 the first pickup alone, 0.5 both equally (a bass with both pickups on, a
+    /// guitar's middle position), 1 the second alone.
+    pub pickup_blend: f32,
+    /// Whether the pick and the pickups stay where they are on the instrument when a fret
+    /// shortens the string (as they do: a fretted note is picked and heard further along
+    /// its shorter string, measured on a bass, 2026-11-28), rather than at the same share
+    /// of every note's string.
+    pub fixed_spots: bool,
+    /// How the notes are set going: struck as the owner's recorded plucks of this kind of
+    /// instrument (the fingers or a pick, where there are recordings: see
+    /// [`crate::PluckSet`]), or by the computed strike.
+    pub pluck: PluckStyle,
     /// How hard a palm mutes (0 light to 1 heavy; only palm-muted notes): light lets the
     /// note ring on with some of its brightness, heavy is a short, dark chug.
     pub palm_mute: f32,
@@ -113,6 +155,10 @@ impl GuitarModel {
                 detune: 1.0,
                 pickup: crate::Pickup::None,
                 pickup_position: crate::pickup_positions::BRIDGE,
+                second_pickup: crate::pickup_positions::NECK,
+                pickup_blend: 0.0,
+                fixed_spots: false,
+                pluck: PluckStyle::Computed,
                 palm_mute: PALM_MUTE,
                 pick_noise: PICK_NOISE,
                 attack_pitch: ATTACK_PITCH,
@@ -139,6 +185,10 @@ impl GuitarModel {
                 detune: 1.5,
                 pickup: crate::Pickup::None,
                 pickup_position: crate::pickup_positions::BRIDGE,
+                second_pickup: crate::pickup_positions::NECK,
+                pickup_blend: 0.0,
+                fixed_spots: false,
+                pluck: PluckStyle::Computed,
                 palm_mute: PALM_MUTE,
                 pick_noise: PICK_NOISE,
                 attack_pitch: ATTACK_PITCH,
@@ -184,6 +234,10 @@ impl GuitarModel {
                 pickup: crate::Pickup::Humbucker,
                 // The fit put it at 0.10; the bridge's standard place is as close.
                 pickup_position: crate::pickup_positions::BRIDGE,
+                second_pickup: crate::pickup_positions::NECK,
+                pickup_blend: 0.0,
+                fixed_spots: false,
+                pluck: PluckStyle::Pick,
                 palm_mute: PALM_MUTE,
                 pick_noise: PICK_NOISE,
                 attack_pitch: ATTACK_PITCH,
@@ -191,31 +245,45 @@ impl GuitarModel {
                 fretted_sustain: FRETTED_SUSTAIN,
                 treble_corner: TREBLE_CORNER,
             },
+            // Fitted to the owner's five-string bass (2026-11-28: a five-string bass with two
+            // active humbuckers, both on, played with the fingers 17 cm from the saddle; its DI
+            // against these strings note by note: the spectrum by band and by overtone,
+            // open and fretted, and the decay of each band early and late).
             GuitarModel::Bass => StringModel {
-                sustain: 7.0,
-                sustain_exponent: 0.3,
-                brilliance: 0.35,
+                sustain: 19.8,
+                sustain_exponent: 0.2,
+                brilliance: 2.6,
                 stiffness: -0.12,
                 stiffness_stages: 3,
-                pick_position: 0.2,
-                hardness: 0.3,
-                softness: 0.3,
-                tone: 2_500.0,
-                resonance: 0.9,
-                level: 0.5,
-                bridge: 0.5,
-                palm_bridge: 0.5,
-                low_cut: 30.0,
-                second: 0.3,
-                detune: 0.8,
-                pickup: crate::Pickup::None,
-                pickup_position: crate::pickup_positions::BRIDGE,
+                pick_position: 0.1344,
+                hardness: 0.5759,
+                softness: 0.6399,
+                tone: 1_495.0,
+                resonance: 0.5,
+                // As loud in its first half second as the bass before the fit.
+                level: 0.27,
+                bridge: 0.36,
+                palm_bridge: 0.36,
+                low_cut: 70.0,
+                // Half the string's energy in a second vibration that dies sooner: the
+                // two-stage decay (the highs fall two to four times as fast in the first
+                // second as later).
+                second: 0.5,
+                detune: 0.57,
+                pickup: crate::Pickup::Humbucker,
+                pickup_position: 0.077,
+                second_pickup: 0.299,
+                pickup_blend: 0.5,
+                fixed_spots: true,
+                pluck: PluckStyle::Finger,
                 palm_mute: PALM_MUTE,
                 pick_noise: PICK_NOISE,
                 attack_pitch: ATTACK_PITCH,
-                inharmonicity: 1.5e-4,
-                fretted_sustain: 0.6,
-                treble_corner: 0.0,
+                // Measured: low B 4.0e-4, E 1.5e-4, A, D and G about 4.5e-5; the pitch rule
+                // gives 2.0e-4, 1.4e-4, 9.0e-5, 6.0e-5 and 4.0e-5.
+                inharmonicity: 3.4e-5,
+                fretted_sustain: 0.56,
+                treble_corner: 1_780.0,
             },
         }
     }
@@ -263,6 +331,8 @@ pub mod ranges {
     pub const DETUNE: (f32, f32) = (0.0, 10.0);
     /// Share of the string from the bridge.
     pub const PICKUP_POSITION: (f32, f32) = (0.04, 0.35);
+    /// The first pickup alone to the second alone.
+    pub const PICKUP_BLEND: (f32, f32) = (0.0, 1.0);
     /// Light to heavy.
     pub const PALM_MUTE: (f32, f32) = (0.0, 1.0);
     pub const PICK_NOISE: (f32, f32) = (0.0, 1.0);
@@ -325,6 +395,14 @@ impl StringModel {
                 ranges::PICKUP_POSITION,
                 crate::pickup_positions::BRIDGE,
             ),
+            second_pickup: fit(
+                self.second_pickup,
+                ranges::PICKUP_POSITION,
+                crate::pickup_positions::NECK,
+            ),
+            pickup_blend: fit(self.pickup_blend, ranges::PICKUP_BLEND, 0.0),
+            fixed_spots: self.fixed_spots,
+            pluck: self.pluck,
             palm_mute: fit(self.palm_mute, ranges::PALM_MUTE, PALM_MUTE),
             pick_noise: fit(self.pick_noise, ranges::PICK_NOISE, PICK_NOISE),
             attack_pitch: fit(self.attack_pitch, ranges::ATTACK_PITCH, ATTACK_PITCH),

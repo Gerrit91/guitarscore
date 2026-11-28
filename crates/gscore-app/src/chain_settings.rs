@@ -179,14 +179,16 @@ pub enum AmpVoiceSetting {
     #[default]
     Crunch,
     Lead,
+    Bass,
 }
 
 impl AmpVoiceSetting {
     /// Every voice, in the order the chain window shows them.
-    pub const ALL: [AmpVoiceSetting; 3] = [
+    pub const ALL: [AmpVoiceSetting; 4] = [
         AmpVoiceSetting::Clean,
         AmpVoiceSetting::Crunch,
         AmpVoiceSetting::Lead,
+        AmpVoiceSetting::Bass,
     ];
 
     /// The engine's voice.
@@ -195,6 +197,7 @@ impl AmpVoiceSetting {
             AmpVoiceSetting::Clean => AmpVoice::Clean,
             AmpVoiceSetting::Crunch => AmpVoice::Crunch,
             AmpVoiceSetting::Lead => AmpVoice::Lead,
+            AmpVoiceSetting::Bass => AmpVoice::Bass,
         }
     }
 

@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use gscore_model::{BeatPosition, MeasureIndex, ModelError, Song, TrackIndex};
+use gscore_model::{BeatPosition, MeasureIndex, ModelError, Song, StringNumber, TrackIndex};
 
 use crate::build;
 use crate::event::{Channel, MidiEvent, controller};
@@ -56,6 +56,26 @@ impl Sequence {
     /// `None` when the beat is not played (a muted track, a rest, a measure no pass
     /// reaches) or has no sounding note.
     pub fn beat_excerpt(song: &Song, at: BeatPosition) -> Result<Option<Sequence>, ModelError> {
+        Sequence::excerpt(song, at, None)
+    }
+
+    /// The note on `string` of the beat at `at` alone (with its grace notes and effects),
+    /// as [`Sequence::beat_excerpt`] plays the beat: an entered note heard as the song will
+    /// play it, through its track's own sound. `None` when that note is not played.
+    pub fn note_excerpt(
+        song: &Song,
+        at: BeatPosition,
+        string: StringNumber,
+    ) -> Result<Option<Sequence>, ModelError> {
+        Sequence::excerpt(song, at, Some(string))
+    }
+
+    /// The beat at `at`, all of its notes or only the one on `string`.
+    fn excerpt(
+        song: &Song,
+        at: BeatPosition,
+        string: Option<StringNumber>,
+    ) -> Result<Option<Sequence>, ModelError> {
         let Some(track) = song.track(at.track) else {
             return Ok(None);
         };
@@ -78,8 +98,11 @@ impl Sequence {
             .and_then(|staff| staff.checked_mul(build::STAFF_STRINGS));
         let on_staff = |note: &crate::performance::PlayedNote| {
             let note_string = note.string;
-            first.is_some_and(|first| {
-                note_string >= first && note_string < first.saturating_add(build::STAFF_STRINGS)
+            first.is_some_and(|first| match string {
+                Some(string) => note_string == first.saturating_add(string.get()),
+                None => {
+                    note_string >= first && note_string < first.saturating_add(build::STAFF_STRINGS)
+                }
             })
         };
         let mut notes: Vec<crate::performance::PlayedNote> =

@@ -6,8 +6,9 @@
 //!
 //! `NOTES` has one note per line: `open_hz fret velocity palm start_s length_s` (palm 0 or
 //! 1; the note is damped after its length). `OUT` gets mono 48 kHz f32 samples (little
-//! endian, no header). The model starts as the electric guitar's; `key=value` pairs change
-//! its fields (`pickup=humbucker|single|none`).
+//! endian, no header). The model starts as the electric guitar's (`model=bass|steel|nylon`
+//! starts from another preset); `key=value` pairs change its fields
+//! (`pickup=humbucker|single|none`).
 
 #![allow(
     clippy::unwrap_used,
@@ -26,7 +27,9 @@
 // no-allocation test, this marks it for the example's unused-dependency check.
 use stats_alloc as _;
 
-use gscore_guitar::{Attack, GuitarModel, Pickup, Pluck, Release, StringModel, StringVoice};
+use gscore_guitar::{
+    Attack, GuitarModel, Pickup, Pluck, PluckStyle, Release, StringModel, StringVoice,
+};
 
 const RATE: f32 = 48_000.0;
 const BLOCK: usize = 64;
@@ -68,6 +71,16 @@ fn set(model: &mut StringModel, key: &str, value: &str) {
         "fretted_sustain" => model.fretted_sustain = number(),
         "treble_corner" => model.treble_corner = number(),
         "palm_bridge" => model.palm_bridge = number(),
+        "second_pickup" => model.second_pickup = number(),
+        "pickup_blend" => model.pickup_blend = number(),
+        "fixed_spots" => model.fixed_spots = number() > 0.5,
+        "pluck" => {
+            model.pluck = match value {
+                "finger" => PluckStyle::Finger,
+                "pick" => PluckStyle::Pick,
+                _ => PluckStyle::Computed,
+            }
+        }
         _ => extra(model, key, number()),
     }
 }
@@ -81,9 +94,19 @@ fn extra(model: &mut StringModel, key: &str, value: f32) {
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let notes = std::fs::read_to_string(&args[1]).unwrap();
-    let mut model = GuitarModel::Electric.strings();
-    for pair in &args[3..] {
-        let (key, value) = pair.split_once('=').expect("key=value");
+    let pairs: Vec<(&str, &str)> = args[3..]
+        .iter()
+        .map(|pair| pair.split_once('=').expect("key=value"))
+        .collect();
+    let preset = match pairs.iter().find(|(key, _)| *key == "model") {
+        Some((_, "bass")) => GuitarModel::Bass,
+        Some((_, "steel")) => GuitarModel::Steel,
+        Some((_, "nylon")) => GuitarModel::Nylon,
+        Some((_, "electric")) | None => GuitarModel::Electric,
+        Some((_, other)) => panic!("unknown model {other}"),
+    };
+    let mut model = preset.strings();
+    for (key, value) in pairs.iter().filter(|(key, _)| *key != "model") {
         set(&mut model, key, value);
     }
     let notes: Vec<[f32; 6]> = notes
@@ -106,7 +129,7 @@ fn main() {
     // One voice per note (the notes are far apart; a fresh string each time).
     for note in &notes {
         let [open, fret, velocity, palm, start, length] = *note;
-        let mut voice = StringVoice::new(RATE, 30.0, model);
+        let mut voice = StringVoice::new(RATE, 25.0, model);
         voice.set_open(open);
         let begin = (start * RATE) as usize;
         let stop = ((start + length) * RATE) as usize;

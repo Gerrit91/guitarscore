@@ -113,16 +113,11 @@ impl DelayLine {
         a + (b - a) * fraction
     }
 
-    /// Changes the `count` samples to be read next (the newest `count`, oldest first) with
-    /// `change(position, old)`: how an excitation is added to the vibrating string.
-    pub(crate) fn reshape(&mut self, count: usize, mut change: impl FnMut(usize, f32) -> f32) {
-        let count = count.min(self.buffer.len());
-        for position in 0..count {
-            let back = count.saturating_sub(position);
-            let index = self.write.wrapping_sub(back) & self.mask;
-            if let Some(sample) = self.buffer.get_mut(index) {
-                *sample = change(position, *sample);
-            }
+    /// Scales everything the line holds by `factor` (a hand on the string takes some of
+    /// its vibration).
+    pub(crate) fn scale(&mut self, factor: f32) {
+        for sample in &mut self.buffer {
+            *sample *= factor;
         }
     }
 

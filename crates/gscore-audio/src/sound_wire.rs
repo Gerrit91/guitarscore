@@ -11,7 +11,7 @@ use std::sync::Arc;
 use gscore_guitar::{
     AmpKnobs, AmpVoice, BANDS, BLOCKS, BandShape, BlockKind, BlockSettings, ChainSpec, ChorusKnobs,
     CompRatio, CompressorKnobs, DelayKnobs, DelayNote, DriveKnobs, EqKnobs, ImpulseKnobs,
-    ImpulseResponse, Pickup, ReverbKnobs, RoomKnobs, StringModel,
+    ImpulseResponse, Pickup, PluckStyle, ReverbKnobs, RoomKnobs, StringModel,
 };
 use gscore_play::StringKind;
 
@@ -340,7 +340,13 @@ fn bus_of(code: u8) -> Result<Bus, String> {
 
 /// The choices of an enum, in the order their codes count.
 const PICKUPS: [Pickup; 3] = [Pickup::None, Pickup::SingleCoil, Pickup::Humbucker];
-const VOICES: [AmpVoice; 3] = [AmpVoice::Clean, AmpVoice::Crunch, AmpVoice::Lead];
+const PLUCKS: [PluckStyle; 3] = [PluckStyle::Computed, PluckStyle::Finger, PluckStyle::Pick];
+const VOICES: [AmpVoice; 4] = [
+    AmpVoice::Clean,
+    AmpVoice::Crunch,
+    AmpVoice::Lead,
+    AmpVoice::Bass,
+];
 const RATIOS: [CompRatio; 5] = [
     CompRatio::Four,
     CompRatio::Eight,
@@ -430,6 +436,10 @@ impl Writer {
             inharmonicity,
             fretted_sustain,
             treble_corner,
+            second_pickup,
+            pickup_blend,
+            fixed_spots,
+            pluck,
         } = *model;
         for value in [sustain, sustain_exponent, brilliance, stiffness] {
             self.f32(value);
@@ -459,9 +469,13 @@ impl Writer {
             fretted_sustain,
             treble_corner,
             palm_bridge,
+            second_pickup,
+            pickup_blend,
         ] {
             self.f32(value);
         }
+        self.bool(fixed_spots);
+        self.u8(code_of(&PLUCKS, &pluck));
     }
 
     fn response(&mut self, response: &ImpulseResponse) {
@@ -708,7 +722,11 @@ impl<'a> Reader<'a> {
             fretted_sustain,
             treble_corner,
             palm_bridge,
+            second_pickup,
+            pickup_blend,
         ] = self.floats()?;
+        let fixed_spots = self.bool()?;
+        let pluck = choice_of(&PLUCKS, self.u8()?, "pluck")?;
         Ok(StringModel {
             sustain,
             sustain_exponent,
@@ -734,6 +752,10 @@ impl<'a> Reader<'a> {
             inharmonicity,
             fretted_sustain,
             treble_corner,
+            second_pickup,
+            pickup_blend,
+            fixed_spots,
+            pluck,
         })
     }
 
@@ -946,6 +968,10 @@ mod tests {
             pickup: Pickup::Humbucker,
             stiffness_stages: 3,
             palm_mute: 0.63,
+            second_pickup: 0.2,
+            pickup_blend: 0.4,
+            fixed_spots: true,
+            pluck: PluckStyle::Finger,
             ..gscore_guitar::GuitarModel::Electric.strings()
         };
         vec![
@@ -1024,7 +1050,7 @@ mod tests {
                 ratio
             );
         }
-        assert!(choice_of(&VOICES, 3, "amp voice").is_err());
+        assert!(choice_of(&VOICES, 4, "amp voice").is_err());
     }
 
     #[test]

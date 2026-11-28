@@ -23,7 +23,6 @@ in AGENTS.md section 9.
    - No impulse responses are bundled. The Cab block has three computed cabinets (Rock,
      Acoustic, Classical); a room or a cabinet from a WAV file is stored by its path on
      this machine and skipped on another.
-   - A bass ignores a tone the song carries and always plays its program's tone.
    - `cargo xtask bench` times the strings (16 tracks × 6 strings ringing, with vibrato:
      about 231 ms of its 250 ms budget for a second of audio) and the whole engine (15
      modelled tracks through compressor, amp, cabinet and EQ, the three buses, a drum
