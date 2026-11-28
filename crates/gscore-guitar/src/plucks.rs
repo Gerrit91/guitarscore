@@ -120,6 +120,10 @@ pub struct RecordedPluck {
     /// How loud it plays on its instrument's strings (the level of its first
     /// [`LOUDNESS_SECONDS`] after its attack; 0 until measured, see [`PluckBank::load`]).
     pub loudness: f32,
+    /// How bright its direct part is: its top (3-12 kHz) against its middle (0.2-1.5
+    /// kHz), dB (0 until measured). A take far brighter than the set's others rattled or
+    /// clicked as it was played (a hard open high E's was 19 dB above the set's middle).
+    pub attack_top: f32,
     /// Its set's loop top, Hz ([`PluckFile::loop_top`]).
     pub loop_top: f32,
 }
@@ -418,6 +422,8 @@ pub struct PluckBank {
     strings: Vec<BankString>,
     /// Each recorded strength's median loudness (see [`RecordedPluck::loudness`]).
     medians: Vec<(f32, f32)>,
+    /// The set's median [`RecordedPluck::attack_top`].
+    median_top: f32,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -536,8 +542,17 @@ impl PluckBank {
                 let heard = out.get((PRE_SECONDS * rate) as usize..).unwrap_or_default();
                 let power = heard.iter().map(|x| x * x).sum::<f32>() / heard.len().max(1) as f32;
                 pluck.loudness = power.sqrt();
+                pluck.attack_top = attack_top(&pluck.direct, rate);
             }
         }
+        let mut tops: Vec<f32> = self
+            .strings
+            .iter()
+            .flat_map(|string| &string.entries)
+            .map(|(_, _, pluck)| pluck.attack_top)
+            .collect();
+        tops.sort_by(f32::total_cmp);
+        self.median_top = tops.get(tops.len() / 2).copied().unwrap_or(0.0);
         let mut strengths: Vec<f32> = Vec::new();
         for (_, velocity, _) in self.strings.iter().flat_map(|string| &string.entries) {
             if !strengths
@@ -606,6 +621,7 @@ impl PluckBank {
                                 direct: direct_part.run(&entry.direct),
                                 onset: PRE_SECONDS * sample_rate as f32,
                                 loudness: 0.0,
+                                attack_top: 0.0,
                                 loop_top: file.loop_top,
                             },
                         )
@@ -617,6 +633,7 @@ impl PluckBank {
         (!strings.is_empty()).then_some(PluckBank {
             strings,
             medians: Vec::new(),
+            median_top: 0.0,
         })
     }
 
@@ -685,8 +702,15 @@ impl PluckBank {
             .iter()
             .find(|(_, _, pluck)| std::ptr::eq(pluck, nearest))
             .map(|(fret, ..)| *fret)?;
-        let strong = |(entry_fret, recorded, _): &&(u8, f32, RecordedPluck)| {
-            *entry_fret == fret && *recorded >= velocity - STRONG_MARGIN
+        let clean = |pluck: &RecordedPluck| pluck.attack_top <= self.median_top + NOISY_TOP_DB;
+        let any_clean = string.entries.iter().any(|(entry_fret, recorded, pluck)| {
+            *entry_fret == fret && *recorded >= velocity - STRONG_MARGIN && clean(pluck)
+        });
+        // Strong enough, and not a take that rattled (unless every one did).
+        let strong = |(entry_fret, recorded, pluck): &&(u8, f32, RecordedPluck)| {
+            *entry_fret == fret
+                && *recorded >= velocity - STRONG_MARGIN
+                && (clean(pluck) || !any_clean)
         };
         let count = string.entries.iter().filter(strong).count();
         let (_, recorded, pluck) = string
@@ -708,6 +732,33 @@ impl PluckBank {
             });
         Some((pluck, velocity / recorded * even, speed))
     }
+}
+
+/// How much brighter than the set's middle a take's attack may be and still be strummed
+/// (dB, see [`RecordedPluck::attack_top`]): a rattling take on every other stroke sounded
+/// like a strip of paper between the strings (the owner, 2026-11-28).
+const NOISY_TOP_DB: f32 = 8.0;
+
+/// `direct`'s top (3-12 kHz) against its middle (0.2-1.5 kHz), dB.
+fn attack_top(direct: &[f32], rate: f32) -> f32 {
+    let band = |low: f32, high: f32| {
+        let mut filters = [
+            Biquad::highpass(rate, low, 0.707),
+            Biquad::highpass(rate, low, 0.707),
+            Biquad::lowpass(rate, high, 0.707),
+            Biquad::lowpass(rate, high, 0.707),
+        ];
+        direct
+            .iter()
+            .map(|x| {
+                let y = filters
+                    .iter_mut()
+                    .fold(*x, |value, filter| filter.process(value));
+                y * y
+            })
+            .sum::<f32>()
+    };
+    10.0 * (band(3_000.0, 12_000.0).max(1e-20) / band(200.0, 1_500.0).max(1e-20)).log10()
 }
 
 /// How long after its attack a pluck's loudness is measured (seconds).
@@ -776,6 +827,29 @@ mod tests {
         let mut truncated = file.encode();
         truncated.truncate(truncated.len() - 3);
         assert!(PluckFile::decode(&truncated).is_none());
+    }
+
+    #[test]
+    fn a_strum_leaves_out_the_takes_that_rattled() {
+        // The acoustic's hard open high E rattled (its attack's top 19 dB above the set's
+        // middle): strummed, the string takes its clean takes only.
+        let bank = PluckBank::load(PluckSet::SteelPick, 48_000).unwrap();
+        for open in [82.41, 110.0, 146.83, 196.0, 246.94, 329.63] {
+            for fret in [0_u8, 2, 3] {
+                for turn in 0..4 {
+                    let (pluck, ..) = bank.choose_strong(open, fret, 0.62, turn).unwrap();
+                    let clean =
+                        bank.strings.iter().flat_map(|string| &string.entries).any(
+                            |(_, _, other)| other.attack_top <= bank.median_top + NOISY_TOP_DB,
+                        );
+                    assert!(
+                        pluck.attack_top <= bank.median_top + NOISY_TOP_DB || !clean,
+                        "{open} Hz fret {fret} turn {turn}: {:.1} dB over the middle",
+                        pluck.attack_top - bank.median_top
+                    );
+                }
+            }
+        }
     }
 
     #[test]

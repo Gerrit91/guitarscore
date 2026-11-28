@@ -7599,3 +7599,11 @@ saved sounds get their kind's style.
 - `PluckColour` replaces the lift: shelf at 5 kHz (+6, strums +8) and -6 dB at 4.2 kHz.
   Against the microphone, referenced to the mids: within a few dB up to 14 kHz.
 
+## 2026-11-28 — M22: acoustic strumming without rattling takes
+
+- Owner: notes and chords great, strumming like paper between the strings, rustling.
+  Strums leave out takes whose attack is more than 8 dB brighter than the set's median
+  (`RecordedPluck::attack_top`); the stroke air is the recorded residual with its phase,
+  only its pitched lines flattened (noise synthesis had made the clicks hiss).
+- Listening set `preview-acoustic/v5` (with a no-air variant to tell the two apart).
+

@@ -652,6 +652,16 @@ and the air make of it.
   the microphone everywhere). Referenced to the mids (630 Hz-1.6 kHz), strums, chords and
   notes now sit within a few dB of the microphone up to 14 kHz; single strums scatter by
   up to 10 dB around 4 kHz with the plucks they draw.
+- **Strumming without rattling takes (owner on the result: "a paper strip between the
+  strings, a rustling sound").** Strums took the hard takes by turns, and several of the
+  recorded single notes rattled or clicked as played (the hard open high E's attack 19 dB
+  brighter than the set's middle; the soft high E's evened up by 9 dB on top). Each pluck's
+  attack brightness is measured as the set loads (`RecordedPluck::attack_top`: its direct
+  part's 3-12 kHz against 0.2-1.5 kHz); strums leave out takes more than 8 dB above the
+  set's median when a clean one exists. The stroke air is the recorded residual again,
+  its phase kept (random phase had turned the pick's clicks into hiss); only its narrow
+  lines are taken down to 1.5 times the median spectrum around them (1024-point frames).
+  The single notes' air stays pitch-free noise (the owner found the notes good).
 - **Known.** Above 4 kHz the microphone also hears the pick and the strum through the air
   (up to 10 dB more on strums than the pickup's notes give through the body). A hard open
   G rattles (its highs 20 dB above the other notes; no model of it). Late in a strummed
