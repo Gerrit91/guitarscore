@@ -178,9 +178,9 @@ impl MeasureSelection {
 }
 
 /// The song grid's track column width by default, and how narrow and wide it may be
-/// dragged (its name, eye, mute and solo, volume and pan must fit).
+/// dragged (its name, eye, stomp box, mute and solo, volume and pan must fit).
 pub(crate) const GRID_TRACK_COLUMN: f32 = 460.0;
-pub(crate) const GRID_TRACK_COLUMN_RANGE: (f32, f32) = (300.0, 900.0);
+pub(crate) const GRID_TRACK_COLUMN_RANGE: (f32, f32) = (330.0, 900.0);
 
 /// How the open document is shown, shared by every tab: the theme, the zoom and which
 /// panels are visible. What differs per tab (the shown track and the measure selection)

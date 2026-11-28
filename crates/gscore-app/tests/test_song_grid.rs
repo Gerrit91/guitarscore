@@ -65,6 +65,33 @@ fn song_grid(harness: &Harness<'static, GuitarScoreApp>) -> egui::Rect {
     harness.get_by_label("Song grid").rect()
 }
 
+#[test]
+fn every_track_row_has_the_sound_chain_stomp_box_before_mute_and_solo() {
+    let harness = wide_song(2);
+    let names: Vec<String> = {
+        let song = harness.state().document().unwrap().song();
+        song.tracks().map(|track| track.name().to_owned()).collect()
+    };
+    for (index, name) in names.iter().enumerate() {
+        let row = harness
+            .query_by_label(&format!("Track {}: {name}", index.saturating_add(1)))
+            .unwrap_or_else(|| panic!("no row for {name}"))
+            .rect();
+        let stomp = harness
+            .query_by_label(&format!("Sound chain for {name}"))
+            .unwrap_or_else(|| panic!("no stomp box for {name}"))
+            .rect();
+        assert!(
+            stomp.width() >= 14.0 && stomp.height() >= 14.0,
+            "the stomp box of {name} is too small to tap"
+        );
+        assert!(
+            row.contains_rect(stomp),
+            "the stomp box of {name} is outside its row"
+        );
+    }
+}
+
 /// The song grid's horizontal scroll bar: a wide scroll bar below the grid's top, across
 /// its columns.
 fn horizontal_bar(harness: &Harness<'static, GuitarScoreApp>) -> egui::Rect {

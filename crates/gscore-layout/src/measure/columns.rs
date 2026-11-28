@@ -137,7 +137,7 @@ pub(super) fn column_items(
                 continue;
             };
             if tie_destination {
-                let width = ctx.fonts.text.width(&base, ctx.options.fret_size);
+                let width = super::fret_text_width(&base, ctx.options.fret_size, ctx);
                 items.push(Item::Fret(Fret {
                     line,
                     text: base,
@@ -174,7 +174,7 @@ pub(super) fn column_items(
             if note.is_ghost() {
                 text = format!("({text})");
             }
-            let width = ctx.fonts.text.width(&text, ctx.options.fret_size);
+            let width = super::fret_text_width(&text, ctx.options.fret_size, ctx);
             items.push(Item::Fret(Fret {
                 line,
                 text,

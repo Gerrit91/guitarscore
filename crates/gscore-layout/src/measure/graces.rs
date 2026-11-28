@@ -9,7 +9,7 @@ use gscore_model::{Grace as ModelGrace, NoteKind, NoteView};
 
 use super::{Column, Tops, UNREADABLE};
 use crate::Context;
-use crate::draw::{ColorToken, DrawOp, Point, Rect, TextAnchor, TextFont};
+use crate::draw::{ColorToken, DrawOp, Point, Rect, TextAnchor};
 use crate::glyph::{Flag, Glyph};
 use crate::notation;
 
@@ -230,7 +230,7 @@ fn tab_size(ctx: &Context<'_>) -> f32 {
 }
 
 pub(super) fn tab_width(grace: &Grace, ctx: &Context<'_>) -> f32 {
-    ctx.fonts.text.width(&grace.text, tab_size(ctx))
+    super::fret_text_width(&grace.text, tab_size(ctx), ctx)
 }
 
 /// Room the grace-note groups take before a column's main note, including the gap to it.
@@ -380,7 +380,7 @@ fn draw_fret(
         text: grace.text.clone(),
         at: Point::new(x, line_y + cap / 2.0),
         size,
-        font: TextFont::Regular,
+        font: ctx.options.fret_font(),
         anchor: TextAnchor::Middle,
         color: ColorToken::FretNumber,
     });

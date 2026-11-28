@@ -1097,13 +1097,19 @@ impl eframe::App for GuitarScoreApp {
         self.follow_playback();
         if self.playback.state() == gscore_play::PlayState::Playing {
             // A loop checks its end more often; the position moves every beat otherwise.
-            // A gliding cursor moves every frame.
+            // A gliding cursor moves every frame. The browser redraws with the display
+            // (one frame per vsync): a fixed 16 ms timer beats against a 60 Hz refresh and
+            // drops the odd frame, so film-smooth motion there asks for the next frame.
             let millis = if self.playback.loop_selection() || self.settings.flowing_cursor {
                 16
             } else {
                 50
             };
-            ctx.request_repaint_after(std::time::Duration::from_millis(millis));
+            if cfg!(target_arch = "wasm32") {
+                ctx.request_repaint();
+            } else {
+                ctx.request_repaint_after(std::time::Duration::from_millis(millis));
+            }
         }
         self.apply_title(&ctx);
 

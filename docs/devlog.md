@@ -7370,3 +7370,22 @@ levels. Tested: the sets read back, a note takes the nearest string, fret and st
 the string is one fixed filter of a pluck, a faster pluck goes in sooner, a recorded
 pluck starts before its note in playback, palm mutes and computed tones start on it, old
 saved sounds get their kind's style.
+
+## 2026-11-28 — Practice view fills a phone; the grid's stomp box; smoother swipes and playback
+
+- The practice view's score margins shrink for a phone: 32 pt around the page becomes 4 pt,
+  the score's side margins 2 staff spaces become 0.75, its top and bottom 8 become 3. Fret
+  numbers are set 20 % larger and bold (`LayoutOptions::fret_bold`; bold advances from the
+  bundled Noto Sans Bold size their columns, grace notes included).
+- Touch scrolling: the practice view's `ScrollArea` no longer drag-scrolls on its own. The
+  page already moves a finger's swipe (and glides after it) while a long press selects
+  bars; both at once scrolled twice and started before the long press had decided. In the
+  browser, playback now asks for the next display frame instead of a fixed 16 ms timer,
+  which beat against a 60 Hz refresh and dropped the odd frame.
+- The song grid's track rows carry the sound chain's stomp box left of mute and solo (the
+  mixer strips and the track panel already had one); the eye moves left of it and the
+  column's minimum width grows from 300 to 330 pt.
+- Tests: bold fret numbers are drawn bold (`test_layout`), every grid row has its stomp
+  box inside the row (`test_song_grid`). Practice, layout and the workspace pass
+  `cargo xtask ci`. Snapshots regenerated: the grid's stomp box in every window, and the
+  amp's fourth voice from the earlier M22 commit, which had gone stale on 2026-11-24.

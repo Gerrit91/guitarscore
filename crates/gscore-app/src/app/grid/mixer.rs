@@ -6,8 +6,24 @@ use egui::{Align2, Color32, FontId, Rect, Sense, Stroke, Vec2, pos2};
 /// The x range the mixer controls get in a track row.
 pub(super) fn controls_rect(row: Rect) -> Rect {
     Rect::from_min_max(
-        pos2(row.right() - 232.0, row.top()),
+        pos2(row.right() - 252.0, row.top()),
         pos2(row.right() - 18.0, row.bottom()),
+    )
+}
+
+/// Room at the left end of a row's controls for its sound chain's stomp box.
+const STOMP_ROOM: f32 = 20.0;
+/// Width and height of a row's stomp box.
+const STOMP_SIZE: f32 = 18.0;
+
+/// The sound chain's stomp box in a track row, left of the mute and solo buttons.
+pub(super) fn stomp_rect(row: Rect) -> Rect {
+    Rect::from_min_size(
+        pos2(
+            controls_rect(row).left() + 1.0,
+            row.center().y - STOMP_SIZE / 2.0,
+        ),
+        Vec2::splat(STOMP_SIZE),
     )
 }
 
@@ -20,7 +36,7 @@ const TOGGLE_SIZE: Vec2 = Vec2::new(24.0, 18.0);
 pub(super) fn mute_rect(row: Rect) -> Rect {
     Rect::from_min_size(
         pos2(
-            controls_rect(row).left(),
+            controls_rect(row).left() + STOMP_ROOM,
             row.center().y - TOGGLE_SIZE.y / 2.0,
         ),
         TOGGLE_SIZE,
@@ -36,7 +52,7 @@ pub(super) fn solo_rect(row: Rect) -> Rect {
 pub(super) fn volume_rect(row: Rect) -> Rect {
     let controls = controls_rect(row);
     Rect::from_min_size(
-        pos2(controls.left() + 54.0, row.center().y - 8.0),
+        pos2(controls.left() + STOMP_ROOM + 54.0, row.center().y - 8.0),
         Vec2::new(80.0, 16.0),
     )
 }
@@ -45,7 +61,7 @@ pub(super) fn volume_rect(row: Rect) -> Rect {
 fn db_rect(row: Rect) -> Rect {
     let controls = controls_rect(row);
     Rect::from_min_size(
-        pos2(controls.left() + 140.0, row.center().y - 8.0),
+        pos2(controls.left() + STOMP_ROOM + 140.0, row.center().y - 8.0),
         Vec2::new(48.0, 16.0),
     )
 }
@@ -54,7 +70,7 @@ fn db_rect(row: Rect) -> Rect {
 pub(super) fn pan_rect(row: Rect) -> Rect {
     let controls = controls_rect(row);
     Rect::from_center_size(
-        pos2(controls.left() + 200.0, row.center().y),
+        pos2(controls.left() + STOMP_ROOM + 200.0, row.center().y),
         Vec2::splat(16.0),
     )
 }

@@ -67,7 +67,7 @@ impl Fret {
             text: self.text.clone(),
             at: Point::new(x, line_y + cap / 2.0),
             size,
-            font: TextFont::Regular,
+            font: ctx.options.fret_font(),
             anchor: TextAnchor::Middle,
             color: ColorToken::FretNumber,
         });
