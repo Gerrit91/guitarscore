@@ -332,12 +332,17 @@ impl SynthEngine {
         chain: Option<Box<Chain>>,
         knobs: ChainKnobs,
     ) -> Option<Box<Chain>> {
-        self.mixer.set_chain(track, chain, knobs)
+        let old = self.mixer.set_chain(track, chain, knobs);
+        let air = self.mixer.hears_air(track);
+        self.guitars.set_air(track, air);
+        old
     }
 
     /// New knob values for the effect chain of `track`, heard at once.
     pub fn set_chain_settings(&mut self, track: usize, knobs: ChainKnobs) {
         self.mixer.set_chain_settings(track, knobs);
+        let air = self.mixer.hears_air(track);
+        self.guitars.set_air(track, air);
     }
 
     /// Gives the tracks a reverb bus (`None`: none), a prepared chain that runs all wet.

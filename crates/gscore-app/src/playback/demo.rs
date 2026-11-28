@@ -98,6 +98,7 @@ pub(super) fn phrase(kind: StringKind, track: usize) -> Sequence {
                 // A palm mute is damped by the string itself, not stopped dead.
                 damped: false,
                 grace: false,
+                brushed: false,
                 pitch: None,
                 fade: None,
             }

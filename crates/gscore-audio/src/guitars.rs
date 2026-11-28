@@ -62,6 +62,15 @@ pub(crate) struct Guitars {
     outputs: [[f32; BLOCK]; SLOTS],
     /// The recorded plucks, and the notes started early with one.
     recorded: recorded::Recorded,
+    /// Whether each song track's chain plays the measured acoustic body (its strokes then
+    /// bring their air, see `gscore_guitar::StrokeAir`), by the song's track index.
+    air_tracks: Vec<bool>,
+    /// The beat of each slot's last stroke that brought its air (a stroke's first string
+    /// carries it).
+    last_stroke: [Option<u64>; SLOTS],
+    /// How many strummed plucks have been taken (they go through the strong plucks by
+    /// turns).
+    strums: usize,
 }
 
 impl std::fmt::Debug for Guitars {
@@ -108,6 +117,35 @@ fn strike_of(attack: Attack) -> StrikeKind {
     }
 }
 
+/// How many notes of its track start on the beat of the note at `position` of
+/// `performance.by_start`, itself included (a stroke spreads them, within a beat).
+fn chord_size(performance: &Performance, position: usize) -> usize {
+    let Some(note) = performance
+        .by_start
+        .get(position)
+        .and_then(|&index| performance.notes.get(index))
+    else {
+        return 0;
+    };
+    let near = |other: &PlayedNote| other.start.abs_diff(note.start) <= u64::from(gscore_play::PPQ);
+    let same = |other: &PlayedNote| other.track == note.track && other.onset == note.onset;
+    let notes = |positions: &mut dyn Iterator<Item = usize>| {
+        positions
+            .map_while(|at| {
+                performance
+                    .by_start
+                    .get(at)
+                    .and_then(|&index| performance.notes.get(index))
+                    .filter(|other| near(other))
+            })
+            .filter(|other| same(other))
+            .count()
+    };
+    let after = notes(&mut (position..performance.by_start.len()));
+    let before = notes(&mut (0..position).rev());
+    after.saturating_add(before)
+}
+
 /// How far a note has played, 0 to 1, at `tick`.
 fn progress(note: &PlayedNote, tick: u64) -> f32 {
     let length = note.end.saturating_sub(note.start).max(1);
@@ -139,6 +177,17 @@ impl Guitars {
             outputs: [[0.0; BLOCK]; SLOTS],
             track_models: vec![None; MAX_TONES],
             recorded: recorded::Recorded::new(sample_rate),
+            air_tracks: vec![false; MAX_TONES],
+            last_stroke: [None; SLOTS],
+            strums: 0,
+        }
+    }
+
+    /// Whether the chain of the song's track `track` plays the measured acoustic body
+    /// (see `gscore_guitar::Chain::hears_air`).
+    pub(crate) fn set_air(&mut self, track: usize, air: bool) {
+        if let Some(slot) = self.air_tracks.get_mut(track) {
+            *slot = air;
         }
     }
 
@@ -342,25 +391,31 @@ impl Guitars {
 
     /// Strikes `note` with its recorded pluck now (at `tick`, maybe before the note:
     /// the pluck starts early), if it takes one. Returns whether it did.
-    fn start_recorded(&mut self, note: &PlayedNote, tick: u64) -> bool {
+    /// `chord` is how many notes of its track start on its beat with it.
+    fn start_recorded(&mut self, note: &PlayedNote, tick: u64, chord: usize) -> bool {
         let Some(index) = self.voice_index(note) else {
             return false;
         };
-        let Some(slot) = self
-            .slots
-            .iter()
-            .flatten()
-            .find(|slot| slot.track == note.track)
-            .copied()
-        else {
+        let Some((slot_index, slot)) = self.slots.iter().enumerate().find_map(|(at, slot)| {
+            slot.filter(|slot| slot.track == note.track)
+                .map(|s| (at, s))
+        }) else {
             return false;
         };
         let model = self.model_for(slot);
+        // Strummed: a brush stroke, or a chord struck at once without a stroke written (an
+        // arpeggio rolls it slowly: no strum).
+        let strummed = note.brushed || (note.stroke.is_none() && chord >= recorded::STRUM_NOTES);
+        let strum = strummed.then_some(self.strums);
         let Some((pluck, amplitude, speed)) =
-            self.recorded.pluck_for(&model, model_of(slot.kind), note)
+            self.recorded
+                .pluck_for(&model, model_of(slot.kind), note, strum)
         else {
             return false;
         };
+        if strummed {
+            self.strums = self.strums.wrapping_add(1);
+        }
         let Some(voice) = self.voices.get_mut(index) else {
             return false;
         };
@@ -369,14 +424,31 @@ impl Guitars {
             frequency(note.key, 0.0) / (f32::from(fret) / 12.0).exp2()
         }));
         // Lined up on where its attack was measured to be.
-        voice.pluck_recorded_onset(
-            frequency(note.key, 0.0),
-            amplitude,
-            speed,
-            pluck.onset,
-            &pluck.excitation,
-            &pluck.direct,
-        );
+        let colour = recorded::Recorded::colour(model_of(slot.kind), strummed);
+        voice.pluck_recorded_onset(frequency(note.key, 0.0), amplitude, speed, pluck, colour);
+        // On an acoustic heard through its measured body: a strum's first string carries
+        // the stroke's air, a single picked note its own.
+        if model_of(slot.kind) == GuitarModel::Steel
+            && self.air_tracks.get(slot.tone).copied().unwrap_or(false)
+        {
+            if strummed {
+                if let Some(last) = self.last_stroke.get_mut(slot_index)
+                    && *last != Some(note.onset)
+                {
+                    *last = Some(note.onset);
+                    if let Some((air, gain)) =
+                        self.recorded.air_for(note.stroke, note.velocity, chord)
+                    {
+                        voice.add_air(air, gain);
+                    }
+                }
+            } else if let Some((air, gain)) = note.fret.and_then(|fret| {
+                let open = frequency(note.key, 0.0) / (f32::from(fret) / 12.0).exp2();
+                self.recorded.single_air_for(open, note.velocity)
+            }) {
+                voice.add_air(air, gain);
+            }
+        }
         // The pluck takes the string over at once: the pick touching it ends what it played.
         if let Some(playing) = self.playing.get_mut(index) {
             *playing = Some(*note);
@@ -423,7 +495,7 @@ impl Guitars {
             if self.recorded.started_early(position) {
                 continue;
             }
-            if self.start_recorded(&note, tick) {
+            if self.start_recorded(&note, tick, chord_size(performance, position)) {
                 continue;
             }
             let Some(index) = self.voice_index(&note) else {
@@ -471,7 +543,10 @@ impl Guitars {
                 .iter()
                 .filter_map(|&index| performance.notes.get(index))
                 .any(|other| self.voice_index(other) == string);
-            if !earlier_on_string && self.recorded.has_room() && self.start_recorded(&note, tick) {
+            if !earlier_on_string
+                && self.recorded.has_room()
+                && self.start_recorded(&note, tick, chord_size(performance, ahead))
+            {
                 self.recorded.remember(ahead);
             }
             ahead = ahead.saturating_add(1);

@@ -76,13 +76,17 @@ pub enum CabinetSetting {
     Acoustic,
     /// A classical guitar's body.
     Classical,
+    /// A steel-string acoustic's body as a microphone hears it, measured
+    /// (`gscore_guitar::measured_body_response`).
+    Miked,
 }
 
 impl CabinetSetting {
     /// Every built-in one, in the order the window offers them.
-    pub const ALL: [CabinetSetting; 3] = [
+    pub const ALL: [CabinetSetting; 4] = [
         CabinetSetting::Rock,
         CabinetSetting::Acoustic,
+        CabinetSetting::Miked,
         CabinetSetting::Classical,
     ];
 
@@ -92,6 +96,7 @@ impl CabinetSetting {
             CabinetSetting::Rock => "Rock",
             CabinetSetting::Acoustic => "Acoustic",
             CabinetSetting::Classical => "Classical",
+            CabinetSetting::Miked => "Miked acoustic",
         }
     }
 
@@ -106,6 +111,10 @@ impl CabinetSetting {
                 "A steel-string dreadnought's body: the air, the top and the wood ringing along"
             }
             CabinetSetting::Classical => "A classical guitar's body: warmer and rounder",
+            CabinetSetting::Miked => {
+                "A steel-string acoustic's body as a microphone in front of it hears it, \
+                 measured on a real guitar against its pickup: after acoustic strings"
+            }
         }
     }
 
@@ -118,6 +127,7 @@ impl CabinetSetting {
             CabinetSetting::Rock => gscore_guitar::built_in_cabinet(),
             CabinetSetting::Acoustic => body(gscore_guitar::BodyKind::Dreadnought),
             CabinetSetting::Classical => body(gscore_guitar::BodyKind::Classical),
+            CabinetSetting::Miked => gscore_guitar::measured_body_response(),
         }
     }
 }

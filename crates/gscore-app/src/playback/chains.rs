@@ -1296,6 +1296,14 @@ mod tests {
             )),
             other => panic!("the classical body, not {other:?}"),
         }
+        acoustic.blocks[0].cabinet = crate::chain_settings::CabinetSetting::Miked;
+        match &playback.chain_spec(None, &acoustic).blocks[0] {
+            Some(BlockKind::Impulse(response)) => assert!(Arc::ptr_eq(
+                response,
+                &gscore_guitar::measured_body_response()
+            )),
+            other => panic!("the measured body, not {other:?}"),
+        }
         // A loaded file replaces it.
         let dir = std::env::temp_dir().join(format!("gscore-cab-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();

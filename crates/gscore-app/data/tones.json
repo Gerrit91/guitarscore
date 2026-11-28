@@ -43,7 +43,15 @@
         "pickup_position": 0.09,
         "palm_mute": 0.751774,
         "pick_noise": 0.0,
-        "attack_pitch": 0.0
+        "attack_pitch": 0.0,
+        "inharmonicity": null,
+        "fretted_sustain": null,
+        "treble_corner": null,
+        "palm_bridge": null,
+        "second_pickup": null,
+        "pickup_blend": null,
+        "fixed_spots": null,
+        "pluck": null
       },
       "chain": {
         "blocks": [
@@ -103,7 +111,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "classical"
+            "cabinet": "classical",
+            "plugin": null
           },
           {
             "choice": "empty",
@@ -161,7 +170,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           },
           {
             "choice": "empty",
@@ -219,7 +229,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           },
           {
             "choice": "empty",
@@ -277,7 +288,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           },
           {
             "choice": "empty",
@@ -335,7 +347,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           }
         ],
         "output_db": -6.6476784
@@ -351,26 +364,34 @@
       "description": "Fingertips on steel, close and detailed, with only a hint of room.",
       "kind": "steel",
       "sound": {
-        "sustain": 13.0,
-        "sustain_exponent": 1.25,
-        "brilliance": 2.6,
-        "stiffness": -0.2,
-        "stiffness_stages": 1,
-        "pick_position": 0.27,
-        "hardness": 0.65,
+        "sustain": 20.0,
+        "sustain_exponent": 0.095,
+        "brilliance": 4.7,
+        "stiffness": -0.5,
+        "stiffness_stages": 3,
+        "pick_position": 0.2,
+        "hardness": 0.9,
         "softness": 0.0,
-        "tone": 8500.0,
-        "resonance": 0.5,
+        "tone": 16000.0,
+        "resonance": 1.8,
         "level": 0.6,
-        "bridge": 0.28,
-        "low_cut": 31.0,
-        "second": 0.95,
-        "detune": 0.0,
+        "bridge": 0.85,
+        "low_cut": 110.0,
+        "second": 0.75,
+        "detune": 0.89,
         "pickup": "none",
         "pickup_position": 0.09,
         "palm_mute": 0.5,
         "pick_noise": 0.5,
-        "attack_pitch": 4.0
+        "attack_pitch": 4.0,
+        "inharmonicity": 0.0001,
+        "fretted_sustain": 0.67,
+        "treble_corner": 1440.0,
+        "palm_bridge": 0.85,
+        "second_pickup": 0.26,
+        "pickup_blend": 0.0,
+        "fixed_spots": false,
+        "pluck": "pick"
       },
       "chain": {
         "blocks": [
@@ -378,10 +399,10 @@
             "choice": "cabinet",
             "file": null,
             "bypass": false,
-            "mix": 0.5949868,
+            "mix": 1.0,
             "gain_db": 0.0,
-            "low_cut": 40.0,
-            "high_cut": 12000.0,
+            "low_cut": 60.0,
+            "high_cut": 20000.0,
             "width": 1.0,
             "size": 0.6,
             "decay": 3.0,
@@ -430,7 +451,126 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "acoustic"
+            "cabinet": "miked",
+            "plugin": null
+          },
+          {
+            "choice": "eq",
+            "file": null,
+            "bypass": false,
+            "mix": 1.0,
+            "gain_db": 0.0,
+            "low_cut": 20.0,
+            "high_cut": 20000.0,
+            "width": 1.0,
+            "size": 0.6,
+            "decay": 3.0,
+            "pre_delay": 20.0,
+            "modulation": 0.5,
+            "damping": 0.4,
+            "length": 1.0,
+            "voice": "crunch",
+            "drive": 0.5,
+            "bass": 0.5,
+            "middle": 0.5,
+            "treble": 0.5,
+            "tone": 0.5,
+            "drive_tight": 0.5,
+            "input_db": 0.0,
+            "attack_ms": 0.3,
+            "release_ms": 300.0,
+            "comp_ratio": "four",
+            "eq_band_freq": [
+              120.0,
+              220.0,
+              1020.0,
+              4000.0
+            ],
+            "eq_band_gain": [
+              0.0,
+              -3.5,
+              -2.8,
+              2.5
+            ],
+            "eq_band_q": [
+              0.707,
+              1.0,
+              1.0,
+              0.707
+            ],
+            "eq_band_shape": [
+              "low_shelf",
+              "bell",
+              "bell",
+              "high_shelf"
+            ],
+            "chorus_rate": 0.6,
+            "chorus_depth": 3.0,
+            "delay_sync": true,
+            "delay_note": "eighth",
+            "delay_ms": 350.0,
+            "delay_feedback": 0.35,
+            "cabinet": "rock",
+            "plugin": null
+          },
+          {
+            "choice": "compressor",
+            "file": null,
+            "bypass": false,
+            "mix": 0.9,
+            "gain_db": 0.0,
+            "low_cut": 20.0,
+            "high_cut": 20000.0,
+            "width": 1.0,
+            "size": 0.6,
+            "decay": 3.0,
+            "pre_delay": 20.0,
+            "modulation": 0.5,
+            "damping": 0.4,
+            "length": 1.0,
+            "voice": "crunch",
+            "drive": 0.5,
+            "bass": 0.5,
+            "middle": 0.5,
+            "treble": 0.5,
+            "tone": 0.5,
+            "drive_tight": 0.5,
+            "input_db": -12.0,
+            "attack_ms": 0.05,
+            "release_ms": 300.0,
+            "comp_ratio": "four",
+            "eq_band_freq": [
+              120.0,
+              400.0,
+              2500.0,
+              6000.0
+            ],
+            "eq_band_gain": [
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ],
+            "eq_band_q": [
+              0.707,
+              1.0,
+              1.0,
+              0.707
+            ],
+            "eq_band_shape": [
+              "low_shelf",
+              "bell",
+              "bell",
+              "high_shelf"
+            ],
+            "chorus_rate": 0.6,
+            "chorus_depth": 3.0,
+            "delay_sync": true,
+            "delay_note": "eighth",
+            "delay_ms": 350.0,
+            "delay_feedback": 0.35,
+            "cabinet": "rock",
+            "plugin": null
           },
           {
             "choice": "empty",
@@ -438,14 +578,14 @@
             "bypass": false,
             "mix": 1.0,
             "gain_db": 0.0,
-            "low_cut": 40.0,
-            "high_cut": 12000.0,
+            "low_cut": 20.0,
+            "high_cut": 20000.0,
             "width": 1.0,
-            "size": 0.5,
+            "size": 0.6,
             "decay": 3.0,
             "pre_delay": 20.0,
             "modulation": 0.5,
-            "damping": 0.5,
+            "damping": 0.4,
             "length": 1.0,
             "voice": "crunch",
             "drive": 0.5,
@@ -488,7 +628,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           },
           {
             "choice": "empty",
@@ -496,14 +637,14 @@
             "bypass": false,
             "mix": 1.0,
             "gain_db": 0.0,
-            "low_cut": 40.0,
-            "high_cut": 12000.0,
+            "low_cut": 20.0,
+            "high_cut": 20000.0,
             "width": 1.0,
-            "size": 0.5,
+            "size": 0.6,
             "decay": 3.0,
             "pre_delay": 20.0,
             "modulation": 0.5,
-            "damping": 0.5,
+            "damping": 0.4,
             "length": 1.0,
             "voice": "crunch",
             "drive": 0.5,
@@ -546,130 +687,15 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
-          },
-          {
-            "choice": "empty",
-            "file": null,
-            "bypass": false,
-            "mix": 1.0,
-            "gain_db": 0.0,
-            "low_cut": 40.0,
-            "high_cut": 12000.0,
-            "width": 1.0,
-            "size": 0.5,
-            "decay": 3.0,
-            "pre_delay": 20.0,
-            "modulation": 0.5,
-            "damping": 0.5,
-            "length": 1.0,
-            "voice": "crunch",
-            "drive": 0.5,
-            "bass": 0.5,
-            "middle": 0.5,
-            "treble": 0.5,
-            "tone": 0.5,
-            "drive_tight": 0.5,
-            "input_db": 0.0,
-            "attack_ms": 0.3,
-            "release_ms": 300.0,
-            "comp_ratio": "four",
-            "eq_band_freq": [
-              120.0,
-              400.0,
-              2500.0,
-              6000.0
-            ],
-            "eq_band_gain": [
-              0.0,
-              0.0,
-              0.0,
-              0.0
-            ],
-            "eq_band_q": [
-              0.707,
-              1.0,
-              1.0,
-              0.707
-            ],
-            "eq_band_shape": [
-              "low_shelf",
-              "bell",
-              "bell",
-              "high_shelf"
-            ],
-            "chorus_rate": 0.6,
-            "chorus_depth": 3.0,
-            "delay_sync": true,
-            "delay_note": "eighth",
-            "delay_ms": 350.0,
-            "delay_feedback": 0.35,
-            "cabinet": "rock"
-          },
-          {
-            "choice": "empty",
-            "file": null,
-            "bypass": false,
-            "mix": 1.0,
-            "gain_db": 0.0,
-            "low_cut": 40.0,
-            "high_cut": 12000.0,
-            "width": 1.0,
-            "size": 0.5,
-            "decay": 3.0,
-            "pre_delay": 20.0,
-            "modulation": 0.5,
-            "damping": 0.5,
-            "length": 1.0,
-            "voice": "crunch",
-            "drive": 0.5,
-            "bass": 0.5,
-            "middle": 0.5,
-            "treble": 0.5,
-            "tone": 0.5,
-            "drive_tight": 0.5,
-            "input_db": 0.0,
-            "attack_ms": 0.3,
-            "release_ms": 300.0,
-            "comp_ratio": "four",
-            "eq_band_freq": [
-              120.0,
-              400.0,
-              2500.0,
-              6000.0
-            ],
-            "eq_band_gain": [
-              0.0,
-              0.0,
-              0.0,
-              0.0
-            ],
-            "eq_band_q": [
-              0.707,
-              1.0,
-              1.0,
-              0.707
-            ],
-            "eq_band_shape": [
-              "low_shelf",
-              "bell",
-              "bell",
-              "high_shelf"
-            ],
-            "chorus_rate": 0.6,
-            "chorus_depth": 3.0,
-            "delay_sync": true,
-            "delay_note": "eighth",
-            "delay_ms": 350.0,
-            "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           }
         ],
-        "output_db": -6.699955
+        "output_db": 1.3993187
       },
       "source": {
-        "preset": "Natural Steel 1",
-        "digest": "979f5b82311aaf65"
+        "preset": "Acoustic Miked",
+        "digest": "1891464c16b14914"
       }
     },
     {
@@ -697,7 +723,15 @@
         "pickup_position": 0.26,
         "palm_mute": 0.63230765,
         "pick_noise": 0.33732128,
-        "attack_pitch": 6.5048914
+        "attack_pitch": 6.5048914,
+        "inharmonicity": null,
+        "fretted_sustain": null,
+        "treble_corner": null,
+        "palm_bridge": null,
+        "second_pickup": null,
+        "pickup_blend": null,
+        "fixed_spots": null,
+        "pluck": null
       },
       "chain": {
         "blocks": [
@@ -757,7 +791,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           },
           {
             "choice": "cabinet",
@@ -815,7 +850,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           },
           {
             "choice": "empty",
@@ -873,7 +909,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           },
           {
             "choice": "empty",
@@ -931,7 +968,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           },
           {
             "choice": "empty",
@@ -989,7 +1027,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           }
         ],
         "output_db": -7.976984
@@ -1024,7 +1063,15 @@
         "pickup_position": 0.26,
         "palm_mute": 0.63230765,
         "pick_noise": 0.33732128,
-        "attack_pitch": 6.5048914
+        "attack_pitch": 6.5048914,
+        "inharmonicity": null,
+        "fretted_sustain": null,
+        "treble_corner": null,
+        "palm_bridge": null,
+        "second_pickup": null,
+        "pickup_blend": null,
+        "fixed_spots": null,
+        "pluck": null
       },
       "chain": {
         "blocks": [
@@ -1084,7 +1131,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           },
           {
             "choice": "cabinet",
@@ -1142,7 +1190,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           },
           {
             "choice": "empty",
@@ -1200,7 +1249,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           },
           {
             "choice": "empty",
@@ -1258,7 +1308,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           },
           {
             "choice": "empty",
@@ -1316,7 +1367,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           }
         ],
         "output_db": -7.976984
@@ -1351,7 +1403,15 @@
         "pickup_position": 0.10860967,
         "palm_mute": 0.63660455,
         "pick_noise": 0.20989582,
-        "attack_pitch": 7.23959
+        "attack_pitch": 7.23959,
+        "inharmonicity": null,
+        "fretted_sustain": null,
+        "treble_corner": null,
+        "palm_bridge": null,
+        "second_pickup": null,
+        "pickup_blend": null,
+        "fixed_spots": null,
+        "pluck": null
       },
       "chain": {
         "blocks": [
@@ -1411,7 +1471,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           },
           {
             "choice": "amp",
@@ -1469,7 +1530,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           },
           {
             "choice": "cabinet",
@@ -1527,7 +1589,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           },
           {
             "choice": "empty",
@@ -1585,7 +1648,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           },
           {
             "choice": "empty",
@@ -1643,7 +1707,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           }
         ],
         "output_db": -1.2284393
@@ -1678,7 +1743,15 @@
         "pickup_position": 0.17,
         "palm_mute": 0.5,
         "pick_noise": 0.13011067,
-        "attack_pitch": 4.0
+        "attack_pitch": 4.0,
+        "inharmonicity": null,
+        "fretted_sustain": null,
+        "treble_corner": null,
+        "palm_bridge": null,
+        "second_pickup": null,
+        "pickup_blend": null,
+        "fixed_spots": null,
+        "pluck": null
       },
       "chain": {
         "blocks": [
@@ -1738,7 +1811,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           },
           {
             "choice": "cabinet",
@@ -1796,7 +1870,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           },
           {
             "choice": "empty",
@@ -1854,7 +1929,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           },
           {
             "choice": "empty",
@@ -1912,7 +1988,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           },
           {
             "choice": "empty",
@@ -1970,7 +2047,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           }
         ],
         "output_db": -9.695828
@@ -2005,7 +2083,15 @@
         "pickup_position": 0.0663833,
         "palm_mute": 0.5,
         "pick_noise": 0.13011067,
-        "attack_pitch": 4.0
+        "attack_pitch": 4.0,
+        "inharmonicity": null,
+        "fretted_sustain": null,
+        "treble_corner": null,
+        "palm_bridge": null,
+        "second_pickup": null,
+        "pickup_blend": null,
+        "fixed_spots": null,
+        "pluck": null
       },
       "chain": {
         "blocks": [
@@ -2065,7 +2151,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           },
           {
             "choice": "amp",
@@ -2123,7 +2210,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           },
           {
             "choice": "cabinet",
@@ -2181,7 +2269,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           },
           {
             "choice": "empty",
@@ -2239,7 +2328,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           },
           {
             "choice": "empty",
@@ -2297,7 +2387,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           }
         ],
         "output_db": -6.769581
@@ -2332,7 +2423,15 @@
         "pickup_position": 0.30709532,
         "palm_mute": 0.6981933,
         "pick_noise": 0.27893907,
-        "attack_pitch": 0.67642736
+        "attack_pitch": 0.67642736,
+        "inharmonicity": null,
+        "fretted_sustain": null,
+        "treble_corner": null,
+        "palm_bridge": null,
+        "second_pickup": null,
+        "pickup_blend": null,
+        "fixed_spots": null,
+        "pluck": null
       },
       "chain": {
         "blocks": [
@@ -2392,7 +2491,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           },
           {
             "choice": "amp",
@@ -2450,7 +2550,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           },
           {
             "choice": "cabinet",
@@ -2508,7 +2609,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           },
           {
             "choice": "empty",
@@ -2566,7 +2668,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           },
           {
             "choice": "empty",
@@ -2624,7 +2727,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           }
         ],
         "output_db": -6.3507023
@@ -2659,7 +2763,15 @@
         "pickup_position": 0.09,
         "palm_mute": 0.5,
         "pick_noise": 0.5,
-        "attack_pitch": 4.0
+        "attack_pitch": 4.0,
+        "inharmonicity": null,
+        "fretted_sustain": null,
+        "treble_corner": null,
+        "palm_bridge": null,
+        "second_pickup": null,
+        "pickup_blend": null,
+        "fixed_spots": null,
+        "pluck": null
       },
       "chain": {
         "blocks": [
@@ -2719,7 +2831,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           },
           {
             "choice": "empty",
@@ -2777,7 +2890,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           },
           {
             "choice": "empty",
@@ -2835,7 +2949,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           },
           {
             "choice": "empty",
@@ -2893,7 +3008,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           },
           {
             "choice": "empty",
@@ -2951,7 +3067,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           }
         ],
         "output_db": -3.4003391
@@ -2986,7 +3103,15 @@
         "pickup_position": 0.09,
         "palm_mute": 0.5,
         "pick_noise": 0.5,
-        "attack_pitch": 4.0
+        "attack_pitch": 4.0,
+        "inharmonicity": null,
+        "fretted_sustain": null,
+        "treble_corner": null,
+        "palm_bridge": null,
+        "second_pickup": null,
+        "pickup_blend": null,
+        "fixed_spots": null,
+        "pluck": null
       },
       "chain": {
         "blocks": [
@@ -3046,7 +3171,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           },
           {
             "choice": "empty",
@@ -3104,7 +3230,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           },
           {
             "choice": "empty",
@@ -3162,7 +3289,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           },
           {
             "choice": "empty",
@@ -3220,7 +3348,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           },
           {
             "choice": "empty",
@@ -3278,7 +3407,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           }
         ],
         "output_db": -3.4003391
@@ -3313,7 +3443,15 @@
         "pickup_position": 0.09,
         "palm_mute": 0.5,
         "pick_noise": 0.5,
-        "attack_pitch": 4.0
+        "attack_pitch": 4.0,
+        "inharmonicity": null,
+        "fretted_sustain": null,
+        "treble_corner": null,
+        "palm_bridge": null,
+        "second_pickup": null,
+        "pickup_blend": null,
+        "fixed_spots": null,
+        "pluck": null
       },
       "chain": {
         "blocks": [
@@ -3373,7 +3511,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           },
           {
             "choice": "empty",
@@ -3431,7 +3570,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           },
           {
             "choice": "empty",
@@ -3489,7 +3629,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           },
           {
             "choice": "empty",
@@ -3547,7 +3688,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           },
           {
             "choice": "empty",
@@ -3605,7 +3747,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           }
         ],
         "output_db": -3.4003391
@@ -3640,7 +3783,15 @@
         "pickup_position": 0.09,
         "palm_mute": 0.5,
         "pick_noise": 0.5,
-        "attack_pitch": 4.0
+        "attack_pitch": 4.0,
+        "inharmonicity": null,
+        "fretted_sustain": null,
+        "treble_corner": null,
+        "palm_bridge": null,
+        "second_pickup": null,
+        "pickup_blend": null,
+        "fixed_spots": null,
+        "pluck": null
       },
       "chain": {
         "blocks": [
@@ -3700,7 +3851,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           },
           {
             "choice": "empty",
@@ -3758,7 +3910,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           },
           {
             "choice": "empty",
@@ -3816,7 +3969,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           },
           {
             "choice": "empty",
@@ -3874,7 +4028,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           },
           {
             "choice": "empty",
@@ -3932,7 +4087,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           }
         ],
         "output_db": -3.4003391
@@ -3967,7 +4123,15 @@
         "pickup_position": 0.09,
         "palm_mute": 0.5,
         "pick_noise": 0.5,
-        "attack_pitch": 4.0
+        "attack_pitch": 4.0,
+        "inharmonicity": null,
+        "fretted_sustain": null,
+        "treble_corner": null,
+        "palm_bridge": null,
+        "second_pickup": null,
+        "pickup_blend": null,
+        "fixed_spots": null,
+        "pluck": null
       },
       "chain": {
         "blocks": [
@@ -4027,7 +4191,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           },
           {
             "choice": "empty",
@@ -4085,7 +4250,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           },
           {
             "choice": "empty",
@@ -4143,7 +4309,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           },
           {
             "choice": "empty",
@@ -4201,7 +4368,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           },
           {
             "choice": "empty",
@@ -4259,7 +4427,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           }
         ],
         "output_db": -3.4003391
@@ -4294,7 +4463,15 @@
         "pickup_position": 0.09,
         "palm_mute": 0.5,
         "pick_noise": 0.5,
-        "attack_pitch": 4.0
+        "attack_pitch": 4.0,
+        "inharmonicity": null,
+        "fretted_sustain": null,
+        "treble_corner": null,
+        "palm_bridge": null,
+        "second_pickup": null,
+        "pickup_blend": null,
+        "fixed_spots": null,
+        "pluck": null
       },
       "chain": {
         "blocks": [
@@ -4354,7 +4531,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           },
           {
             "choice": "empty",
@@ -4412,7 +4590,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           },
           {
             "choice": "empty",
@@ -4470,7 +4649,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           },
           {
             "choice": "empty",
@@ -4528,7 +4708,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           },
           {
             "choice": "empty",
@@ -4586,7 +4767,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           }
         ],
         "output_db": -3.4003391
@@ -4621,7 +4803,15 @@
         "pickup_position": 0.09,
         "palm_mute": 0.5,
         "pick_noise": 0.5,
-        "attack_pitch": 4.0
+        "attack_pitch": 4.0,
+        "inharmonicity": null,
+        "fretted_sustain": null,
+        "treble_corner": null,
+        "palm_bridge": null,
+        "second_pickup": null,
+        "pickup_blend": null,
+        "fixed_spots": null,
+        "pluck": null
       },
       "chain": {
         "blocks": [
@@ -4681,7 +4871,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           },
           {
             "choice": "empty",
@@ -4739,7 +4930,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           },
           {
             "choice": "empty",
@@ -4797,7 +4989,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           },
           {
             "choice": "empty",
@@ -4855,7 +5048,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           },
           {
             "choice": "empty",
@@ -4913,7 +5107,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           }
         ],
         "output_db": -3.4003391
@@ -4948,7 +5143,15 @@
         "pickup_position": 0.09,
         "palm_mute": 0.5,
         "pick_noise": 0.5,
-        "attack_pitch": 4.0
+        "attack_pitch": 4.0,
+        "inharmonicity": null,
+        "fretted_sustain": null,
+        "treble_corner": null,
+        "palm_bridge": null,
+        "second_pickup": null,
+        "pickup_blend": null,
+        "fixed_spots": null,
+        "pluck": null
       },
       "chain": {
         "blocks": [
@@ -5008,7 +5211,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           },
           {
             "choice": "empty",
@@ -5066,7 +5270,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           },
           {
             "choice": "empty",
@@ -5124,7 +5329,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           },
           {
             "choice": "empty",
@@ -5182,7 +5388,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           },
           {
             "choice": "empty",
@@ -5240,7 +5447,8 @@
             "delay_note": "eighth",
             "delay_ms": 350.0,
             "delay_feedback": 0.35,
-            "cabinet": "rock"
+            "cabinet": "rock",
+            "plugin": null
           }
         ],
         "output_db": -3.4003391

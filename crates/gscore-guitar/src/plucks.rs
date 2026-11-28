@@ -16,11 +16,13 @@
 //! embedded in the program; the format is little endian:
 //!
 //! ```text
-//! "GSPK" u16 version (1) u32 direct rate u32 loop rate
+//! "GSPK" u16 version (2) u32 direct rate u32 loop rate f32 loop top Hz
 //! u8 strings, each: f32 open Hz, u8 entries, each:
 //!   u8 fret, f32 velocity (0-1), f32 loop scale, u32 loop length, i16 * length,
 //!   f32 direct scale, u32 direct length, i16 * length
 //! ```
+//!
+//! Version 1 has no loop top: its sets were cut at [`LOOP_TOP`].
 
 use std::sync::{Arc, Mutex};
 
@@ -36,7 +38,7 @@ const ONSET_PASSES: usize = 4;
 /// A pluck's attack is where its sound first reaches this share of its peak.
 const ONSET_SHARE: f32 = 0.2;
 /// The loop part is the recording's own below this frequency (Hz) and fades out by twice
-/// it.
+/// it: the bass's and the electric's sets (a set keeps its own, [`PluckFile::loop_top`]).
 pub const LOOP_TOP: f32 = 1_200.0;
 /// The string's output filters while it plays a recorded pluck (the pluck carries the
 /// colour the model's tone and low cut would give): low cut and tone (Hz), and the tone's
@@ -46,7 +48,7 @@ pub const NEUTRAL_TONE: f32 = 12_000.0;
 pub const NEUTRAL_RESONANCE: f32 = 0.5;
 
 const MAGIC: &[u8; 4] = b"GSPK";
-const VERSION: u16 = 1;
+const VERSION: u16 = 2;
 
 /// The recorded pluck sets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -57,14 +59,20 @@ pub enum PluckSet {
     BassPick,
     /// The electric guitar played with a pick.
     ElectricPick,
+    /// The steel-string acoustic played with the fingers.
+    SteelFinger,
+    /// The steel-string acoustic played with a pick.
+    SteelPick,
 }
 
 impl PluckSet {
     /// Every set.
-    pub const ALL: [PluckSet; 3] = [
+    pub const ALL: [PluckSet; 5] = [
         PluckSet::BassFinger,
         PluckSet::BassPick,
         PluckSet::ElectricPick,
+        PluckSet::SteelFinger,
+        PluckSet::SteelPick,
     ];
 
     /// The file it is made into and embedded from (in `data/plucks`).
@@ -73,6 +81,8 @@ impl PluckSet {
             PluckSet::BassFinger => "bass-finger.gspk",
             PluckSet::BassPick => "bass-pick.gspk",
             PluckSet::ElectricPick => "electric-pick.gspk",
+            PluckSet::SteelFinger => "steel-finger.gspk",
+            PluckSet::SteelPick => "steel-pick.gspk",
         }
     }
 
@@ -81,6 +91,7 @@ impl PluckSet {
         match self {
             PluckSet::BassFinger | PluckSet::BassPick => crate::GuitarModel::Bass,
             PluckSet::ElectricPick => crate::GuitarModel::Electric,
+            PluckSet::SteelFinger | PluckSet::SteelPick => crate::GuitarModel::Steel,
         }
     }
 
@@ -89,6 +100,8 @@ impl PluckSet {
             PluckSet::BassFinger => include_bytes!("../data/plucks/bass-finger.gspk"),
             PluckSet::BassPick => include_bytes!("../data/plucks/bass-pick.gspk"),
             PluckSet::ElectricPick => include_bytes!("../data/plucks/electric-pick.gspk"),
+            PluckSet::SteelFinger => include_bytes!("../data/plucks/steel-finger.gspk"),
+            PluckSet::SteelPick => include_bytes!("../data/plucks/steel-pick.gspk"),
         }
     }
 }
@@ -104,6 +117,15 @@ pub struct RecordedPluck {
     /// cut, or where it was measured to be (see [`PluckBank::load`]). Playback lines the
     /// pluck up on it.
     pub onset: f32,
+    /// How loud it plays on its instrument's strings (the level of its first
+    /// [`LOUDNESS_SECONDS`] after its attack; 0 until measured, see [`PluckBank::load`]).
+    pub loudness: f32,
+    /// How bright its direct part is: its top (3-12 kHz) against its middle (0.2-1.5
+    /// kHz), dB (0 until measured). A take far brighter than the set's others rattled or
+    /// clicked as it was played (a hard open high E's was 19 dB above the set's middle).
+    pub attack_top: f32,
+    /// Its set's loop top, Hz ([`PluckFile::loop_top`]).
+    pub loop_top: f32,
 }
 
 /// One pluck of a set, as the file keeps it (at its own rates).
@@ -131,6 +153,10 @@ pub struct PluckString {
 pub struct PluckFile {
     pub direct_rate: u32,
     pub loop_rate: u32,
+    /// The loop parts are the recording's own below this frequency (Hz), fading out by
+    /// twice it ([`LOOP_TOP`] for the bass and the electric: a humbucker hears little
+    /// above it; higher for an acoustic, whose ringing highs are the recording's too).
+    pub loop_top: f32,
     pub strings: Vec<PluckString>,
 }
 
@@ -142,6 +168,7 @@ impl PluckFile {
         out.extend_from_slice(&VERSION.to_le_bytes());
         out.extend_from_slice(&self.direct_rate.to_le_bytes());
         out.extend_from_slice(&self.loop_rate.to_le_bytes());
+        out.extend_from_slice(&self.loop_top.to_le_bytes());
         out.push(u8::try_from(self.strings.len()).unwrap_or(u8::MAX));
         for string in self.strings.iter().take(usize::from(u8::MAX)) {
             out.extend_from_slice(&string.open.to_le_bytes());
@@ -156,14 +183,23 @@ impl PluckFile {
         out
     }
 
-    /// Reads a file; `None` if it is not one (or of another version).
+    /// Reads a file; `None` if it is not one (or of an unknown version).
     pub fn decode(bytes: &[u8]) -> Option<PluckFile> {
         let mut reader = Reader { bytes, at: 0 };
-        if reader.take(4)? != MAGIC || reader.u16()? != VERSION {
+        if reader.take(4)? != MAGIC {
+            return None;
+        }
+        let version = reader.u16()?;
+        if !(1..=VERSION).contains(&version) {
             return None;
         }
         let direct_rate = reader.u32()?;
         let loop_rate = reader.u32()?;
+        let loop_top = if version >= 2 {
+            reader.f32()?
+        } else {
+            LOOP_TOP
+        };
         let string_count = reader.u8()?;
         let mut strings = Vec::with_capacity(usize::from(string_count));
         for _ in 0..string_count {
@@ -184,16 +220,19 @@ impl PluckFile {
             }
             strings.push(PluckString { open, entries });
         }
-        (direct_rate > 0 && loop_rate > 0).then_some(PluckFile {
-            direct_rate,
-            loop_rate,
-            strings,
-        })
+        (direct_rate > 0 && loop_rate > 0 && loop_top.is_finite() && loop_top > 0.0).then_some(
+            PluckFile {
+                direct_rate,
+                loop_rate,
+                loop_top,
+                strings,
+            },
+        )
     }
 }
 
 /// Samples as a scale and 16-bit values (the loudest at full scale).
-fn encode_samples(out: &mut Vec<u8>, samples: &[f32]) {
+pub(crate) fn encode_samples(out: &mut Vec<u8>, samples: &[f32]) {
     let peak = samples
         .iter()
         .filter(|x| x.is_finite())
@@ -219,37 +258,37 @@ fn encode_samples(out: &mut Vec<u8>, samples: &[f32]) {
     }
 }
 
-struct Reader<'a> {
-    bytes: &'a [u8],
-    at: usize,
+pub(crate) struct Reader<'a> {
+    pub(crate) bytes: &'a [u8],
+    pub(crate) at: usize,
 }
 
 impl<'a> Reader<'a> {
-    fn take(&mut self, count: usize) -> Option<&'a [u8]> {
+    pub(crate) fn take(&mut self, count: usize) -> Option<&'a [u8]> {
         let end = self.at.checked_add(count)?;
         let taken = self.bytes.get(self.at..end)?;
         self.at = end;
         Some(taken)
     }
 
-    fn u8(&mut self) -> Option<u8> {
+    pub(crate) fn u8(&mut self) -> Option<u8> {
         self.take(1)?.first().copied()
     }
 
-    fn u16(&mut self) -> Option<u16> {
+    pub(crate) fn u16(&mut self) -> Option<u16> {
         Some(u16::from_le_bytes(self.take(2)?.try_into().ok()?))
     }
 
-    fn u32(&mut self) -> Option<u32> {
+    pub(crate) fn u32(&mut self) -> Option<u32> {
         Some(u32::from_le_bytes(self.take(4)?.try_into().ok()?))
     }
 
-    fn f32(&mut self) -> Option<f32> {
+    pub(crate) fn f32(&mut self) -> Option<f32> {
         let value = f32::from_le_bytes(self.take(4)?.try_into().ok()?);
         value.is_finite().then_some(value)
     }
 
-    fn samples(&mut self) -> Option<Vec<f32>> {
+    pub(crate) fn samples(&mut self) -> Option<Vec<f32>> {
         let scale = self.f32()?;
         let count = usize::try_from(self.u32()?).ok()?;
         let raw = self.take(count.checked_mul(2)?)?;
@@ -381,6 +420,10 @@ impl Resampler {
 #[derive(Debug, Clone, PartialEq)]
 pub struct PluckBank {
     strings: Vec<BankString>,
+    /// Each recorded strength's median loudness (see [`RecordedPluck::loudness`]).
+    medians: Vec<(f32, f32)>,
+    /// The set's median [`RecordedPluck::attack_top`].
+    median_top: f32,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -397,6 +440,7 @@ impl PluckBank {
     pub fn load(set: PluckSet, sample_rate: u32) -> Option<PluckBank> {
         let mut bank = PluckBank::from_file(&PluckFile::decode(set.bytes())?, sample_rate)?;
         bank.measure_onsets(set.instrument().strings(), sample_rate);
+        bank.measure_loudness(set.instrument().strings(), sample_rate);
         Some(bank)
     }
 
@@ -420,9 +464,11 @@ impl PluckBank {
                 frequency,
                 1.0,
                 1.0,
-                onset,
-                &pluck.excitation,
-                &pluck.direct,
+                &RecordedPluck {
+                    onset,
+                    ..pluck.clone()
+                },
+                crate::PluckColour::default(),
             );
             let mut out = vec![0.0_f32; until.saturating_add(smooth)];
             for block in out.chunks_mut(64) {
@@ -470,6 +516,72 @@ impl PluckBank {
         }
     }
 
+    /// Measures how loud each pluck plays on strings of `model` (see
+    /// [`RecordedPluck::loudness`]), and each strength's median. Renders every pluck once:
+    /// done with the loading, never on the audio thread.
+    pub fn measure_loudness(&mut self, model: crate::StringModel, sample_rate: u32) {
+        let rate = sample_rate as f32;
+        let length = ((PRE_SECONDS + LOUDNESS_SECONDS) * rate) as usize;
+        for string in &mut self.strings {
+            let open = string.open;
+            for (fret, _, pluck) in &mut string.entries {
+                let frequency = open * (f32::from(*fret) / 12.0).exp2();
+                let mut voice = crate::StringVoice::new(rate, 25.0, model);
+                voice.set_open(open);
+                voice.pluck_recorded_onset(
+                    frequency,
+                    1.0,
+                    1.0,
+                    pluck,
+                    crate::PluckColour::default(),
+                );
+                let mut out = vec![0.0_f32; length];
+                for block in out.chunks_mut(64) {
+                    voice.render(block);
+                }
+                let heard = out.get((PRE_SECONDS * rate) as usize..).unwrap_or_default();
+                let power = heard.iter().map(|x| x * x).sum::<f32>() / heard.len().max(1) as f32;
+                pluck.loudness = power.sqrt();
+                pluck.attack_top = attack_top(&pluck.direct, rate);
+            }
+        }
+        let mut tops: Vec<f32> = self
+            .strings
+            .iter()
+            .flat_map(|string| &string.entries)
+            .map(|(_, _, pluck)| pluck.attack_top)
+            .collect();
+        tops.sort_by(f32::total_cmp);
+        self.median_top = tops.get(tops.len() / 2).copied().unwrap_or(0.0);
+        let mut strengths: Vec<f32> = Vec::new();
+        for (_, velocity, _) in self.strings.iter().flat_map(|string| &string.entries) {
+            if !strengths
+                .iter()
+                .any(|known| (known - velocity).abs() < 1e-3)
+            {
+                strengths.push(*velocity);
+            }
+        }
+        self.medians = strengths
+            .into_iter()
+            .filter_map(|strength| {
+                let mut levels: Vec<f32> = self
+                    .strings
+                    .iter()
+                    .flat_map(|string| &string.entries)
+                    .filter(|(_, velocity, pluck)| {
+                        (velocity - strength).abs() < 1e-3 && pluck.loudness > 0.0
+                    })
+                    .map(|(_, _, pluck)| pluck.loudness)
+                    .collect();
+                levels.sort_by(f32::total_cmp);
+                levels
+                    .get(levels.len() / 2)
+                    .map(|median| (strength, *median))
+            })
+            .collect();
+    }
+
     /// The embedded `set` at `sample_rate`, shared: made the first time it is asked for at
     /// that rate, then the same for every engine (a lock and maybe the loading: never on
     /// the audio thread).
@@ -508,6 +620,9 @@ impl PluckBank {
                                 excitation: loop_part.run(&entry.excitation),
                                 direct: direct_part.run(&entry.direct),
                                 onset: PRE_SECONDS * sample_rate as f32,
+                                loudness: 0.0,
+                                attack_top: 0.0,
+                                loop_top: file.loop_top,
                             },
                         )
                     })
@@ -515,7 +630,11 @@ impl PluckBank {
             })
             .filter(|string| !string.entries.is_empty())
             .collect();
-        (!strings.is_empty()).then_some(PluckBank { strings })
+        (!strings.is_empty()).then_some(PluckBank {
+            strings,
+            medians: Vec::new(),
+            median_top: 0.0,
+        })
     }
 
     /// The pluck for a note on the string whose open pitch is `open` (Hz), at `fret`,
@@ -552,7 +671,105 @@ impl PluckBank {
         let speed = open / string.open * (semitones / 12.0).exp2();
         Some((pluck, velocity / recorded_velocity, speed))
     }
+
+    /// Like [`PluckBank::choose`] for a strummed note: the nearest string and fret, but of
+    /// its plucks played at least about as hard as the note (strumming puts more into the
+    /// strings than an aimed note) the `turn`th, so a strum's strings and repeated strums
+    /// do not all take the same take (one odd take was heard on every stroke of a chord,
+    /// 2026-11-28). Scaled to the note's strength.
+    pub fn choose_strong(
+        &self,
+        open: f32,
+        fret: u8,
+        velocity: f32,
+        turn: usize,
+    ) -> Option<(&RecordedPluck, f32, f32)> {
+        let (nearest, _, speed) = self.choose(open, fret, velocity)?;
+        let velocity = if velocity.is_finite() {
+            velocity.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        // The same string and fret as `choose` took: the entries beside its pluck.
+        let string = self.strings.iter().find(|string| {
+            string
+                .entries
+                .iter()
+                .any(|(_, _, pluck)| std::ptr::eq(pluck, nearest))
+        })?;
+        let fret = string
+            .entries
+            .iter()
+            .find(|(_, _, pluck)| std::ptr::eq(pluck, nearest))
+            .map(|(fret, ..)| *fret)?;
+        let clean = |pluck: &RecordedPluck| pluck.attack_top <= self.median_top + NOISY_TOP_DB;
+        let any_clean = string.entries.iter().any(|(entry_fret, recorded, pluck)| {
+            *entry_fret == fret && *recorded >= velocity - STRONG_MARGIN && clean(pluck)
+        });
+        // Strong enough, and not a take that rattled (unless every one did).
+        let strong = |(entry_fret, recorded, pluck): &&(u8, f32, RecordedPluck)| {
+            *entry_fret == fret
+                && *recorded >= velocity - STRONG_MARGIN
+                && (clean(pluck) || !any_clean)
+        };
+        let count = string.entries.iter().filter(strong).count();
+        let (_, recorded, pluck) = string
+            .entries
+            .iter()
+            .filter(strong)
+            .nth(turn.checked_rem(count)?)?;
+        // As loud as the set's plucks of its strength (a strum strikes every string about
+        // alike; the recordings' single notes were not: the high E's soft, an open G's
+        // medium take odd): within [`EVEN_OUT_DB`].
+        let even = self
+            .medians
+            .iter()
+            .find(|(strength, _)| (strength - recorded).abs() < 1e-3)
+            .filter(|_| pluck.loudness > 0.0)
+            .map_or(1.0, |(_, median)| {
+                let limit = 10.0_f32.powf(EVEN_OUT_DB / 20.0);
+                (median / pluck.loudness).clamp(1.0 / limit, limit)
+            });
+        Some((pluck, velocity / recorded * even, speed))
+    }
 }
+
+/// How much brighter than the set's middle a take's attack may be and still be strummed
+/// (dB, see [`RecordedPluck::attack_top`]): a rattling take on every other stroke sounded
+/// like a strip of paper between the strings (the owner, 2026-11-28).
+const NOISY_TOP_DB: f32 = 8.0;
+
+/// `direct`'s top (3-12 kHz) against its middle (0.2-1.5 kHz), dB.
+fn attack_top(direct: &[f32], rate: f32) -> f32 {
+    let band = |low: f32, high: f32| {
+        let mut filters = [
+            Biquad::highpass(rate, low, 0.707),
+            Biquad::highpass(rate, low, 0.707),
+            Biquad::lowpass(rate, high, 0.707),
+            Biquad::lowpass(rate, high, 0.707),
+        ];
+        direct
+            .iter()
+            .map(|x| {
+                let y = filters
+                    .iter_mut()
+                    .fold(*x, |value, filter| filter.process(value));
+                y * y
+            })
+            .sum::<f32>()
+    };
+    10.0 * (band(3_000.0, 12_000.0).max(1e-20) / band(200.0, 1_500.0).max(1e-20)).log10()
+}
+
+/// How long after its attack a pluck's loudness is measured (seconds).
+const LOUDNESS_SECONDS: f32 = 0.3;
+/// How far a strummed note's pluck is evened out to its strength's median loudness, at
+/// most (dB).
+const EVEN_OUT_DB: f32 = 9.0;
+
+/// How much softer than a strummed note a pluck it takes may have been played (see
+/// [`PluckBank::choose_strong`]).
+const STRONG_MARGIN: f32 = 0.1;
 
 /// The string's output filters for a recorded pluck at `sample_rate`: low cut and tone.
 pub(crate) fn neutral_filters(sample_rate: f32, low_cut_q: f32) -> (Biquad, Biquad) {
@@ -581,6 +798,7 @@ mod tests {
         PluckFile {
             direct_rate: 48_000,
             loop_rate: 12_000,
+            loop_top: LOOP_TOP,
             strings: vec![
                 PluckString {
                     open: 41.2,
@@ -609,6 +827,48 @@ mod tests {
         let mut truncated = file.encode();
         truncated.truncate(truncated.len() - 3);
         assert!(PluckFile::decode(&truncated).is_none());
+    }
+
+    #[test]
+    fn a_strum_leaves_out_the_takes_that_rattled() {
+        // The acoustic's hard open high E rattled (its attack's top 19 dB above the set's
+        // middle): strummed, the string takes its clean takes only.
+        let bank = PluckBank::load(PluckSet::SteelPick, 48_000).unwrap();
+        for open in [82.41, 110.0, 146.83, 196.0, 246.94, 329.63] {
+            for fret in [0_u8, 2, 3] {
+                for turn in 0..4 {
+                    let (pluck, ..) = bank.choose_strong(open, fret, 0.62, turn).unwrap();
+                    let clean =
+                        bank.strings.iter().flat_map(|string| &string.entries).any(
+                            |(_, _, other)| other.attack_top <= bank.median_top + NOISY_TOP_DB,
+                        );
+                    assert!(
+                        pluck.attack_top <= bank.median_top + NOISY_TOP_DB || !clean,
+                        "{open} Hz fret {fret} turn {turn}: {:.1} dB over the middle",
+                        pluck.attack_top - bank.median_top
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_strummed_note_takes_the_strong_plucks_in_turn() {
+        let bank = PluckBank::from_file(&file(), 48_000).unwrap();
+        let level = |pluck: &RecordedPluck| pluck.direct[0];
+        // The open low E at 0.4: its plucks at 0.4 and 0.9 by turns, each scaled to 0.4.
+        let (a, amplitude_a, _) = bank.choose_strong(41.2, 0, 0.4, 0).unwrap();
+        let (b, amplitude_b, _) = bank.choose_strong(41.2, 0, 0.4, 1).unwrap();
+        assert!((level(a) - level(b)).abs() > 0.05);
+        assert!((amplitude_a * 0.4 - 0.4).abs() < 1e-3 || (amplitude_a * 0.9 - 0.4).abs() < 1e-3);
+        assert!((amplitude_b * 0.4 - 0.4).abs() < 1e-3 || (amplitude_b * 0.9 - 0.4).abs() < 1e-3);
+        let (c, ..) = bank.choose_strong(41.2, 0, 0.4, 2).unwrap();
+        assert!((level(a) - level(c)).abs() < 1e-6, "round again");
+        // Hard: only the hard pluck is strong enough.
+        for turn in 0..3 {
+            let (pluck, amplitude, _) = bank.choose_strong(41.2, 0, 0.9, turn).unwrap();
+            assert!((level(pluck) + 0.2).abs() < 1e-3 && (amplitude - 1.0).abs() < 1e-6);
+        }
     }
 
     #[test]

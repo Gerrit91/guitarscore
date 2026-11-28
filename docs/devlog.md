@@ -7541,3 +7541,80 @@ saved sounds get their kind's style.
 - Rechecked after the fixes: `gscore-cli audit` on the corpus's GP7/GP8 files, the owner's
   testdata and the band files (165 files): 0 losses; all 243 corpus and testdata files
   convert to GP7 without a song difference.
+
+## 2026-11-28 — M22: the acoustic fitted to the owner's recordings
+
+- Recordings `acoustic1` (outside the repo) checked: all eight tabs, pickup and microphone
+  sample-aligned, no clipping or gate; pickup floor -73 dBFS; one note missing (01, high E
+  fret 5 soft).
+- Steel preset loop fitted to the pickup (per-partial decay and inharmonicity, then band
+  decay): sustain 20 s, exponent 0.095, brilliance 4.7 s, treble corner 1440 Hz, fretted
+  sustain 0.67, second 0.75, detune 0.89, inharmonicity 1e-4; plays recorded picked plucks.
+- Pluck sets `steel-pick` (53) and `steel-finger` (6). Pluck file version 2 keeps each set's
+  loop top (acoustic 6 kHz; v1 files read as 1.2 kHz); `RecordedPluck::loop_top`,
+  `StringVoice::pluck_recorded_onset` takes the pluck. Single notes through the engine:
+  every band within about 2 dB of the pickup (were 15-23 dB dark above 2.4 kHz at 1.2 kHz).
+- Cab block built-in "Miked acoustic": the body measured as microphone over pickup, a
+  table of gains made into a minimum-phase response (`measured_body_response`); the
+  pickup through it within about 3 dB of the microphone from 100 Hz to 2.5 kHz.
+- Fixed: the `plucks` example's measuring click was silenced by the pluck fade-in, so
+  regenerated sets came out near silent; committed sets unaffected.
+- Open: chords' highs die 10-20 dB early after 2 s (string coupling); the air-borne pick
+  noise above 4 kHz; the owner's ear on `preview-acoustic`. Details in
+  `docs/guitar-modelling.md`.
+
+## 2026-11-28 — M22: acoustic plucks brighter, strums lifted
+
+- Owner: C (recorded plucks + fitted strings + measured body) far better than before;
+  single notes good, chords and strums too dull. Measured: carried plucks (frets 1-3) and
+  dynamics are not the cause; string coupling is worth 2-3 dB late; the model's strums had
+  the real top but 5-7 dB more body. Recorded plucks get a `lift` (high shelf at 2 kHz):
+  acoustic +3 dB, strummed notes +9 dB. Dry strums and chords now within about 5 dB of
+  the pickup per third octave.
+- Open: the air-borne stroke burst (above 5 kHz, 84-96 % of the microphone's energy on
+  strums, not in the pickup); listening set `preview-acoustic/v2`.
+
+## 2026-11-28 — M22: the acoustic's stroke air
+
+- Each brush stroke on a steel track whose chain plays "Miked acoustic" brings recorded
+  air: what the owner's microphone heard of a strum beyond what the pickup explains, above
+  1.5 kHz, 16 clips (8 down, 8 up), kept divided by the measured body so the Cab block
+  restores it. `StrokeAir` (file "GSAR"), `StringVoice::add_air`, `Chain::hears_air`,
+  `SynthEngine::set_chain` tells the strings. Strumming through the engine within about
+  3 dB of the microphone per third octave (was 8-16 dB short above 2.5 kHz).
+- `PlayedNote::brushed` (wire flag bit 32): only brush strokes count as strums, for the
+  air and the strum lift (a pick stroke's direction on a single note set `stroke` too).
+- Open: single picked notes have no air (the microphone hears their pick through the air
+  too: 30-60 % of its top); hard strums through the measured body without a compressor
+  run about 6 dB hot (a track clips above full scale before its pan).
+
+## 2026-11-28 — M22: acoustic single-note air, evened strums, brighter plucks
+
+- Air for single picked notes (24 clips from 01), all air pitch-free, a stroke's air
+  scaled by its size; air file now `steel-air.gsar` (kinds down/up/single, open string).
+- Strummed notes (brush stroke, or 3+ notes at once without a stroke) take the strong
+  plucks by turns, evened to the set's median loudness (`PluckBank::choose_strong`,
+  `RecordedPluck::loudness`). The D chord's 7-12 dB excess came from one odd recorded take
+  on every stroke; the recording's D was also a D/A.
+- `PluckColour` replaces the lift: shelf at 5 kHz (+6, strums +8) and -6 dB at 4.2 kHz.
+  Against the microphone, referenced to the mids: within a few dB up to 14 kHz.
+
+## 2026-11-28 — M22: acoustic strumming without rattling takes
+
+- Owner: notes and chords great, strumming like paper between the strings, rustling.
+  Strums leave out takes whose attack is more than 8 dB brighter than the set's median
+  (`RecordedPluck::attack_top`); the stroke air is the recorded residual with its phase,
+  only its pitched lines flattened (noise synthesis had made the clicks hiss).
+- Listening set `preview-acoustic/v5` (with a no-air variant to tell the two apart).
+
+## 2026-11-28 — M22: the acoustic's built-in tone
+
+- Program 25 (Steel String Guitar, built-in tone "Steel Fingerpicked") now starts on the
+  fitted acoustic: the fitted steel strings with recorded picked plucks; Cab "Miked
+  acoustic" with its low cut at 60 Hz (the string block's low cut does not act on
+  recorded plucks); EQ -3.5 dB at 220 Hz, -2.8 dB at 1020 Hz, +2.5 dB high shelf at
+  4 kHz (the owner's); Compressor attack 0.05 ms, release 300 ms, mix 0.9, ratio 4,
+  input -12 dB. Levelled with `cargo xtask tones normalize --tone` (string level 0.6,
+  output +1.4 dB); the other tones' levels untouched (the import writes their newer
+  fields as nulls, which read as before).
+

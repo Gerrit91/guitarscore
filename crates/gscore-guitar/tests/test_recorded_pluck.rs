@@ -296,6 +296,11 @@ fn every_recorded_pluck_has_its_attack_on_its_note() {
         ),
         (PluckSet::BassPick, &[41.2, 55.0, 73.42, 98.0][..]),
         (PluckSet::BassFinger, &[41.2, 55.0, 73.42, 98.0][..]),
+        (
+            PluckSet::SteelPick,
+            &[82.41, 110.0, 146.83, 196.0, 246.94, 329.63][..],
+        ),
+        (PluckSet::SteelFinger, &[82.41, 146.83, 246.94][..]),
     ] {
         let bank = PluckBank::load(set, RATE as u32).unwrap();
         let model = set.instrument().strings();
@@ -309,9 +314,8 @@ fn every_recorded_pluck_has_its_attack_on_its_note() {
                         open * (f32::from(fret) / 12.0).exp2(),
                         amplitude,
                         speed,
-                        pluck.onset,
-                        &pluck.excitation,
-                        &pluck.direct,
+                        pluck,
+                        gscore_guitar::PluckColour::default(),
                     );
                     let mut out = vec![0.0_f32; 9_600];
                     for block in out.chunks_mut(BLOCK) {
@@ -363,4 +367,106 @@ fn a_ringing_note_sounds_on_until_shortly_before_the_next() {
         still > 0.7 * before,
         "the old note rings on: {still} against {before}"
     );
+}
+
+#[test]
+fn a_lifted_pluck_rings_brighter_and_keeps_its_low_end() {
+    // A strummed acoustic string leaves the pick brighter than a single aimed note
+    // (2026-11-28): its pluck's highs are lifted by a shelf, the loop part and the direct
+    // part alike, and the string rings on with them.
+    use gscore_guitar::{LIFT_CORNER, PRE_SECONDS, PluckBank, PluckSet};
+    let bank = PluckBank::load(PluckSet::SteelPick, RATE as u32).unwrap();
+    let model = PluckSet::SteelPick.instrument().strings();
+    let (pluck, amplitude, speed) = bank.choose(146.83, 0, 0.62).unwrap();
+    let play = |lift: f32| {
+        let mut voice = StringVoice::new(RATE, 25.0, model);
+        voice.set_open(146.83);
+        voice.pluck_recorded_onset(
+            146.83,
+            amplitude,
+            speed,
+            pluck,
+            gscore_guitar::PluckColour {
+                lift,
+                presence: 0.0,
+            },
+        );
+        let mut out = vec![0.0_f32; 48_000];
+        for block in out.chunks_mut(BLOCK) {
+            voice.render(block);
+        }
+        out
+    };
+    // The level of `out` from 0.05 to 0.22 s after the note between `low` and `high` Hz:
+    // every bin there (the overtones up high are stretched off the harmonic series).
+    let band = |out: &[f32], low: f32, high: f32| {
+        const LENGTH: usize = 8_192;
+        let from = ((PRE_SECONDS + 0.05) * RATE) as usize;
+        let part = &out[from..from + LENGTH];
+        let step = RATE / LENGTH as f32;
+        let mut power = 0.0_f64;
+        let mut f = low;
+        while f < high {
+            let w = std::f64::consts::TAU * f64::from(f) / f64::from(RATE);
+            let (mut re, mut im) = (0.0, 0.0);
+            for (i, &x) in part.iter().enumerate() {
+                let hann = 0.5 - 0.5 * (std::f64::consts::TAU * i as f64 / LENGTH as f64).cos();
+                re += f64::from(x) * hann * (w * i as f64).cos();
+                im += f64::from(x) * hann * (w * i as f64).sin();
+            }
+            power += re * re + im * im;
+            f += step;
+        }
+        10.0 * power.max(1e-30).log10() as f32
+    };
+    let (plain, lifted) = (play(0.0), play(6.0));
+    // Well above the shelf's corner, the lift's 6 dB.
+    let (low, high) = (1.25 * LIFT_CORNER, 2.2 * LIFT_CORNER);
+    let highs = band(&lifted, low, high) - band(&plain, low, high);
+    let lows = band(&lifted, 100.0, 500.0) - band(&plain, 100.0, 500.0);
+    assert!((4.5..7.5).contains(&highs), "highs {highs:.1} dB");
+    assert!(lows.abs() < 1.0, "lows {lows:.1} dB");
+}
+
+#[test]
+fn stroke_air_is_heard_once_beside_the_pluck() {
+    // A stroke's air goes in with its first string's pluck: heard once, as it is, lined up
+    // as the pluck is, never ringing in the string.
+    use gscore_guitar::{PluckBank, PluckSet};
+    let bank = PluckBank::load(PluckSet::SteelPick, RATE as u32).unwrap();
+    let model = PluckSet::SteelPick.instrument().strings();
+    let (pluck, amplitude, speed) = bank.choose(82.41, 0, 0.62).unwrap();
+    let air: Vec<f32> = (0..9_600)
+        .map(|i| if i == 2_400 { 0.5 } else { 0.0 })
+        .collect();
+    let play = |with_air: bool| {
+        let mut voice = StringVoice::new(RATE, 25.0, model);
+        voice.set_open(82.41);
+        voice.pluck_recorded_onset(
+            82.41,
+            amplitude,
+            speed,
+            pluck,
+            gscore_guitar::PluckColour::default(),
+        );
+        if with_air {
+            voice.add_air(&air, 2.0);
+        }
+        let mut out = vec![0.0_f32; 24_000];
+        for block in out.chunks_mut(BLOCK) {
+            voice.render(block);
+        }
+        out
+    };
+    let (with, without) = (play(true), play(false));
+    let difference: Vec<f32> = with.iter().zip(&without).map(|(a, b)| a - b).collect();
+    let (at, peak) = difference
+        .iter()
+        .enumerate()
+        .fold((0, 0.0_f32), |best, (i, x)| {
+            if x.abs() > best.1 { (i, x.abs()) } else { best }
+        });
+    assert_eq!(at, 2_400, "lined up as the pluck");
+    assert!(peak > 0.5, "heard: {peak}");
+    assert!(rms(&difference[9_600..]) < 1e-6, "once");
 }

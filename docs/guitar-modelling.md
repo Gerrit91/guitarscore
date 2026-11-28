@@ -554,6 +554,126 @@ example from `data/plucks/manifest.txt`, played by `gscore-audio`'s `guitars::re
   whose string knobs differ much from the preset the plucks were taken with plays them
   less exactly.
 
+## The steel-string acoustic fitted, with recorded plucks and a measured body (2026-11-28)
+
+The owner's acoustic recordings (`acoustic1`, outside the repo: a steel-string acoustic
+with an under-saddle pickup, 80/20 bronze strings 10-47, a heavy pick 11 cm from the
+saddle; the pickup through an RNDI and a large-diaphragm microphone recorded together, all
+eight tabs). The pickup hears what the string model makes; the microphone what the body
+and the air make of it.
+
+- **The recordings.** Complete and on the grid (01 from 13.37 s, one note a bar pair; one
+  note missing: the high E at fret 5, soft). No clipping, no gate (zeros only before the
+  first event). The pickup's floor is about -73 dBFS, 15 dB above the electric's DI (the
+  soft notes lie within 20-30 dB of it), the microphone's about -62 dBFS before playing
+  and -74 later. Dynamics p to ff about 14 dB; tuning within ±10 cents (fret 12 up to +16).
+- **The loop** (the Steel preset), fitted to the 18 medium notes of `01`: first on each
+  partial's decay and the inharmonicity (render_notes, `model=steel`), then on each band's
+  decay from 0.05-0.3 s to 0.3-1.5 s and 1.5-4 s. Sustain 20 s (the knob's top; the
+  exponent 0.095: the guitar rings long on every string), brilliance 4.7 s, treble corner
+  1440 Hz, fretted sustain 0.67, second vibration 0.75 (detune 0.89 cents), inharmonicity
+  1e-4 (measured: low E 1.0e-4, A 6e-5, D 3e-5, the plain strings below 2e-5; fretted notes
+  more, as the pitch rule has it). Each band's late decay now within 0 to 4 dB of the
+  pickup's (the old preset died 3-7 dB too soon in the lows and mids). The strike's knobs
+  (the computed pluck's) are unchanged.
+- **Recorded plucks** for the acoustic: picked (six strings, open, 5 and 12, p, mf, ff; 53
+  plucks) and with the fingers (low E, D and B, open and fret 5). The preset plays the
+  picked ones. A set now keeps its own **loop top** (pluck file version 2; version 1 reads
+  as 1.2 kHz): the acoustic's is 6 kHz, its loop part at 24 kHz. Cut at 1.2 kHz like the
+  electric's, its notes rang 15-23 dB too dark above 2.4 kHz for their first second and a
+  half (an electric's humbucker hears little up there; an acoustic's ringing highs are the
+  recording's too). At 6 kHz, through the engine, every band of every window of the single
+  notes is within about 2 dB of the pickup's (1.2-2.4 kHz rings about 6 dB long after 1.5
+  s). The extraction also waits for the note to rise above the noise before it (the soft
+  notes' 5 % lay within the acoustic's noise).
+- **The measured body** (Cab block, built-in "Miked acoustic",
+  `gscore_guitar::measured_body_response`): the ratio of microphone to pickup over six
+  recordings (energy-weighted, so the strings' own partials carry it), kept as gains at
+  every 24th of an octave from 40 Hz (a 12th above 500 Hz, a 6th above 2 kHz), made into a
+  minimum-phase response once. The air resonance at 100 Hz, about 9 dB over 160 Hz and
+  25-30 dB over the mids (250 Hz to 2 kHz), a lift around 3.6 kHz, falling above 6 kHz. The
+  bridge taps of `07` agree from 90 Hz up (the air resonance within 0.5 dB). Through it the
+  pickup's recordings come within about 3 dB of the microphone's from 100 Hz to 2.5 kHz in
+  every third octave. The computed Acoustic body stays as it was (saved tones keep their
+  sound).
+- **Brighter plucks, strums lifted most** (after the owner's listening: single notes good,
+  chords and strums too dull, "more air in the real signal"). Played as recorded, the
+  model's strums had the real strums' top but 5-7 dB more body (absolute, on the
+  pickup): a strummed string leaves the pick brighter than an aimed single note, and
+  strumming puts more into the guitar (the owner: the pick is not held back, an acoustic
+  is very dynamic, its tone runs through a compressor anyway). So the body is kept and
+  the top raised: every acoustic recorded pluck gets a high shelf (2 kHz) of +3 dB, a
+  note struck by a stroke +9 dB (`StringVoice::pluck_recorded_onset`'s `lift`, chosen in
+  `guitars::recorded`). Against the pickup, the strums and chords now match within about
+  5 dB in every third octave (they were 8-11 dB short above 2.5 kHz), single notes within
+  2 dB; the strums come out about 6 dB louder than played, which a compressor takes.
+  Against the microphone, through the measured body, strums gained 6-9 dB above 2.5 kHz;
+  what is left (about 9 dB at 2.5 kHz, 15 dB at 10 kHz) is the air-borne part: on strums
+  84-96 % of the microphone's energy above 5 kHz is not explained by the pickup at all,
+  coming in a burst 10-50 ms after each stroke that fades over about 150 ms (the pick
+  sweeping the strings, heard through the air).
+- **Stroke air** (the owner: studio records mic acoustics for a reason; the microphone is
+  the target). `gscore_guitar::StrokeAir`, `data/air/steel-strokes.gsar`: 8 down and 8 up
+  strokes of the owner's strumming (06, all four chords). For each, the microphone less
+  the pickup through the measured complex ratio of the two (phase and all), high-passed at
+  1.5 kHz (zero phase), from 40 ms before the stroke to 200 ms after, faded in over 2 ms
+  and out over 30 ms; then divided by the measured body (and its level offset) and scaled
+  like the picked pluck set, so it goes in beside the strings and the Cab block makes it
+  the microphone's again (round trip within 9 %). In the 200 ms after a stroke that
+  residual is 69 % of the microphone's energy above 1.5 kHz. A stroke's first string
+  carries its clip (`StringVoice::add_air`, into its pluck's direct part), the clips of
+  each direction taken in turn, at 2.5 times the recording's balance with its strings
+  (the strummed strings play louder than recorded: their lift), scaled by velocity. Only
+  brush strokes (`PlayedNote::brushed`: a pick stroke's direction on a single note and an
+  arpeggio are no strum; the strum lift now keys on it too) and only where the track's
+  chain plays the measured body (`Chain::hears_air`: a Cab block on it, in and not all
+  dry; elsewhere the air would come out wrongly coloured). Through the engine, the
+  strumming now matches the microphone within about 3 dB in every third octave (was 8-16
+  dB short from 2.5 kHz up), compressed or not; chords within about 5 dB.
+- **Single-note air, evened strums, brighter (owner: "something wrong in the strumming,
+  especially the D chord: high frequencies that should not be there"; "a bit brighter to
+  match the mic").** Found: the D chord's strings were 7-12 dB strong from 630 Hz up
+  against the microphone. Strummed notes all took the single mf pluck of their string and
+  fret, and the recordings' single notes are uneven (the open G's mf take 15-20 dB darker
+  and mid-heavy against its p and ff, the high E's played soft): one odd take on every
+  stroke. Strummed notes (a brush stroke, or three or more notes at once with no stroke
+  written; an arpeggio is none) now take the plucks at least about as strong as the note
+  by turns (`PluckBank::choose_strong`), evened out to the set's median loudness for their
+  strength within 9 dB (`RecordedPluck::loudness`, measured as the set loads). The real D
+  bar also had the open A ringing along (110 Hz, a D/A): the tab's four-string D is
+  thinner than the recording's by nature. The air: made pitch-free (the residual still
+  held its own chord's overtones, wrong on another chord; now the same short-time
+  spectrum smoothed over a sixth of an octave with random phase); a stroke's air scaled
+  by its size ((strings/6)^0.75, measured: G, C, D strokes 0, -1.4, -2.8 dB); single
+  picked notes bring their own (24 clips from `01`: every string, open and fret 5, mf and
+  ff; nearest string and strength; 1.5 times the recording's balance). The pluck colour
+  (`PluckColour`): a high shelf at 5 kHz, +6 dB on every acoustic pluck, +8 on a strummed
+  one, and -6 dB at 4.2 kHz (the plucks through the body were 6-9 dB strong there against
+  the microphone everywhere). Referenced to the mids (630 Hz-1.6 kHz), strums, chords and
+  notes now sit within a few dB of the microphone up to 14 kHz; single strums scatter by
+  up to 10 dB around 4 kHz with the plucks they draw.
+- **Strumming without rattling takes (owner on the result: "a paper strip between the
+  strings, a rustling sound").** Strums took the hard takes by turns, and several of the
+  recorded single notes rattled or clicked as played (the hard open high E's attack 19 dB
+  brighter than the set's middle; the soft high E's evened up by 9 dB on top). Each pluck's
+  attack brightness is measured as the set loads (`RecordedPluck::attack_top`: its direct
+  part's 3-12 kHz against 0.2-1.5 kHz); strums leave out takes more than 8 dB above the
+  set's median when a clean one exists. The stroke air is the recorded residual again,
+  its phase kept (random phase had turned the pick's clicks into hiss); only its narrow
+  lines are taken down to 1.5 times the median spectrum around them (1024-point frames).
+  The single notes' air stays pitch-free noise (the owner found the notes good).
+- **Known.** Above 4 kHz the microphone also hears the pick and the strum through the air
+  (up to 10 dB more on strums than the pickup's notes give through the body). A hard open
+  G rattles (its highs 20 dB above the other notes; no model of it). Late in a strummed
+  chord (2-5 s) the model's highs above 2.5 kHz are 10-20 dB under the pickup's, though
+  single notes match: likely the strings ringing together through the bridge, which the
+  model does not couple. The built-in acoustic tones carry their own string knobs, so
+  they play the recorded plucks on loops they were not taken with.
+- **Found on the way:** the `plucks` example measured the string's response with a click
+  at the pluck's first sample, which the recorded pluck's 2 ms fade-in (fc77788) silenced:
+  regenerating any set gave near silence. The click now comes after the pre-roll. The sets
+  made before were not affected (regenerated, they match within 0.4 % of their level).
+
 ## The effect chain (2026-11-06)
 
 - **The board** (owner's design): per kind of string, six boxes in a fixed row joined by

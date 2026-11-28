@@ -9,12 +9,14 @@
 //! `~/Documents/Reference Recordings`); `OUT` defaults to `crates/gscore-guitar/data/plucks`.
 //! The notes are listed in `data/plucks/manifest.txt`.
 //!
-//! For each note: its onset (the first sample above 5 % of its peak) and its pitch are
+//! For each note: its onset (the first sample above 5 % of its peak and above the noise
+//! before it) and its pitch are
 //! found; the string model the note is played on (the instrument's preset, with the
 //! neutral output filters a recorded pluck plays through) is measured with a strong click
 //! (a lone weak one would make the voice switch itself off as silent before the wave
 //! comes round); the note, from [`PRE_SECONDS`] before its onset, is divided by that
-//! response below `LOOP_TOP` (fading out by twice it): the loop part, its first 75 ms
+//! response below the set's loop top (fading out by twice it; `LOOP_TOP` on the bass and
+//! the electric, 6 kHz on the acoustic): the loop part, its first 75 ms
 //! after the pre-roll kept. What the loop part plays back is taken from the note: the
 //! rest of the real attack is the direct part, its first 60 ms after the pre-roll kept.
 //! A set is scaled so that its pluck for the tone tool's reference note (an A2 at velocity
@@ -51,8 +53,6 @@ const RATE_F: f32 = 48_000.0;
 /// The analysis length (5.5 s): long enough for the string's response to have died
 /// down a long way.
 const N: usize = 1 << 18;
-/// The loop part's rate in the file (it holds nothing above `2 * LOOP_TOP`).
-const LOOP_RATE: u32 = 12_000;
 /// What is kept after the pre-roll: the loop part, the direct part (seconds).
 const LOOP_KEEP: f32 = 0.075;
 const DIRECT_KEEP: f32 = 0.06;
@@ -225,7 +225,12 @@ fn recorded(
 /// The string's response to a click, as a spectrum.
 fn response(model: StringModel, open: f32, f: f32) -> Vec<Complex> {
     const CLICK: f32 = 1.0e4;
-    let h: Vec<f32> = recorded(model, open, f, &[CLICK], &[], N)
+    // The click comes after the pre-roll: a pluck fades in over its first samples (a click
+    // at the start would be silenced), and the response is taken from the click on.
+    let pre = (PRE_SECONDS * RATE_F) as usize;
+    let mut click = vec![0.0_f32; pre + 1];
+    click[pre] = CLICK;
+    let h: Vec<f32> = recorded(model, open, f, &click, &[], pre + N)[pre..]
         .iter()
         .map(|x| x / CLICK)
         .collect();
@@ -253,12 +258,12 @@ fn pitch(x: &[f32], nominal: f32) -> f32 {
 }
 
 /// The loop part and the direct part of `note` (from the pre-roll on).
-fn extract(model: StringModel, open: f32, f: f32, note: &[f32]) -> (Vec<f32>, Vec<f32>) {
+fn extract(model: StringModel, open: f32, f: f32, note: &[f32], top: f32) -> (Vec<f32>, Vec<f32>) {
     let pre = (PRE_SECONDS * RATE_F) as usize;
     let hs = response(model, open, f);
     let os = spectrum(note);
     let bin = f64::from(RATE) / N as f64;
-    let top = f64::from(LOOP_TOP);
+    let top = f64::from(top);
     let peak = hs.iter().map(|(r, i)| r * r + i * i).fold(0.0, f64::max);
     let mut e: Vec<Complex> = hs
         .iter()
@@ -318,6 +323,24 @@ fn extract(model: StringModel, open: f32, f: f32, note: &[f32]) -> (Vec<f32>, Ve
     (e, d)
 }
 
+/// How high the set's loop part is the recording's own, Hz, and its rate in the file (it
+/// holds nothing above twice the top). The acoustic's ringing highs are its recording's
+/// too: cut at 1.2 kHz, its notes rang 15 to 23 dB too dark above 2.4 kHz in their first
+/// second and a half (2026-11-28).
+fn loop_top(set: PluckSet) -> f32 {
+    match set {
+        PluckSet::SteelFinger | PluckSet::SteelPick => 6_000.0,
+        PluckSet::BassFinger | PluckSet::BassPick | PluckSet::ElectricPick => LOOP_TOP,
+    }
+}
+
+fn loop_rate(set: PluckSet) -> u32 {
+    match set {
+        PluckSet::SteelFinger | PluckSet::SteelPick => 24_000,
+        PluckSet::BassFinger | PluckSet::BassPick | PluckSet::ElectricPick => 12_000,
+    }
+}
+
 fn rms(x: &[f32]) -> f32 {
     (x.iter().map(|v| v * v).sum::<f32>() / x.len().max(1) as f32).sqrt()
 }
@@ -332,10 +355,11 @@ const REFERENCE_TO: f32 = 1.5;
 /// The gain that makes the set's pluck for the reference note (the one the engine would
 /// choose) as loud as the computed pluck on it: every tone was levelled with that note,
 /// so tones keep their levels; the other notes keep the recording's balance.
-fn reference_gain(model: StringModel, strings: &[PluckString]) -> f32 {
+fn reference_gain(model: StringModel, strings: &[PluckString], top: f32) -> f32 {
     let file = PluckFile {
         direct_rate: RATE,
         loop_rate: RATE,
+        loop_top: top,
         strings: strings.to_vec(),
     };
     let bank = gscore_guitar::PluckBank::from_file(&file, RATE).unwrap();
@@ -359,12 +383,12 @@ fn reference_gain(model: StringModel, strings: &[PluckString]) -> f32 {
     let pre = (PRE_SECONDS * RATE_F) as usize;
     let mut played = StringVoice::new(RATE_F, 60.0, model);
     played.set_open(REFERENCE);
-    played.pluck_recorded_at(
+    played.pluck_recorded_onset(
         REFERENCE,
         amplitude,
         speed,
-        &pluck.excitation,
-        &pluck.direct,
+        pluck,
+        gscore_guitar::PluckColour::default(),
     );
     let played = render(played, frames + pre);
     window(&computed, 0) / window(&played, pre).max(1e-9)
@@ -374,6 +398,7 @@ fn preset(set: PluckSet) -> StringModel {
     match set {
         PluckSet::BassFinger | PluckSet::BassPick => GuitarModel::Bass.strings(),
         PluckSet::ElectricPick => GuitarModel::Electric.strings(),
+        PluckSet::SteelFinger | PluckSet::SteelPick => GuitarModel::Steel.strings(),
     }
 }
 
@@ -399,20 +424,22 @@ fn main() {
                 .unwrap()
                 .1;
             let from = ((note.at - 0.1) * RATE_F) as usize;
-            let peak = audio[from..from + 24_000]
-                .iter()
-                .fold(0.0_f32, |m, v| m.max(v.abs()));
+            let loudest = |part: &[f32]| part.iter().fold(0.0_f32, |m, v| m.max(v.abs()));
+            let peak = loudest(&audio[from..from + 24_000]);
+            // Above the noise too: the acoustic's pickup is 15 dB noisier than the
+            // electric's DI, and a soft note's 5 % lies within its noise.
+            let noise = loudest(&audio[from - 4_800..from]);
             let onset = from
                 + audio[from..]
                     .iter()
-                    .position(|v| v.abs() > 0.05 * peak)
+                    .position(|v| v.abs() > (0.05 * peak).max(2.0 * noise))
                     .unwrap();
             let start = onset - pre;
             let segment = &audio[start..start + N];
             let nominal = note.open * (f32::from(note.fret) / 12.0).exp2();
             let f = pitch(&segment[pre..], nominal);
             let open = f / (f32::from(note.fret) / 12.0).exp2();
-            let (e, d) = extract(model, open, f, segment);
+            let (e, d) = extract(model, open, f, segment, loop_top(set));
             // How loud the computed pluck is at this strength, against this one played back.
             let mut computed = voice(model, open);
             computed.pluck(Pluck {
@@ -455,19 +482,20 @@ fn main() {
                 }),
             }
         }
-        let gain = reference_gain(model, &strings);
+        let gain = reference_gain(model, &strings, loop_top(set));
         for entry in strings.iter_mut().flat_map(|s| s.entries.iter_mut()) {
             for x in entry.direct.iter_mut() {
                 *x *= gain;
             }
-            entry.excitation = resample(&entry.excitation, RATE, LOOP_RATE)
+            entry.excitation = resample(&entry.excitation, RATE, loop_rate(set))
                 .iter()
                 .map(|x| x * gain)
                 .collect();
         }
         let file = PluckFile {
             direct_rate: RATE,
-            loop_rate: LOOP_RATE,
+            loop_rate: loop_rate(set),
+            loop_top: loop_top(set),
             strings,
         };
         let bytes = file.encode();

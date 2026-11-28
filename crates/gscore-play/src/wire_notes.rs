@@ -24,6 +24,7 @@ const DEAD: u8 = 2;
 const LET_RING: u8 = 4;
 const DAMPED: u8 = 8;
 const GRACE: u8 = 16;
+const BRUSHED: u8 = 32;
 
 /// Appends the tracks and notes of `performance` (its skipped-note count too).
 pub(crate) fn encode_performance(out: &mut Vec<u8>, performance: &Performance) {
@@ -181,6 +182,7 @@ fn encode_note(out: &mut Vec<u8>, note: &PlayedNote) {
         (note.let_ring, LET_RING),
         (note.damped, DAMPED),
         (note.grace, GRACE),
+        (note.brushed, BRUSHED),
     ]
     .iter()
     .filter(|(set, _)| *set)
@@ -259,6 +261,7 @@ fn decode_note(reader: &mut Reader<'_>) -> Result<PlayedNote, String> {
         let_ring: flags & LET_RING != 0,
         damped: flags & DAMPED != 0,
         grace: flags & GRACE != 0,
+        brushed: flags & BRUSHED != 0,
         pitch,
         fade,
     })

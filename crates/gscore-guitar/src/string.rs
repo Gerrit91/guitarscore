@@ -120,6 +120,24 @@ const PITCH_CHANGE: f32 = 0.002;
 
 /// How long a recorded pluck's loop part takes to fade in, in seconds.
 const PLUCK_FADE_IN: f32 = 0.002;
+/// Where a recorded pluck's highs are lifted from (Hz, the corner of the high shelf; see
+/// [`PluckColour`]).
+pub const LIFT_CORNER: f32 = 5_000.0;
+/// Where a recorded pluck's presence is taken down or raised (Hz, a bell of this quality;
+/// see [`PluckColour`]).
+pub const PRESENCE_AT: f32 = 4_200.0;
+const PRESENCE_Q: f32 = 1.2;
+
+/// How a recorded pluck's highs are coloured as it goes in, loop and direct part alike
+/// (see [`StringVoice::pluck_recorded_onset`]). The default plays it as recorded.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct PluckColour {
+    /// dB above [`LIFT_CORNER`] (a high shelf): a strummed string leaves the pick brighter
+    /// than a single aimed pluck.
+    pub lift: f32,
+    /// dB at [`PRESENCE_AT`] (a bell).
+    pub presence: f32,
+}
 
 /// Above this share of the sample rate a sped-up direct part is cut (anti-aliasing).
 const ANTI_ALIAS: f32 = 0.45;
@@ -308,6 +326,10 @@ pub struct StringVoice {
     direct_fade: f32,
     direct_at: usize,
     direct_len: usize,
+    /// How much of a recorded pluck's build-up the last pluck skipped (it waited on a
+    /// ringing string): stroke air added to it skips as much (see
+    /// [`StringVoice::add_air`]).
+    air_skip: usize,
     /// The output filters are the neutral ones a recorded pluck plays through (the pluck
     /// carries the colour); a computed pluck gives the model's back.
     neutral: bool,
@@ -369,6 +391,7 @@ impl StringVoice {
             direct_fade: 0.0,
             direct_at: 0,
             direct_len: 0,
+            air_skip: 0,
             neutral: false,
         }
     }
@@ -583,18 +606,75 @@ impl StringVoice {
         direct: &[f32],
     ) {
         let onset = crate::PRE_SECONDS * self.sample_rate;
-        self.pluck_recorded_onset(frequency, amplitude, speed, onset, excitation, direct);
+        self.strike_recorded(
+            frequency,
+            amplitude,
+            speed,
+            (onset, crate::plucks::LOOP_TOP, PluckColour::default()),
+            excitation,
+            direct,
+        );
     }
 
-    /// Like [`StringVoice::pluck_recorded_at`] for a pluck whose note's attack is `onset`
-    /// samples in (not [`crate::PRE_SECONDS`]): it is lined up so the attack still comes
-    /// [`crate::PRE_SECONDS`] after it starts.
+    /// Like [`StringVoice::pluck_recorded_at`] with a pluck of a set: lined up on its
+    /// note's attack, [`crate::RecordedPluck::onset`] samples in (not
+    /// [`crate::PRE_SECONDS`]), so the attack still comes [`crate::PRE_SECONDS`] after it
+    /// starts; its loop part rings as high as its set was cut
+    /// ([`crate::RecordedPluck::loop_top`]), coloured by `colour`.
     pub fn pluck_recorded_onset(
         &mut self,
         frequency: f32,
         amplitude: f32,
         speed: f32,
-        onset: f32,
+        pluck: &crate::RecordedPluck,
+        colour: PluckColour,
+    ) {
+        self.strike_recorded(
+            frequency,
+            amplitude,
+            speed,
+            (pluck.onset, pluck.loop_top, colour),
+            &pluck.excitation,
+            &pluck.direct,
+        );
+    }
+
+    /// Adds `air` (a stroke's air, lined up as a recorded pluck is: [`crate::PRE_SECONDS`]
+    /// of build-up before the stroke) times `gain` to the direct part of the pluck just
+    /// started, heard once beside the string (see [`crate::StrokeAir`]). As much as fits
+    /// the room a direct part has (a quarter second); nothing without a recorded pluck.
+    pub fn add_air(&mut self, air: &[f32], gain: f32) {
+        if !(gain.is_finite() && gain > 0.0) {
+            return;
+        }
+        let skip = self.air_skip;
+        let (buffer, length) = match &mut self.pending {
+            Some(pending) => (&mut self.pending_direct, &mut pending.direct_len),
+            None => (&mut self.direct, &mut self.direct_len),
+        };
+        let count = air.len().saturating_sub(skip).min(buffer.len());
+        // Past the direct part's end the buffer holds an older one: cleared first.
+        if count > *length {
+            if let Some(stale) = buffer.get_mut(*length..count) {
+                stale.fill(0.0);
+            }
+            *length = count;
+        }
+        for (to, x) in buffer.iter_mut().zip(air.iter().skip(skip)).take(count) {
+            if x.is_finite() {
+                *to += x * gain;
+            }
+        }
+    }
+
+    /// Starts a recorded pluck whose attack is `onset` samples in, its loop part the
+    /// recording's below `loop_top` Hz, coloured by `colour`.
+    fn strike_recorded(
+        &mut self,
+        frequency: f32,
+        amplitude: f32,
+        speed: f32,
+        (onset, loop_top, colour): (f32, f32, PluckColour),
         excitation: &[f32],
         direct: &[f32],
     ) {
@@ -638,7 +718,7 @@ impl StringVoice {
         };
         let onset_out = (crate::PRE_SECONDS * rate - wait as f32).max(0.0);
         // Played faster, the loop part keeps to its own band (the string rings only below
-        // twice `LOOP_TOP`, where the model's overtones sit where the real ones do); the
+        // twice its loop top, where the model's overtones sit where the real ones do); the
         // direct part is band-limited before it is sped up, or its top would fold down.
         // (2026-11-28: a picked low E at fret 12, its fret-5 pluck 1.5 times as fast, rang
         // with 15-20 dB more above 3 kHz than its neighbours: a crackle inside the note.)
@@ -647,7 +727,11 @@ impl StringVoice {
             excitation,
             speed,
             (onset, onset_out),
-            2.0 * crate::plucks::LOOP_TOP,
+            2.0 * if loop_top.is_finite() && loop_top > 0.0 {
+                loop_top
+            } else {
+                crate::plucks::LOOP_TOP
+            },
             rate,
             1.0,
         );
@@ -664,6 +748,35 @@ impl StringVoice {
             rate,
             amplitude,
         );
+        let db = |value: f32| {
+            if value.is_finite() {
+                value.clamp(-24.0, 24.0)
+            } else {
+                0.0
+            }
+        };
+        let (lift, presence) = (db(colour.lift), db(colour.presence));
+        if lift.abs() > 0.01 || presence.abs() > 0.01 {
+            let direct = if wait > 0 {
+                &mut self.pending_direct
+            } else {
+                &mut self.direct
+            };
+            for part in [
+                self.carried.get_mut(..excitation_len),
+                direct.get_mut(..direct_len),
+            ]
+            .into_iter()
+            .flatten()
+            {
+                let mut shelf = Biquad::shelf(rate, LIFT_CORNER, lift, true);
+                let mut bell = Biquad::peaking(rate, PRESENCE_AT, PRESENCE_Q, presence);
+                for x in part.iter_mut() {
+                    *x = bell.process(shelf.process(*x));
+                }
+            }
+        }
+        self.air_skip = wait;
         let start = Pending {
             frequency,
             amplitude,

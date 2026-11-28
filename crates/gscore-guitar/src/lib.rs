@@ -11,6 +11,7 @@
 
 #![warn(clippy::arithmetic_side_effects)]
 
+mod air;
 mod amp;
 mod body;
 mod cabinet;
@@ -28,6 +29,7 @@ mod fft;
 mod filters;
 mod impulse;
 mod knobs;
+mod measured_body;
 mod model;
 mod oversample;
 mod pick;
@@ -38,6 +40,7 @@ mod string;
 mod string_loop;
 mod tail;
 
+pub use air::{AirClip, AirFile, AirKind, StrokeAir};
 pub use amp::{AmpKnobs, AmpVoice};
 pub use body::{Body, BodyKind, body_response};
 pub use cabinet::built_in_cabinet;
@@ -50,6 +53,7 @@ pub use eq::{BANDS, BandShape, EqKnobs, EqResponse};
 pub use external::{External, ExternalBlock, ExternalSource};
 pub use impulse::{ImpulseError, ImpulseResponse, MAX_SECONDS};
 pub use knobs::{BlockSettings, ImpulseKnobs, ReverbKnobs, RoomKnobs, knob_ranges};
+pub use measured_body::measured_body_response;
 pub use model::{GuitarModel, PluckStyle, StringModel, ranges};
 pub use pickup::{Pickup, positions as pickup_positions};
 pub use plucks::{
@@ -57,7 +61,7 @@ pub use plucks::{
     PluckFile, PluckSet, PluckString, RecordedPluck, resample,
 };
 pub use reverb::{BUILT_IN_ROOM, built_in_room};
-pub use string::{Attack, Pluck, Release, StringVoice};
+pub use string::{Attack, LIFT_CORNER, PRESENCE_AT, Pluck, PluckColour, Release, StringVoice};
 pub use tail::{LENGTH_RANGE, MAX_LENGTHENED_SECONDS};
 
 /// The frequency of MIDI note `key` plus `cents`, in Hz (A4 = note 69 = 440 Hz).
