@@ -204,6 +204,9 @@ pub struct StringVoice {
     direct: Vec<f32>,
     direct_at: usize,
     direct_len: usize,
+    /// The output filters are the neutral ones a recorded pluck plays through (the pluck
+    /// carries the colour); a computed pluck gives the model's back.
+    neutral: bool,
 }
 
 impl StringVoice {
@@ -252,6 +255,7 @@ impl StringVoice {
             direct: crate::convolver::touched(samples.saturating_mul(4).max(4), 0.0, 1.0),
             direct_at: 0,
             direct_len: 0,
+            neutral: false,
         }
     }
 
@@ -311,16 +315,11 @@ impl StringVoice {
     pub fn set_model(&mut self, model: StringModel) {
         self.model = model.sanitized();
         self.choose_mix();
-        self.tone = self.tone.retuned(Biquad::lowpass(
-            self.sample_rate,
-            self.model.tone,
-            self.model.resonance,
-        ));
-        self.low_cut = self.low_cut.retuned(Biquad::highpass(
-            self.sample_rate,
-            self.model.low_cut,
-            LOW_CUT_Q,
-        ));
+        // A recorded pluck sounding keeps its neutral filters; the next computed pluck
+        // takes the model's.
+        if !self.neutral {
+            self.model_filters();
+        }
         // The loss filters follow on the next block.
         for string in &mut self.loops {
             string.redesign();
@@ -369,6 +368,9 @@ impl StringVoice {
         self.choose_mix();
         // A recorded pluck's direct sound still playing stops: this note has its own strike.
         self.direct_len = 0;
+        if self.neutral {
+            self.model_filters();
+        }
         self.level = self.level_target;
         self.tension = Tension::default();
         let (amplitude, hardness, noise) = match pluck.attack {
@@ -418,6 +420,22 @@ impl StringVoice {
         self.excite(amplitude, hardness, PICK_CONTACT, noise);
     }
 
+    /// The model's own output filters (tone and low cut), after a recorded pluck's neutral
+    /// ones.
+    fn model_filters(&mut self) {
+        self.tone = self.tone.retuned(Biquad::lowpass(
+            self.sample_rate,
+            self.model.tone,
+            self.model.resonance,
+        ));
+        self.low_cut = self.low_cut.retuned(Biquad::highpass(
+            self.sample_rate,
+            self.model.low_cut,
+            LOW_CUT_Q,
+        ));
+        self.neutral = false;
+    }
+
     /// Starts a note struck with a recorded pluck: `excitation` goes into the string as it
     /// is (both vibrations their share, scaled by `amplitude`), instead of the computed
     /// strike and the pick's click; `direct` is heard as it is, once, beside the string
@@ -448,6 +466,10 @@ impl StringVoice {
         self.level = self.level_target;
         self.tension = Tension::default();
         self.pick.clear();
+        let (low_cut, tone) = crate::plucks::neutral_filters(self.sample_rate, LOW_CUT_Q);
+        self.low_cut = self.low_cut.retuned(low_cut);
+        self.tone = self.tone.retuned(tone);
+        self.neutral = true;
         self.update(0);
         self.retune_pickup(true);
         let shares = [1.0 - 0.5 * self.model.second, self.model.second];

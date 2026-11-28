@@ -1,0 +1,466 @@
+//! Recorded plucks: how real strings were set going, taken from the owner's DI recordings
+//! (commuted synthesis, `docs/guitar-modelling.md`, "Recorded plucks").
+//!
+//! A real note divided by the string model's own response leaves the pluck that set the
+//! real string going. It is kept in two parts: the **loop part**, which the string rings
+//! with (only below [`LOOP_TOP`]·2 Hz, where the model's overtones sit where the real
+//! ones do), and the **direct part**, the rest of the real attack (the pick's own sound,
+//! the transient, the build-up before the note), heard once beside the string. Both start
+//! [`PRE_SECONDS`] before the note: the pick or finger loading the string.
+//!
+//! A set holds, for each string of the instrument, plucks at a few frets and strengths. A
+//! note takes the pluck of the nearest string (by open pitch), the nearest fret and the
+//! nearest strength, scaled to its own strength.
+//!
+//! The sets are made by the `plucks` example from the recordings (outside the repo) and
+//! embedded in the program; the format is little endian:
+//!
+//! ```text
+//! "GSPK" u16 version (1) u32 direct rate u32 loop rate
+//! u8 strings, each: f32 open Hz, u8 entries, each:
+//!   u8 fret, f32 velocity (0-1), f32 loop scale, u32 loop length, i16 * length,
+//!   f32 direct scale, u32 direct length, i16 * length
+//! ```
+
+use crate::filters::Biquad;
+
+/// How long before the note a recorded pluck starts, in seconds.
+pub const PRE_SECONDS: f32 = 0.04;
+/// The loop part is the recording's own below this frequency (Hz) and fades out by twice
+/// it.
+pub const LOOP_TOP: f32 = 1_200.0;
+/// The string's output filters while it plays a recorded pluck (the pluck carries the
+/// colour the model's tone and low cut would give): low cut and tone (Hz), and the tone's
+/// resonance. The plucks are taken with these.
+pub const NEUTRAL_LOW_CUT: f32 = 25.0;
+pub const NEUTRAL_TONE: f32 = 12_000.0;
+pub const NEUTRAL_RESONANCE: f32 = 0.5;
+
+const MAGIC: &[u8; 4] = b"GSPK";
+const VERSION: u16 = 1;
+
+/// The recorded pluck sets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PluckSet {
+    /// The bass played with the fingers.
+    BassFinger,
+    /// The bass played with a pick.
+    BassPick,
+    /// The electric guitar played with a pick.
+    ElectricPick,
+}
+
+impl PluckSet {
+    /// Every set.
+    pub const ALL: [PluckSet; 3] = [
+        PluckSet::BassFinger,
+        PluckSet::BassPick,
+        PluckSet::ElectricPick,
+    ];
+
+    /// The file it is made into and embedded from (in `data/plucks`).
+    pub fn file_name(self) -> &'static str {
+        match self {
+            PluckSet::BassFinger => "bass-finger.gspk",
+            PluckSet::BassPick => "bass-pick.gspk",
+            PluckSet::ElectricPick => "electric-pick.gspk",
+        }
+    }
+
+    fn bytes(self) -> &'static [u8] {
+        match self {
+            PluckSet::BassFinger => include_bytes!("../data/plucks/bass-finger.gspk"),
+            PluckSet::BassPick => include_bytes!("../data/plucks/bass-pick.gspk"),
+            PluckSet::ElectricPick => include_bytes!("../data/plucks/electric-pick.gspk"),
+        }
+    }
+}
+
+/// One recorded pluck at the rate it plays at.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct RecordedPluck {
+    /// What goes into the string (see [`crate::StringVoice::pluck_recorded`]).
+    pub excitation: Vec<f32>,
+    /// What is heard beside it, once.
+    pub direct: Vec<f32>,
+}
+
+/// One pluck of a set, as the file keeps it (at its own rates).
+#[derive(Debug, Clone, PartialEq)]
+pub struct PluckEntry {
+    /// The fret it was played on.
+    pub fret: u8,
+    /// How hard it was played (0 to 1, as a note's velocity).
+    pub velocity: f32,
+    /// The loop part at [`PluckFile::loop_rate`], the direct part at
+    /// [`PluckFile::direct_rate`].
+    pub excitation: Vec<f32>,
+    pub direct: Vec<f32>,
+}
+
+/// One string of a set: its open pitch and its plucks.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PluckString {
+    pub open: f32,
+    pub entries: Vec<PluckEntry>,
+}
+
+/// A set as the file keeps it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PluckFile {
+    pub direct_rate: u32,
+    pub loop_rate: u32,
+    pub strings: Vec<PluckString>,
+}
+
+impl PluckFile {
+    /// The file's bytes.
+    pub fn encode(&self) -> Vec<u8> {
+        let mut out = Vec::new();
+        out.extend_from_slice(MAGIC);
+        out.extend_from_slice(&VERSION.to_le_bytes());
+        out.extend_from_slice(&self.direct_rate.to_le_bytes());
+        out.extend_from_slice(&self.loop_rate.to_le_bytes());
+        out.push(u8::try_from(self.strings.len()).unwrap_or(u8::MAX));
+        for string in self.strings.iter().take(usize::from(u8::MAX)) {
+            out.extend_from_slice(&string.open.to_le_bytes());
+            out.push(u8::try_from(string.entries.len()).unwrap_or(u8::MAX));
+            for entry in string.entries.iter().take(usize::from(u8::MAX)) {
+                out.push(entry.fret);
+                out.extend_from_slice(&entry.velocity.to_le_bytes());
+                encode_samples(&mut out, &entry.excitation);
+                encode_samples(&mut out, &entry.direct);
+            }
+        }
+        out
+    }
+
+    /// Reads a file; `None` if it is not one (or of another version).
+    pub fn decode(bytes: &[u8]) -> Option<PluckFile> {
+        let mut reader = Reader { bytes, at: 0 };
+        if reader.take(4)? != MAGIC || reader.u16()? != VERSION {
+            return None;
+        }
+        let direct_rate = reader.u32()?;
+        let loop_rate = reader.u32()?;
+        let string_count = reader.u8()?;
+        let mut strings = Vec::with_capacity(usize::from(string_count));
+        for _ in 0..string_count {
+            let open = reader.f32()?;
+            let entry_count = reader.u8()?;
+            let mut entries = Vec::with_capacity(usize::from(entry_count));
+            for _ in 0..entry_count {
+                let fret = reader.u8()?;
+                let velocity = reader.f32()?;
+                let excitation = reader.samples()?;
+                let direct = reader.samples()?;
+                entries.push(PluckEntry {
+                    fret,
+                    velocity,
+                    excitation,
+                    direct,
+                });
+            }
+            strings.push(PluckString { open, entries });
+        }
+        (direct_rate > 0 && loop_rate > 0).then_some(PluckFile {
+            direct_rate,
+            loop_rate,
+            strings,
+        })
+    }
+}
+
+/// Samples as a scale and 16-bit values (the loudest at full scale).
+fn encode_samples(out: &mut Vec<u8>, samples: &[f32]) {
+    let peak = samples
+        .iter()
+        .filter(|x| x.is_finite())
+        .fold(0.0_f32, |peak, x| peak.max(x.abs()));
+    let scale = if peak > 0.0 {
+        peak / f32::from(i16::MAX)
+    } else {
+        1.0
+    };
+    out.extend_from_slice(&scale.to_le_bytes());
+    out.extend_from_slice(&u32::try_from(samples.len()).unwrap_or(0).to_le_bytes());
+    for sample in samples.iter().take(u32::MAX as usize) {
+        let value = if sample.is_finite() {
+            (sample / scale)
+                .round()
+                .clamp(f32::from(i16::MIN), f32::from(i16::MAX))
+        } else {
+            0.0
+        };
+        // In range by the clamp above.
+        #[allow(clippy::cast_possible_truncation)]
+        out.extend_from_slice(&(value as i16).to_le_bytes());
+    }
+}
+
+struct Reader<'a> {
+    bytes: &'a [u8],
+    at: usize,
+}
+
+impl<'a> Reader<'a> {
+    fn take(&mut self, count: usize) -> Option<&'a [u8]> {
+        let end = self.at.checked_add(count)?;
+        let taken = self.bytes.get(self.at..end)?;
+        self.at = end;
+        Some(taken)
+    }
+
+    fn u8(&mut self) -> Option<u8> {
+        self.take(1)?.first().copied()
+    }
+
+    fn u16(&mut self) -> Option<u16> {
+        Some(u16::from_le_bytes(self.take(2)?.try_into().ok()?))
+    }
+
+    fn u32(&mut self) -> Option<u32> {
+        Some(u32::from_le_bytes(self.take(4)?.try_into().ok()?))
+    }
+
+    fn f32(&mut self) -> Option<f32> {
+        let value = f32::from_le_bytes(self.take(4)?.try_into().ok()?);
+        value.is_finite().then_some(value)
+    }
+
+    fn samples(&mut self) -> Option<Vec<f32>> {
+        let scale = self.f32()?;
+        let count = usize::try_from(self.u32()?).ok()?;
+        let raw = self.take(count.checked_mul(2)?)?;
+        Some(
+            raw.as_chunks::<2>()
+                .0
+                .iter()
+                .map(|pair| f32::from(i16::from_le_bytes(*pair)) * scale)
+                .collect(),
+        )
+    }
+}
+
+/// `samples` at `from` Hz resampled to `to` Hz: a windowed sinc, low-passed below the lower
+/// rate's half. Done once when a set is loaded (it allocates).
+pub fn resample(samples: &[f32], from: u32, to: u32) -> Vec<f32> {
+    if from == to || samples.is_empty() || from == 0 || to == 0 {
+        return samples.to_vec();
+    }
+    let ratio = f64::from(from) / f64::from(to);
+    // The cutoff as a share of the input's rate: below both rates' halves.
+    let cutoff = 0.5 * (1.0_f64).min(1.0 / ratio) * 0.95;
+    const HALF: f64 = 24.0;
+    let reach = HALF / (2.0 * cutoff);
+    let length = ((samples.len() as f64) / ratio).ceil() as usize;
+    (0..length)
+        .map(|n| {
+            let centre = n as f64 * ratio;
+            let first = (centre - reach).ceil().max(0.0) as usize;
+            let last = ((centre + reach).floor() as usize).min(samples.len().saturating_sub(1));
+            let mut sum = 0.0_f64;
+            for (k, &x) in samples
+                .iter()
+                .enumerate()
+                .take(last.saturating_add(1))
+                .skip(first)
+            {
+                let t = k as f64 - centre;
+                let arg = 2.0 * cutoff * t;
+                let sinc = if arg.abs() < 1e-9 {
+                    1.0
+                } else {
+                    (std::f64::consts::PI * arg).sin() / (std::f64::consts::PI * arg)
+                };
+                let window = 0.5 + 0.5 * (std::f64::consts::PI * t / reach).cos();
+                sum += f64::from(x) * 2.0 * cutoff * sinc * window;
+            }
+            sum as f32
+        })
+        .collect()
+}
+
+/// A set ready to play at one sample rate.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PluckBank {
+    strings: Vec<BankString>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct BankString {
+    open: f32,
+    entries: Vec<(u8, f32, RecordedPluck)>,
+}
+
+impl PluckBank {
+    /// The embedded `set` at `sample_rate` (`None` if its data does not read). Allocates
+    /// and resamples: made once, never on the audio thread.
+    pub fn load(set: PluckSet, sample_rate: u32) -> Option<PluckBank> {
+        PluckBank::from_file(&PluckFile::decode(set.bytes())?, sample_rate)
+    }
+
+    /// `file` at `sample_rate`.
+    pub fn from_file(file: &PluckFile, sample_rate: u32) -> Option<PluckBank> {
+        let strings: Vec<BankString> = file
+            .strings
+            .iter()
+            .filter(|string| string.open.is_finite() && string.open > 0.0)
+            .map(|string| BankString {
+                open: string.open,
+                entries: string
+                    .entries
+                    .iter()
+                    .map(|entry| {
+                        (
+                            entry.fret,
+                            entry.velocity.clamp(0.01, 1.0),
+                            RecordedPluck {
+                                excitation: resample(
+                                    &entry.excitation,
+                                    file.loop_rate,
+                                    sample_rate,
+                                ),
+                                direct: resample(&entry.direct, file.direct_rate, sample_rate),
+                            },
+                        )
+                    })
+                    .collect(),
+            })
+            .filter(|string| !string.entries.is_empty())
+            .collect();
+        (!strings.is_empty()).then_some(PluckBank { strings })
+    }
+
+    /// The pluck for a note on the string whose open pitch is `open` (Hz), at `fret`,
+    /// played at `velocity` (0 to 1): the nearest string, fret and strength the set has,
+    /// and the amplitude that scales it to the note's strength.
+    pub fn choose(&self, open: f32, fret: u8, velocity: f32) -> Option<(&RecordedPluck, f32)> {
+        let open = if open.is_finite() && open > 0.0 {
+            open
+        } else {
+            return None;
+        };
+        let string = self.strings.iter().min_by(|a, b| {
+            let distance = |s: &BankString| (s.open / open).ln().abs();
+            distance(a).total_cmp(&distance(b))
+        })?;
+        let nearest_fret = string
+            .entries
+            .iter()
+            .map(|(entry_fret, ..)| *entry_fret)
+            .min_by_key(|entry_fret| entry_fret.abs_diff(fret))?;
+        let velocity = if velocity.is_finite() {
+            velocity.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let (_, recorded_velocity, pluck) = string
+            .entries
+            .iter()
+            .filter(|(entry_fret, ..)| *entry_fret == nearest_fret)
+            .min_by(|a, b| (a.1 - velocity).abs().total_cmp(&(b.1 - velocity).abs()))?;
+        Some((pluck, velocity / recorded_velocity))
+    }
+}
+
+/// The string's output filters for a recorded pluck at `sample_rate`: low cut and tone.
+pub(crate) fn neutral_filters(sample_rate: f32, low_cut_q: f32) -> (Biquad, Biquad) {
+    (
+        Biquad::highpass(sample_rate, NEUTRAL_LOW_CUT, low_cut_q),
+        Biquad::lowpass(sample_rate, NEUTRAL_TONE, NEUTRAL_RESONANCE),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::indexing_slicing, clippy::arithmetic_side_effects)]
+
+    use super::*;
+
+    fn entry(fret: u8, velocity: f32, value: f32) -> PluckEntry {
+        PluckEntry {
+            fret,
+            velocity,
+            excitation: vec![value; 4],
+            direct: vec![-value; 8],
+        }
+    }
+
+    fn file() -> PluckFile {
+        PluckFile {
+            direct_rate: 48_000,
+            loop_rate: 12_000,
+            strings: vec![
+                PluckString {
+                    open: 41.2,
+                    entries: vec![entry(0, 0.4, 0.1), entry(0, 0.9, 0.2), entry(12, 0.6, 0.3)],
+                },
+                PluckString {
+                    open: 55.0,
+                    entries: vec![entry(5, 0.6, 0.4)],
+                },
+            ],
+        }
+    }
+
+    #[test]
+    fn a_set_reads_back_as_written() {
+        let file = file();
+        let back = PluckFile::decode(&file.encode()).unwrap();
+        assert_eq!(back.strings.len(), 2);
+        assert_eq!(back.loop_rate, 12_000);
+        let first = &back.strings[0].entries[2];
+        assert_eq!((first.fret, first.velocity), (12, 0.6));
+        assert!((first.excitation[0] - 0.3).abs() < 1e-4);
+        assert!((first.direct[7] + 0.3).abs() < 1e-4);
+        assert!(PluckFile::decode(b"GSPK").is_none());
+        assert!(PluckFile::decode(&[]).is_none());
+        let mut truncated = file.encode();
+        truncated.truncate(truncated.len() - 3);
+        assert!(PluckFile::decode(&truncated).is_none());
+    }
+
+    #[test]
+    fn a_note_takes_the_nearest_string_fret_and_strength() {
+        let bank = PluckBank::from_file(&file(), 48_000).unwrap();
+        let level = |pluck: &RecordedPluck| pluck.direct[0];
+        // The low E, open, hard: the hard open pluck, scaled to the note.
+        let (pluck, amplitude) = bank.choose(41.2, 0, 0.9).unwrap();
+        assert!((level(pluck) + 0.2).abs() < 1e-3);
+        assert!((amplitude - 1.0).abs() < 1e-6);
+        // Fret 9 on the E is nearer the 12th than the open string.
+        let (pluck, amplitude) = bank.choose(41.2, 9, 0.3).unwrap();
+        assert!((level(pluck) + 0.3).abs() < 1e-3);
+        assert!((amplitude - 0.5).abs() < 1e-6);
+        // A low B (no string of its own) takes the E; a D takes the A.
+        assert!(bank.choose(30.9, 0, 0.4).is_some());
+        let (pluck, _) = bank.choose(73.4, 3, 0.6).unwrap();
+        assert!((level(pluck) + 0.4).abs() < 1e-3);
+        assert!(bank.choose(f32::NAN, 0, 0.5).is_none());
+    }
+
+    #[test]
+    fn resampling_keeps_a_low_tone_and_its_length() {
+        let tone: Vec<f32> = (0..1_200)
+            .map(|i| (std::f32::consts::TAU * 200.0 * i as f32 / 12_000.0).sin())
+            .collect();
+        let up = resample(&tone, 12_000, 48_000);
+        assert_eq!(up.len(), 4_800);
+        // Away from the edges it is the same tone at the new rate.
+        for (n, value) in up.iter().enumerate().take(3_800).skip(1_000) {
+            let expected = (std::f32::consts::TAU * 200.0 * n as f32 / 48_000.0).sin();
+            assert!((value - expected).abs() < 0.01, "{n}: {value} {expected}");
+        }
+        let down = resample(&up, 48_000, 44_100);
+        assert_eq!(down.len(), 4_410);
+    }
+
+    #[test]
+    fn every_embedded_set_loads() {
+        for set in PluckSet::ALL {
+            let bank = PluckBank::load(set, 48_000).unwrap_or_else(|| panic!("{set:?}"));
+            assert!(bank.choose(82.4, 0, 0.6).is_some(), "{set:?}");
+        }
+    }
+}

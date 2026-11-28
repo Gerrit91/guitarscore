@@ -1,0 +1,439 @@
+//! Makes the recorded pluck sets (`data/plucks/*.gspk`) from the owner's DI recordings,
+//! which stay outside the repo:
+//!
+//! ```text
+//! cargo run --release -p gscore-guitar --example plucks -- RECORDINGS [OUT]
+//! ```
+//!
+//! `RECORDINGS` is the folder the manifest's paths start from (the owner's
+//! `~/Documents/Reference Recordings`); `OUT` defaults to `crates/gscore-guitar/data/plucks`.
+//! The notes are listed in `data/plucks/manifest.txt`.
+//!
+//! For each note: its onset (the first sample above 5 % of its peak) and its pitch are
+//! found; the string model the note is played on (the instrument's preset, with the
+//! neutral output filters a recorded pluck plays through) is measured with a strong click
+//! (a lone weak one would make the voice switch itself off as silent before the wave
+//! comes round); the note, from [`PRE_SECONDS`] before its onset, is divided by that
+//! response below `LOOP_TOP` (fading out by twice it): the loop part, its first 75 ms
+//! after the pre-roll kept. What the loop part plays back is taken from the note: the
+//! rest of the real attack is the direct part, its first 60 ms after the pre-roll kept.
+//! A set is scaled so that its plucks are on average as loud as the computed pluck at the
+//! same strength (the tones' levels were set with the computed one).
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::print_stdout,
+    clippy::print_stderr,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    clippy::cast_possible_wrap,
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    clippy::float_arithmetic
+)]
+
+// Dev-dependencies are shared by every example and test; `stats_alloc` belongs to the
+// no-allocation test, this marks it for the example's unused-dependency check.
+use stats_alloc as _;
+
+use std::path::{Path, PathBuf};
+
+use gscore_guitar::{
+    Attack, GuitarModel, LOOP_TOP, PRE_SECONDS, Pluck, PluckEntry, PluckFile, PluckSet,
+    PluckString, StringModel, StringVoice, resample,
+};
+
+const RATE: u32 = 48_000;
+const RATE_F: f32 = 48_000.0;
+/// The analysis length (5.5 s): long enough for the string's response to have died
+/// down a long way.
+const N: usize = 1 << 18;
+/// The loop part's rate in the file (it holds nothing above `2 * LOOP_TOP`).
+const LOOP_RATE: u32 = 12_000;
+/// What is kept after the pre-roll: the loop part, the direct part (seconds).
+const LOOP_KEEP: f32 = 0.075;
+const DIRECT_KEEP: f32 = 0.06;
+/// The regularisation of the division (a share of the response's peak power).
+const LAMBDA: f64 = 1e-6;
+
+struct Note {
+    set: PluckSet,
+    recording: PathBuf,
+    open: f32,
+    fret: u8,
+    velocity: f32,
+    at: f32,
+}
+
+fn set_of(name: &str) -> PluckSet {
+    PluckSet::ALL
+        .into_iter()
+        .find(|set| set.file_name().trim_end_matches(".gspk") == name)
+        .unwrap_or_else(|| panic!("unknown set {name}"))
+}
+
+fn manifest(path: &Path, recordings: &Path) -> Vec<Note> {
+    std::fs::read_to_string(path)
+        .unwrap()
+        .lines()
+        .filter(|line| !line.trim().is_empty() && !line.starts_with('#'))
+        .map(|line| {
+            let fields: Vec<&str> = line.split('|').map(str::trim).collect();
+            assert_eq!(fields.len(), 6, "{line}");
+            Note {
+                set: set_of(fields[0]),
+                recording: recordings.join(fields[1]),
+                open: fields[2].parse().unwrap(),
+                fret: fields[3].parse().unwrap(),
+                velocity: fields[4].parse().unwrap(),
+                at: fields[5].parse().unwrap(),
+            }
+        })
+        .collect()
+}
+
+/// A mono WAV file's samples (16 or 24 bit PCM, or 32 bit float) at 48 kHz.
+fn read_wav(path: &Path) -> Vec<f32> {
+    let bytes = std::fs::read(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    let chunk = |id: &[u8]| -> (usize, usize) {
+        let mut at = 12;
+        while at + 8 <= bytes.len() {
+            let size = u32::from_le_bytes(bytes[at + 4..at + 8].try_into().unwrap()) as usize;
+            if &bytes[at..at + 4] == id {
+                return (at + 8, size.min(bytes.len() - at - 8));
+            }
+            at += 8 + size + (size & 1);
+        }
+        panic!(
+            "{}: no {} chunk",
+            path.display(),
+            String::from_utf8_lossy(id)
+        );
+    };
+    let (fmt, _) = chunk(b"fmt ");
+    let format = u16::from_le_bytes(bytes[fmt..fmt + 2].try_into().unwrap());
+    let channels = u16::from_le_bytes(bytes[fmt + 2..fmt + 4].try_into().unwrap());
+    let rate = u32::from_le_bytes(bytes[fmt + 4..fmt + 8].try_into().unwrap());
+    let bits = u16::from_le_bytes(bytes[fmt + 14..fmt + 16].try_into().unwrap());
+    assert!(
+        channels == 1 && rate == RATE,
+        "{}: mono 48 kHz",
+        path.display()
+    );
+    let (data, size) = chunk(b"data");
+    let data = &bytes[data..data + size];
+    match (format, bits) {
+        (1, 16) => data
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|b| f32::from(i16::from_le_bytes(*b)) / 32_768.0)
+            .collect(),
+        (1, 24) => data
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(|b| (i32::from_le_bytes([0, b[0], b[1], b[2]]) >> 8) as f32 / 8_388_608.0)
+            .collect(),
+        (3 | 0xFFFE, 32) => data
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|b| f32::from_le_bytes(*b))
+            .collect(),
+        other => panic!("{}: format {other:?}", path.display()),
+    }
+}
+
+type Complex = (f64, f64);
+
+fn fft(a: &mut [Complex], inverse: bool) {
+    let n = a.len();
+    let mut j = 0;
+    for i in 1..n {
+        let mut bit = n >> 1;
+        while j & bit != 0 {
+            j ^= bit;
+            bit >>= 1;
+        }
+        j |= bit;
+        if i < j {
+            a.swap(i, j);
+        }
+    }
+    let mut len = 2;
+    while len <= n {
+        let angle = std::f64::consts::TAU / len as f64 * if inverse { 1.0 } else { -1.0 };
+        let step = (angle.cos(), angle.sin());
+        for start in (0..n).step_by(len) {
+            let mut w = (1.0, 0.0);
+            for k in 0..len / 2 {
+                let (u, v) = (a[start + k], a[start + k + len / 2]);
+                let v = (v.0 * w.0 - v.1 * w.1, v.0 * w.1 + v.1 * w.0);
+                a[start + k] = (u.0 + v.0, u.1 + v.1);
+                a[start + k + len / 2] = (u.0 - v.0, u.1 - v.1);
+                w = (w.0 * step.0 - w.1 * step.1, w.0 * step.1 + w.1 * step.0);
+            }
+        }
+        len <<= 1;
+    }
+    if inverse {
+        for value in a.iter_mut() {
+            *value = (value.0 / n as f64, value.1 / n as f64);
+        }
+    }
+}
+
+fn spectrum(x: &[f32]) -> Vec<Complex> {
+    let mut a: Vec<Complex> = (0..N)
+        .map(|i| (f64::from(x.get(i).copied().unwrap_or(0.0)), 0.0))
+        .collect();
+    fft(&mut a, false);
+    a
+}
+
+fn render(mut voice: StringVoice, frames: usize) -> Vec<f32> {
+    let mut out = vec![0.0_f32; frames];
+    for block in out.chunks_mut(64) {
+        voice.render(block);
+    }
+    out
+}
+
+fn voice(model: StringModel, open: f32) -> StringVoice {
+    let mut voice = StringVoice::new(RATE_F, 25.0, model);
+    voice.set_open(open);
+    voice
+}
+
+fn recorded(
+    model: StringModel,
+    open: f32,
+    f: f32,
+    e: &[f32],
+    d: &[f32],
+    frames: usize,
+) -> Vec<f32> {
+    let mut v = voice(model, open);
+    v.pluck_recorded(f, 1.0, e, d);
+    render(v, frames)
+}
+
+/// The string's response to a click, as a spectrum.
+fn response(model: StringModel, open: f32, f: f32) -> Vec<Complex> {
+    const CLICK: f32 = 1.0e4;
+    let h: Vec<f32> = recorded(model, open, f, &[CLICK], &[], N)
+        .iter()
+        .map(|x| x / CLICK)
+        .collect();
+    spectrum(&h)
+}
+
+/// The pitch of `x` near `nominal` (autocorrelation over 0.2-1.2 s).
+fn pitch(x: &[f32], nominal: f32) -> f32 {
+    let s = &x[9_600..57_600];
+    let ac = |lag: usize| -> f64 {
+        s[..s.len() - lag]
+            .iter()
+            .zip(&s[lag..])
+            .map(|(a, b)| f64::from(a * b))
+            .sum()
+    };
+    let (lo, hi) = (
+        (RATE_F / nominal / 1.04) as usize,
+        (RATE_F / nominal / 0.96) as usize + 1,
+    );
+    let best = (lo..=hi).max_by(|a, b| ac(*a).total_cmp(&ac(*b))).unwrap();
+    let (y0, y1, y2) = (ac(best - 1), ac(best), ac(best + 1));
+    let shift = 0.5 * (y0 - y2) / (y0 - 2.0 * y1 + y2);
+    RATE_F / (best as f64 + shift) as f32
+}
+
+/// The loop part and the direct part of `note` (from the pre-roll on).
+fn extract(model: StringModel, open: f32, f: f32, note: &[f32]) -> (Vec<f32>, Vec<f32>) {
+    let pre = (PRE_SECONDS * RATE_F) as usize;
+    let hs = response(model, open, f);
+    let os = spectrum(note);
+    let bin = f64::from(RATE) / N as f64;
+    let top = f64::from(LOOP_TOP);
+    let peak = hs.iter().map(|(r, i)| r * r + i * i).fold(0.0, f64::max);
+    let mut e: Vec<Complex> = hs
+        .iter()
+        .zip(&os)
+        .enumerate()
+        .map(|(k, (h, o))| {
+            let frequency = k.min(N - k) as f64 * bin;
+            let taper = if frequency <= top {
+                1.0
+            } else if frequency >= 2.0 * top {
+                0.0
+            } else {
+                (std::f64::consts::FRAC_PI_2 * (frequency / top).log2())
+                    .cos()
+                    .powi(2)
+            };
+            let d = h.0 * h.0 + h.1 * h.1 + LAMBDA * peak;
+            (
+                taper * (o.0 * h.0 + o.1 * h.1) / d,
+                taper * (o.1 * h.0 - o.0 * h.1) / d,
+            )
+        })
+        .collect();
+    fft(&mut e, true);
+    let keep = pre + (LOOP_KEEP * RATE_F) as usize;
+    let fade = keep / 4;
+    let e: Vec<f32> = (0..keep)
+        .map(|i| {
+            let w = if i + fade >= keep {
+                0.5 + 0.5 * (std::f64::consts::PI * (i + fade - keep) as f64 / fade as f64).cos()
+            } else {
+                1.0
+            };
+            (e[i].0 * w) as f32
+        })
+        .collect();
+    // What the loop part makes, and the rest of the real attack.
+    let mut y = spectrum(&e);
+    for (x, h) in y.iter_mut().zip(&hs) {
+        *x = (x.0 * h.0 - x.1 * h.1, x.0 * h.1 + x.1 * h.0);
+    }
+    fft(&mut y, true);
+    let length = pre + (DIRECT_KEEP * RATE_F) as usize;
+    let (fade_in, fade_out) = (240, 720);
+    let d: Vec<f32> = (0..length)
+        .map(|i| {
+            let w = if i < fade_in {
+                i as f32 / fade_in as f32
+            } else if i + fade_out >= length {
+                (length - i) as f32 / fade_out as f32
+            } else {
+                1.0
+            };
+            (note[i] - y[i].0 as f32) * w
+        })
+        .collect();
+    (e, d)
+}
+
+fn rms(x: &[f32]) -> f32 {
+    (x.iter().map(|v| v * v).sum::<f32>() / x.len().max(1) as f32).sqrt()
+}
+
+fn preset(set: PluckSet) -> StringModel {
+    match set {
+        PluckSet::BassFinger | PluckSet::BassPick => GuitarModel::Bass.strings(),
+        PluckSet::ElectricPick => GuitarModel::Electric.strings(),
+    }
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    let recordings = PathBuf::from(args.get(1).expect("the recordings folder"));
+    let here = Path::new(env!("CARGO_MANIFEST_DIR")).join("data/plucks");
+    let out = args.get(2).map_or_else(|| here.clone(), PathBuf::from);
+    let notes = manifest(&here.join("manifest.txt"), &recordings);
+    let pre = (PRE_SECONDS * RATE_F) as usize;
+    let mut cache: Vec<(PathBuf, Vec<f32>)> = Vec::new();
+    for set in PluckSet::ALL {
+        let model = preset(set);
+        let mut strings: Vec<PluckString> = Vec::new();
+        let mut ratios = Vec::new();
+        for note in notes.iter().filter(|note| note.set == set) {
+            if !cache.iter().any(|(path, _)| *path == note.recording) {
+                cache.push((note.recording.clone(), read_wav(&note.recording)));
+            }
+            let audio = &cache
+                .iter()
+                .find(|(path, _)| *path == note.recording)
+                .unwrap()
+                .1;
+            let from = ((note.at - 0.1) * RATE_F) as usize;
+            let peak = audio[from..from + 24_000]
+                .iter()
+                .fold(0.0_f32, |m, v| m.max(v.abs()));
+            let onset = from
+                + audio[from..]
+                    .iter()
+                    .position(|v| v.abs() > 0.05 * peak)
+                    .unwrap();
+            let start = onset - pre;
+            let segment = &audio[start..start + N];
+            let nominal = note.open * (f32::from(note.fret) / 12.0).exp2();
+            let f = pitch(&segment[pre..], nominal);
+            let open = f / (f32::from(note.fret) / 12.0).exp2();
+            let (e, d) = extract(model, open, f, segment);
+            // How loud the computed pluck is at this strength, against this one played back.
+            let mut computed = voice(model, open);
+            computed.pluck(Pluck {
+                frequency: f,
+                velocity: note.velocity,
+                attack: Attack::Pick,
+                palm_mute: false,
+                dead: false,
+                harmonic: false,
+            });
+            let computed = render(computed, 24_000);
+            let back = recorded(model, open, f, &e, &d, pre + 24_000);
+            let ratio = rms(&computed) / rms(&back[pre..]).max(1e-9);
+            ratios.push(ratio);
+            println!(
+                "{:?} {:>7.2} Hz fret {:>2} velocity {:.2}: onset {:.3} s, pitch {:.2} Hz ({:+.0} cents), computed/recorded {:+.1} dB",
+                set,
+                note.open,
+                note.fret,
+                note.velocity,
+                onset as f32 / RATE_F,
+                f,
+                1200.0 * (f / nominal).log2(),
+                20.0 * ratio.log10()
+            );
+            let entry = PluckEntry {
+                fret: note.fret,
+                velocity: note.velocity,
+                excitation: e,
+                direct: d,
+            };
+            match strings
+                .iter_mut()
+                .find(|s| (s.open / note.open - 1.0).abs() < 0.01)
+            {
+                Some(string) => string.entries.push(entry),
+                None => strings.push(PluckString {
+                    open: note.open,
+                    entries: vec![entry],
+                }),
+            }
+        }
+        // As loud on average (in dB) as the computed pluck.
+        let gain = 10.0_f32
+            .powf(ratios.iter().map(|r| r.log10()).sum::<f32>() / ratios.len().max(1) as f32);
+        for entry in strings.iter_mut().flat_map(|s| s.entries.iter_mut()) {
+            for x in entry.direct.iter_mut() {
+                *x *= gain;
+            }
+            entry.excitation = resample(&entry.excitation, RATE, LOOP_RATE)
+                .iter()
+                .map(|x| x * gain)
+                .collect();
+        }
+        let file = PluckFile {
+            direct_rate: RATE,
+            loop_rate: LOOP_RATE,
+            strings,
+        };
+        let bytes = file.encode();
+        let path = out.join(set.file_name());
+        std::fs::write(&path, &bytes).unwrap();
+        println!(
+            "{:?}: {} plucks, scaled {:+.1} dB, {} kB -> {}",
+            set,
+            ratios.len(),
+            20.0 * gain.log10(),
+            bytes.len() / 1024,
+            path.display()
+        );
+    }
+}
