@@ -7353,3 +7353,20 @@ still going in). The strike's room is four periods of the lowest pitch (a pluck 
 build-up is about 115 ms). Tested: the whole pluck goes in, the string is one fixed filter
 of it, plucks add up, the direct part is heard once and never rings in the string, and a
 computed pluck stops it. Not yet in playback: the plucks themselves, chosen per note.
+
+## 2026-11-28 — Recorded plucks in playback
+
+The owner found the prototype convincing on the bass and the electric ("as soon as the
+amp starts, we're good"), and approved shipping the plucks. Now in playback
+(`docs/guitar-modelling.md`, "Recorded plucks"): three sets made from the recordings by
+the `plucks` example, embedded (1.2 MB); a string model's pluck style (recorded fingers,
+recorded pick or computed; the bass preset plucks with the fingers, the electric with a
+pick, older saved sounds get their kind's style); the Strike tab's choice; picked notes
+take the nearest pluck, carried by the pitch ratio, started 40 ms early by a look-ahead.
+The sets load with the engine in about 15 ms (polyphase resampling; 0.4-0.6 s with the
+first resampler, which made two playback tests' steps fall behind) and are shared by
+engines at one rate. Calibrated on the tone tool's reference note so tones keep their
+levels. Tested: the sets read back, a note takes the nearest string, fret and strength,
+the string is one fixed filter of a pluck, a faster pluck goes in sooner, a recorded
+pluck starts before its note in playback, palm mutes and computed tones start on it, old
+saved sounds get their kind's style.

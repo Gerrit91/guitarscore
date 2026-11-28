@@ -509,6 +509,51 @@ decay early (0.1-1 s) and late (1-3 s), and the inharmonicity over the first 16 
   Quad Cortex bass preset: linear over everything the bass sends, clipping from about
   -20 dBFS peak in.
 
+## Recorded plucks (2026-11-28)
+
+The owner's verdict after the bass refit: the strings sound "like noise exciting a string,
+not like a pick or a finger"; a real note has a build-up, a metallic pick attack and a
+non-metallic decay. The fitted decays and spectra were close; the strike was the gap. So
+the strike is now taken from the owner's DI recordings (commuted synthesis: the string is
+a fixed linear filter, so a real note divided by the model's response leaves the pluck
+that set the real string going). Module `gscore-guitar::plucks`, sets made by the `plucks`
+example from `data/plucks/manifest.txt`, played by `gscore-audio`'s `guitars::recorded`.
+
+- **Extraction.** The note from 40 ms before its onset; the model's response measured with
+  a strong click on the very voice that will play it (a weak lone click lets the voice
+  switch itself off as silent before the wave comes round); divided below 1.2 kHz (where
+  the model's overtones sit where the real ones do; above, the model's stretch is wrong
+  from the 16th overtone on and the division rings), fading out by 2.4 kHz, regularised at
+  1e-6 of the response's peak power. The **loop part** (75 ms after the pre-roll) goes into
+  the string; the **direct part** is what the loop part does not make of the real attack
+  (60 ms after the pre-roll): the pick's own sound, the transient, the build-up. It is heard
+  once beside the string and never rings in it: fed into the loop, the pick noise became
+  ringing metallic overtones (the owner heard the decay as metallic).
+- **Playing.** A recorded pluck plays through neutral output filters (low cut 25 Hz, tone
+  12 kHz flat): the recording carries the colour. A note takes the nearest string (by open
+  pitch), the nearest recorded fret and strength; a pluck carried to another note is played
+  by the ratio of the pitches (a shorter string's pluck happens faster: at its own speed
+  the old note's overtones fell between the new note's and came out up to 15 dB loud). It
+  starts 40 ms before the note (a look-ahead in playback; not while an earlier note on its
+  string is still to come). Picked notes only; palm mutes, dead notes, harmonics, legato
+  and slaps keep the computed strike.
+- **Level.** A set is scaled so that its pluck for the tone tool's reference note (an A2
+  at velocity 0.8) is as loud as the computed strike: tones keep their levels. The other
+  notes keep the recordings' balance: on the electric the low E is about 6-8 dB stronger
+  than the computed strike and the high E about 7 dB weaker (the computed strike is even
+  across strings).
+- **Sets.** Bass with the fingers (E, A, D, G at the open string, frets 5 and 12, p, mf
+  and ff), bass with a pick (open and fret 5, one strength), electric with a pick (six
+  strings, open, 5 and 12, p, mf, ff; one note missing in the recording). The low B has
+  no plucks of its own yet (it takes the E's, slower). About 1.2 MB, the loop part at
+  12 kHz. The owner approved shipping these short pieces of the recordings.
+- **Engine fixes found on the way** (they limited every strike): a strike was cut to one
+  period at the next retune, and a quietly starting strike could make the voice switch
+  itself off as silent.
+- **Known.** The tone's own tone and low-cut knobs do not act on recorded plucks; a tone
+  whose string knobs differ much from the preset the plucks were taken with plays them
+  less exactly.
+
 ## The effect chain (2026-11-06)
 
 - **The board** (owner's design): per kind of string, six boxes in a fixed row joined by
