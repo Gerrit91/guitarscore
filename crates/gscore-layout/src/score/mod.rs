@@ -168,7 +168,11 @@ pub(crate) fn layout_with(
             .iter()
             .map(|kind| *kind == SystemBreak::Page)
             .collect();
-        rests::rest_runs(&bars, &pages)
+        rests::rest_runs(
+            &bars,
+            &pages,
+            options.editing_measure.map(|measure| measure.get()),
+        )
     } else {
         vec![RestRun::None; count]
     };

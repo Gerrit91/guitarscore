@@ -516,6 +516,12 @@ impl GuitarScoreApp {
         // A notice goes away by itself after a while (its button dismisses it sooner); the
         // status bar keeps showing it meanwhile.
         let now = ui.input(|input| input.time);
+        // A notice set during this frame's event handling has not been seen by the update
+        // loop yet; without this its lifetime would start at 0 and it would vanish at once.
+        if self.notice != self.notice_shown {
+            self.notice_shown = self.notice.clone();
+            self.notice_since = now;
+        }
         if now - self.notice_since > NOTICE_SECONDS {
             self.notice = None;
             self.notice_shown = None;

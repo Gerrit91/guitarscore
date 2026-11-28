@@ -52,6 +52,10 @@ pub struct LayoutOptions {
     /// Write a run of bars where every shown staff rests as one multi-bar rest (a thick
     /// bar with the number of bars above it).
     pub multi_bar_rests: bool,
+    /// The bar the editor's cursor is in. It is never folded into a multi-bar rest, so an
+    /// empty bar the user just created (or moved into) stays visible and editable. `None`
+    /// for printing and for anything that only shows the score.
+    pub editing_measure: Option<gscore_model::MeasureIndex>,
 }
 
 /// With several tracks shown, what happens to a track's staves in a system where it has
@@ -159,6 +163,8 @@ impl LayoutOptions {
             track_staves: Vec::new(),
             // Runs of rests are made from the measures' layouts, after them.
             multi_bar_rests: false,
+            // Which bar the cursor is in changes no measure's layout.
+            editing_measure: None,
             ..self.clone()
         }
     }
@@ -213,6 +219,7 @@ impl Default for LayoutOptions {
             single_line: false,
             track_staves: Vec::new(),
             multi_bar_rests: false,
+            editing_measure: None,
         }
     }
 }

@@ -552,7 +552,12 @@ fn a_measure_paste_carries_voice_two_and_sets_headers_once() {
     };
     let signatures = commands
         .iter()
-        .filter(|c| matches!(c, Command::SetTimeSignature { .. }))
+        .filter(|c| {
+            matches!(
+                c,
+                Command::SetTimeSignature { .. } | Command::SetTimeSignatureHere { .. }
+            )
+        })
         .count();
     assert_eq!(signatures, 1);
 

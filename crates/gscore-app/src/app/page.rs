@@ -205,6 +205,16 @@ impl GuitarScoreApp {
         let document = &mut tab.document;
         // The track picker changes the view; the cursor follows it.
         document.editor_mut().set_track(TrackIndex::new(tab.track));
+        let cursor = document.editor().cursor();
+        // Only an empty bar can be folded into a multi-bar rest; passing the cursor's bar
+        // then keeps it visible. A bar with notes is always shown, so the layout cache is
+        // not disturbed while moving through them.
+        let editing_measure = document
+            .song()
+            .track(cursor.track)
+            .and_then(|track| track.measure(cursor.measure))
+            .filter(|measure| !measure.has_notes())
+            .map(|_| cursor.measure);
         // The song's page setup shapes both views, so lines break the same in each.
         let options = self
             .options
@@ -277,6 +287,9 @@ impl GuitarScoreApp {
             },
             track_staves: score.staves,
             multi_bar_rests: self.view.multi_bar_rests,
+            // An empty bar the cursor is in stays a bar of its own, not part of a
+            // multi-bar rest: it is where the next note is entered.
+            editing_measure,
             ..options
         };
         let shown = score.tracks;
@@ -288,7 +301,6 @@ impl GuitarScoreApp {
                 return;
             }
         };
-        let cursor = document.editor().cursor();
         let revision = document.editor().revision();
         // The cursor's page, for the status bar.
         tab.page_info = score_view.on_pages().then(|| {

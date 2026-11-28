@@ -232,6 +232,22 @@ impl Song {
         Ok(change)
     }
 
+    /// Sets exactly one measure's time signature, leaving the bars after it as they were.
+    /// Pasting a bar uses this: the pasted signature must not run on into the next bar.
+    pub fn set_time_signature_here(
+        &mut self,
+        measure: MeasureIndex,
+        numerator: u8,
+        denominator: u16,
+    ) -> Result<Change, ModelError> {
+        let signature = TimeSignature::new(numerator, denominator)?;
+        let gp = gp_time_signature(&signature)?;
+        let change = self.set_time_signature_at(measure, &gp)?;
+        // The measures' layouts depend on their signature: lay them out again.
+        self.touch_all_measures();
+        Ok(change)
+    }
+
     /// Sets one measure's time signature, in the header and in every track's copy of it.
     fn set_time_signature_at(
         &mut self,

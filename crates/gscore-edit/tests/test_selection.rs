@@ -254,7 +254,8 @@ fn a_selection_over_a_bar_line_copies_and_pastes_bar_by_bar() {
     plain(&mut e, ActionId::Undo);
     assert!(differences(&before, e.song()).is_empty());
 
-    // In the last measure there is no next one for the second bar: nothing changes.
+    // At the last measure the second bar has no place yet: the paste adds it (and the
+    // song grows) instead of refusing.
     e.set_selection(Some(Selection::Beats {
         staff: gscore_model::StaffIndex::new(0),
         track: TrackIndex::new(0),
@@ -262,7 +263,12 @@ fn a_selection_over_a_bar_line_copies_and_pastes_bar_by_bar() {
         anchor: spot(3, 0),
         focus: spot(3, 0),
     }));
-    assert!(e.perform(Action::Plain(ActionId::Paste), 0).is_err());
+    assert_eq!(plain(&mut e, ActionId::Paste), Outcome::Edited);
+    assert_eq!(e.song().measure_count(), 5);
+    assert_eq!(notes_at(&e, at(3, 0)), vec![(string, 3)]);
+    assert_eq!(notes_at(&e, at(4, 0)), vec![(string, 7)]);
+    plain(&mut e, ActionId::Undo);
+    assert_eq!(e.song().measure_count(), 4);
     assert!(differences(&before, e.song()).is_empty());
 }
 
@@ -1331,4 +1337,195 @@ fn a_clipboard_handed_to_another_song_pastes_there() {
         "written over, not inserted after"
     );
     assert_eq!(notes_at(&to, at(0, 0)), vec![(1, 7)]);
+}
+
+fn signature(e: &TabEditor, measure: usize) -> (u8, u16) {
+    let signature = e
+        .song()
+        .track(TrackIndex::new(0))
+        .and_then(|track| track.measure(MeasureIndex::new(measure)))
+        .unwrap()
+        .time_signature()
+        .unwrap();
+    (signature.numerator(), signature.denominator())
+}
+
+#[test]
+fn deleting_a_bar_selection_removes_every_selected_bar() {
+    let mut e = editor(4);
+    e.execute_command(Command::SetFret {
+        at: at(1, 0),
+        string: StringNumber::new(1).unwrap(),
+        fret: gscore_model::Fret::new(5).unwrap(),
+    })
+    .unwrap();
+    let before = e.song().clone();
+    e.set_selection(Some(Selection::Measures {
+        anchor: MeasureIndex::new(1),
+        focus: MeasureIndex::new(2),
+        track: None,
+    }));
+    assert_eq!(plain(&mut e, ActionId::DeleteMeasure), Outcome::Edited);
+    assert_eq!(e.song().measure_count(), 2);
+    assert_eq!(e.selection(), None);
+    // Undo brings both bars back, with the note.
+    plain(&mut e, ActionId::Undo);
+    assert_eq!(e.song().measure_count(), 4);
+    assert_eq!(notes_at(&e, at(1, 0)), vec![(1, 5)]);
+    assert!(differences(&before, e.song()).is_empty());
+}
+
+#[test]
+fn a_bar_selection_covering_the_song_leaves_one_bar() {
+    let mut e = editor(2);
+    e.set_selection(Some(Selection::Measures {
+        anchor: MeasureIndex::new(0),
+        focus: MeasureIndex::new(1),
+        track: None,
+    }));
+    assert_eq!(plain(&mut e, ActionId::DeleteMeasure), Outcome::Edited);
+    assert_eq!(e.song().measure_count(), 1);
+}
+
+#[test]
+fn pasting_several_bars_into_empty_bars_keeps_one_bars_worth() {
+    let mut e = editor(4);
+    for measure in 0..2 {
+        e.execute_command(Command::SetFret {
+            at: at(measure, 0),
+            string: StringNumber::new(1).unwrap(),
+            fret: gscore_model::Fret::new(3).unwrap(),
+        })
+        .unwrap();
+    }
+    // Copy the two whole bars (four quarter beats each).
+    e.set_selection(Some(Selection::Beats {
+        staff: gscore_model::StaffIndex::new(0),
+        track: TrackIndex::new(0),
+        voice: VoiceIndex::new(0),
+        anchor: spot(0, 0),
+        focus: spot(1, 3),
+    }));
+    plain(&mut e, ActionId::Copy);
+    e.set_selection(None);
+    go(&mut e, 2, 0);
+    let before = e.song().clone();
+    assert_eq!(plain(&mut e, ActionId::Paste), Outcome::Edited);
+    // Each pasted bar is exactly one bar long: the empty rest is replaced, not kept.
+    assert_eq!(beat_count(&e, 2), 4);
+    assert_eq!(beat_count(&e, 3), 4);
+    assert_eq!(signature(&e, 2), (4, 4));
+    assert_eq!(signature(&e, 3), (4, 4));
+    assert_eq!(notes_at(&e, at(2, 0)), vec![(1, 3)]);
+    assert_eq!(notes_at(&e, at(3, 0)), vec![(1, 3)]);
+    plain(&mut e, ActionId::Undo);
+    assert!(differences(&before, e.song()).is_empty());
+}
+
+#[test]
+fn pasting_bars_with_an_inherited_signature_and_tempo_brings_them_along() {
+    let mut e = editor(6);
+    // Bars 1 and 2 are 6/4 (bar 2 inherits it), bar 3 is 4/4 again.
+    e.execute_command(Command::SetTimeSignature {
+        measure: MeasureIndex::new(1),
+        numerator: 6,
+        denominator: 4,
+    })
+    .unwrap();
+    e.execute_command(Command::SetTimeSignature {
+        measure: MeasureIndex::new(3),
+        numerator: 4,
+        denominator: 4,
+    })
+    .unwrap();
+    e.execute_command(Command::SetMeasureTempo {
+        measure: MeasureIndex::new(2),
+        tempo: 90,
+    })
+    .unwrap();
+    for measure in 1..=2 {
+        e.execute_command(Command::SetFret {
+            at: at(measure, 0),
+            string: StringNumber::new(1).unwrap(),
+            fret: gscore_model::Fret::new(4).unwrap(),
+        })
+        .unwrap();
+    }
+    assert_eq!(signature(&e, 2), (6, 4));
+    e.set_selection(Some(Selection::Beats {
+        staff: gscore_model::StaffIndex::new(0),
+        track: TrackIndex::new(0),
+        voice: VoiceIndex::new(0),
+        anchor: spot(1, 0),
+        focus: spot(2, 5),
+    }));
+    plain(&mut e, ActionId::Copy);
+    e.set_selection(None);
+    go(&mut e, 3, 0);
+    assert_eq!(plain(&mut e, ActionId::Paste), Outcome::Edited);
+    assert_eq!(
+        signature(&e, 3),
+        (6, 4),
+        "the pasted bar takes the signature"
+    );
+    assert_eq!(signature(&e, 4), (6, 4), "and so does its second bar");
+    assert_eq!(
+        signature(&e, 5),
+        (4, 4),
+        "the bar after the paste is untouched"
+    );
+    assert_eq!(e.song().tempo_change(MeasureIndex::new(4)), Some(90));
+}
+
+#[test]
+fn pasting_a_bar_with_an_inherited_tempo_brings_it_along() {
+    let mut e = editor(5);
+    e.execute_command(Command::SetMeasureTempo {
+        measure: MeasureIndex::new(1),
+        tempo: 90,
+    })
+    .unwrap();
+    // Bar 2 inherits the 90; it is the bar copied (bar 2, 1-based).
+    for measure in 1..=2 {
+        e.execute_command(Command::SetFret {
+            at: at(measure, 0),
+            string: StringNumber::new(1).unwrap(),
+            fret: gscore_model::Fret::new(4).unwrap(),
+        })
+        .unwrap();
+    }
+    e.set_selection(Some(Selection::Beats {
+        staff: gscore_model::StaffIndex::new(0),
+        track: TrackIndex::new(0),
+        voice: VoiceIndex::new(0),
+        anchor: spot(1, 0),
+        focus: spot(2, 3),
+    }));
+    plain(&mut e, ActionId::Copy);
+    e.set_selection(None);
+    go(&mut e, 3, 0);
+    assert_eq!(plain(&mut e, ActionId::Paste), Outcome::Edited);
+    assert_eq!(
+        e.song().tempo_at(MeasureIndex::new(4)),
+        90,
+        "the inherited tempo came with the bar"
+    );
+
+    // The same through a bar (measure) paste.
+    let mut e = editor(5);
+    e.execute_command(Command::SetMeasureTempo {
+        measure: MeasureIndex::new(1),
+        tempo: 90,
+    })
+    .unwrap();
+    e.set_selection(Some(Selection::Measures {
+        anchor: MeasureIndex::new(2),
+        focus: MeasureIndex::new(2),
+        track: None,
+    }));
+    plain(&mut e, ActionId::Copy);
+    e.set_selection(None);
+    go(&mut e, 4, 0);
+    assert_eq!(plain(&mut e, ActionId::Paste), Outcome::Edited);
+    assert_eq!(e.song().tempo_at(MeasureIndex::new(4)), 90);
 }

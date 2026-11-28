@@ -16,18 +16,25 @@ pub(super) struct StaffBar<'a> {
 
 /// Each measure's part in a multi-bar rest: `bars[measure][staff]` is every shown staff's
 /// view of the measure; `pages[measure]` whether a page starts there.
-pub(super) fn rest_runs(bars: &[Vec<StaffBar<'_>>], pages: &[bool]) -> Vec<RestRun> {
+pub(super) fn rest_runs(
+    bars: &[Vec<StaffBar<'_>>],
+    pages: &[bool],
+    editing: Option<usize>,
+) -> Vec<RestRun> {
     let count = bars.len();
     let mut runs = vec![RestRun::None; count];
     let mut index = 0;
     while index < count {
-        if !rests(bars.get(index)) {
+        // The bar with the cursor stays visible (and editable) even when it only rests.
+        if editing == Some(index) || !rests(bars.get(index)) {
             index = index.saturating_add(1);
             continue;
         }
         // Extend the run while the next bar rests, starts clean and this one ends plain.
+        // The cursor's bar ends the run, so a bar after it can lead one of its own.
         let mut end = index.saturating_add(1);
         while end < count
+            && editing != Some(end)
             && rests(bars.get(end))
             && starts_clean(bars.get(end))
             && !pages.get(end).copied().unwrap_or(false)

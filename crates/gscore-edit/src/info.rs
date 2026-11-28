@@ -994,6 +994,15 @@ pub(crate) const SET_TIME_SIGNATURE: CommandInfo = CommandInfo {
     params: &[MEASURE, NUMERATOR, DENOMINATOR],
 };
 
+pub(crate) const SET_TIME_SIGNATURE_HERE: CommandInfo = CommandInfo {
+    id: "set_time_signature_here",
+    aliases: &[],
+    label: "Set one bar's time signature",
+    help: "Sets exactly this measure's time signature, in every track; the bars after it \
+           keep theirs. Pasting bars uses it so a pasted signature does not run on.",
+    params: &[MEASURE, NUMERATOR, DENOMINATOR],
+};
+
 pub(crate) const SET_KEY_SIGNATURE: CommandInfo = CommandInfo {
     id: "set_key_signature",
     aliases: &[],
@@ -1245,6 +1254,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     SET_DYNAMIC,
     SET_MEASURE_TEMPO,
     SET_TIME_SIGNATURE,
+    SET_TIME_SIGNATURE_HERE,
     SET_KEY_SIGNATURE,
     SET_SECTION,
     CLEAR_SECTION,

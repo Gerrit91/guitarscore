@@ -407,10 +407,7 @@ impl TabEditor {
                 };
                 self.execute(Command::InsertMeasure { measure }, after, false)
             }
-            ActionId::DeleteMeasure => {
-                let measure = self.cursor.measure;
-                self.execute(Command::DeleteMeasure { measure }, self.cursor, false)
-            }
+            ActionId::DeleteMeasure => self.delete_selected_measures(),
             ActionId::TransposeUpSemitone => self.transpose(1),
             ActionId::TransposeDownSemitone => self.transpose(-1),
             ActionId::TransposeUpOctave => self.transpose(12),
@@ -695,6 +692,49 @@ impl TabEditor {
         }
         next.right(song);
         Ok(Advance::Move(next))
+    }
+
+    /// Deletes the bars a measure or beat selection covers (else the cursor's bar) from
+    /// every track, as one undo step. At least one bar stays. The cursor goes where the
+    /// first removed bar was.
+    fn delete_selected_measures(&mut self) -> Result<Outcome, EditError> {
+        let count = self.editor.song().measure_count();
+        if count <= 1 {
+            return Err(EditError::Unsupported(
+                "cannot delete the only measure".to_owned(),
+            ));
+        }
+        let (first, last) = match self.selection {
+            Some(Selection::Measures { anchor, focus, .. }) => {
+                (anchor.min(focus), anchor.max(focus))
+            }
+            Some(Selection::Beats { anchor, focus, .. }) => {
+                (anchor.min(focus).measure, anchor.max(focus).measure)
+            }
+            None => (self.cursor.measure, self.cursor.measure),
+        };
+        let first = first.get().min(count.saturating_sub(1));
+        let last = last.get().min(count.saturating_sub(1));
+        // The single-bar command keeps the song's last bar; a selection covering every bar
+        // leaves the first one.
+        let delete = (last.saturating_sub(first).saturating_add(1)).min(count.saturating_sub(1));
+        if delete == 0 {
+            return Ok(Outcome::Nothing);
+        }
+        // Delete from the end so the earlier indices stay valid.
+        let commands: Vec<Command> = (0..delete)
+            .map(|offset| Command::DeleteMeasure {
+                measure: MeasureIndex::new(last.saturating_sub(offset)),
+            })
+            .collect();
+        let after = Cursor {
+            measure: MeasureIndex::new(first.min(count.saturating_sub(delete).saturating_sub(1))),
+            beat: BeatIndex::new(0),
+            ..self.cursor
+        };
+        let outcome = self.execute(Command::Batch { commands }, after, false)?;
+        self.selection = None;
+        Ok(outcome)
     }
 
     /// Transposes what the song sounds like by `semitones` (one undo step); the written

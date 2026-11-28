@@ -277,6 +277,21 @@ impl Song {
         let header = self.inner().measure_headers.get(measure.get())?;
         u32::try_from(header.tempo).ok().filter(|&tempo| tempo > 0)
     }
+
+    /// The tempo in effect at `measure`: its own change, or the last one before it, else
+    /// the song's initial tempo.
+    pub fn tempo_at(&self, measure: MeasureIndex) -> u32 {
+        let mut index = measure.get().min(self.measure_count().saturating_sub(1));
+        loop {
+            if let Some(tempo) = self.tempo_change(MeasureIndex::new(index)) {
+                return tempo;
+            }
+            if index == 0 {
+                return self.tempo();
+            }
+            index = index.saturating_sub(1);
+        }
+    }
 }
 
 impl TrackView<'_> {

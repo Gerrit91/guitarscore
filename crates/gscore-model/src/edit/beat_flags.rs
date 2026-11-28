@@ -3,9 +3,10 @@
 
 use std::collections::HashSet;
 
-use gscore_gp::{BeatStatus, NoteType};
+use gscore_gp::{BeatStatus, Note as GpNote, NoteType};
 
 use super::{Change, ChangeKind};
+use crate::Fret;
 use crate::error::ModelError;
 use crate::position::{BeatIndex, BeatPosition, MeasureIndex, StringNumber};
 use crate::song::Song;
@@ -103,9 +104,14 @@ impl Song {
     /// `None` when no note of the beat has a note on its string in the previous beat.
     pub fn beat_tie_state(&self, at: BeatPosition) -> Option<bool> {
         let strings = self.tieable_strings(at)?;
+        let beat = self.beat(at)?;
+        // An empty beat (a new bar's rest) can be tied: clicking makes it a tie chord.
+        if beat.notes().next().is_none() {
+            return Some(false);
+        }
         let mut found = false;
         let mut all_tied = true;
-        for note in self.beat(at)?.notes() {
+        for note in beat.notes() {
             let Ok(string) = note.string() else {
                 continue;
             };
@@ -126,42 +132,130 @@ impl Song {
         let strings = self.tieable_strings(at).ok_or_else(|| {
             ModelError::Invalid(format!("{at}: no note to tie to the previous beat"))
         })?;
+        // What the previous beat plays on each string it can tie to: an empty beat (a new
+        // bar) gets those notes as ties, which extends the previous bar's notes.
+        let previous_notes: Vec<(StringNumber, Fret)> = previous_beat(self, at)
+            .and_then(|previous| self.beat(previous))
+            .map(|beat| {
+                beat.notes()
+                    .filter_map(|note| {
+                        let string = note.string().ok()?;
+                        let fret = note.fret().ok()?;
+                        strings.contains(&string.get()).then_some((string, fret))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let velocity = self.dynamic_at(at).raw_velocity();
         self.edit_measure_at(at, |measure| {
             let beat = beat_mut(measure, at)?;
+            let previous_status = beat.status.clone();
             let mut changes = Vec::new();
-            for note in &mut beat.notes {
-                let Some(string) = u8::try_from(note.string)
-                    .ok()
-                    .and_then(|number| StringNumber::new(number).ok())
-                else {
-                    continue;
-                };
-                if !strings.contains(&string.get()) {
-                    continue;
+            if tie && beat.notes.is_empty() {
+                beat.status = BeatStatus::Normal;
+                for (string, fret) in &previous_notes {
+                    let gp_string = i8::try_from(string.get()).map_err(|_| {
+                        ModelError::Invalid(format!("{at}: {string} is out of range"))
+                    })?;
+                    beat.notes.push(GpNote {
+                        string: gp_string,
+                        value: i16::from(fret.get()),
+                        kind: NoteType::Tie,
+                        velocity,
+                        ..GpNote::default()
+                    });
+                    changes.push(Change {
+                        kind: ChangeKind::NoteSet {
+                            at,
+                            string: *string,
+                            previous: None,
+                            previous_status: previous_status.clone(),
+                        },
+                    });
                 }
-                let previous = note.kind.clone();
-                let wanted = if tie { NoteType::Tie } else { NoteType::Normal };
-                if previous == wanted {
-                    continue;
+            } else {
+                for note in &mut beat.notes {
+                    let Some(string) = u8::try_from(note.string)
+                        .ok()
+                        .and_then(|number| StringNumber::new(number).ok())
+                    else {
+                        continue;
+                    };
+                    if !strings.contains(&string.get()) {
+                        continue;
+                    }
+                    let previous = note.kind.clone();
+                    let wanted = if tie { NoteType::Tie } else { NoteType::Normal };
+                    if previous == wanted {
+                        continue;
+                    }
+                    note.kind = wanted;
+                    changes.push(Change {
+                        kind: ChangeKind::NoteTie {
+                            at,
+                            string,
+                            previous,
+                        },
+                    });
                 }
-                note.kind = wanted;
-                changes.push(Change {
-                    kind: ChangeKind::NoteTie {
-                        at,
-                        string,
-                        previous,
-                    },
-                });
             }
-            Ok(Change {
-                kind: ChangeKind::Batch { changes },
-            })
+            Ok(Change::batch(changes))
         })
     }
 
     /// Ties the note on `string` to the previous one (or removes the tie). A tie needs the
     /// note to exist; whether it makes musical sense is the user's call.
     pub fn set_note_tie(
+        &mut self,
+        at: BeatPosition,
+        string: StringNumber,
+        tie: bool,
+    ) -> Result<Change, ModelError> {
+        let exists = self
+            .beat(at)
+            .is_some_and(|beat| beat.notes().any(|note| note.string().ok() == Some(string)));
+        // An empty beat in a new bar: the note comes from the previous beat's note on the
+        // string, so clicking Tie extends that note into this bar.
+        if tie && !exists {
+            let fret = previous_beat(self, at)
+                .and_then(|previous| self.beat(previous))
+                .and_then(|beat| {
+                    beat.notes()
+                        .find(|note| note.string().ok() == Some(string))
+                        .and_then(|note| note.fret().ok())
+                })
+                .ok_or_else(|| {
+                    ModelError::Invalid(format!(
+                        "{at}: no note on {string} in the previous beat to tie to"
+                    ))
+                })?;
+            let created = self.set_note(at, string, fret)?;
+            let tied = self.set_note_tie_kind(at, string, true)?;
+            return Ok(Change::batch(vec![created, tied]));
+        }
+        self.set_note_tie_kind(at, string, tie)
+    }
+
+    /// Whether the note on `string` is tied, or `Some(false)` when it does not exist yet
+    /// but the previous beat plays that string (so a tie can create it).
+    pub fn note_tie_state(&self, at: BeatPosition, string: StringNumber) -> Option<bool> {
+        if let Some(note) = self
+            .beat(at)
+            .and_then(|beat| beat.notes().find(|note| note.string().ok() == Some(string)))
+        {
+            return Some(note.kind() == NoteKind::Tie);
+        }
+        previous_beat(self, at)
+            .and_then(|previous| self.beat(previous))
+            .and_then(|beat| {
+                beat.notes()
+                    .find(|note| note.string().ok() == Some(string))
+                    .map(|_| false)
+            })
+    }
+
+    /// Sets the tie kind of a note that exists.
+    fn set_note_tie_kind(
         &mut self,
         at: BeatPosition,
         string: StringNumber,

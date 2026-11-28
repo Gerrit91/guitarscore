@@ -6,7 +6,7 @@ use gscore_model::{
     VoiceIndex,
 };
 
-use super::clipboard::{BeatClip, MeasureClip};
+use super::clipboard::{BeatClip, BeatGroup, MeasureClip};
 use super::{BeatSpot, MAX_PASTE_COPIES, PasteOptions};
 use crate::command::Command;
 use crate::editor::EditError;
@@ -140,7 +140,7 @@ pub(super) fn replace_beats(
     voice: BeatPosition,
     start: BeatSpot,
     remove: Option<(BeatSpot, BeatSpot)>,
-    groups: &[Vec<BeatClip>],
+    groups: &[BeatGroup],
 ) -> Result<(Vec<Command>, BeatSpot, BeatSpot), EditError> {
     let needed = start.measure.get().saturating_add(groups.len());
     if needed > song.measure_count() {
@@ -161,6 +161,29 @@ pub(super) fn replace_beats(
             .map_or(0, |voice| voice.beats().len())
     };
     let mut commands = Vec::new();
+    // A copy of several bars brings their time signatures and tempo changes along, so a
+    // 6/4 bar stays 6/4 where it lands (each set exactly there: it must not run on into
+    // the bar after the paste).
+    if groups.len() > 1 {
+        let mut previous_tempo = song.tempo_at(start.measure);
+        for (offset, group) in groups.iter().enumerate() {
+            let measure = MeasureIndex::new(start.measure.get().saturating_add(offset));
+            if let Some(signature) = group.time_signature {
+                commands.push(Command::SetTimeSignatureHere {
+                    measure,
+                    numerator: signature.numerator(),
+                    denominator: signature.denominator(),
+                });
+            }
+            if group.tempo != previous_tempo {
+                commands.push(Command::SetMeasureTempo {
+                    measure,
+                    tempo: group.tempo,
+                });
+                previous_tempo = group.tempo;
+            }
+        }
+    }
     if let Some((first, last)) = remove {
         for index in first.measure.get()..=last.measure.get() {
             let measure = MeasureIndex::new(index);
@@ -188,10 +211,10 @@ pub(super) fn replace_beats(
     }
     let mut first = None;
     let mut last = start;
-    for (offset, beats) in groups.iter().enumerate() {
+    for (offset, group) in groups.iter().enumerate() {
         let measure = MeasureIndex::new(start.measure.get().saturating_add(offset));
         let from = if offset == 0 { start.beat.get() } else { 0 };
-        for (index, clip) in beats.iter().enumerate() {
+        for (index, clip) in group.beats.iter().enumerate() {
             let target = at(measure, from.saturating_add(index));
             commands.push(Command::InsertBeat {
                 at: target,
@@ -237,6 +260,7 @@ pub(super) fn paste_measures(
     let mut commands = Vec::new();
     // The header data is the same in every track's and staff's copy: take the first's. The
     // copied bars repeat `copies` times.
+    let mut previous_tempo = song.tempo_at(start);
     for (offset, clip) in staves
         .first()
         .into_iter()
@@ -245,16 +269,21 @@ pub(super) fn paste_measures(
     {
         let measure = MeasureIndex::new(start.get().saturating_add(offset));
         if options.time_signatures {
-            commands.push(Command::SetTimeSignature {
+            // Exactly this bar: a pasted signature must not run on into the next one.
+            commands.push(Command::SetTimeSignatureHere {
                 measure,
                 numerator: clip.time_signature.numerator(),
                 denominator: clip.time_signature.denominator(),
             });
         }
-        if options.tempo
-            && let Some(tempo) = clip.tempo
-        {
-            commands.push(Command::SetMeasureTempo { measure, tempo });
+        // Only where the copied tempo differs from the one the bar already sounds at (a
+        // change carries on, so a run of equal tempos needs one command).
+        if options.tempo && clip.tempo != previous_tempo {
+            commands.push(Command::SetMeasureTempo {
+                measure,
+                tempo: clip.tempo,
+            });
+            previous_tempo = clip.tempo;
         }
         if options.sections {
             match &clip.section {

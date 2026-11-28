@@ -16,9 +16,9 @@ use crate::info::{
     SET_DYNAMIC, SET_FEEL, SET_FERMATA, SET_FREE_TIME, SET_FRET, SET_KEY_SIGNATURE, SET_LYRIC_LINE,
     SET_MASTER_PAN, SET_MASTER_VOLUME, SET_MEASURE_TEMPO, SET_NOTE_EFFECT, SET_REPEAT, SET_SECTION,
     SET_SIMILE_MARK, SET_SONG_SOUND, SET_SONG_TEXT, SET_TEMPO, SET_TIE, SET_TIME_SIGNATURE,
-    SET_TRACK_CAPO, SET_TRACK_CHORUS, SET_TRACK_COLOR, SET_TRACK_DRUMS, SET_TRACK_MUTE,
-    SET_TRACK_PAN, SET_TRACK_PROGRAM, SET_TRACK_REVERB, SET_TRACK_SOLO, SET_TRACK_SOUND,
-    SET_TRACK_STAVES, SET_TRACK_STRING_PITCH, SET_TRACK_STRINGS, SET_TRACK_SYMBOL,
+    SET_TIME_SIGNATURE_HERE, SET_TRACK_CAPO, SET_TRACK_CHORUS, SET_TRACK_COLOR, SET_TRACK_DRUMS,
+    SET_TRACK_MUTE, SET_TRACK_PAN, SET_TRACK_PROGRAM, SET_TRACK_REVERB, SET_TRACK_SOLO,
+    SET_TRACK_SOUND, SET_TRACK_STAVES, SET_TRACK_STRING_PITCH, SET_TRACK_STRINGS, SET_TRACK_SYMBOL,
     SET_TRACK_VOLUME, TRANSPOSE_NOTES, TRANSPOSE_SONG, TRANSPOSE_TRACK, UNDO,
 };
 use crate::info::{
@@ -417,6 +417,15 @@ pub enum Command {
         /// Note value of one beat.
         denominator: u16,
     },
+    /// Set exactly one measure's time signature; the bars after it keep theirs (a paste).
+    SetTimeSignatureHere {
+        /// The measure.
+        measure: MeasureIndex,
+        /// Beats per measure.
+        numerator: u8,
+        /// Note value of one beat.
+        denominator: u16,
+    },
     /// Set a measure's key signature.
     SetKeySignature {
         /// The measure.
@@ -797,6 +806,11 @@ impl Command {
                 measure,
                 numerator,
                 denominator,
+            }
+            | Command::SetTimeSignatureHere {
+                measure,
+                numerator,
+                denominator,
             } => format!(
                 "{id} measure={} numerator={numerator} denominator={denominator}",
                 one(measure.get())
@@ -1004,6 +1018,7 @@ impl Command {
             Command::SetDynamic { .. } => &SET_DYNAMIC,
             Command::SetMeasureTempo { .. } => &SET_MEASURE_TEMPO,
             Command::SetTimeSignature { .. } => &SET_TIME_SIGNATURE,
+            Command::SetTimeSignatureHere { .. } => &SET_TIME_SIGNATURE_HERE,
             Command::SetKeySignature { .. } => &SET_KEY_SIGNATURE,
             Command::SetSection { .. } => &SET_SECTION,
             Command::ClearSection { .. } => &CLEAR_SECTION,
@@ -1102,6 +1117,7 @@ impl Command {
         match self {
             Command::SetTrackStaves { .. }
             | Command::SetTimeSignature { .. }
+            | Command::SetTimeSignatureHere { .. }
             | Command::SetKeySignature { .. }
             | Command::SetSection { .. }
             | Command::ClearSection { .. }
@@ -1166,6 +1182,7 @@ impl Command {
             | Command::SetTransposeActive { .. }
             | Command::SetMeasureTempo { .. }
             | Command::SetTimeSignature { .. }
+            | Command::SetTimeSignatureHere { .. }
             | Command::SetNoteEffect { .. }
             | Command::SetBeatEffect { .. }
             | Command::SetDeadNote { .. }
@@ -1483,6 +1500,11 @@ impl Command {
                 measure,
                 numerator,
                 denominator,
+            }
+            | Command::SetTimeSignatureHere {
+                measure,
+                numerator,
+                denominator,
             } => {
                 measure.get() < song.measure_count()
                     && TimeSignature::new(*numerator, *denominator).is_ok()
@@ -1721,6 +1743,11 @@ impl Command {
                 numerator,
                 denominator,
             } => song.set_time_signature(*measure, *numerator, *denominator),
+            Command::SetTimeSignatureHere {
+                measure,
+                numerator,
+                denominator,
+            } => song.set_time_signature_here(*measure, *numerator, *denominator),
             Command::SetKeySignature {
                 measure,
                 key,
