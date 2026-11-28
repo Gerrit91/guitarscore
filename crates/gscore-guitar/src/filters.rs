@@ -55,6 +55,12 @@ impl OnePole {
         self.state = 0.0;
     }
 
+    /// Scales what it holds by `factor`, as if everything it filtered had been.
+    pub(crate) fn scale(&mut self, factor: f32) {
+        self.x1 *= factor;
+        self.state *= factor;
+    }
+
     /// The last input and output.
     pub(crate) fn last(&self) -> (f32, f32) {
         (self.x1, self.state)
@@ -245,6 +251,12 @@ impl Allpass {
     pub(crate) fn reset(&mut self) {
         self.x1 = 0.0;
         self.y1 = 0.0;
+    }
+
+    /// Scales what it holds by `factor`, as if everything it filtered had been.
+    pub(crate) fn scale(&mut self, factor: f32) {
+        self.x1 *= factor;
+        self.y1 *= factor;
     }
 }
 
@@ -482,6 +494,14 @@ impl Biquad {
         self.x2 = 0.0;
         self.y1 = 0.0;
         self.y2 = 0.0;
+    }
+
+    /// Scales what it holds by `factor`, as if everything it filtered had been.
+    pub(crate) fn scale(&mut self, factor: f32) {
+        self.x1 *= factor;
+        self.x2 *= factor;
+        self.y1 *= factor;
+        self.y2 *= factor;
     }
 }
 

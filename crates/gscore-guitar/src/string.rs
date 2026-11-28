@@ -33,23 +33,89 @@ use crate::string_loop::{CONTACT_SECONDS, Loop, MAX_STIFFNESS_STAGES, Tuning, di
 const LEGATO_GLIDE: f32 = 0.002;
 /// How long damping changes take to settle (time constant, seconds).
 const DAMPING_SETTLE: f32 = 0.004;
-/// How many samples `length` samples last played `speed` times as fast.
-fn played_length(length: usize, speed: f32) -> usize {
-    if length == 0 {
+/// `source` played `speed` times as fast into `out` (scaled by `scale`), lined up so its
+/// sample `onset` comes at `out`'s sample `onset_out` (a pluck's note starts
+/// [`crate::PRE_SECONDS`] in, whatever its speed: played faster it starts later, slower it
+/// starts into its build-up; a pluck that waits starts later into it), and how many
+/// samples that is. Faster, it is first low-passed so nothing above `top` (Hz,
+/// after the speed-up) is left; at its own speed or slower it is only interpolated.
+/// Allocates nothing: it runs as a note starts, on the audio thread.
+fn carry(
+    out: &mut [f32],
+    source: &[f32],
+    speed: f32,
+    (onset, onset_out): (f32, f32),
+    top: f32,
+    sample_rate: f32,
+    scale: f32,
+) -> usize {
+    if source.is_empty() {
         return 0;
     }
-    (((length.saturating_sub(1)) as f32 / speed).floor().max(0.0) as usize).saturating_add(1)
+    // Output sample `n` plays source position `n * speed + offset`.
+    let offset = onset - onset_out * speed;
+    let last = (source.len().saturating_sub(1)) as f32;
+    let count = (((last - offset) / speed).floor() + 1.0).max(0.0) as usize;
+    let count = count.min(out.len());
+    let mut low = (speed > 1.0).then(|| {
+        // A fourth-order Butterworth low pass, at the source's own speed.
+        let cutoff = top / speed;
+        [
+            Biquad::lowpass(sample_rate, cutoff, 0.541_196_1),
+            Biquad::lowpass(sample_rate, cutoff, 1.306_563),
+        ]
+    });
+    // The (filtered) source at `ready - 2` and `ready - 1`.
+    let mut pair = [0.0_f32; 2];
+    let mut ready = 0_usize;
+    for (position, to) in out.iter_mut().enumerate().take(count) {
+        let at = position as f32 * speed + offset;
+        if at < 0.0 {
+            *to = 0.0;
+            continue;
+        }
+        let index = at as usize;
+        while ready < index.saturating_add(2) {
+            let x = source.get(ready).copied().unwrap_or(0.0);
+            let y = match &mut low {
+                Some(low) => low.iter_mut().fold(x, |value, stage| stage.process(value)),
+                None => x,
+            };
+            pair = [pair[1], y];
+            ready = ready.saturating_add(1);
+        }
+        let [a, b] = pair;
+        *to = (a + (b - a) * (at - index as f32)) * scale;
+    }
+    count
 }
 
-/// `samples` at `position` of it played `speed` times as fast (linearly between samples).
-fn at_speed(samples: &[f32], position: usize, speed: f32) -> f32 {
-    let at = position as f32 * speed;
-    let index = at as usize;
-    let fraction = at - index as f32;
-    let a = samples.get(index).copied().unwrap_or(0.0);
-    let b = samples.get(index.saturating_add(1)).copied().unwrap_or(0.0);
-    a + (b - a) * fraction
+/// A recorded pluck waiting while the old note on its string fades out: a new pitch on a
+/// vibrating string. Retuned under the wave it holds, the string either steps (a click)
+/// or reads its old wave back too fast for a moment (a squeak, 2026-11-28: a picked bass
+/// note changing fret); a fretting hand stops the old note anyway.
+#[derive(Debug, Clone, Copy)]
+struct Pending {
+    frequency: f32,
+    amplitude: f32,
+    excitation_len: usize,
+    direct_len: usize,
+    /// How long it waits, and how long it has waited (whole blocks: it starts with the
+    /// first block after the wait, that much further into it).
+    wait: usize,
+    elapsed: usize,
 }
+
+/// What is left of the old note when a waiting pluck starts.
+const FADED: f32 = 1e-3;
+/// A pitch this much apart (a share) from the one sounding is a new pitch.
+const PITCH_CHANGE: f32 = 0.002;
+
+/// How long a recorded pluck's loop part takes to fade in, in seconds.
+const PLUCK_FADE_IN: f32 = 0.002;
+
+/// Above this share of the sample rate a sped-up direct part is cut (anti-aliasing).
+const ANTI_ALIAS: f32 = 0.45;
 
 /// How long a recorded pluck may be, seconds: its build-up and loop part (about 0.115 s)
 /// played at half speed (a low B or a drop A string takes the E string's pluck at about
@@ -224,6 +290,15 @@ pub struct StringVoice {
     /// A recorded pluck's direct sound (heard once, never through the loop: the pick's
     /// noise and the attack's transient), and how far it has played.
     direct: Vec<f32>,
+    /// A recorded pluck's loop part as it goes in (sped up and band-limited), made as the
+    /// note starts.
+    carried: Vec<f32>,
+    /// A waiting pluck's direct part, and the pluck (see [`Pending`]).
+    pending_direct: Vec<f32>,
+    pending: Option<Pending>,
+    /// The direct part's gain, and how much it falls a sample (an old note fading out).
+    direct_gain: f32,
+    direct_fade: f32,
     direct_at: usize,
     direct_len: usize,
     /// The output filters are the neutral ones a recorded pluck plays through (the pluck
@@ -280,6 +355,11 @@ impl StringVoice {
             open: 0.0,
             dispersion: 0.0,
             direct: crate::convolver::touched(direct, 0.0, 1.0),
+            carried: crate::convolver::touched(strike, 0.0, 1.0),
+            pending_direct: crate::convolver::touched(direct, 0.0, 1.0),
+            pending: None,
+            direct_gain: 1.0,
+            direct_fade: 0.0,
             direct_at: 0,
             direct_len: 0,
             neutral: false,
@@ -393,8 +473,10 @@ impl StringVoice {
         self.design_dispersion();
         self.set_damping(damping, true);
         self.choose_mix();
-        // A recorded pluck's direct sound still playing stops: this note has its own strike.
+        // A recorded pluck's direct sound still playing stops: this note has its own strike
+        // (and a recorded pluck still waiting never starts).
         self.direct_len = 0;
+        self.pending = None;
         if self.neutral {
             self.model_filters();
         }
@@ -443,7 +525,9 @@ impl StringVoice {
         };
         // Tuned after the strike, so a hard pluck starts sharp.
         self.update(self.strike_glide());
-        self.retune_pickup(true);
+        // On a vibrating string the pickup glides to the new note's spot (fixed spots move
+        // it with the fret): a jump of its comb under the ringing note is a click.
+        self.retune_pickup(!self.sounding);
         self.excite(amplitude, hardness, self.contact(), noise);
     }
 
@@ -509,8 +593,85 @@ impl StringVoice {
         } else {
             1.0
         };
+        let rate = self.sample_rate;
+        // A new pitch on a vibrating string waits while the old note fades out, then
+        // starts on a still string (see [`Pending`]); the pluck is lined up so its note
+        // still comes on time, the wait taken from its build-up.
+        let changes_pitch = (frequency / self.frequency.max(1.0) - 1.0).abs() > PITCH_CHANGE;
+        let wait = if (self.sounding && changes_pitch) || self.pending.is_some() {
+            (CONTACT_SECONDS * rate).ceil() as usize
+        } else {
+            0
+        };
+        let onset = crate::PRE_SECONDS * rate;
+        let onset_out = (onset - wait as f32).max(0.0);
+        // Played faster, the loop part keeps to its own band (the string rings only below
+        // twice `LOOP_TOP`, where the model's overtones sit where the real ones do); the
+        // direct part is band-limited before it is sped up, or its top would fold down.
+        // (2026-11-28: a picked low E at fret 12, its fret-5 pluck 1.5 times as fast, rang
+        // with 15-20 dB more above 3 kHz than its neighbours: a crackle inside the note.)
+        let excitation_len = carry(
+            &mut self.carried,
+            excitation,
+            speed,
+            (onset, onset_out),
+            2.0 * crate::plucks::LOOP_TOP,
+            rate,
+            1.0,
+        );
+        let direct_len = carry(
+            if wait > 0 {
+                &mut self.pending_direct
+            } else {
+                &mut self.direct
+            },
+            direct,
+            speed,
+            (onset, onset_out),
+            ANTI_ALIAS * rate,
+            rate,
+            amplitude,
+        );
+        let start = Pending {
+            frequency,
+            amplitude,
+            excitation_len,
+            direct_len,
+            wait,
+            elapsed: 0,
+        };
+        if wait == 0 {
+            self.pending = None;
+            self.start_recorded(start);
+            return;
+        }
+        // The old note fades out over the wait, its direct part with it.
+        if self.pending.is_none() {
+            for string in &mut self.loops {
+                string.strike(FADED, 0, |_| 0.0);
+            }
+            self.direct_fade = 1.0 / wait.max(1) as f32;
+        }
+        // (A pluck already waiting gives way to this one, which waits from now.)
+        self.pending = Some(start);
+    }
+
+    /// Starts a recorded pluck (in `carried`, its direct part in `direct`, or in
+    /// `pending_direct` after a wait): `start.elapsed - start.wait` samples of it have
+    /// gone by already.
+    fn start_recorded(&mut self, start: Pending) {
+        let skip = start.elapsed.saturating_sub(start.wait);
+        if start.wait > 0 {
+            // The old note has faded out: the string starts still. Only the string: the
+            // filters after it run on (reset, their settling tail would step).
+            for string in &mut self.loops {
+                string.clear();
+            }
+            self.sounding = false;
+            std::mem::swap(&mut self.direct, &mut self.pending_direct);
+        }
         self.bend = 0.0;
-        self.frequency = frequency;
+        self.frequency = start.frequency;
         self.design_dispersion();
         self.set_damping(Damping::Ringing, true);
         self.choose_mix();
@@ -522,24 +683,45 @@ impl StringVoice {
         self.tone = self.tone.retuned(tone);
         self.neutral = true;
         self.update(self.strike_glide());
-        self.retune_pickup(true);
+        // On a vibrating string the pickup glides to the new note's spot (fixed spots move
+        // it with the fret): a jump of its comb under the ringing note is a click.
+        self.retune_pickup(!self.sounding);
         let shares = [1.0 - 0.5 * self.model.second, self.model.second];
         let contact = self.contact();
-        let excitation_len = played_length(excitation.len(), speed);
+        // The pluck fades in where it starts: it was cut from a longer signal (and after a
+        // wait it starts further in), so it may start away from zero, a step at every
+        // pluck (inside the build-up before the note, so unheard otherwise).
+        let fade_in = ((PLUCK_FADE_IN * self.sample_rate) as usize).max(1);
+        let faded = |position: usize| {
+            if position >= fade_in {
+                1.0
+            } else {
+                (0.5 * PI * position as f32 / fade_in as f32).sin().powi(2)
+            }
+        };
+        let carried = &self.carried;
+        let count = start.excitation_len.saturating_sub(skip);
         for (string, share) in self.loops.iter_mut().zip(shares) {
-            let strength = amplitude * share;
-            string.strike_recorded(contact, excitation_len, |position| {
-                at_speed(excitation, position, speed) * strength
+            let strength = start.amplitude * share;
+            string.strike_recorded(contact, count, |position| {
+                carried
+                    .get(position.saturating_add(skip))
+                    .copied()
+                    .unwrap_or(0.0)
+                    * strength
+                    * faded(position)
             });
         }
-        let count = played_length(direct.len(), speed).min(self.direct.len());
-        for (position, to) in self.direct.iter_mut().enumerate().take(count) {
-            *to = at_speed(direct, position, speed) * amplitude;
-        }
-        self.direct_at = 0;
-        self.direct_len = count;
-        self.peak = self.peak.max(amplitude);
-        self.sounding = amplitude > 0.0 || self.sounding;
+        self.direct_at = skip;
+        self.direct_len = start.direct_len;
+        // Started further in, the direct part fades in too (it starts from zero otherwise).
+        (self.direct_gain, self.direct_fade) = if skip > 0 {
+            (0.0, -1.0 / fade_in as f32)
+        } else {
+            (1.0, 0.0)
+        };
+        self.peak = self.peak.max(start.amplitude);
+        self.sounding = start.amplitude > 0.0 || self.sounding;
     }
 
     /// Bends the sounding note by `cents` (bends, slides, vibrato, whammy). The pitch
@@ -565,6 +747,7 @@ impl StringVoice {
 
     /// Stops the string quickly (playback stopped or jumped).
     pub fn silence(&mut self) {
+        self.pending = None;
         self.set_damping(Damping::Damped, false);
     }
 
@@ -577,6 +760,15 @@ impl StringVoice {
 
     /// Adds the next `out.len()` samples of the string to `out`.
     pub fn render(&mut self, out: &mut [f32]) {
+        if let Some(pending) = self.pending
+            && pending.elapsed >= pending.wait
+        {
+            self.pending = None;
+            self.start_recorded(pending);
+        }
+        if let Some(pending) = &mut self.pending {
+            pending.elapsed = pending.elapsed.saturating_add(out.len());
+        }
         if !self.sounding || out.is_empty() {
             return;
         }
@@ -623,7 +815,9 @@ impl StringVoice {
             let out_sample = if self.direct_at < self.direct_len {
                 let direct = self.direct.get(self.direct_at).copied().unwrap_or(0.0);
                 self.direct_at = self.direct_at.saturating_add(1);
-                out_sample + direct * self.level
+                let gain = self.direct_gain;
+                self.direct_gain = (gain - self.direct_fade).clamp(0.0, 1.0);
+                out_sample + direct * gain * self.level
             } else {
                 out_sample
             };

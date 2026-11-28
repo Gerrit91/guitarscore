@@ -51,11 +51,13 @@ fn click_at(at: usize) -> Vec<f32> {
 fn a_recorded_pluck_goes_in_whole_and_the_string_is_one_fixed_filter_of_it() {
     // A click anywhere in the pluck - within the first period, or three periods in after
     // silence - is answered the same, only later. (A strike used to be cut to one period,
-    // and a quiet start made the string switch itself off as silent.)
+    // and a quiet start made the string switch itself off as silent.) The first 2 ms of a
+    // pluck fade in, so the clicks come after them.
     let frames = 48_000;
-    let first = played(&click_at(0), &[], frames + 4_000);
+    let first = played(&click_at(100), &[], frames + 4_000);
     for at in [300, 1_200, 3_500] {
-        let later = played(&click_at(at), &[], frames + 4_000);
+        let at = at - 100;
+        let later = played(&click_at(at + 100), &[], frames + 4_000);
         let difference: Vec<f32> = (0..frames).map(|i| later[i + at] - first[i]).collect();
         assert!(rms(&first[..frames]) > 1e-4, "the click sounds");
         assert!(
@@ -139,10 +141,12 @@ fn a_computed_pluck_stops_a_recorded_plucks_direct_part() {
 }
 
 #[test]
-fn a_pluck_played_faster_goes_in_sooner() {
-    // A pluck carried to a higher note is played by the pitch ratio: twice as fast, a click
-    // 1000 samples in goes into the string 500 samples in, the same as a click recorded
-    // there; the direct part alike.
+fn a_pluck_played_faster_keeps_its_note_on_time() {
+    // A pluck carried to a higher note is played by the pitch ratio, lined up on its note
+    // (PRE_SECONDS in, 1920 samples): twice as fast, a click 920 samples before the note
+    // goes in 460 before it, the same as a click recorded there; the direct part alike.
+    // (Not lined up, a carried pluck's note came early or late by up to 15 ms: uneven fast
+    // runs, the owner heard, 2026-11-28.)
     let frames = 24_000;
     let mut voice = StringVoice::new(RATE, 25.0, model());
     voice.set_open(LOW_E);
@@ -151,15 +155,27 @@ fn a_pluck_played_faster_goes_in_sooner() {
     for block in faster.chunks_mut(BLOCK) {
         voice.render(block);
     }
-    let sooner = played(&click_at(500), &click_at(500), frames);
-    let difference: Vec<f32> = faster.iter().zip(&sooner).map(|(a, b)| a - b).collect();
+    let sooner = played(&click_at(1_460), &click_at(1_460), frames);
     assert!(rms(&sooner) > 1e-4);
-    assert!(
-        rms(&difference) < 1e-5 * rms(&sooner),
-        "{} against {}",
-        rms(&difference),
-        rms(&sooner)
-    );
+    // Played faster it is band-limited (its top would fold down), so it is not the same
+    // click: they line up within a quarter of a millisecond (the low pass's own delay),
+    // and are alike.
+    let correlation = |lag: usize| -> f32 {
+        faster
+            .iter()
+            .skip(lag)
+            .zip(&sooner)
+            .map(|(a, b)| a * b)
+            .sum::<f32>()
+    };
+    let (lag, best) = (0..200)
+        .map(|lag| (lag, correlation(lag)))
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+        .unwrap();
+    assert!(lag <= 12, "the note {lag} samples late");
+    let energy = |x: &[f32]| x.iter().map(|v| v * v).sum::<f32>().sqrt();
+    let alike = best / (energy(&faster) * energy(&sooner));
+    assert!(alike > 0.8, "alike: {alike}");
 }
 
 /// A smooth pluck of `length` samples (a low hump, nothing sharp in it).
