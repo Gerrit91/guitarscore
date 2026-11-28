@@ -452,6 +452,54 @@ knob's middle darker than its heavy end. The palm mute needs a steeper loss filt
   one's (the DI: about the same), hidden through the amps; the clean amp's strike stays
   the furthest off.
 
+### The bass fitted (2026-11-28)
+
+The owner's bass recordings (`bass1`, outside the repo: a five-string bass with two
+active humbuckers, both on, EQ flat, played with the fingers 17 cm from the saddle; DI
+through an RNDI) were compared with the bass model note by note: the 45 finger-played
+single notes of `01` (the low B's pass included), rendered with `render_notes`
+(`model=bass`). Measured the same way on both: each band's level shortly after the pluck,
+each overtone's level by harmonic number (open, fret 5 and fret 12 apart), each band's
+decay early (0.1-1 s) and late (1-3 s), and the inharmonicity over the first 16 overtones.
+
+- **Two pickups** (new knobs `second_pickup` and `pickup_blend`, Pickup tab "Blend" and
+  "Second"): a second comb of the same kind mixed in, 0.5 both equally.
+- **Fixed spots** (new `fixed_spots`, Strike tab "Fixed spots" / "Moving spots"): the pick
+  and the pickups stay where they are on the instrument when a fret shortens the string, so
+  a fretted note is plucked and heard further along its shorter string. The DI shows it
+  clearly: plucked at 0.197 of the open string, the 12th fret's overtones dip where 0.39
+  of its half-length string puts the nodes. Only the bass has it on; the fitted electric
+  keeps moving spots.
+- **The strike covers one whole period** (a fix for every string): it was written into the
+  delay line over the line's own delay, but the stiffness allpasses hold part of the
+  period (8 % on an electric's low E, more on a bass), so the strike was squeezed, the pick
+  position's nodes filled in and broadband highs came in. Now it goes in where the wave
+  leaves the line, one sample a step over the loop's real period; a strike still going in
+  is cut to one period when the loop retunes (a legato jump). On the electric this brought
+  its spectrum closer to its DI (the first fit's measure, 33.8 to 26.7); its palm mutes'
+  highs fade a little further from the DI's.
+- **The stiffness search reaches further** (coefficients down to -0.995, the allpasses at
+  most half the loop): it stopped at -0.95, so a low B got about a fifth of its stretch.
+  Four equal first-order allpasses follow the stretch only over the first 16 overtones;
+  above them a bass's real stretch keeps growing and the model's does not (known gap).
+- **The fitted bass:** sustain 19.8 s (exponent 0.2), brilliance 2.6 s, treble corner
+  1780 Hz, fretted sustain 0.56, second vibration 0.5 (the two-stage decay: the DI's highs
+  fall two to four times as fast in the first second as later), humbuckers at 0.115 and 0.2
+  blended equally, tone 3090 Hz (resonance 0.74), bridge 0.36, pick 0.215, hardness 0.36,
+  softness 0.52, low cut 54 Hz, inharmonicity 3.4e-5, level 0.27 (as loud in the first
+  half second as before). Against the DI (the fit's error, decay weighted most): 2250
+  before, 180 now; each band's decay within a few dB/s.
+- **Measured, not reached:** the inharmonicity by string (low B 4.0e-4, E 1.5e-4, A, D and
+  G about 4.5e-5; the pitch rule gives 2.0e-4, 1.4e-4, 9e-5, 6e-5, 4e-5). The DI's first four
+  overtones are about equally loud and its top falls steeply from the 6th; the model is a
+  few dB weak in the 2nd to 4th and a little bright above (no knob combination reached
+  both). Picked palm mutes keep their 150-300 Hz on the DI (about 0.56 s to fall 20 dB);
+  the palm's shelf, fitted on the electric, takes that band down 17 dB and stops it in
+  0.2 s. The dynamics step 7.5 then 1.9 dB on the DI (p to mf to ff), 4.5 then 3.0 in the
+  model (the velocity curve the owner set by ear, kept).
+- The bass tracks' built-in tones carry their own string sounds, so they do not play the
+  fitted preset yet.
+
 ## The effect chain (2026-11-06)
 
 - **The board** (owner's design): per kind of string, six boxes in a fixed row joined by

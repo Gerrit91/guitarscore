@@ -309,6 +309,7 @@ pub(super) fn sound_knobs(
              bridge is thin and twangy, toward the middle round and hollow.",
         )
         .changed;
+        changed |= spot_choice(ui, sound);
         changed |= round_knob(
             ui,
             &mut sound.hardness,
@@ -700,7 +701,76 @@ fn pickup_knobs(ui: &mut egui::Ui, sound: &mut StringSound) -> bool {
         sound.pickup_position = *position;
         changed = true;
     }
+    ui.add_space(8.0);
+    let mut blend = sound.pickup_blend.unwrap_or(0.0);
+    if round_knob(
+        ui,
+        &mut blend,
+        ranges::PICKUP_BLEND,
+        "Blend",
+        "",
+        0.0,
+        false,
+        "How much of a second pickup is heard: 0 the first alone, 0.5 both equally (a bass \
+         with both pickups on, a guitar's middle switch position), 1 the second alone.",
+    )
+    .changed
+    {
+        sound.pickup_blend = Some(blend);
+        changed = true;
+    }
+    if blend > 0.0 {
+        let mut second = sound
+            .second_pickup
+            .unwrap_or(gscore_guitar::pickup_positions::NECK);
+        if round_knob(
+            ui,
+            &mut second,
+            ranges::PICKUP_POSITION,
+            "Second",
+            "",
+            gscore_guitar::pickup_positions::NECK,
+            false,
+            "Where the second pickup sits, as a share of the string from the bridge. Two \
+             pickups together cancel the overtones they hear half a wave apart: hollow and \
+             scooped.",
+        )
+        .changed
+        {
+            sound.second_pickup = Some(second);
+            changed = true;
+        }
+    }
     changed
+}
+
+/// Whether the pick and the pickups stay where they are on the instrument as a fret
+/// shortens the string; whether it changed.
+fn spot_choice(ui: &mut egui::Ui, sound: &mut StringSound) -> bool {
+    let items: [(&str, &str, &str, bool); 2] = [
+        (
+            "Fixed spots",
+            "Fixed spots",
+            "The pick and the pickups stay where they are on the instrument: a fretted note \
+             is picked and heard further along its shorter string, as on a real one",
+            true,
+        ),
+        (
+            "Moving spots",
+            "Moving spots",
+            "The pick and the pickups move with the fret: every note is picked and heard at \
+             the same share of its string",
+            true,
+        ),
+    ];
+    let fixed = sound.fixed_spots.unwrap_or(false);
+    match super::tiles::segments_with_tips_vertical(ui, &items, usize::from(!fixed)) {
+        Some(index) if (index == 0) != fixed => {
+            sound.fixed_spots = Some(index == 0);
+            true
+        }
+        _ => false,
+    }
 }
 
 /// A row of knobs, drawn only while its tab (`this`) is the one `shown`.

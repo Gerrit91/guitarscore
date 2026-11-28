@@ -430,6 +430,9 @@ impl Writer {
             inharmonicity,
             fretted_sustain,
             treble_corner,
+            second_pickup,
+            pickup_blend,
+            fixed_spots,
         } = *model;
         for value in [sustain, sustain_exponent, brilliance, stiffness] {
             self.f32(value);
@@ -459,9 +462,12 @@ impl Writer {
             fretted_sustain,
             treble_corner,
             palm_bridge,
+            second_pickup,
+            pickup_blend,
         ] {
             self.f32(value);
         }
+        self.bool(fixed_spots);
     }
 
     fn response(&mut self, response: &ImpulseResponse) {
@@ -708,7 +714,10 @@ impl<'a> Reader<'a> {
             fretted_sustain,
             treble_corner,
             palm_bridge,
+            second_pickup,
+            pickup_blend,
         ] = self.floats()?;
+        let fixed_spots = self.bool()?;
         Ok(StringModel {
             sustain,
             sustain_exponent,
@@ -734,6 +743,9 @@ impl<'a> Reader<'a> {
             inharmonicity,
             fretted_sustain,
             treble_corner,
+            second_pickup,
+            pickup_blend,
+            fixed_spots,
         })
     }
 
@@ -946,6 +958,9 @@ mod tests {
             pickup: Pickup::Humbucker,
             stiffness_stages: 3,
             palm_mute: 0.63,
+            second_pickup: 0.2,
+            pickup_blend: 0.4,
+            fixed_spots: true,
             ..gscore_guitar::GuitarModel::Electric.strings()
         };
         vec![

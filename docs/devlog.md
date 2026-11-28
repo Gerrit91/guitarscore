@@ -7282,3 +7282,17 @@ view) but never tested with an injected panic. `gscore_layout::testing` has a ch
 each (no-op unless the `test-support` feature is on): a panicking layout shows its message,
 the edit that caused it stands and is journaled, and the next edit lays out again; a
 panicking drawing shows its notice and the next frame draws.
+
+## 2026-11-28 — M22: the bass strings fitted to the owner's bass
+
+The owner's bass reference recordings (a five-string bass, DI and clean reamps, outside the
+repo) were checked: all five tabs complete and on the click, the low B's passes added,
+floor -88 dBFS, no gate, no clipping, tuning within about ±12 cents. The bass preset was
+fitted to the 45 single notes (see `docs/guitar-modelling.md`, "The bass fitted"): the old
+preset's highs died 5-10 times too fast above 400 Hz; now each band decays within a few
+dB/s of the DI's. New knobs: a second pickup and its blend (both on, as the owner plays),
+and fixed spots (the pick and the pickups stay put as frets shorten the string). Two fixes
+for every string: the strike now covers the loop's whole period (it was squeezed into the
+delay line's part, which filled in the pick position's nodes), and the stiffness search
+reaches far enough for a low B. `render_notes` takes `model=bass`. Known gaps: the low
+overtones' balance, picked palm mutes on the bass, the stretch above the 16th overtone.

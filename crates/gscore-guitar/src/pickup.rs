@@ -17,6 +17,10 @@
 //! 648 mm scale): the two combs averaged cancel more of the highest overtones, which is
 //! its fatter, darker sound. The coil's own resonance (a peak at 2-5 kHz, then a steep
 //! roll-off) is the voice's resonant tone filter after it.
+//!
+//! A second pickup of the same kind can be blended in (a bass with both pickups on, a
+//! guitar's middle switch position): the two combs mixed cancel the overtones the two
+//! pickups hear half a wave apart, the hollow, scooped sound of two pickups together.
 
 use crate::delay::DelayLine;
 
@@ -56,9 +60,10 @@ const FOLLOW: f32 = 0.5;
 #[derive(Debug, Clone)]
 pub(crate) struct PickupComb {
     line: DelayLine,
-    /// The two coils' delays now and where they go, in samples.
-    delays: [f32; 2],
-    targets: [f32; 2],
+    /// The coils' delays now and where they go, in samples: the first pickup's two coils,
+    /// then the second pickup's.
+    delays: [f32; 4],
+    targets: [f32; 4],
 }
 
 impl PickupComb {
@@ -68,17 +73,18 @@ impl PickupComb {
         let longest = (period as f32 * 2.0 * (0.5 + HUMBUCKER_GAP)).ceil() as usize;
         PickupComb {
             line: DelayLine::new(longest),
-            delays: [2.0; 2],
-            targets: [2.0; 2],
+            delays: [2.0; 4],
+            targets: [2.0; 4],
         }
     }
 
-    /// Sets the delays for a note of `period` samples with the pickup at `position` (a
-    /// share of the string from the bridge), once per block: at once for a new note
-    /// (`jump`), otherwise gliding (a bend).
-    pub(crate) fn retune(&mut self, period: f32, position: f32, jump: bool) {
-        let position = position.clamp(0.02, 0.5);
-        self.targets = [position, position + HUMBUCKER_GAP].map(|at| 2.0 * at * period);
+    /// Sets the delays for a note of `period` samples with the pickups at `positions` (a
+    /// share of the string from the bridge; the second is only heard when blended in),
+    /// once per block: at once for a new note (`jump`), otherwise gliding (a bend).
+    pub(crate) fn retune(&mut self, period: f32, positions: [f32; 2], jump: bool) {
+        let [first, second] = positions.map(|at| at.clamp(0.02, 0.5));
+        self.targets = [first, first + HUMBUCKER_GAP, second, second + HUMBUCKER_GAP]
+            .map(|at| 2.0 * at * period);
         if jump {
             self.delays = self.targets;
         } else {
@@ -88,21 +94,37 @@ impl PickupComb {
         }
     }
 
-    /// One sample of the string through the pickup.
-    pub(crate) fn process(&mut self, pickup: Pickup, x: f32) -> f32 {
+    /// One sample of the string through the pickup, with `blend` of the second pickup
+    /// mixed in (0 the first alone, 1 the second alone).
+    pub(crate) fn process(&mut self, pickup: Pickup, blend: f32, x: f32) -> f32 {
         if pickup == Pickup::None {
             return x;
         }
         self.line.push(x);
-        let [near, far] = self.delays;
+        let first = self.hear(pickup, x, 0);
+        if blend <= 0.0 {
+            return first;
+        }
+        let second = self.hear(pickup, x, 2);
+        first + (second - first) * blend.min(1.0)
+    }
+
+    /// What one pickup (its coils' delays from `coils` on) hears of the newest sample `x`.
+    fn hear(&self, pickup: Pickup, x: f32, coils: usize) -> f32 {
+        let delay = |coil: usize| {
+            self.delays
+                .get(coils.saturating_add(coil))
+                .copied()
+                .unwrap_or(2.0)
+        };
         // The newest sample is one back, the delayed ones `delay` further. Linear
         // interpolation is enough for the reflection (it only dulls it a little at the
         // very top, where the coil's resonance rolls off anyway).
-        let near_wave = self.line.read_linear(near + 1.0);
+        let near_wave = self.line.read_linear(delay(0) + 1.0);
         if pickup == Pickup::SingleCoil {
             return (x - near_wave) * SINGLE_LEVEL;
         }
-        let far_wave = self.line.read_linear(far + 1.0);
+        let far_wave = self.line.read_linear(delay(1) + 1.0);
         (x - 0.5 * (near_wave + far_wave)) * HUMBUCKER_LEVEL
     }
 
@@ -124,15 +146,20 @@ mod tests {
 
     /// The comb's gain for overtone `harmonic` of a 100 Hz note.
     fn gain(pickup: Pickup, position: f32, harmonic: f32) -> f32 {
+        blended_gain(pickup, [position; 2], 0.0, harmonic)
+    }
+
+    /// The same with a second pickup blended in.
+    fn blended_gain(pickup: Pickup, positions: [f32; 2], blend: f32, harmonic: f32) -> f32 {
         let period = RATE / 100.0;
         let mut comb = PickupComb::new(period as usize + 10);
-        comb.retune(period, position, true);
+        comb.retune(period, positions, true);
         let frequency = 100.0 * harmonic;
         let frames = 9_600;
         let (mut sum_in, mut sum_out) = (0.0, 0.0);
         for i in 0..frames {
             let x = (TAU * frequency * i as f32 / RATE).sin();
-            let y = comb.process(pickup, x);
+            let y = comb.process(pickup, blend, x);
             if i > 4_800 {
                 sum_in += x * x;
                 sum_out += y * y;
@@ -177,6 +204,24 @@ mod tests {
             high - low
         };
         assert!(spread(Pickup::Humbucker) < 0.7 * spread(Pickup::SingleCoil));
+    }
+
+    #[test]
+    fn two_pickups_together_cancel_what_they_hear_out_of_step() {
+        // Bridge and neck: the tenth overtone reaches them out of step (each hears it as
+        // loud), so together they hear less of it than either alone.
+        let places = [positions::BRIDGE, positions::NECK];
+        let (bridge, neck) = (
+            gain(Pickup::SingleCoil, places[0], 10.0),
+            gain(Pickup::SingleCoil, places[1], 10.0),
+        );
+        let both = blended_gain(Pickup::SingleCoil, places, 0.5, 10.0);
+        assert!(both < 0.7 * bridge.min(neck), "{both} {bridge} {neck}");
+        // The blend's ends are each pickup alone.
+        for (blend, alone) in [(0.0, bridge), (1.0, neck)] {
+            let heard = blended_gain(Pickup::SingleCoil, places, blend, 10.0);
+            assert!((heard - alone).abs() < 1e-3, "{blend}: {heard} {alone}");
+        }
     }
 
     #[test]

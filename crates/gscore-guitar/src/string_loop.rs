@@ -65,7 +65,11 @@ pub(crate) fn dispersion(sample_rate: f32, frequency: f32, b: f32) -> f32 {
         sum
     };
     let ratio = 0.5 * (5.0_f32.sqrt() - 1.0);
-    let (mut lo, mut hi) = (-0.95_f32, 0.0_f32);
+    // A low string asks for coefficients near -1 (2026-11-28: -0.96 on a bass's low B; the
+    // search stopped at -0.95, so the bass got under half its stretch). The allpasses
+    // together may take at most half the loop, whose delay line keeps the rest.
+    let most = 0.5 * period / stages;
+    let (mut lo, mut hi) = (((1.0 - most) / (1.0 + most)).max(-0.995), 0.0_f32);
     let mut a = hi - ratio * (hi - lo);
     let mut c = lo + ratio * (hi - lo);
     let (mut fa, mut fc) = (error(a), error(c));
@@ -129,6 +133,15 @@ pub(crate) struct Loop {
     design: (f32, f32, f32, f32, usize),
     darkness: f32,
     zero: f32,
+    /// One whole period at the pitch the loop is tuned to, in samples (its line's delay
+    /// plus its filters' phase delay at the fundamental).
+    full_period: f32,
+    /// A strike still going in: added where the wave leaves the line, one sample a step
+    /// from `strike_at` to `strike_len` (so it is heard at once, and the loop's filters
+    /// take it round like the rest of the wave).
+    strike: Vec<f32>,
+    strike_at: usize,
+    strike_len: usize,
 }
 
 impl Loop {
@@ -152,12 +165,16 @@ impl Loop {
             design: (0.0, 0.0, 0.0, 0.0, 0),
             darkness: 0.0,
             zero: 0.0,
+            full_period: MIN_DELAY,
+            strike: crate::convolver::touched(samples.saturating_mul(2).max(4), 0.0, 1.0),
+            strike_at: 0,
+            strike_len: 0,
         }
     }
 
-    /// The delay the loop is heading for, in samples (about one period).
-    pub(crate) fn period(&self) -> f32 {
-        self.delay_target
+    /// One whole period of the loop at its pitch, in samples.
+    pub(crate) fn full_period(&self) -> f32 {
+        self.full_period
     }
 
     /// Retunes the loop; the delay glides to its new value over `glide` samples (at once
@@ -276,6 +293,17 @@ impl Loop {
         let filters = loss_delay + self.stages as f32 * allpass_delay(tuning.stiffness, w);
         let target = (sample_rate / frequency - filters).clamp(MIN_DELAY, self.line.max_delay());
         self.delay_target = target;
+        // The period the loop really has: shorter than the pitch's when the line cannot hold
+        // it (a pitch below the voice's lowest), and a strike longer than that would pile
+        // onto itself.
+        self.full_period = target + filters;
+        // A strike still going in is one period of the pitch it was made for: after a jump
+        // to a shorter period (a legato note on a long strike) what is left of it would
+        // go round the loop again and again while it goes in.
+        let most = self
+            .strike_at
+            .saturating_add(self.full_period.ceil() as usize);
+        self.strike_len = self.strike_len.min(most);
         // Already there: no glide (adding a step of 0 every sample would change nothing).
         if glide == 0 || target.to_bits() == self.delay.to_bits() {
             self.delay = target;
@@ -312,6 +340,13 @@ impl Loop {
             self.taps_for = self.delay;
             self.line.read_at(&self.taps)
         };
+        let tap = if self.strike_at < self.strike_len {
+            let add = self.strike.get(self.strike_at).copied().unwrap_or(0.0);
+            self.strike_at = self.strike_at.saturating_add(1);
+            tap + add
+        } else {
+            tap
+        };
         let mut y = match &mut self.steep {
             Some(steep) => steep.process(tap),
             None => self.loss.process(tap),
@@ -327,15 +362,44 @@ impl Loop {
         Some(tap)
     }
 
-    /// Changes the next `count` samples to be read (oldest first) with `change(position,
-    /// old)`: an excitation added to the vibrating loop.
-    pub(crate) fn reshape(&mut self, count: usize, change: impl FnMut(usize, f32) -> f32) {
-        self.line.reshape(count, change);
+    /// Strikes the loop: what vibrates is scaled by `contact`, and `count` samples of
+    /// `shape(position)` (one period, oldest first) go in where the wave leaves the line.
+    /// Allocates nothing (a period never exceeds the room made for the lowest pitch).
+    pub(crate) fn strike(
+        &mut self,
+        contact: f32,
+        count: usize,
+        mut shape: impl FnMut(usize) -> f32,
+    ) {
+        self.line.scale(contact);
+        // What is left of an earlier strike moves to the front, scaled like the rest.
+        let left = self.strike_len.saturating_sub(self.strike_at);
+        if left > 0 {
+            self.strike.copy_within(self.strike_at..self.strike_len, 0);
+        }
+        let count = count.min(self.strike.len());
+        for (position, sample) in self.strike.iter_mut().enumerate().take(count.max(left)) {
+            let old = if position < left {
+                *sample * contact
+            } else {
+                0.0
+            };
+            let new = if position < count {
+                shape(position)
+            } else {
+                0.0
+            };
+            *sample = old + new;
+        }
+        self.strike_at = 0;
+        self.strike_len = count.max(left);
     }
 
     /// Silence, nothing left in the loop.
     pub(crate) fn clear(&mut self) {
         self.line.clear();
+        self.strike_at = 0;
+        self.strike_len = 0;
         self.loss.reset();
         if let Some(steep) = &mut self.steep {
             steep.reset();

@@ -268,6 +268,19 @@ impl StringVoice {
         }
     }
 
+    /// Where a spot `position` (a share of the open string from the bridge: the pick, a
+    /// pickup) is on the string now: the same share, or with fixed spots
+    /// ([`StringModel::fixed_spots`]) a larger one of a fretted, shorter string. Past the
+    /// middle it is taken from the nut's end, which sounds the same.
+    fn spot(&self, position: f32, frequency: f32) -> f32 {
+        if !self.model.fixed_spots {
+            return position;
+        }
+        let share = position * frequency / self.open_for(frequency);
+        let share = share - share.floor();
+        share.min(1.0 - share).max(0.02)
+    }
+
     /// Whether a palm mutes the string now.
     fn palm_muted(&self) -> bool {
         matches!(self.damping, Damping::PalmMuted | Damping::PalmReleased)
@@ -438,6 +451,7 @@ impl StringVoice {
         self.update(out.len());
         self.retune_pickup(false);
         let pickup = self.model.pickup;
+        let blend = self.model.pickup_blend;
         let level_step = (self.level_target - self.level) / out.len() as f32;
         let second = self.model.second > 0.0;
         let (bridge, mix_gain) = (self.mix, self.mix_gain);
@@ -460,9 +474,11 @@ impl StringVoice {
             let force = (swing - self.last) * self.bridge_scale;
             self.last = swing;
             let click = if picking { self.pick.next() } else { 0.0 };
-            let heard = self
-                .pickup
-                .process(pickup, swing * (1.0 - bridge) + force * bridge + click);
+            let heard = self.pickup.process(
+                pickup,
+                blend,
+                swing * (1.0 - bridge) + force * bridge + click,
+            );
             self.level += level_step;
             let out_sample = self
                 .tone
@@ -607,7 +623,8 @@ impl StringVoice {
         let frequency = (self.frequency * (self.cents() / 1200.0).exp2()).max(8.0);
         self.pickup.retune(
             self.sample_rate / frequency,
-            self.model.pickup_position,
+            [self.model.pickup_position, self.model.second_pickup]
+                .map(|at| self.spot(at, self.frequency)),
             jump,
         );
     }
@@ -663,7 +680,7 @@ impl StringVoice {
     /// and a rounded triangle (the model's softness), rounded above a frequency set by
     /// `hardness` (0 to 1), with `noise` mixed in. The second vibration gets its share.
     fn excite(&mut self, amplitude: f32, hardness: f32, contact: f32, noise: f32) {
-        let split = self.model.pick_position;
+        let split = self.spot(self.model.pick_position, self.frequency);
         let after = -split / (1.0 - split);
         let softness = self.model.softness;
         let cutoff = SOFTEST * (HARDEST / SOFTEST).powf(hardness.clamp(0.0, 1.0));
@@ -671,10 +688,13 @@ impl StringVoice {
         let shares = [1.0 - 0.5 * self.model.second, self.model.second];
         let mut source = self.noise;
         for (string, share) in self.loops.iter_mut().zip(shares) {
-            let period = (string.period().round() as usize).max(2);
+            // One whole period of the loop (its line and its filters), not only the line's
+            // delay: the stiffness allpasses hold part of a low string's period (2026-11-28:
+            // the strike squeezed into the line alone lost its pick position's notches).
+            let period = (string.full_period().round() as usize).max(2);
             let mut smooth = 0.0_f32;
             let strength = amplitude * share;
-            string.reshape(period, |position, old| {
+            string.strike(contact, period, |position| {
                 let x = position as f32 / period as f32;
                 // Both shapes have no offset: the pulse's two levels balance, the triangle
                 // (the string's shape when the pick lets go) is centred.
@@ -687,7 +707,7 @@ impl StringVoice {
                 let shape = pulse * (1.0 - softness) + (2.0 * triangle - 1.0) * softness;
                 let raw = shape * (1.0 - noise) + source.next() * noise;
                 smooth += (raw - smooth) * rounding;
-                old * contact + smooth * strength
+                smooth * strength
             });
         }
         self.noise = source;
