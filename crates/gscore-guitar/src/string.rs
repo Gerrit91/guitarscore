@@ -27,7 +27,7 @@ use crate::filters::{Biquad, DcBlocker, Noise};
 use crate::model::StringModel;
 use crate::pick::{PickNoise, Tension};
 use crate::pickup::{Pickup, PickupComb};
-use crate::string_loop::{Loop, MAX_STIFFNESS_STAGES, Tuning, dispersion};
+use crate::string_loop::{CONTACT_SECONDS, Loop, MAX_STIFFNESS_STAGES, Tuning, dispersion};
 
 /// A hammer-on or pull-off reaches its new pitch within this long, in seconds.
 const LEGATO_GLIDE: f32 = 0.002;
@@ -51,8 +51,10 @@ fn at_speed(samples: &[f32], position: usize, speed: f32) -> f32 {
     a + (b - a) * fraction
 }
 
-/// How long a recorded pluck may be, seconds (its build-up and loop part, about 0.115 s).
-const RECORDED_ROOM: f32 = 0.125;
+/// How long a recorded pluck may be, seconds: its build-up and loop part (about 0.115 s)
+/// played at half speed (a low B or a drop A string takes the E string's pluck at about
+/// 0.7; 2026-11-28 a room of 0.125 s cut those plucks off, a click at every such note).
+const RECORDED_ROOM: f32 = 0.25;
 /// Below this level the string counts as silent and is no longer computed.
 const SILENCE: f32 = 1e-5;
 /// What is left of a vibrating string when the pick strikes it again.
@@ -440,9 +442,9 @@ impl StringVoice {
             amplitude
         };
         // Tuned after the strike, so a hard pluck starts sharp.
-        self.update(0);
+        self.update(self.strike_glide());
         self.retune_pickup(true);
-        self.excite(amplitude, hardness, PICK_CONTACT, noise);
+        self.excite(amplitude, hardness, self.contact(), noise);
     }
 
     /// The model's own output filters (tone and low cut), after a recorded pluck's neutral
@@ -499,8 +501,11 @@ impl StringVoice {
         } else {
             0.0
         };
+        // Never slower than fits the room made for it: a pluck cut off is a step.
+        let room = self.direct.len().max(1) as f32;
+        let slowest = (excitation.len().max(direct.len()) as f32 / room).max(0.25);
         let speed = if speed.is_finite() {
-            speed.clamp(0.25, 4.0)
+            speed.clamp(slowest, 4.0)
         } else {
             1.0
         };
@@ -516,13 +521,14 @@ impl StringVoice {
         self.low_cut = self.low_cut.retuned(low_cut);
         self.tone = self.tone.retuned(tone);
         self.neutral = true;
-        self.update(0);
+        self.update(self.strike_glide());
         self.retune_pickup(true);
         let shares = [1.0 - 0.5 * self.model.second, self.model.second];
+        let contact = self.contact();
         let excitation_len = played_length(excitation.len(), speed);
         for (string, share) in self.loops.iter_mut().zip(shares) {
             let strength = amplitude * share;
-            string.strike_recorded(PICK_CONTACT, excitation_len, |position| {
+            string.strike_recorded(contact, excitation_len, |position| {
                 at_speed(excitation, position, speed) * strength
             });
         }
@@ -681,6 +687,23 @@ impl StringVoice {
         let force = (PI * PALM_BRIDGE_LEVEL_AT / self.sample_rate).sin()
             / (PI * BRIDGE_AT / self.sample_rate).sin().max(1e-6);
         (1.0 - bridge).hypot(bridge * force)
+    }
+
+    /// What a strike leaves of the vibration: [`PICK_CONTACT`] of a vibrating string, all
+    /// of a still one (nothing to take down, and its strike goes in exactly as it is).
+    fn contact(&self) -> f32 {
+        if self.sounding { PICK_CONTACT } else { 1.0 }
+    }
+
+    /// How long a strike's new pitch takes to arrive: at once on a still string, over the
+    /// pick's contact on a vibrating one (the loop's length jumping under the wave it holds
+    /// is a step in it, heard as a click every period).
+    fn strike_glide(&self) -> usize {
+        if self.sounding {
+            (CONTACT_SECONDS * self.sample_rate) as usize
+        } else {
+            0
+        }
     }
 
     fn glide_samples(&self) -> usize {

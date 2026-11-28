@@ -161,3 +161,88 @@ fn a_pluck_played_faster_goes_in_sooner() {
         rms(&sooner)
     );
 }
+
+/// A smooth pluck of `length` samples (a low hump, nothing sharp in it).
+fn smooth_pluck(length: usize) -> Vec<f32> {
+    (0..length)
+        .map(|i| {
+            let x = i as f32 / length as f32;
+            (std::f32::consts::PI * x).sin().powi(2) * (std::f32::consts::TAU * 3.0 * x).sin()
+        })
+        .collect()
+}
+
+/// The sharpest step in `samples` (its largest second difference) against its peak: a
+/// smooth low note has next to none, a click is a large share of the peak.
+fn sharpness(samples: &[f32]) -> f32 {
+    let peak = samples.iter().fold(0.0_f32, |peak, x| peak.max(x.abs()));
+    samples
+        .windows(3)
+        .map(|w| (w[2] - 2.0 * w[1] + w[0]).abs())
+        .fold(0.0, f32::max)
+        / peak.max(1e-9)
+}
+
+/// Clicks start well above this sharpness (a twentieth of the peak and more); the smooth
+/// plucks here stay far below it.
+const CLICK: f32 = 0.01;
+
+/// A voice struck at `frets` (one after another, `gap` samples apart, carried at the
+/// pitch ratio from the open string's pluck), then damped at `damp_at` if given.
+fn sequence(frets: &[u8], gap: usize, damp_at: Option<usize>, frames: usize) -> Vec<f32> {
+    let pluck = smooth_pluck(5_520);
+    let mut voice = StringVoice::new(RATE, 25.0, model());
+    voice.set_open(LOW_E);
+    let mut out = vec![0.0_f32; frames];
+    for (n, block) in out.chunks_mut(BLOCK).enumerate() {
+        let at = n * BLOCK;
+        if at.is_multiple_of(gap)
+            && let Some(fret) = frets.get(at / gap)
+        {
+            let speed = (f32::from(*fret) / 12.0).exp2();
+            voice.pluck_recorded_at(LOW_E * speed, 1.0, speed, &pluck, &[]);
+        }
+        if damp_at == Some(at) {
+            voice.release(gscore_guitar::Release::Damped);
+        }
+        voice.render(block);
+    }
+    out
+}
+
+#[test]
+fn a_ringing_string_struck_again_does_not_click() {
+    // 2026-11-28 (the owner: recorded bass notes crackle): a strike scaled the loop's line
+    // at once but not its filters, and the loop's length jumped to the new pitch under
+    // the wave; both left a step going round the string, a click every period.
+    let gap = 9_600;
+    for frets in [[0_u8, 0], [0, 7], [7, 0]] {
+        let out = sequence(&frets, gap, None, 2 * gap);
+        let sharp = sharpness(&out[gap..]);
+        assert!(sharp < CLICK, "{frets:?}: {sharp}");
+    }
+}
+
+#[test]
+fn a_slow_pluck_is_never_cut_off() {
+    // A low B takes the E string's pluck at about 0.75 of its speed: longer than the room
+    // a pluck had, so it was cut off (a click at every such note).
+    let pluck = smooth_pluck(5_520);
+    let mut voice = StringVoice::new(RATE, 25.0, model());
+    voice.set_open(30.87);
+    voice.pluck_recorded_at(30.87, 1.0, 30.87 / LOW_E, &pluck, &pluck);
+    let mut out = vec![0.0_f32; 24_000];
+    for block in out.chunks_mut(BLOCK) {
+        voice.render(block);
+    }
+    let sharp = sharpness(&out);
+    assert!(sharp < CLICK, "{sharp}");
+}
+
+#[test]
+fn a_damped_end_does_not_click() {
+    // The loop's gain fell in a few steps, one a block, and each left a step in the wave.
+    let out = sequence(&[0], 48_000, Some(9_600), 19_200);
+    let sharp = sharpness(&out[9_600..]);
+    assert!(sharp < CLICK, "{sharp}");
+}
