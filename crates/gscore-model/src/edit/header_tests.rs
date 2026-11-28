@@ -470,3 +470,110 @@ fn free_time_is_set_and_undone() {
     song.revert(&change).unwrap();
     assert_unchanged(&before, &song);
 }
+
+fn at_measure(measure: usize, beat: usize) -> BeatPosition {
+    BeatPosition {
+        measure: MeasureIndex::new(measure),
+        ..at(beat)
+    }
+}
+
+/// A song of `bars` 4/4 bars, each four quarter-note rests.
+fn bars(bars: usize) -> Song {
+    let measures = (0..bars)
+        .map(|_| {
+            measure(
+                (4, 4),
+                vec![vec![beat(4, &[]), beat(4, &[]), beat(4, &[]), beat(4, &[])]],
+            )
+        })
+        .collect();
+    from_gp(test_song(vec![track("Guitar", GUITAR_6, measures)])).unwrap()
+}
+
+#[test]
+fn a_tie_in_an_empty_bar_creates_the_note_from_the_previous_bar() {
+    let mut song = bars(2);
+    let string = StringNumber::new(1).unwrap();
+    let _ = song
+        .set_note(at_measure(0, 3), string, crate::Fret::new(3).unwrap())
+        .unwrap();
+    let before = song.clone();
+    let empty = at_measure(1, 0);
+    assert_eq!(song.note_tie_state(empty, string), Some(false));
+    let change = song.set_note_tie(empty, string, true).unwrap();
+    let note = song
+        .beat(empty)
+        .unwrap()
+        .notes()
+        .next()
+        .expect("the tie created the note");
+    assert_eq!(note.kind(), crate::NoteKind::Tie);
+    assert_eq!(note.fret().unwrap().get(), 3, "the previous bar's fret");
+    assert_eq!(song.note_tie_state(empty, string), Some(true));
+    song.revert(&change).unwrap();
+    assert_unchanged(&before, &song);
+}
+
+#[test]
+fn a_beat_tie_in_an_empty_bar_ties_the_previous_chord() {
+    let mut song = bars(2);
+    let previous = at_measure(0, 3);
+    let _ = song
+        .set_note(
+            previous,
+            StringNumber::new(1).unwrap(),
+            crate::Fret::new(3).unwrap(),
+        )
+        .unwrap();
+    let _ = song
+        .set_note(
+            previous,
+            StringNumber::new(2).unwrap(),
+            crate::Fret::new(5).unwrap(),
+        )
+        .unwrap();
+    let before = song.clone();
+    let empty = at_measure(1, 0);
+    assert_eq!(song.beat_tie_state(empty), Some(false));
+    let change = song.set_beat_tie(empty, true).unwrap();
+    let notes: Vec<(u8, crate::NoteKind, u8)> = song
+        .beat(empty)
+        .unwrap()
+        .notes()
+        .map(|note| {
+            (
+                note.string().unwrap().get(),
+                note.kind(),
+                note.fret().unwrap().get(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        notes,
+        vec![(1, crate::NoteKind::Tie, 3), (2, crate::NoteKind::Tie, 5)]
+    );
+    song.revert(&change).unwrap();
+    assert_unchanged(&before, &song);
+}
+
+#[test]
+fn a_time_signature_set_here_leaves_the_following_bar_alone() {
+    let mut song = bars(3);
+    let signature = |song: &Song, measure: usize| {
+        song.track(TrackIndex::new(0))
+            .unwrap()
+            .measure(MeasureIndex::new(measure))
+            .unwrap()
+            .time_signature()
+            .unwrap()
+            .numerator()
+    };
+    let change = song
+        .set_time_signature_here(MeasureIndex::new(0), 6, 4)
+        .unwrap();
+    assert_eq!(signature(&song, 0), 6);
+    assert_eq!(signature(&song, 1), 4, "the next bar keeps its signature");
+    song.revert(&change).unwrap();
+    assert_eq!(signature(&song, 0), 4);
+}

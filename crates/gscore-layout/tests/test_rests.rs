@@ -286,3 +286,50 @@ fn a_repeat_closing_a_run_is_the_only_barline_there() {
     // The sign stands clear of the thick bar (its dots have room).
     assert!(closing[0].0 - rest_bar_right(&layout) > 1.5, "{closing:?}");
 }
+
+fn layout_editing(song: &Song, editing: Option<usize>) -> Layout {
+    let tracks: Vec<TrackIndex> = song.tracks().map(|track| track.index()).collect();
+    let options = LayoutOptions {
+        multi_bar_rests: true,
+        editing_measure: editing.map(MeasureIndex::new),
+        ..LayoutOptions::default()
+    };
+    layout_tracks(
+        song,
+        &tracks,
+        tracks[0],
+        &options,
+        &Fonts::bundled().unwrap(),
+    )
+    .unwrap()
+}
+
+#[test]
+fn the_cursor_bar_is_not_folded_into_a_multi_bar_rest() {
+    let song = song(1, 5, &[]);
+    // The first count is always the time signature ("44").
+    // With no cursor bar the whole song is one multi-bar rest.
+    assert_eq!(counts(&layout_editing(&song, None)), ["44", "5"]);
+    // The new (last) empty bar the cursor is in stays a bar of its own; the four before it
+    // are still one run.
+    assert_eq!(counts(&layout_editing(&song, Some(4))), ["44", "4"]);
+    // A cursor in the middle splits the run there and leaves a run after it.
+    assert_eq!(counts(&layout_editing(&song, Some(2))), ["44", "2", "2"]);
+}
+
+#[test]
+fn a_bar_inserted_into_a_multi_bar_rest_is_shown_while_the_cursor_is_on_it() {
+    // Six empty bars: one multi-bar rest. Insert a bar at bar 3 (the editor puts the
+    // cursor on the new bar, as `ActionId::InsertMeasure` does).
+    let mut song = song(1, 6, &[]);
+    let _ = song.insert_measure(MeasureIndex::new(2)).unwrap();
+    assert_eq!(song.measure_count(), 7);
+    // The new bar is the cursor's: visible, with a run before and after it.
+    assert_eq!(
+        counts(&layout_editing(&song, Some(2))),
+        ["44", "2", "4"],
+        "the inserted bar does not join the rest while the cursor is on it"
+    );
+    // Once the cursor leaves it and it is still empty, it joins the run again.
+    assert_eq!(counts(&layout_editing(&song, Some(0))), ["44", "6"]);
+}

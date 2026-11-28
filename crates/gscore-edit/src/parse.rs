@@ -458,6 +458,11 @@ fn build(info: &'static CommandInfo, args: &mut Args) -> Result<Command, ParseEr
             numerator: numerator_arg(args)?,
             denominator: denominator_arg(args)?,
         }),
+        "set_time_signature_here" => Ok(Command::SetTimeSignatureHere {
+            measure: MeasureIndex::new(required_position(args, "measure")?),
+            numerator: numerator_arg(args)?,
+            denominator: denominator_arg(args)?,
+        }),
         "set_key_signature" => Ok(Command::SetKeySignature {
             measure: MeasureIndex::new(required_position(args, "measure")?),
             key: key_arg(args)?,

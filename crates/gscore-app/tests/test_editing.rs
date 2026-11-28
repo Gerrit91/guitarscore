@@ -2315,7 +2315,7 @@ fn the_edit_menu_copies_and_pastes_a_note_and_a_beat_selection() {
 }
 
 #[test]
-fn a_paste_that_needs_more_bars_says_so() {
+fn a_paste_at_the_song_end_adds_the_bars_it_needs() {
     let mut harness = app_with(&testdata("basic/note_lengths.gp"));
     let document = harness.state_mut().document_mut().unwrap();
     document
@@ -2335,19 +2335,22 @@ fn a_paste_that_needs_more_bars_says_so() {
         }));
     harness.key_press_modifiers(Modifiers::COMMAND, Key::C);
     harness.run();
-    let last = harness
-        .state()
-        .document()
-        .unwrap()
-        .song()
-        .measure_count()
-        .saturating_sub(1);
+    let before = harness.state().document().unwrap().song().measure_count();
+    let last = before.saturating_sub(1);
     deselect(&mut harness);
     put_cursor(&mut harness, last, 0, 1);
     harness.key_press_modifiers(Modifiers::COMMAND, Key::V);
     harness.run();
-    let notice = harness.state().notice().unwrap_or_default();
-    assert!(notice.contains("insert measures first"), "{notice}");
+    // A two-bar copy at the last bar grows the song by one bar instead of refusing.
+    assert_eq!(
+        harness.state().document().unwrap().song().measure_count(),
+        before.saturating_add(1)
+    );
+    assert!(
+        harness.state().notice().is_none_or(str::is_empty),
+        "{:?}",
+        harness.state().notice()
+    );
 }
 
 #[test]
@@ -2499,4 +2502,90 @@ fn shift_click_extends_the_selection_from_the_cursor_to_the_beat_clicked() {
     // A plain click ends it.
     click_page(&mut harness, at(450.0), Modifiers::NONE);
     assert!(selection(&harness).is_none());
+}
+
+fn open_song_with_previous_notes(name: &str) -> Harness<'static, GuitarScoreApp> {
+    let mut song = gscore_model::testing::song(&[gscore_model::testing::GUITAR_6], 2).unwrap();
+    for string in [1_u8, 2] {
+        let position = BeatPosition {
+            staff: gscore_model::StaffIndex::new(0),
+            track: TrackIndex::new(0),
+            measure: MeasureIndex::new(0),
+            voice: VoiceIndex::new(0),
+            beat: BeatIndex::new(3),
+        };
+        let _ = song
+            .set_note(
+                position,
+                StringNumber::new(string).unwrap(),
+                gscore_model::Fret::new(string.saturating_add(2)).unwrap(),
+            )
+            .unwrap();
+    }
+    let bytes = gscore_io::export_to_bytes(&song, gscore_io::FileFormat::Gp).unwrap();
+    let dir = std::env::temp_dir().join(format!("gscore-app-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("ties.gp");
+    std::fs::write(&file, bytes).unwrap();
+    app_with(&file)
+}
+
+fn kind_at(
+    harness: &Harness<'static, GuitarScoreApp>,
+    measure: usize,
+    beat: usize,
+    string: u8,
+) -> Option<gscore_model::NoteKind> {
+    let position = BeatPosition {
+        staff: gscore_model::StaffIndex::new(0),
+        track: TrackIndex::new(0),
+        measure: MeasureIndex::new(measure),
+        voice: VoiceIndex::new(0),
+        beat: BeatIndex::new(beat),
+    };
+    harness
+        .state()
+        .document()
+        .unwrap()
+        .song()
+        .beat(position)?
+        .notes()
+        .find(|note| note.string().ok().map(|s| s.get()) == Some(string))
+        .map(|note| note.kind())
+}
+
+#[test]
+fn a_tie_tile_in_an_empty_bar_creates_the_tied_note() {
+    let mut harness = open_song_with_previous_notes("tie-note");
+    put_cursor(&mut harness, 1, 0, 1);
+    harness.run();
+    harness.get_by_label("Tie").scroll_to_me();
+    harness.run();
+    harness.get_by_label("Tie").click_accesskit();
+    harness.run();
+    assert_eq!(
+        kind_at(&harness, 1, 0, 1),
+        Some(gscore_model::NoteKind::Tie)
+    );
+    assert_eq!(kind_at(&harness, 1, 0, 2), None, "only the cursor's string");
+}
+
+#[test]
+fn a_beat_tie_tile_in_an_empty_bar_ties_the_previous_chord() {
+    let mut harness = open_song_with_previous_notes("tie-beat");
+    put_cursor(&mut harness, 1, 0, 1);
+    harness.run();
+    harness.get_by_label("Tie beat").scroll_to_me();
+    harness.run();
+    harness.get_by_label("Tie beat").click_accesskit();
+    harness.run();
+    assert_eq!(
+        kind_at(&harness, 1, 0, 1),
+        Some(gscore_model::NoteKind::Tie)
+    );
+    assert_eq!(
+        kind_at(&harness, 1, 0, 2),
+        Some(gscore_model::NoteKind::Tie)
+    );
 }

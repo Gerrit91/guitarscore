@@ -7618,3 +7618,78 @@ saved sounds get their kind's style.
   output +1.4 dB); the other tones' levels untouched (the import writes their newer
   fields as nulls, which read as before).
 
+## 2026-11-28 — TuxGuitar files open; CI's plugin-host lint fixed
+
+- **TuxGuitar 2.x (`.tg`) reading** (`crates/gscore-gp/src/io/tg/`, new; `docs/tuxguitar.md`):
+  a `.tg` is a zip with `version.txt` and `content.xml`. The reader checks the version
+  (major 2; a newer 2.x minor is read), requires exactly those two entries (TuxGuitar
+  rejects extras too), and maps the song, channels, measure headers (time signature,
+  tempo with `base`/`dotted`, repeats, alternate endings, section markers and colors,
+  triplet feel, line breaks), tracks (name, tuning, capo, color, fret count, solo/mute,
+  lyrics) and measures/beats/notes with their effects (ties, dead notes, slides, hammers,
+  ghost notes, accents, palm mute, staccato, let ring, vibrato, fade-in, bends, whammy,
+  harmonics, grace notes, trills, tremolo picking, tapping/slapping/popping, chords,
+  strokes) into the Guitar Pro song model. It is read only: Save writes GP7. Of TuxGuitar's
+  18 sample files, the 12 valid ones convert to GP7 with no song difference and the 6
+  intentionally invalid ones are refused with an actionable error.
+- Trill speed has no Guitar Pro 7 field; it is now kept in a `GuitarScoreTrill` property, so
+  a TuxGuitar or GP3-5 trill keeps its speed through a GP7 save (and the GP7 round trip is
+  unchanged).
+- PowerTab (`.ptb`) is recognized (`ptab-4` header) and reported as not supported yet; the
+  user is told to save it as `.tg` from TuxGuitar. A PowerTab reader needs its own binary
+  layout work and tests, and no sample files were available here.
+- Integration: `FileFormat::Tg` in `gscore-io` (detection from the zip entry names or the
+  raw `<TuxGuitarFile>` XML), `Song::read_tg`, the CLI's help and the app's open dialog
+  (`.tg`); `convert` from `.tg` to `.gp`, `dump`, `info`, `midi` and the app's open/save
+  path all work through the same model.
+- Tests: `io/tg/tests.rs` (synthetic `.tg` archives: song text, channels, headers, tunings,
+  lyrics, chords, every mapped effect, percussion, raw XML, bad versions, extra entries,
+  wrong root and garbage), plus `gscore-io` tests for detection/import and PowerTab's
+  message. `cargo xtask ci` passes.
+- **CI:** the `unused_crate_dependencies` lint failed on the thin
+  `guitarscore-plugin-host` binary (it sees the package's dependencies and dev-dependencies
+  but uses only `gscore_plugin`). It now names them as used (`use clack_host as _;` etc.),
+  the same remedy as the test-plugin commit.
+
+## 2026-11-28 — Edit fixes: the cursor's rest bar, multiple-bar delete and paste, ties into a new bar
+
+- **An empty bar the cursor is in is no longer folded into a multi-bar rest.** `LayoutOptions`
+  gained `editing_measure` (the app passes the cursor's empty bar; printing and the CLI pass
+  `None`); `rests::rest_runs` splits a run there, so a new empty bar created by the arrows is
+  visible and editable. It joins a run again once the cursor leaves it and it is still empty.
+  Only an empty cursor bar is passed, so moving through bars with notes does not invalidate
+  the layout (measure layouts stay cached; `for_measures` drops the field).
+- **Ctrl+Delete deletes every selected bar.** The action used only the cursor's bar; it now
+  deletes the bars a measure selection (or the bars a beat selection spans) covers, in every
+  track, as one undo step, leaving at least one bar.
+- **Pasting several copied bars at the end grows the song.** The beat clipboard's paste used
+  to refuse when the copy needed bars past the end; it now inserts them. A two-bar beat copy
+  pasted at the last bar adds the missing bar instead of "insert measures first".
+- **Pasting several bars into empty bars no longer doubles a bar.** With no selection the
+  paste appended the copied beats after the empty bar's rest, leaving 8/4 of music in a 4/4
+  bar; a multi-bar copy now replaces the target bars. (One bar's beats still go in after the
+  cursor, as Guitar Pro does.)
+- **Time signatures and tempo travel with copied bars.** A beat copy of several bars now
+  carries each bar's effective time signature and tempo (also one inherited from an earlier
+  bar, not only a change written on that bar); a new `set_time_signature_here` command sets
+  exactly the pasted bar, so the signature does not run on into the bar after the paste. The
+  measure paste uses the same exact command. Tempo changes are written only where the pasted
+  tempo differs from the bar's current one.
+- **Ties work from an empty new bar.** The tie tile was disabled when the cursor's beat had no
+  note; `Song::note_tie_state` now allows a tie when the previous beat plays that string, and
+  `set_note_tie` creates the note from the previous note's fret and ties it. `set_beat_tie`
+  does the same for every note of the previous chord, so both "Tie" and "Tie beat" extend the
+  previous bar's notes; undo removes the created notes (`Change::batch`).
+- **A new notice is not expired at once.** A notice set during a frame's event handling had
+  not updated `notice_since` yet, so the notice bar could clear it the same frame (the
+  reported flicker); it now starts its lifetime when first drawn.
+- Tests: `test_rests::the_cursor_bar_is_not_folded_into_a_multi_bar_rest`,
+  `test_selection::{deleting_a_bar_selection_removes_every_selected_bar,
+  a_bar_selection_covering_the_song_leaves_one_bar,
+  pasting_several_bars_into_empty_bars_keeps_one_bars_worth,
+  pasting_bars_with_an_inherited_signature_and_tempo_brings_them_along,
+  pasting_a_bar_with_an_inherited_tempo_brings_it_along}`,
+  model tie tests in `header_tests` (note and chord ties into an empty bar, exact time
+  signature), and app tests that click Tie and Tie beat in an empty bar. `cargo xtask ci`
+  passes; the `mixer_selected_track` snapshot was regenerated for the cursor's rest bar being
+  visible.

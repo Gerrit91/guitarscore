@@ -176,7 +176,9 @@ fn beats_and_measures_insert_and_delete_at_the_cursor() {
 
     plain(&mut e, ActionId::InsertMeasure);
     assert_eq!(e.song().measure_count(), 3);
-    assert_eq!(e.cursor().beat.get(), 0);
+    // The new bar is before the cursor's old bar, and the cursor is put on it: that bar is
+    // the one kept out of a multi-bar rest while it is empty.
+    assert_eq!((e.cursor().measure.get(), e.cursor().beat.get()), (0, 0));
     plain(&mut e, ActionId::DeleteMeasure);
     plain(&mut e, ActionId::DeleteMeasure);
     assert_eq!(e.song().measure_count(), 1);
@@ -552,7 +554,12 @@ fn a_measure_paste_carries_voice_two_and_sets_headers_once() {
     };
     let signatures = commands
         .iter()
-        .filter(|c| matches!(c, Command::SetTimeSignature { .. }))
+        .filter(|c| {
+            matches!(
+                c,
+                Command::SetTimeSignature { .. } | Command::SetTimeSignatureHere { .. }
+            )
+        })
         .count();
     assert_eq!(signatures, 1);
 

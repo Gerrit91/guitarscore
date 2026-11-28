@@ -7,7 +7,7 @@ crates in lower layers; `cargo xtask layers` enforces this with the table in
 | Layer | Crate | Job |
 |---|---|---|
 | 0 | `gscore-version` | the build version baked in at compile time |
-| 0 | `gscore-gp` | Guitar Pro song data, reading and writing GP3-5, GPX and GP7 (derived from `guitarpro`, MIT; changes in `docs/guitarpro.md`) |
+| 0 | `gscore-gp` | Guitar Pro song data, reading and writing GP3-5, GPX and GP7, and reading TuxGuitar 2.x (derived from `guitarpro`, MIT; changes in `docs/guitarpro.md`, `docs/tuxguitar.md`) |
 | 1 | `gscore-model` | the document model: wraps the Guitar Pro song with views, positions, checked edits, issues and invariants |
 | 2 | `gscore-io` | bytes to model and back: format detection, size limits, `catch_unwind` around the reader |
 | 2 | `gscore-layout` | model to positioned draw operations: pages, systems, notation and tab; SVG and PDF output |

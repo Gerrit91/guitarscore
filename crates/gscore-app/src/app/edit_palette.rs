@@ -148,6 +148,9 @@ pub(super) struct PaletteSnapshot {
     /// The note on the cursor's string: whether it exists and whether it is a tie.
     pub(super) note_exists: bool,
     pub(super) note_tie: bool,
+    /// The note is absent here but the previous beat plays its string, so a tie can create
+    /// it (an empty bar after a bar with a note).
+    pub(super) can_tie_note: bool,
     /// Whether every note of the cursor beat that continues the previous beat is tied;
     /// `None` when the beat has no note to tie.
     pub(super) beat_tie: Option<bool>,
@@ -193,6 +196,9 @@ impl PaletteSnapshot {
         });
         let note_state = note.as_ref().map(NoteState::of);
         let beat_state = beat.as_ref().map(BeatState::of);
+        let note_tie_state = gscore_model::StringNumber::new(cursor.string)
+            .ok()
+            .and_then(|string| song.note_tie_state(cursor.position(), string));
         let beat_tie = song.beat_tie_state(cursor.position());
         let beat_text = beat
             .as_ref()
@@ -313,9 +319,8 @@ impl PaletteSnapshot {
             directions: song.directions(measure),
             directions_elsewhere: directions_elsewhere(song, measure),
             note_exists: note.is_some(),
-            note_tie: note
-                .as_ref()
-                .is_some_and(|note| note.kind() == gscore_model::NoteKind::Tie),
+            note_tie: note_tie_state == Some(true),
+            can_tie_note: note_tie_state.is_some(),
             beat_tie,
             beat_text,
             chord,
@@ -959,7 +964,7 @@ fn tie_beat_commands(snapshot: &PaletteSnapshot) -> Vec<Command> {
 /// The commands of the tie tile: the cursor's note is tied, or untied.
 fn tie_commands(snapshot: &PaletteSnapshot) -> Vec<Command> {
     match gscore_model::StringNumber::new(snapshot.cursor.string) {
-        Ok(string) if snapshot.note_exists => vec![Command::SetTie {
+        Ok(string) if snapshot.note_exists || snapshot.can_tie_note => vec![Command::SetTie {
             at: snapshot.cursor.position(),
             string,
             tie: !snapshot.note_tie,
@@ -1113,7 +1118,7 @@ fn beat_buttons(
             ui,
             Face::Tie,
             snapshot.note_tie,
-            snapshot.note_exists,
+            snapshot.note_exists || snapshot.can_tie_note,
             "Tie",
             &tip,
         );

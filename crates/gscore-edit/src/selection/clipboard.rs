@@ -2,9 +2,9 @@
 //! into commands (see `paste.rs`) that run as one batch.
 
 use gscore_model::{
-    BeatEffect, BeatKind, BeatView, Dynamic, Fade, Fret, Hand, MeasureIndex, NoteEffect, NoteKind,
-    NoteValue, NoteView, Section, SlideKind, StaffIndex, StringNumber, StrokeKind, TimeSignature,
-    TrackIndex,
+    BeatEffect, BeatIndex, BeatKind, BeatView, Dynamic, Fade, Fret, Hand, MeasureIndex, NoteEffect,
+    NoteKind, NoteValue, NoteView, Section, SlideKind, StaffIndex, StringNumber, StrokeKind,
+    TimeSignature, TrackIndex,
 };
 
 use super::paste::{paste_measures, replace_beats};
@@ -39,12 +39,21 @@ pub(crate) struct BeatClip {
     pub(super) text: String,
 }
 
+/// The beats copied from one measure, with the bar's time signature and tempo, so a
+/// multi-bar paste brings them along (Guitar Pro copies a bar's signature with its music).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct BeatGroup {
+    pub(super) beats: Vec<BeatClip>,
+    pub(super) time_signature: Option<TimeSignature>,
+    pub(super) tempo: u32,
+}
+
 /// One copied measure across every voice of one track.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct MeasureClip {
     pub(super) voices: Vec<Vec<BeatClip>>,
     pub(super) time_signature: TimeSignature,
-    pub(super) tempo: Option<u32>,
+    pub(super) tempo: u32,
     pub(super) section: Option<Section>,
 }
 
@@ -62,8 +71,8 @@ pub(crate) enum Clip {
     #[default]
     Empty,
     /// Copied beats of one voice, grouped by the measure they came from, so a paste keeps
-    /// the bar lines where they were.
-    Beats(Vec<Vec<BeatClip>>),
+    /// the bar lines where they were, with each bar's time signature and tempo.
+    Beats(Vec<BeatGroup>),
     /// Copied measures, each with the track and staff it belongs to (all tracks, or only
     /// one; every staff of a track), and the bar they were copied from: pasting them with
     /// the selection still there duplicates them after it. Cut bars have no source: they
@@ -105,7 +114,11 @@ impl TabEditor {
         };
         let what = match &self.clipboard {
             Clip::Empty => return None,
-            Clip::Beats(groups) => plural(groups.iter().map(Vec::len).sum(), "beat", "beats"),
+            Clip::Beats(groups) => plural(
+                groups.iter().map(|group| group.beats.len()).sum(),
+                "beat",
+                "beats",
+            ),
             Clip::Measures { staves, .. } => {
                 let bars = staves.first().map_or(0, |(_, _, bars)| bars.len());
                 let mut text = plural(bars, "bar", "bars");
@@ -285,7 +298,7 @@ impl TabEditor {
         };
         let cursor = Cursor {
             measure: MeasureIndex::new(start),
-            beat: gscore_model::BeatIndex::new(0),
+            beat: BeatIndex::new(0),
             ..self.cursor()
         };
         let outcome = self.execute(Command::Batch { commands }, cursor, false)?;
@@ -313,7 +326,7 @@ impl TabEditor {
         };
         let mut cursor = Cursor {
             measure: to,
-            beat: gscore_model::BeatIndex::new(0),
+            beat: BeatIndex::new(0),
             ..self.cursor()
         };
         if let Some(track) = track {
@@ -403,7 +416,7 @@ impl TabEditor {
         commands.extend(paste_measures(&target, at, &staves, options)?);
         let mut cursor = Cursor {
             measure: at,
-            beat: gscore_model::BeatIndex::new(0),
+            beat: BeatIndex::new(0),
             ..self.cursor()
         };
         if let Some(track) = track {
@@ -505,13 +518,54 @@ impl TabEditor {
                         };
                         let start = BeatSpot {
                             measure: at.measure,
-                            beat: gscore_model::BeatIndex::new(beat),
+                            beat: BeatIndex::new(beat),
                         };
                         (at, start, None)
                     }
                 };
-                let (commands, first, last) =
-                    replace_beats(self.song(), voice, start, remove, &groups)?;
+                // Pasting several bars at a bar grows the song when it runs past the end,
+                // and replaces the bars it lands on (a copy appended after an empty bar's
+                // rest left the bar with two bars' worth of beats, an 8/4 in a 4/4 bar).
+                let count = groups.len();
+                let needs = start.measure.get().saturating_add(count);
+                let mut commands = Vec::new();
+                let mut target = self.song().clone();
+                while target.measure_count() < needs {
+                    let insert = Command::InsertMeasure {
+                        measure: MeasureIndex::new(target.measure_count()),
+                    };
+                    let _ = insert.apply(&mut target).map_err(EditError::Model)?;
+                    commands.push(insert);
+                }
+                let (start, remove) = if count > 1 && remove.is_none() {
+                    let last_measure = MeasureIndex::new(needs.saturating_sub(1));
+                    let last_beat = target
+                        .staff(voice.track, voice.staff)
+                        .and_then(|staff| staff.measure(last_measure))
+                        .and_then(|measure| measure.voice(voice.voice))
+                        .map_or(0, |voice| voice.beats().len().saturating_sub(1));
+                    (
+                        BeatSpot {
+                            measure: start.measure,
+                            beat: BeatIndex::new(0),
+                        },
+                        Some((
+                            BeatSpot {
+                                measure: start.measure,
+                                beat: BeatIndex::new(0),
+                            },
+                            BeatSpot {
+                                measure: last_measure,
+                                beat: BeatIndex::new(last_beat),
+                            },
+                        )),
+                    )
+                } else {
+                    (start, remove)
+                };
+                let (beat_commands, first, last) =
+                    replace_beats(&target, voice, start, remove, &groups)?;
+                commands.extend(beat_commands);
                 let after = Cursor {
                     track: voice.track,
                     staff: voice.staff,
@@ -586,7 +640,7 @@ impl TabEditor {
                 )?);
                 let mut cursor = Cursor {
                     measure: first,
-                    beat: gscore_model::BeatIndex::new(0),
+                    beat: BeatIndex::new(0),
                     ..self.cursor()
                 };
                 if let Some(track) = track {
@@ -657,7 +711,7 @@ impl TabEditor {
                 ..
             } => {
                 cursor.measure = anchor.min(focus);
-                cursor.beat = gscore_model::BeatIndex::new(0);
+                cursor.beat = BeatIndex::new(0);
                 if let Some(track) = track {
                     cursor.track = track;
                 }
@@ -670,18 +724,36 @@ impl TabEditor {
     fn clipboard_from(&self, selection: Selection) -> Result<Clip, EditError> {
         let song = self.song();
         match selection {
-            Selection::Beats { anchor, focus, .. } => {
+            Selection::Beats {
+                track,
+                staff,
+                anchor,
+                focus,
+                ..
+            } => {
                 let first = anchor.min(focus).measure.get();
                 let last = anchor.max(focus).measure.get();
-                let mut groups: Vec<Vec<BeatClip>> = (first..=last).map(|_| Vec::new()).collect();
+                let mut groups: Vec<BeatGroup> = (first..=last)
+                    .map(|index| {
+                        let measure = MeasureIndex::new(index);
+                        let view = song
+                            .staff(track, staff)
+                            .and_then(|staff| staff.measure(measure));
+                        BeatGroup {
+                            beats: Vec::new(),
+                            time_signature: view.and_then(|view| view.time_signature().ok()),
+                            tempo: song.tempo_at(measure),
+                        }
+                    })
+                    .collect();
                 for at in selection.positions(song) {
                     let Some(beat) = song.beat(at) else { continue };
                     let group = at.measure.get().saturating_sub(first);
                     if let (Some(clip), Some(group)) = (beat_clip(&beat)?, groups.get_mut(group)) {
-                        group.push(clip);
+                        group.beats.push(clip);
                     }
                 }
-                if groups.iter().all(Vec::is_empty) {
+                if groups.iter().all(|group| group.beats.is_empty()) {
                     return Err(EditError::NothingSelected);
                 }
                 Ok(Clip::Beats(groups))
@@ -731,7 +803,7 @@ impl TabEditor {
                             measures.push(MeasureClip {
                                 voices,
                                 time_signature,
-                                tempo: song.tempo_change(measure_index),
+                                tempo: song.tempo_at(measure_index),
                                 section: song.section(measure_index),
                             });
                         }
@@ -755,7 +827,16 @@ impl TabEditor {
         let Some(clip) = beat_clip(&beat)? else {
             return Err(EditError::NothingSelected);
         };
-        Ok(Clip::Beats(vec![vec![clip]]))
+        let measure = self.cursor().measure;
+        Ok(Clip::Beats(vec![BeatGroup {
+            beats: vec![clip],
+            time_signature: self
+                .song()
+                .staff(self.cursor().track, self.cursor().staff)
+                .and_then(|staff| staff.measure(measure))
+                .and_then(|view| view.time_signature().ok()),
+            tempo: self.song().tempo_at(measure),
+        }]))
     }
 }
 

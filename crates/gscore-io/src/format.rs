@@ -25,6 +25,8 @@ pub enum FileFormat {
     Gpx,
     /// Guitar Pro 7 and later (`.gp`).
     Gp,
+    /// TuxGuitar 2.x (`.tg`), read only.
+    Tg,
 }
 
 impl FileFormat {
@@ -36,6 +38,7 @@ impl FileFormat {
             FileFormat::Gp5 => "gp5",
             FileFormat::Gpx => "gpx",
             FileFormat::Gp => "gp",
+            FileFormat::Tg => "tg",
         }
     }
 }
@@ -48,6 +51,7 @@ impl fmt::Display for FileFormat {
             FileFormat::Gp5 => "Guitar Pro 5",
             FileFormat::Gpx => "Guitar Pro 6",
             FileFormat::Gp => "Guitar Pro 7+",
+            FileFormat::Tg => "TuxGuitar 2.x",
         };
         write!(f, "{name} (.{})", self.extension())
     }
@@ -56,7 +60,24 @@ impl fmt::Display for FileFormat {
 /// Determines the format from the file's first bytes.
 pub fn detect_format(bytes: &[u8]) -> Result<FileFormat, IoError> {
     if bytes.starts_with(ZIP_MAGIC) {
+        // A TuxGuitar archive holds `version.txt` and `content.xml` at its root; a Guitar
+        // Pro archive holds `Content/score.gpif`. The names appear in the zip's central
+        // directory, which is enough to tell them apart before opening the archive.
+        if contains(bytes, b"content.xml") && contains(bytes, b"version.txt") {
+            return Ok(FileFormat::Tg);
+        }
         return Ok(FileFormat::Gp);
+    }
+    // The uncompressed TuxGuitar form TuxGuitar's own tests use.
+    if bytes.contains(&b'<') && contains(bytes, b"<TuxGuitarFile") {
+        return Ok(FileFormat::Tg);
+    }
+    // PowerTab (`ptab` and a two-byte version). Its binary format is not read yet.
+    if bytes.starts_with(b"ptab") {
+        return Err(IoError::UnsupportedFormat(
+            "PowerTab (.ptb) files are not supported yet; open the file in TuxGuitar and save it as .tg"
+                .to_owned(),
+        ));
     }
     if GPX_MAGICS.iter().any(|magic| bytes.starts_with(magic)) {
         return Ok(FileFormat::Gpx);
@@ -76,8 +97,17 @@ pub fn detect_format(bytes: &[u8]) -> Result<FileFormat, IoError> {
         };
     }
     Err(IoError::UnsupportedFormat(
-        "not a Guitar Pro file (unknown header); supported: .gp3, .gp4, .gp5, .gpx, .gp".to_owned(),
+        "not a Guitar Pro or TuxGuitar file (unknown header); supported: .gp3, .gp4, .gp5, .gpx, .gp, .tg".to_owned(),
     ))
+}
+
+/// Whether `haystack` contains `needle` (a small, allocation-free search for the zip
+/// entry names and the XML root).
+fn contains(haystack: &[u8], needle: &[u8]) -> bool {
+    needle.is_empty()
+        || haystack
+            .windows(needle.len())
+            .any(|window| window == needle)
 }
 
 #[cfg(test)]
@@ -101,6 +131,16 @@ mod tests {
             (b"BCFZ\x00\x01".to_vec(), FileFormat::Gpx),
             (b"BCFS\x00\x01".to_vec(), FileFormat::Gpx),
             (b"PK\x03\x04\x14\x00".to_vec(), FileFormat::Gp),
+            // A TuxGuitar zip (the entry names appear in its central directory).
+            (
+                b"PK\x03\x04\x14\x00version.txt\x00content.xml".to_vec(),
+                FileFormat::Tg,
+            ),
+            // TuxGuitar's uncompressed form.
+            (
+                b"<?xml version=\"1.0\"?><TuxGuitarFile><TGSong/>".to_vec(),
+                FileFormat::Tg,
+            ),
         ];
         for (bytes, expected) in cases {
             assert_eq!(detect_format(&bytes).unwrap(), expected);
@@ -116,6 +156,8 @@ mod tests {
             b"hello world",
             &legacy("v2.21"),
             &legacy("v"),
+            // PowerTab is recognized, with its own message.
+            b"ptab\x04\x00",
         ] {
             assert!(
                 matches!(detect_format(bytes), Err(IoError::UnsupportedFormat(_))),
@@ -128,5 +170,6 @@ mod tests {
     fn formats_display_name_and_extension() {
         assert_eq!(FileFormat::Gp.to_string(), "Guitar Pro 7+ (.gp)");
         assert_eq!(FileFormat::Gp5.extension(), "gp5");
+        assert_eq!(FileFormat::Tg.to_string(), "TuxGuitar 2.x (.tg)");
     }
 }

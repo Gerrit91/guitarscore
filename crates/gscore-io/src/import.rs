@@ -21,7 +21,8 @@ pub struct Imported {
     pub format: FileFormat,
 }
 
-/// Parses Guitar Pro bytes (GP3, GP4, GP5, GPX or GP7+, detected from the content).
+/// Parses Guitar Pro bytes (GP3, GP4, GP5, GPX or GP7+) or a TuxGuitar file, detected from
+/// the content.
 ///
 /// Malformed input yields an error, never a panic: the parser runs inside `catch_unwind`,
 /// and songs that break the model's invariants are rejected.
@@ -41,6 +42,7 @@ pub fn import_guitar_pro_from_bytes(bytes: &[u8]) -> Result<Imported, IoError> {
             FileFormat::Gp5 => gp_song.read_gp5(bytes),
             FileFormat::Gpx => gp_song.read_gpx(bytes),
             FileFormat::Gp => gp_song.read_gp(bytes),
+            FileFormat::Tg => gp_song.read_tg(bytes),
         };
         result.map(|()| gp_song)
     })?;
@@ -51,6 +53,29 @@ pub fn import_guitar_pro_from_bytes(bytes: &[u8]) -> Result<Imported, IoError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_tuxguitar_xml_document_is_imported() {
+        let xml = "<TuxGuitarFile><TGSong><name>TG</name><artist>A</artist>\
+             <TGChannel><id>1</id><bank>0</bank><program>25</program><name>Guitar</name></TGChannel>\
+             <TGMeasureHeader><timeSignature numerator=\"4\" denominator=\"4\"/>\
+             <tempo>100</tempo></TGMeasureHeader>\
+             <TGTrack><name>G</name><channelId>1</channelId><TGString>64</TGString>\
+             <TGString>59</TGString><TGMeasure><clef>treble</clef><keySignature>0</keySignature>\
+             <TGBeat><voice empty=\"false\"><duration value=\"4\"/>\
+             <note string=\"1\" value=\"3\"/></voice></TGBeat></TGMeasure></TGTrack>\
+             </TGSong></TuxGuitarFile>";
+        let imported = import_guitar_pro_from_bytes(xml.as_bytes()).expect("read");
+        assert_eq!(imported.format, FileFormat::Tg);
+        assert_eq!(imported.song.track_count(), 1);
+        assert_eq!(imported.song.measure_count(), 1);
+    }
+
+    #[test]
+    fn a_powertab_file_gets_an_actionable_error() {
+        let error = import_guitar_pro_from_bytes(b"ptab\x04\x00").unwrap_err();
+        assert!(error.to_string().contains("PowerTab"), "{error}");
+    }
 
     #[test]
     fn garbage_bytes_are_an_error_not_a_panic() {

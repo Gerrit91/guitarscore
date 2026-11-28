@@ -19,12 +19,21 @@ pub fn export_to_bytes(song: &Song, format: FileFormat) -> Result<Vec<u8>, IoErr
     let mut song = song.clone();
     song.synchronize_lyrics();
     let gp = interop::as_gp(&song);
+    if format == FileFormat::Tg {
+        return Err(IoError::UnsupportedFormat(
+            "TuxGuitar files can be read but not written; save as Guitar Pro 7+ (.gp)".to_owned(),
+        ));
+    }
     contain(format, "writer", || match format {
         FileFormat::Gp => gp.write_gp(),
         FileFormat::Gpx => gp.write_gpx(),
         FileFormat::Gp5 => gp.write((5, 1, 0), None),
         FileFormat::Gp4 => gp.write((4, 0, 6), None),
         FileFormat::Gp3 => gp.write((3, 0, 0), None),
+        // Handled above; an error keeps this arm panic-free.
+        FileFormat::Tg => Err("TuxGuitar files can be read but not written"
+            .to_owned()
+            .into()),
     })
 }
 

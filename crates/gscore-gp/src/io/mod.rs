@@ -27,6 +27,7 @@ mod note;
 mod page;
 mod rse;
 mod song;
+mod tg;
 mod track;
 
 pub use track::track_name_as_stored;

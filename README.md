@@ -24,7 +24,7 @@ built never to lose your work. Compatible with G
 ## Why GuitarScore
 
 - **Native and light.** One binary, no account, no cloud; on the desktop and in the browser. MIT.
-- **Your Guitar Pro files.** Opens Guitar Pro 3 to 7+, saves Guitar Pro 7; exports MIDI and PDF.
+- **Your Guitar Pro files.** Opens Guitar Pro 3 to 7+ and TuxGuitar 2.x files, saves Guitar Pro 7; exports MIDI and PDF.
 - **Never lose work.** A recovery journal brings your document back after a crash.
 - **Hear it.** Modelled guitars and basses with amp and effects, a mixer, a synthesizer for the rest.
 - **Enter it your way.** A key for every action, or play the notes in on a MIDI keyboard or guitar.

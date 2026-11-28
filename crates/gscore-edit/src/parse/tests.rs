@@ -310,6 +310,14 @@ fn parses_every_command_and_fills_defaults() {
             },
         ),
         (
+            "set_time_signature_here measure=3 numerator=6 denominator=8",
+            Command::SetTimeSignatureHere {
+                measure: MeasureIndex::new(2),
+                numerator: 6,
+                denominator: 8,
+            },
+        ),
+        (
             "set_key_signature measure=3 key=-2 minor=false",
             Command::SetKeySignature {
                 measure: MeasureIndex::new(2),
@@ -755,6 +763,11 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
             measure: MeasureIndex::new(2),
             numerator: 7,
             denominator: 8,
+        },
+        Command::SetTimeSignatureHere {
+            measure: MeasureIndex::new(4),
+            numerator: 5,
+            denominator: 4,
         },
         Command::SetKeySignature {
             measure: MeasureIndex::new(3),
