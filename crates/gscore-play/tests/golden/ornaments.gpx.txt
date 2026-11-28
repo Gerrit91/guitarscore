@@ -126,7 +126,7 @@ measure 11 42240..46080 pause 0
 15809 t0 bend ch2 4779
 15839 t0 bend ch2 4096
 15840 t0 off ch2 74
-15840 t0 on ch0 71 79
+15840 t0 on ch0 71 63
 16320 t0 off ch0 71
 16320 t0 program ch3 26
 16320 t0 cc ch3 7 101
@@ -160,7 +160,7 @@ measure 11 42240..46080 pause 0
 16769 t0 bend ch3 11605
 16799 t0 bend ch3 12288
 16800 t0 off ch3 71
-16800 t0 on ch0 74 79
+16800 t0 on ch0 74 63
 17280 t0 off ch0 74
 17280 t0 program ch4 26
 17280 t0 cc ch4 7 101

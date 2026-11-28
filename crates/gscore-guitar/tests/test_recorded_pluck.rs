@@ -262,3 +262,105 @@ fn a_damped_end_does_not_click() {
     let sharp = sharpness(&out[9_600..]);
     assert!(sharp < CLICK, "{sharp}");
 }
+
+/// Where `out`'s attack is (seconds): where its 1 ms envelope first reaches a fifth of its
+/// peak between `from` and `until` seconds.
+fn attack_at(out: &[f32], from: f32, until: f32) -> f32 {
+    let smooth = 48;
+    let start = (from * RATE) as usize;
+    let end = ((until * RATE) as usize).min(out.len().saturating_sub(smooth));
+    let envelope: Vec<f32> = (start..end)
+        .map(|at| {
+            out[at..at + smooth]
+                .iter()
+                .fold(0.0_f32, |m, x| m.max(x.abs()))
+        })
+        .collect();
+    let peak = envelope.iter().fold(0.0_f32, |m, x| m.max(*x));
+    let at = envelope.iter().position(|x| *x >= 0.2 * peak).unwrap();
+    (start + at) as f32 / RATE
+}
+
+#[test]
+fn every_recorded_pluck_has_its_attack_on_its_note() {
+    // 2026-11-28: cut from the recordings by a plain threshold, many plucks came 5 to 40 ms
+    // after their nominal attack: straight sixteenths sounded uneven. Each pluck's attack
+    // is measured as its set loads, and playback lines it up on it. A soft pluck that
+    // swells slowly cannot be placed as closely (its attack is no clear point).
+    use gscore_guitar::{PRE_SECONDS, PluckBank, PluckSet};
+    let mut offs = Vec::new();
+    for (set, opens) in [
+        (
+            PluckSet::ElectricPick,
+            &[82.41, 110.0, 146.83, 196.0, 246.94, 329.63][..],
+        ),
+        (PluckSet::BassPick, &[41.2, 55.0, 73.42, 98.0][..]),
+        (PluckSet::BassFinger, &[41.2, 55.0, 73.42, 98.0][..]),
+    ] {
+        let bank = PluckBank::load(set, RATE as u32).unwrap();
+        let model = set.instrument().strings();
+        for &open in opens {
+            for fret in [0_u8, 5, 12] {
+                for velocity in [0.37, 0.62, 0.87] {
+                    let (pluck, amplitude, speed) = bank.choose(open, fret, velocity).unwrap();
+                    let mut voice = StringVoice::new(RATE, 25.0, model);
+                    voice.set_open(open);
+                    voice.pluck_recorded_onset(
+                        open * (f32::from(fret) / 12.0).exp2(),
+                        amplitude,
+                        speed,
+                        pluck.onset,
+                        &pluck.excitation,
+                        &pluck.direct,
+                    );
+                    let mut out = vec![0.0_f32; 9_600];
+                    for block in out.chunks_mut(BLOCK) {
+                        voice.render(block);
+                    }
+                    let late =
+                        attack_at(&out, PRE_SECONDS - 0.010, PRE_SECONDS + 0.080) - PRE_SECONDS;
+                    assert!(
+                        late.abs() < 0.008,
+                        "{set:?} {open} Hz fret {fret} {velocity}: {:.1} ms off",
+                        late * 1000.0
+                    );
+                    offs.push(late.abs());
+                }
+            }
+        }
+    }
+    let close = offs.iter().filter(|off| **off < 0.003).count();
+    assert!(
+        close * 100 >= offs.len() * 95,
+        "{close} of {} plucks within 3 ms",
+        offs.len()
+    );
+}
+
+#[test]
+fn a_ringing_note_sounds_on_until_shortly_before_the_next() {
+    // A pluck starts PRE_SECONDS before its note; on a vibrating string the old note rings
+    // on until just before the new one (cut from the pluck's start, a fast run sounded
+    // choppy, 2026-11-28), and the new note's attack is still on time.
+    use gscore_guitar::PRE_SECONDS;
+    let pluck = smooth_pluck(5_520);
+    let mut voice = StringVoice::new(RATE, 25.0, model());
+    voice.set_open(LOW_E);
+    voice.pluck_recorded(LOW_E, 1.0, &pluck, &[]);
+    let mut out = vec![0.0_f32; 24_000];
+    let restrike = 9_600;
+    for (n, block) in out.chunks_mut(BLOCK).enumerate() {
+        if n * BLOCK == restrike {
+            let fret = (5.0_f32 / 12.0).exp2();
+            voice.pluck_recorded_at(LOW_E * fret, 2.0, fret, &pluck, &[]);
+        }
+        voice.render(block);
+    }
+    let before = rms(&out[restrike - 2_400..restrike]);
+    let lead = (PRE_SECONDS * RATE) as usize;
+    let still = rms(&out[restrike..restrike + lead - 960]);
+    assert!(
+        still > 0.7 * before,
+        "the old note rings on: {still} against {before}"
+    );
+}

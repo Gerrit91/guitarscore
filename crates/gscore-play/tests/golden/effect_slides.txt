@@ -126,7 +126,7 @@ measure 0 0..3840 pause 0
 2400 t0 cc ch4 100 127
 2400 t0 bend ch4 8192
 2400 t0 bend ch4 5462
-2400 t0 on ch4 62 95
+2400 t0 on ch4 62 76
 2429 t0 bend ch4 5462
 2459 t0 bend ch4 5462
 2489 t0 bend ch4 5462
@@ -190,7 +190,7 @@ measure 0 0..3840 pause 0
 3360 t0 cc ch6 100 127
 3360 t0 bend ch6 8192
 3360 t0 bend ch6 8192
-3360 t0 on ch6 62 95
+3360 t0 on ch6 62 76
 3389 t0 bend ch6 8192
 3419 t0 bend ch6 8192
 3449 t0 bend ch6 8192
@@ -372,7 +372,7 @@ tempo 0 500000
 0 t0 cc ch1 100 127
 0 t0 bend ch1 8192
 0 t0 bend ch1 5462
-0 t0 on ch1 62 95
+0 t0 on ch1 62 76
 29 t0 bend ch1 5462
 59 t0 bend ch1 5462
 89 t0 bend ch1 5462
@@ -460,7 +460,7 @@ tempo 0 500000
 0 t0 cc ch1 100 127
 0 t0 bend ch1 8192
 0 t0 bend ch1 8192
-0 t0 on ch1 62 95
+0 t0 on ch1 62 76
 29 t0 bend ch1 8192
 59 t0 bend ch1 8192
 89 t0 bend ch1 8192

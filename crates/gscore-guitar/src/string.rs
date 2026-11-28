@@ -104,7 +104,14 @@ struct Pending {
     /// first block after the wait, that much further into it).
     wait: usize,
     elapsed: usize,
+    /// When the old note starts fading out (a new pitch), and when it did.
+    fade_from: usize,
+    fading: Option<usize>,
 }
+
+/// How long before its attack a pluck starts on a vibrating string (seconds): the end of
+/// its build-up, while the old note rings on until then.
+const RESTRIKE_LEAD: f32 = 0.008;
 
 /// What is left of the old note when a waiting pluck starts.
 const FADED: f32 = 1e-3;
@@ -575,6 +582,22 @@ impl StringVoice {
         excitation: &[f32],
         direct: &[f32],
     ) {
+        let onset = crate::PRE_SECONDS * self.sample_rate;
+        self.pluck_recorded_onset(frequency, amplitude, speed, onset, excitation, direct);
+    }
+
+    /// Like [`StringVoice::pluck_recorded_at`] for a pluck whose note's attack is `onset`
+    /// samples in (not [`crate::PRE_SECONDS`]): it is lined up so the attack still comes
+    /// [`crate::PRE_SECONDS`] after it starts.
+    pub fn pluck_recorded_onset(
+        &mut self,
+        frequency: f32,
+        amplitude: f32,
+        speed: f32,
+        onset: f32,
+        excitation: &[f32],
+        direct: &[f32],
+    ) {
         let frequency = if frequency.is_finite() {
             frequency.clamp(8.0, self.sample_rate * 0.45)
         } else {
@@ -597,14 +620,23 @@ impl StringVoice {
         // A new pitch on a vibrating string waits while the old note fades out, then
         // starts on a still string (see [`Pending`]); the pluck is lined up so its note
         // still comes on time, the wait taken from its build-up.
-        let changes_pitch = (frequency / self.frequency.max(1.0) - 1.0).abs() > PITCH_CHANGE;
-        let wait = if (self.sounding && changes_pitch) || self.pending.is_some() {
-            (CONTACT_SECONDS * rate).ceil() as usize
+        // On a vibrating string the old note rings on until shortly before the new one: the
+        // pluck starts [`RESTRIKE_LEAD`] before its attack, not the whole build-up before
+        // (from then on, the old note was cut short: choppy fast runs, the owner heard,
+        // 2026-11-28). A new pitch fades the old note out over the contact before that.
+        let lead = crate::PRE_SECONDS * rate;
+        let wait = if self.sounding || self.pending.is_some() {
+            (lead - RESTRIKE_LEAD * rate).max(0.0) as usize
         } else {
             0
         };
-        let onset = crate::PRE_SECONDS * rate;
-        let onset_out = (onset - wait as f32).max(0.0);
+        let fade = (CONTACT_SECONDS * rate).ceil() as usize;
+        let onset = if onset.is_finite() {
+            onset.max(0.0)
+        } else {
+            crate::PRE_SECONDS * rate
+        };
+        let onset_out = (crate::PRE_SECONDS * rate - wait as f32).max(0.0);
         // Played faster, the loop part keeps to its own band (the string rings only below
         // twice `LOOP_TOP`, where the model's overtones sit where the real ones do); the
         // direct part is band-limited before it is sped up, or its top would fold down.
@@ -638,22 +670,46 @@ impl StringVoice {
             excitation_len,
             direct_len,
             wait,
+            fade_from: wait.saturating_sub(fade),
+            fading: None,
             elapsed: 0,
         };
+        // (A pluck already waiting gives way to this one, which waits from now.)
         if wait == 0 {
             self.pending = None;
             self.start_recorded(start);
+        } else {
+            self.pending = Some(start);
+        }
+    }
+
+    /// The waiting pluck, if any, once `self.pending`'s time has come: the old note fades
+    /// out (a new pitch) from `fade_from` on, and the pluck starts at `wait` (and once the
+    /// fade is through).
+    fn advance_pending(&mut self) {
+        let Some(mut pending) = self.pending else {
             return;
-        }
-        // The old note fades out over the wait, its direct part with it.
-        if self.pending.is_none() {
-            for string in &mut self.loops {
-                string.strike(FADED, 0, |_| 0.0);
+        };
+        let fade = (CONTACT_SECONDS * self.sample_rate).ceil() as usize;
+        let new_pitch = (pending.frequency / self.frequency.max(1.0) - 1.0).abs() > PITCH_CHANGE;
+        if pending.fading.is_none() && pending.elapsed >= pending.fade_from {
+            if new_pitch && self.sounding {
+                for string in &mut self.loops {
+                    string.strike(FADED, 0, |_| 0.0);
+                }
+                self.direct_fade = 1.0 / fade.max(1) as f32;
             }
-            self.direct_fade = 1.0 / wait.max(1) as f32;
+            pending.fading = Some(pending.elapsed);
         }
-        // (A pluck already waiting gives way to this one, which waits from now.)
-        self.pending = Some(start);
+        let faded = pending
+            .fading
+            .is_some_and(|from| pending.elapsed >= from.saturating_add(fade));
+        if pending.elapsed >= pending.wait && (faded || !new_pitch || !self.sounding) {
+            self.pending = None;
+            self.start_recorded(pending);
+        } else {
+            self.pending = Some(pending);
+        }
     }
 
     /// Starts a recorded pluck (in `carried`, its direct part in `direct`, or in
@@ -662,12 +718,15 @@ impl StringVoice {
     fn start_recorded(&mut self, start: Pending) {
         let skip = start.elapsed.saturating_sub(start.wait);
         if start.wait > 0 {
-            // The old note has faded out: the string starts still. Only the string: the
-            // filters after it run on (reset, their settling tail would step).
-            for string in &mut self.loops {
-                string.clear();
+            // A new pitch: the old note has faded out and the string starts still. Only the
+            // string: the filters after it run on (reset, their settling tail would step).
+            // The same pitch strikes the vibrating string (see `contact`).
+            if (start.frequency / self.frequency.max(1.0) - 1.0).abs() > PITCH_CHANGE {
+                for string in &mut self.loops {
+                    string.clear();
+                }
+                self.sounding = false;
             }
-            self.sounding = false;
             std::mem::swap(&mut self.direct, &mut self.pending_direct);
         }
         self.bend = 0.0;
@@ -760,12 +819,7 @@ impl StringVoice {
 
     /// Adds the next `out.len()` samples of the string to `out`.
     pub fn render(&mut self, out: &mut [f32]) {
-        if let Some(pending) = self.pending
-            && pending.elapsed >= pending.wait
-        {
-            self.pending = None;
-            self.start_recorded(pending);
-        }
+        self.advance_pending();
         if let Some(pending) = &mut self.pending {
             pending.elapsed = pending.elapsed.saturating_add(out.len());
         }

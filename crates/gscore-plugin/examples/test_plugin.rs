@@ -10,6 +10,11 @@
 //! unsafe. Built by `cargo test` as a cdylib example, never shipped.
 #![allow(unsafe_code)]
 
+// An example sees all of its package's dependencies; the plugin uses only the plugin side.
+use clack_host as _;
+use gscore_plugin as _;
+use thiserror as _;
+
 use std::ffi::CStr;
 use std::fmt::Write as _;
 use std::io::{Read as _, Write as _};

@@ -211,7 +211,7 @@ tempo 0 500000
 0 t0 cc ch0 91 0
 0 t0 cc ch0 93 0
 0 t0 cc ch0 11 127
-0 t0 on ch0 71 79
+0 t0 on ch0 71 63
 480 t0 off ch0 71
 ## excerpt track 0 measure 4 voice 0 beat 2
 track 0 ch0 program 26 volume 101 pan 64 reverb 0 chorus 0 percussion false
@@ -267,7 +267,7 @@ tempo 0 500000
 0 t0 cc ch0 91 0
 0 t0 cc ch0 93 0
 0 t0 cc ch0 11 127
-0 t0 on ch0 74 79
+0 t0 on ch0 74 63
 480 t0 off ch0 74
 ## excerpt track 0 measure 4 voice 0 beat 4
 track 0 ch0 program 26 volume 101 pan 64 reverb 0 chorus 0 percussion false

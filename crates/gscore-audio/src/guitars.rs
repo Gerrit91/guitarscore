@@ -368,10 +368,12 @@ impl Guitars {
         voice.set_open(note.fret.map_or(0.0, |fret| {
             frequency(note.key, 0.0) / (f32::from(fret) / 12.0).exp2()
         }));
-        voice.pluck_recorded_at(
+        // Lined up on where its attack was measured to be.
+        voice.pluck_recorded_onset(
             frequency(note.key, 0.0),
             amplitude,
             speed,
+            pluck.onset,
             &pluck.excitation,
             &pluck.direct,
         );
