@@ -795,6 +795,33 @@ fn a_chord_bends_each_note_on_its_own_channel() {
 }
 
 #[test]
+fn the_note_slid_to_is_not_struck_again() {
+    // Shift or legato: the sliding finger reaches the next note, the pick does not strike
+    // it (the modelled strings play it legato, the SoundFont softer like a hammer-on).
+    for kind in [SlideKind::ShiftSlideTo, SlideKind::LegatoSlideTo] {
+        let song = testing::song_with_notes(&[
+            (2, &[TestNote::new(6, 3).with_slides(&[kind])]),
+            (2, &[TestNote::new(6, 5)]),
+            (2, &[TestNote::new(6, 5)]),
+        ])
+        .unwrap();
+        let sequence = Sequence::new(&song, None).unwrap();
+        let mut notes = sequence.performance.notes.clone();
+        notes.sort_by_key(|note| note.start);
+        let attacks: Vec<_> = notes.iter().map(|note| note.attack).collect();
+        assert_eq!(
+            attacks,
+            [
+                gscore_play::Attack::Picked,
+                gscore_play::Attack::Legato,
+                gscore_play::Attack::Picked
+            ],
+            "{kind:?}"
+        );
+    }
+}
+
+#[test]
 fn a_shift_slide_bends_to_the_next_note() {
     let song = testing::song_with_notes(&[
         (

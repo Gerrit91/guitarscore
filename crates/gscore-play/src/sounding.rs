@@ -211,10 +211,11 @@ pub(super) fn apply_slide_targets(notes: &mut [Sounding]) {
                 .checked_sub(1)
                 .and_then(|p| group.get(p))
                 .and_then(|&i| notes.get(i));
-            let next = group
+            let next_index = group
                 .get(position.saturating_add(1))
-                .and_then(|&i| notes.get(i))
-                .filter(|next| next.start >= note.end);
+                .copied()
+                .filter(|&i| notes.get(i).is_some_and(|next| next.start >= note.end));
+            let next = next_index.and_then(|i| notes.get(i));
             let shape = match slide {
                 SlideMove::To => next.map(|next| {
                     PitchShape::slide_to(
@@ -242,6 +243,15 @@ pub(super) fn apply_slide_targets(notes: &mut [Sounding]) {
                 && let Some(note) = notes.get_mut(index)
             {
                 note.shape = Some(shape);
+            }
+            // The note slid to is reached by the sliding finger, not struck again: legato,
+            // like a hammer-on (Guitar Pro picks a shift slide's target; the owner hears it
+            // as a pick too many in a fast run, 2026-11-28).
+            if slide == SlideMove::To
+                && let Some(next) = next_index.and_then(|i| notes.get_mut(i))
+                && next.attack == Attack::Picked
+            {
+                crate::strokes::legato(next, Attack::Legato);
             }
         }
     }

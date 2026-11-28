@@ -28,6 +28,13 @@ use crate::filters::Biquad;
 
 /// How long before the note a recorded pluck starts, in seconds.
 pub const PRE_SECONDS: f32 = 0.04;
+/// Where a pluck's attack is looked for: from this long before its nominal place, and its
+/// peak within this long after (seconds).
+const ONSET_SEARCH: (f32, f32) = (0.010, 0.080);
+/// How many times a pluck's attack is measured (lined up on the last measure each time).
+const ONSET_PASSES: usize = 4;
+/// A pluck's attack is where its sound first reaches this share of its peak.
+const ONSET_SHARE: f32 = 0.2;
 /// The loop part is the recording's own below this frequency (Hz) and fades out by twice
 /// it.
 pub const LOOP_TOP: f32 = 1_200.0;
@@ -69,6 +76,14 @@ impl PluckSet {
         }
     }
 
+    /// The instrument the set was recorded on.
+    pub fn instrument(self) -> crate::GuitarModel {
+        match self {
+            PluckSet::BassFinger | PluckSet::BassPick => crate::GuitarModel::Bass,
+            PluckSet::ElectricPick => crate::GuitarModel::Electric,
+        }
+    }
+
     fn bytes(self) -> &'static [u8] {
         match self {
             PluckSet::BassFinger => include_bytes!("../data/plucks/bass-finger.gspk"),
@@ -85,6 +100,10 @@ pub struct RecordedPluck {
     pub excitation: Vec<f32>,
     /// What is heard beside it, once.
     pub direct: Vec<f32>,
+    /// Where its note's attack is, in samples from its start: [`PRE_SECONDS`] as it was
+    /// cut, or where it was measured to be (see [`PluckBank::load`]). Playback lines the
+    /// pluck up on it.
+    pub onset: f32,
 }
 
 /// One pluck of a set, as the file keeps it (at its own rates).
@@ -373,8 +392,82 @@ struct BankString {
 impl PluckBank {
     /// The embedded `set` at `sample_rate` (`None` if its data does not read). Allocates
     /// and resamples: made once, never on the audio thread.
+    /// Each pluck's attack is measured on its instrument's strings (see
+    /// [`PluckBank::measure_onsets`]).
     pub fn load(set: PluckSet, sample_rate: u32) -> Option<PluckBank> {
-        PluckBank::from_file(&PluckFile::decode(set.bytes())?, sample_rate)
+        let mut bank = PluckBank::from_file(&PluckFile::decode(set.bytes())?, sample_rate)?;
+        bank.measure_onsets(set.instrument().strings(), sample_rate);
+        Some(bank)
+    }
+
+    /// Measures where each pluck's attack really is, played on strings of `model`: the
+    /// first point from [`ONSET_SEARCH`] before its nominal one where its sound reaches
+    /// [`ONSET_SHARE`] of its peak in the time after. (2026-11-28: cut from the recordings
+    /// by a plain threshold, many plucks came 5 to 40 ms after their nominal attack, soft
+    /// ones most: straight sixteenths sounded uneven, the owner heard.) Renders every
+    /// pluck once: done with the loading, never on the audio thread.
+    pub fn measure_onsets(&mut self, model: crate::StringModel, sample_rate: u32) {
+        let rate = sample_rate as f32;
+        let nominal = PRE_SECONDS * rate;
+        let from = (nominal - ONSET_SEARCH.0 * rate).max(0.0) as usize;
+        let until = (nominal + ONSET_SEARCH.1 * rate) as usize;
+        let smooth = ((0.001 * rate) as usize).max(1);
+        // The attack where the pluck is lined up on `onset`, from `nominal` on.
+        let attack = |frequency: f32, open: f32, pluck: &RecordedPluck, onset: f32| {
+            let mut voice = crate::StringVoice::new(rate, 25.0, model);
+            voice.set_open(open);
+            voice.pluck_recorded_onset(
+                frequency,
+                1.0,
+                1.0,
+                onset,
+                &pluck.excitation,
+                &pluck.direct,
+            );
+            let mut out = vec![0.0_f32; until.saturating_add(smooth)];
+            for block in out.chunks_mut(64) {
+                voice.render(block);
+            }
+            // Its envelope: the largest swing within a millisecond.
+            let envelope: Vec<f32> = (from..until)
+                .map(|at| {
+                    out.get(at..at.saturating_add(smooth))
+                        .unwrap_or_default()
+                        .iter()
+                        .fold(0.0_f32, |peak, x| peak.max(x.abs()))
+                })
+                .collect();
+            let peak = envelope.iter().fold(0.0_f32, |peak, x| peak.max(*x));
+            (peak > 0.0)
+                .then(|| envelope.iter().position(|x| *x >= ONSET_SHARE * peak))
+                .flatten()
+                .map(|at| from.saturating_add(at) as f32)
+        };
+        for string in &mut self.strings {
+            let open = string.open;
+            for (fret, _, pluck) in &mut string.entries {
+                let frequency = open * (f32::from(*fret) / 12.0).exp2();
+                // Measured as cut, then lined up and measured again: lined up on a later
+                // attack, the pluck loses some of its build-up, which moves the attack a
+                // little (a soft pluck's most).
+                // A soft pluck that swells slowly may jump about: the pass that came
+                // out nearest its note is kept.
+                let mut onset = nominal;
+                let mut best = (f32::INFINITY, nominal);
+                for _ in 0..ONSET_PASSES {
+                    let Some(heard) = attack(frequency, open, pluck, onset) else {
+                        break;
+                    };
+                    let off = (heard - nominal).abs();
+                    if off < best.0 {
+                        best = (off, onset);
+                    }
+                    onset += heard - nominal;
+                }
+                let onset = best.1;
+                pluck.onset = onset.clamp(0.0, until as f32);
+            }
+        }
     }
 
     /// The embedded `set` at `sample_rate`, shared: made the first time it is asked for at
@@ -414,6 +507,7 @@ impl PluckBank {
                             RecordedPluck {
                                 excitation: loop_part.run(&entry.excitation),
                                 direct: direct_part.run(&entry.direct),
+                                onset: PRE_SECONDS * sample_rate as f32,
                             },
                         )
                     })
