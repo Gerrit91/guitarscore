@@ -13,7 +13,7 @@
 #![allow(unused_crate_dependencies)]
 
 use gscore_guitar::{
-    Attack, GuitarModel, Pickup, Pluck, Release, StringModel, StringVoice, frequency,
+    Attack, GuitarModel, Pickup, Pluck, PluckStyle, Release, StringModel, StringVoice, frequency,
 };
 
 const RATE: f32 = 48_000.0;
@@ -219,6 +219,7 @@ fn a_high_note_keeps_the_sustain_its_model_asks_for() {
         second_pickup: 0.26,
         pickup_blend: 0.0,
         fixed_spots: false,
+        pluck: PluckStyle::Computed,
     };
     for hz in [988.0_f32, 1_175.0, 1_318.5] {
         let mut voice = StringVoice::new(RATE, 20.0, model);
@@ -391,6 +392,7 @@ fn no_parameters_make_nan_or_runaway_output() {
             second_pickup: random.wild(),
             pickup_blend: random.wild(),
             fixed_spots: round % 2 == 0,
+            pluck: PluckStyle::Computed,
         };
         let rate = [8_000.0, 44_100.0, 192_000.0, random.wild()][round % 4];
         let mut voice = StringVoice::new(rate, random.wild(), model);

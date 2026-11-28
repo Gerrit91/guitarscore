@@ -15,6 +15,33 @@ pub enum GuitarModel {
     Bass,
 }
 
+/// How a string's notes are set going (see [`StringModel::pluck`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PluckStyle {
+    /// The computed strike: a shape and noise, the model's knobs.
+    #[default]
+    Computed,
+    /// Recorded plucks played with the fingers.
+    Finger,
+    /// Recorded plucks played with a pick.
+    Pick,
+}
+
+impl PluckStyle {
+    /// Every style, in the order a user interface shows them.
+    pub const ALL: [PluckStyle; 3] = [PluckStyle::Finger, PluckStyle::Pick, PluckStyle::Computed];
+
+    /// The recorded set `model`'s strings play this style with, if there is one.
+    pub fn set(self, model: GuitarModel) -> Option<crate::PluckSet> {
+        match (model, self) {
+            (GuitarModel::Bass, PluckStyle::Finger) => Some(crate::PluckSet::BassFinger),
+            (GuitarModel::Bass, PluckStyle::Pick) => Some(crate::PluckSet::BassPick),
+            (GuitarModel::Electric, PluckStyle::Pick) => Some(crate::PluckSet::ElectricPick),
+            _ => None,
+        }
+    }
+}
+
 /// The parameters of one string model.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct StringModel {
@@ -75,6 +102,10 @@ pub struct StringModel {
     /// its shorter string, measured on a bass, 2026-11-28), rather than at the same share
     /// of every note's string.
     pub fixed_spots: bool,
+    /// How the notes are set going: struck as the owner's recorded plucks of this kind of
+    /// instrument (the fingers or a pick, where there are recordings: see
+    /// [`crate::PluckSet`]), or by the computed strike.
+    pub pluck: PluckStyle,
     /// How hard a palm mutes (0 light to 1 heavy; only palm-muted notes): light lets the
     /// note ring on with some of its brightness, heavy is a short, dark chug.
     pub palm_mute: f32,
@@ -127,6 +158,7 @@ impl GuitarModel {
                 second_pickup: crate::pickup_positions::NECK,
                 pickup_blend: 0.0,
                 fixed_spots: false,
+                pluck: PluckStyle::Computed,
                 palm_mute: PALM_MUTE,
                 pick_noise: PICK_NOISE,
                 attack_pitch: ATTACK_PITCH,
@@ -156,6 +188,7 @@ impl GuitarModel {
                 second_pickup: crate::pickup_positions::NECK,
                 pickup_blend: 0.0,
                 fixed_spots: false,
+                pluck: PluckStyle::Computed,
                 palm_mute: PALM_MUTE,
                 pick_noise: PICK_NOISE,
                 attack_pitch: ATTACK_PITCH,
@@ -204,6 +237,7 @@ impl GuitarModel {
                 second_pickup: crate::pickup_positions::NECK,
                 pickup_blend: 0.0,
                 fixed_spots: false,
+                pluck: PluckStyle::Pick,
                 palm_mute: PALM_MUTE,
                 pick_noise: PICK_NOISE,
                 attack_pitch: ATTACK_PITCH,
@@ -241,6 +275,7 @@ impl GuitarModel {
                 second_pickup: 0.299,
                 pickup_blend: 0.5,
                 fixed_spots: true,
+                pluck: PluckStyle::Finger,
                 palm_mute: PALM_MUTE,
                 pick_noise: PICK_NOISE,
                 attack_pitch: ATTACK_PITCH,
@@ -367,6 +402,7 @@ impl StringModel {
             ),
             pickup_blend: fit(self.pickup_blend, ranges::PICKUP_BLEND, 0.0),
             fixed_spots: self.fixed_spots,
+            pluck: self.pluck,
             palm_mute: fit(self.palm_mute, ranges::PALM_MUTE, PALM_MUTE),
             pick_noise: fit(self.pick_noise, ranges::PICK_NOISE, PICK_NOISE),
             attack_pitch: fit(self.attack_pitch, ranges::ATTACK_PITCH, ATTACK_PITCH),

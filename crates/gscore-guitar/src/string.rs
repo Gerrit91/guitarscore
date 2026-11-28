@@ -33,6 +33,8 @@ use crate::string_loop::{Loop, MAX_STIFFNESS_STAGES, Tuning, dispersion};
 const LEGATO_GLIDE: f32 = 0.002;
 /// How long damping changes take to settle (time constant, seconds).
 const DAMPING_SETTLE: f32 = 0.004;
+/// How long a recorded pluck may be, seconds (its build-up and loop part, about 0.115 s).
+const RECORDED_ROOM: f32 = 0.125;
 /// Below this level the string counts as silent and is no longer computed.
 const SILENCE: f32 = 1e-5;
 /// What is left of a vibrating string when the pick strikes it again.
@@ -226,10 +228,15 @@ impl StringVoice {
         let model = model.sanitized();
         // The second vibration may be tuned a little lower than the note.
         let samples = (sample_rate / lowest * 1.01).ceil() as usize;
+        // Room for a strike: two periods of the lowest pitch (a computed one is one period),
+        // and at least a recorded pluck with its build-up ([`RECORDED_ROOM`]).
+        let recorded = (RECORDED_ROOM * sample_rate).ceil() as usize;
+        let strike = samples.saturating_mul(2).max(recorded);
+        let direct = recorded.max(4);
         StringVoice {
             sample_rate,
             model,
-            loops: [Loop::new(samples), Loop::new(samples)],
+            loops: [Loop::new(samples, strike), Loop::new(samples, strike)],
             dc: DcBlocker::new(sample_rate),
             last: 0.0,
             bridge_scale: 1.0 / (2.0 * (PI * BRIDGE_AT / sample_rate).sin()).max(1e-6),
@@ -252,7 +259,7 @@ impl StringVoice {
             sounding: false,
             open: 0.0,
             dispersion: 0.0,
-            direct: crate::convolver::touched(samples.saturating_mul(4).max(4), 0.0, 1.0),
+            direct: crate::convolver::touched(direct, 0.0, 1.0),
             direct_at: 0,
             direct_len: 0,
             neutral: false,

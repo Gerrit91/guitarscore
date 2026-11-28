@@ -22,6 +22,8 @@
 //!   f32 direct scale, u32 direct length, i16 * length
 //! ```
 
+use std::sync::{Arc, Mutex};
+
 use crate::filters::Biquad;
 
 /// How long before the note a recorded pluck starts, in seconds.
@@ -245,40 +247,115 @@ impl<'a> Reader<'a> {
 /// `samples` at `from` Hz resampled to `to` Hz: a windowed sinc, low-passed below the lower
 /// rate's half. Done once when a set is loaded (it allocates).
 pub fn resample(samples: &[f32], from: u32, to: u32) -> Vec<f32> {
-    if from == to || samples.is_empty() || from == 0 || to == 0 {
-        return samples.to_vec();
+    Resampler::new(from, to).run(samples)
+}
+
+/// Half the kernel's width, in samples of the lower rate.
+const HALF: f64 = 16.0;
+
+/// A resampler from one rate to another by an exact ratio: one kernel per output phase,
+/// made once (a set resamples about a hundred plucks).
+struct Resampler {
+    /// Output sample `n` is centred on input position `n * step / phases`.
+    step: u64,
+    phases: u64,
+    /// Taps each way of the centre.
+    reach: i64,
+    /// Each phase's taps, `2 * reach + 1` each.
+    kernels: Vec<f32>,
+}
+
+fn gcd(a: u64, b: u64) -> u64 {
+    match a.checked_rem(b) {
+        Some(rest) => gcd(b, rest),
+        None => a,
     }
-    let ratio = f64::from(from) / f64::from(to);
-    // The cutoff as a share of the input's rate: below both rates' halves.
-    let cutoff = 0.5 * (1.0_f64).min(1.0 / ratio) * 0.95;
-    const HALF: f64 = 24.0;
-    let reach = HALF / (2.0 * cutoff);
-    let length = ((samples.len() as f64) / ratio).ceil() as usize;
-    (0..length)
-        .map(|n| {
-            let centre = n as f64 * ratio;
-            let first = (centre - reach).ceil().max(0.0) as usize;
-            let last = ((centre + reach).floor() as usize).min(samples.len().saturating_sub(1));
-            let mut sum = 0.0_f64;
-            for (k, &x) in samples
-                .iter()
-                .enumerate()
-                .take(last.saturating_add(1))
-                .skip(first)
-            {
-                let t = k as f64 - centre;
-                let arg = 2.0 * cutoff * t;
-                let sinc = if arg.abs() < 1e-9 {
-                    1.0
+}
+
+impl Resampler {
+    fn new(from: u32, to: u32) -> Self {
+        let (from, to) = (u64::from(from.max(1)), u64::from(to.max(1)));
+        let common = gcd(from, to).max(1);
+        let (step, phases) = (
+            from.checked_div(common).unwrap_or(from),
+            to.checked_div(common).unwrap_or(to),
+        );
+        let ratio = from as f64 / to as f64;
+        // The cutoff as a share of the input's rate: below both rates' halves.
+        let cutoff = 0.5 * 1.0_f64.min(1.0 / ratio) * 0.95;
+        let reach_f = HALF / (2.0 * cutoff);
+        let reach = reach_f.ceil() as i64;
+        let width = reach.saturating_mul(2).saturating_add(1) as usize;
+        let mut kernels = Vec::with_capacity(width.saturating_mul(phases as usize));
+        for phase in 0..phases {
+            let offset = phase as f64 / phases as f64;
+            for j in reach.saturating_neg()..=reach {
+                let t = j as f64 - offset;
+                let value = if t.abs() >= reach_f {
+                    0.0
                 } else {
-                    (std::f64::consts::PI * arg).sin() / (std::f64::consts::PI * arg)
+                    let arg = 2.0 * cutoff * t;
+                    let sinc = if arg.abs() < 1e-9 {
+                        1.0
+                    } else {
+                        (std::f64::consts::PI * arg).sin() / (std::f64::consts::PI * arg)
+                    };
+                    let window = 0.5 + 0.5 * (std::f64::consts::PI * t / reach_f).cos();
+                    2.0 * cutoff * sinc * window
                 };
-                let window = 0.5 + 0.5 * (std::f64::consts::PI * t / reach).cos();
-                sum += f64::from(x) * 2.0 * cutoff * sinc * window;
+                kernels.push(value as f32);
             }
-            sum as f32
-        })
-        .collect()
+        }
+        Resampler {
+            step,
+            phases,
+            reach,
+            kernels,
+        }
+    }
+
+    fn run(&self, samples: &[f32]) -> Vec<f32> {
+        if self.step == self.phases || samples.is_empty() {
+            return samples.to_vec();
+        }
+        let length = (samples.len() as u64)
+            .saturating_mul(self.phases)
+            .div_ceil(self.step.max(1)) as usize;
+        let width = self.reach.saturating_mul(2).saturating_add(1) as usize;
+        let last = (samples.len() as i64).saturating_sub(1);
+        (0..length as u64)
+            .map(|n| {
+                let position = n.saturating_mul(self.step);
+                let base = position.checked_div(self.phases).unwrap_or(0) as i64;
+                let phase = position.checked_rem(self.phases).unwrap_or(0) as usize;
+                let from = phase.saturating_mul(width);
+                let kernel = self
+                    .kernels
+                    .get(from..from.saturating_add(width))
+                    .unwrap_or_default();
+                let first = base.saturating_sub(self.reach);
+                if first >= 0 && base.saturating_add(self.reach) <= last {
+                    // Inside: one straight multiply-add over the taps.
+                    let first = first as usize;
+                    let input = samples
+                        .get(first..first.saturating_add(width))
+                        .unwrap_or_default();
+                    input.iter().zip(kernel).map(|(x, k)| x * k).sum()
+                } else {
+                    kernel
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(j, k)| {
+                            let at = first.saturating_add(j as i64);
+                            (0..=last)
+                                .contains(&at)
+                                .then(|| samples.get(at as usize).map_or(0.0, |x| x * k))
+                        })
+                        .sum()
+                }
+            })
+            .collect()
+    }
 }
 
 /// A set ready to play at one sample rate.
@@ -300,8 +377,27 @@ impl PluckBank {
         PluckBank::from_file(&PluckFile::decode(set.bytes())?, sample_rate)
     }
 
+    /// The embedded `set` at `sample_rate`, shared: made the first time it is asked for at
+    /// that rate, then the same for every engine (a lock and maybe the loading: never on
+    /// the audio thread).
+    pub fn shared(set: PluckSet, sample_rate: u32) -> Option<Arc<PluckBank>> {
+        type Cache = Vec<((PluckSet, u32), Option<Arc<PluckBank>>)>;
+        static CACHE: Mutex<Cache> = Mutex::new(Vec::new());
+        let mut cache = CACHE
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some((_, bank)) = cache.iter().find(|(key, _)| *key == (set, sample_rate)) {
+            return bank.clone();
+        }
+        let bank = PluckBank::load(set, sample_rate).map(Arc::new);
+        cache.push(((set, sample_rate), bank.clone()));
+        bank
+    }
+
     /// `file` at `sample_rate`.
     pub fn from_file(file: &PluckFile, sample_rate: u32) -> Option<PluckBank> {
+        let loop_part = Resampler::new(file.loop_rate, sample_rate);
+        let direct_part = Resampler::new(file.direct_rate, sample_rate);
         let strings: Vec<BankString> = file
             .strings
             .iter()
@@ -316,12 +412,8 @@ impl PluckBank {
                             entry.fret,
                             entry.velocity.clamp(0.01, 1.0),
                             RecordedPluck {
-                                excitation: resample(
-                                    &entry.excitation,
-                                    file.loop_rate,
-                                    sample_rate,
-                                ),
-                                direct: resample(&entry.direct, file.direct_rate, sample_rate),
+                                excitation: loop_part.run(&entry.excitation),
+                                direct: direct_part.run(&entry.direct),
                             },
                         )
                     })

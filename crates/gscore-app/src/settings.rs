@@ -240,6 +240,41 @@ pub struct StringSound {
     pub pickup_blend: Option<f32>,
     #[serde(default)]
     pub fixed_spots: Option<bool>,
+    /// Recorded plucks (the fingers or a pick) or the computed strike; a sound saved before
+    /// recorded plucks has none set: its kind's preset decides (a bass and an electric
+    /// play recorded plucks).
+    #[serde(default)]
+    pub pluck: Option<PluckSetting>,
+}
+
+/// [`gscore_guitar::PluckStyle`] as the settings file keeps it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PluckSetting {
+    Computed,
+    Finger,
+    Pick,
+}
+
+impl PluckSetting {
+    /// The engine's style.
+    pub fn style(self) -> gscore_guitar::PluckStyle {
+        match self {
+            PluckSetting::Computed => gscore_guitar::PluckStyle::Computed,
+            PluckSetting::Finger => gscore_guitar::PluckStyle::Finger,
+            PluckSetting::Pick => gscore_guitar::PluckStyle::Pick,
+        }
+    }
+}
+
+impl From<gscore_guitar::PluckStyle> for PluckSetting {
+    fn from(style: gscore_guitar::PluckStyle) -> Self {
+        match style {
+            gscore_guitar::PluckStyle::Computed => PluckSetting::Computed,
+            gscore_guitar::PluckStyle::Finger => PluckSetting::Finger,
+            gscore_guitar::PluckStyle::Pick => PluckSetting::Pick,
+        }
+    }
 }
 
 impl Default for StringSound {
@@ -280,6 +315,7 @@ impl From<gscore_guitar::StringModel> for StringSound {
             second_pickup: Some(model.second_pickup),
             pickup_blend: Some(model.pickup_blend),
             fixed_spots: Some(model.fixed_spots),
+            pluck: Some(model.pluck.into()),
         }
     }
 }
@@ -317,6 +353,9 @@ impl StringSound {
                 .unwrap_or(gscore_guitar::pickup_positions::NECK),
             pickup_blend: self.pickup_blend.unwrap_or(0.0),
             fixed_spots: self.fixed_spots.unwrap_or(false),
+            pluck: self
+                .pluck
+                .map_or(gscore_guitar::PluckStyle::Computed, PluckSetting::style),
         }
         .sanitized()
     }
@@ -351,6 +390,9 @@ impl StringSound {
         }
         if self.fixed_spots.is_none() {
             self.fixed_spots = Some(preset.fixed_spots);
+        }
+        if self.pluck.is_none() {
+            self.pluck = Some(preset.pluck.into());
         }
         self
     }
@@ -1381,6 +1423,41 @@ mod tests {
         }
         let bass = gscore_audio::default_string_model(StringKind::Bass);
         assert!(bass.fixed_spots && bass.pickup_blend > 0.0);
+    }
+
+    #[test]
+    fn sounds_saved_before_recorded_plucks_get_their_kinds() {
+        use gscore_guitar::PluckStyle;
+        use gscore_play::StringKind;
+        let text = serde_json::to_string(&StringSound::default()).unwrap_or_default();
+        let mut value: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+        if let Some(sound) = value.as_object_mut() {
+            assert!(sound.remove("pluck").is_some());
+        }
+        let older: StringSound = serde_json::from_value(value).unwrap_or_default();
+        // Without a kind: the computed strike, as it played.
+        assert_eq!(older.model().pluck, PluckStyle::Computed);
+        // For a kind, its preset's: the bass and the electric pluck with recorded plucks.
+        for (kind, style) in [
+            (StringKind::Nylon, PluckStyle::Computed),
+            (StringKind::Steel, PluckStyle::Computed),
+            (StringKind::Electric, PluckStyle::Pick),
+            (StringKind::Bass, PluckStyle::Finger),
+        ] {
+            assert_eq!(older.for_kind(kind).model().pluck, style, "{kind:?}");
+        }
+        // A choice saved stays.
+        let pick = StringSound {
+            pluck: Some(PluckSetting::Pick),
+            ..older
+        };
+        let text = serde_json::to_string(&pick).unwrap_or_default();
+        assert!(text.contains("\"pluck\":\"pick\""), "{text}");
+        let back: StringSound = serde_json::from_str(&text).unwrap_or_default();
+        assert_eq!(
+            back.for_kind(StringKind::Bass).model().pluck,
+            PluckStyle::Pick
+        );
     }
 
     #[test]

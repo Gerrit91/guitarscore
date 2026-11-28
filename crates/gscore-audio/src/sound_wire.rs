@@ -11,7 +11,7 @@ use std::sync::Arc;
 use gscore_guitar::{
     AmpKnobs, AmpVoice, BANDS, BLOCKS, BandShape, BlockKind, BlockSettings, ChainSpec, ChorusKnobs,
     CompRatio, CompressorKnobs, DelayKnobs, DelayNote, DriveKnobs, EqKnobs, ImpulseKnobs,
-    ImpulseResponse, Pickup, ReverbKnobs, RoomKnobs, StringModel,
+    ImpulseResponse, Pickup, PluckStyle, ReverbKnobs, RoomKnobs, StringModel,
 };
 use gscore_play::StringKind;
 
@@ -340,6 +340,7 @@ fn bus_of(code: u8) -> Result<Bus, String> {
 
 /// The choices of an enum, in the order their codes count.
 const PICKUPS: [Pickup; 3] = [Pickup::None, Pickup::SingleCoil, Pickup::Humbucker];
+const PLUCKS: [PluckStyle; 3] = [PluckStyle::Computed, PluckStyle::Finger, PluckStyle::Pick];
 const VOICES: [AmpVoice; 4] = [
     AmpVoice::Clean,
     AmpVoice::Crunch,
@@ -438,6 +439,7 @@ impl Writer {
             second_pickup,
             pickup_blend,
             fixed_spots,
+            pluck,
         } = *model;
         for value in [sustain, sustain_exponent, brilliance, stiffness] {
             self.f32(value);
@@ -473,6 +475,7 @@ impl Writer {
             self.f32(value);
         }
         self.bool(fixed_spots);
+        self.u8(code_of(&PLUCKS, &pluck));
     }
 
     fn response(&mut self, response: &ImpulseResponse) {
@@ -723,6 +726,7 @@ impl<'a> Reader<'a> {
             pickup_blend,
         ] = self.floats()?;
         let fixed_spots = self.bool()?;
+        let pluck = choice_of(&PLUCKS, self.u8()?, "pluck")?;
         Ok(StringModel {
             sustain,
             sustain_exponent,
@@ -751,6 +755,7 @@ impl<'a> Reader<'a> {
             second_pickup,
             pickup_blend,
             fixed_spots,
+            pluck,
         })
     }
 
@@ -966,6 +971,7 @@ mod tests {
             second_pickup: 0.2,
             pickup_blend: 0.4,
             fixed_spots: true,
+            pluck: PluckStyle::Finger,
             ..gscore_guitar::GuitarModel::Electric.strings()
         };
         vec![

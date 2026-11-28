@@ -27,7 +27,9 @@
 // no-allocation test, this marks it for the example's unused-dependency check.
 use stats_alloc as _;
 
-use gscore_guitar::{Attack, GuitarModel, Pickup, Pluck, Release, StringModel, StringVoice};
+use gscore_guitar::{
+    Attack, GuitarModel, Pickup, Pluck, PluckStyle, Release, StringModel, StringVoice,
+};
 
 const RATE: f32 = 48_000.0;
 const BLOCK: usize = 64;
@@ -72,6 +74,13 @@ fn set(model: &mut StringModel, key: &str, value: &str) {
         "second_pickup" => model.second_pickup = number(),
         "pickup_blend" => model.pickup_blend = number(),
         "fixed_spots" => model.fixed_spots = number() > 0.5,
+        "pluck" => {
+            model.pluck = match value {
+                "finger" => PluckStyle::Finger,
+                "pick" => PluckStyle::Pick,
+                _ => PluckStyle::Computed,
+            }
+        }
         _ => extra(model, key, number()),
     }
 }

@@ -148,8 +148,9 @@ pub(crate) struct Loop {
 }
 
 impl Loop {
-    /// A loop holding at least `samples` of delay.
-    pub(crate) fn new(samples: usize) -> Self {
+    /// A loop holding at least `samples` of delay, with room for a strike of `strike`
+    /// samples.
+    pub(crate) fn new(samples: usize, strike: usize) -> Self {
         let line = DelayLine::new(samples);
         Loop {
             taps: line.taps(MIN_DELAY),
@@ -169,8 +170,7 @@ impl Loop {
             darkness: 0.0,
             zero: 0.0,
             full_period: MIN_DELAY,
-            // Room for a recorded pluck too: up to four periods of the lowest pitch.
-            strike: crate::convolver::touched(samples.saturating_mul(4).max(4), 0.0, 1.0),
+            strike: crate::convolver::touched(strike.max(4), 0.0, 1.0),
             strike_at: 0,
             strike_len: 0,
             strike_whole: false,
