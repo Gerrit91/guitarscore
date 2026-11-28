@@ -1205,8 +1205,8 @@ fn the_exported_midi_file_matches_guitar_pros_for_every_reference() {
 #[test]
 fn a_note_excerpt_plays_the_one_note_of_its_beat() {
     // A chord on strings 1 and 3: an entered note is heard alone, as the song plays it.
-    let song = testing::song_with_notes(&[(4, &[TestNote::new(1, 0), TestNote::new(3, 2)])])
-        .unwrap();
+    let song =
+        testing::song_with_notes(&[(4, &[TestNote::new(1, 0), TestNote::new(3, 2)])]).unwrap();
     let at = BeatPosition {
         staff: gscore_model::StaffIndex::new(0),
         track: TrackIndex::new(0),
@@ -1220,7 +1220,10 @@ fn a_note_excerpt_plays_the_one_note_of_its_beat() {
     let note = Sequence::note_excerpt(&song, at, string).unwrap().unwrap();
     assert_eq!(note.performance.notes.len(), 1);
     assert_eq!(note.performance.notes[0].string, 3);
-    assert_eq!(note.performance.notes[0].key, 57, "the G string's second fret");
+    assert_eq!(
+        note.performance.notes[0].key, 57,
+        "the G string's second fret"
+    );
     let empty = StringNumber::new(2).unwrap();
     assert!(Sequence::note_excerpt(&song, at, empty).unwrap().is_none());
 }
