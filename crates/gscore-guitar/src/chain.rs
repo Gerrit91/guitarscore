@@ -83,6 +83,9 @@ pub struct ChainSpec {
 pub struct PreparedChain {
     sample_rate: u32,
     blocks: [Option<PreparedBlock>; BLOCKS],
+    /// The first place that plays the measured acoustic body
+    /// ([`crate::measured_body_response`]), if any: see [`Chain::hears_air`].
+    air_block: Option<usize>,
 }
 
 #[derive(Debug, Clone)]
@@ -103,6 +106,11 @@ impl ChainSpec {
     /// Prepares the chain for `sample_rate` (resamples and transforms the responses).
     /// Allocates; call it off the audio thread.
     pub fn prepare(&self, sample_rate: u32) -> PreparedChain {
+        let measured = crate::measured_body_response();
+        let air_block = self.blocks.iter().position(|block| {
+            matches!(block, Some(BlockKind::Impulse(response))
+                if Arc::ptr_eq(response, &measured) || **response == *measured)
+        });
         let blocks = self.blocks.clone().map(|block| {
             block.map(|block| match block {
                 BlockKind::Impulse(response) => PreparedBlock::Impulse(Arc::new(Spectra::new(
@@ -134,6 +142,7 @@ impl ChainSpec {
         PreparedChain {
             sample_rate,
             blocks,
+            air_block,
         }
     }
 }
@@ -194,6 +203,7 @@ impl PreparedChain {
             settings: [BlockSettings::default(); BLOCKS],
             output: 1.0,
             quiet: usize::MAX,
+            air_block: self.air_block,
         };
         chain.set_settings(settings);
         chain.set_output_db(output_db);
@@ -253,9 +263,21 @@ pub struct Chain {
     pub(crate) output: f32,
     /// Samples of silent output in a row, to know when the tail has died away.
     pub(crate) quiet: usize,
+    /// Where the measured acoustic body plays, if it does.
+    air_block: Option<usize>,
 }
 
 impl Chain {
+    /// Whether the chain plays the measured acoustic body (a Cab block on "Miked
+    /// acoustic", in and not all dry): then what a microphone hears through the air
+    /// beside the body goes in with the strings (see `gscore_guitar::StrokeAir`), and the
+    /// body makes it what the microphone heard.
+    pub fn hears_air(&self) -> bool {
+        self.air_block
+            .and_then(|place| self.settings.get(place))
+            .is_some_and(|settings| !settings.bypass && settings.impulse.mix > 0.0)
+    }
+
     /// Takes new knob values at once (no allocation).
     pub fn set_settings(&mut self, settings: &[BlockSettings; BLOCKS]) {
         for ((block, slot), new) in self

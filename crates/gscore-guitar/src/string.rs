@@ -311,6 +311,10 @@ pub struct StringVoice {
     direct_fade: f32,
     direct_at: usize,
     direct_len: usize,
+    /// How much of a recorded pluck's build-up the last pluck skipped (it waited on a
+    /// ringing string): stroke air added to it skips as much (see
+    /// [`StringVoice::add_air`]).
+    air_skip: usize,
     /// The output filters are the neutral ones a recorded pluck plays through (the pluck
     /// carries the colour); a computed pluck gives the model's back.
     neutral: bool,
@@ -372,6 +376,7 @@ impl StringVoice {
             direct_fade: 0.0,
             direct_at: 0,
             direct_len: 0,
+            air_skip: 0,
             neutral: false,
         }
     }
@@ -621,6 +626,34 @@ impl StringVoice {
         );
     }
 
+    /// Adds `air` (a stroke's air, lined up as a recorded pluck is: [`crate::PRE_SECONDS`]
+    /// of build-up before the stroke) times `gain` to the direct part of the pluck just
+    /// started, heard once beside the string (see [`crate::StrokeAir`]). As much as fits
+    /// the room a direct part has (a quarter second); nothing without a recorded pluck.
+    pub fn add_air(&mut self, air: &[f32], gain: f32) {
+        if !(gain.is_finite() && gain > 0.0) {
+            return;
+        }
+        let skip = self.air_skip;
+        let (buffer, length) = match &mut self.pending {
+            Some(pending) => (&mut self.pending_direct, &mut pending.direct_len),
+            None => (&mut self.direct, &mut self.direct_len),
+        };
+        let count = air.len().saturating_sub(skip).min(buffer.len());
+        // Past the direct part's end the buffer holds an older one: cleared first.
+        if count > *length {
+            if let Some(stale) = buffer.get_mut(*length..count) {
+                stale.fill(0.0);
+            }
+            *length = count;
+        }
+        for (to, x) in buffer.iter_mut().zip(air.iter().skip(skip)).take(count) {
+            if x.is_finite() {
+                *to += x * gain;
+            }
+        }
+    }
+
     /// Starts a recorded pluck whose attack is `onset` samples in, its loop part the
     /// recording's below `loop_top` Hz, its highs lifted by `lift` dB.
     fn strike_recorded(
@@ -722,6 +755,7 @@ impl StringVoice {
                 }
             }
         }
+        self.air_skip = wait;
         let start = Pending {
             frequency,
             amplitude,

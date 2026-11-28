@@ -612,6 +612,24 @@ and the air make of it.
   84-96 % of the microphone's energy above 5 kHz is not explained by the pickup at all,
   coming in a burst 10-50 ms after each stroke that fades over about 150 ms (the pick
   sweeping the strings, heard through the air).
+- **Stroke air** (the owner: studio records mic acoustics for a reason; the microphone is
+  the target). `gscore_guitar::StrokeAir`, `data/air/steel-strokes.gsar`: 8 down and 8 up
+  strokes of the owner's strumming (06, all four chords). For each, the microphone less
+  the pickup through the measured complex ratio of the two (phase and all), high-passed at
+  1.5 kHz (zero phase), from 40 ms before the stroke to 200 ms after, faded in over 2 ms
+  and out over 30 ms; then divided by the measured body (and its level offset) and scaled
+  like the picked pluck set, so it goes in beside the strings and the Cab block makes it
+  the microphone's again (round trip within 9 %). In the 200 ms after a stroke that
+  residual is 69 % of the microphone's energy above 1.5 kHz. A stroke's first string
+  carries its clip (`StringVoice::add_air`, into its pluck's direct part), the clips of
+  each direction taken in turn, at 2.5 times the recording's balance with its strings
+  (the strummed strings play louder than recorded: their lift), scaled by velocity. Only
+  brush strokes (`PlayedNote::brushed`: a pick stroke's direction on a single note and an
+  arpeggio are no strum; the strum lift now keys on it too) and only where the track's
+  chain plays the measured body (`Chain::hears_air`: a Cab block on it, in and not all
+  dry; elsewhere the air would come out wrongly coloured). Through the engine, the
+  strumming now matches the microphone within about 3 dB in every third octave (was 8-16
+  dB short from 2.5 kHz up), compressed or not; chords within about 5 dB.
 - **Known.** Above 4 kHz the microphone also hears the pick and the strum through the air
   (up to 10 dB more on strums than the pickup's notes give through the body). A hard open
   G rattles (its highs 20 dB above the other notes; no model of it). Late in a strummed

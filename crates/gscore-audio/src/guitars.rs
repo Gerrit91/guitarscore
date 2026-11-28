@@ -62,6 +62,12 @@ pub(crate) struct Guitars {
     outputs: [[f32; BLOCK]; SLOTS],
     /// The recorded plucks, and the notes started early with one.
     recorded: recorded::Recorded,
+    /// Whether each song track's chain plays the measured acoustic body (its strokes then
+    /// bring their air, see `gscore_guitar::StrokeAir`), by the song's track index.
+    air_tracks: Vec<bool>,
+    /// The beat of each slot's last stroke that brought its air (a stroke's first string
+    /// carries it).
+    last_stroke: [Option<u64>; SLOTS],
 }
 
 impl std::fmt::Debug for Guitars {
@@ -139,6 +145,16 @@ impl Guitars {
             outputs: [[0.0; BLOCK]; SLOTS],
             track_models: vec![None; MAX_TONES],
             recorded: recorded::Recorded::new(sample_rate),
+            air_tracks: vec![false; MAX_TONES],
+            last_stroke: [None; SLOTS],
+        }
+    }
+
+    /// Whether the chain of the song's track `track` plays the measured acoustic body
+    /// (see `gscore_guitar::Chain::hears_air`).
+    pub(crate) fn set_air(&mut self, track: usize, air: bool) {
+        if let Some(slot) = self.air_tracks.get_mut(track) {
+            *slot = air;
         }
     }
 
@@ -346,13 +362,10 @@ impl Guitars {
         let Some(index) = self.voice_index(note) else {
             return false;
         };
-        let Some(slot) = self
-            .slots
-            .iter()
-            .flatten()
-            .find(|slot| slot.track == note.track)
-            .copied()
-        else {
+        let Some((slot_index, slot)) = self.slots.iter().enumerate().find_map(|(at, slot)| {
+            slot.filter(|slot| slot.track == note.track)
+                .map(|s| (at, s))
+        }) else {
             return false;
         };
         let model = self.model_for(slot);
@@ -371,6 +384,19 @@ impl Guitars {
         // Lined up on where its attack was measured to be.
         let lift = recorded::Recorded::lift(model_of(slot.kind), note);
         voice.pluck_recorded_onset(frequency(note.key, 0.0), amplitude, speed, pluck, lift);
+        // A stroke's first string on an acoustic heard through its measured body carries
+        // the stroke's air.
+        if let Some(direction) = note.stroke.filter(|_| note.brushed)
+            && model_of(slot.kind) == GuitarModel::Steel
+            && self.air_tracks.get(slot.tone).copied().unwrap_or(false)
+            && let Some(last) = self.last_stroke.get_mut(slot_index)
+            && *last != Some(note.onset)
+        {
+            *last = Some(note.onset);
+            if let Some((air, gain)) = self.recorded.air_for(direction, note.velocity) {
+                voice.add_air(air, gain);
+            }
+        }
         // The pluck takes the string over at once: the pick touching it ends what it played.
         if let Some(playing) = self.playing.get_mut(index) {
             *playing = Some(*note);

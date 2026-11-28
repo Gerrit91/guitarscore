@@ -7574,3 +7574,17 @@ saved sounds get their kind's style.
 - Open: the air-borne stroke burst (above 5 kHz, 84-96 % of the microphone's energy on
   strums, not in the pickup); listening set `preview-acoustic/v2`.
 
+## 2026-11-28 — M22: the acoustic's stroke air
+
+- Each brush stroke on a steel track whose chain plays "Miked acoustic" brings recorded
+  air: what the owner's microphone heard of a strum beyond what the pickup explains, above
+  1.5 kHz, 16 clips (8 down, 8 up), kept divided by the measured body so the Cab block
+  restores it. `StrokeAir` (file "GSAR"), `StringVoice::add_air`, `Chain::hears_air`,
+  `SynthEngine::set_chain` tells the strings. Strumming through the engine within about
+  3 dB of the microphone per third octave (was 8-16 dB short above 2.5 kHz).
+- `PlayedNote::brushed` (wire flag bit 32): only brush strokes count as strums, for the
+  air and the strum lift (a pick stroke's direction on a single note set `stroke` too).
+- Open: single picked notes have no air (the microphone hears their pick through the air
+  too: 30-60 % of its top); hard strums through the measured body without a compressor
+  run about 6 dB hot (a track clips above full scale before its pan).
+

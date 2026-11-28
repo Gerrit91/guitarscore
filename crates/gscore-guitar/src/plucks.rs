@@ -225,7 +225,7 @@ impl PluckFile {
 }
 
 /// Samples as a scale and 16-bit values (the loudest at full scale).
-fn encode_samples(out: &mut Vec<u8>, samples: &[f32]) {
+pub(crate) fn encode_samples(out: &mut Vec<u8>, samples: &[f32]) {
     let peak = samples
         .iter()
         .filter(|x| x.is_finite())
@@ -251,37 +251,37 @@ fn encode_samples(out: &mut Vec<u8>, samples: &[f32]) {
     }
 }
 
-struct Reader<'a> {
-    bytes: &'a [u8],
-    at: usize,
+pub(crate) struct Reader<'a> {
+    pub(crate) bytes: &'a [u8],
+    pub(crate) at: usize,
 }
 
 impl<'a> Reader<'a> {
-    fn take(&mut self, count: usize) -> Option<&'a [u8]> {
+    pub(crate) fn take(&mut self, count: usize) -> Option<&'a [u8]> {
         let end = self.at.checked_add(count)?;
         let taken = self.bytes.get(self.at..end)?;
         self.at = end;
         Some(taken)
     }
 
-    fn u8(&mut self) -> Option<u8> {
+    pub(crate) fn u8(&mut self) -> Option<u8> {
         self.take(1)?.first().copied()
     }
 
-    fn u16(&mut self) -> Option<u16> {
+    pub(crate) fn u16(&mut self) -> Option<u16> {
         Some(u16::from_le_bytes(self.take(2)?.try_into().ok()?))
     }
 
-    fn u32(&mut self) -> Option<u32> {
+    pub(crate) fn u32(&mut self) -> Option<u32> {
         Some(u32::from_le_bytes(self.take(4)?.try_into().ok()?))
     }
 
-    fn f32(&mut self) -> Option<f32> {
+    pub(crate) fn f32(&mut self) -> Option<f32> {
         let value = f32::from_le_bytes(self.take(4)?.try_into().ok()?);
         value.is_finite().then_some(value)
     }
 
-    fn samples(&mut self) -> Option<Vec<f32>> {
+    pub(crate) fn samples(&mut self) -> Option<Vec<f32>> {
         let scale = self.f32()?;
         let count = usize::try_from(self.u32()?).ok()?;
         let raw = self.take(count.checked_mul(2)?)?;

@@ -416,3 +416,40 @@ fn a_lifted_pluck_rings_brighter_and_keeps_its_low_end() {
     assert!((4.5..7.5).contains(&highs), "highs {highs:.1} dB");
     assert!(lows.abs() < 1.0, "lows {lows:.1} dB");
 }
+
+#[test]
+fn stroke_air_is_heard_once_beside_the_pluck() {
+    // A stroke's air goes in with its first string's pluck: heard once, as it is, lined up
+    // as the pluck is, never ringing in the string.
+    use gscore_guitar::{PluckBank, PluckSet};
+    let bank = PluckBank::load(PluckSet::SteelPick, RATE as u32).unwrap();
+    let model = PluckSet::SteelPick.instrument().strings();
+    let (pluck, amplitude, speed) = bank.choose(82.41, 0, 0.62).unwrap();
+    let air: Vec<f32> = (0..9_600)
+        .map(|i| if i == 2_400 { 0.5 } else { 0.0 })
+        .collect();
+    let play = |with_air: bool| {
+        let mut voice = StringVoice::new(RATE, 25.0, model);
+        voice.set_open(82.41);
+        voice.pluck_recorded_onset(82.41, amplitude, speed, pluck, 0.0);
+        if with_air {
+            voice.add_air(&air, 2.0);
+        }
+        let mut out = vec![0.0_f32; 24_000];
+        for block in out.chunks_mut(BLOCK) {
+            voice.render(block);
+        }
+        out
+    };
+    let (with, without) = (play(true), play(false));
+    let difference: Vec<f32> = with.iter().zip(&without).map(|(a, b)| a - b).collect();
+    let (at, peak) = difference
+        .iter()
+        .enumerate()
+        .fold((0, 0.0_f32), |best, (i, x)| {
+            if x.abs() > best.1 { (i, x.abs()) } else { best }
+        });
+    assert_eq!(at, 2_400, "lined up as the pluck");
+    assert!(peak > 0.5, "heard: {peak}");
+    assert!(rms(&difference[9_600..]) < 1e-6, "once");
+}

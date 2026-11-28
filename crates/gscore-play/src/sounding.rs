@@ -71,6 +71,8 @@ pub(super) struct Sounding {
     pub(super) dead: bool,
     pub(super) harmonic: Option<HarmonicKind>,
     pub(super) grace: bool,
+    /// Struck by a brush stroke (see [`PlayedNote::brushed`]).
+    pub(super) brushed: bool,
 }
 
 impl Sounding {
@@ -112,6 +114,7 @@ impl Sounding {
             dead: false,
             harmonic: None,
             grace: false,
+            brushed: false,
         }
     }
 
@@ -134,6 +137,7 @@ impl Sounding {
             let_ring: self.let_ring,
             damped: self.damp,
             grace: self.grace,
+            brushed: self.brushed,
             pitch: self.shape,
             fade: self.fade,
         }

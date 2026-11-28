@@ -7,8 +7,10 @@
 //! alone. The sets are loaded with the engine, at its rate; nothing here allocates.
 
 use gscore_guitar::{
-    GuitarModel, PRE_SECONDS, PluckBank, PluckSet, RecordedPluck, StringModel, frequency,
+    AirDirection, GuitarModel, PRE_SECONDS, PluckBank, PluckSet, RecordedPluck, StringModel,
+    StrokeAir, frequency,
 };
+use gscore_play::StrokeDirection;
 use std::sync::Arc;
 
 use gscore_play::{Attack, Performance, PlayedNote};
@@ -20,10 +22,16 @@ const EARLY: usize = 64;
 /// [`Recorded::lift`]).
 const STEEL_LIFT: f32 = 3.0;
 const STEEL_STROKE_LIFT: f32 = 6.0;
+/// How loud a stroke's air is against the recording's balance with its strings: the
+/// strummed strings play louder than they were recorded (their lift), so does their air.
+const AIR_GAIN: f32 = 2.5;
 
 /// The recorded plucks of one engine and the notes started early.
 pub(super) struct Recorded {
     banks: [Option<Arc<PluckBank>>; PluckSet::ALL.len()],
+    /// The acoustic's stroke air, and the next clip of each direction.
+    air: Option<Arc<StrokeAir>>,
+    turns: [usize; 2],
     /// The next entry of the performance's `by_start` the look-ahead looks at.
     pub(super) ahead: usize,
     /// The `by_start` entries started early that the cursor has not reached yet.
@@ -36,6 +44,8 @@ impl Recorded {
     pub(super) fn new(sample_rate: u32) -> Self {
         Recorded {
             banks: PluckSet::ALL.map(|set| PluckBank::shared(set, sample_rate)),
+            air: StrokeAir::shared(sample_rate),
+            turns: [0; 2],
             ahead: 0,
             early: [0; EARLY],
             early_len: 0,
@@ -80,16 +90,28 @@ impl Recorded {
     /// through a compressor.
     pub(super) fn lift(instrument: GuitarModel, note: &PlayedNote) -> f32 {
         match instrument {
-            GuitarModel::Steel => {
-                STEEL_LIFT
-                    + if note.stroke.is_some() {
-                        STEEL_STROKE_LIFT
-                    } else {
-                        0.0
-                    }
-            }
+            GuitarModel::Steel => STEEL_LIFT + if note.brushed { STEEL_STROKE_LIFT } else { 0.0 },
             GuitarModel::Nylon | GuitarModel::Electric | GuitarModel::Bass => 0.0,
         }
+    }
+
+    /// The air of a stroke going `direction` at `velocity` (1-127), and its gain: the next
+    /// clip of that direction (taken in turn).
+    pub(super) fn air_for(
+        &mut self,
+        direction: StrokeDirection,
+        velocity: u8,
+    ) -> Option<(&[f32], f32)> {
+        let (direction, turn) = match direction {
+            StrokeDirection::Down => (AirDirection::Down, 0),
+            StrokeDirection::Up => (AirDirection::Up, 1),
+        };
+        let at = self.turns.get_mut(turn)?;
+        let index = *at;
+        *at = at.wrapping_add(1);
+        let (samples, recorded) = self.air.as_deref()?.choose(direction, index)?;
+        let velocity = f32::from(velocity.min(127)) / 127.0;
+        Some((samples, AIR_GAIN * velocity / recorded.max(0.01)))
     }
 
     /// Whether another note can be started early.
@@ -151,15 +173,23 @@ mod tests {
             let_ring: false,
             damped: false,
             grace: false,
+            brushed: false,
             pitch: None,
             fade: None,
         };
         let strummed = PlayedNote {
-            stroke: Some(gscore_model::StrokeDirection::Down),
+            stroke: Some(StrokeDirection::Down),
+            brushed: true,
+            ..note
+        };
+        // A pick stroke's direction on a single note is no strum.
+        let picked_down = PlayedNote {
+            stroke: Some(StrokeDirection::Down),
             ..note
         };
         let single = Recorded::lift(GuitarModel::Steel, &note);
         assert!(single > 0.0);
+        assert!((Recorded::lift(GuitarModel::Steel, &picked_down) - single).abs() < 1e-6);
         assert!(Recorded::lift(GuitarModel::Steel, &strummed) > single + 3.0);
         // The bass's and the electric's plucks play as recorded.
         for instrument in [GuitarModel::Electric, GuitarModel::Bass] {
@@ -171,6 +201,8 @@ mod tests {
     fn notes_started_early_are_remembered_until_reached() {
         let mut recorded = Recorded {
             banks: Default::default(),
+            air: None,
+            turns: [0; 2],
             ahead: 0,
             early: [0; EARLY],
             early_len: 0,

@@ -493,6 +493,13 @@ impl Mixer {
         self.tones.set_settings(track, knobs);
     }
 
+    /// Whether the chain of `track` plays the measured acoustic body.
+    pub(crate) fn hears_air(&mut self, track: usize) -> bool {
+        self.tones
+            .chain(track)
+            .is_some_and(|chain| chain.hears_air())
+    }
+
     /// Gives `part` of the song's drum track `track` the chain `chain` (`None`: none) with
     /// its knob values. Returns the chain it replaces, to be freed off the audio thread.
     pub(crate) fn set_part_chain(

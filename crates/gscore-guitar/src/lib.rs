@@ -11,6 +11,7 @@
 
 #![warn(clippy::arithmetic_side_effects)]
 
+mod air;
 mod amp;
 mod body;
 mod cabinet;
@@ -39,6 +40,7 @@ mod string;
 mod string_loop;
 mod tail;
 
+pub use air::{AirClip, AirDirection, AirFile, StrokeAir};
 pub use amp::{AmpKnobs, AmpVoice};
 pub use body::{Body, BodyKind, body_response};
 pub use cabinet::built_in_cabinet;

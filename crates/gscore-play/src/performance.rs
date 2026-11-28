@@ -131,6 +131,8 @@ pub struct PlayedNote {
     pub damped: bool,
     /// A grace note.
     pub grace: bool,
+    /// Struck by a brush stroke (a strum), not a pick stroke's direction or an arpeggio.
+    pub brushed: bool,
     /// How its pitch moves (bends, slides, vibrato, whammy), if it does.
     pub pitch: Option<PitchShape>,
     /// A fade in, out or swell over the note.

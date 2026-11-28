@@ -688,3 +688,93 @@ fn a_live_note_on_a_soundfont_track_is_a_note_on_its_channel() {
     let window = seconds(&heard, 0.1, 0.4);
     assert!(power(window, 440.0) > 100.0 * power(window, 880.0));
 }
+
+#[test]
+fn a_strum_through_the_miked_body_brings_its_air() {
+    use gscore_guitar::{BlockKind, ChainSpec, ImpulseResponse, measured_body_response};
+    use gscore_model::{BeatEffect, Stroke, StrokeDirection};
+    // An open E chord strummed down on steel strings, through a Cab block on the measured
+    // acoustic body ("Miked acoustic"): the stroke brings what a microphone hears through
+    // the air. The same body as a loaded file that differs in one sample plays no air.
+    let mut song = testing::song_with_notes(&[(
+        1,
+        &[
+            TestNote::new(6, 0),
+            TestNote::new(5, 2),
+            TestNote::new(4, 2),
+            TestNote::new(3, 1),
+            TestNote::new(2, 0),
+            TestNote::new(1, 0),
+        ],
+    )])
+    .unwrap();
+    let at = BeatPosition {
+        staff: gscore_model::StaffIndex::new(0),
+        track: TrackIndex::new(0),
+        measure: MeasureIndex::new(0),
+        voice: VoiceIndex::new(0),
+        beat: BeatIndex::new(0),
+    };
+    let _ = song
+        .set_beat_effect(
+            at,
+            BeatEffect::BrushStroke(Some(Stroke::brush(StrokeDirection::Down))),
+        )
+        .unwrap();
+    let sequence = Arc::new(Sequence::new(&song, None).unwrap().with_modelled_guitars());
+    let measured = measured_body_response();
+    let mut samples = measured.channel(0).unwrap().to_vec();
+    if let Some(last) = samples.last_mut() {
+        *last += 1e-6;
+    }
+    let lookalike = Arc::new(ImpulseResponse::from_samples(&samples, 48_000).unwrap());
+    let play = |response: Arc<ImpulseResponse>| {
+        let mut engine = SynthEngine::new(&bank(), RATE).unwrap();
+        let mut spec = ChainSpec::default();
+        spec.blocks[0] = Some(BlockKind::Impulse(response));
+        let settings = [BlockSettings::default(); BLOCKS];
+        let chain = gscore_audio::prepare_chain(&spec, &unity(settings), RATE);
+        assert_eq!(
+            chain.as_ref().map(|chain| chain.hears_air()),
+            Some(Arc::ptr_eq(&spec_response(&spec), &measured))
+        );
+        assert!(engine.set_chain(0, chain, unity(settings)).is_none());
+        engine.load(Arc::clone(&sequence));
+        engine.play();
+        render(&mut engine, 0.6)
+    };
+    let (with, without) = (play(Arc::clone(&measured)), play(lookalike));
+    // The air is all above 1.5 kHz: there it is about as loud as the strum's own top,
+    // below it nothing.
+    let band = |out: &[f32], low: f32, high: f32| -> f64 {
+        let part = seconds(out, 0.0, 0.3);
+        let mut f = low;
+        let mut sum = 0.0;
+        while f < high {
+            sum += power(part, f);
+            f += 50.0;
+        }
+        sum
+    };
+    let air: Vec<f32> = with.iter().zip(&without).map(|(a, b)| a - b).collect();
+    let db =
+        |low: f32, high: f32| 10.0 * (band(&air, low, high) / band(&without, low, high)).log10();
+    assert!(
+        db(5_000.0, 10_000.0) > -10.0,
+        "the air: {:.1} dB",
+        db(5_000.0, 10_000.0)
+    );
+    assert!(
+        db(100.0, 800.0) < -40.0,
+        "no air low down: {:.1} dB",
+        db(100.0, 800.0)
+    );
+}
+
+/// The response a spec's first block plays.
+fn spec_response(spec: &gscore_guitar::ChainSpec) -> Arc<gscore_guitar::ImpulseResponse> {
+    match &spec.blocks[0] {
+        Some(gscore_guitar::BlockKind::Impulse(response)) => Arc::clone(response),
+        _ => panic!("an impulse block"),
+    }
+}

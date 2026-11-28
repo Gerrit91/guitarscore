@@ -56,6 +56,9 @@ pub(crate) fn shape_beat(chord: &mut [Sounding], beat: &BeatView<'_>) {
             note.attack = attack;
         }
         note.stroke = note.stroke.or(stroke);
+        // Strummed: a brush stroke rolls it (an arpeggio over it rolls it slowly instead).
+        note.brushed |=
+            beat.stroke(StrokeKind::Brush).is_some() && beat.stroke(StrokeKind::Arpeggio).is_none();
         if upstroke {
             note.velocity = scale(note.velocity, UPSTROKE_PERCENT);
         }
