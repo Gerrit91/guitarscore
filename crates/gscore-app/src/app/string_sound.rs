@@ -297,6 +297,7 @@ pub(super) fn sound_knobs(
     ui.add_space(4.0);
     let tab = *tab;
     group(ui, tab, StringsTab::Strike, |ui| {
+        changed |= pluck_choice(ui, sound);
         changed |= round_knob(
             ui,
             &mut sound.pick_position,
@@ -742,6 +743,56 @@ fn pickup_knobs(ui: &mut egui::Ui, sound: &mut StringSound) -> bool {
         }
     }
     changed
+}
+
+/// How the notes are set going: recorded plucks (the fingers or a pick) or the computed
+/// strike; whether it changed.
+fn pluck_choice(ui: &mut egui::Ui, sound: &mut StringSound) -> bool {
+    use crate::settings::PluckSetting;
+    const CHOICES: [PluckSetting; 3] = [
+        PluckSetting::Finger,
+        PluckSetting::Pick,
+        PluckSetting::Computed,
+    ];
+    let items: [(&str, &str, &str, bool); 3] = [
+        (
+            "Recorded fingers",
+            "Recorded fingers",
+            "Each picked note is set going by a real pluck with the fingers, recorded on a \
+             bass (only the bass has these; other strings play the computed strike). Palm \
+             mutes, dead notes and harmonics are computed.",
+            true,
+        ),
+        (
+            "Recorded pick",
+            "Recorded pick",
+            "Each picked note is set going by a real pluck with a pick, recorded on a bass \
+             and an electric guitar (other strings play the computed strike). Palm mutes, \
+             dead notes and harmonics are computed.",
+            true,
+        ),
+        (
+            "Computed",
+            "Computed",
+            "The strike is computed from the knobs beside: where and how hard it strikes, \
+             its roundness and the pick's noise.",
+            true,
+        ),
+    ];
+    let current = sound.pluck.unwrap_or(PluckSetting::Computed);
+    let chosen = CHOICES
+        .iter()
+        .position(|choice| *choice == current)
+        .unwrap_or(2);
+    match super::tiles::segments_with_tips_vertical(ui, &items, chosen)
+        .and_then(|index| CHOICES.get(index))
+    {
+        Some(choice) if *choice != current => {
+            sound.pluck = Some(*choice);
+            true
+        }
+        _ => false,
+    }
 }
 
 /// Whether the pick and the pickups stay where they are on the instrument as a fret
