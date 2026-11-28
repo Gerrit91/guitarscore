@@ -16,6 +16,10 @@ use gscore_play::{Attack, Performance, PlayedNote};
 /// How many notes may wait started early at once (a few dozen notes fit in the look-ahead
 /// even in a fast chord passage; one more simply starts on time).
 const EARLY: usize = 64;
+/// The acoustic's lift on every recorded pluck, and the extra on a strummed note, dB (see
+/// [`Recorded::lift`]).
+const STEEL_LIFT: f32 = 3.0;
+const STEEL_STROKE_LIFT: f32 = 6.0;
 
 /// The recorded plucks of one engine and the notes started early.
 pub(super) struct Recorded {
@@ -66,6 +70,28 @@ impl Recorded {
         bank.choose(open, fret, f32::from(note.velocity.min(127)) / 127.0)
     }
 
+    /// How much `note`'s recorded pluck on an `instrument` has its highs lifted, dB (see
+    /// [`gscore_guitar::StringVoice::pluck_recorded_onset`]). On the acoustic: a little on
+    /// every note, more on a strummed one. Measured on the owner's acoustic (2026-11-28):
+    /// played back as recorded, single notes came out about 4 dB short above 2.5 kHz
+    /// against its pickup, strummed chords 8-9 dB short against their body (strumming
+    /// puts more into the strings than an aimed note: the pick is not held back, and it
+    /// leaves each string brighter). The extra energy is the acoustic's: its tones run
+    /// through a compressor.
+    pub(super) fn lift(instrument: GuitarModel, note: &PlayedNote) -> f32 {
+        match instrument {
+            GuitarModel::Steel => {
+                STEEL_LIFT
+                    + if note.stroke.is_some() {
+                        STEEL_STROKE_LIFT
+                    } else {
+                        0.0
+                    }
+            }
+            GuitarModel::Nylon | GuitarModel::Electric | GuitarModel::Bass => 0.0,
+        }
+    }
+
     /// Whether another note can be started early.
     pub(super) fn has_room(&self) -> bool {
         self.early_len < EARLY
@@ -105,6 +131,41 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use super::*;
+
+    #[test]
+    fn a_strummed_acoustic_note_is_lifted_most() {
+        let note = PlayedNote {
+            track: 0,
+            string: 4,
+            fret: Some(0),
+            key: 50,
+            velocity: 79,
+            start: 0,
+            end: 960,
+            onset: 0,
+            attack: Attack::Picked,
+            stroke: None,
+            palm_mute: false,
+            dead: false,
+            harmonic: None,
+            let_ring: false,
+            damped: false,
+            grace: false,
+            pitch: None,
+            fade: None,
+        };
+        let strummed = PlayedNote {
+            stroke: Some(gscore_model::StrokeDirection::Down),
+            ..note
+        };
+        let single = Recorded::lift(GuitarModel::Steel, &note);
+        assert!(single > 0.0);
+        assert!(Recorded::lift(GuitarModel::Steel, &strummed) > single + 3.0);
+        // The bass's and the electric's plucks play as recorded.
+        for instrument in [GuitarModel::Electric, GuitarModel::Bass] {
+            assert!(Recorded::lift(instrument, &strummed).abs() < f32::EPSILON);
+        }
+    }
 
     #[test]
     fn notes_started_early_are_remembered_until_reached() {

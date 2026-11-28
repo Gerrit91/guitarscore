@@ -596,6 +596,22 @@ and the air make of it.
   pickup's recordings come within about 3 dB of the microphone's from 100 Hz to 2.5 kHz in
   every third octave. The computed Acoustic body stays as it was (saved tones keep their
   sound).
+- **Brighter plucks, strums lifted most** (after the owner's listening: single notes good,
+  chords and strums too dull, "more air in the real signal"). Played as recorded, the
+  model's strums had the real strums' top but 5-7 dB more body (absolute, on the
+  pickup): a strummed string leaves the pick brighter than an aimed single note, and
+  strumming puts more into the guitar (the owner: the pick is not held back, an acoustic
+  is very dynamic, its tone runs through a compressor anyway). So the body is kept and
+  the top raised: every acoustic recorded pluck gets a high shelf (2 kHz) of +3 dB, a
+  note struck by a stroke +9 dB (`StringVoice::pluck_recorded_onset`'s `lift`, chosen in
+  `guitars::recorded`). Against the pickup, the strums and chords now match within about
+  5 dB in every third octave (they were 8-11 dB short above 2.5 kHz), single notes within
+  2 dB; the strums come out about 6 dB louder than played, which a compressor takes.
+  Against the microphone, through the measured body, strums gained 6-9 dB above 2.5 kHz;
+  what is left (about 9 dB at 2.5 kHz, 15 dB at 10 kHz) is the air-borne part: on strums
+  84-96 % of the microphone's energy above 5 kHz is not explained by the pickup at all,
+  coming in a burst 10-50 ms after each stroke that fades over about 150 ms (the pick
+  sweeping the strings, heard through the air).
 - **Known.** Above 4 kHz the microphone also hears the pick and the strum through the air
   (up to 10 dB more on strums than the pickup's notes give through the body). A hard open
   G rattles (its highs 20 dB above the other notes; no model of it). Late in a strummed

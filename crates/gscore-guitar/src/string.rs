@@ -120,6 +120,9 @@ const PITCH_CHANGE: f32 = 0.002;
 
 /// How long a recorded pluck's loop part takes to fade in, in seconds.
 const PLUCK_FADE_IN: f32 = 0.002;
+/// Where a recorded pluck's highs are lifted from (Hz, the corner of the high shelf; see
+/// [`StringVoice::pluck_recorded_onset`]).
+pub const LIFT_CORNER: f32 = 2_000.0;
 
 /// Above this share of the sample rate a sped-up direct part is cut (anti-aliasing).
 const ANTI_ALIAS: f32 = 0.45;
@@ -587,7 +590,7 @@ impl StringVoice {
             frequency,
             amplitude,
             speed,
-            (onset, crate::plucks::LOOP_TOP),
+            (onset, crate::plucks::LOOP_TOP, 0.0),
             excitation,
             direct,
         );
@@ -597,32 +600,35 @@ impl StringVoice {
     /// note's attack, [`crate::RecordedPluck::onset`] samples in (not
     /// [`crate::PRE_SECONDS`]), so the attack still comes [`crate::PRE_SECONDS`] after it
     /// starts; its loop part rings as high as its set was cut
-    /// ([`crate::RecordedPluck::loop_top`]).
+    /// ([`crate::RecordedPluck::loop_top`]). `lift` raises its highs by that many dB (a
+    /// high shelf at [`LIFT_CORNER`], loop and direct part alike): a strummed string leaves
+    /// the pick brighter than a single aimed pluck. 0 plays it as recorded.
     pub fn pluck_recorded_onset(
         &mut self,
         frequency: f32,
         amplitude: f32,
         speed: f32,
         pluck: &crate::RecordedPluck,
+        lift: f32,
     ) {
         self.strike_recorded(
             frequency,
             amplitude,
             speed,
-            (pluck.onset, pluck.loop_top),
+            (pluck.onset, pluck.loop_top, lift),
             &pluck.excitation,
             &pluck.direct,
         );
     }
 
     /// Starts a recorded pluck whose attack is `onset` samples in, its loop part the
-    /// recording's below `loop_top` Hz.
+    /// recording's below `loop_top` Hz, its highs lifted by `lift` dB.
     fn strike_recorded(
         &mut self,
         frequency: f32,
         amplitude: f32,
         speed: f32,
-        (onset, loop_top): (f32, f32),
+        (onset, loop_top, lift): (f32, f32, f32),
         excitation: &[f32],
         direct: &[f32],
     ) {
@@ -696,6 +702,26 @@ impl StringVoice {
             rate,
             amplitude,
         );
+        if lift.is_finite() && lift.abs() > 0.01 {
+            let lift = lift.clamp(-24.0, 24.0);
+            let direct = if wait > 0 {
+                &mut self.pending_direct
+            } else {
+                &mut self.direct
+            };
+            for part in [
+                self.carried.get_mut(..excitation_len),
+                direct.get_mut(..direct_len),
+            ]
+            .into_iter()
+            .flatten()
+            {
+                let mut shelf = Biquad::shelf(rate, LIFT_CORNER, lift, true);
+                for x in part.iter_mut() {
+                    *x = shelf.process(*x);
+                }
+            }
+        }
         let start = Pending {
             frequency,
             amplitude,

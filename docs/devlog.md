@@ -7563,3 +7563,14 @@ saved sounds get their kind's style.
   noise above 4 kHz; the owner's ear on `preview-acoustic`. Details in
   `docs/guitar-modelling.md`.
 
+## 2026-11-28 — M22: acoustic plucks brighter, strums lifted
+
+- Owner: C (recorded plucks + fitted strings + measured body) far better than before;
+  single notes good, chords and strums too dull. Measured: carried plucks (frets 1-3) and
+  dynamics are not the cause; string coupling is worth 2-3 dB late; the model's strums had
+  the real top but 5-7 dB more body. Recorded plucks get a `lift` (high shelf at 2 kHz):
+  acoustic +3 dB, strummed notes +9 dB. Dry strums and chords now within about 5 dB of
+  the pickup per third octave.
+- Open: the air-borne stroke burst (above 5 kHz, 84-96 % of the microphone's energy on
+  strums, not in the pickup); listening set `preview-acoustic/v2`.
+

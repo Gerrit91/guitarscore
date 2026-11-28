@@ -369,7 +369,8 @@ impl Guitars {
             frequency(note.key, 0.0) / (f32::from(fret) / 12.0).exp2()
         }));
         // Lined up on where its attack was measured to be.
-        voice.pluck_recorded_onset(frequency(note.key, 0.0), amplitude, speed, pluck);
+        let lift = recorded::Recorded::lift(model_of(slot.kind), note);
+        voice.pluck_recorded_onset(frequency(note.key, 0.0), amplitude, speed, pluck, lift);
         // The pluck takes the string over at once: the pick touching it ends what it played.
         if let Some(playing) = self.playing.get_mut(index) {
             *playing = Some(*note);

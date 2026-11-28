@@ -456,6 +456,7 @@ impl PluckBank {
                     onset,
                     ..pluck.clone()
                 },
+                0.0,
             );
             let mut out = vec![0.0_f32; until.saturating_add(smooth)];
             for block in out.chunks_mut(64) {
