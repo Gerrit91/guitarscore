@@ -313,6 +313,7 @@ fn encode_shape(out: &mut Vec<u8>, shape: &PitchShape) {
     put_u32(out, shape.start.cast_unsigned());
     put_u32(out, shape.target.cast_unsigned());
     put_u64(out, shape.ramp);
+    put_u64(out, shape.hold);
     put_u64(out, shape.length);
     match shape.vibrato {
         None => out.push(0),
@@ -342,6 +343,7 @@ fn decode_shape(reader: &mut Reader<'_>) -> Result<PitchShape, String> {
     let start = reader.u32()?.cast_signed();
     let target = reader.u32()?.cast_signed();
     let ramp = reader.u64()?;
+    let hold = reader.u64()?;
     let length = reader.u64()?;
     let vibrato = match reader.u8()? {
         0 => None,
@@ -369,6 +371,7 @@ fn decode_shape(reader: &mut Reader<'_>) -> Result<PitchShape, String> {
         start,
         target,
         ramp,
+        hold,
         vibrato,
         bend,
         whammy,
