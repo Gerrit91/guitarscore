@@ -798,14 +798,17 @@ pub(crate) struct InstrumentSet {
 /// GuitarScore addition: one child of a `<Properties>` block, in document order. Guitar
 /// Pro 8 may write a `<Name>` between `<Property>` elements; a derived `Vec<Property>`
 /// field would then treat a later `<Property>` as a duplicate field and fail to read the
-/// whole file. Collecting the children as a sequence accepts any order.
+/// whole file. Collecting the children as a sequence accepts any order, and any other
+/// child is passed over (as the derived reader did), not a reason to refuse the file.
 #[derive(Debug, Deserialize)]
 pub(crate) enum PropertiesChild {
-    // Boxed: a `Property` is much larger than the other variant.
+    // Boxed: a `Property` is much larger than the other variants.
     #[serde(rename = "Property")]
     Property(Box<Property>),
     #[serde(rename = "Name")]
     Name(String),
+    #[serde(other)]
+    Other,
 }
 
 #[derive(Debug, Deserialize)]
@@ -814,14 +817,15 @@ struct PropertiesChildren {
     children: Vec<PropertiesChild>,
 }
 
+/// A track's or a staff's `<Properties>`: its properties, and the `<Name>` among them (a
+/// track's: GP6's tuning name; a staff's: the tuning's name, "Standard").
 #[derive(Debug, Default)]
-pub(crate) struct TrackPropertiesWrapper {
+pub(crate) struct PropertiesWrapper {
     pub properties: Vec<Property>,
-    /// GuitarScore addition: a `<Name>` inside the track's properties (GP6's tuning name).
     pub name: Option<String>,
 }
 
-impl<'de> Deserialize<'de> for TrackPropertiesWrapper {
+impl<'de> Deserialize<'de> for PropertiesWrapper {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: Deserializer<'de>,
@@ -832,11 +836,17 @@ impl<'de> Deserialize<'de> for TrackPropertiesWrapper {
             match child {
                 PropertiesChild::Property(property) => wrapper.properties.push(*property),
                 PropertiesChild::Name(name) => wrapper.name = Some(name),
+                PropertiesChild::Other => {}
             }
         }
         Ok(wrapper)
     }
 }
+
+/// A track's `<Properties>`.
+pub(crate) type TrackPropertiesWrapper = PropertiesWrapper;
+/// A staff's `<Properties>`.
+pub(crate) type StaffPropertiesWrapper = PropertiesWrapper;
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct StavesWrapper {
@@ -848,31 +858,6 @@ pub(crate) struct StavesWrapper {
 pub(crate) struct Staff {
     #[serde(rename = "Properties", default)]
     pub properties: Option<StaffPropertiesWrapper>,
-}
-
-#[derive(Debug, Default)]
-pub(crate) struct StaffPropertiesWrapper {
-    pub properties: Vec<Property>,
-    /// GuitarScore addition: the staff's `<Name>` (inside `<Properties>`), the tuning's
-    /// name ("Standard").
-    pub name: Option<String>,
-}
-
-impl<'de> Deserialize<'de> for StaffPropertiesWrapper {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: Deserializer<'de>,
-    {
-        let raw = PropertiesChildren::deserialize(deserializer)?;
-        let mut wrapper = Self::default();
-        for child in raw.children {
-            match child {
-                PropertiesChild::Property(property) => wrapper.properties.push(*property),
-                PropertiesChild::Name(name) => wrapper.name = Some(name),
-            }
-        }
-        Ok(wrapper)
-    }
 }
 
 #[derive(Debug, Deserialize)]

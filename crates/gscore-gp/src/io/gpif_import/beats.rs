@@ -208,6 +208,9 @@ pub(super) fn convert_beat(
     let mut whammy_origin: Option<f64> = None;
     let mut whammy_middle: Option<f64> = None;
     let mut whammy_destination: Option<f64> = None;
+    // GuitarScore addition: the whole whammy shape from our own property, with the three
+    // values it was written beside.
+    let mut whammy_property: Option<(BendEffect, [i8; 3])> = None;
     if let Some(beat_props) = &g_beat.properties {
         for bp in &beat_props.properties {
             match bp.name.as_str() {
@@ -274,10 +277,10 @@ pub(super) fn convert_beat(
                 // GuitarScore addition: the whole whammy shape (GPIF's `<Whammy>` holds
                 // only three points), written by our own save.
                 "GuitarScoreWhammy" => {
-                    if let Some(shape) = bp.text.as_deref().and_then(parse_whammy_shape) {
-                        s_beat.effect.tremolo_bar = Some(shape);
-                        s_beat.kept.flat_whammy = false;
-                    }
+                    whammy_property = bp.text.as_deref().and_then(|text| {
+                        let (shape, stamp) = split_shape_stamp(text)?;
+                        Some((parse_whammy_shape(shape)?, stamp))
+                    });
                 }
                 _ => {}
             }
@@ -319,6 +322,26 @@ pub(super) fn convert_beat(
     {
         s_beat.effect.tremolo_bar =
             build_whammy_effect(origin, whammy_middle, destination, None, None);
+    }
+    // GuitarScore addition: the whole whammy shape a save of ours kept (GPIF holds three
+    // points), while the file's whammy is still the one written beside it.
+    if let Some((shape, stamp)) = whammy_property {
+        let written = match &g_beat.whammy {
+            Some(whammy) => Some((
+                whammy.origin_value,
+                whammy.middle_value,
+                whammy.destination_value,
+            )),
+            None => whammy_origin
+                .zip(whammy_destination)
+                .map(|(origin, destination)| (origin, whammy_middle, destination)),
+        };
+        if written.is_some_and(|(origin, middle, destination)| {
+            matches_stamp(stamp, origin, middle, destination)
+        }) {
+            s_beat.effect.tremolo_bar = Some(shape);
+            s_beat.kept.flat_whammy = false;
+        }
     }
 
     // Notes

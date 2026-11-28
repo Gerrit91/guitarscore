@@ -72,7 +72,7 @@ pub(super) fn convert_note(
     let mut bended_flag = false;
     // GuitarScore addition: the whole bend shape from our own property, when the file has
     // one (it keeps bends GPIF's three points cannot).
-    let mut bend_property: Option<BendEffect> = None;
+    let mut bend_property: Option<(BendEffect, [i8; 3])> = None;
 
     // GuitarScore addition: a GP6 drum note (kit element and variation, no fret).
     let property = |name: &str| {
@@ -125,7 +125,10 @@ pub(super) fn convert_note(
             "BendMiddleOffset1" => bend_middle_offset = prop.float,
             "BendDestinationOffset" => bend_dest_offset = prop.float,
             "GuitarScoreBend" => {
-                bend_property = prop.text.as_deref().and_then(parse_bend_shape);
+                bend_property = prop.text.as_deref().and_then(|text| {
+                    let (shape, stamp) = split_shape_stamp(text)?;
+                    Some((parse_bend_shape(shape)?, stamp))
+                });
             }
             "Slide" => {
                 if let Some(flags) = prop.flags {
@@ -185,9 +188,13 @@ pub(super) fn convert_note(
         });
     }
     // Our own property holds the exact shape and kind from a save of ours (Guitar Pro's
-    // three points drop a many-point bend and the GP3-5 bend kind).
-    if bend_property.is_some() {
-        s_note.effect.bend = bend_property;
+    // three points drop a many-point bend and the GP3-5 bend kind), as long as the file's
+    // three points are still the ones we wrote beside it.
+    if let Some((bend, stamp)) = bend_property
+        && let (Some(origin), Some(destination)) = (bend_origin, bend_dest)
+        && matches_stamp(stamp, origin, bend_middle, destination)
+    {
+        s_note.effect.bend = Some(bend);
     }
 
     // Guitar Pro's property order puts HarmonicFret before HarmonicType.

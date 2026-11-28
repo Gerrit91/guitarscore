@@ -256,11 +256,21 @@ pub(super) fn build_beat_xml(
         .as_ref()
         .filter(|bar| bar.points.len() > 2)
         .map(|bar| {
-            bar.points
+            let shape = bar
+                .points
                 .iter()
                 .map(|point| format!("{}:{}", point.position, point.value))
                 .collect::<Vec<_>>()
-                .join(" ")
+                .join(" ");
+            // With the three values `<Whammy>` gets (as written above), so a whammy changed
+            // in Guitar Pro is not overridden by this copy (see `split_shape_stamp`).
+            let value = |point: Option<&BendPoint>| point.map_or(0, |point| point.value);
+            format!(
+                "{shape} @ {} {} {}",
+                value(bar.points.first()),
+                value(bar.points.get(bar.points.len() / 2)),
+                value(bar.points.last())
+            )
         });
     // Slap or pop: a beat property in Guitar Pro's files (tapping is on the notes).
     let slap = match beat.effect.slap_effect {

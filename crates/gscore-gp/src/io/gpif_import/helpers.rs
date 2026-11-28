@@ -289,6 +289,37 @@ pub(crate) fn build_note_bend(
     })
 }
 
+/// GuitarScore addition: our own shape properties (`GuitarScoreBend`, `GuitarScoreWhammy`)
+/// end in `@ origin middle destination`: the three values (quarter tones) Guitar Pro was
+/// given beside them. The property's shape counts only while the file's three points still
+/// hold those values; a bend or whammy changed in Guitar Pro (which may keep properties it
+/// does not know) wins over the stale copy.
+pub(crate) fn split_shape_stamp(text: &str) -> Option<(&str, [i8; 3])> {
+    let (shape, stamp) = text.split_once('@')?;
+    let mut values = stamp
+        .split_whitespace()
+        .map(|value| value.parse::<i8>().ok());
+    let stamp = [values.next()??, values.next()??, values.next()??];
+    values.next().is_none().then_some((shape, stamp))
+}
+
+/// Whether a file's three shape values (in GPIF's units: [`GP_BEND_SEMITONE`] to the
+/// model's step) are the ones `stamp` records.
+pub(crate) fn matches_stamp(
+    stamp: [i8; 3],
+    origin: f64,
+    middle: Option<f64>,
+    destination: f64,
+) -> bool {
+    let quarter_tones = |value: f64| value / f64::from(GP_BEND_SEMITONE);
+    let close =
+        |value: f64, expected: i8| (quarter_tones(value) - f64::from(expected)).abs() < 0.01;
+    let [first, mid, last] = stamp;
+    close(origin, first)
+        && middle.is_some_and(|middle| close(middle, mid))
+        && close(destination, last)
+}
+
 /// GuitarScore addition: a note bend from our own `GuitarScoreBend` property: the kind
 /// number (`from_bend_type`) then `position:value` points. `None` for text that is not a
 /// shape.

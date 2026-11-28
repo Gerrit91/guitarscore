@@ -96,9 +96,14 @@ pub(super) fn build_note_xml(
             .map(|point| format!("{}:{}", point.position, point.value))
             .collect::<Vec<_>>()
             .join(" ");
+        // With the three values Guitar Pro gets, so a bend changed in Guitar Pro is not
+        // overridden by this copy (see `split_shape_stamp`).
         s.push_str(&format!(
-            "<Property name=\"GuitarScoreBend\"><Text>{} {shape}</Text></Property>",
-            from_bend_type(&bend.kind)
+            "<Property name=\"GuitarScoreBend\"><Text>{} {shape} @ {} {} {}</Text></Property>",
+            from_bend_type(&bend.kind),
+            first.value,
+            middle.value,
+            last.value
         ));
     }
 

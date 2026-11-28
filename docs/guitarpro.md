@@ -455,3 +455,12 @@ Code comments mark changed spots with "GuitarScore". Each fix could be offered u
     Tests: `gpif_import/fidelity_tests.rs` (the parsing fixes and the kept elements
     round-tripping), `gpif/mod.rs` (`capture_gpif_sections`), the `Beat <Lyrics>` verdict in
     `gscore-io/src/audit.rs` (an empty block is nothing to keep).
+    Review (2026-11-28): `GuitarScoreBend`/`GuitarScoreWhammy` end in `@ origin middle
+    destination`, the three values Guitar Pro was given; the property counts only while the
+    file still has them (`split_shape_stamp`, `matches_stamp`), so a bend changed in Guitar
+    Pro is not overridden by our stale copy. A tempo change inside a bar that lands on a
+    beat lives on the beat alone; `mid_tempos` keeps only what no beat can take
+    (`forget_kept`), so an edited in-bar tempo is saved with its edit. The `<Properties>`
+    reader passes over children it does not know (`PropertiesChild::Other`) instead of
+    refusing the file, and the track and staff readers are one type
+    (`PropertiesWrapper`).

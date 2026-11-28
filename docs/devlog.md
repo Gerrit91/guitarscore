@@ -7525,3 +7525,19 @@ saved sounds get their kind's style.
   all 226 alphaTab files convert to GP7 without a song difference; `gscore-gp` has 134
   tests, including the new `fidelity_tests`. The tuxguitar and PowerTab formats were not
   added (no local checkout or sample files; a separate format reader is its own task).
+
+## 2026-11-28 — Review of the save fidelity work
+
+- Checked the GP5 measure-header change against files saved in two formats: the corpus's
+  GP5/GP7 pairs agree bar for bar, and `testdata/basic/staff.gp5` now matches `staff.gp`
+  (its third bar was read with a garbage alternate ending, 252, and the wrong key).
+- Fixed: our own bend and whammy shape properties overrode a bend or whammy changed in
+  Guitar Pro later (if Guitar Pro keeps properties it does not know); they now carry the
+  three values Guitar Pro was given and count only while the file still has them. An
+  in-bar tempo change was kept twice (on its beat and verbatim), and the verbatim copy
+  won over an edit; only what no beat can take is kept verbatim now. An unknown element
+  inside `<Properties>` no longer makes a file unreadable. Tests for all three, and for
+  the shape properties themselves (they had none).
+- Rechecked after the fixes: `gscore-cli audit` on the corpus's GP7/GP8 files, the owner's
+  testdata and the band files (165 files): 0 losses; all 243 corpus and testdata files
+  convert to GP7 without a song difference.

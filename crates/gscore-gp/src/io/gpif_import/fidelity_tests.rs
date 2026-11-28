@@ -175,3 +175,132 @@ fn a_hostile_asset_path_is_not_written() {
             .is_none()
     );
 }
+
+#[test]
+fn an_unknown_element_among_properties_is_passed_over() {
+    // The order-tolerant reader must not refuse a file for a child it does not know (the
+    // derived reader it replaced ignored such children).
+    let xml = "<Properties>\
+        <Property name=\"CapoFret\"><Fret>2</Fret></Property>\
+        <Future version=\"9\"><Deep><Deeper>1</Deeper></Deep></Future>\
+        <Name><![CDATA[Drop D]]></Name>\
+        <Property name=\"TuningFlat\"><Enable /></Property></Properties>";
+    let wrapper: crate::io::gpif::StaffPropertiesWrapper =
+        quick_xml::de::from_str(xml).expect("properties with an unknown child parse");
+    assert_eq!(wrapper.properties.len(), 2);
+    assert_eq!(wrapper.name.as_deref(), Some("Drop D"));
+}
+
+/// The fidelity score with a four-point bend on its note and a four-point whammy on its
+/// beat, as a GP3-5 file brings them, written as GPIF by our own save.
+fn shapes_written() -> String {
+    use crate::io::gpif_export::SongGpifExportOps as _;
+    use crate::model::{BendEffect, BendPoint, BendType};
+    let point = |position, value| BendPoint {
+        position,
+        value,
+        vibrato: false,
+    };
+    let mut song = read_through_archive(fidelity_xml());
+    let beat = &mut song.tracks[0].measures[0].voices[0].beats[0];
+    beat.notes[0].effect.bend = Some(BendEffect {
+        kind: BendType::BendRelease,
+        points: vec![point(0, 0), point(3, 4), point(6, 4), point(12, 0)],
+        ..BendEffect::default()
+    });
+    beat.effect.tremolo_bar = Some(BendEffect {
+        kind: BendType::Dip,
+        points: vec![point(0, 0), point(4, -2), point(8, -4), point(12, 0)],
+        ..BendEffect::default()
+    });
+    song.write_gpif_xml().expect("write")
+}
+
+#[test]
+fn a_many_point_bend_and_whammy_survive_our_own_save() {
+    let song = read_through_archive(&shapes_written());
+    let beat = &song.tracks[0].measures[0].voices[0].beats[0];
+    let bend = beat.notes[0].effect.bend.as_ref().expect("the bend");
+    assert_eq!(bend.points.len(), 4, "all four points, not GPIF's three");
+    let whammy = beat.effect.tremolo_bar.as_ref().expect("the whammy");
+    assert_eq!(whammy.points.len(), 4);
+}
+
+#[test]
+fn a_bend_or_whammy_changed_in_guitar_pro_wins_over_our_copy() {
+    // Guitar Pro may keep properties it does not know; when the user then changes the bend
+    // there, its three points no longer match the ones our copy was written beside.
+    let edited = shapes_written()
+        .replacen(
+            "<Property name=\"BendDestinationValue\"><Float>0.000000</Float>",
+            "<Property name=\"BendDestinationValue\"><Float>50.000000</Float>",
+            1,
+        )
+        .replacen(
+            "destinationValue=\"0.000000\"",
+            "destinationValue=\"-50.000000\"",
+            1,
+        );
+    assert_ne!(edited, shapes_written(), "the test edits the file");
+    let song = read_through_archive(&edited);
+    let beat = &song.tracks[0].measures[0].voices[0].beats[0];
+    let bend = beat.notes[0].effect.bend.as_ref().expect("the bend");
+    assert_eq!(
+        bend.points.last().map(|point| point.value),
+        Some(2),
+        "Guitar Pro's bend, ending a semitone up"
+    );
+    let whammy = beat.effect.tremolo_bar.as_ref().expect("the whammy");
+    assert_eq!(whammy.points.last().map(|point| point.value), Some(-2));
+}
+
+#[test]
+fn an_edited_tempo_change_inside_a_bar_is_saved_with_its_edit() {
+    // Two tempo changes inside a 4/4 bar of quarter rests: one where the third beat starts
+    // (half way), one where no beat starts. The first goes on its beat and is the song's
+    // from then on; only the second is kept with its exact position.
+    use crate::io::gpif_export::SongGpifExportOps as _;
+    let xml = "<GPIF><Score><Title>Tempi</Title></Score>\
+        <MasterTrack><Tracks>0</Tracks><Automations>\
+        <Automation><Type>Tempo</Type><Bar>0</Bar><Position>0</Position><Value>120 2</Value></Automation>\
+        <Automation><Type>Tempo</Type><Bar>0</Bar><Position>0.5</Position><Value>90 2</Value></Automation>\
+        <Automation><Type>Tempo</Type><Bar>0</Bar><Position>0.6</Position><Value>80 2</Value></Automation>\
+        </Automations></MasterTrack>\
+        <Tracks><Track id=\"0\"><Name>Guitar</Name><Staves><Staff><Properties>\
+        <Property name=\"Tuning\"><Pitches>40 45 50 55 59 64</Pitches></Property>\
+        </Properties></Staff></Staves></Track></Tracks>\
+        <MasterBars><MasterBar><Time>4/4</Time><Bars>0</Bars></MasterBar></MasterBars>\
+        <Bars><Bar id=\"0\"><Clef>G2</Clef><Voices>0 -1 -1 -1</Voices></Bar></Bars>\
+        <Voices><Voice id=\"0\"><Beats>0 1 2 3</Beats></Voice></Voices>\
+        <Beats><Beat id=\"0\"><Rhythm ref=\"0\"/></Beat><Beat id=\"1\"><Rhythm ref=\"0\"/></Beat>\
+        <Beat id=\"2\"><Rhythm ref=\"0\"/></Beat><Beat id=\"3\"><Rhythm ref=\"0\"/></Beat></Beats>\
+        <Notes></Notes><Rhythms><Rhythm id=\"0\"><NoteValue>Quarter</NoteValue></Rhythm></Rhythms></GPIF>";
+    let mut song = read_through_archive(xml);
+    assert_eq!(
+        song.measure_headers[0].mid_tempos,
+        vec![(0.6, 80)],
+        "only the change no beat takes is kept verbatim"
+    );
+    let beat = &mut song.tracks[0].measures[0].voices[0].beats[2];
+    let tempo = beat
+        .effect
+        .mix_table_change
+        .as_mut()
+        .and_then(|mix| mix.tempo.as_mut())
+        .expect("the change on the third beat");
+    assert_eq!(tempo.value, 90);
+    tempo.value = 100;
+    let written = song.write_gpif_xml().expect("write");
+    assert!(
+        written.contains("<Value>100 2</Value>"),
+        "the edit is saved"
+    );
+    assert!(
+        !written.contains("<Value>90 2</Value>"),
+        "the old value is not"
+    );
+    assert!(
+        written.contains("<Value>80 2</Value>"),
+        "the kept change is written back"
+    );
+}
