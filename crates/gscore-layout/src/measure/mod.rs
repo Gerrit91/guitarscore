@@ -43,6 +43,16 @@ const FREE_TIME_PAD: f32 = 0.55;
 const TIME_SIG_HEIGHT_RATIO: f32 = 0.7;
 /// Smallest space between the start of a measure and its first beat.
 const MIN_LEAD: f32 = 1.5;
+
+/// The width of fret text (a number, a tie's parentheses, a dead note's `x`) at `size`,
+/// measured in the font the options set fret numbers in.
+pub(crate) fn fret_text_width(text: &str, size: f32, ctx: &Context<'_>) -> f32 {
+    if ctx.options.fret_bold {
+        crate::pdf::bold_text_width(text, size)
+    } else {
+        ctx.fonts.text.width(text, size)
+    }
+}
 /// Gap between a rest and its first dot.
 const DOT_GAP: f32 = 0.3;
 /// Shown instead of a fret number the model cannot read.

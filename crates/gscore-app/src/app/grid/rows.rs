@@ -207,12 +207,39 @@ fn track_header(
         vec2(14.0, 14.0),
     );
     instrument::paint(&painter, icon, row.instrument, ink);
-    // The eye, left of mute and solo: whether the score's view shows the track.
+    // The sound chain's stomp box, left of mute and solo (the mixer strip has one too).
+    let stomp = mixer::stomp_rect(rect);
+    let stomp_response = ui.interact(
+        stomp,
+        ui.scope_id().with(("track_stomp", index)),
+        Sense::click(),
+    );
+    ui.ctx().accesskit_node_builder(stomp_response.id, |node| {
+        node.set_label(format!("Sound chain for {}", row.name));
+        node.set_role(egui::Role::Button);
+    });
+    if stomp_response.hovered() || stomp_response.has_focus() {
+        painter.rect_filled(stomp, 4.0, visuals.widgets.hovered.weak_bg_fill);
+    }
+    super::super::icons::paint(
+        &painter,
+        stomp.shrink(1.0),
+        if row.audible {
+            visuals.text_color()
+        } else {
+            visuals.weak_text_color()
+        },
+        super::super::icons::Icon::StompBox,
+    );
+    if stomp_response
+        .on_hover_text("Open this track's sound chain: its blocks, its strings and the tone")
+        .clicked()
+    {
+        actions.push(GridAction::OpenSoundChain { track: index });
+    }
+    // The eye, left of the stomp box: whether the score's view shows the track.
     let eye = Rect::from_center_size(
-        pos2(
-            mixer::controls_rect(rect).left() - EYE_SIZE,
-            rect.center().y,
-        ),
+        pos2(stomp.left() - EYE_SIZE / 2.0 - 3.0, rect.center().y),
         vec2(EYE_SIZE + 4.0, ROW_HEIGHT - 4.0),
     );
     let name_rect = Rect::from_min_max(

@@ -28,6 +28,9 @@ pub struct LayoutOptions {
     pub tab_line_spacing: f32,
     /// Font size of fret numbers.
     pub fret_size: f32,
+    /// Whether fret numbers are set in bold, for small screens where the tab is read at a
+    /// glance (the practice view on a phone).
+    pub fret_bold: bool,
     /// Font size of measure numbers.
     pub measure_number_size: f32,
     /// Horizontal spacing of beats.
@@ -172,6 +175,15 @@ impl LayoutOptions {
     pub fn line_width(&self) -> f32 {
         self.page_width - self.margin_left - self.margin_right
     }
+
+    /// The text font fret numbers are set in: bold where [`Self::fret_bold`] asks for it.
+    pub fn fret_font(&self) -> crate::TextFont {
+        if self.fret_bold {
+            crate::TextFont::Bold
+        } else {
+            crate::TextFont::Regular
+        }
+    }
 }
 
 impl Default for LayoutOptions {
@@ -191,6 +203,7 @@ impl Default for LayoutOptions {
             running_header: false,
             tab_line_spacing: 1.5,
             fret_size: 1.5,
+            fret_bold: false,
             measure_number_size: 1.1,
             spacing: Spacing::default(),
             system_gap: 6.0,

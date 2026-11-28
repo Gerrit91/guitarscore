@@ -263,6 +263,58 @@ fn unreadable_notes_show_as_question_marks_instead_of_failing_the_track() {
     assert_eq!(texts, ["?", "5"]);
 }
 
+#[test]
+fn bold_fret_numbers_are_drawn_in_the_bold_face() {
+    let song = common::with_notes(testing::song(&[GUITAR_6], 1).unwrap(), &[(0, 0, 1, 12)]);
+    let fonts = Fonts::bundled().unwrap();
+    let regular = layout_track(
+        &song,
+        TrackIndex::new(0),
+        &LayoutOptions {
+            notation: false,
+            ..LayoutOptions::default()
+        },
+        &fonts,
+    )
+    .unwrap();
+    let bold = layout_track(
+        &song,
+        TrackIndex::new(0),
+        &LayoutOptions {
+            notation: false,
+            fret_bold: true,
+            ..LayoutOptions::default()
+        },
+        &fonts,
+    )
+    .unwrap();
+    let faces = |layout: &Layout| -> Vec<(String, gscore_layout::TextFont, f32)> {
+        layout
+            .ops
+            .iter()
+            .filter_map(|op| match op {
+                DrawOp::Text {
+                    text,
+                    font,
+                    size,
+                    color: ColorToken::FretNumber,
+                    ..
+                } => Some((text.clone(), *font, *size)),
+                _ => None,
+            })
+            .collect()
+    };
+    assert_eq!(
+        faces(&regular),
+        [("12".to_owned(), gscore_layout::TextFont::Regular, 1.5)]
+    );
+    assert_eq!(
+        faces(&bold),
+        [("12".to_owned(), gscore_layout::TextFont::Bold, 1.5)]
+    );
+    assert_on_page(&bold, "bold fret numbers");
+}
+
 /// A note never sits right against the barline at either end of a measure.
 #[test]
 fn notes_keep_their_distance_from_barlines() {

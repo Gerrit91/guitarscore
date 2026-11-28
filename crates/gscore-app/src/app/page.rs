@@ -25,6 +25,16 @@ const PAGE_SCROLL: f32 = 0.9;
 
 /// Space around the page inside the view, in points.
 const PAGE_MARGIN: f32 = 32.0;
+/// Space around the score in the practice view, in points: on a phone every pixel of the
+/// screen belongs to the tablature.
+const PRACTICE_PAGE_MARGIN: f32 = 4.0;
+/// The score's side margins in the practice view, in staff spaces.
+const PRACTICE_SCORE_MARGIN: f32 = 0.75;
+/// The score's top and bottom margins in the practice view, in staff spaces.
+const PRACTICE_SCORE_MARGIN_Y: f32 = 3.0;
+/// How much bigger fret numbers are set in the practice view: a phone is held further
+/// from the eyes than a desk screen.
+const PRACTICE_FRET_SCALE: f32 = 1.2;
 /// Room kept above the playing line when the view turns over during playback, in staff
 /// spaces: the bar numbers, section names and tempo marks above the staff stay in view.
 const TURN_HEADROOM: f32 = 7.0;
@@ -181,6 +191,14 @@ impl GuitarScoreApp {
             }
         };
         let music = self.view.music_font;
+        // The practice view fits the score to a phone's screen: less paper around it, and
+        // fret numbers a little bigger and bold.
+        let practice = self.practice.shown;
+        let page_margin = if practice {
+            PRACTICE_PAGE_MARGIN
+        } else {
+            PAGE_MARGIN
+        };
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
         };
@@ -206,16 +224,36 @@ impl GuitarScoreApp {
             // The surface and its margins fill the room left beside the scroll bar
             // exactly, so the view never scrolls sideways and keeps clear of the panels.
             let room =
-                ui.available_width() - 2.0 * PAGE_MARGIN - ui.spacing().scroll.allocated_width();
+                ui.available_width() - 2.0 * page_margin - ui.spacing().scroll.allocated_width();
             let width = if scale > 0.0 {
                 room / scale
             } else {
                 options.page_width
             };
+            let side = if practice { PRACTICE_SCORE_MARGIN } else { 2.0 };
             gscore_layout::LayoutOptions {
                 page_width: width.max(20.0),
-                margin_left: 2.0,
-                margin_right: 2.0,
+                margin_left: side,
+                margin_right: side,
+                margin_top: if practice {
+                    PRACTICE_SCORE_MARGIN_Y
+                } else {
+                    options.margin_top
+                },
+                margin_bottom: if practice {
+                    PRACTICE_SCORE_MARGIN_Y
+                } else {
+                    options.margin_bottom
+                },
+                ..options
+            }
+        } else {
+            options
+        };
+        let options = if practice {
+            gscore_layout::LayoutOptions {
+                fret_bold: true,
+                fret_size: options.fret_size * PRACTICE_FRET_SCALE,
                 ..options
             }
         } else {
@@ -291,7 +329,6 @@ impl GuitarScoreApp {
         // The practice view (M25): a tap puts where play starts on a bar (while playing,
         // jumps there), a drag (a finger held still first) loops bars, a swipe scrolls;
         // nothing on the page is edited there.
-        let practice = self.practice.shown;
         let mut practice_tap: Option<usize> = None;
         let mut practice_drag: Option<(Option<usize>, bool, bool)> = None;
         // The vertical views turn over while playing: once the playing line leaves the
@@ -334,524 +371,549 @@ impl GuitarScoreApp {
             None
         };
         let scroll_to_cursor = grid_jump || tab.shown_cursor != Some((cursor, revision));
-        ScrollArea::both().auto_shrink(false).show(ui, |ui| {
-            // Page Up/Down: by one view, less a little so the last line seen stays in view;
-            // sideways where the score runs to the right.
-            if let Some(direction) = page_key {
-                let view = ui.clip_rect();
-                let delta = if matches!(
-                    score_view,
-                    ScoreView::ScreenHorizontal | ScoreView::PageHorizontal
-                ) {
-                    Vec2::new(-direction * view.width() * PAGE_SCROLL, 0.0)
-                } else {
-                    Vec2::new(0.0, -direction * view.height() * PAGE_SCROLL)
-                };
-                ui.scroll_with_delta(delta);
-            }
-            let available = ui.available_width();
-            let arrangement = match score_view {
-                ScoreView::PageHorizontal => Arrangement::new(&layout, layout.pages.len()),
-                // Zoomed out, as many pages side by side as fit.
-                ScoreView::PageGrid => {
-                    Arrangement::fitting(&layout, available - 2.0 * PAGE_MARGIN, zoom)
-                }
-                // One page, endless surface, or one horizontal line.
-                ScoreView::PageVertical
-                | ScoreView::ScreenVertical
-                | ScoreView::ScreenHorizontal => Arrangement::new(&layout, 1),
-            };
-            let page = canvas::page_size(&layout, &arrangement, zoom);
-            let size = egui::vec2(
-                (page.x + 2.0 * PAGE_MARGIN).max(available),
-                page.y + 2.0 * PAGE_MARGIN,
-            );
-            // In the practice view the page takes every drag: a mouse's (or a finger's held
-            // still first) selects bars, a finger's swipe scrolls the score (below).
-            let sense = Sense::click_and_drag();
-            let (rect, response) = ui.allocate_exact_size(size, sense);
-            ui.ctx()
-                .accesskit_node_builder(response.id, |node| node.set_label("Score page"));
-            // A pinch (or Ctrl+wheel) over the score view zooms it; the gesture is applied
-            // once the page's borrows are done. The pointer may be beside the page (on the
-            // canvas around it), but not over a panel or a window: Ctrl+wheel there belongs
-            // to what is under the pointer.
-            if ui.rect_contains_pointer(ui.clip_rect()) {
-                let delta = ui.input(|input| input.zoom_delta());
-                if delta.is_finite() && delta > 0.0 {
-                    zoom_gesture *= delta;
-                }
-            }
-            let origin = egui::pos2(rect.center().x - page.x / 2.0, rect.top() + PAGE_MARGIN);
-            // The screen views are paper from edge to edge: no pages, no canvas around them.
-            let surface = if score_view.on_pages() {
-                canvas::Surface::Pages
+        // In the practice view a finger's swipe scrolls the page itself (see below): the
+        // scroll area's own drag would move it a second time, and start before a long
+        // press has decided between scrolling and selecting bars.
+        let scroll_source = egui::scroll_area::ScrollSource {
+            drag: if practice {
+                egui::scroll_area::DragScroll::Never
             } else {
-                ui.painter()
-                    .rect_filled(ui.clip_rect(), 0.0, canvas::color(theme.paper));
-                canvas::Surface::Screen
-            };
-            let painter = ui.painter_at(rect);
-            canvas::paint(
-                &painter,
-                origin,
-                &layout,
-                &arrangement,
-                theme,
-                zoom,
-                ui.clip_rect(),
-                surface,
-                music,
-            );
-            // A position on the screen as a point of the layout.
-            let to_layout = |pos: egui::Pos2| arrangement.layout_point((pos - origin) / scale);
-            // The selection: one solid band per system line it touches.
-            if let Some(selection) = shown_selection {
-                let bands = layout_selection_bands(&layout, document.song(), selection);
-                let count = bands.len();
-                for (index, band) in bands.into_iter().enumerate() {
-                    let band = arrangement.rect(band);
-                    let rect = Rect::from_min_size(
-                        origin + Vec2::new(band.origin.x, band.origin.y) * scale,
-                        Vec2::new(band.width, band.height) * scale,
-                    );
-                    // A loop in the practice view is lighter, so the playing beat shows
-                    // inside it.
-                    let alpha = if practice_loop {
-                        SELECTION_ALPHA * 0.4
+                egui::scroll_area::DragScroll::OnTouch
+            },
+            ..Default::default()
+        };
+        ScrollArea::both()
+            .auto_shrink(false)
+            .scroll_source(scroll_source)
+            .show(ui, |ui| {
+                // Page Up/Down: by one view, less a little so the last line seen stays in view;
+                // sideways where the score runs to the right.
+                if let Some(direction) = page_key {
+                    let view = ui.clip_rect();
+                    let delta = if matches!(
+                        score_view,
+                        ScoreView::ScreenHorizontal | ScoreView::PageHorizontal
+                    ) {
+                        Vec2::new(-direction * view.width() * PAGE_SCROLL, 0.0)
                     } else {
-                        SELECTION_ALPHA
+                        Vec2::new(0.0, -direction * view.height() * PAGE_SCROLL)
                     };
-                    painter.rect_filled(
-                        rect,
-                        2.0,
-                        canvas::color(theme.selection).gamma_multiply(alpha),
-                    );
-                    // A loop in the practice view: a firm line where it starts and ends.
-                    if practice_loop {
-                        let stroke = egui::Stroke::new(2.5, canvas::color(theme.selection));
-                        if index == 0 {
-                            painter.vline(rect.left(), rect.y_range(), stroke);
-                        }
-                        if index + 1 == count {
-                            painter.vline(rect.right(), rect.y_range(), stroke);
+                    ui.scroll_with_delta(delta);
+                }
+                let available = ui.available_width();
+                let arrangement = match score_view {
+                    ScoreView::PageHorizontal => Arrangement::new(&layout, layout.pages.len()),
+                    // Zoomed out, as many pages side by side as fit.
+                    ScoreView::PageGrid => {
+                        Arrangement::fitting(&layout, available - 2.0 * page_margin, zoom)
+                    }
+                    // One page, endless surface, or one horizontal line.
+                    ScoreView::PageVertical
+                    | ScoreView::ScreenVertical
+                    | ScoreView::ScreenHorizontal => Arrangement::new(&layout, 1),
+                };
+                let page = canvas::page_size(&layout, &arrangement, zoom);
+                let size = egui::vec2(
+                    (page.x + 2.0 * page_margin).max(available),
+                    page.y + 2.0 * page_margin,
+                );
+                // In the practice view the page takes every drag: a mouse's (or a finger's held
+                // still first) selects bars, a finger's swipe scrolls the score (below).
+                let sense = Sense::click_and_drag();
+                let (rect, response) = ui.allocate_exact_size(size, sense);
+                ui.ctx()
+                    .accesskit_node_builder(response.id, |node| node.set_label("Score page"));
+                // A pinch (or Ctrl+wheel) over the score view zooms it; the gesture is applied
+                // once the page's borrows are done. The pointer may be beside the page (on the
+                // canvas around it), but not over a panel or a window: Ctrl+wheel there belongs
+                // to what is under the pointer.
+                if ui.rect_contains_pointer(ui.clip_rect()) {
+                    let delta = ui.input(|input| input.zoom_delta());
+                    if delta.is_finite() && delta > 0.0 {
+                        zoom_gesture *= delta;
+                    }
+                }
+                let origin = egui::pos2(rect.center().x - page.x / 2.0, rect.top() + page_margin);
+                // The screen views are paper from edge to edge: no pages, no canvas around them.
+                let surface = if score_view.on_pages() {
+                    canvas::Surface::Pages
+                } else {
+                    ui.painter()
+                        .rect_filled(ui.clip_rect(), 0.0, canvas::color(theme.paper));
+                    canvas::Surface::Screen
+                };
+                let painter = ui.painter_at(rect);
+                canvas::paint(
+                    &painter,
+                    origin,
+                    &layout,
+                    &arrangement,
+                    theme,
+                    zoom,
+                    ui.clip_rect(),
+                    surface,
+                    music,
+                );
+                // A position on the screen as a point of the layout.
+                let to_layout = |pos: egui::Pos2| arrangement.layout_point((pos - origin) / scale);
+                // The selection: one solid band per system line it touches.
+                if let Some(selection) = shown_selection {
+                    let bands = layout_selection_bands(&layout, document.song(), selection);
+                    let count = bands.len();
+                    for (index, band) in bands.into_iter().enumerate() {
+                        let band = arrangement.rect(band);
+                        let rect = Rect::from_min_size(
+                            origin + Vec2::new(band.origin.x, band.origin.y) * scale,
+                            Vec2::new(band.width, band.height) * scale,
+                        );
+                        // A loop in the practice view is lighter, so the playing beat shows
+                        // inside it.
+                        let alpha = if practice_loop {
+                            SELECTION_ALPHA * 0.4
+                        } else {
+                            SELECTION_ALPHA
+                        };
+                        painter.rect_filled(
+                            rect,
+                            2.0,
+                            canvas::color(theme.selection).gamma_multiply(alpha),
+                        );
+                        // A loop in the practice view: a firm line where it starts and ends.
+                        if practice_loop {
+                            let stroke = egui::Stroke::new(2.5, canvas::color(theme.selection));
+                            if index == 0 {
+                                painter.vline(rect.left(), rect.y_range(), stroke);
+                            }
+                            if index + 1 == count {
+                                painter.vline(rect.right(), rect.y_range(), stroke);
+                            }
                         }
                     }
                 }
-            }
 
-            let to_screen = |r: gscore_layout::Rect| {
-                let r = arrangement.rect(r);
-                Rect::from_min_size(
-                    origin + Vec2::new(r.origin.x, r.origin.y) * scale,
-                    Vec2::new(r.width, r.height) * scale,
-                )
-            };
-            // The header's song texts (the title, the artist, the credits) can be clicked
-            // to change them by typing right there.
-            for text in layout.header_texts.iter().filter(|_| !practice) {
-                let rect = to_screen(text.rect);
-                let response = ui
-                    .interact(
-                        rect,
-                        ui.scope_id().with(("header_text", text.field.id())),
-                        Sense::click(),
+                let to_screen = |r: gscore_layout::Rect| {
+                    let r = arrangement.rect(r);
+                    Rect::from_min_size(
+                        origin + Vec2::new(r.origin.x, r.origin.y) * scale,
+                        Vec2::new(r.width, r.height) * scale,
                     )
-                    .on_hover_cursor(egui::CursorIcon::Text)
-                    .on_hover_text(format!(
-                        "Click to edit the {}",
-                        text.field.label().to_lowercase()
-                    ));
-                ui.ctx().accesskit_node_builder(response.id, |node| {
-                    node.set_role(egui::Role::Button);
-                    node.set_label(format!("Edit {}", text.field.label().to_lowercase()));
-                });
-                if response.clicked() {
-                    // A text being typed in another field is kept before switching.
-                    if let Some(open) = &tab.song_text
-                        && open.field != text.field
-                    {
-                        text_commit = Some((open.field, open.text.trim_end().to_owned()));
-                    }
-                    let info = document.song().info();
-                    tab.song_text = Some(SongTextEdit {
-                        field: text.field,
-                        text: text.field.get(&info),
-                        focused: false,
-                    });
-                    text_opened = true;
-                }
-            }
-            // The marks with an editor of their own (tempo marks, section names, time and
-            // key signatures, the header's tunings) open it on a click. Design mode keeps
-            // its handles to itself.
-            if !design_mode && !practice {
-                for (index, mark) in layout.marks.iter().enumerate() {
-                    let what = mark_name(mark.kind);
+                };
+                // The header's song texts (the title, the artist, the credits) can be clicked
+                // to change them by typing right there.
+                for text in layout.header_texts.iter().filter(|_| !practice) {
+                    let rect = to_screen(text.rect);
                     let response = ui
                         .interact(
-                            to_screen(mark.rect),
-                            ui.scope_id().with(("score_mark", index)),
+                            rect,
+                            ui.scope_id().with(("header_text", text.field.id())),
                             Sense::click(),
                         )
-                        .on_hover_cursor(egui::CursorIcon::PointingHand)
-                        .on_hover_text(format!("Click to edit the {what}"));
+                        .on_hover_cursor(egui::CursorIcon::Text)
+                        .on_hover_text(format!(
+                            "Click to edit the {}",
+                            text.field.label().to_lowercase()
+                        ));
                     ui.ctx().accesskit_node_builder(response.id, |node| {
                         node.set_role(egui::Role::Button);
-                        node.set_label(format!("Edit the {what}"));
+                        node.set_label(format!("Edit {}", text.field.label().to_lowercase()));
                     });
                     if response.clicked() {
-                        mark_clicked = Some(mark.kind);
+                        // A text being typed in another field is kept before switching.
+                        if let Some(open) = &tab.song_text
+                            && open.field != text.field
+                        {
+                            text_commit = Some((open.field, open.text.trim_end().to_owned()));
+                        }
+                        let info = document.song().info();
+                        tab.song_text = Some(SongTextEdit {
+                            field: text.field,
+                            text: text.field.get(&info),
+                            focused: false,
+                        });
+                        text_opened = true;
                     }
                 }
-            }
-            // The text being typed: a field over the text it replaces, in its size.
-            if let Some(edit) = &mut tab.song_text
-                && let Some(header) = layout
-                    .header_texts
-                    .iter()
-                    .find(|text| text.field == edit.field)
-            {
-                let drawn = to_screen(header.rect);
-                let field = Rect::from_center_size(
-                    drawn.center(),
-                    egui::vec2(
-                        (drawn.width().max(60.0) + 24.0).max(90.0),
-                        (drawn.height() + 6.0).max(22.0),
-                    ),
-                );
-                let response = ui.put(
-                    field,
-                    egui::TextEdit::singleline(&mut edit.text)
-                        .font(egui::FontId::proportional(
-                            (drawn.height() / 1.3).clamp(12.0, 40.0),
-                        ))
-                        .align(egui::Align2::CENTER_CENTER)
-                        .char_limit(MAX_SONG_TEXT_CHARS)
-                        .margin(egui::Margin::symmetric(4, 2)),
-                );
-                ui.ctx().accesskit_node_builder(response.id, |node| {
-                    node.set_label(format!("Score {}", edit.field.label().to_lowercase()));
-                });
-                if !edit.focused {
-                    response.request_focus();
-                    edit.focused = true;
-                }
-                // Enter or a click elsewhere keeps the typed text, Escape drops it.
-                let escape = ui.input(|input| input.key_pressed(egui::Key::Escape));
-                let enter = ui.input(|input| input.key_pressed(egui::Key::Enter));
-                if escape {
-                    text_cancel = true;
-                } else if enter || response.lost_focus() {
-                    text_commit = Some((edit.field, edit.text.trim_end().to_owned()));
-                }
-            }
-            // A track with several staves draws its cursor on the staff it is on.
-            let places = layout
-                .staff_places(cursor.track, cursor.staff)
-                .unwrap_or(&layout.places);
-            let column = places
-                .column_rect(cursor.measure, cursor.voice, cursor.beat)
-                .map(to_screen);
-            // The line after the cursor's, for the view to turn over before it runs out.
-            let next_line = next_line_rect(places, cursor.measure).map(to_screen);
-            let string = places
-                .cursor_rect(cursor.measure, cursor.voice, cursor.beat, cursor.string)
-                .map(to_screen);
-            // The cursor's bar, lightly tinted (a selection is marked on its own).
-            if shown_selection.is_none()
-                && let Some(bar) = places.measure_rect(cursor.measure).map(to_screen)
-            {
-                canvas::paint_cursor_bar(&painter, bar, theme);
-            }
-            if let (Some(column), Some(string)) = (column, string) {
-                // While playing, the moving column is enough; the string box would only
-                // flicker from note to note.
-                // Inside a selection the whole beat is marked, so the box is hidden too.
-                let string = (!playing && !in_selection).then_some(string);
-                // A gliding cursor is drawn on its way to the next beat; the view still
-                // follows the beat itself.
-                let shown = glide
-                    .and_then(|(at, progress, next)| {
-                        places.glide_rect(at.measure, at.voice, at.beat, progress, next)
-                    })
-                    .map_or(column, to_screen);
-                // Inside the selection, the cursor's band would make its column darker than
-                // the rest; the selection's one shade covers it already.
-                let column_band = (!in_selection || practice_loop).then_some(shown);
-                canvas::paint_cursor(&painter, column_band, string, theme);
-                if scroll_to_cursor {
-                    if score_view.pages_side_by_side() {
-                        // Side-by-side pages follow page by page: bring the whole page
-                        // into view instead of sliding a line to the top and cutting the
-                        // page's top and bottom off.
-                        let y = layout
-                            .places
-                            .column_rect(cursor.measure, cursor.voice, cursor.beat)
-                            .map_or(0.0, |rect| rect.origin.y);
-                        if let Some(page) =
-                            layout.pages.iter().rev().find(|page| page.origin.y <= y)
-                            && let Some((target, align)) = page_scroll(
-                                to_screen(*page),
-                                column,
-                                ui.clip_rect(),
-                                TURN_HEADROOM * scale,
+                // The marks with an editor of their own (tempo marks, section names, time and
+                // key signatures, the header's tunings) open it on a click. Design mode keeps
+                // its handles to itself.
+                if !design_mode && !practice {
+                    for (index, mark) in layout.marks.iter().enumerate() {
+                        let what = mark_name(mark.kind);
+                        let response = ui
+                            .interact(
+                                to_screen(mark.rect),
+                                ui.scope_id().with(("score_mark", index)),
+                                Sense::click(),
                             )
-                        {
-                            ui.scroll_to_rect(target, align);
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .on_hover_text(format!("Click to edit the {what}"));
+                        ui.ctx().accesskit_node_builder(response.id, |node| {
+                            node.set_role(egui::Role::Button);
+                            node.set_label(format!("Edit the {what}"));
+                        });
+                        if response.clicked() {
+                            mark_clicked = Some(mark.kind);
                         }
-                    } else if turn && score_view.single_line() {
-                        if let Some((target, align)) =
-                            screen_turn(column, ui.clip_rect(), TURN_HEADROOM * scale)
-                        {
-                            ui.scroll_to_rect(target, align);
-                        }
-                    } else if let Some((target, align)) = cursor_scroll(
-                        column,
-                        next_line,
-                        ui.clip_rect(),
-                        turn_pages,
-                        TURN_HEADROOM * scale,
-                    ) {
-                        ui.scroll_to_rect(target, align);
                     }
                 }
-            }
-            let point_to_screen = |p: Point| origin + arrangement.to_display(p) * scale;
-            // Guitar Pro's design mode: dashed guides, drag handles and the buttons that
-            // set how many bars a line holds. Its handles take the pointer, so the page
-            // does not select beats while one is dragged.
-            if design_mode {
-                let design = super::design::Overlay {
-                    song: document.song(),
-                    track: cursor.track,
-                    staff: cursor.staff,
-                    scope: if shown.len() > 1 {
-                        None
-                    } else {
-                        Some(cursor.track)
-                    },
-                };
-                super::design::overlay(
-                    ui,
-                    &painter,
-                    places,
-                    &point_to_screen,
-                    ui.clip_rect(),
-                    zoom,
-                    theme,
-                    &design,
-                    &mut tab.design,
-                    &mut design_drag,
-                    &mut design_commands,
-                );
-                designing =
-                    tab.design.dragging() || design_drag.is_some() || !design_commands.is_empty();
-            }
-            // What the pointer is on: the beat and string of whichever track's staves.
-            let hit = response
-                .interact_pointer_pos()
-                .and_then(|pos| layout.hit(to_layout(pos)));
-            // A press on the page gives Shift with the arrows back to the score's beats.
-            if response.is_pointer_button_down_on()
-                || response.clicked()
-                || response.secondary_clicked()
-                || response.drag_started()
-            {
-                tab.grid_keys = false;
-            }
-            // A right-click acts on what it hits: the cursor goes there first, unless the
-            // click is inside the selection (then the menu acts on the selection).
-            if !practice
-                && response.secondary_clicked()
-                && let Some((track, hit)) = hit
-            {
-                let target = Cursor {
-                    staff: hit.staff,
-                    track,
-                    measure: hit.measure,
-                    voice: hit.voice,
-                    beat: hit.beat,
-                    string: hit.string,
-                };
-                let selected = document.editor().selection().is_some_and(|selection| {
-                    selection_contains(selection, document.song(), target)
-                });
-                if !selected {
-                    document.editor_mut().set_selection(None);
-                    tab.selection = None;
-                    tab.track = track.get();
-                    document.editor_mut().set_cursor(target);
-                }
-            }
-            let several = shown.len() > 1;
-            if !practice {
-                response.context_menu(|ui| {
-                    page_menu::with_target(document, several, |target| {
-                        page_menu::show(ui, target, &self.keymap, &mut self.view, &mut choices);
-                    });
-                });
-            }
-            // A drag selects beats of the voice it started in, across bar lines and system
-            // lines; the cursor follows the drag so the keyboard can go on from there. In
-            // the design mode the drag edits the layout instead.
-            if !designing
-                && !practice
-                && response.drag_started()
-                && let Some((track, hit)) = hit
-            {
-                tab.track = track.get();
-                let anchor = Cursor {
-                    staff: hit.staff,
-                    track,
-                    measure: hit.measure,
-                    voice: hit.voice,
-                    beat: hit.beat,
-                    string: hit.string,
-                };
-                tab.drag_anchor = Some(anchor);
-                drag_to = Some(anchor);
-            }
-            if response.dragged()
-                && let Some(anchor) = tab.drag_anchor
-                && let Some(pos) = response.interact_pointer_pos()
-                && let Some(hit) =
-                    layout.hit_in_voice_on(to_layout(pos), anchor.track, anchor.staff, anchor.voice)
-            {
-                drag_to = Some(Cursor {
-                    measure: hit.measure,
-                    beat: hit.beat,
-                    string: hit.string,
-                    ..anchor
-                });
-            }
-            if let (Some(anchor), Some(focus)) = (tab.drag_anchor, drag_to) {
-                document.editor_mut().set_selection(Some(Selection::Beats {
-                    staff: anchor.staff,
-                    track: anchor.track,
-                    voice: anchor.voice,
-                    anchor: BeatSpot::of(anchor),
-                    focus: BeatSpot::of(focus),
-                }));
-                document.editor_mut().set_cursor(focus);
-            }
-            if response.drag_stopped() {
-                tab.drag_anchor = None;
-            }
-            if practice {
-                let bar = response
-                    .interact_pointer_pos()
-                    .and_then(|pos| layout.hit(to_layout(pos)))
-                    .map(|(_, hit)| hit.measure.get());
-                if response.clicked()
-                    && let Some(bar) = bar
+                // The text being typed: a field over the text it replaces, in its size.
+                if let Some(edit) = &mut tab.song_text
+                    && let Some(header) = layout
+                        .header_texts
+                        .iter()
+                        .find(|text| text.field == edit.field)
                 {
-                    practice_tap = Some(bar);
-                }
-                if response.drag_started() {
-                    let (touch, held) = ui.input(|input| {
-                        let held = input
-                            .pointer
-                            .press_start_time()
-                            .map_or(0.0, |start| input.time - start);
-                        (input.any_touches(), held)
+                    let drawn = to_screen(header.rect);
+                    let field = Rect::from_center_size(
+                        drawn.center(),
+                        egui::vec2(
+                            (drawn.width().max(60.0) + 24.0).max(90.0),
+                            (drawn.height() + 6.0).max(22.0),
+                        ),
+                    );
+                    let response = ui.put(
+                        field,
+                        egui::TextEdit::singleline(&mut edit.text)
+                            .font(egui::FontId::proportional(
+                                (drawn.height() / 1.3).clamp(12.0, 40.0),
+                            ))
+                            .align(egui::Align2::CENTER_CENTER)
+                            .char_limit(MAX_SONG_TEXT_CHARS)
+                            .margin(egui::Margin::symmetric(4, 2)),
+                    );
+                    ui.ctx().accesskit_node_builder(response.id, |node| {
+                        node.set_label(format!("Score {}", edit.field.label().to_lowercase()));
                     });
-                    self.practice.drag_scrolls = super::practice::drag_scrolls(touch, held);
-                }
-                if self.practice.drag_scrolls {
-                    // A swipe moves the score with the finger, and glides on a little
-                    // when let go.
-                    if response.dragged() {
-                        ui.scroll_with_delta(response.drag_delta());
-                        self.practice.fling = ui.input(|input| input.pointer.velocity());
+                    if !edit.focused {
+                        response.request_focus();
+                        edit.focused = true;
                     }
-                    if response.drag_stopped() {
-                        ui.scroll_with_delta_animation(
-                            self.practice.fling * super::practice::GLIDE,
-                            egui::style::ScrollAnimation::duration(super::practice::GLIDE * 2.0),
-                        );
-                        self.practice.drag_scrolls = false;
+                    // Enter or a click elsewhere keeps the typed text, Escape drops it.
+                    let escape = ui.input(|input| input.key_pressed(egui::Key::Escape));
+                    let enter = ui.input(|input| input.key_pressed(egui::Key::Enter));
+                    if escape {
+                        text_cancel = true;
+                    } else if enter || response.lost_focus() {
+                        text_commit = Some((edit.field, edit.text.trim_end().to_owned()));
                     }
-                } else if response.drag_started() || response.dragged() || response.drag_stopped() {
-                    practice_drag = Some((bar, response.drag_started(), response.drag_stopped()));
                 }
-                // A finger held still past a click is a long press to egui, which ends the
-                // page's press there: from then on the finger is followed here until it is
-                // lifted, selecting the bars it passes.
-                if response.long_touched() {
-                    self.practice.held = true;
-                    practice_drag = Some((bar, true, false));
-                } else if self.practice.held {
-                    let (down, pos) = ui.input(|input| {
-                        (input.pointer.primary_down(), input.pointer.interact_pos())
+                // A track with several staves draws its cursor on the staff it is on.
+                let places = layout
+                    .staff_places(cursor.track, cursor.staff)
+                    .unwrap_or(&layout.places);
+                let column = places
+                    .column_rect(cursor.measure, cursor.voice, cursor.beat)
+                    .map(to_screen);
+                // The line after the cursor's, for the view to turn over before it runs out.
+                let next_line = next_line_rect(places, cursor.measure).map(to_screen);
+                let string = places
+                    .cursor_rect(cursor.measure, cursor.voice, cursor.beat, cursor.string)
+                    .map(to_screen);
+                // The cursor's bar, lightly tinted (a selection is marked on its own).
+                if shown_selection.is_none()
+                    && let Some(bar) = places.measure_rect(cursor.measure).map(to_screen)
+                {
+                    canvas::paint_cursor_bar(&painter, bar, theme);
+                }
+                if let (Some(column), Some(string)) = (column, string) {
+                    // While playing, the moving column is enough; the string box would only
+                    // flicker from note to note.
+                    // Inside a selection the whole beat is marked, so the box is hidden too.
+                    let string = (!playing && !in_selection).then_some(string);
+                    // A gliding cursor is drawn on its way to the next beat; the view still
+                    // follows the beat itself.
+                    let shown = glide
+                        .and_then(|(at, progress, next)| {
+                            places.glide_rect(at.measure, at.voice, at.beat, progress, next)
+                        })
+                        .map_or(column, to_screen);
+                    // Inside the selection, the cursor's band would make its column darker than
+                    // the rest; the selection's one shade covers it already.
+                    let column_band = (!in_selection || practice_loop).then_some(shown);
+                    canvas::paint_cursor(&painter, column_band, string, theme);
+                    if scroll_to_cursor {
+                        if score_view.pages_side_by_side() {
+                            // Side-by-side pages follow page by page: bring the whole page
+                            // into view instead of sliding a line to the top and cutting the
+                            // page's top and bottom off.
+                            let y = layout
+                                .places
+                                .column_rect(cursor.measure, cursor.voice, cursor.beat)
+                                .map_or(0.0, |rect| rect.origin.y);
+                            if let Some(page) =
+                                layout.pages.iter().rev().find(|page| page.origin.y <= y)
+                                && let Some((target, align)) = page_scroll(
+                                    to_screen(*page),
+                                    column,
+                                    ui.clip_rect(),
+                                    TURN_HEADROOM * scale,
+                                )
+                            {
+                                ui.scroll_to_rect(target, align);
+                            }
+                        } else if turn && score_view.single_line() {
+                            if let Some((target, align)) =
+                                screen_turn(column, ui.clip_rect(), TURN_HEADROOM * scale)
+                            {
+                                ui.scroll_to_rect(target, align);
+                            }
+                        } else if let Some((target, align)) = cursor_scroll(
+                            column,
+                            next_line,
+                            ui.clip_rect(),
+                            turn_pages,
+                            TURN_HEADROOM * scale,
+                        ) {
+                            ui.scroll_to_rect(target, align);
+                        }
+                    }
+                }
+                let point_to_screen = |p: Point| origin + arrangement.to_display(p) * scale;
+                // Guitar Pro's design mode: dashed guides, drag handles and the buttons that
+                // set how many bars a line holds. Its handles take the pointer, so the page
+                // does not select beats while one is dragged.
+                if design_mode {
+                    let design = super::design::Overlay {
+                        song: document.song(),
+                        track: cursor.track,
+                        staff: cursor.staff,
+                        scope: if shown.len() > 1 {
+                            None
+                        } else {
+                            Some(cursor.track)
+                        },
+                    };
+                    super::design::overlay(
+                        ui,
+                        &painter,
+                        places,
+                        &point_to_screen,
+                        ui.clip_rect(),
+                        zoom,
+                        theme,
+                        &design,
+                        &mut tab.design,
+                        &mut design_drag,
+                        &mut design_commands,
+                    );
+                    designing = tab.design.dragging()
+                        || design_drag.is_some()
+                        || !design_commands.is_empty();
+                }
+                // What the pointer is on: the beat and string of whichever track's staves.
+                let hit = response
+                    .interact_pointer_pos()
+                    .and_then(|pos| layout.hit(to_layout(pos)));
+                // A press on the page gives Shift with the arrows back to the score's beats.
+                if response.is_pointer_button_down_on()
+                    || response.clicked()
+                    || response.secondary_clicked()
+                    || response.drag_started()
+                {
+                    tab.grid_keys = false;
+                }
+                // A right-click acts on what it hits: the cursor goes there first, unless the
+                // click is inside the selection (then the menu acts on the selection).
+                if !practice
+                    && response.secondary_clicked()
+                    && let Some((track, hit)) = hit
+                {
+                    let target = Cursor {
+                        staff: hit.staff,
+                        track,
+                        measure: hit.measure,
+                        voice: hit.voice,
+                        beat: hit.beat,
+                        string: hit.string,
+                    };
+                    let selected = document.editor().selection().is_some_and(|selection| {
+                        selection_contains(selection, document.song(), target)
                     });
-                    let bar = pos
+                    if !selected {
+                        document.editor_mut().set_selection(None);
+                        tab.selection = None;
+                        tab.track = track.get();
+                        document.editor_mut().set_cursor(target);
+                    }
+                }
+                let several = shown.len() > 1;
+                if !practice {
+                    response.context_menu(|ui| {
+                        page_menu::with_target(document, several, |target| {
+                            page_menu::show(ui, target, &self.keymap, &mut self.view, &mut choices);
+                        });
+                    });
+                }
+                // A drag selects beats of the voice it started in, across bar lines and system
+                // lines; the cursor follows the drag so the keyboard can go on from there. In
+                // the design mode the drag edits the layout instead.
+                if !designing
+                    && !practice
+                    && response.drag_started()
+                    && let Some((track, hit)) = hit
+                {
+                    tab.track = track.get();
+                    let anchor = Cursor {
+                        staff: hit.staff,
+                        track,
+                        measure: hit.measure,
+                        voice: hit.voice,
+                        beat: hit.beat,
+                        string: hit.string,
+                    };
+                    tab.drag_anchor = Some(anchor);
+                    drag_to = Some(anchor);
+                }
+                if response.dragged()
+                    && let Some(anchor) = tab.drag_anchor
+                    && let Some(pos) = response.interact_pointer_pos()
+                    && let Some(hit) = layout.hit_in_voice_on(
+                        to_layout(pos),
+                        anchor.track,
+                        anchor.staff,
+                        anchor.voice,
+                    )
+                {
+                    drag_to = Some(Cursor {
+                        measure: hit.measure,
+                        beat: hit.beat,
+                        string: hit.string,
+                        ..anchor
+                    });
+                }
+                if let (Some(anchor), Some(focus)) = (tab.drag_anchor, drag_to) {
+                    document.editor_mut().set_selection(Some(Selection::Beats {
+                        staff: anchor.staff,
+                        track: anchor.track,
+                        voice: anchor.voice,
+                        anchor: BeatSpot::of(anchor),
+                        focus: BeatSpot::of(focus),
+                    }));
+                    document.editor_mut().set_cursor(focus);
+                }
+                if response.drag_stopped() {
+                    tab.drag_anchor = None;
+                }
+                if practice {
+                    let bar = response
+                        .interact_pointer_pos()
                         .and_then(|pos| layout.hit(to_layout(pos)))
                         .map(|(_, hit)| hit.measure.get());
-                    practice_drag = Some((bar, false, !down));
-                    self.practice.held = down;
-                }
-            } else if response.clicked() && !designing {
-                tab.drag_anchor = None;
-                let point = response.interact_pointer_pos().map(to_layout);
-                // A click on a song text of the header edits it in place; it does not
-                // move the cursor.
-                if let Some(field) = point.and_then(|point| layout.header_text_at(point)) {
-                    let info = document.song().info();
-                    tab.song_text = Some(SongTextEdit {
-                        field,
-                        text: field.get(&info),
-                        focused: false,
-                    });
-                    text_opened = true;
-                    ui.ctx().request_repaint();
-                } else if ui.input(|input| input.modifiers.shift) {
-                    // A shift-click grows the selection to the side of the beat clicked
-                    // (in the cursor's voice), as in the song grid: a bar selection by
-                    // whole bars, a beat selection by beats; without one, it selects from
-                    // the cursor to the beat clicked.
-                    let cursor = document.editor().cursor();
-                    if let Some(hit) = point.and_then(|point| {
-                        layout.hit_in_voice_on(point, cursor.track, cursor.staff, cursor.voice)
-                    }) {
-                        let clicked = Cursor {
-                            measure: hit.measure,
-                            beat: hit.beat,
-                            string: hit.string,
-                            ..cursor
-                        };
-                        let grown = shift_click_selection(
-                            document.editor().selection(),
-                            cursor,
-                            BeatSpot::of(clicked),
-                        );
-                        if let Some(selection) = grown {
-                            document.editor_mut().set_selection(Some(selection));
-                            document.editor_mut().set_cursor(clicked);
-                            tab.selection = match selection {
-                                Selection::Measures {
-                                    anchor,
-                                    focus,
-                                    track,
-                                } => Some(crate::state::MeasureSelection {
-                                    anchor: anchor.get(),
-                                    focus: focus.get(),
-                                    track: track.map(TrackIndex::get),
-                                }),
-                                Selection::Beats { .. } => None,
+                    if response.clicked()
+                        && let Some(bar) = bar
+                    {
+                        practice_tap = Some(bar);
+                    }
+                    if response.drag_started() {
+                        let (touch, held) = ui.input(|input| {
+                            let held = input
+                                .pointer
+                                .press_start_time()
+                                .map_or(0.0, |start| input.time - start);
+                            (input.any_touches(), held)
+                        });
+                        self.practice.drag_scrolls = super::practice::drag_scrolls(touch, held);
+                    }
+                    if self.practice.drag_scrolls {
+                        // A swipe moves the score with the finger, and glides on a little
+                        // when let go.
+                        if response.dragged() {
+                            ui.scroll_with_delta(response.drag_delta());
+                            self.practice.fling = ui.input(|input| input.pointer.velocity());
+                        }
+                        if response.drag_stopped() {
+                            ui.scroll_with_delta_animation(
+                                self.practice.fling * super::practice::GLIDE,
+                                egui::style::ScrollAnimation::duration(
+                                    super::practice::GLIDE * 2.0,
+                                ),
+                            );
+                            self.practice.drag_scrolls = false;
+                        }
+                    } else if response.drag_started()
+                        || response.dragged()
+                        || response.drag_stopped()
+                    {
+                        practice_drag =
+                            Some((bar, response.drag_started(), response.drag_stopped()));
+                    }
+                    // A finger held still past a click is a long press to egui, which ends the
+                    // page's press there: from then on the finger is followed here until it is
+                    // lifted, selecting the bars it passes.
+                    if response.long_touched() {
+                        self.practice.held = true;
+                        practice_drag = Some((bar, true, false));
+                    } else if self.practice.held {
+                        let (down, pos) = ui.input(|input| {
+                            (input.pointer.primary_down(), input.pointer.interact_pos())
+                        });
+                        let bar = pos
+                            .and_then(|pos| layout.hit(to_layout(pos)))
+                            .map(|(_, hit)| hit.measure.get());
+                        practice_drag = Some((bar, false, !down));
+                        self.practice.held = down;
+                    }
+                } else if response.clicked() && !designing {
+                    tab.drag_anchor = None;
+                    let point = response.interact_pointer_pos().map(to_layout);
+                    // A click on a song text of the header edits it in place; it does not
+                    // move the cursor.
+                    if let Some(field) = point.and_then(|point| layout.header_text_at(point)) {
+                        let info = document.song().info();
+                        tab.song_text = Some(SongTextEdit {
+                            field,
+                            text: field.get(&info),
+                            focused: false,
+                        });
+                        text_opened = true;
+                        ui.ctx().request_repaint();
+                    } else if ui.input(|input| input.modifiers.shift) {
+                        // A shift-click grows the selection to the side of the beat clicked
+                        // (in the cursor's voice), as in the song grid: a bar selection by
+                        // whole bars, a beat selection by beats; without one, it selects from
+                        // the cursor to the beat clicked.
+                        let cursor = document.editor().cursor();
+                        if let Some(hit) = point.and_then(|point| {
+                            layout.hit_in_voice_on(point, cursor.track, cursor.staff, cursor.voice)
+                        }) {
+                            let clicked = Cursor {
+                                measure: hit.measure,
+                                beat: hit.beat,
+                                string: hit.string,
+                                ..cursor
                             };
+                            let grown = shift_click_selection(
+                                document.editor().selection(),
+                                cursor,
+                                BeatSpot::of(clicked),
+                            );
+                            if let Some(selection) = grown {
+                                document.editor_mut().set_selection(Some(selection));
+                                document.editor_mut().set_cursor(clicked);
+                                tab.selection = match selection {
+                                    Selection::Measures {
+                                        anchor,
+                                        focus,
+                                        track,
+                                    } => Some(crate::state::MeasureSelection {
+                                        anchor: anchor.get(),
+                                        focus: focus.get(),
+                                        track: track.map(TrackIndex::get),
+                                    }),
+                                    Selection::Beats { .. } => None,
+                                };
+                            }
+                        }
+                    } else {
+                        // A click clears a selection and moves the cursor.
+                        document.editor_mut().set_selection(None);
+                        tab.selection = None;
+                        if let Some(pos) = response.interact_pointer_pos() {
+                            clicked = Some(to_layout(pos));
                         }
                     }
-                } else {
-                    // A click clears a selection and moves the cursor.
-                    document.editor_mut().set_selection(None);
-                    tab.selection = None;
-                    if let Some(pos) = response.interact_pointer_pos() {
-                        clicked = Some(to_layout(pos));
-                    }
                 }
-            }
-        });
+            });
         tab.shown_cursor = Some((cursor, revision));
         // The pinch changed the zoom: the next frame lays the page out at the new size.
         if (zoom_gesture - 1.0).abs() > f32::EPSILON {
