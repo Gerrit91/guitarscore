@@ -48,17 +48,28 @@ const SAVED_TONE: &str = "My Lead";
 /// amp) in its settings, so the pickers have a tone to choose whatever the built-in
 /// library holds.
 fn app_with_saved_tone(file: PathBuf) -> Harness<'static, GuitarScoreApp> {
-    let settings: gscore_app::Settings = serde_json::from_value(serde_json::json!({
-        "string_presets": [{
+    app_with_saved_tones(
+        file,
+        serde_json::json!([{
             "name": SAVED_TONE,
             "kind": "electric",
             "sound": { "level": 0.3, "pick_position": 0.33 },
             "chain": { "blocks": [{ "choice": "amp" }, {}, {}, {}, {}] },
             "engine": "electric",
-        }],
-    }))
-    .expect("the settings");
-    assert_eq!(settings.string_presets.len(), 1);
+        }]),
+    )
+}
+
+/// The app with `file` open and `presets` (a JSON list) as its saved tones.
+fn app_with_saved_tones(
+    file: PathBuf,
+    presets: serde_json::Value,
+) -> Harness<'static, GuitarScoreApp> {
+    let count = presets.as_array().map_or(0, Vec::len);
+    let settings: gscore_app::Settings =
+        serde_json::from_value(serde_json::json!({ "string_presets": presets }))
+            .expect("the settings");
+    assert_eq!(settings.string_presets.len(), count);
     let mut harness = Harness::builder()
         .with_size(egui::vec2(1200.0, 1100.0))
         .build_eframe(|cc| {
@@ -1184,6 +1195,63 @@ fn a_saved_tone_clicked_in_the_track_panel_is_the_current_one() {
     assert_eq!(tone_name, SAVED_TONE);
     open_sound_chain(&mut harness);
     assert_eq!(preset_shown(&harness), SAVED_TONE);
+}
+
+#[test]
+fn a_saved_tone_clicked_on_a_bass_track_plays_and_is_the_current_one() {
+    use gscore_play::StringKind;
+    // Two bass tones that differ only in their chain, as a dry and an amped one do.
+    let tone = |name: &str, first: &str| {
+        serde_json::json!({
+            "name": name,
+            "kind": "bass",
+            "sound": { "level": 0.27, "pick_position": 0.215 },
+            "chain": { "blocks": [{ "choice": first }, {}, {}, {}, {}] },
+            "engine": "bass",
+        })
+    };
+    let presets = serde_json::json!([tone("Dry Bass", "empty"), tone("Amped Bass", "amp")]);
+    let mut harness = app_with_saved_tones(testdata("basic/multi_staff.gp"), presets);
+    // Track 4 is the song's bass (program 33).
+    harness.state_mut().set_shown_track(4);
+    harness.run();
+    harness.get_by_label("PM Synthesis").click();
+    harness.run();
+    let first_block = |harness: &Harness<'static, GuitarScoreApp>| {
+        harness
+            .state()
+            .playback()
+            .tone(4, 33, StringKind::Bass)
+            .chain
+            .blocks[0]
+            .choice
+    };
+    let tone_name = |harness: &Harness<'static, GuitarScoreApp>| {
+        harness
+            .query_all_by_role(egui::accesskit::Role::Label)
+            .find(|node| node.accesskit_node().label().as_deref() == Some("Track tone"))
+            .and_then(|node| node.accesskit_node().value())
+            .expect("the track panel's tone row")
+            .to_string()
+    };
+    for (name, block) in [
+        ("Amped Bass", gscore_app::chain_settings::BlockChoice::Amp),
+        ("Dry Bass", gscore_app::chain_settings::BlockChoice::Empty),
+    ] {
+        // The filter stays open after the first pick.
+        if harness.query_by_label("Filter tone presets").is_none() {
+            harness.get_by_label("Filter the tone presets").click();
+            harness.run();
+        }
+        harness.get_by_label("Filter tone presets").focus();
+        harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+        harness.get_by_label("Filter tone presets").type_text(name);
+        harness.run();
+        harness.get_by_label(name).click();
+        harness.run();
+        assert_eq!(tone_name(&harness), name);
+        assert_eq!(first_block(&harness), block, "{name} plays");
+    }
 }
 
 #[test]

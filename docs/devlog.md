@@ -7296,3 +7296,16 @@ for every string: the strike now covers the loop's whole period (it was squeezed
 delay line's part, which filled in the pick position's nodes), and the stiffness search
 reaches far enough for a low B. `render_notes` takes `model=bass`. Known gaps: the low
 overtones' balance, picked palm mutes on the bass, the stretch above the 16th overtone.
+
+## 2026-11-28 — A bass track plays the tone chosen for it
+
+A bass track always played its program's built-in tone, whatever tone the song carried
+(a rule from when Guitar Pro's sounds came in as the track's own tone; they are mapped to
+built-in tones by name now). It also caught the tones picked on the track: a saved or
+imported bass tone could be clicked, but the track went on playing its built-in tone, so
+the row was never marked current and every bass tone sounded the same in the preview. A
+bass now plays the tone its song carries like any other track (`Playback::tone`, the
+chain sent to playback, the export and the track panel's current tone); a bass track
+without a tone of its own still plays its program's. Tested by picking two saved bass
+tones on a bass track: each is marked and plays its own chain.
+

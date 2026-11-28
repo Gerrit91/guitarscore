@@ -140,16 +140,12 @@ impl ExportTones {
                     .find(|(track, ..)| *track == target.track)
                     .map(|(_, _, _, spec, knobs)| (spec.clone(), *knobs)),
                 Some(kind) => {
-                    // The song's own tone for this track first; a bass always exports
-                    // with its program's built-in tone.
-                    let own = if kind == StringKind::Bass {
-                        None
-                    } else {
-                        self.own
-                            .iter()
-                            .find(|(track, own, ..)| *track == target.track && *own == kind)
-                            .map(|(_, _, model, spec, knobs)| (*model, spec.clone(), *knobs))
-                    };
+                    // The song's own tone for this track first.
+                    let own = self
+                        .own
+                        .iter()
+                        .find(|(track, own, ..)| *track == target.track && *own == kind)
+                        .map(|(_, _, model, spec, knobs)| (*model, spec.clone(), *knobs));
                     match own {
                         Some((model, spec, knobs)) => {
                             models.push((target.track, model));
@@ -220,11 +216,6 @@ impl Playback {
     /// The tone the song's track `track` (whose preset is `program`) plays as `kind`: the
     /// tone that came with the song, otherwise the program's default.
     pub fn tone(&self, track: usize, program: u8, kind: StringKind) -> Tone {
-        // Every PM bass sound plays its program's built-in tone, whatever tone the song
-        // carried.
-        if kind == StringKind::Bass {
-            return self.track_default_tone(track, program, kind);
-        }
         self.tones
             .get(&track)
             .filter(|tone| tone.kind == kind)
@@ -620,9 +611,6 @@ impl Playback {
                         }),
                 },
                 Some(kind) => {
-                    // A bass track always plays its program's built-in tone, so a tone
-                    // the song carries does not override it.
-                    let own = own.filter(|_| kind != StringKind::Bass);
                     let default = own.is_none();
                     let mut tone = own.unwrap_or_else(|| {
                         self.track_default_tone(target.track, target.program, kind)
@@ -1345,13 +1333,11 @@ mod tests {
                     playback.default_tone_for(program, other)
                 );
             }
-            // The song's own tone still wins on a guitar.
-            if kind != StringKind::Bass {
-                let mut own = built_in.tone.clone();
-                own.sound.level *= 0.5;
-                playback.tones.insert(2, own.clone());
-                assert_eq!(playback.tone(2, 30, kind), own);
-            }
+            // The song's own tone still wins, on a bass too.
+            let mut own = built_in.tone.clone();
+            own.sound.level *= 0.5;
+            playback.tones.insert(2, own.clone());
+            assert_eq!(playback.tone(2, 30, kind), own);
         }
         // A mapping to a tone that is gone changes nothing.
         let mut playback = Playback::default();
@@ -1366,15 +1352,21 @@ mod tests {
     }
 
     #[test]
-    fn a_bass_plays_its_programs_default_whatever_tone_the_song_carries() {
+    fn a_bass_plays_the_tone_its_song_carries_like_any_track() {
         let mut playback = Playback::default();
         let mut carried = playback.default_tone_for(33, StringKind::Bass);
         carried.chain.blocks[0] = BlockSetting::of(BlockChoice::Drive);
         carried.sound.level *= 0.5;
-        playback.tones.insert(4, carried);
+        playback.tones.insert(4, carried.clone());
         for program in 32..=39_u8 {
             assert_eq!(
                 playback.tone(4, program, StringKind::Bass),
+                carried,
+                "bass program {program}"
+            );
+            // A bass track without a tone of its own plays its program's.
+            assert_eq!(
+                playback.tone(5, program, StringKind::Bass),
                 playback.default_tone_for(program, StringKind::Bass),
                 "bass program {program}"
             );

@@ -98,8 +98,8 @@ synthesis)", on by default). Every other instrument, and the drums, stay on the 
   song.
 - **With the song.** A tone you change on a track is saved with the song (inside the
   Guitar Pro 7 file, in a block of the song's notes that Guitar Pro leaves alone). A track
-  you never touched keeps following its program's built-in tone. A bass always plays its
-  program's tone.
+  you never touched keeps following its program's built-in tone. A bass works the same
+  way.
 - **Guitar Pro's sounds.** A Guitar Pro 7 file names the RSE sound of each track. Where the
   tone library maps that name to a built-in tone, the track starts on it.
 
