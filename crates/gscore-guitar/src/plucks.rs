@@ -669,7 +669,36 @@ impl PluckBank {
             .min_by(|a, b| (a.1 - velocity).abs().total_cmp(&(b.1 - velocity).abs()))?;
         let semitones = f32::from(fret) - f32::from(nearest_fret);
         let speed = open / string.open * (semitones / 12.0).exp2();
-        Some((pluck, velocity / recorded_velocity, speed))
+        Some((
+            pluck,
+            self.amplitude(pluck, *recorded_velocity, velocity),
+            speed,
+        ))
+    }
+
+    /// The amplitude that plays `pluck` (recorded at strength `recorded`) at `velocity`:
+    /// as loud as the set's reference strength scaled by the velocity, whatever the take
+    /// itself measured, so the dynamics follow one smooth curve (2026-11-29: the takes'
+    /// labels did not match their loudness; the electric's hard takes played softer than
+    /// its medium ones, f under mf, and the acoustic's and the bass's jumped by up to 10 dB
+    /// from one dynamic to the next). A take not measured yet scales by its label; the
+    /// evening out is held within [`EVEN_OUT_DB`] of that.
+    fn amplitude(&self, pluck: &RecordedPluck, recorded: f32, velocity: f32) -> f32 {
+        let by_label = velocity / recorded.max(0.01);
+        let reference = self.medians.iter().min_by(|a, b| {
+            (a.0 - REFERENCE_STRENGTH)
+                .abs()
+                .total_cmp(&(b.0 - REFERENCE_STRENGTH).abs())
+        });
+        match reference {
+            Some(&(strength, median)) if pluck.loudness > 0.0 && median > 0.0 => {
+                let target = median * velocity / strength.max(0.01);
+                let limit = 10.0_f32.powf(EVEN_OUT_DB / 20.0);
+                let wanted = target / pluck.loudness;
+                wanted.clamp(by_label / limit, by_label * limit)
+            }
+            _ => by_label,
+        }
     }
 
     /// Like [`PluckBank::choose`] for a strummed note: the nearest string and fret, but of
@@ -718,19 +747,10 @@ impl PluckBank {
             .iter()
             .filter(strong)
             .nth(turn.checked_rem(count)?)?;
-        // As loud as the set's plucks of its strength (a strum strikes every string about
+        // As loud as every other pluck at its strength (a strum strikes every string about
         // alike; the recordings' single notes were not: the high E's soft, an open G's
-        // medium take odd): within [`EVEN_OUT_DB`].
-        let even = self
-            .medians
-            .iter()
-            .find(|(strength, _)| (strength - recorded).abs() < 1e-3)
-            .filter(|_| pluck.loudness > 0.0)
-            .map_or(1.0, |(_, median)| {
-                let limit = 10.0_f32.powf(EVEN_OUT_DB / 20.0);
-                (median / pluck.loudness).clamp(1.0 / limit, limit)
-            });
-        Some((pluck, velocity / recorded * even, speed))
+        // medium take odd), see [`PluckBank::amplitude`].
+        Some((pluck, self.amplitude(pluck, *recorded, velocity), speed))
     }
 }
 
@@ -763,9 +783,12 @@ fn attack_top(direct: &[f32], rate: f32) -> f32 {
 
 /// How long after its attack a pluck's loudness is measured (seconds).
 const LOUDNESS_SECONDS: f32 = 0.3;
-/// How far a strummed note's pluck is evened out to its strength's median loudness, at
-/// most (dB).
-const EVEN_OUT_DB: f32 = 9.0;
+/// How far a pluck is evened out to the set's loudness curve, at most (dB), against
+/// scaling it by its strength's label.
+const EVEN_OUT_DB: f32 = 12.0;
+/// The recorded strength whose median loudness is the set's reference (the medium takes,
+/// about mezzoforte).
+const REFERENCE_STRENGTH: f32 = 0.62;
 
 /// How much softer than a strummed note a pluck it takes may have been played (see
 /// [`PluckBank::choose_strong`]).
@@ -916,6 +939,44 @@ mod tests {
         for set in PluckSet::ALL {
             let bank = PluckBank::load(set, 48_000).unwrap_or_else(|| panic!("{set:?}"));
             assert!(bank.choose(82.4, 0, 0.6).is_some(), "{set:?}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod dynamics_tests {
+    #![allow(clippy::unwrap_used)]
+
+    /// Each dynamic from mp to ff is louder than the one below it, by a step a listener
+    /// takes for one dynamic, on every string of every set (2026-11-29: f played softer
+    /// than mf on the electric, and the bass and the acoustic jumped by up to 10 dB). The
+    /// softest ones are left out: the acoustic's softest high takes are held at the most
+    /// the evening out may lift them.
+    #[test]
+    fn every_dynamic_is_a_little_louder_than_the_one_below() {
+        let dynamics = [31_u8, 47, 63, 79, 95, 111];
+        for set in super::PluckSet::ALL {
+            let bank = super::PluckBank::load(set, 48_000).unwrap();
+            for string in &bank.strings {
+                let levels: Vec<f32> = dynamics
+                    .iter()
+                    .map(|&velocity| {
+                        let velocity = f32::from(velocity) / 127.0;
+                        let (pluck, amplitude, _) = bank.choose(string.open, 0, velocity).unwrap();
+                        20.0 * (amplitude * pluck.loudness).log10()
+                    })
+                    .collect();
+                for (step, pair) in levels.windows(2).enumerate().skip(2) {
+                    let rise = pair[1] - pair[0];
+                    assert!(
+                        (0.5..4.0).contains(&rise),
+                        "{set:?}, open {} Hz: dynamic {} to {} rises {rise:.1} dB ({levels:?})",
+                        string.open,
+                        step,
+                        step + 1
+                    );
+                }
+            }
         }
     }
 }

@@ -4715,10 +4715,11 @@ fn a_drum_tracks_window_edits_the_kits_parts() {
     harness.get_by_label("Sound chain").click();
     harness.run();
     harness.run();
-    // The kit's own chain (the drum bus) is shown first, empty until the owner designs
-    // the defaults: the kit plays as the SoundFont renders it.
+    // The kit's own chain (the drum bus) is shown first: its compressor first, the
+    // places after it free.
     harness.get_by_label("Part");
-    harness.get_by_label("Block 1: +");
+    harness.get_by_label("Block 1: Comp");
+    harness.get_by_label("Block 2: +");
     // A part's board is empty too.
     harness.get_by_label("Kick").click();
     harness.run();
@@ -4772,10 +4773,10 @@ fn a_drum_tracks_window_edits_the_kits_parts() {
             .kit_drum_part_chain(DrumPart::Kick),
         "back to the kit's kick"
     );
-    // Back to the kit: the track's own chain, the drum bus (empty).
+    // Back to the kit: the track's own chain, the drum bus (its compressor).
     harness.get_by_label("Kit").click();
     harness.run();
-    harness.get_by_label("Block 1: +");
+    harness.get_by_label("Block 1: Comp");
     harness.get_by_label("Close").click();
     harness.run();
 }

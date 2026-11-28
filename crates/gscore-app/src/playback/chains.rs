@@ -118,6 +118,8 @@ pub(crate) struct ExportTones {
         ChainSpec,
         gscore_audio::ChainKnobs,
     )>,
+    /// The drum bus a drum track without a tone of its own runs, as in playback.
+    drum_bus: (ChainSpec, gscore_audio::ChainKnobs),
 }
 
 impl ExportTones {
@@ -138,7 +140,9 @@ impl ExportTones {
                     .own
                     .iter()
                     .find(|(track, ..)| *track == target.track)
-                    .map(|(_, _, _, spec, knobs)| (spec.clone(), *knobs)),
+                    .map(|(_, _, _, spec, knobs)| (spec.clone(), *knobs))
+                    // A drum track without one runs the drum bus, as playback does.
+                    .or_else(|| target.drums.then(|| self.drum_bus.clone())),
                 Some(kind) => {
                     // The song's own tone for this track first.
                     let own = self
@@ -608,6 +612,40 @@ impl Playback {
         }
     }
 
+    /// Takes the tracks of `sequence` as the ones to render, for the tone tool's offline
+    /// mix (playback does this when the synthesizer loads a sequence).
+    pub(crate) fn follow_for_export(&mut self, sequence: &Sequence) {
+        self.tone_targets = targets(sequence);
+    }
+
+    /// What plays the song's track `track` in `sequence` with `rse_tones` mapped: the
+    /// built-in tone's name, the kind's plain strings or the SoundFont, for the tone tool.
+    pub(crate) fn export_label(
+        &self,
+        sequence: &Sequence,
+        rse_tones: &std::collections::BTreeMap<usize, String>,
+        track: usize,
+    ) -> String {
+        let Some(target) = targets(sequence).into_iter().find(|t| t.track == track) else {
+            return String::new();
+        };
+        if target.drums {
+            return "drums".to_owned();
+        }
+        let Some(kind) = target.kind else {
+            return format!("SoundFont program {}", target.program);
+        };
+        rse_tones
+            .get(&track)
+            .and_then(|name| crate::tone_library::find(name))
+            .filter(|tone| tone.tone.kind == kind)
+            .or_else(|| crate::tone_library::for_program(target.program, kind))
+            .map_or_else(
+                || format!("{kind:?} strings (program {})", target.program),
+                |tone| format!("{} (program {})", tone.name, target.program),
+            )
+    }
+
     /// The drum kits' rooms to render audio export with.
     pub fn export_rooms(&self) -> Vec<gscore_audio::RoomChoice> {
         self.drum_rooms
@@ -793,11 +831,14 @@ impl Playback {
                 )
             })
             .collect();
+        let drum_chain = self.drum_bus_chain();
+        let drum_bus = (self.chain_spec(None, &drum_chain), drum_chain.chain_knobs());
         ExportTones {
             own,
             defaults,
             program_defaults,
             rse_defaults,
+            drum_bus,
         }
     }
 

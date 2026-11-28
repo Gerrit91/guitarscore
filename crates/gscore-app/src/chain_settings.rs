@@ -956,11 +956,30 @@ pub fn default_drum_part_chain(_part: DrumPart) -> ChainSetting {
     ChainSetting::default()
 }
 
-/// The built-in chain of the drum track itself (the drum bus): none, so a kit without a
-/// tone of its own is the channel as the SoundFont renders it.
+/// The built-in chain of the drum track itself (the drum bus), for a kit without a tone of
+/// its own: a compressor that glues the kit and holds its hits (its slowest attack, so the
+/// sticks still come through), and the level that puts the kit a little above the
+/// built-in guitar and bass tones in a song with every track at 0 dB. As the SoundFont
+/// renders it, a kit came out 8 to 18 dB under them in the owner's songs (measured with
+/// `cargo xtask tones mix`, 2026-11-29): its hits peaked high but carried little level.
 pub fn default_drum_bus_chain() -> ChainSetting {
-    ChainSetting::default()
+    let mut compressor = BlockSetting::of(BlockChoice::Compressor);
+    compressor.input_db = DRUM_BUS_INPUT_DB;
+    compressor.comp_ratio = CompRatioSetting::Four;
+    compressor.attack_ms = 0.8;
+    compressor.release_ms = 120.0;
+    let mut chain = ChainSetting::default();
+    if let Some(first) = chain.blocks.first_mut() {
+        *first = compressor;
+    }
+    chain.output_db = DRUM_BUS_OUTPUT_DB;
+    chain
 }
+
+/// How hard the drum bus's compressor is driven, dB.
+const DRUM_BUS_INPUT_DB: f32 = 14.0;
+/// The drum bus's output level, dB.
+const DRUM_BUS_OUTPUT_DB: f32 = 3.0;
 
 /// The input trim a track played by the modelled strings starts with, before its chain:
 /// -6 dB, so their plucks do not pin the input meter at red and an amp or compressor is
@@ -1005,9 +1024,9 @@ mod drum_tests {
     use super::*;
 
     #[test]
-    fn a_drum_kit_has_no_built_in_tones() {
-        // The kit plays exactly as the SoundFont renders it until the owner designs the
-        // defaults: no part and no drum bus brings a block of its own.
+    fn a_drum_kits_parts_are_dry_and_its_bus_compresses_and_lifts_it() {
+        // The parts play as the SoundFont renders them; the drum bus holds the kit's hits
+        // and brings it up to the built-in string tones (2026-11-29).
         for part in DrumPart::ALL {
             let chain = default_drum_part_chain(part);
             assert!(
@@ -1027,12 +1046,14 @@ mod drum_tests {
             );
             assert_eq!(DrumPart::at(part.index()), Some(part));
         }
+        let bus = default_drum_bus_chain();
+        assert_eq!(bus.blocks[0].choice, BlockChoice::Compressor);
         assert!(
-            default_drum_bus_chain()
-                .blocks
+            bus.blocks[1..]
                 .iter()
                 .all(|block| block.choice == BlockChoice::Empty)
         );
+        assert!(bus.output_db > 0.0, "the kit is lifted");
         for (index, part) in DrumPart::ALL.into_iter().enumerate() {
             assert_eq!(part.index(), index);
         }

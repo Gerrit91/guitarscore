@@ -1,7 +1,8 @@
 //! `tones normalize`: leveling every built-in tone with the others.
 //!
-//! By default a tone is measured: its own strings and chain render a fixed reference note
-//! (`measure`), and its output level is set so that note comes out at the target. `--static`
+//! By default a tone is measured: its own strings (with the recorded plucks) and chain play
+//! a reference phrase of its kind through the engine (`measure`), and its output level is
+//! set so the phrase's loudness (LUFS) comes out at the target. `--static`
 //! keeps the old cheap estimate (the string level and the chain's level trims cancelled at
 //! the output knob) without rendering.
 
@@ -38,7 +39,9 @@ fn parse_db(text: &str) -> Result<f32, String> {
         .parse()
         .map_err(|_| format!("`{text}` is not a level in dB"))?;
     if !db.is_finite() || !(-60.0..=0.0).contains(&db) {
-        return Err(format!("`{text}` is not a target level from -60 to 0 dBFS"));
+        return Err(format!(
+            "`{text}` is not a target loudness from -60 to 0 LUFS"
+        ));
     }
     Ok(db)
 }
@@ -74,11 +77,18 @@ pub(super) fn run_normalize(args: NormalizeArgs) -> Result<(), String> {
         targets.get(StringKind::Bass).level
     );
     if let Some(target_db) = target_db {
-        println!("reference note target: {target_db:.1} dBFS RMS (measured)");
+        println!("reference phrase target: {target_db:.1} LUFS (measured)");
     } else {
-        println!("static leveling: no reference note, the trims are cancelled (--static)");
+        println!("static leveling: no reference phrase, the trims are cancelled (--static)");
     }
     let mut impulses = HashMap::new();
+    let bank = if target_db.is_some() {
+        let soundfont = gscore_audio::find_soundfont()
+            .ok_or_else(|| "no SoundFont found (set GSCORE_SOUNDFONT)".to_owned())?;
+        Some(gscore_audio::SoundBank::open(&soundfont).map_err(|e| e.to_string())?)
+    } else {
+        None
+    };
     let mut changed = 0_usize;
     let mut matched = 0_usize;
     for entry in &mut file.tones {
@@ -95,48 +105,42 @@ pub(super) fn run_normalize(args: NormalizeArgs) -> Result<(), String> {
         let level_before = tone.sound.level;
         let output_before = tone.chain.output_db;
         let trimmed = tone_library::chain_level_trim(&tone.chain);
-        match target_db {
-            Some(target_db) => {
+        match (target_db, &bank) {
+            (Some(target_db), Some(bank)) => {
                 tone_library::normalize_string_level(&mut tone, target_level);
                 // Measure the chain without the output knob, so the result does not depend
                 // on an earlier run.
                 tone.chain.output_db = 0.0;
-                let measurement = measure::measure(&tone, &mut impulses)?;
+                let measurement = measure::measure_phrase(&tone, bank, &mut impulses)?;
                 let (low, high) = gscore_guitar::knob_ranges::OUTPUT;
-                let silent = measurement.rms_db < measure::SILENT_DB;
+                let silent = measurement.lufs <= measure::SILENT_DB;
                 // A tone that makes no sound has no level to match: its output stays.
                 tone.chain.output_db = if silent {
                     output_before
                 } else {
-                    (target_db - measurement.rms_db).clamp(low, high)
+                    (target_db - measurement.lufs).clamp(low, high)
                 };
                 let mut note = if silent {
-                    "  warning: the reference note was silent; the output level is left as it is"
+                    "  warning: the reference phrase was silent; the output level is left as it is"
                         .to_owned()
-                } else if measurement.short {
-                    "  note: a short tone, measured over its first 0.2 s".to_owned()
                 } else {
                     String::new()
                 };
                 for skipped in &measurement.skipped {
                     note.push_str(&format!("  warning: {skipped}"));
                 }
+                let peak = measurement.peak_db + tone.chain.output_db;
                 print_row(
                     entry,
                     level_before,
                     &tone,
                     output_before,
                     trimmed,
-                    Some((
-                        target_db,
-                        measurement.rms_db,
-                        measurement.peak_db,
-                        measurement.input_db,
-                    )),
+                    Some((target_db, measurement.lufs, peak)),
                     note,
                 );
             }
-            None => {
+            _ => {
                 tone_library::normalize_static(&mut tone, target_level);
                 print_row(
                     entry,
@@ -185,15 +189,14 @@ fn print_row(
     tone: &Tone,
     output_before: f32,
     trimmed: f32,
-    measured: Option<(f32, f32, f32, f32)>,
+    measured: Option<(f32, f32, f32)>,
     note: String,
 ) {
     let change = (tone.chain.output_db - output_before).abs() > 1e-4
         || (tone.sound.level - level_before).abs() > 1e-4;
     let measured_text = match measured {
-        Some((target, rms_db, peak_db, input_db)) => format!(
-            "  measured {rms_db:>7.1} dBFS rms, {peak_db:>6.1} peak, in {input_db:>6.1} \
-             (target {target:.1})"
+        Some((target, lufs, peak_db)) => format!(
+            "  measured {lufs:>6.1} LUFS, peak after {peak_db:>5.1} dBFS (target {target:.1})"
         ),
         None => format!("  level trims {trimmed:+.1} dB"),
     };

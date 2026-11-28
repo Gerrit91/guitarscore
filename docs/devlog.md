@@ -7693,3 +7693,42 @@ saved sounds get their kind's style.
   signature), and app tests that click Tie and Tie beat in an empty bar. `cargo xtask ci`
   passes; the `mixer_selected_track` snapshot was regenerated for the cursor's rest bar being
   visible.
+
+## 2026-11-29 — Mix balance: built-in tones, dynamics and drum bus levelled for 0 dB
+
+- Owner: with every track at 0 dB, gain guitars were far too loud, the drums too quiet, the
+  whole mix too quiet, and the bass's mf/f steps too big. New `cargo xtask tones mix
+  SONG...`: renders each track alone as a fresh machine plays it (built-in tones, drum
+  parts, room, buses; every track at 0 dB), then the whole mix, and prints the integrated
+  loudness (ITU-R BS.1770, LUFS) and peak. On the owner's band songs before: distorted
+  guitars -20 to -21 LUFS, bass -24 to -26, drums -28 to -38 (peaking at -9 dBFS), mix
+  -19 to -22.
+- The built-in electric and bass tones were still the owner's old saved presets' string
+  sounds (only their pluck fell back to the recordings; the basses had no pickup and a
+  4.1 kHz tone). They now play the fitted kind sounds (recorded plucks); Clean Single Coil
+  keeps a single coil (middle), Warm Jazz a neck humbucker, Muted Overdriven Guitar its
+  short dark sustain, the Pick bass the recorded bass pick set. Their links to the saved
+  presets are gone, so `tones update` no longer copies the old presets back. Nylon stays
+  computed (no recorded nylon plucks). Every bass tone starts with a compressor (ratio 4,
+  input +12 dB, slowest attack, 150 ms release).
+- `tones normalize` measures a reference phrase per kind (four bars at forte: power
+  chords, an open chord, single notes; a root line for a bass) through the engine with the
+  recorded plucks and the tone's chain, and sets the output knob for -20 LUFS (was one
+  synthetic note at -24 dBFS RMS, which made the gain tones about 6 dB louder than the
+  clean ones in songs).
+- Recorded plucks: a take's level follows its measured loudness on one velocity curve per
+  set (the set's medium takes at their strength, scaled by the velocity), not its label.
+  The labels lied: the electric's hard takes were 4 dB softer than its medium ones (f
+  under mf), the acoustic and the bass jumped up to 10 dB between neighbouring dynamics.
+  Now each dynamic is about 1.5-2 dB above the one below on every string (test
+  `every_dynamic_is_a_little_louder_than_the_one_below`); evening out is held within
+  12 dB of the label scaling.
+- Drum bus default: a compressor (ratio 4, input +14 dB, slowest attack, 120 ms release)
+  and +3 dB output, so a kit sits a little above the string tones. Audio export now runs
+  the drum bus on a kit without a tone of its own, as playback always did.
+- After, whole songs: guitars -19.7 to -22 LUFS whatever their gain, bass -20, drums
+  about -18 to -20, mix -12 to -14. Snapshots regenerated (drum strip's stomp box shows
+  the compressor; the strings window of Clean Single Coil shows its pickup).
+- Next (owner): an opto-style compressor (LA-3A kind) for bass and drum glue, and an
+  SSL-style bus compressor on the master, so the mix can be loud without the safety
+  limiter.

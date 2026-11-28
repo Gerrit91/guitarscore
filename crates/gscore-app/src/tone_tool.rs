@@ -25,6 +25,7 @@ use crate::tone_library::{ToneEntry, ToneLibraryFile};
 
 mod import;
 mod measure;
+mod mix;
 mod normalize;
 mod rse;
 #[cfg(test)]
@@ -32,6 +33,7 @@ mod tests;
 mod update;
 
 use import::{SourceState, parse_import, run_import, source_state};
+use mix::{parse_mix, run_mix};
 use normalize::{parse_normalize, run_normalize};
 use rse::{parse_rse, run_rse};
 use update::{parse_update, run_update};
@@ -79,12 +81,19 @@ Commands:
   rse --unmap SOUND [--dry-run]
       Forget the tone of the RSE sound SOUND.
   normalize [--tone NAME] [--target DB] [--static] [--dry-run]
-      Level every built-in tone with the others. By default each tone renders a fixed
-      reference note through its own strings and chain and its output level is set so that
-      note reaches `--target` (default -24 dBFS RMS); the level is the chain's output knob,
-      so no amp or drive setting is touched. Prints the measured level and the output
+      Level every built-in tone with the others. By default each tone plays a reference
+      phrase of its kind (four bars of chords and single notes, a bass line for a bass)
+      through the engine, its own strings with the recorded plucks and its chain, and its
+      output level is set so the phrase's loudness reaches `--target` (default -20 LUFS);
+      the level is the chain's output knob, so no amp or drive setting is touched. Prints the measured level and the output
       deviation of every tone. --static cancels the chains' level trims at the output knob
       instead (no rendering), --tone limits it to one tone, --dry-run writes nothing.
+  mix FILE... [--seconds N] [--own-volumes]
+      How loud each track of the songs comes out on a fresh machine (the built-in tones,
+      drum parts, room and buses), every track at 0 dB: each track rendered alone, then
+      the whole mix, as integrated loudness (LUFS, ITU-R BS.1770) and peak.
+      --seconds N    only the first N seconds of each song
+      --own-volumes  keep the songs' own track volumes
   check [--file FILE]
       Validate the embedded library (every tone under its program's fixed name, family
       and description, known kinds) and list the impulse responses it still points at.
@@ -125,8 +134,10 @@ struct UpdateArgs {
     dry_run: bool,
 }
 
-/// The level one reference note should come out at, dBFS RMS.
-const DEFAULT_TARGET_DB: f32 = -24.0;
+/// The loudness the reference phrase of every built-in tone comes out at, LUFS: rhythm
+/// guitars, leads and basses alike sit at about this level in a song at 0 dB, the drum kit
+/// a little above (see `chain_settings::default_drum_bus_chain`).
+const DEFAULT_TARGET_DB: f32 = -20.0;
 
 /// What `normalize` was asked to do.
 #[derive(Debug)]
@@ -134,7 +145,7 @@ struct NormalizeArgs {
     options: Options,
     /// Only this tone, by name.
     tone: Option<String>,
-    /// The level the measured reference note should reach, dBFS RMS.
+    /// The loudness the measured reference phrase should reach, LUFS.
     target_db: f32,
     /// Level with the cheap estimate instead of rendering the reference note.
     static_levels: bool,
@@ -167,6 +178,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         "rse" => run_rse(parse_rse(rest)?),
         "normalize" => run_normalize(parse_normalize(rest)?),
         "check" => run_check(parse_options(rest)?),
+        "mix" => run_mix(parse_mix(rest)?),
         "help" | "--help" | "-h" => {
             println!("{USAGE}");
             Ok(())
@@ -182,6 +194,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 "rse",
                 "normalize",
                 "check",
+                "mix",
             ]
             .contains(&word)
             {
