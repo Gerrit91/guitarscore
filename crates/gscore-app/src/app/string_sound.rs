@@ -262,7 +262,9 @@ impl StringsTab {
 
     fn tip(self) -> &'static str {
         match self {
-            StringsTab::Kind => "Which strings play the track: nylon, steel, electric or bass",
+            StringsTab::Kind => {
+                "Which strings play the track (nylon, steel, electric or bass) and how they are struck"
+            }
             StringsTab::Strike => {
                 "The picking hand: where and how hard it strikes, the pick's noise and the palm"
             }
@@ -297,7 +299,6 @@ pub(super) fn sound_knobs(
     ui.add_space(4.0);
     let tab = *tab;
     group(ui, tab, StringsTab::Strike, |ui| {
-        changed |= pluck_choice(ui, sound);
         changed |= round_knob(
             ui,
             &mut sound.pick_position,
@@ -745,53 +746,113 @@ fn pickup_knobs(ui: &mut egui::Ui, sound: &mut StringSound) -> bool {
     changed
 }
 
-/// How the notes are set going: recorded plucks (the fingers or a pick) or the computed
-/// strike; whether it changed.
-fn pluck_choice(ui: &mut egui::Ui, sound: &mut StringSound) -> bool {
-    use crate::settings::PluckSetting;
-    const CHOICES: [PluckSetting; 3] = [
-        PluckSetting::Finger,
-        PluckSetting::Pick,
-        PluckSetting::Computed,
-    ];
-    let items: [(&str, &str, &str, bool); 3] = [
-        (
-            "Recorded fingers",
-            "Recorded fingers",
-            "Each picked note is set going by a real pluck with the fingers, recorded on a \
-             bass (only the bass has these; other strings play the computed strike). Palm \
-             mutes, dead notes and harmonics are computed.",
-            true,
-        ),
-        (
-            "Recorded pick",
-            "Recorded pick",
-            "Each picked note is set going by a real pluck with a pick, recorded on a bass \
-             and an electric guitar (other strings play the computed strike). Palm mutes, \
-             dead notes and harmonics are computed.",
-            true,
-        ),
-        (
-            "Computed",
-            "Computed",
-            "The strike is computed from the knobs beside: where and how hard it strikes, \
-             its roundness and the pick's noise.",
-            true,
-        ),
-    ];
-    let current = sound.pluck.unwrap_or(PluckSetting::Computed);
-    let chosen = CHOICES
-        .iter()
-        .position(|choice| *choice == current)
-        .unwrap_or(2);
-    match super::tiles::segments_with_tips_vertical(ui, &items, chosen)
-        .and_then(|index| CHOICES.get(index))
-    {
-        Some(choice) if *choice != current => {
-            sound.pluck = Some(*choice);
+/// The instrument the recorded plucks of strings of `kind` were played on.
+fn instrument(kind: StringKind) -> gscore_guitar::GuitarModel {
+    match kind {
+        StringKind::Nylon => gscore_guitar::GuitarModel::Nylon,
+        StringKind::Steel => gscore_guitar::GuitarModel::Steel,
+        StringKind::Electric => gscore_guitar::GuitarModel::Electric,
+        StringKind::Bass => gscore_guitar::GuitarModel::Bass,
+    }
+}
+
+/// The strikes strings of `kind` can play: the recorded ones there are for that
+/// instrument (fingers, pick), then the computed strike.
+pub(super) fn strikes(kind: StringKind) -> Vec<gscore_guitar::PluckStyle> {
+    use gscore_guitar::PluckStyle;
+    let model = instrument(kind);
+    PluckStyle::ALL
+        .into_iter()
+        .filter(|style| *style == PluckStyle::Computed || style.set(model).is_some())
+        .collect()
+}
+
+/// The strike `sound` plays as strings of `kind`: its own choice (a recorded one there is
+/// no recording of plays the computed strike), else the kind's own.
+pub(super) fn strike_of(sound: &StringSound, kind: StringKind) -> gscore_guitar::PluckStyle {
+    let style = sound.pluck.map_or_else(
+        || gscore_audio::default_string_model(kind).pluck,
+        crate::settings::PluckSetting::style,
+    );
+    if style.set(instrument(kind)).is_some() {
+        style
+    } else {
+        gscore_guitar::PluckStyle::Computed
+    }
+}
+
+/// The Kind tab's table of strikes for strings of `kind`: the recorded plucks of that
+/// instrument and the computed strike, the one played highlighted. Whether it changed.
+pub(super) fn strike_table(ui: &mut egui::Ui, kind: StringKind, sound: &mut StringSound) -> bool {
+    use gscore_guitar::PluckStyle;
+    let current = strike_of(sound, kind);
+    let name = kind_name(kind);
+    let rows: Vec<(PluckStyle, String, &str, &str)> = strikes(kind)
+        .into_iter()
+        .map(|style| match style {
+            PluckStyle::Finger => (
+                style,
+                format!("{name} \u{b7} fingers"),
+                "recorded",
+                "Each picked note is set going by a real pluck with the fingers, recorded on \
+                 this instrument. Palm mutes, dead notes and harmonics are computed.",
+            ),
+            PluckStyle::Pick => (
+                style,
+                format!("{name} \u{b7} pick"),
+                "recorded",
+                "Each picked note is set going by a real pluck with a pick, recorded on this \
+                 instrument. Palm mutes, dead notes and harmonics are computed.",
+            ),
+            PluckStyle::Computed => (
+                style,
+                "Computed".to_owned(),
+                "Strike tab",
+                "The strike is computed from the Strike tab's knobs: where and how hard it \
+                 strikes, its roundness and the pick's noise.",
+            ),
+        })
+        .collect();
+    ui.label(egui::RichText::new("Played with").strong());
+    let mut picked = None;
+    // A few rows at most: the table's surface without its scrolling (the window would
+    // squeeze a scrolling table to one row).
+    egui::Frame::new()
+        .fill(ui.visuals().extreme_bg_color)
+        .corner_radius(3.0)
+        .inner_margin(2)
+        .show(ui, |ui| {
+            for (style, label, detail, hint) in &rows {
+                let row = super::table::Row {
+                    label,
+                    detail: Some(detail),
+                    swatch: None,
+                    selected: *style == current,
+                    draggable: false,
+                    accessible: label,
+                    hint,
+                };
+                let (_, response) = super::table::row(ui, &row);
+                if response.clicked() && *style != current {
+                    picked = Some(*style);
+                }
+            }
+        });
+    if rows.len() == 1 {
+        ui.label(
+            egui::RichText::new(format!(
+                "There are no recorded plucks of the {} yet.",
+                name.to_lowercase()
+            ))
+            .weak(),
+        );
+    }
+    match picked {
+        Some(style) => {
+            sound.pluck = Some(style.into());
             true
         }
-        _ => false,
+        None => false,
     }
 }
 

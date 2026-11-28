@@ -456,10 +456,23 @@ fn strings_editor(
     // Kind tab), then their knobs.
     ui.separator();
     changed |= sound_knobs(ui, sound, tab);
-    if *tab == super::string_sound::StringsTab::Kind
-        && let Some(picked) = super::string_kinds::kind_tiles(ui, kind)
-    {
-        actions.engine = Some(TrackEngine::Modelled(picked));
+    if *tab == super::string_sound::StringsTab::Kind {
+        // The kinds, and beside them (below on a narrow screen) how the chosen kind's notes
+        // are struck: only the strikes that kind of string has.
+        let narrow = ui.available_width() < WIDTH;
+        side_by_side(ui, narrow, |ui| {
+            ui.vertical(|ui| {
+                if !narrow {
+                    ui.set_width(super::string_kinds::TILES_WIDTH);
+                }
+                if let Some(picked) = super::string_kinds::kind_tiles(ui, kind) {
+                    actions.engine = Some(TrackEngine::Modelled(picked));
+                }
+            });
+            ui.vertical(|ui| {
+                changed |= super::string_sound::strike_table(ui, kind, sound);
+            });
+        });
     }
     changed
 }

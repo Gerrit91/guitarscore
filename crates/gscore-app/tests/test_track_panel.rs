@@ -906,8 +906,36 @@ fn the_sound_section_opens_the_sound_chain_and_the_strings_sound() {
     }
     click_in_chain(&harness, "Kind");
     harness.run();
+    // The Kind tab lists the strikes of the chosen kind only: its recorded plucks and the
+    // computed strike.
+    let shown = |harness: &Harness<'_, GuitarScoreApp>, label: &str| {
+        harness.query_all_by_label(label).next().is_some()
+    };
+    assert!(shown(&harness, "Electric guitar \u{b7} pick"));
+    assert!(shown(&harness, "Computed"));
+    assert!(!shown(&harness, "Bass \u{b7} fingers"));
+    harness.get_by_label("Bass").click();
+    harness.run();
+    assert!(shown(&harness, "Bass \u{b7} fingers") && shown(&harness, "Bass \u{b7} pick"));
+    assert!(!shown(&harness, "Electric guitar \u{b7} pick"));
+    harness.snapshot("sound_chain_strike_bass");
+    harness.get_by_label("Bass \u{b7} pick").click();
+    harness.run();
+    assert_eq!(
+        harness
+            .state()
+            .playback()
+            .tone(0, 26, gscore_play::StringKind::Bass)
+            .sound
+            .pluck
+            .map(|pluck| pluck.style()),
+        Some(gscore_guitar::PluckStyle::Pick),
+        "the chosen strike is the tone's"
+    );
     harness.get_by_label("Nylon guitar").click();
     harness.run();
+    assert!(shown(&harness, "Computed"));
+    assert!(!shown(&harness, "Bass \u{b7} pick"));
     // Clicking a knob's value lets one type a number.
     // The picking hand's knobs are on the Strike tab.
     harness.get_by_label("Strike").click();
