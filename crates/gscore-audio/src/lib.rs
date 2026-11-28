@@ -15,6 +15,7 @@ mod midi_out;
 // The metronome's own click (the synth engine plays it in a browser too).
 mod chains;
 mod click;
+mod compensation;
 mod guitars;
 mod limiter;
 mod meters;
@@ -38,6 +39,10 @@ mod stem_names;
 pub use stem_names::{BUS_STEM_NAMES, stem_names};
 #[cfg(not(target_arch = "wasm32"))]
 mod output_device;
+#[cfg(not(target_arch = "wasm32"))]
+mod plugin_block;
+#[cfg(not(target_arch = "wasm32"))]
+pub use plugin_block::{PluginControl, PluginSource};
 mod synth;
 #[cfg(not(target_arch = "wasm32"))]
 pub use output_device::{OutputDevice, output_devices};

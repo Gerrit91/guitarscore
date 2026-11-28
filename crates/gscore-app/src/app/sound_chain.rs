@@ -111,6 +111,10 @@ pub(super) struct SoundChainWindow {
     rect: Option<Rect>,
     /// A tone just imported from a file: the track switches to it on the next frame.
     imported: Option<ChainPreset>,
+    /// A Plugin block's filter text (its list of plugins or its parameters).
+    plugin_filter: String,
+    /// A Plugin block that holds a plugin shows the list to choose another.
+    plugin_choosing: bool,
 }
 
 /// A key the board handles while it has the keyboard.
@@ -149,6 +153,10 @@ fn next_box(selected: usize, forward: bool) -> usize {
 #[derive(Default)]
 struct Actions {
     close: bool,
+    /// Look for installed plugins again.
+    plugin_rescan: bool,
+    /// Open (true) or close (false) the editor of the plugin in this place.
+    plugin_editor: Option<(usize, bool)>,
     listen: bool,
     load: Option<usize>,
     chain: Option<ChainSetting>,
@@ -265,6 +273,10 @@ fn box_text(block: &BlockSetting) -> (String, String) {
         BlockChoice::Chorus => "stereo".to_owned(),
         BlockChoice::Delay if block.delay_sync => block.delay_note.note().label().to_owned(),
         BlockChoice::Delay => format!("{:.0} ms", block.delay_ms),
+        BlockChoice::Plugin => block
+            .plugin
+            .as_ref()
+            .map_or_else(|| "none chosen".to_owned(), |plugin| plugin.vendor.clone()),
         BlockChoice::Cabinet | BlockChoice::Room => block
             .file
             .as_ref()
@@ -284,12 +296,67 @@ fn box_text(block: &BlockSetting) -> (String, String) {
     let title = match block.choice {
         BlockChoice::Empty => "+".to_owned(),
         BlockChoice::Compressor => "Comp".to_owned(),
+        BlockChoice::Plugin => block
+            .plugin
+            .as_ref()
+            .map_or_else(|| "Plugin".to_owned(), |plugin| box_name(plugin)),
         other => other.label().to_owned(),
     };
     (title, detail)
 }
 
 /// `text` cut to fit about `chars` characters.
+/// A plugin's name for its box: without a leading brand word that its id names too
+/// ("Dragonfly Room Reverb", id `michaelwillis.dragonfly.room`: "Room Reverb"), so the
+/// box shows what tells the maker's plugins apart.
+fn box_name(plugin: &crate::chain_settings::PluginBlock) -> String {
+    let brands: Vec<String> = plugin
+        .id
+        .split('.')
+        .rev()
+        .skip(1)
+        .map(str::to_lowercase)
+        .collect();
+    match plugin.name.split_once(' ') {
+        Some((first, rest))
+            if !rest.trim().is_empty()
+                && brands
+                    .iter()
+                    .any(|brand| brand.contains(&first.to_lowercase())) =>
+        {
+            rest.trim().to_owned()
+        }
+        _ => plugin.name.clone(),
+    }
+}
+
+/// `text` cut (with "…") to fit `width` points in `font`.
+fn fitted(painter: &egui::Painter, text: &str, font: &FontId, width: f32) -> String {
+    let fits = |candidate: &str| {
+        painter
+            .layout_no_wrap(candidate.to_owned(), font.clone(), Color32::WHITE)
+            .size()
+            .x
+            <= width
+    };
+    if fits(text) {
+        return text.to_owned();
+    }
+    let mut chars: Vec<char> = text.chars().collect();
+    while !chars.is_empty() {
+        chars.pop();
+        // No space before the ellipsis ("Dragonfly…", not "Dragonfly …").
+        while chars.last().is_some_and(|c| c.is_whitespace()) {
+            chars.pop();
+        }
+        let candidate: String = chars.iter().chain(std::iter::once(&'…')).collect();
+        if fits(&candidate) {
+            return candidate;
+        }
+    }
+    "…".to_owned()
+}
+
 fn short(text: &str, chars: usize) -> String {
     if text.chars().count() <= chars {
         return text.to_owned();
@@ -951,6 +1018,16 @@ pub(super) fn board_origin(track: usize, part: Option<DrumPart>) -> usize {
         .saturating_add(part.map_or(7, DrumPart::index))
 }
 
+/// What a board has besides its blocks.
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct BoardExtras {
+    /// The input trim's and the output's boxes (`None`: a board without them, the
+    /// master's).
+    pub(super) ends: Option<ChainEnds>,
+    /// An empty place's menu offers a plugin (M24, a track's own chain).
+    pub(super) plugins: bool,
+}
+
 /// What the board asked for.
 #[derive(Default)]
 pub(super) struct BoardActions {
@@ -1248,19 +1325,24 @@ fn paint_box(
         }
         None => (rect.center().y - 8.0, rect.center().y + 12.0),
     };
+    // Names are cut to the box's width as drawn (a plugin's name is often long, and
+    // wide letters fill a box sooner than narrow ones).
+    let room = rect.width() - 10.0;
+    let title_font = FontId::proportional(if narrow { 12.0 } else { 13.0 });
     inside.text(
         pos2(rect.center().x, title_y),
         Align2::CENTER_CENTER,
-        short(face.title, if narrow { 5 } else { 12 }),
-        FontId::proportional(if narrow { 12.0 } else { 13.0 }),
+        fitted(painter, face.title, &title_font, room),
+        title_font.clone(),
         text,
     );
     if !face.detail.is_empty() {
+        let detail_font = FontId::proportional(10.0);
         inside.text(
             pos2(rect.center().x, detail_y),
             Align2::CENTER_CENTER,
-            short(face.detail, if narrow { 7 } else { 12 }),
-            FontId::proportional(10.0),
+            fitted(painter, face.detail, &detail_font, room),
+            detail_font,
             tokens.text_weak,
         );
     }
@@ -1341,8 +1423,9 @@ pub(super) fn board(
     selected: usize,
     origin: usize,
     clipboard: Option<&SoundClip>,
-    ends: Option<ChainEnds>,
+    extras: BoardExtras,
 ) -> BoardActions {
+    let BoardExtras { ends, plugins } = extras;
     let tokens = style::tokens(ui);
     let count = BLOCKS.saturating_add(1);
     // The slots left to right, with their widths.
@@ -1597,6 +1680,18 @@ pub(super) fn board(
                             actions.fill = Some((place, choice));
                             ui.close();
                         }
+                    }
+                    if plugins
+                        && block_menu_item(
+                            ui,
+                            BlockChoice::Plugin,
+                            "Plugin",
+                            "A CLAP effect installed on this computer (experimental)",
+                        )
+                        .clicked()
+                    {
+                        actions.fill = Some((place, BlockChoice::Plugin));
+                        ui.close();
                     }
                 });
                 // A right-click on an empty place pastes what the clipboard holds, as a
@@ -2070,6 +2165,8 @@ pub(super) fn block_knobs(
                 moved.changed |= super::amp_knobs::chorus_knobs(ui, block, all_wet);
             }
             BlockChoice::Delay => moved.changed |= super::delay_knobs::delay_knobs(ui, block),
+            // A plugin's parameters have a view of their own (`plugin_view`).
+            BlockChoice::Plugin => {}
             BlockChoice::Cabinet | BlockChoice::Room => {
                 // First the room itself: how long it lasts.
                 if block.choice == BlockChoice::Room {
@@ -2295,6 +2392,8 @@ impl GuitarScoreApp {
                     pending_keys: Vec::new(),
                     rect: None,
                     imported: None,
+                    plugin_filter: String::new(),
+                    plugin_choosing: false,
                 });
             }
         }
@@ -2723,6 +2822,25 @@ impl GuitarScoreApp {
         let output = meters
             .as_ref()
             .map_or_else(Default::default, |meters| meters.chain_output(window.track));
+        // Plugins are offered in a track's own chain (not a drum part's yet), and what
+        // the plugin thread knows of a selected Plugin block is read now: drawing never
+        // waits for it.
+        let plugins_allowed = self.playback.plugins_enabled() && window.part.is_none();
+        let plugin_panel = match (window.part, window.selected.checked_sub(1)) {
+            (None, Some(place)) => {
+                self.plugin_panel(window.track, &tone.chain, place, window.plugin_choosing)
+            }
+            _ => None,
+        };
+        if plugin_panel.is_none() {
+            window.plugin_choosing = false;
+        }
+        if plugin_panel
+            .as_ref()
+            .is_some_and(super::plugin_view::PluginPanel::waiting)
+        {
+            ctx.request_repaint_after(std::time::Duration::from_millis(100));
+        }
         let shown = egui::Window::new(&title)
             .id(egui::Id::unique(WINDOW_ID))
             .title_bar(false)
@@ -2860,10 +2978,13 @@ impl GuitarScoreApp {
                                     window.selected,
                                     board_origin(window.track, window.part),
                                     clipboard.as_ref(),
-                                    Some(ChainEnds {
-                                        input_db: trim_db,
-                                        output_db: chain.output_db,
-                                    }),
+                                    BoardExtras {
+                                        ends: Some(ChainEnds {
+                                            input_db: trim_db,
+                                            output_db: chain.output_db,
+                                        }),
+                                        plugins: plugins_allowed,
+                                    },
                                 );
                                 let mut board = board;
                                 // The board's keys, as the clicks they stand for.
@@ -3110,6 +3231,30 @@ impl GuitarScoreApp {
                                                     &mut actions,
                                                 ) {
                                                     actions.sound = Some(sound);
+                                                }
+                                            }
+                                            Some(place)
+                                                if plugin_panel
+                                                    .as_ref()
+                                                    .is_some_and(|panel| panel.place == place) =>
+                                            {
+                                                if let Some(panel) = &plugin_panel {
+                                                    let edit = super::plugin_view::show(
+                                                        ui,
+                                                        &chain,
+                                                        panel,
+                                                        &mut window.plugin_filter,
+                                                    );
+                                                    if let Some(changed) = edit.chain {
+                                                        actions.chain = Some(changed);
+                                                    }
+                                                    actions.plugin_rescan |= edit.rescan;
+                                                    actions.rebuild |= edit.restart;
+                                                    actions.plugin_editor =
+                                                        edit.editor.map(|open| (panel.place, open));
+                                                    if let Some(choosing) = edit.choosing {
+                                                        window.plugin_choosing = choosing;
+                                                    }
                                                 }
                                             }
                                             Some(place) => {
@@ -3377,6 +3522,30 @@ impl GuitarScoreApp {
         {
             ctx.request_repaint();
         }
+        if actions.plugin_rescan {
+            self.playback.plugins().rescan();
+        }
+        if let Some((place, open)) = actions.plugin_editor {
+            if open {
+                let name = tone
+                    .chain
+                    .blocks
+                    .get(place)
+                    .and_then(|block| block.plugin.as_ref())
+                    .map_or_else(|| "Plugin".to_owned(), |plugin| plugin.name.clone());
+                let title = format!("{name} — {}", self.track_name(track));
+                let scale = f64::from(ctx.pixels_per_point());
+                if let Err(why) = self
+                    .playback
+                    .plugins()
+                    .open_editor((track, place), &title, scale)
+                {
+                    self.notice = Some(why);
+                }
+            } else {
+                self.playback.plugins().close_editor((track, place));
+            }
+        }
         if actions.close {
             self.save_settings();
         } else {
@@ -3465,6 +3634,31 @@ mod tests {
             .collect();
         assert_eq!(board_layout(&slots, WIDTH).wrap, None);
         assert_eq!(board_layout(&slots, MIN_WIDTH).wrap, Some(3));
+    }
+
+    #[test]
+    fn a_plugin_box_leaves_out_the_brand_its_id_names() {
+        let plugin = |name: &str, id: &str| crate::chain_settings::PluginBlock {
+            name: name.to_owned(),
+            id: id.to_owned(),
+            ..Default::default()
+        };
+        assert_eq!(
+            box_name(&plugin(
+                "Dragonfly Room Reverb",
+                "michaelwillis.dragonfly.room"
+            )),
+            "Room Reverb"
+        );
+        // A name whose first word is not a brand stays whole, as does a one-word name.
+        assert_eq!(
+            box_name(&plugin(
+                "Compressor Stereo",
+                "in.lsp-plug.compressor_stereo"
+            )),
+            "Compressor Stereo"
+        );
+        assert_eq!(box_name(&plugin("Dragonfly", "x.dragonfly.y")), "Dragonfly");
     }
 
     #[test]

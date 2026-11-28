@@ -7283,6 +7283,108 @@ each (no-op unless the `test-support` feature is on): a panicking layout shows i
 the edit that caused it stands and is journaled, and the next edit lays out again; a
 panicking drawing shows its notice and the next frame draws.
 
+## 2026-11-26 — M24 step 1: hosting a CLAP effect, headless
+
+M24 is the current milestone (owner). The owner approved `unsafe` for plugin hosting in
+one isolated crate, and the clack crates (now on crates.io). Plugin editors are in again,
+as floating windows of the host process (X11 through XWayland on Linux). Design note:
+`docs/plugin-hosting.md`.
+
+New crate `gscore-plugin` (layer 2, native only): `default_dirs`/`bundles_in` find `.clap`
+libraries (CLAP's folders, `CLAP_PATH` first, depth and count capped), `Library` opens one
+and lists its `PluginInfo`s, `Effect` makes a plugin with stereo or mono ports (parameters,
+value texts, settings blob capped at 64 MiB, latency, the plugin's requests and log), and
+`Processor` runs sound through it in place: split into blocks, parameter changes as
+events, mono plugins given the mix, side-chain ports silence, a failure bypasses it from
+then on. The only `unsafe` is the `PluginEntry::load` block in `src/library.rs` (and the
+test plugin's exported entry). The crate copies the workspace lints with `unsafe_code =
+"deny"`; `cargo xtask layers` (`unsafe_check.rs`) fails if the copy drifts or another file
+allows `unsafe_code`.
+
+Tests use our own test plugin (`examples/test_plugin.rs`, a gain effect with a parameter,
+settings and 64 frames of latency, built as a cdylib by `cargo test`): listing, sound and
+parameter, settings round trip, restarts at three rates, missing and junk libraries.
+`gscore-cli plugins [--check] [PATHS]` lists the installed plugins and runs every effect.
+By hand on 2026-11-26: all 4 Dragonfly reverbs and the 179 LSP effects (198 plugins in one
+library) start, process a second of sound, and save and load their settings (1.4 s for
+all of LSP).
+
+Open: step 2, the plugin block in a sound chain (plugin thread, choosing a plugin, egui
+parameter view, the blob with the tone, latency made up, offline WAV export).
+
+## 2026-11-26 — M24 step 2a-2c: plugins in a track's sound chain
+
+- **2a, the chain:** `gscore-guitar` gets `ExternalSource`/`ExternalBlock` and
+  `BlockKind::External`. The chain's processing moved to `chain_run.rs` and runs in
+  stretches around external blocks (whole buffers, stereo after them, NaN never fed in).
+  Output of chains without one is bit-identical (hashed over every block kind, mono and
+  stereo, before and after). Engine bench: 328 ms per second of audio (336 before; budget
+  500).
+- **2b, the plumbing:** `gscore_plugin::PluginThread` (one thread owns every plugin;
+  start, stop, describe with values, scan; panics in a request caught) and, native only,
+  `gscore_audio::{PluginSource, PluginControl}`. Tests with the test plugin: a chain
+  playing it, its gain changed while it plays, two chains sharing a control, saved
+  settings loaded, a missing library reported and the sound passed.
+- **2c, the app:** Settings › Audio I/O "CLAP plugins (experimental)" (off by default).
+  The Sound chain board's "+" menu offers "Plugin" in a track's chain; the block lists the
+  installed effects, then the chosen one's parameters (`app/plugin_view.rs`; plugin state in
+  `plugins.rs`, a stand-in for the browser). The tone saves `PluginBlock` (library, id,
+  name, maker, settings blob in base64, parameters set). A slider sends the value to the
+  playing plugin through its control; another plugin rebuilds the chain. New plug symbol
+  in `block_symbols.png`. Looked at offscreen with Dragonfly Room Reverb: list of the four
+  Dragonfly reverbs, then 17 parameters.
+- Open: latency compensation, WAV export, the master, buses and drum parts, the plugin's
+  own value texts, and the owner's look and listen.
+
+## 2026-11-27 — M24: plugin latency made up; box names fit
+
+- **Box names** (owner: the text did not fit the box): titles and details on the Sound
+  chain board are cut to the box's drawn width instead of a character count, and a
+  plugin's box leaves out a leading brand word its id names ("Room Reverb"). Snapshots
+  changed only in the first box's second line.
+- **Latency compensation:** `ExternalBlock::latency`, `Chain::latency` (blocks that play),
+  a delay line per strip after its chain and one for the click (`compensation.rs`, up to
+  8192 frames), `Meters::compensation`, added to `SynthPlayer::latency` for MIDI-out
+  tracks. Test (`test_compensation.rs`): two tracks, one through a block 300 frames late:
+  both notes start on the same frame, 300 frames after the plain mix; bypassed, nothing is
+  held back. Engine bench unchanged by it (408 ms with and without on today's machine;
+  yesterday's 328 was a cooler run).
+- **Flaky test fixed:** `stop_goes_back_to_where_playback_started_when_asked` failed about
+  one run in three, with or without these changes: `harness.run()` after Space gave up
+  while the toolbar repainted for the playing position. Now a step.
+
+## 2026-11-27 — M24 step 3: every plugin in a process of its own
+
+- `gscore_plugin::remote` (app side) and `serve` (host side), messages in `wire.rs`. The
+  app binary serves as the host with `--plugin-host`; `guitarscore-plugin-host` is the same
+  as a program of its own (tests). Pipes only, no new `unsafe`.
+- The audio thread hands 64-frame blocks over bounded channels and takes them back 8
+  blocks later (512 frames, added to the plugin's latency and made up); a late block is
+  silence. Offline (WAV export) each block is waited for. Found while testing: the reader
+  reused the audio side's returned packets for its answers, so nothing went back to the
+  free pool and every block after the 24th was dropped; answers now get new packets.
+- A watchdog thread (its first place, the writer, blocked on the full pipe of a hung host)
+  stops a host silent for 2 s; a crash, a hang or nonsense bypasses the plugin with the
+  reason, and the block offers Restart. Describe and scan run in hosts of their own.
+- The in-app plugin thread (`thread.rs`) is gone: nothing used it any more.
+- Tests (`test_remote.rs`): sound back at the stated latency, offline, a crash (the test
+  plugin's Crash switch aborts its process) and a hang (Hang switch) each noticed and
+  bypassed, describe, scan, errors. `cargo test --test x` alone does not rebuild the test
+  plugin (an example): run the package's tests.
+
+## 2026-11-27 — M24 step 4: a plugin's own editor in a floating window
+
+Owner: plugin editors are needed before testing, and VST3. Dragonfly and LSP both offer a
+floating X11 editor of their own, so GuitarScore draws none: the host asks for it and keeps
+it alive with the timers and file descriptors the plugin registers (`editor.rs`; host
+handlers in `host.rs`). The host process now has a reader, a main and an audio thread
+(`serve.rs`). Messages `OpenEditor`, `CloseEditor`, `EditorOpened`, `EditorClosed`,
+`State`. The editor's settings come back once a second when they changed, and on closing;
+the app writes them into the tone (one undo step) without making the chain again
+(`Playback::accept_plugin_state`). The Plugin block has Open/Close editor. Tested: a plugin
+without an editor answers why; the rest needs a display (owner).
+VST3 decided: `vst3` bindings + own host code, its unsafe in the VST3 module.
+
 ## 2026-11-28 — M22: the bass strings fitted to the owner's bass
 
 The owner's bass reference recordings (a five-string bass, DI and clean reamps, outside the

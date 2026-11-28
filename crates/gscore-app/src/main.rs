@@ -17,6 +17,14 @@ use gscore_app::{APP_ICON, GuitarScoreApp, Settings};
 
 #[cfg(not(target_arch = "wasm32"))]
 fn main() -> ExitCode {
+    // Started by GuitarScore itself to run one plugin apart from the app (M24): no window,
+    // no settings, just the requests on stdin.
+    if std::env::args_os().nth(1).as_deref() == Some(gscore_plugin::remote::HOST_FLAG.as_ref()) {
+        let input = std::io::BufReader::new(std::io::stdin());
+        let output = std::io::BufWriter::new(std::io::stdout());
+        let code = gscore_plugin::serve(input, output);
+        return ExitCode::from(u8::try_from(code).unwrap_or(1));
+    }
     if let Some(dir) = gscore_session::default_crash_dir() {
         gscore_session::install_panic_hook(dir);
     }
