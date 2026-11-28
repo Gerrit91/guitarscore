@@ -89,7 +89,10 @@ pub(crate) fn read_gp_stylesheet(data: &[u8]) -> Option<crate::model::page::Styl
 
 /// Reads a .gp (GP7+) file, returning the parsed GPIF plus any embedded
 /// backing-track audio found under `Content/Assets/` (e.g. `*.mp3`).
-pub(crate) fn read_gp_with_audio(data: &[u8]) -> GpResult<(Gpif, Option<Vec<u8>>)> {
+/// An embedded audio asset: its path in the archive and its bytes.
+type EmbeddedAudio = (String, Vec<u8>);
+
+pub(crate) fn read_gp_with_audio(data: &[u8]) -> GpResult<(Gpif, Option<EmbeddedAudio>)> {
     let mut zip = ZipArchive::new(Cursor::new(data)).map_err(|e| format!("Zip error: {e}"))?;
     let file = zip
         .by_name("Content/score.gpif")
@@ -102,13 +105,15 @@ pub(crate) fn read_gp_with_audio(data: &[u8]) -> GpResult<(Gpif, Option<Vec<u8>>
     // GuitarScore addition: keep each track's `<Sounds>` and `<AudioEngineState>`
     // verbatim, which the serde model does not hold.
     gpif.track_raw = crate::io::gpif::capture_track_raw(&contents);
-    (gpif.audio_tracks_raw, gpif.score_views_raw) =
-        crate::io::gpif::capture_gpif_sections(&contents);
+    let sections = crate::io::gpif::capture_gpif_sections(&contents);
+    (gpif.audio_tracks_raw, gpif.score_views_raw) = (sections.audio_tracks, sections.score_views);
+    gpif.assets_raw = sections.assets;
+    gpif.backing_track_raw = sections.backing_track;
     gpif.staff_libraries = crate::io::gpif::capture_staff_libraries(&contents);
 
     // Embedded backing track: first audio asset under Content/Assets/.
     // (zip entries can only be read once, so re-open the archive.)
-    let mut audio: Option<Vec<u8>> = None;
+    let mut audio: Option<(String, Vec<u8>)> = None;
     if let Ok(mut zip) = ZipArchive::new(Cursor::new(data)) {
         for i in 0..zip.len() {
             let Ok(entry) = zip.by_index(i) else {
@@ -117,10 +122,14 @@ pub(crate) fn read_gp_with_audio(data: &[u8]) -> GpResult<(Gpif, Option<Vec<u8>>
             let Ok(name) = entry.name().map(|name| name.into_owned()) else {
                 continue;
             };
-            if name.starts_with("Content/Assets/") && name.ends_with(".mp3") {
+            if name.starts_with("Content/Assets/")
+                && [".mp3", ".ogg", ".wav", ".m4a", ".flac"]
+                    .iter()
+                    .any(|extension| name.to_ascii_lowercase().ends_with(extension))
+            {
                 // GuitarScore fix: bounded read (was `read_to_end` without a limit).
                 if let Ok(buf) = read_limited(entry, "embedded audio") {
-                    audio = Some(buf);
+                    audio = Some((name, buf));
                 }
                 break;
             }
@@ -346,7 +355,10 @@ pub(crate) fn read_gpx(data: &[u8]) -> GpResult<Gpif> {
     // GuitarScore addition: keep each track's `<Sounds>` and `<AudioEngineState>`
     // verbatim (see `capture_track_raw`).
     gpif.track_raw = crate::io::gpif::capture_track_raw(xml_str);
-    (gpif.audio_tracks_raw, gpif.score_views_raw) = crate::io::gpif::capture_gpif_sections(xml_str);
+    let sections = crate::io::gpif::capture_gpif_sections(xml_str);
+    (gpif.audio_tracks_raw, gpif.score_views_raw) = (sections.audio_tracks, sections.score_views);
+    gpif.assets_raw = sections.assets;
+    gpif.backing_track_raw = sections.backing_track;
     gpif.staff_libraries = crate::io::gpif::capture_staff_libraries(xml_str);
     Ok(gpif)
 }

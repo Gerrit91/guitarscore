@@ -229,6 +229,14 @@ pub struct Staff {
     pub kept: StaffKept,
 }
 
+/// GuitarScore addition: a staff's partial-capo string flags, as written: the child
+/// element's name (`Bitset` or `Flags`) and its text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PartialCapoFlags {
+    pub element: String,
+    pub value: String,
+}
+
 /// GuitarScore addition: the parts of a GP7 staff's `<Properties>` that GuitarScore does
 /// not model, kept so a save writes them back: a partial capo, a tuning shown with flats,
 /// the tuning's name, instrument and label visibility, and the track's whole chord and
@@ -237,8 +245,10 @@ pub struct Staff {
 pub struct StaffKept {
     /// `PartialCapoFret`'s `<Fret>`, if the file has one.
     pub partial_capo_fret: Option<i32>,
-    /// `PartialCapoStringFlags`'s `<Bitset>` text.
-    pub partial_capo_flags: Option<String>,
+    /// `PartialCapoStringFlags`: which strings the partial capo covers. Guitar Pro 8
+    /// writes a `<Bitset>`, Guitar Pro 7 a `<Flags>` number; the element name is kept so a
+    /// save writes the same form.
+    pub partial_capo_flags: Option<PartialCapoFlags>,
     /// Whether the staff has a `<TuningFlat><Enable/></TuningFlat>`.
     pub tuning_flat: bool,
     /// Whether the tuning has a `<Flat></Flat>` child (a tuning shown with flats).

@@ -76,9 +76,6 @@ impl SongChordOps for Song {
                 self.read_new_format_chord_v4(data, seek, &mut c)?;
             }
         } else {
-            if self.version.number.0 == 3 {
-                read_byte(data, seek)?;
-            }
             self.read_old_format_chord(data, seek, &mut c)?;
         }
         Ok(c)
@@ -92,9 +89,14 @@ impl SongChordOps for Song {
     ) -> GpResult<()> {
         chord.name = read_int_byte_size_string(data, seek)?;
         // Ints that do not fit are truncated, as Guitar Pro does with this metadata.
-        chord.first_fret = Some(low_u8(read_int(data, seek)?));
-        for _ in 0..6 {
-            chord.strings.push(low_i8(read_int(data, seek)?));
+        let first_fret = read_int(data, seek)?;
+        chord.first_fret = Some(low_u8(first_fret));
+        // The per-string frets are only written when the diagram has a base fret; a chord
+        // with none (a name only) ends here (Guitar Pro 3 writes such chords).
+        if first_fret > 0 {
+            for _ in 0..6 {
+                chord.strings.push(low_i8(read_int(data, seek)?));
+            }
         }
         Ok(())
     }
@@ -141,8 +143,12 @@ impl SongChordOps for Song {
 
     fn write_old_format_chord(&self, data: &mut Vec<u8>, chord: &Chord) {
         write_int_byte_size_string(data, &chord.name);
-        write_i32(data, chord.first_fret.map_or(0, i32::from));
-        write_frets(data, chord, 6);
+        let first_fret = chord.first_fret.map_or(0, i32::from);
+        write_i32(data, first_fret);
+        // Mirrors `read_old_format_chord`: a diagram with no base fret has no frets.
+        if first_fret > 0 {
+            write_frets(data, chord, 6);
+        }
     }
 
     fn write_chord_v4(&self, data: &mut Vec<u8>, beat: &Beat) {

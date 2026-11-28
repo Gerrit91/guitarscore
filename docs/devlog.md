@@ -7491,3 +7491,53 @@ saved sounds get their kind's style.
   box inside the row (`test_song_grid`). Practice, layout and the workspace pass
   `cargo xtask ci`. Snapshots regenerated: the grid's stomp box in every window, and the
   amp's fourth voice from the earlier M22 commit, which had gone stale on 2026-11-24.
+
+## 2026-11-28 — Saving destroys nothing: alphaTab's 226 files open and save unchanged
+
+- Checked the save against alphaTab's test corpus
+  (`~/git/github.com/CoderLine/alphaTab/packages/alphatab/test-data`, not committed):
+  18 GP3, 23 GP4, 49 GP5, 36 GPX, 50 GP7 and 50 GP8 files. Every one opens and saves as
+  GP7 with no song difference (`gscore-cli convert`); the GP7 and GP8 files also match
+  their original `score.gpif` element for element (`gscore-cli audit`: 0 new losses, 0
+  known losses). The owner's `testdata/basic` files round trip in their own formats too.
+- Files that could not open before: GP8's empty `<PrimaryChannel />` (two files), GP8's
+  `<Name>` between a staff's properties (the whole file failed as a duplicate `Property`
+  field), a fractional note string in a damaged GP8 file, GP3's old-format chords (wrong
+  length), and a GP5 whose alternate-ending byte was read before the marker instead of
+  after the beams (every following header byte shifted; its section and key signature came
+  out wrong).
+- Kept and written back: a bar's octave sign, placeholder beats, unresolved chord
+  references, stem directions, timers, GP7 `MIDISettings`, the pickup-bar flag,
+  `PartialCapoStringFlags` in both GP7 (`Flags`) and GP8 (`Bitset`) form, tempo changes at
+  their exact in-bar positions (including ones a damaged file points past the last bar),
+  the first bar's own tempo, GP8 sync points with their musical position, and GP8's
+  `<Assets>`/`<BackingTrack>` and embedded audio file (written back to the path its
+  `<Assets>` names; a hostile path is refused).
+- GPIF's three-point bend and whammy cannot hold a GP3-5 many-point shape or the GP3-5
+  bend kind; both go in `GuitarScoreBend`/`GuitarScoreWhammy` properties, so our own save
+  keeps them and Guitar Pro gets the three-point approximation. The three points now use
+  the peak nearest the middle as the middle, so a prebend held and released reads back as
+  one.
+- Rest notes in GP3-5 (a rest stored as a note, alone or beside real notes) are read as
+  rests, and a note-less "normal" beat becomes a rest, so neither sounds on the way out.
+  Grace beats still fold: stem directions (layout only) no longer block the fold.
+- Numbers: `cargo xtask ci` passes; `gscore-cli audit` on GP7 and GP8 shows 0 losses;
+  all 226 alphaTab files convert to GP7 without a song difference; `gscore-gp` has 134
+  tests, including the new `fidelity_tests`. The tuxguitar and PowerTab formats were not
+  added (no local checkout or sample files; a separate format reader is its own task).
+
+## 2026-11-28 — Review of the save fidelity work
+
+- Checked the GP5 measure-header change against files saved in two formats: the corpus's
+  GP5/GP7 pairs agree bar for bar, and `testdata/basic/staff.gp5` now matches `staff.gp`
+  (its third bar was read with a garbage alternate ending, 252, and the wrong key).
+- Fixed: our own bend and whammy shape properties overrode a bend or whammy changed in
+  Guitar Pro later (if Guitar Pro keeps properties it does not know); they now carry the
+  three values Guitar Pro was given and count only while the file still has them. An
+  in-bar tempo change was kept twice (on its beat and verbatim), and the verbatim copy
+  won over an edit; only what no beat can take is kept verbatim now. An unknown element
+  inside `<Properties>` no longer makes a file unreadable. Tests for all three, and for
+  the shape properties themselves (they had none).
+- Rechecked after the fixes: `gscore-cli audit` on the corpus's GP7/GP8 files, the owner's
+  testdata and the band files (165 files): 0 losses; all 243 corpus and testdata files
+  convert to GP7 without a song difference.

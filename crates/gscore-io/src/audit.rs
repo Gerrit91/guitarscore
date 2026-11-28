@@ -166,6 +166,12 @@ const VERDICTS: &[(&str, Verdict)] = &[
     ),
     ("Track <Lyrics>", Verdict::Rebuilt("a track without lyrics")),
     (
+        "Beat <Lyrics>",
+        Verdict::Rebuilt(
+            "an empty lyrics block on a beat (a line with text counts as Lyrics text)",
+        ),
+    ),
+    (
         "Automation <Type>",
         Verdict::Rebuilt("an automation's fields (its kind counts as Automation type)"),
     ),

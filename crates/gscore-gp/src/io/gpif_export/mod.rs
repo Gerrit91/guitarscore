@@ -28,6 +28,8 @@ struct BarXml {
     voices: String,
     simile: Option<String>,
     clef: &'static str,
+    /// The bar's octave sign (Guitar Pro's `clefOttava`), kept as written.
+    ottava: Option<String>,
     properties: Vec<XProperty>,
 }
 
@@ -116,6 +118,9 @@ impl WriteGpifInGpifStringOrder for Song {
         let num_tracks = self.tracks.len();
         let track_ids: Vec<String> = (0..num_tracks).map(|i| i.to_string()).collect();
         xml.push_str("<MasterTrack>");
+        if self.anacrusis {
+            xml.push_str("<Anacrusis />");
+        }
         xml.push_str(&format!("<Tracks>{}</Tracks>", track_ids.join(" ")));
         xml.push_str("<Automations>");
         // Bar-0 tempo (always); GuitarScore addition: its name (`<Text>`), when the file
@@ -125,9 +130,19 @@ impl WriteGpifInGpifStringOrder for Song {
             .as_deref()
             .map(|text| format!("<Text>{}</Text>", cdata(text)))
             .unwrap_or_default();
+        // The first bar's tempo is the song's, unless the file gave the bar its own (a
+        // `Tempo` automation at position 0 that differs from the song header).
+        let first_tempo = self
+            .measure_headers
+            .first()
+            .map_or(0, |header| header.tempo);
+        let bar0_tempo = if first_tempo > 0 {
+            first_tempo
+        } else {
+            i32::from(self.tempo)
+        };
         xml.push_str(&format!(
-            "<Automation><Type>Tempo</Type><Linear>false</Linear><Bar>0</Bar><Position>0</Position><Visible>true</Visible>{tempo_text}<Value>{} 2</Value></Automation>",
-            self.tempo
+            "<Automation><Type>Tempo</Type><Linear>false</Linear><Bar>0</Bar><Position>0</Position><Visible>true</Visible>{tempo_text}<Value>{bar0_tempo} 2</Value></Automation>"
         ));
         // Per-measure tempo changes
         for (i, mh) in self.measure_headers.iter().enumerate() {
@@ -158,10 +173,54 @@ impl WriteGpifInGpifStringOrder for Song {
                 ));
             }
         }
-        // GuitarScore addition: tempo changes inside a bar, at their position in it.
+        // GuitarScore addition: tempo changes inside a bar exactly where the file had them
+        // (even where no beat starts, which the beat-based list below cannot place).
+        for (i, mh) in self.measure_headers.iter().enumerate() {
+            for (position, tempo) in &mh.mid_tempos {
+                xml.push_str(&format!(
+                    "<Automation><Type>Tempo</Type><Value>{tempo} 2</Value><Bar>{i}</Bar><Position>{position}</Position></Automation>"
+                ));
+            }
+        }
+        // Tempo automations a damaged file pointed past the last bar, kept as written.
+        for (bar, position, tempo) in &self.orphan_tempos {
+            xml.push_str(&format!(
+                "<Automation><Type>Tempo</Type><Linear>false</Linear><Bar>{bar}</Bar><Position>{position}</Position><Visible>false</Visible><Value>{tempo} 2</Value></Automation>"
+            ));
+        }
+        // Tempo changes an edit put on a beat, which the kept list does not already hold.
         for (bar, position, tempo) in gpif_import::tempo::mid_bar_tempos(self) {
+            let known = self.measure_headers.get(bar).is_some_and(|mh| {
+                mh.mid_tempos
+                    .iter()
+                    .any(|(other, _)| (f64::from(*other) - position).abs() < 1e-4)
+            });
+            if known {
+                continue;
+            }
             xml.push_str(&format!(
                 "<Automation><Type>Tempo</Type><Value>{tempo} 2</Value><Bar>{bar}</Bar><Position>{position}</Position></Automation>"
+            ));
+        }
+        // GuitarScore addition: GP8's audio sync anchors, written back as read (they tie
+        // the score to the embedded backing track).
+        for sync in &self.sync_points {
+            let mut value = format!(
+                "<BarIndex>{}</BarIndex><BarOccurrence>{}</BarOccurrence>",
+                sync.bar_index, sync.bar_occurrence
+            );
+            if let Some(tempo) = sync.modified_tempo {
+                value.push_str(&format!("<ModifiedTempo>{tempo}</ModifiedTempo>"));
+            }
+            if let Some(tempo) = sync.original_tempo {
+                value.push_str(&format!("<OriginalTempo>{tempo}</OriginalTempo>"));
+            }
+            if let Some(offset) = sync.frame_offset {
+                value.push_str(&format!("<FrameOffset>{offset}</FrameOffset>"));
+            }
+            xml.push_str(&format!(
+                "<Automation><Type>SyncPoint</Type><Linear>false</Linear><Bar>{}</Bar><Position>{}</Position><Visible>true</Visible><Value>{value}</Value></Automation>",
+                sync.bar, sync.position
             ));
         }
         xml.push_str("</Automations>");
@@ -193,9 +252,9 @@ impl WriteGpifInGpifStringOrder for Song {
             xml.push_str(&format!("<RSE><Master>{master_effects}</Master></RSE>"));
         }
         xml.push_str("</MasterTrack>");
-        // GuitarScore addition: GP8's audio tracks, kept verbatim.
-        if let Some(audio_tracks) = &self.gpif_audio_tracks {
-            xml.push_str(audio_tracks);
+        // GuitarScore addition: GP8's backing-track timeline, kept verbatim.
+        if let Some(backing_track) = &self.gpif_backing_track {
+            xml.push_str(backing_track);
         }
 
         // Tracks
@@ -631,6 +690,7 @@ impl WriteGpifInGpifStringOrder for Song {
                         voices: voice_ids.join(" "),
                         simile: measure.simile_mark.clone(),
                         clef,
+                        ottava: measure.clef_ottava.clone(),
                         properties: measure.x_properties.clone(),
                     });
                 }
@@ -753,10 +813,11 @@ impl WriteGpifInGpifStringOrder for Song {
         // GuitarScore fix: the simile mark is stored, not parsed back out of a string (the
         // slicing could panic on a quote in the value), and it is escaped.
         for bar in &bars {
-            xml.push_str(&format!(
-                "<Bar id=\"{}\"><Clef>{}</Clef><Voices>{}</Voices>",
-                bar.id, bar.clef, bar.voices
-            ));
+            xml.push_str(&format!("<Bar id=\"{}\"><Clef>{}</Clef>", bar.id, bar.clef));
+            if let Some(ottava) = &bar.ottava {
+                xml.push_str(&format!("<Ottavia>{}</Ottavia>", escape_xml(ottava)));
+            }
+            xml.push_str(&format!("<Voices>{}</Voices>", bar.voices));
             if let Some(simile) = &bar.simile {
                 xml.push_str(&format!("<SimileMark>{}</SimileMark>", escape_xml(simile)));
             }
@@ -795,6 +856,11 @@ impl WriteGpifInGpifStringOrder for Song {
         }
         xml.push_str("</Rhythms>");
 
+        // GuitarScore addition: GP8's backing-track assets, kept verbatim (their embedded
+        // file is written into the archive beside this XML).
+        if let Some(assets) = &self.gpif_assets {
+            xml.push_str(assets);
+        }
         // GuitarScore addition: Guitar Pro's score views, kept verbatim.
         if let Some(score_views) = &self.gpif_score_views {
             xml.push_str(score_views);
@@ -1061,8 +1127,10 @@ fn staff_block_properties(
     }
     if let Some(flags) = &kept.partial_capo_flags {
         xml.push_str(&format!(
-            "<Property name=\"PartialCapoStringFlags\"><Bitset>{}</Bitset></Property>",
-            escape_xml(flags)
+            "<Property name=\"PartialCapoStringFlags\"><{}>{}</{}></Property>",
+            escape_xml(&flags.element),
+            escape_xml(&flags.value),
+            escape_xml(&flags.element)
         ));
     }
     if has_tuning {

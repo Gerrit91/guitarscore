@@ -56,10 +56,19 @@ pub(super) fn build_note_xml(
     {
         // As Guitar Pro writes a bent note: flagged, then its shape.
         s.push_str("<Property name=\"Bended\"><Enable /></Property>");
-        let middle = bend
-            .points
-            .iter()
-            .max_by_key(|p| i16::from(p.value).abs_diff(i16::from(first.value)))
+        // GPIF's bend has three points. The middle one is the peak (the largest movement
+        // from zero), nearest the middle of the note when several points share it: a
+        // prebend held flat and released keeps its peak that way, instead of picking the
+        // release and reading back as a plain release.
+        let magnitude = |point: &BendPoint| i16::from(point.value).unsigned_abs();
+        let peak = bend.points.iter().map(magnitude).max();
+        let middle = peak
+            .and_then(|peak| {
+                bend.points
+                    .iter()
+                    .filter(|point| magnitude(point) == peak)
+                    .min_by_key(|point| point.position.abs_diff(BEND_EFFECT_MAX_POSITION / 2))
+            })
             .unwrap_or(first);
         let value = |p: &BendPoint| f64::from(p.value) * f64::from(GP_BEND_SEMITONE);
         let offset =
@@ -77,6 +86,25 @@ pub(super) fn build_note_xml(
                 "<Property name=\"{name}\"><Float>{number:.6}</Float></Property>"
             ));
         }
+        // GuitarScore addition: GPIF's three points and the model's bend kind do not hold
+        // every GP3-5 shape (a many-point bend) or the kind (prebend release against
+        // release). The whole bend goes in a property of our own so our own save keeps it;
+        // Guitar Pro reads the three-point approximation above.
+        let shape = bend
+            .points
+            .iter()
+            .map(|point| format!("{}:{}", point.position, point.value))
+            .collect::<Vec<_>>()
+            .join(" ");
+        // With the three values Guitar Pro gets, so a bend changed in Guitar Pro is not
+        // overridden by this copy (see `split_shape_stamp`).
+        s.push_str(&format!(
+            "<Property name=\"GuitarScoreBend\"><Text>{} {shape} @ {} {} {}</Text></Property>",
+            from_bend_type(&bend.kind),
+            first.value,
+            middle.value,
+            last.value
+        ));
     }
 
     if !note.effect.slides.is_empty() {

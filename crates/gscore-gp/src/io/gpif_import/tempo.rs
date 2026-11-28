@@ -59,6 +59,7 @@ pub(super) fn place_mid_bar_tempos(song: &mut Song, changes: &[(usize, f64, u16)
                 && next.tempo <= 0
             {
                 next.tempo = i32::from(tempo);
+                forget_kept(song, bar, position);
             }
             continue;
         }
@@ -84,7 +85,20 @@ pub(super) fn place_mid_bar_tempos(song: &mut Song, changes: &[(usize, f64, u16)
                 value: tempo,
                 ..MixTableItem::default()
             });
+            forget_kept(song, bar, position);
         }
+    }
+}
+
+/// A tempo change placed on a beat (or on the next bar) is the song's from now on: the
+/// copy kept with its exact position in the bar's `mid_tempos` goes, or an edit of the
+/// beat's tempo would be saved with the old one beside it (and the old one would win).
+/// What stays there is only what no beat could take.
+fn forget_kept(song: &mut Song, bar: usize, position: f64) {
+    if let Some(header) = song.measure_headers.get_mut(bar) {
+        header
+            .mid_tempos
+            .retain(|(kept, _)| (f64::from(*kept) - position).abs() >= SLACK);
     }
 }
 
@@ -110,6 +124,12 @@ pub(crate) fn mid_bar_tempos(song: &Song) -> Vec<(usize, f64, u16)> {
                         continue;
                     }
                     let position = f64::from(start) / length;
+                    // GPIF positions are a fraction of the bar in `[0, 1)`; a beat past
+                    // the end of an overfull bar would otherwise be written out of range
+                    // and read back as the next bar's tempo.
+                    if !(0.0..1.0).contains(&position) {
+                        continue;
+                    }
                     let known = changes.iter().any(|&(other_bar, other, _)| {
                         other_bar == bar && (other - position).abs() < SLACK
                     });

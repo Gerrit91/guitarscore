@@ -14,7 +14,7 @@ use crate::model::{
     enums::MeasureClef,
     headers::MeasureHeader,
     measure::Measure,
-    track::{Staff, StaffKept},
+    track::{PartialCapoFlags, Staff, StaffKept},
 };
 
 use crate::io::FORTE;
@@ -34,8 +34,19 @@ pub(super) fn kept_staff(
     let tuning = find("Tuning");
     StaffKept {
         partial_capo_fret: find("PartialCapoFret").and_then(|property| property.fret),
-        partial_capo_flags: find("PartialCapoStringFlags")
-            .and_then(|property| property.bitset.clone()),
+        // GP8 writes a `<Bitset>`, GP7 a `<Flags>`; keep whichever the file has.
+        partial_capo_flags: find("PartialCapoStringFlags").and_then(|property| {
+            let bitset = property.bitset.clone().map(|value| PartialCapoFlags {
+                element: "Bitset".to_owned(),
+                value,
+            });
+            bitset.or_else(|| {
+                property.flags.map(|value| PartialCapoFlags {
+                    element: "Flags".to_owned(),
+                    value: value.to_string(),
+                })
+            })
+        }),
         tuning_flat: find("TuningFlat")
             .and_then(|property| property.enable.as_ref())
             .is_some(),
@@ -111,6 +122,7 @@ pub(super) fn measures(
             // GuitarScore addition: Guitar Pro's layout properties for this bar (the
             // design mode's width scale), kept verbatim.
             measure.x_properties = xproperties(bar.x_properties.as_ref());
+            measure.clef_ottava = bar.ottavia.clone();
             measure.has_clef = bar.clef.is_some();
             measure.clef = match bar.clef.as_deref() {
                 Some("F4") => MeasureClef::Bass,
@@ -131,12 +143,18 @@ pub(super) fn measures(
                         };
                         let mut beat =
                             convert_beat(g_beat, &lookup.rhythms, &lookup.notes, &mut velocity);
-                        if let Some(id) = g_beat
-                            .chord
-                            .as_deref()
-                            .and_then(|id| id.trim().parse::<i32>().ok())
-                        {
-                            beat.chord_diagram = diagrams.get(&id).cloned();
+                        if let Some(raw) = g_beat.chord.as_deref() {
+                            let diagram = raw
+                                .trim()
+                                .parse::<i32>()
+                                .ok()
+                                .and_then(|id| diagrams.get(&id).cloned());
+                            match diagram {
+                                Some(diagram) => beat.chord_diagram = Some(diagram),
+                                // A reference whose diagram is not in the collection (or is
+                                // not an id at all): keep it as written so a save keeps it.
+                                None => beat.kept.chord_reference = Some(raw.to_owned()),
+                            }
                         }
                         voice.beats.push(beat);
                     }

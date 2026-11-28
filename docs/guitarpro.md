@@ -406,3 +406,61 @@ Code comments mark changed spots with "GuitarScore". Each fix could be offered u
     kept (`MeasureHeader::end_tempos`), and a grace beat carrying kept data is no longer
     folded into the next note (`fold_grace_beats`), so its `<Variation>` survives. Tests in
     `gpif_export/repeat_tests.rs`.
+54. Save fidelity across alphaTab's test files (`src/io/gpif/{mod,bars}.rs`,
+    `src/io/gpif_import/{mod,beats,notes,helpers,staves,tempo}.rs`,
+    `src/io/gpif_export/{mod,beats,notes}.rs`, `src/io/gpx/{mod,write}.rs`,
+    `src/io/beat/read.rs`, `src/io/chord.rs`, `src/io/headers/{mod,write}.rs`,
+    `src/io/track.rs`, `src/model/{song,beat,headers,measure,track,grace}.rs`,
+    `src/io/audit.rs`, 2026-11-28): every one of alphaTab's 226 GP3-8 test files now opens,
+    saves as GP7 and matches its song; the GP7 and GP8 files also match their original
+    `score.gpif` element for element. Fixes:
+    - **Files that could not open:** an empty `<PrimaryChannel />`/`<SecondaryChannel />`
+      (GP8 writes them) failed the whole file (`optional_integer`); a `<Name>` between a
+      staff's `<Property>` elements (GP8) was read as a duplicate `Property` field
+      (`PropertiesChild` collects the children in order); a fractional note `<String>`
+      (`-2.5`) failed the file (`lenient_integer` truncates it). GP3's old-format chords
+      read their per-string frets even when the diagram had no base fret, and GP3/4/5 read
+      an extra byte before the name; the name is an int-byte-size string, and the frets
+      only follow a base fret > 0.
+    - **GP5 measure headers:** the alternate-ending mask was read before the marker (where
+      GP3/4 keep it) instead of after the beams, shifting every following byte; reading
+      and writing follow this order now.
+    - **GP3-5 beats:** a rest stored as a note (`NoteType::Rest`, alone or beside real
+      notes) is dropped and the beat becomes a rest, and a "normal" beat with no notes
+      becomes a rest, so it neither sounds on the way out nor changes kind on a save. A
+      whammy whose points do not move is no effect.
+    - **Kept and written back:** a bar's octave sign (`<Bar><Ottavia>`, Guitar Pro's
+      `clefOttava`, `Measure::clef_ottava`); `<PlaceHolder />`, an unresolved `<Chord>`
+      reference, the four stem-direction elements and `<Timer>` on a beat
+      (`GpifBeatKept`); GP7's `<MIDISettings>` (read as its `<MidiConnection>` and kept in
+      `gpif_playback`); `<Anacrusis />` (`Song::anacrusis`); `PartialCapoStringFlags` in
+      either form (`<Bitset>`, GP8, or `<Flags>`, GP7, `PartialCapoFlags`); tempo
+      automations inside a bar at their exact positions, also where no beat starts
+      (`MeasureHeader::mid_tempos`), and ones a damaged file points past the last bar
+      (`Song::orphan_tempos`); the first bar's own tempo (it was overwritten by the song
+      tempo); GP8's sync points (`Song::sync_points`, now with their `<Bar>`/`<Position>`);
+      GP8's `<Assets>`, `<BackingTrack>` and the embedded audio file, written back to the
+      path its `<Assets>` names (checked so a hostile path cannot escape `Content/`)
+      (`Song::gpif_assets`, `gpif_backing_track`, `backing_track_audio_path`).
+    - **Shapes GPIF cannot hold:** a whammy or note bend with more points than GPIF's
+      three, and the GP3-5 bend kind, go in `GuitarScoreWhammy`/`GuitarScoreBend` beat and
+      note properties (`<Text>`); Guitar Pro reads the three-point approximation and our
+      own save restores the whole shape. The three points Guitar Pro gets now use the peak
+      nearest the middle of the note as the middle, not the point furthest from the start,
+      so a prebend held and released reads back as one.
+    - `<AudioTracks>` was inserted inside `<MasterTrack>` (the first `<Tracks>` in the
+      document is the master track's list); it now follows `</MasterTrack>`. The section
+      text keeps spaces when it is written inline; text on its own CDATA lines is trimmed
+      as before.
+    Tests: `gpif_import/fidelity_tests.rs` (the parsing fixes and the kept elements
+    round-tripping), `gpif/mod.rs` (`capture_gpif_sections`), the `Beat <Lyrics>` verdict in
+    `gscore-io/src/audit.rs` (an empty block is nothing to keep).
+    Review (2026-11-28): `GuitarScoreBend`/`GuitarScoreWhammy` end in `@ origin middle
+    destination`, the three values Guitar Pro was given; the property counts only while the
+    file still has them (`split_shape_stamp`, `matches_stamp`), so a bend changed in Guitar
+    Pro is not overridden by our stale copy. A tempo change inside a bar that lands on a
+    beat lives on the beat alone; `mid_tempos` keeps only what no beat can take
+    (`forget_kept`), so an edited in-bar tempo is saved with its edit. The `<Properties>`
+    reader passes over children it does not know (`PropertiesChild::Other`) instead of
+    refusing the file, and the track and staff readers are one type
+    (`PropertiesWrapper`).

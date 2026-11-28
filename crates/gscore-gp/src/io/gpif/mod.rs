@@ -7,9 +7,65 @@
 mod bars;
 pub(crate) mod fingerprint;
 
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
 
 pub(crate) use bars::*;
+
+/// Deserializes an optional integer that GP8 may write as an empty element
+/// (`<PrimaryChannel />`, meaning "no channel"). quick-xml otherwise hands the empty text
+/// to the integer parser, which fails with `invalid type: string "", expected i32` and
+/// makes the whole file unreadable.
+pub(crate) fn optional_integer<'de, D>(deserializer: D) -> Result<Option<i32>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    match Option::<String>::deserialize(deserializer)?
+        .as_deref()
+        .map(str::trim)
+    {
+        None | Some("") => Ok(None),
+        Some(text) => text
+            .parse::<i32>()
+            .map(Some)
+            .map_err(serde::de::Error::custom),
+    }
+}
+
+/// Like [`optional_integer`], but also accepts a fractional value by truncating it.
+/// Guitar Pro writes a note's `<String>` and `<Fret>` as integers, but a file can hold
+/// `-2.5` (alphaTab's damaged test files do). Losing the fraction is better than refusing
+/// to open the whole song.
+pub(crate) fn lenient_integer<'de, D>(deserializer: D) -> Result<Option<i32>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    match Option::<String>::deserialize(deserializer)?
+        .as_deref()
+        .map(str::trim)
+    {
+        None | Some("") => Ok(None),
+        Some(text) => lenient_integer_value(text)
+            .map(Some)
+            .ok_or_else(|| serde::de::Error::custom(format!("{text:?} is not a whole number"))),
+    }
+}
+
+fn lenient_integer_value(text: &str) -> Option<i32> {
+    if let Ok(value) = text.parse::<i32>() {
+        return Some(value);
+    }
+    let value = text.parse::<f64>().ok()?;
+    if !value.is_finite() {
+        return None;
+    }
+    // Clamped well inside `i32` before the cast, so it cannot saturate at a surprising
+    // value (the string and fret are clamped again by the model).
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "clamped to +/- one million, far inside i32"
+    )]
+    Some(value.clamp(-1_000_000.0, 1_000_000.0) as i32)
+}
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct Gpif {
@@ -50,6 +106,12 @@ pub(crate) struct Gpif {
     /// has one.
     #[serde(skip)]
     pub score_views_raw: Option<String>,
+    /// GuitarScore addition: GP8's `<Assets>` element kept verbatim.
+    #[serde(skip)]
+    pub assets_raw: Option<String>,
+    /// GuitarScore addition: GP8's `<BackingTrack>` element kept verbatim.
+    #[serde(skip)]
+    pub backing_track_raw: Option<String>,
     /// GuitarScore addition: each staff's chord and diagram library elements (whole
     /// `<Property>` elements) exactly as written, by track and then by staff. Kept apart
     /// from the serde model, which understands only the diagrams themselves.
@@ -94,6 +156,7 @@ fn is_playback_element(name: &str) -> bool {
             | "UseOneChannelPerString"
             | "IconId"
             | "ForcedSound"
+            | "MIDISettings"
     )
 }
 
@@ -196,8 +259,17 @@ pub(crate) fn capture_track_raw(xml: &str) -> Vec<TrackRaw> {
 
 /// GuitarScore addition: captures the `<AudioTracks>` and `<ScoreViews>` elements of a
 /// GPIF score exactly as written (both direct children of `<GPIF>`): Guitar Pro 8's audio
-/// track list and Guitar Pro's score views, which the serde model does not hold.
-pub(crate) fn capture_gpif_sections(xml: &str) -> (Option<String>, Option<String>) {
+/// track list, Guitar Pro's score views, and GP8's backing-track `<Assets>` and
+/// `<BackingTrack>`, which the serde model does not hold.
+#[derive(Debug, Default)]
+pub(crate) struct GpifSections {
+    pub audio_tracks: Option<String>,
+    pub score_views: Option<String>,
+    pub assets: Option<String>,
+    pub backing_track: Option<String>,
+}
+
+pub(crate) fn capture_gpif_sections(xml: &str) -> GpifSections {
     use quick_xml::events::Event;
 
     let mut reader = quick_xml::Reader::from_str(xml);
@@ -205,10 +277,16 @@ pub(crate) fn capture_gpif_sections(xml: &str) -> (Option<String>, Option<String
     let mut depth: usize = 0;
     // The element being captured: its name, where it starts, and its depth.
     let mut capturing: Option<(&'static str, usize, usize)> = None;
-    let mut audio_tracks: Option<String> = None;
-    let mut score_views: Option<String> = None;
+    let mut sections = GpifSections::default();
     let position = |reader: &quick_xml::Reader<&[u8]>| {
         usize::try_from(reader.buffer_position()).unwrap_or(usize::MAX)
+    };
+    let store = |which: &str, raw: Option<String>, sections: &mut GpifSections| match which {
+        "AudioTracks" => sections.audio_tracks = raw,
+        "ScoreViews" => sections.score_views = raw,
+        "Assets" => sections.assets = raw,
+        "BackingTrack" => sections.backing_track = raw,
+        _ => {}
     };
 
     loop {
@@ -225,6 +303,8 @@ pub(crate) fn capture_gpif_sections(xml: &str) -> (Option<String>, Option<String
                     let captured = match name.as_ref() {
                         "AudioTracks" => Some("AudioTracks"),
                         "ScoreViews" => Some("ScoreViews"),
+                        "Assets" => Some("Assets"),
+                        "BackingTrack" => Some("BackingTrack"),
                         _ => None,
                     };
                     if let Some(captured) = captured {
@@ -237,11 +317,7 @@ pub(crate) fn capture_gpif_sections(xml: &str) -> (Option<String>, Option<String
                 if capturing.is_none() && depth == 1 {
                     let name = element.name();
                     let raw = xml.get(start..position(&reader)).map(str::to_owned);
-                    match name.as_ref() {
-                        "AudioTracks" => audio_tracks = raw,
-                        "ScoreViews" => score_views = raw,
-                        _ => {}
-                    }
+                    store(name.as_ref(), raw, &mut sections);
                 }
             }
             Event::End(_) => {
@@ -249,11 +325,7 @@ pub(crate) fn capture_gpif_sections(xml: &str) -> (Option<String>, Option<String
                     && element_depth == depth
                 {
                     let raw = xml.get(begin..position(&reader)).map(str::to_owned);
-                    match which {
-                        "AudioTracks" => audio_tracks = raw,
-                        "ScoreViews" => score_views = raw,
-                        _ => {}
-                    }
+                    store(which, raw, &mut sections);
                     capturing = None;
                 }
                 depth = depth.saturating_sub(1);
@@ -262,7 +334,7 @@ pub(crate) fn capture_gpif_sections(xml: &str) -> (Option<String>, Option<String
             _ => {}
         }
     }
-    (audio_tracks, score_views)
+    sections
 }
 
 /// GuitarScore addition: the chord and diagram library properties of every staff, exactly
@@ -423,15 +495,18 @@ mod raw_tests {
             <AudioTracks>\n</AudioTracks>\
             <Tracks><Track id=\"0\"><Name>A</Name></Track></Tracks>\
             <ScoreViews><ScoreView id=\"1\"/><ScoreView id=\"2\"/></ScoreViews></GPIF>";
-        let (audio, views) = capture_gpif_sections(xml);
-        assert_eq!(audio.as_deref(), Some("<AudioTracks>\n</AudioTracks>"));
+        let sections = capture_gpif_sections(xml);
         assert_eq!(
-            views.as_deref(),
+            sections.audio_tracks.as_deref(),
+            Some("<AudioTracks>\n</AudioTracks>")
+        );
+        assert_eq!(
+            sections.score_views.as_deref(),
             Some("<ScoreViews><ScoreView id=\"1\"/><ScoreView id=\"2\"/></ScoreViews>")
         );
-        let (audio, views) = capture_gpif_sections("<GPIF><AudioTracks/></GPIF>");
-        assert_eq!(audio.as_deref(), Some("<AudioTracks/>"));
-        assert!(views.is_none());
+        let sections = capture_gpif_sections("<GPIF><AudioTracks/></GPIF>");
+        assert_eq!(sections.audio_tracks.as_deref(), Some("<AudioTracks/>"));
+        assert!(sections.score_views.is_none());
     }
 }
 
@@ -492,6 +567,9 @@ pub(crate) struct MasterTrack {
     #[expect(dead_code, reason = "part of the GPIF format; parsed, not used yet")]
     #[serde(rename = "Tracks", default)]
     pub tracks_count: String,
+    /// `<Anacrusis />`: the score starts with a pickup bar.
+    #[serde(rename = "Anacrusis", default)]
+    pub anacrusis: Option<EnableTag>,
     #[serde(rename = "Automations", default)]
     pub automations: Option<AutomationsWrapper>,
     /// GuitarScore addition: the master effects, which hold the master volume and pan.
@@ -639,6 +717,9 @@ pub(crate) struct Track {
     /// GP7: the MIDI port and channels of the track (GP6 uses `GeneralMidi`).
     #[serde(rename = "MidiConnection", default)]
     pub midi_connection: Option<MidiConnection>,
+    /// GP7's older `<MIDISettings>` (same fields as `<MidiConnection>`).
+    #[serde(rename = "MIDISettings", default)]
+    pub midi_settings: Option<MidiConnection>,
     /// GP7: whether the track is playing normally, soloed or muted.
     #[serde(rename = "PlaybackState", default)]
     pub playback_state: Option<String>,
@@ -714,14 +795,58 @@ pub(crate) struct InstrumentSet {
     pub kind: Option<String>,
 }
 
+/// GuitarScore addition: one child of a `<Properties>` block, in document order. Guitar
+/// Pro 8 may write a `<Name>` between `<Property>` elements; a derived `Vec<Property>`
+/// field would then treat a later `<Property>` as a duplicate field and fail to read the
+/// whole file. Collecting the children as a sequence accepts any order, and any other
+/// child is passed over (as the derived reader did), not a reason to refuse the file.
 #[derive(Debug, Deserialize)]
-pub(crate) struct TrackPropertiesWrapper {
-    #[serde(rename = "Property", default)]
+pub(crate) enum PropertiesChild {
+    // Boxed: a `Property` is much larger than the other variants.
+    #[serde(rename = "Property")]
+    Property(Box<Property>),
+    #[serde(rename = "Name")]
+    Name(String),
+    #[serde(other)]
+    Other,
+}
+
+#[derive(Debug, Deserialize)]
+struct PropertiesChildren {
+    #[serde(rename = "$value", default)]
+    children: Vec<PropertiesChild>,
+}
+
+/// A track's or a staff's `<Properties>`: its properties, and the `<Name>` among them (a
+/// track's: GP6's tuning name; a staff's: the tuning's name, "Standard").
+#[derive(Debug, Default)]
+pub(crate) struct PropertiesWrapper {
     pub properties: Vec<Property>,
-    /// GuitarScore addition: a `<Name>` inside the track's properties (GP6's tuning name).
-    #[serde(rename = "Name", default)]
     pub name: Option<String>,
 }
+
+impl<'de> Deserialize<'de> for PropertiesWrapper {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let raw = PropertiesChildren::deserialize(deserializer)?;
+        let mut wrapper = Self::default();
+        for child in raw.children {
+            match child {
+                PropertiesChild::Property(property) => wrapper.properties.push(*property),
+                PropertiesChild::Name(name) => wrapper.name = Some(name),
+                PropertiesChild::Other => {}
+            }
+        }
+        Ok(wrapper)
+    }
+}
+
+/// A track's `<Properties>`.
+pub(crate) type TrackPropertiesWrapper = PropertiesWrapper;
+/// A staff's `<Properties>`.
+pub(crate) type StaffPropertiesWrapper = PropertiesWrapper;
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct StavesWrapper {
@@ -736,37 +861,45 @@ pub(crate) struct Staff {
 }
 
 #[derive(Debug, Deserialize)]
-pub(crate) struct StaffPropertiesWrapper {
-    #[serde(rename = "Property", default)]
-    pub properties: Vec<Property>,
-    /// GuitarScore addition: the staff's `<Name>` (inside `<Properties>`), the tuning's
-    /// name ("Standard").
-    #[serde(rename = "Name", default)]
-    pub name: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
 pub(crate) struct GeneralMidi {
-    #[serde(rename = "Program", default)]
+    #[serde(rename = "Program", default, deserialize_with = "optional_integer")]
     pub program: Option<i32>,
-    #[serde(rename = "Port", default)]
+    #[serde(rename = "Port", default, deserialize_with = "optional_integer")]
     pub port: Option<i32>,
-    #[serde(rename = "PrimaryChannel", default)]
+    #[serde(
+        rename = "PrimaryChannel",
+        default,
+        deserialize_with = "optional_integer"
+    )]
     pub primary_channel: Option<i32>,
     #[expect(dead_code, reason = "part of the GPIF format; parsed, not used yet")]
-    #[serde(rename = "SecondaryChannel", default)]
+    #[serde(
+        rename = "SecondaryChannel",
+        default,
+        deserialize_with = "optional_integer"
+    )]
     pub secondary_channel: Option<i32>,
 }
 
 /// GP7's `<MidiConnection>`: where a track sends its MIDI.
 #[derive(Debug, Deserialize)]
 pub(crate) struct MidiConnection {
-    #[serde(rename = "Port", default)]
+    #[serde(rename = "Port", default, deserialize_with = "optional_integer")]
     pub port: Option<i32>,
-    #[serde(rename = "PrimaryChannel", default)]
+    #[serde(
+        rename = "PrimaryChannel",
+        default,
+        deserialize_with = "optional_integer"
+    )]
     pub primary_channel: Option<i32>,
-    #[expect(dead_code, reason = "part of the GPIF format; parsed, not used yet")]
-    #[serde(rename = "SecondaryChannel", default)]
+    // Part of the GPIF format; parsed and kept for the fidelity tests, not used by the
+    // model yet.
+    #[allow(dead_code)]
+    #[serde(
+        rename = "SecondaryChannel",
+        default,
+        deserialize_with = "optional_integer"
+    )]
     pub secondary_channel: Option<i32>,
 }
 

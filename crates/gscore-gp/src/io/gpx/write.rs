@@ -171,7 +171,7 @@ pub(crate) fn write_gp_bytes(song: &crate::io::Song) -> GpResult<Vec<u8>> {
     use std::io::Write as _;
     use zip::write::SimpleFileOptions;
 
-    let xml = gp7_gpif(&song.write_gpif_xml()?)?;
+    let xml = gp7_gpif(&song.write_gpif_xml()?, song.gpif_audio_tracks.as_deref())?;
     let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
     let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
     // GuitarScore addition: the `Content/` folder entry, as Guitar Pro's own archives have.
@@ -201,6 +201,16 @@ pub(crate) fn write_gp_bytes(song: &crate::io::Song) -> GpResult<Vec<u8>> {
         zip.write_all(&super::stylesheet::write(&sheet))
             .map_err(|e| format!("Zip data write error: {e}"))?;
     }
+    // GuitarScore addition: the embedded backing-track audio, written back to the path
+    // their `<Assets>` entry names (checked, so a hostile file cannot escape `Content/`).
+    if let (Some(bytes), Some(path)) = (&song.backing_track_audio, &song.backing_track_audio_path)
+        && let Some(path) = safe_asset_path(path)
+    {
+        zip.start_file(path, options)
+            .map_err(|e| format!("Zip write error: {e}"))?;
+        zip.write_all(bytes)
+            .map_err(|e| format!("Zip data write error: {e}"))?;
+    }
     // GuitarScore addition: the container's version. Guitar Pro refuses an archive without
     // it ("Failed to open file"), whatever the score inside (checked with Guitar Pro 7,
     // 2026-11-18).
@@ -217,14 +227,21 @@ pub(crate) fn write_gp_bytes(song: &crate::io::Song) -> GpResult<Vec<u8>> {
 /// tracks before the tracks. Without the header Guitar Pro 7 reads the score as an older
 /// one and crashes on a song with a drum kit (testdata/basic/multi_staff.gp, checked by
 /// the owner, 2026-11-18). The `.gpx` writer keeps the GP6 score without them.
-fn gp7_gpif(xml: &str) -> GpResult<String> {
+fn gp7_gpif(xml: &str, audio_tracks: Option<&str>) -> GpResult<String> {
     let header = format!(
         "<GPVersion>{GP7_GPIF_VERSION}</GPVersion>\
          <GPRevision required=\"12021\" recommended=\"12023\">12025</GPRevision>\
          <Encoding><EncodingDescription>GP7</EncodingDescription></Encoding>"
     );
-    let (Some(root), Some(tracks)) = (xml.find("<GPIF>"), xml.find("<Tracks>")) else {
-        return Err("the score has no <GPIF> or <Tracks> element"
+    // Insert the header after `<GPIF>` and the audio tracks after `</MasterTrack>` (the
+    // first `<Tracks>` in the document is the one inside `<MasterTrack>`, not the score's,
+    // so it cannot be used as the insertion point).
+    let (Some(root), Some(master_end)) = (
+        xml.find("<GPIF>"),
+        xml.find("</MasterTrack>")
+            .map(|at| at.saturating_add("</MasterTrack>".len())),
+    ) else {
+        return Err("the score has no <GPIF> or </MasterTrack> element"
             .to_owned()
             .into());
     };
@@ -232,10 +249,26 @@ fn gp7_gpif(xml: &str) -> GpResult<String> {
     let mut out = String::with_capacity(xml.len().saturating_add(header.len()).saturating_add(32));
     out.push_str(xml.get(..after_root).unwrap_or_default());
     out.push_str(&header);
-    out.push_str(xml.get(after_root..tracks).unwrap_or_default());
-    out.push_str("<AudioTracks></AudioTracks>");
-    out.push_str(xml.get(tracks..).unwrap_or_default());
+    out.push_str(xml.get(after_root..master_end).unwrap_or_default());
+    // The file's own audio tracks when it had any, an empty list otherwise (Guitar Pro 7
+    // expects the element after the master track and before the tracks).
+    out.push_str(audio_tracks.unwrap_or("<AudioTracks></AudioTracks>"));
+    out.push_str(xml.get(master_end..).unwrap_or_default());
     Ok(out)
+}
+
+/// GuitarScore addition: an embedded asset's path, if it is inside `Content/Assets/` and
+/// cannot climb out of it (`..`, an absolute path, a backslash). The path comes from an
+/// untrusted file.
+fn safe_asset_path(path: &str) -> Option<&str> {
+    const PREFIX: &str = "Content/Assets/";
+    let rest = path.strip_prefix(PREFIX)?;
+    let hostile = rest.is_empty()
+        || rest.contains("..")
+        || rest.contains('\\')
+        || rest.starts_with('/')
+        || rest.contains(':');
+    (!hostile).then_some(path)
 }
 
 /// GuitarScore addition: the score version in Guitar Pro 7's own files (testdata).

@@ -208,6 +208,9 @@ pub(super) fn convert_beat(
     let mut whammy_origin: Option<f64> = None;
     let mut whammy_middle: Option<f64> = None;
     let mut whammy_destination: Option<f64> = None;
+    // GuitarScore addition: the whole whammy shape from our own property, with the three
+    // values it was written beside.
+    let mut whammy_property: Option<(BendEffect, [i8; 3])> = None;
     if let Some(beat_props) = &g_beat.properties {
         for bp in &beat_props.properties {
             match bp.name.as_str() {
@@ -271,6 +274,14 @@ pub(super) fn convert_beat(
                 "GuitarScoreSpacing" => {
                     s_beat.spacing = bp.float.and_then(beat_spacing);
                 }
+                // GuitarScore addition: the whole whammy shape (GPIF's `<Whammy>` holds
+                // only three points), written by our own save.
+                "GuitarScoreWhammy" => {
+                    whammy_property = bp.text.as_deref().and_then(|text| {
+                        let (shape, stamp) = split_shape_stamp(text)?;
+                        Some((parse_whammy_shape(shape)?, stamp))
+                    });
+                }
                 _ => {}
             }
         }
@@ -283,6 +294,22 @@ pub(super) fn convert_beat(
     s_beat.kept.wah.clone_from(&g_beat.wah);
     s_beat.kept.variation.clone_from(&g_beat.variation);
     s_beat.kept.whammy_extend = g_beat.whammy_extend.is_some();
+    s_beat.kept.placeholder = g_beat.placeholder.is_some();
+    s_beat.kept.timer.clone_from(&g_beat.timer);
+    s_beat
+        .kept
+        .stem_orientation
+        .clone_from(&g_beat.transposed_stem_orientation);
+    s_beat.kept.stem_orientation_user_defined =
+        g_beat.transposed_stem_orientation_user_defined.is_some();
+    s_beat
+        .kept
+        .user_stem_orientation
+        .clone_from(&g_beat.user_transposed_stem_orientation);
+    s_beat
+        .kept
+        .concert_stem_orientation
+        .clone_from(&g_beat.concert_stem_orientation);
     if g_beat
         .notes
         .as_deref()
@@ -295,6 +322,26 @@ pub(super) fn convert_beat(
     {
         s_beat.effect.tremolo_bar =
             build_whammy_effect(origin, whammy_middle, destination, None, None);
+    }
+    // GuitarScore addition: the whole whammy shape a save of ours kept (GPIF holds three
+    // points), while the file's whammy is still the one written beside it.
+    if let Some((shape, stamp)) = whammy_property {
+        let written = match &g_beat.whammy {
+            Some(whammy) => Some((
+                whammy.origin_value,
+                whammy.middle_value,
+                whammy.destination_value,
+            )),
+            None => whammy_origin
+                .zip(whammy_destination)
+                .map(|(origin, destination)| (origin, whammy_middle, destination)),
+        };
+        if written.is_some_and(|(origin, middle, destination)| {
+            matches_stamp(stamp, origin, middle, destination)
+        }) {
+            s_beat.effect.tremolo_bar = Some(shape);
+            s_beat.kept.flat_whammy = false;
+        }
     }
 
     // Notes

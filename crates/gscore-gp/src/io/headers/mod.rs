@@ -188,12 +188,11 @@ impl SongHeaderOps for Song {
         if (flag & 0x08) == 0x08 {
             mh.repeat_close = read_signed_byte(data, seek)?;
         }
-        if (flag & 0x10) == 0x10 {
-            mh.repeat_alternative = if self.version.number.0 == 5 {
-                self.read_repeat_alternative_v5(data, seek)?
-            } else {
-                self.read_repeat_alternative(data, seek)?
-            };
+        // Before GP5 the alternate-ending mask sits here. GP5 moved it after the beams
+        // (and the marker and key signature come before the beams), so it is read by
+        // `read_measure_header_v5` instead; reading it here shifted the marker by a byte.
+        if (flag & 0x10) == 0x10 && self.version.number.0 < 5 {
+            mh.repeat_alternative = self.read_repeat_alternative(data, seek)?;
         }
         if (flag & 0x20) == 0x20 {
             mh.marker = Some(read_marker(data, seek)?);
@@ -243,9 +242,9 @@ impl SongHeaderOps for Song {
                 .time_signature
                 .beams;
         };
-        if (flags & 0x10) == 0 {
-            skip(seek, 1);
-        }
+        // GP5 keeps the alternate-ending mask here for every bar (an empty one is 0),
+        // after the marker, key signature and beams.
+        mh.repeat_alternative = self.read_repeat_alternative_v5(data, seek)?;
         mh.triplet_feel = get_triplet_feel(read_byte(data, seek)?);
         Ok((mh, flags))
     }

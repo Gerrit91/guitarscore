@@ -26,6 +26,17 @@ use crate::model::{
     track::Track as SongTrack,
 };
 
+/// A section's text: Guitar Pro puts it in a CDATA block on its own lines, whose newlines
+/// and surrounding spaces are formatting; text written inline is the user's, spaces and
+/// all.
+fn section_text(text: &str) -> &str {
+    if text.contains(['\n', '\r']) {
+        text.trim()
+    } else {
+        text
+    }
+}
+
 pub(crate) trait SongGpifOps {
     fn read_gpif(&mut self, gpif: &Gpif);
 }
@@ -93,6 +104,8 @@ mod design_tests;
 mod display_tests;
 #[cfg(test)]
 mod effect_tests;
+#[cfg(test)]
+mod fidelity_tests;
 mod helpers;
 pub(crate) use helpers::dynamic_to_velocity;
 #[cfg(test)]
@@ -256,6 +269,10 @@ impl SongGpifOps for Song {
         // verbatim.
         self.gpif_audio_tracks = gpif.audio_tracks_raw.clone();
         self.gpif_score_views = gpif.score_views_raw.clone();
+        self.gpif_assets = gpif.assets_raw.clone();
+        self.gpif_backing_track = gpif.backing_track_raw.clone();
+
+        self.anacrusis = gpif.master_track.anacrusis.is_some();
 
         // 2b. SyncPoint anchors (GP8 audio sync): musical position → audio
         // frame offset into the embedded backing track.
@@ -270,6 +287,8 @@ impl SongGpifOps for Song {
                     continue;
                 };
                 self.sync_points.push(SyncPoint {
+                    bar: auto.bar,
+                    position: auto.position,
                     bar_index,
                     bar_occurrence: value.bar_occurrence.unwrap_or(0),
                     modified_tempo: value.modified_tempo,
@@ -348,6 +367,11 @@ impl SongGpifOps for Song {
                         }
                     } else if auto.position <= 0.0 {
                         mh.tempo = truncate_f64_to_i32(tempo_str.parse::<f64>().unwrap_or(0.0));
+                    } else if let Ok(tempo) = tempo_str.parse::<f64>() {
+                        // Kept with its exact position so the save writes it back even
+                        // where no beat starts (a ritardando that does not line up).
+                        mh.mid_tempos
+                            .push((auto.position, clamp_i16(truncate_f64_to_i32(tempo))));
                     }
                 }
             }
@@ -383,18 +407,20 @@ impl SongGpifOps for Song {
             if let Some(section) = &mb.section {
                 // GuitarScore fix: Guitar Pro writes the text inside a CDATA block on its
                 // own lines (`<Text>\n<![CDATA[Chorus]]>\n</Text>`), so the reader used to
-                // keep the newlines around the title. A section title is one line: trim the
-                // formatting whitespace and fall back to the letter when the text is empty.
+                // keep the newlines around the title. When the text is written on lines,
+                // strip that formatting (and the spaces around it). Text written inline
+                // (our own export, and a GP3-5 title a save turned into one) keeps the
+                // spaces the user typed.
                 let text = section
                     .text
                     .as_deref()
-                    .map(str::trim)
-                    .filter(|text| !text.is_empty());
+                    .map(section_text)
+                    .filter(|text| !text.trim().is_empty());
                 let letter = section
                     .letter
                     .as_deref()
-                    .map(str::trim)
-                    .filter(|letter| !letter.is_empty());
+                    .map(section_text)
+                    .filter(|letter| !letter.trim().is_empty());
                 let title = text.or(letter).unwrap_or("Section");
                 // GP6/7 GPIF XML does not include the marker color; GuitarScore writes one
                 // in its own attribute.
@@ -450,6 +476,30 @@ impl SongGpifOps for Song {
             }
 
             self.measure_headers.push(mh);
+        }
+
+        // A damaged file can point a tempo automation past the last bar; keep it so a save
+        // writes it back instead of dropping it.
+        self.orphan_tempos.clear();
+        if let Some(automations) = &gpif.master_track.automations {
+            for auto in &automations.automations {
+                if auto.automation_type != "Tempo" {
+                    continue;
+                }
+                let bar = usize::try_from(auto.bar).ok();
+                if bar.is_some_and(|bar| bar < self.measure_headers.len()) {
+                    continue;
+                }
+                let Some(tempo) = automation_tempo(auto).and_then(|text| text.parse::<f64>().ok())
+                else {
+                    continue;
+                };
+                self.orphan_tempos.push((
+                    auto.bar,
+                    auto.position,
+                    clamp_i16(truncate_f64_to_i32(tempo)),
+                ));
+            }
         }
 
         // 5. Tracks
@@ -594,10 +644,13 @@ impl SongGpifOps for Song {
                     track.port = low_u8(port);
                 }
             }
-            // GP7: the MIDI port and channels live in `<MidiConnection>`; GP6 uses
-            // `<GeneralMidi>`.
+            // GP7: the MIDI port and channels live in `<MidiConnection>` (or the older
+            // `<MIDISettings>`); GP6 uses `<GeneralMidi>`.
             if g_track.general_midi.is_none()
-                && let Some(connection) = &g_track.midi_connection
+                && let Some(connection) = g_track
+                    .midi_connection
+                    .as_ref()
+                    .or(g_track.midi_settings.as_ref())
             {
                 if let Some(ch) = connection.primary_channel {
                     // A negative channel wraps to a huge index, which writing refuses.
