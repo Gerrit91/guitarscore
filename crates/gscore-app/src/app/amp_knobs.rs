@@ -18,6 +18,9 @@ fn voice_tip(voice: AmpVoiceSetting) -> &'static str {
         AmpVoiceSetting::Lead => {
             "Three stages, pushed mids and a tight low end: high-gain lead and rhythm."
         }
+        AmpVoiceSetting::Bass => {
+            "A bass amp: the whole low end, clean at low gain, a growl when turned up."
+        }
     }
 }
 

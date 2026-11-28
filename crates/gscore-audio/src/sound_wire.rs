@@ -340,7 +340,12 @@ fn bus_of(code: u8) -> Result<Bus, String> {
 
 /// The choices of an enum, in the order their codes count.
 const PICKUPS: [Pickup; 3] = [Pickup::None, Pickup::SingleCoil, Pickup::Humbucker];
-const VOICES: [AmpVoice; 3] = [AmpVoice::Clean, AmpVoice::Crunch, AmpVoice::Lead];
+const VOICES: [AmpVoice; 4] = [
+    AmpVoice::Clean,
+    AmpVoice::Crunch,
+    AmpVoice::Lead,
+    AmpVoice::Bass,
+];
 const RATIOS: [CompRatio; 5] = [
     CompRatio::Four,
     CompRatio::Eight,
@@ -1039,7 +1044,7 @@ mod tests {
                 ratio
             );
         }
-        assert!(choice_of(&VOICES, 3, "amp voice").is_err());
+        assert!(choice_of(&VOICES, 4, "amp voice").is_err());
     }
 
     #[test]

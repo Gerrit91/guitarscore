@@ -1,4 +1,4 @@
-//! A guitar amp, computed: a preamp of up to three clipping stages and a tone stack. It
+//! A guitar or bass amp, computed: a preamp of up to three clipping stages and a tone stack. It
 //! plays direct, as an amp's line out would: a Cab block after it is its speaker. Nothing is captured from a real amp; the stages are what makes a tube preamp
 //! sound the way it does, simplified:
 //!
@@ -43,11 +43,19 @@ pub enum AmpVoice {
     /// Three stages, a mid push before them and a tight low end: high-gain lead and
     /// rhythm.
     Lead,
+    /// A bass amp's preamp: one stage that keeps the whole low end (no tight cut to speak
+    /// of), a little push at the low punch, and a wide gain range from clean to growl.
+    Bass,
 }
 
 impl AmpVoice {
     /// Every voice, in the order a user interface shows them.
-    pub const ALL: [AmpVoice; 3] = [AmpVoice::Clean, AmpVoice::Crunch, AmpVoice::Lead];
+    pub const ALL: [AmpVoice; 4] = [
+        AmpVoice::Clean,
+        AmpVoice::Crunch,
+        AmpVoice::Lead,
+        AmpVoice::Bass,
+    ];
 
     /// Its name.
     pub fn label(self) -> &'static str {
@@ -55,6 +63,7 @@ impl AmpVoice {
             AmpVoice::Clean => "Clean",
             AmpVoice::Crunch => "Crunch",
             AmpVoice::Lead => "Lead",
+            AmpVoice::Bass => "Bass",
         }
     }
 
@@ -98,6 +107,24 @@ impl AmpVoice {
                 plate: 6_000.0,
                 trim_db: -3.6,
                 trim_follow: 0.0,
+            },
+            // Calibrated on the owner's Quad Cortex bass preset (G800K, 2026-11-28): its
+            // preamp stays clean up to about -20 dBFS peak in and then holds its output,
+            // and the bass strings come in about 5 dB hotter than the owner's DI. At half
+            // gain (15 dB) this voice starts to clip near -15 dBFS from the strings: hard
+            // notes just touch it, as on the Quad Cortex; more gain growls.
+            AmpVoice::Bass => VoiceShape {
+                tight: 25.0,
+                push: (90.0, 3.0),
+                drive_db: (0.0, 30.0),
+                stage_gain: [1.0, 1.0, 1.0],
+                stages: 1,
+                bias: 0.08,
+                plate: 10_000.0,
+                // The pad given back, and the drive taken off as it rises (most of it: a
+                // bass amp turned up is fuller and growls, not much louder).
+                trim_db: 6.0,
+                trim_follow: 0.8,
             },
         }
     }
@@ -330,7 +357,7 @@ mod tests {
             ..AmpKnobs::default()
         };
         let mut previous = 0.0;
-        for voice in AmpVoice::ALL {
+        for voice in [AmpVoice::Clean, AmpVoice::Crunch, AmpVoice::Lead] {
             let out = run(AmpKnobs { voice, ..direct }, &input);
             let tail = &out[12_000..];
             let fundamental = tone(tail, 220.0);
@@ -391,7 +418,8 @@ mod tests {
             )[12_000..])
         });
         let db = |level: f32| 20.0 * (level / rms(&input[12_000..])).log10();
-        let [clean, crunch, lead] = levels.map(db);
+        let [clean, crunch, lead, bass] = levels.map(db);
+        assert!(bass.abs() < 3.0, "a bass amp at no gain is unity: {bass:.1} dB");
         assert!(clean.abs() < 3.0, "clean is unity: {clean:.1} dB");
         assert!(
             clean < crunch && crunch < lead && lead < 36.0,
@@ -399,6 +427,48 @@ mod tests {
         );
         let out = run(AmpKnobs::default(), &[0.0; 4_800]);
         assert!(out.iter().all(|x| x.abs() < 1e-6));
+    }
+
+    #[test]
+    fn the_bass_voice_keeps_the_low_end_and_breaks_up_only_when_hit_hard() {
+        // A low B's fundamental (31 Hz) and the low E's (41 Hz) come through about as
+        // loud as the mids (the guitar voices cut them before the clipping).
+        let gain_at = |frequency: f32, voice: AmpVoice| {
+            let input = sine(frequency, 0.01, 96_000);
+            let out = run(
+                AmpKnobs {
+                    voice,
+                    gain: 0.0,
+                    ..AmpKnobs::default()
+                },
+                &input,
+            );
+            20.0 * (tone(&out[48_000..], frequency) / 0.01).log10()
+        };
+        let mids = gain_at(500.0, AmpVoice::Bass);
+        for low in [31.0, 41.0] {
+            let bass = gain_at(low, AmpVoice::Bass);
+            assert!((bass - mids).abs() < 2.5, "{low} Hz: {bass:.1} against {mids:.1} dB");
+            let lead = gain_at(low, AmpVoice::Lead) - gain_at(500.0, AmpVoice::Lead);
+            assert!(lead < -10.0, "the lead voice cuts {low} Hz: {lead:.1} dB");
+        }
+        // At half gain a note at a soft bass's level (-26 dBFS peak) stays clean, a hard
+        // one (-6 dBFS) growls.
+        let distortion = |level: f32| {
+            let input = sine(110.0, level, 48_000);
+            let out = run(
+                AmpKnobs {
+                    voice: AmpVoice::Bass,
+                    ..AmpKnobs::default()
+                },
+                &input,
+            );
+            let tail = &out[24_000..];
+            let harmonics: f32 = (2..8).map(|h| tone(tail, 110.0 * h as f32)).sum();
+            harmonics / tone(tail, 110.0).max(1e-9)
+        };
+        assert!(distortion(0.05) < 0.02, "soft: {}", distortion(0.05));
+        assert!(distortion(0.5) > 0.1, "hard: {}", distortion(0.5));
     }
 
     #[test]

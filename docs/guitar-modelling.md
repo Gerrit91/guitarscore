@@ -499,6 +499,15 @@ decay early (0.1-1 s) and late (1-3 s), and the inharmonicity over the first 16 
   model (the velocity curve the owner set by ear, kept).
 - The bass tracks' built-in tones carry their own string sounds, so they do not play the
   fitted preset yet.
+- **Refit on the spectrum (later the same day):** the first fit weighted the decays and
+  left the strings thin and bright (80-315 Hz 4-13 dB short, 1.6-10 kHz 6-12 dB hot). The
+  strike, the pickups, the tone and the low cut were fitted again to the third-octave
+  levels of the lines and single-note tabs, the decays kept: tone 1495 Hz (resonance 0.5),
+  low cut 70 Hz, pick 0.134, pickups 0.077 and 0.299, hardness 0.58, softness 0.64. A
+  picked tone (the owner's, not built in) takes hardness 0.97, softness 0.35, pick 0.115.
+- **Bass amp:** the Amp block's Bass voice (`AmpVoice::Bass`), calibrated on the owner's
+  Quad Cortex bass preset: linear over everything the bass sends, clipping from about
+  -20 dBFS peak in.
 
 ## The effect chain (2026-11-06)
 

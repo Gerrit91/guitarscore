@@ -7309,3 +7309,25 @@ chain sent to playback, the export and the track panel's current tone); a bass t
 without a tone of its own still plays its program's. Tested by picking two saved bass
 tones on a bass track: each is marked and plays its own chain.
 
+
+## 2026-11-28 — The bass refitted to its spectrum, a Bass amp voice, a picked bass tone
+
+The owner found the fitted bass thin and artificial. Measured against the DI (third-octave
+levels over the lines and single-note tabs): the strings were 4-13 dB short from 80 to
+315 Hz and 6-12 dB too hot from 1.6 to 10 kHz (the first fit weighted the decays). Refitted
+on the levels with the decays kept: tone 1495 Hz without a peak, low cut 70 Hz, pick 0.134,
+pickups 0.077 and 0.299, hardness 0.58, softness 0.64; the lines tab's error per band 5.4 to
+2.3 dB. The pick spot no longer matches the measured 0.197: it shapes the spectrum.
+
+New amp voice **Bass** (one stage, no tight cut to speak of, a little push at 90 Hz, gain
+0 to 30 dB, its drive mostly taken back at the output). The owner's Quad Cortex bass preset
+was measured with the sweeps: linear over the DI's whole range (soft and hard notes get the
+same gain), clipping from about -20 dBFS peak in; the Bass voice at half gain starts near
+-15 dBFS from the strings, which come in about 5 dB hotter than the DI. The owner's clean
+bass tone is now this amp plus a cab response worked out so that the two together equal the
+measured amp and cab: against the real reamps within about 1 dB in every band.
+
+A picked tone fitted to the picked notes and palm mutes of tab 02 (outside the repo, as a
+saved tone): hardness 0.97, softness 0.35, pick 0.115, palm mute 0.36, palm bridge 0.31;
+error per band ringing 3.2 to 2.5 dB (attacks 3.2 to 1.9), palm mutes 3.6 to 2.1. The
+amp editor's snapshot (a fourth voice) waits for the owner's look.
