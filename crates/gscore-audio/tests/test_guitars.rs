@@ -142,9 +142,11 @@ fn notes_start_on_time_and_a_damped_note_stops() {
         Sequence::new(&song, None).unwrap().with_modelled_guitars(),
         1.6,
     );
-    // A quarter at 120 BPM is half a second.
+    // A quarter at 120 BPM is half a second. (A recorded pluck starts its build-up
+    // `PRE_SECONDS` before the note: the pick loading the string.)
+    let before = 0.5 - gscore_guitar::PRE_SECONDS - 0.005;
     assert!(
-        rms(seconds(&out, 0.0, 0.49)) < 1e-6,
+        rms(seconds(&out, 0.0, before)) < 1e-6,
         "silent before the note"
     );
     assert!(rms(seconds(&out, 0.5, 0.6)) > 1e-3, "struck on its beat");

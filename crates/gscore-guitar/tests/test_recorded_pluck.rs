@@ -296,6 +296,11 @@ fn every_recorded_pluck_has_its_attack_on_its_note() {
         ),
         (PluckSet::BassPick, &[41.2, 55.0, 73.42, 98.0][..]),
         (PluckSet::BassFinger, &[41.2, 55.0, 73.42, 98.0][..]),
+        (
+            PluckSet::SteelPick,
+            &[82.41, 110.0, 146.83, 196.0, 246.94, 329.63][..],
+        ),
+        (PluckSet::SteelFinger, &[82.41, 146.83, 246.94][..]),
     ] {
         let bank = PluckBank::load(set, RATE as u32).unwrap();
         let model = set.instrument().strings();
@@ -309,9 +314,7 @@ fn every_recorded_pluck_has_its_attack_on_its_note() {
                         open * (f32::from(fret) / 12.0).exp2(),
                         amplitude,
                         speed,
-                        pluck.onset,
-                        &pluck.excitation,
-                        &pluck.direct,
+                        pluck,
                     );
                     let mut out = vec![0.0_f32; 9_600];
                     for block in out.chunks_mut(BLOCK) {

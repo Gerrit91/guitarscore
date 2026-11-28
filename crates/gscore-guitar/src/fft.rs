@@ -90,7 +90,6 @@ impl Fft {
     }
 
     /// Transforms `data` back in place, scaled by `1 / size`.
-    #[cfg(test)]
     pub(crate) fn inverse(&self, data: &mut [Complex]) {
         self.transform(data, true);
         let scale = 1.0 / self.size as f32;

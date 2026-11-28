@@ -109,7 +109,7 @@ mod tests {
     #[test]
     fn notes_started_early_are_remembered_until_reached() {
         let mut recorded = Recorded {
-            banks: [None, None, None],
+            banks: Default::default(),
             ahead: 0,
             early: [0; EARLY],
             early_len: 0,

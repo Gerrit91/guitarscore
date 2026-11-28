@@ -554,6 +554,60 @@ example from `data/plucks/manifest.txt`, played by `gscore-audio`'s `guitars::re
   whose string knobs differ much from the preset the plucks were taken with plays them
   less exactly.
 
+## The steel-string acoustic fitted, with recorded plucks and a measured body (2026-11-28)
+
+The owner's acoustic recordings (`acoustic1`, outside the repo: a steel-string acoustic
+with an under-saddle pickup, 80/20 bronze strings 10-47, a heavy pick 11 cm from the
+saddle; the pickup through an RNDI and a large-diaphragm microphone recorded together, all
+eight tabs). The pickup hears what the string model makes; the microphone what the body
+and the air make of it.
+
+- **The recordings.** Complete and on the grid (01 from 13.37 s, one note a bar pair; one
+  note missing: the high E at fret 5, soft). No clipping, no gate (zeros only before the
+  first event). The pickup's floor is about -73 dBFS, 15 dB above the electric's DI (the
+  soft notes lie within 20-30 dB of it), the microphone's about -62 dBFS before playing
+  and -74 later. Dynamics p to ff about 14 dB; tuning within ±10 cents (fret 12 up to +16).
+- **The loop** (the Steel preset), fitted to the 18 medium notes of `01`: first on each
+  partial's decay and the inharmonicity (render_notes, `model=steel`), then on each band's
+  decay from 0.05-0.3 s to 0.3-1.5 s and 1.5-4 s. Sustain 20 s (the knob's top; the
+  exponent 0.095: the guitar rings long on every string), brilliance 4.7 s, treble corner
+  1440 Hz, fretted sustain 0.67, second vibration 0.75 (detune 0.89 cents), inharmonicity
+  1e-4 (measured: low E 1.0e-4, A 6e-5, D 3e-5, the plain strings below 2e-5; fretted notes
+  more, as the pitch rule has it). Each band's late decay now within 0 to 4 dB of the
+  pickup's (the old preset died 3-7 dB too soon in the lows and mids). The strike's knobs
+  (the computed pluck's) are unchanged.
+- **Recorded plucks** for the acoustic: picked (six strings, open, 5 and 12, p, mf, ff; 53
+  plucks) and with the fingers (low E, D and B, open and fret 5). The preset plays the
+  picked ones. A set now keeps its own **loop top** (pluck file version 2; version 1 reads
+  as 1.2 kHz): the acoustic's is 6 kHz, its loop part at 24 kHz. Cut at 1.2 kHz like the
+  electric's, its notes rang 15-23 dB too dark above 2.4 kHz for their first second and a
+  half (an electric's humbucker hears little up there; an acoustic's ringing highs are the
+  recording's too). At 6 kHz, through the engine, every band of every window of the single
+  notes is within about 2 dB of the pickup's (1.2-2.4 kHz rings about 6 dB long after 1.5
+  s). The extraction also waits for the note to rise above the noise before it (the soft
+  notes' 5 % lay within the acoustic's noise).
+- **The measured body** (Cab block, built-in "Miked acoustic",
+  `gscore_guitar::measured_body_response`): the ratio of microphone to pickup over six
+  recordings (energy-weighted, so the strings' own partials carry it), kept as gains at
+  every 24th of an octave from 40 Hz (a 12th above 500 Hz, a 6th above 2 kHz), made into a
+  minimum-phase response once. The air resonance at 100 Hz, about 9 dB over 160 Hz and
+  25-30 dB over the mids (250 Hz to 2 kHz), a lift around 3.6 kHz, falling above 6 kHz. The
+  bridge taps of `07` agree from 90 Hz up (the air resonance within 0.5 dB). Through it the
+  pickup's recordings come within about 3 dB of the microphone's from 100 Hz to 2.5 kHz in
+  every third octave. The computed Acoustic body stays as it was (saved tones keep their
+  sound).
+- **Known.** Above 4 kHz the microphone also hears the pick and the strum through the air
+  (up to 10 dB more on strums than the pickup's notes give through the body). A hard open
+  G rattles (its highs 20 dB above the other notes; no model of it). Late in a strummed
+  chord (2-5 s) the model's highs above 2.5 kHz are 10-20 dB under the pickup's, though
+  single notes match: likely the strings ringing together through the bridge, which the
+  model does not couple. The built-in acoustic tones carry their own string knobs, so
+  they play the recorded plucks on loops they were not taken with.
+- **Found on the way:** the `plucks` example measured the string's response with a click
+  at the pluck's first sample, which the recorded pluck's 2 ms fade-in (fc77788) silenced:
+  regenerating any set gave near silence. The click now comes after the pre-roll. The sets
+  made before were not affected (regenerated, they match within 0.4 % of their level).
+
 ## The effect chain (2026-11-06)
 
 - **The board** (owner's design): per kind of string, six boxes in a fixed row joined by

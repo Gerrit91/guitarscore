@@ -28,6 +28,7 @@ mod fft;
 mod filters;
 mod impulse;
 mod knobs;
+mod measured_body;
 mod model;
 mod oversample;
 mod pick;
@@ -50,6 +51,7 @@ pub use eq::{BANDS, BandShape, EqKnobs, EqResponse};
 pub use external::{External, ExternalBlock, ExternalSource};
 pub use impulse::{ImpulseError, ImpulseResponse, MAX_SECONDS};
 pub use knobs::{BlockSettings, ImpulseKnobs, ReverbKnobs, RoomKnobs, knob_ranges};
+pub use measured_body::measured_body_response;
 pub use model::{GuitarModel, PluckStyle, StringModel, ranges};
 pub use pickup::{Pickup, positions as pickup_positions};
 pub use plucks::{

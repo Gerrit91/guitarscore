@@ -241,8 +241,8 @@ pub struct StringSound {
     #[serde(default)]
     pub fixed_spots: Option<bool>,
     /// Recorded plucks (the fingers or a pick) or the computed strike; a sound saved before
-    /// recorded plucks has none set: its kind's preset decides (a bass and an electric
-    /// play recorded plucks).
+    /// recorded plucks has none set: its kind's preset decides (a bass, an electric and a
+    /// steel-string acoustic play recorded plucks).
     #[serde(default)]
     pub pluck: Option<PluckSetting>,
 }
@@ -1440,10 +1440,11 @@ mod tests {
         let older: StringSound = serde_json::from_value(value).unwrap_or_default();
         // Without a kind: the computed strike, as it played.
         assert_eq!(older.model().pluck, PluckStyle::Computed);
-        // For a kind, its preset's: the bass and the electric pluck with recorded plucks.
+        // For a kind, its preset's: the bass, the electric and the steel-string acoustic
+        // pluck with recorded plucks.
         for (kind, style) in [
             (StringKind::Nylon, PluckStyle::Computed),
-            (StringKind::Steel, PluckStyle::Computed),
+            (StringKind::Steel, PluckStyle::Pick),
             (StringKind::Electric, PluckStyle::Pick),
             (StringKind::Bass, PluckStyle::Finger),
         ] {

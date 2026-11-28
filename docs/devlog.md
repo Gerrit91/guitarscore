@@ -7541,3 +7541,25 @@ saved sounds get their kind's style.
 - Rechecked after the fixes: `gscore-cli audit` on the corpus's GP7/GP8 files, the owner's
   testdata and the band files (165 files): 0 losses; all 243 corpus and testdata files
   convert to GP7 without a song difference.
+
+## 2026-11-28 — M22: the acoustic fitted to the owner's recordings
+
+- Recordings `acoustic1` (outside the repo) checked: all eight tabs, pickup and microphone
+  sample-aligned, no clipping or gate; pickup floor -73 dBFS; one note missing (01, high E
+  fret 5 soft).
+- Steel preset loop fitted to the pickup (per-partial decay and inharmonicity, then band
+  decay): sustain 20 s, exponent 0.095, brilliance 4.7 s, treble corner 1440 Hz, fretted
+  sustain 0.67, second 0.75, detune 0.89, inharmonicity 1e-4; plays recorded picked plucks.
+- Pluck sets `steel-pick` (53) and `steel-finger` (6). Pluck file version 2 keeps each set's
+  loop top (acoustic 6 kHz; v1 files read as 1.2 kHz); `RecordedPluck::loop_top`,
+  `StringVoice::pluck_recorded_onset` takes the pluck. Single notes through the engine:
+  every band within about 2 dB of the pickup (were 15-23 dB dark above 2.4 kHz at 1.2 kHz).
+- Cab block built-in "Miked acoustic": the body measured as microphone over pickup, a
+  table of gains made into a minimum-phase response (`measured_body_response`); the
+  pickup through it within about 3 dB of the microphone from 100 Hz to 2.5 kHz.
+- Fixed: the `plucks` example's measuring click was silenced by the pluck fade-in, so
+  regenerated sets came out near silent; committed sets unaffected.
+- Open: chords' highs die 10-20 dB early after 2 s (string coupling); the air-borne pick
+  noise above 4 kHz; the owner's ear on `preview-acoustic`. Details in
+  `docs/guitar-modelling.md`.
+

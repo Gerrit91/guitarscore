@@ -37,6 +37,8 @@ impl PluckStyle {
             (GuitarModel::Bass, PluckStyle::Finger) => Some(crate::PluckSet::BassFinger),
             (GuitarModel::Bass, PluckStyle::Pick) => Some(crate::PluckSet::BassPick),
             (GuitarModel::Electric, PluckStyle::Pick) => Some(crate::PluckSet::ElectricPick),
+            (GuitarModel::Steel, PluckStyle::Finger) => Some(crate::PluckSet::SteelFinger),
+            (GuitarModel::Steel, PluckStyle::Pick) => Some(crate::PluckSet::SteelPick),
             _ => None,
         }
     }
@@ -166,10 +168,14 @@ impl GuitarModel {
                 fretted_sustain: 0.7,
                 treble_corner: 0.0,
             },
+            // The loop fitted to the owner's steel-string acoustic (2026-11-28: its under-saddle
+            // pickup against these strings, note by note: the decay of each partial, open,
+            // fret 5 and fret 12, and the inharmonicity). The strike's knobs are the
+            // computed pluck's, as before; the preset plays the recorded picked plucks.
             GuitarModel::Steel => StringModel {
-                sustain: 9.0,
-                sustain_exponent: 0.2,
-                brilliance: 1.8,
+                sustain: 20.0,
+                sustain_exponent: 0.095,
+                brilliance: 4.7,
                 stiffness: -0.5,
                 stiffness_stages: 3,
                 pick_position: 0.2,
@@ -181,20 +187,20 @@ impl GuitarModel {
                 bridge: 0.85,
                 palm_bridge: 0.85,
                 low_cut: 110.0,
-                second: 0.5,
-                detune: 1.5,
+                second: 0.75,
+                detune: 0.89,
                 pickup: crate::Pickup::None,
                 pickup_position: crate::pickup_positions::BRIDGE,
                 second_pickup: crate::pickup_positions::NECK,
                 pickup_blend: 0.0,
                 fixed_spots: false,
-                pluck: PluckStyle::Computed,
+                pluck: PluckStyle::Pick,
                 palm_mute: PALM_MUTE,
                 pick_noise: PICK_NOISE,
                 attack_pitch: ATTACK_PITCH,
-                inharmonicity: 0.8e-4,
-                fretted_sustain: 0.6,
-                treble_corner: 0.0,
+                inharmonicity: 1.0e-4,
+                fretted_sustain: 0.67,
+                treble_corner: 1_440.0,
             },
             // Fitted to the owner's reference recordings (2026-11-21: a Schecter with a
             // high-output bridge humbucker, its DI against these strings note by note:

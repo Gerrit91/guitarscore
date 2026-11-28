@@ -16,11 +16,13 @@
 //! embedded in the program; the format is little endian:
 //!
 //! ```text
-//! "GSPK" u16 version (1) u32 direct rate u32 loop rate
+//! "GSPK" u16 version (2) u32 direct rate u32 loop rate f32 loop top Hz
 //! u8 strings, each: f32 open Hz, u8 entries, each:
 //!   u8 fret, f32 velocity (0-1), f32 loop scale, u32 loop length, i16 * length,
 //!   f32 direct scale, u32 direct length, i16 * length
 //! ```
+//!
+//! Version 1 has no loop top: its sets were cut at [`LOOP_TOP`].
 
 use std::sync::{Arc, Mutex};
 
@@ -36,7 +38,7 @@ const ONSET_PASSES: usize = 4;
 /// A pluck's attack is where its sound first reaches this share of its peak.
 const ONSET_SHARE: f32 = 0.2;
 /// The loop part is the recording's own below this frequency (Hz) and fades out by twice
-/// it.
+/// it: the bass's and the electric's sets (a set keeps its own, [`PluckFile::loop_top`]).
 pub const LOOP_TOP: f32 = 1_200.0;
 /// The string's output filters while it plays a recorded pluck (the pluck carries the
 /// colour the model's tone and low cut would give): low cut and tone (Hz), and the tone's
@@ -46,7 +48,7 @@ pub const NEUTRAL_TONE: f32 = 12_000.0;
 pub const NEUTRAL_RESONANCE: f32 = 0.5;
 
 const MAGIC: &[u8; 4] = b"GSPK";
-const VERSION: u16 = 1;
+const VERSION: u16 = 2;
 
 /// The recorded pluck sets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -57,14 +59,20 @@ pub enum PluckSet {
     BassPick,
     /// The electric guitar played with a pick.
     ElectricPick,
+    /// The steel-string acoustic played with the fingers.
+    SteelFinger,
+    /// The steel-string acoustic played with a pick.
+    SteelPick,
 }
 
 impl PluckSet {
     /// Every set.
-    pub const ALL: [PluckSet; 3] = [
+    pub const ALL: [PluckSet; 5] = [
         PluckSet::BassFinger,
         PluckSet::BassPick,
         PluckSet::ElectricPick,
+        PluckSet::SteelFinger,
+        PluckSet::SteelPick,
     ];
 
     /// The file it is made into and embedded from (in `data/plucks`).
@@ -73,6 +81,8 @@ impl PluckSet {
             PluckSet::BassFinger => "bass-finger.gspk",
             PluckSet::BassPick => "bass-pick.gspk",
             PluckSet::ElectricPick => "electric-pick.gspk",
+            PluckSet::SteelFinger => "steel-finger.gspk",
+            PluckSet::SteelPick => "steel-pick.gspk",
         }
     }
 
@@ -81,6 +91,7 @@ impl PluckSet {
         match self {
             PluckSet::BassFinger | PluckSet::BassPick => crate::GuitarModel::Bass,
             PluckSet::ElectricPick => crate::GuitarModel::Electric,
+            PluckSet::SteelFinger | PluckSet::SteelPick => crate::GuitarModel::Steel,
         }
     }
 
@@ -89,6 +100,8 @@ impl PluckSet {
             PluckSet::BassFinger => include_bytes!("../data/plucks/bass-finger.gspk"),
             PluckSet::BassPick => include_bytes!("../data/plucks/bass-pick.gspk"),
             PluckSet::ElectricPick => include_bytes!("../data/plucks/electric-pick.gspk"),
+            PluckSet::SteelFinger => include_bytes!("../data/plucks/steel-finger.gspk"),
+            PluckSet::SteelPick => include_bytes!("../data/plucks/steel-pick.gspk"),
         }
     }
 }
@@ -104,6 +117,8 @@ pub struct RecordedPluck {
     /// cut, or where it was measured to be (see [`PluckBank::load`]). Playback lines the
     /// pluck up on it.
     pub onset: f32,
+    /// Its set's loop top, Hz ([`PluckFile::loop_top`]).
+    pub loop_top: f32,
 }
 
 /// One pluck of a set, as the file keeps it (at its own rates).
@@ -131,6 +146,10 @@ pub struct PluckString {
 pub struct PluckFile {
     pub direct_rate: u32,
     pub loop_rate: u32,
+    /// The loop parts are the recording's own below this frequency (Hz), fading out by
+    /// twice it ([`LOOP_TOP`] for the bass and the electric: a humbucker hears little
+    /// above it; higher for an acoustic, whose ringing highs are the recording's too).
+    pub loop_top: f32,
     pub strings: Vec<PluckString>,
 }
 
@@ -142,6 +161,7 @@ impl PluckFile {
         out.extend_from_slice(&VERSION.to_le_bytes());
         out.extend_from_slice(&self.direct_rate.to_le_bytes());
         out.extend_from_slice(&self.loop_rate.to_le_bytes());
+        out.extend_from_slice(&self.loop_top.to_le_bytes());
         out.push(u8::try_from(self.strings.len()).unwrap_or(u8::MAX));
         for string in self.strings.iter().take(usize::from(u8::MAX)) {
             out.extend_from_slice(&string.open.to_le_bytes());
@@ -156,14 +176,23 @@ impl PluckFile {
         out
     }
 
-    /// Reads a file; `None` if it is not one (or of another version).
+    /// Reads a file; `None` if it is not one (or of an unknown version).
     pub fn decode(bytes: &[u8]) -> Option<PluckFile> {
         let mut reader = Reader { bytes, at: 0 };
-        if reader.take(4)? != MAGIC || reader.u16()? != VERSION {
+        if reader.take(4)? != MAGIC {
+            return None;
+        }
+        let version = reader.u16()?;
+        if !(1..=VERSION).contains(&version) {
             return None;
         }
         let direct_rate = reader.u32()?;
         let loop_rate = reader.u32()?;
+        let loop_top = if version >= 2 {
+            reader.f32()?
+        } else {
+            LOOP_TOP
+        };
         let string_count = reader.u8()?;
         let mut strings = Vec::with_capacity(usize::from(string_count));
         for _ in 0..string_count {
@@ -184,11 +213,14 @@ impl PluckFile {
             }
             strings.push(PluckString { open, entries });
         }
-        (direct_rate > 0 && loop_rate > 0).then_some(PluckFile {
-            direct_rate,
-            loop_rate,
-            strings,
-        })
+        (direct_rate > 0 && loop_rate > 0 && loop_top.is_finite() && loop_top > 0.0).then_some(
+            PluckFile {
+                direct_rate,
+                loop_rate,
+                loop_top,
+                strings,
+            },
+        )
     }
 }
 
@@ -420,9 +452,10 @@ impl PluckBank {
                 frequency,
                 1.0,
                 1.0,
-                onset,
-                &pluck.excitation,
-                &pluck.direct,
+                &RecordedPluck {
+                    onset,
+                    ..pluck.clone()
+                },
             );
             let mut out = vec![0.0_f32; until.saturating_add(smooth)];
             for block in out.chunks_mut(64) {
@@ -508,6 +541,7 @@ impl PluckBank {
                                 excitation: loop_part.run(&entry.excitation),
                                 direct: direct_part.run(&entry.direct),
                                 onset: PRE_SECONDS * sample_rate as f32,
+                                loop_top: file.loop_top,
                             },
                         )
                     })
@@ -581,6 +615,7 @@ mod tests {
         PluckFile {
             direct_rate: 48_000,
             loop_rate: 12_000,
+            loop_top: LOOP_TOP,
             strings: vec![
                 PluckString {
                     open: 41.2,

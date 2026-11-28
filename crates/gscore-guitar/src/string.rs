@@ -583,18 +583,46 @@ impl StringVoice {
         direct: &[f32],
     ) {
         let onset = crate::PRE_SECONDS * self.sample_rate;
-        self.pluck_recorded_onset(frequency, amplitude, speed, onset, excitation, direct);
+        self.strike_recorded(
+            frequency,
+            amplitude,
+            speed,
+            (onset, crate::plucks::LOOP_TOP),
+            excitation,
+            direct,
+        );
     }
 
-    /// Like [`StringVoice::pluck_recorded_at`] for a pluck whose note's attack is `onset`
-    /// samples in (not [`crate::PRE_SECONDS`]): it is lined up so the attack still comes
-    /// [`crate::PRE_SECONDS`] after it starts.
+    /// Like [`StringVoice::pluck_recorded_at`] with a pluck of a set: lined up on its
+    /// note's attack, [`crate::RecordedPluck::onset`] samples in (not
+    /// [`crate::PRE_SECONDS`]), so the attack still comes [`crate::PRE_SECONDS`] after it
+    /// starts; its loop part rings as high as its set was cut
+    /// ([`crate::RecordedPluck::loop_top`]).
     pub fn pluck_recorded_onset(
         &mut self,
         frequency: f32,
         amplitude: f32,
         speed: f32,
-        onset: f32,
+        pluck: &crate::RecordedPluck,
+    ) {
+        self.strike_recorded(
+            frequency,
+            amplitude,
+            speed,
+            (pluck.onset, pluck.loop_top),
+            &pluck.excitation,
+            &pluck.direct,
+        );
+    }
+
+    /// Starts a recorded pluck whose attack is `onset` samples in, its loop part the
+    /// recording's below `loop_top` Hz.
+    fn strike_recorded(
+        &mut self,
+        frequency: f32,
+        amplitude: f32,
+        speed: f32,
+        (onset, loop_top): (f32, f32),
         excitation: &[f32],
         direct: &[f32],
     ) {
@@ -638,7 +666,7 @@ impl StringVoice {
         };
         let onset_out = (crate::PRE_SECONDS * rate - wait as f32).max(0.0);
         // Played faster, the loop part keeps to its own band (the string rings only below
-        // twice `LOOP_TOP`, where the model's overtones sit where the real ones do); the
+        // twice its loop top, where the model's overtones sit where the real ones do); the
         // direct part is band-limited before it is sped up, or its top would fold down.
         // (2026-11-28: a picked low E at fret 12, its fret-5 pluck 1.5 times as fast, rang
         // with 15-20 dB more above 3 kHz than its neighbours: a crackle inside the note.)
@@ -647,7 +675,11 @@ impl StringVoice {
             excitation,
             speed,
             (onset, onset_out),
-            2.0 * crate::plucks::LOOP_TOP,
+            2.0 * if loop_top.is_finite() && loop_top > 0.0 {
+                loop_top
+            } else {
+                crate::plucks::LOOP_TOP
+            },
             rate,
             1.0,
         );

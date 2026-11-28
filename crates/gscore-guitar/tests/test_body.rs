@@ -131,8 +131,11 @@ fn a_body_audibly_colours_a_strummed_chord() {
             low > mids + 6.0,
             "{kind:?}: the low end over the mids {change:?}"
         );
+        // About as loud as the strings alone (the steel strings fitted to a real guitar,
+        // 2026-11-28, keep more of their low end ringing, which the air resonance lifts:
+        // 2.6 dB).
         let db = 20.0 * (rms(&through(kind, &strings)) / rms(&strings)).log10();
-        assert!(db.abs() < 2.0, "{kind:?} on {model:?}: {db:.1} dB");
+        assert!(db.abs() < 3.0, "{kind:?} on {model:?}: {db:.1} dB");
     }
     // The two kinds differ: the classical body is much darker on top.
     let strings = strum(GuitarModel::Steel);
