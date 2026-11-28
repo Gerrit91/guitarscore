@@ -1036,6 +1036,32 @@ impl Playback {
         let route = self
             .track_is_midi_out(at.track.get())
             .then(|| self.midi_route(at.track.get()));
+        // On the modelled strings the note is played as the song plays it: on its string,
+        // struck as its tone strikes, through the chain the track has now. (A bare note on
+        // the audition channel was the SoundFont's, through whichever strip owned that
+        // channel: an edited chain was never heard.)
+        if route.is_none()
+            && matches!(self.output, Output::Synth(_))
+            && let Some(excerpt) =
+                Sequence::note_excerpt(song, at, string).map_err(|e| e.to_string())?
+            && self
+                .engines(excerpt.clone())
+                .performance
+                .tracks
+                .first()
+                .is_some_and(|entry| matches!(entry.engine, gscore_play::TrackEngine::Modelled(_)))
+        {
+            self.hear(excerpt)?;
+            // Shown as sounding for as long as an entered note is (its note-off on the
+            // audition channel finds nothing there; the excerpt ends on its own).
+            self.audition = Some(Audition {
+                channel: Channel::new(AUDITION_CHANNEL).unwrap_or(Channel::PERCUSSION),
+                key: pitch.get(),
+                until: Instant::now() + AUDITION_LENGTH,
+                port: None,
+            });
+            return Ok(());
+        }
         let port = route.as_ref().map(|route| route.port.clone());
         let channel = match &route {
             Some(route) => route

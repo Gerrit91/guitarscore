@@ -921,6 +921,16 @@ fn an_entered_fret_is_heard_and_undo_is_not() {
     let expected = pitch_at_cursor(harness.state(), string);
     assert!(expected.is_some());
     assert_eq!(harness.state().playback().auditioning(), expected);
+    // On the modelled strings it is played as the song plays it (its string, its tone's
+    // strike and the chain the track has now), the entered note alone.
+    let excerpt = harness.state().playback().preview_sequence().cloned();
+    let excerpt = excerpt.expect("the note plays through the strings");
+    assert!(matches!(
+        excerpt.performance.tracks[0].engine,
+        gscore_play::TrackEngine::Modelled(_)
+    ));
+    assert_eq!(excerpt.performance.notes.len(), 1);
+    assert_eq!(Some(excerpt.performance.notes[0].key), expected);
     let ended = step_until(&mut harness, Duration::from_secs(2), |app| {
         app.playback().auditioning().is_none()
     });
