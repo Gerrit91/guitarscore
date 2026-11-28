@@ -17,8 +17,8 @@
 //! response below `LOOP_TOP` (fading out by twice it): the loop part, its first 75 ms
 //! after the pre-roll kept. What the loop part plays back is taken from the note: the
 //! rest of the real attack is the direct part, its first 60 ms after the pre-roll kept.
-//! A set is scaled so that its plucks are on average as loud as the computed pluck at the
-//! same strength (the tones' levels were set with the computed one).
+//! A set is scaled so that its pluck for the tone tool's reference note (an A2 at velocity
+//! 0.8) is as loud as the computed pluck on it: every tone was levelled with that note.
 
 #![allow(
     clippy::unwrap_used,
@@ -322,6 +322,54 @@ fn rms(x: &[f32]) -> f32 {
     (x.iter().map(|v| v * v).sum::<f32>() / x.len().max(1) as f32).sqrt()
 }
 
+/// The tone tool's reference note (`gscore-app`'s `tone_tool::measure`): an A2 at velocity
+/// 0.8, measured from 0.2 to 1.5 s, on a voice made for 60 Hz.
+const REFERENCE: f32 = 110.0;
+const REFERENCE_VELOCITY: f32 = 0.8;
+const REFERENCE_FROM: f32 = 0.2;
+const REFERENCE_TO: f32 = 1.5;
+
+/// The gain that makes the set's pluck for the reference note (the one the engine would
+/// choose) as loud as the computed pluck on it: every tone was levelled with that note,
+/// so tones keep their levels; the other notes keep the recording's balance.
+fn reference_gain(model: StringModel, strings: &[PluckString]) -> f32 {
+    let file = PluckFile {
+        direct_rate: RATE,
+        loop_rate: RATE,
+        strings: strings.to_vec(),
+    };
+    let bank = gscore_guitar::PluckBank::from_file(&file, RATE).unwrap();
+    let (pluck, amplitude, speed) = bank.choose(REFERENCE, 0, REFERENCE_VELOCITY).unwrap();
+    let window = |out: &[f32], offset: usize| {
+        let from = offset + (REFERENCE_FROM * RATE_F) as usize;
+        let to = offset + (REFERENCE_TO * RATE_F) as usize;
+        rms(&out[from..to])
+    };
+    let frames = (2.0 * RATE_F) as usize;
+    let mut computed = StringVoice::new(RATE_F, 60.0, model);
+    computed.pluck(Pluck {
+        frequency: REFERENCE,
+        velocity: REFERENCE_VELOCITY,
+        attack: Attack::Pick,
+        palm_mute: false,
+        dead: false,
+        harmonic: false,
+    });
+    let computed = render(computed, frames);
+    let pre = (PRE_SECONDS * RATE_F) as usize;
+    let mut played = StringVoice::new(RATE_F, 60.0, model);
+    played.set_open(REFERENCE);
+    played.pluck_recorded_at(
+        REFERENCE,
+        amplitude,
+        speed,
+        &pluck.excitation,
+        &pluck.direct,
+    );
+    let played = render(played, frames + pre);
+    window(&computed, 0) / window(&played, pre).max(1e-9)
+}
+
 fn preset(set: PluckSet) -> StringModel {
     match set {
         PluckSet::BassFinger | PluckSet::BassPick => GuitarModel::Bass.strings(),
@@ -407,9 +455,7 @@ fn main() {
                 }),
             }
         }
-        // As loud on average (in dB) as the computed pluck.
-        let gain = 10.0_f32
-            .powf(ratios.iter().map(|r| r.log10()).sum::<f32>() / ratios.len().max(1) as f32);
+        let gain = reference_gain(model, &strings);
         for entry in strings.iter_mut().flat_map(|s| s.entries.iter_mut()) {
             for x in entry.direct.iter_mut() {
                 *x *= gain;
@@ -428,7 +474,7 @@ fn main() {
         let path = out.join(set.file_name());
         std::fs::write(&path, &bytes).unwrap();
         println!(
-            "{:?}: {} plucks, scaled {:+.1} dB, {} kB -> {}",
+            "{:?}: {} plucks, scaled {:+.1} dB (the reference note), {} kB -> {}",
             set,
             ratios.len(),
             20.0 * gain.log10(),

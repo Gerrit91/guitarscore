@@ -426,8 +426,10 @@ impl PluckBank {
 
     /// The pluck for a note on the string whose open pitch is `open` (Hz), at `fret`,
     /// played at `velocity` (0 to 1): the nearest string, fret and strength the set has,
-    /// and the amplitude that scales it to the note's strength.
-    pub fn choose(&self, open: f32, fret: u8, velocity: f32) -> Option<(&RecordedPluck, f32)> {
+    /// the amplitude that scales it to the note's strength, and the speed that brings it
+    /// from the note it was recorded on to this one (see
+    /// [`crate::StringVoice::pluck_recorded_at`]).
+    pub fn choose(&self, open: f32, fret: u8, velocity: f32) -> Option<(&RecordedPluck, f32, f32)> {
         let open = if open.is_finite() && open > 0.0 {
             open
         } else {
@@ -452,7 +454,9 @@ impl PluckBank {
             .iter()
             .filter(|(entry_fret, ..)| *entry_fret == nearest_fret)
             .min_by(|a, b| (a.1 - velocity).abs().total_cmp(&(b.1 - velocity).abs()))?;
-        Some((pluck, velocity / recorded_velocity))
+        let semitones = f32::from(fret) - f32::from(nearest_fret);
+        let speed = open / string.open * (semitones / 12.0).exp2();
+        Some((pluck, velocity / recorded_velocity, speed))
     }
 }
 
@@ -518,17 +522,22 @@ mod tests {
         let bank = PluckBank::from_file(&file(), 48_000).unwrap();
         let level = |pluck: &RecordedPluck| pluck.direct[0];
         // The low E, open, hard: the hard open pluck, scaled to the note.
-        let (pluck, amplitude) = bank.choose(41.2, 0, 0.9).unwrap();
+        let (pluck, amplitude, speed) = bank.choose(41.2, 0, 0.9).unwrap();
         assert!((level(pluck) + 0.2).abs() < 1e-3);
         assert!((amplitude - 1.0).abs() < 1e-6);
-        // Fret 9 on the E is nearer the 12th than the open string.
-        let (pluck, amplitude) = bank.choose(41.2, 9, 0.3).unwrap();
+        assert!((speed - 1.0).abs() < 1e-6);
+        // Fret 9 on the E is nearer the 12th than the open string: played three semitones
+        // slower.
+        let (pluck, amplitude, speed) = bank.choose(41.2, 9, 0.3).unwrap();
         assert!((level(pluck) + 0.3).abs() < 1e-3);
         assert!((amplitude - 0.5).abs() < 1e-6);
-        // A low B (no string of its own) takes the E; a D takes the A.
-        assert!(bank.choose(30.9, 0, 0.4).is_some());
-        let (pluck, _) = bank.choose(73.4, 3, 0.6).unwrap();
+        assert!((speed - (-3.0_f32 / 12.0).exp2()).abs() < 1e-5);
+        // A low B (no string of its own) takes the E, slower; a D takes the A, faster.
+        let (_, _, speed) = bank.choose(30.9, 0, 0.4).unwrap();
+        assert!((speed - 30.9 / 41.2).abs() < 1e-5);
+        let (pluck, _, speed) = bank.choose(73.4, 3, 0.6).unwrap();
         assert!((level(pluck) + 0.4).abs() < 1e-3);
+        assert!((speed - 73.4 / 55.0 * (-2.0_f32 / 12.0).exp2()).abs() < 1e-5);
         assert!(bank.choose(f32::NAN, 0, 0.5).is_none());
     }
 

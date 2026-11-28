@@ -45,14 +45,14 @@ impl Recorded {
         self.early_len = 0;
     }
 
-    /// The pluck `note` is struck with on strings of `model` (an `instrument`), and its
-    /// amplitude, if it takes a recorded one.
+    /// The pluck `note` is struck with on strings of `model` (an `instrument`), its
+    /// amplitude and its speed, if it takes a recorded one.
     pub(super) fn pluck_for(
         &self,
         model: &StringModel,
         instrument: GuitarModel,
         note: &PlayedNote,
-    ) -> Option<(&RecordedPluck, f32)> {
+    ) -> Option<(&RecordedPluck, f32, f32)> {
         if note.attack != Attack::Picked || note.palm_mute || note.dead || note.harmonic.is_some() {
             return None;
         }

@@ -33,6 +33,24 @@ use crate::string_loop::{Loop, MAX_STIFFNESS_STAGES, Tuning, dispersion};
 const LEGATO_GLIDE: f32 = 0.002;
 /// How long damping changes take to settle (time constant, seconds).
 const DAMPING_SETTLE: f32 = 0.004;
+/// How many samples `length` samples last played `speed` times as fast.
+fn played_length(length: usize, speed: f32) -> usize {
+    if length == 0 {
+        return 0;
+    }
+    (((length.saturating_sub(1)) as f32 / speed).floor().max(0.0) as usize).saturating_add(1)
+}
+
+/// `samples` at `position` of it played `speed` times as fast (linearly between samples).
+fn at_speed(samples: &[f32], position: usize, speed: f32) -> f32 {
+    let at = position as f32 * speed;
+    let index = at as usize;
+    let fraction = at - index as f32;
+    let a = samples.get(index).copied().unwrap_or(0.0);
+    let b = samples.get(index.saturating_add(1)).copied().unwrap_or(0.0);
+    a + (b - a) * fraction
+}
+
 /// How long a recorded pluck may be, seconds (its build-up and loop part, about 0.115 s).
 const RECORDED_ROOM: f32 = 0.125;
 /// Below this level the string counts as silent and is no longer computed.
@@ -455,6 +473,22 @@ impl StringVoice {
         excitation: &[f32],
         direct: &[f32],
     ) {
+        self.pluck_recorded_at(frequency, amplitude, 1.0, excitation, direct);
+    }
+
+    /// Like [`StringVoice::pluck_recorded`], the pluck played `speed` times as fast: a pluck
+    /// recorded on another note, played by the ratio of this note's pitch to that one's,
+    /// as a shorter string's pluck happens faster (its overtones then fall on this note's;
+    /// at its own speed they would fall between them and be heard too loud). Between its
+    /// samples it is interpolated linearly (it is far below the sample rate's half).
+    pub fn pluck_recorded_at(
+        &mut self,
+        frequency: f32,
+        amplitude: f32,
+        speed: f32,
+        excitation: &[f32],
+        direct: &[f32],
+    ) {
         let frequency = if frequency.is_finite() {
             frequency.clamp(8.0, self.sample_rate * 0.45)
         } else {
@@ -464,6 +498,11 @@ impl StringVoice {
             amplitude.clamp(0.0, 4.0)
         } else {
             0.0
+        };
+        let speed = if speed.is_finite() {
+            speed.clamp(0.25, 4.0)
+        } else {
+            1.0
         };
         self.bend = 0.0;
         self.frequency = frequency;
@@ -480,15 +519,16 @@ impl StringVoice {
         self.update(0);
         self.retune_pickup(true);
         let shares = [1.0 - 0.5 * self.model.second, self.model.second];
+        let excitation_len = played_length(excitation.len(), speed);
         for (string, share) in self.loops.iter_mut().zip(shares) {
             let strength = amplitude * share;
-            string.strike_recorded(PICK_CONTACT, excitation.len(), |position| {
-                excitation.get(position).copied().unwrap_or(0.0) * strength
+            string.strike_recorded(PICK_CONTACT, excitation_len, |position| {
+                at_speed(excitation, position, speed) * strength
             });
         }
-        let count = direct.len().min(self.direct.len());
-        for (to, from) in self.direct.iter_mut().zip(direct).take(count) {
-            *to = from * amplitude;
+        let count = played_length(direct.len(), speed).min(self.direct.len());
+        for (position, to) in self.direct.iter_mut().enumerate().take(count) {
+            *to = at_speed(direct, position, speed) * amplitude;
         }
         self.direct_at = 0;
         self.direct_len = count;

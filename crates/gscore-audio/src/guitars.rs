@@ -356,7 +356,8 @@ impl Guitars {
             return false;
         };
         let model = self.model_for(slot);
-        let Some((pluck, amplitude)) = self.recorded.pluck_for(&model, model_of(slot.kind), note)
+        let Some((pluck, amplitude, speed)) =
+            self.recorded.pluck_for(&model, model_of(slot.kind), note)
         else {
             return false;
         };
@@ -367,9 +368,10 @@ impl Guitars {
         voice.set_open(note.fret.map_or(0.0, |fret| {
             frequency(note.key, 0.0) / (f32::from(fret) / 12.0).exp2()
         }));
-        voice.pluck_recorded(
+        voice.pluck_recorded_at(
             frequency(note.key, 0.0),
             amplitude,
+            speed,
             &pluck.excitation,
             &pluck.direct,
         );

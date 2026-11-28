@@ -137,3 +137,27 @@ fn a_computed_pluck_stops_a_recorded_plucks_direct_part() {
         rms(&rest)
     );
 }
+
+#[test]
+fn a_pluck_played_faster_goes_in_sooner() {
+    // A pluck carried to a higher note is played by the pitch ratio: twice as fast, a click
+    // 1000 samples in goes into the string 500 samples in, the same as a click recorded
+    // there; the direct part alike.
+    let frames = 24_000;
+    let mut voice = StringVoice::new(RATE, 25.0, model());
+    voice.set_open(LOW_E);
+    voice.pluck_recorded_at(LOW_E, 1.0, 2.0, &click_at(1_000), &click_at(1_000));
+    let mut faster = vec![0.0_f32; frames];
+    for block in faster.chunks_mut(BLOCK) {
+        voice.render(block);
+    }
+    let sooner = played(&click_at(500), &click_at(500), frames);
+    let difference: Vec<f32> = faster.iter().zip(&sooner).map(|(a, b)| a - b).collect();
+    assert!(rms(&sooner) > 1e-4);
+    assert!(
+        rms(&difference) < 1e-5 * rms(&sooner),
+        "{} against {}",
+        rms(&difference),
+        rms(&sooner)
+    );
+}
