@@ -7607,3 +7607,14 @@ saved sounds get their kind's style.
   only its pitched lines flattened (noise synthesis had made the clicks hiss).
 - Listening set `preview-acoustic/v5` (with a no-air variant to tell the two apart).
 
+## 2026-11-28 — M22: the acoustic's built-in tone
+
+- Program 25 (Steel String Guitar, built-in tone "Steel Fingerpicked") now starts on the
+  fitted acoustic: the fitted steel strings with recorded picked plucks; Cab "Miked
+  acoustic" with its low cut at 60 Hz (the string block's low cut does not act on
+  recorded plucks); EQ -3.5 dB at 220 Hz, -2.8 dB at 1020 Hz, +2.5 dB high shelf at
+  4 kHz (the owner's); Compressor attack 0.05 ms, release 300 ms, mix 0.9, ratio 4,
+  input -12 dB. Levelled with `cargo xtask tones normalize --tone` (string level 0.6,
+  output +1.4 dB); the other tones' levels untouched (the import writes their newer
+  fields as nulls, which read as before).
+
