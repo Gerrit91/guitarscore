@@ -72,12 +72,10 @@ pub(super) fn measure_header(
         };
         write_signed_byte(data, close);
     }
-    if (flags & 0x10) == 0x10 {
-        if version.0 == 5 {
-            write_byte(data, header.repeat_alternative);
-        } else {
-            write_byte(data, alternative_number(header.repeat_alternative));
-        }
+    // Before GP5 the alternate-ending mask sits here. GP5 moved it after the beams (and
+    // the marker and key signature come first), the mirror of `read_measure_header_v5`.
+    if (flags & 0x10) == 0x10 && version.0 < 5 {
+        write_byte(data, alternative_number(header.repeat_alternative));
     }
     if (flags & 0x20) == 0x20
         && let Some(marker) = &header.marker
@@ -96,9 +94,8 @@ pub(super) fn measure_header(
                 write_byte(data, beam);
             }
         }
-        if (flags & 0x10) == 0 {
-            write_placeholder_default(data, 1);
-        }
+        // GP5 writes the alternate-ending mask on every bar (0 when there is none).
+        write_byte(data, header.repeat_alternative);
         write_byte(data, from_triplet_feel(&header.triplet_feel));
     }
     Ok(())

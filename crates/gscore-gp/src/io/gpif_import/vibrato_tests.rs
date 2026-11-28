@@ -92,6 +92,7 @@ fn beat_vibrato_survives_reading_and_writing() {
             properties: vec![property],
         }),
         x_properties: None,
+        ..Default::default()
     };
     let mut velocity = 0;
     let song_beat = super::convert_beat(&beat, &HashMap::new(), &HashMap::new(), &mut velocity);
@@ -153,6 +154,7 @@ fn beat_legato_survives_reading_and_writing() {
         dead_slapped: None,
         properties: None,
         x_properties: None,
+        ..Default::default()
     };
     let mut velocity = 0;
     let song_beat = super::convert_beat(&beat, &HashMap::new(), &HashMap::new(), &mut velocity);

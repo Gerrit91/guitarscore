@@ -5,6 +5,7 @@
 // MIT, see crates/gscore-gp/LICENSE-guitarpro). Changes: docs/guitarpro.md.
 
 use super::*;
+use crate::io::get_bend_type;
 
 // ---------------------------------------------------------------------------
 // Helper functions
@@ -283,6 +284,73 @@ pub(crate) fn build_note_bend(
     Some(BendEffect {
         kind,
         value: round_f64_to_i16(highest / f64::from(GP_BEND_SEMITONE) * 2.0),
+        points,
+        ..BendEffect::default()
+    })
+}
+
+/// GuitarScore addition: a note bend from our own `GuitarScoreBend` property: the kind
+/// number (`from_bend_type`) then `position:value` points. `None` for text that is not a
+/// shape.
+pub(crate) fn parse_bend_shape(text: &str) -> Option<BendEffect> {
+    let mut tokens = text.split_whitespace();
+    let kind = get_bend_type(tokens.next()?.parse::<i8>().ok()?).ok()?;
+    let mut points = Vec::new();
+    for pair in tokens {
+        let (position, value) = pair.split_once(':')?;
+        let position = position.parse::<u8>().ok()?;
+        let value = value.parse::<i8>().ok()?;
+        if position > BEND_EFFECT_MAX_POSITION {
+            return None;
+        }
+        points.push(BendPoint {
+            position,
+            value,
+            vibrato: false,
+        });
+    }
+    if points.is_empty() {
+        return None;
+    }
+    Some(BendEffect {
+        kind,
+        points,
+        ..BendEffect::default()
+    })
+}
+
+/// GuitarScore addition: a whole whammy shape from our own `GuitarScoreWhammy` property
+/// (`"0:0 6:-4 12:0"`: position in 0-12 and value in quarter tones). `None` for text that
+/// is not a shape.
+pub(crate) fn parse_whammy_shape(text: &str) -> Option<BendEffect> {
+    let mut points = Vec::new();
+    for pair in text.split_whitespace() {
+        let (position, value) = pair.split_once(':')?;
+        let position = position.parse::<u8>().ok()?;
+        let value = value.parse::<i8>().ok()?;
+        if position > BEND_EFFECT_MAX_POSITION {
+            return None;
+        }
+        points.push(BendPoint {
+            position,
+            value,
+            vibrato: false,
+        });
+    }
+    if points.len() < 2 {
+        return None;
+    }
+    let first = points.first()?.value;
+    let last = points.last()?.value;
+    let kind = if last == first {
+        BendType::Dip
+    } else if last < first {
+        BendType::Dive
+    } else {
+        BendType::ReleaseUp
+    };
+    Some(BendEffect {
+        kind,
         points,
         ..BendEffect::default()
     })

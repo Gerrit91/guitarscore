@@ -145,7 +145,10 @@ impl Song {
     pub fn read_gp(&mut self, data: &[u8]) -> GpResult<()> {
         use crate::io::gpx::read_gp_with_audio;
         let (gpif, audio) = read_gp_with_audio(data)?;
-        self.backing_track_audio = audio;
+        if let Some((path, bytes)) = audio {
+            self.backing_track_audio = Some(bytes);
+            self.backing_track_audio_path = Some(path);
+        }
         // The ZIP `VERSION` marker stays "7.0" for both GP7 and GP8; the GPIF
         // declares the true format version (e.g. "8.1.3" for GP8).
         self.version = match gpif.version.as_deref().map(parse_gpif_version) {

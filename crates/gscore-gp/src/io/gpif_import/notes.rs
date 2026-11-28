@@ -70,6 +70,9 @@ pub(super) fn convert_note(
     // GuitarScore addition: a `Bended` note whose shape does not move (every value 0), which
     // Guitar Pro writes and which has no effect; kept so a save does not lose the marker.
     let mut bended_flag = false;
+    // GuitarScore addition: the whole bend shape from our own property, when the file has
+    // one (it keeps bends GPIF's three points cannot).
+    let mut bend_property: Option<BendEffect> = None;
 
     // GuitarScore addition: a GP6 drum note (kit element and variation, no fret).
     let property = |name: &str| {
@@ -121,6 +124,9 @@ pub(super) fn convert_note(
             "BendMiddleValue" => bend_middle = prop.float,
             "BendMiddleOffset1" => bend_middle_offset = prop.float,
             "BendDestinationOffset" => bend_dest_offset = prop.float,
+            "GuitarScoreBend" => {
+                bend_property = prop.text.as_deref().and_then(parse_bend_shape);
+            }
             "Slide" => {
                 if let Some(flags) = prop.flags {
                     s_note.effect.slides = parse_slide_flags(flags);
@@ -177,6 +183,11 @@ pub(super) fn convert_note(
             }],
             ..BendEffect::default()
         });
+    }
+    // Our own property holds the exact shape and kind from a save of ours (Guitar Pro's
+    // three points drop a many-point bend and the GP3-5 bend kind).
+    if bend_property.is_some() {
+        s_note.effect.bend = bend_property;
     }
 
     // Guitar Pro's property order puts HarmonicFret before HarmonicType.

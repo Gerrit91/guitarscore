@@ -173,11 +173,17 @@ impl SongTrackOps for Song {
         track.name = read_byte_size_string(data, seek, usize::from(TRACK_NAME_BYTES))?;
         let sc = read_int(data, seek)?;
         let string_count = sc.to_u8_gp("string count")?;
+        let string_count = string_count.to_i8_gp("string count")?;
         track.strings.clear();
+        // Seven tuning slots are written whatever the string count; the unused ones can
+        // hold anything (a damaged file has 393216 there), so only the used strings are
+        // converted.
         for i in 0i8..7i8 {
-            let i_tuning = read_int(data, seek)?.to_i8_gp("string tuning")?;
-            if string_count.to_i8_gp("string count")? > i {
-                track.strings.push((i.saturating_add(1), i_tuning));
+            let tuning = read_int(data, seek)?;
+            if string_count > i {
+                track
+                    .strings
+                    .push((i.saturating_add(1), tuning.to_i8_gp("string tuning")?));
             }
         }
         track.port = clamp_u8(read_int(data, seek)?);

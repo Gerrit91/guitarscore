@@ -122,9 +122,40 @@ pub(super) fn build_beat_xml(
         }
         bxml.push_str("</Lyrics>");
     }
-    // The chord diagram shown at this beat, by its id in the track's collection.
+    // The chord diagram shown at this beat, by its id in the track's collection; a
+    // reference whose diagram is missing is written back exactly as it was read.
     if let Some(id) = chord_id {
         bxml.push_str(&format!("<Chord>{id}</Chord>"));
+    } else if let Some(reference) = &kept.chord_reference {
+        bxml.push_str(&format!("<Chord>{}</Chord>", escape_xml(reference)));
+    }
+    if kept.placeholder {
+        bxml.push_str("<PlaceHolder />");
+    }
+    if let Some(timer) = &kept.timer {
+        bxml.push_str(&format!("<Timer>{}</Timer>", escape_xml(timer)));
+    }
+    // Stem directions and their two "user defined" markers, exactly as written.
+    if let Some(direction) = &kept.stem_orientation {
+        bxml.push_str(&format!(
+            "<TransposedPitchStemOrientation>{}</TransposedPitchStemOrientation>",
+            escape_xml(direction)
+        ));
+    }
+    if kept.stem_orientation_user_defined {
+        bxml.push_str("<TransposedPitchStemOrientationUserDefined />");
+    }
+    if let Some(direction) = &kept.user_stem_orientation {
+        bxml.push_str(&format!(
+            "<UserTransposedPitchStemOrientation>{}</UserTransposedPitchStemOrientation>",
+            escape_xml(direction)
+        ));
+    }
+    if let Some(direction) = &kept.concert_stem_orientation {
+        bxml.push_str(&format!(
+            "<ConcertPitchStemOrientation>{}</ConcertPitchStemOrientation>",
+            escape_xml(direction)
+        ));
     }
 
     // Octave sign
@@ -216,6 +247,21 @@ pub(super) fn build_beat_xml(
     let has_arpeggio = !matches!(beat.effect.arpeggio, BeatStrokeDirection::None);
     // GuitarScore addition: the design mode's offset of this beat's column.
     let spacing = beat.spacing;
+    // GuitarScore addition: GPIF's `<Whammy>` holds only three points, but a GP3-5 tremolo
+    // bar can have many. The whole shape goes in a property of our own so our own save
+    // keeps it; Guitar Pro still reads the three-point approximation.
+    let whammy_shape = beat
+        .effect
+        .tremolo_bar
+        .as_ref()
+        .filter(|bar| bar.points.len() > 2)
+        .map(|bar| {
+            bar.points
+                .iter()
+                .map(|point| format!("{}:{}", point.position, point.value))
+                .collect::<Vec<_>>()
+                .join(" ")
+        });
     // Slap or pop: a beat property in Guitar Pro's files (tapping is on the notes).
     let slap = match beat.effect.slap_effect {
         SlapEffect::Slapping => Some("Slapped"),
@@ -230,6 +276,7 @@ pub(super) fn build_beat_xml(
         || has_arpeggio
         || spacing.is_some()
         || slap.is_some()
+        || whammy_shape.is_some()
     {
         bxml.push_str("<Properties>");
         if has_brush {
@@ -311,6 +358,12 @@ pub(super) fn build_beat_xml(
         if let Some(spacing) = spacing {
             bxml.push_str(&format!(
                 "<Property name=\"GuitarScoreSpacing\"><Float>{spacing:.4}</Float></Property>"
+            ));
+        }
+        if let Some(shape) = &whammy_shape {
+            bxml.push_str(&format!(
+                "<Property name=\"GuitarScoreWhammy\"><Text>{}</Text></Property>",
+                escape_xml(shape)
             ));
         }
         bxml.push_str("</Properties>");

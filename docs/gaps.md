@@ -81,6 +81,16 @@ in AGENTS.md section 9.
    tuplets), artificial-harmonic frets, GuitarScore's brush and arpeggio timing (kept in
    GP7 properties only), fermatas and more. Saving (as opposed to exporting) is GP7 only.
    Whether Guitar Pro opens every file we write is checked by hand, not by a test.
+7a. **Save fidelity checked against alphaTab's test corpus (2026-11-28).** All 226 files
+    (GP3-8) open and save as GP7 with no song difference; the 50 GP7 and 50 GP8 files also
+    keep every `score.gpif` element (`gscore-cli audit`: 0 losses). What remains: GPIF has
+    only three points for a bend or whammy, so a GP3-5 many-point shape and the GP3-5 bend
+    kind live in `GuitarScoreBend`/`GuitarScoreWhammy` properties — our own save keeps
+    them, Guitar Pro sees the three-point approximation. A section title written on its own
+    CDATA lines loses the spaces around it (formatting); inline text keeps them. A GP3-5
+    rest stored as a note is read as a rest (it would otherwise sound). GP8's backing-track
+    audio file is written back (the first asset; a song with several audio assets keeps
+    only its XML for the others), and the audio itself cannot be edited.
 8. **GP6 instruments.** GP6 stores only an instrument id, so its tracks count as string
    instruments unless they are percussion. GP6 drum notes (kit element and variation)
    are read since 2026-11-13 and play as the GP7 file does; exporting to GP6 writes drum

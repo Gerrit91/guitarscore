@@ -5,6 +5,7 @@
 
 use serde::Deserialize;
 
+use super::lenient_integer;
 use crate::model::{MAX_XPROPERTIES, XProperty};
 
 // ---------------------------------------------------------------------------
@@ -189,6 +190,9 @@ pub(crate) struct Bar {
     pub voices: String,
     #[serde(rename = "Clef", default)]
     pub clef: Option<String>,
+    /// The bar's octave sign written next to the clef (`8va`, `8vb`, ...).
+    #[serde(rename = "Ottavia", default)]
+    pub ottavia: Option<String>,
     #[serde(rename = "SimileMark", default)]
     pub simile_mark: Option<String>,
     /// GuitarScore addition: Guitar Pro's opaque layout properties for this bar (the
@@ -225,7 +229,7 @@ pub(crate) struct BeatsWrapper {
     pub beats: Vec<Beat>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 pub(crate) struct Beat {
     #[serde(rename = "@id", default)]
     pub id: i32,
@@ -266,6 +270,21 @@ pub(crate) struct Beat {
     /// GP7's octave sign on the beat: `8va`, `8vb`, `15ma` or `15mb`.
     #[serde(rename = "Ottavia", default)]
     pub ottavia: Option<String>,
+    /// `<PlaceHolder />`: a beat that only holds its place.
+    #[serde(rename = "PlaceHolder", default)]
+    pub placeholder: Option<EnableTag>,
+    /// `<Timer>`: a timer effect.
+    #[serde(rename = "Timer", default)]
+    pub timer: Option<String>,
+    /// The stem direction as written (GuitarScore keeps all four markers verbatim).
+    #[serde(rename = "TransposedPitchStemOrientation", default)]
+    pub transposed_stem_orientation: Option<String>,
+    #[serde(rename = "TransposedPitchStemOrientationUserDefined", default)]
+    pub transposed_stem_orientation_user_defined: Option<EnableTag>,
+    #[serde(rename = "UserTransposedPitchStemOrientation", default)]
+    pub user_transposed_stem_orientation: Option<String>,
+    #[serde(rename = "ConcertPitchStemOrientation", default)]
+    pub concert_stem_orientation: Option<String>,
     /// A chord diagram attached to the beat (its id in the track's diagram collection).
     #[serde(rename = "Chord", default)]
     pub chord: Option<String>,
@@ -427,9 +446,9 @@ pub(crate) struct Property {
     #[serde(rename = "@name", default)]
     pub name: String,
     // Value sub-elements — each property uses at most one of these
-    #[serde(rename = "Fret", default)]
+    #[serde(rename = "Fret", default, deserialize_with = "lenient_integer")]
     pub fret: Option<i32>,
-    #[serde(rename = "String", default)]
+    #[serde(rename = "String", default, deserialize_with = "lenient_integer")]
     pub string: Option<i32>,
     #[expect(dead_code, reason = "part of the GPIF format; parsed, not used yet")]
     #[serde(rename = "Pitch", default)]

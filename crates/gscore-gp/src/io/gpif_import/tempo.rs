@@ -110,6 +110,12 @@ pub(crate) fn mid_bar_tempos(song: &Song) -> Vec<(usize, f64, u16)> {
                         continue;
                     }
                     let position = f64::from(start) / length;
+                    // GPIF positions are a fraction of the bar in `[0, 1)`; a beat past
+                    // the end of an overfull bar would otherwise be written out of range
+                    // and read back as the next bar's tempo.
+                    if !(0.0..1.0).contains(&position) {
+                        continue;
+                    }
                     let known = changes.iter().any(|&(other_bar, other, _)| {
                         other_bar == bar && (other - position).abs() < SLACK
                     });

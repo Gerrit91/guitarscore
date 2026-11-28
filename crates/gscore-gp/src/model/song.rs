@@ -12,6 +12,10 @@ use crate::model::*;
 /// offset, so `frame_offset / sample_rate` yields a playback timestamp.
 #[derive(Debug, Clone, Default)]
 pub struct SyncPoint {
+    /// The automation's own bar and position in it (the score's side of the anchor).
+    pub bar: i32,
+    pub position: f32,
+    /// The audio side of the anchor, from the automation's `<Value>`.
     pub bar_index: i32,
     pub bar_occurrence: i32,
     pub modified_tempo: Option<f64>,
@@ -59,9 +63,18 @@ pub struct Song {
 
     /// SyncPoint anchors (GP8), in file order.
     pub sync_points: Vec<SyncPoint>,
+    /// GuitarScore addition: the score starts with a pickup bar (GPIF `<Anacrusis />`),
+    /// kept so a save does not lose it.
+    pub anacrusis: bool,
+    /// GuitarScore addition: tempo automations pointing past the last bar (a damaged file
+    /// can have them), kept as `(bar, position, tempo)` so a save writes them back.
+    pub orphan_tempos: Vec<(i32, f32, i16)>,
     /// Embedded backing-track audio (e.g. `Content/Assets/*.mp3`), raw bytes
     /// (GP8 feature).
     pub backing_track_audio: Option<Vec<u8>>,
+    /// GuitarScore addition: the zip entry the backing-track audio came from
+    /// (`Content/Assets/<id>.ogg`), so a save writes it back to the same place.
+    pub backing_track_audio_path: Option<String>,
 
     pub triplet_feel: TripletFeel,
     pub master_effect: RseMasterEffect,
@@ -79,6 +92,11 @@ pub struct Song {
     /// of view ids), kept verbatim. It may list ids that no longer match the tracks after
     /// heavy editing; mapping it to GuitarScore's own views is still open.
     pub gpif_score_views: Option<String>,
+    /// GuitarScore addition: Guitar Pro 8's `<Assets>` element exactly as written (the
+    /// backing track's original and embedded file paths), kept so a save keeps its audio.
+    pub gpif_assets: Option<String>,
+    /// GuitarScore addition: Guitar Pro 8's `<BackingTrack>` element exactly as written.
+    pub gpif_backing_track: Option<String>,
     /// GuitarScore addition: the bar-0 tempo automation's `<Text>` ("Moderate", "Allegro"),
     /// if the file names its tempo there; kept so a save does not lose it.
     pub gpif_tempo_text: Option<String>,
@@ -139,7 +157,10 @@ impl Default for Song {
             tempo_name: String::from("Moderate"),
             key: KeySignature::default(),
             sync_points: Vec::new(),
+            anacrusis: false,
+            orphan_tempos: Vec::new(),
             backing_track_audio: None,
+            backing_track_audio_path: None,
             score_systems_layout: None,
             score_systems_default: None,
 
@@ -158,6 +179,8 @@ impl Default for Song {
             gpif_master_effects: Vec::new(),
             gpif_audio_tracks: None,
             gpif_score_views: None,
+            gpif_assets: None,
+            gpif_backing_track: None,
             gpif_tempo_text: None,
         }
     }

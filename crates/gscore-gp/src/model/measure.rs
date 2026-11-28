@@ -21,6 +21,10 @@ pub struct Measure {
     /// GuitarScore addition: whether the file stored a clef for this measure (GP6/GP7 do;
     /// GP3-5 store none, so the clef is derived from the instrument there).
     pub has_clef: bool,
+    /// GuitarScore addition: the bar's octave sign written next to the clef (`8va`,
+    /// `8vb`, `15ma`, `15mb`), which Guitar Pro uses to transpose the whole bar's display.
+    /// Kept as written so a save does not lose it; the layout does not draw it yet.
+    pub clef_ottava: Option<String>,
     /// Max voice count is 2
     pub voices: Vec<Voice>,
     pub line_break: LineBreak,
@@ -59,6 +63,7 @@ impl Default for Measure {
             header_index: 0,
             clef: MeasureClef::Treble,
             has_clef: false,
+            clef_ottava: None,
             voices: Vec::with_capacity(2),
             line_break: LineBreak::None,
             simile_mark: None,

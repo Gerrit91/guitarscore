@@ -65,6 +65,31 @@ pub(super) fn read_beat(
     }
     use crate::io::SongNoteOps;
     song.read_notes(data, seek, track_index, beat, &duration, note_effect)?;
+    // A beat with no notes is a rest, which is how GP7 stores it. GP3-5 files also have
+    // "normal" beats that hold no notes (an unused slot in the bar); normalizing here keeps
+    // a save from changing their kind, and a bar's beats line up either way.
+    if beat.status == BeatStatus::Normal && beat.notes.is_empty() {
+        beat.status = BeatStatus::Rest;
+    }
+    // GP3-5 can store a rest as a note of type `Rest` (alone in the beat, or as padding
+    // beside real notes); GP6/GP7 store a rest as the beat's kind. Left as a note it would
+    // sound on the way out.
+    if beat.notes.iter().any(|note| note.kind == NoteType::Rest) {
+        beat.notes.retain(|note| note.kind != NoteType::Rest);
+        if beat.notes.is_empty() {
+            beat.status = BeatStatus::Rest;
+        }
+    }
+    // A whammy bar whose points do not move is no effect; GP7 drops it, so drop it here too
+    // rather than turning it into a note on the way back.
+    if beat
+        .effect
+        .tremolo_bar
+        .as_ref()
+        .is_some_and(|bar| bar.points.iter().all(|point| point.value == 0))
+    {
+        beat.effect.tremolo_bar = None;
+    }
     Ok(if beat.status == BeatStatus::Empty {
         0
     } else {

@@ -62,6 +62,9 @@ pub struct MeasureHeader {
     /// GuitarScore addition: tempo automations at the very end of this bar (position 1),
     /// kept as written so a save does not lose them; the next bar's tempo is the one heard.
     pub end_tempos: Vec<(f32, i16)>,
+    /// GuitarScore addition: tempo automations inside this bar (position between 0 and 1),
+    /// kept with their exact position so a save writes them back even where no beat starts.
+    pub mid_tempos: Vec<(f32, i16)>,
     /// Free time (no metronome) from GPIF (GP6/GP7)
     pub free_time: bool,
     /// GuitarScore addition: Guitar Pro's opaque layout properties for the whole song's
@@ -103,6 +106,7 @@ impl Default for MeasureHeader {
             },
             fermatas: Vec::new(),
             end_tempos: Vec::new(),
+            mid_tempos: Vec::new(),
             free_time: false,
             x_properties: Vec::new(),
         }

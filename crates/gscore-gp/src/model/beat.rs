@@ -236,6 +236,39 @@ pub struct GpifBeatKept {
     pub rasgueado: Option<String>,
     /// A rest's `<Dynamic>` (a rest has no notes to carry one).
     pub rest_dynamic: Option<String>,
+    /// `<PlaceHolder />`: a beat that only holds its place (no note, no rest).
+    pub placeholder: bool,
+    /// A `<Chord>` reference whose diagram is not in the track's collection, kept as
+    /// written so a save does not drop it.
+    pub chord_reference: Option<String>,
+    /// `<TransposedPitchStemOrientation>` (`Upward`/`Downward`).
+    pub stem_orientation: Option<String>,
+    /// `<TransposedPitchStemOrientationUserDefined />`: the direction is the user's.
+    pub stem_orientation_user_defined: bool,
+    /// `<UserTransposedPitchStemOrientation>` (`Upward`/`Downward`), GP8's own copy.
+    pub user_stem_orientation: Option<String>,
+    /// `<ConcertPitchStemOrientation>`.
+    pub concert_stem_orientation: Option<String>,
+    /// `<Timer>`: a timer effect, as written.
+    pub timer: Option<String>,
+}
+
+impl GpifBeatKept {
+    /// Whether nothing is kept that a folded (attached) grace note cannot say, so the beat
+    /// may fold into the next one. Stem directions are layout only (the editor and Guitar
+    /// Pro compute them again), so they do not stop a fold.
+    pub fn is_plain_for_grace(&self) -> bool {
+        self.hairpin.is_none()
+            && self.wah.is_none()
+            && self.variation.is_none()
+            && !self.whammy_extend
+            && !self.flat_whammy
+            && self.rasgueado.is_none()
+            && self.rest_dynamic.is_none()
+            && !self.placeholder
+            && self.chord_reference.is_none()
+            && self.timer.is_none()
+    }
 }
 
 impl Default for Beat {
