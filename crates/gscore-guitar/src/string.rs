@@ -199,6 +199,11 @@ pub struct StringVoice {
     /// the stiffness allpasses' coefficient made for the note (see `dispersion`).
     open: f32,
     dispersion: f32,
+    /// A recorded pluck's direct sound (heard once, never through the loop: the pick's
+    /// noise and the attack's transient), and how far it has played.
+    direct: Vec<f32>,
+    direct_at: usize,
+    direct_len: usize,
 }
 
 impl StringVoice {
@@ -244,6 +249,9 @@ impl StringVoice {
             sounding: false,
             open: 0.0,
             dispersion: 0.0,
+            direct: crate::convolver::touched(samples.saturating_mul(4).max(4), 0.0, 1.0),
+            direct_at: 0,
+            direct_len: 0,
         }
     }
 
@@ -359,6 +367,8 @@ impl StringVoice {
         self.design_dispersion();
         self.set_damping(damping, true);
         self.choose_mix();
+        // A recorded pluck's direct sound still playing stops: this note has its own strike.
+        self.direct_len = 0;
         self.level = self.level_target;
         self.tension = Tension::default();
         let (amplitude, hardness, noise) = match pluck.attack {
@@ -406,6 +416,55 @@ impl StringVoice {
         self.update(0);
         self.retune_pickup(true);
         self.excite(amplitude, hardness, PICK_CONTACT, noise);
+    }
+
+    /// Starts a note struck with a recorded pluck: `excitation` goes into the string as it
+    /// is (both vibrations their share, scaled by `amplitude`), instead of the computed
+    /// strike and the pick's click; `direct` is heard as it is, once, beside the string
+    /// (the pick's own sound and the attack's transient, which the string must not ring
+    /// with). At most four periods of the lowest pitch the string was made for are used.
+    pub fn pluck_recorded(
+        &mut self,
+        frequency: f32,
+        amplitude: f32,
+        excitation: &[f32],
+        direct: &[f32],
+    ) {
+        let frequency = if frequency.is_finite() {
+            frequency.clamp(8.0, self.sample_rate * 0.45)
+        } else {
+            return;
+        };
+        let amplitude = if amplitude.is_finite() {
+            amplitude.clamp(0.0, 4.0)
+        } else {
+            0.0
+        };
+        self.bend = 0.0;
+        self.frequency = frequency;
+        self.design_dispersion();
+        self.set_damping(Damping::Ringing, true);
+        self.choose_mix();
+        self.level = self.level_target;
+        self.tension = Tension::default();
+        self.pick.clear();
+        self.update(0);
+        self.retune_pickup(true);
+        let shares = [1.0 - 0.5 * self.model.second, self.model.second];
+        for (string, share) in self.loops.iter_mut().zip(shares) {
+            let strength = amplitude * share;
+            string.strike_recorded(PICK_CONTACT, excitation.len(), |position| {
+                excitation.get(position).copied().unwrap_or(0.0) * strength
+            });
+        }
+        let count = direct.len().min(self.direct.len());
+        for (to, from) in self.direct.iter_mut().zip(direct).take(count) {
+            *to = from * amplitude;
+        }
+        self.direct_at = 0;
+        self.direct_len = count;
+        self.peak = self.peak.max(amplitude);
+        self.sounding = amplitude > 0.0 || self.sounding;
     }
 
     /// Bends the sounding note by `cents` (bends, slides, vibrato, whammy). The pitch
@@ -486,12 +545,23 @@ impl StringVoice {
                 * self.level
                 * self.model.level
                 * mix_gain;
+            let out_sample = if self.direct_at < self.direct_len {
+                let direct = self.direct.get(self.direct_at).copied().unwrap_or(0.0);
+                self.direct_at = self.direct_at.saturating_add(1);
+                out_sample + direct * self.level
+            } else {
+                out_sample
+            };
             peak = peak.max(out_sample.abs());
             *sample += out_sample;
         }
         self.level = self.level_target;
         self.peak = peak.max(self.peak * 0.5);
-        if self.peak < SILENCE {
+        // Never silent while a strike is still going in (a recorded pluck may start quiet).
+        if self.peak < SILENCE
+            && !self.loops.iter().any(Loop::striking)
+            && self.direct_at >= self.direct_len
+        {
             self.mute();
         }
     }
@@ -507,6 +577,7 @@ impl StringVoice {
         self.pickup.clear();
         self.low_cut.reset();
         self.tone.reset();
+        self.direct_len = 0;
         self.last = 0.0;
         self.peak = 0.0;
         self.sounding = false;

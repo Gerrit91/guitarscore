@@ -419,7 +419,10 @@ mod tests {
         });
         let db = |level: f32| 20.0 * (level / rms(&input[12_000..])).log10();
         let [clean, crunch, lead, bass] = levels.map(db);
-        assert!(bass.abs() < 3.0, "a bass amp at no gain is unity: {bass:.1} dB");
+        assert!(
+            bass.abs() < 3.0,
+            "a bass amp at no gain is unity: {bass:.1} dB"
+        );
         assert!(clean.abs() < 3.0, "clean is unity: {clean:.1} dB");
         assert!(
             clean < crunch && crunch < lead && lead < 36.0,
@@ -448,7 +451,10 @@ mod tests {
         let mids = gain_at(500.0, AmpVoice::Bass);
         for low in [31.0, 41.0] {
             let bass = gain_at(low, AmpVoice::Bass);
-            assert!((bass - mids).abs() < 2.5, "{low} Hz: {bass:.1} against {mids:.1} dB");
+            assert!(
+                (bass - mids).abs() < 2.5,
+                "{low} Hz: {bass:.1} against {mids:.1} dB"
+            );
             let lead = gain_at(low, AmpVoice::Lead) - gain_at(500.0, AmpVoice::Lead);
             assert!(lead < -10.0, "the lead voice cuts {low} Hz: {lead:.1} dB");
         }

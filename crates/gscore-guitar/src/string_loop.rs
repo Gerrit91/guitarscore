@@ -142,6 +142,9 @@ pub(crate) struct Loop {
     strike: Vec<f32>,
     strike_at: usize,
     strike_len: usize,
+    /// The strike going in is a recorded pluck, longer than a period on purpose: it is not
+    /// cut to one period when the loop retunes.
+    strike_whole: bool,
 }
 
 impl Loop {
@@ -166,9 +169,11 @@ impl Loop {
             darkness: 0.0,
             zero: 0.0,
             full_period: MIN_DELAY,
-            strike: crate::convolver::touched(samples.saturating_mul(2).max(4), 0.0, 1.0),
+            // Room for a recorded pluck too: up to four periods of the lowest pitch.
+            strike: crate::convolver::touched(samples.saturating_mul(4).max(4), 0.0, 1.0),
             strike_at: 0,
             strike_len: 0,
+            strike_whole: false,
         }
     }
 
@@ -300,10 +305,12 @@ impl Loop {
         // A strike still going in is one period of the pitch it was made for: after a jump
         // to a shorter period (a legato note on a long strike) what is left of it would
         // go round the loop again and again while it goes in.
-        let most = self
-            .strike_at
-            .saturating_add(self.full_period.ceil() as usize);
-        self.strike_len = self.strike_len.min(most);
+        if !self.strike_whole {
+            let most = self
+                .strike_at
+                .saturating_add(self.full_period.ceil() as usize);
+            self.strike_len = self.strike_len.min(most);
+        }
         // Already there: no glide (adding a step of 0 every sample would change nothing).
         if glide == 0 || target.to_bits() == self.delay.to_bits() {
             self.delay = target;
@@ -393,6 +400,24 @@ impl Loop {
         }
         self.strike_at = 0;
         self.strike_len = count.max(left);
+        self.strike_whole = false;
+    }
+
+    /// Whether a strike is still going in.
+    pub(crate) fn striking(&self) -> bool {
+        self.strike_at < self.strike_len
+    }
+
+    /// Like [`Loop::strike`], for a recorded pluck: all of it goes in, however many periods
+    /// it lasts (up to the room made for the lowest pitch).
+    pub(crate) fn strike_recorded(
+        &mut self,
+        contact: f32,
+        count: usize,
+        shape: impl FnMut(usize) -> f32,
+    ) {
+        self.strike(contact, count, shape);
+        self.strike_whole = true;
     }
 
     /// Silence, nothing left in the loop.

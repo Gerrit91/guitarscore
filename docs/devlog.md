@@ -7331,3 +7331,25 @@ A picked tone fitted to the picked notes and palm mutes of tab 02 (outside the r
 saved tone): hardness 0.97, softness 0.35, pick 0.115, palm mute 0.36, palm bridge 0.31;
 error per band ringing 3.2 to 2.5 dB (attacks 3.2 to 1.9), palm mutes 3.6 to 2.1. The
 amp editor's snapshot (a fourth voice) waits for the owner's look.
+
+## 2026-11-28 — Recorded plucks (commuted synthesis), engine side
+
+The owner's verdict on the modelled strings: the pluck sounds like noise exciting a string,
+not like a pick or a finger; a real note has a build-up, a metallic pick attack and a
+non-metallic decay. Prototype, offline first: a real DI note divided by the string's own
+response (measured with a strong click) leaves the pluck that set the real string going;
+the model is then struck with it instead of the computed shape and noise. Split in two:
+the part the string rings with (below about 1.2 kHz, where the model's overtones sit where
+the real ones do) goes into the loop; the rest of the real attack (the pick's own sound,
+the transient, 40 ms of build-up before the note) is heard once beside the string. The
+owner found both a note's own pluck and a pluck carried from the open string to frets 5
+and 12 convincing (listening files outside the repo).
+
+Engine: `StringVoice::pluck_recorded(frequency, amplitude, excitation, direct)`. Two fixes
+found on the way, which also limited every strike: a strike was cut to one period of the
+note at the next retune (now only a computed one is), and a strike starting quietly could
+make the voice switch itself off as silent (now never while a strike or a direct part is
+still going in). The strike's room is four periods of the lowest pitch (a pluck with its
+build-up is about 115 ms). Tested: the whole pluck goes in, the string is one fixed filter
+of it, plucks add up, the direct part is heard once and never rings in the string, and a
+computed pluck stops it. Not yet in playback: the plucks themselves, chosen per note.
