@@ -121,8 +121,23 @@ const PITCH_CHANGE: f32 = 0.002;
 /// How long a recorded pluck's loop part takes to fade in, in seconds.
 const PLUCK_FADE_IN: f32 = 0.002;
 /// Where a recorded pluck's highs are lifted from (Hz, the corner of the high shelf; see
-/// [`StringVoice::pluck_recorded_onset`]).
-pub const LIFT_CORNER: f32 = 2_000.0;
+/// [`PluckColour`]).
+pub const LIFT_CORNER: f32 = 5_000.0;
+/// Where a recorded pluck's presence is taken down or raised (Hz, a bell of this quality;
+/// see [`PluckColour`]).
+pub const PRESENCE_AT: f32 = 4_200.0;
+const PRESENCE_Q: f32 = 1.2;
+
+/// How a recorded pluck's highs are coloured as it goes in, loop and direct part alike
+/// (see [`StringVoice::pluck_recorded_onset`]). The default plays it as recorded.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct PluckColour {
+    /// dB above [`LIFT_CORNER`] (a high shelf): a strummed string leaves the pick brighter
+    /// than a single aimed pluck.
+    pub lift: f32,
+    /// dB at [`PRESENCE_AT`] (a bell).
+    pub presence: f32,
+}
 
 /// Above this share of the sample rate a sped-up direct part is cut (anti-aliasing).
 const ANTI_ALIAS: f32 = 0.45;
@@ -595,7 +610,7 @@ impl StringVoice {
             frequency,
             amplitude,
             speed,
-            (onset, crate::plucks::LOOP_TOP, 0.0),
+            (onset, crate::plucks::LOOP_TOP, PluckColour::default()),
             excitation,
             direct,
         );
@@ -605,22 +620,20 @@ impl StringVoice {
     /// note's attack, [`crate::RecordedPluck::onset`] samples in (not
     /// [`crate::PRE_SECONDS`]), so the attack still comes [`crate::PRE_SECONDS`] after it
     /// starts; its loop part rings as high as its set was cut
-    /// ([`crate::RecordedPluck::loop_top`]). `lift` raises its highs by that many dB (a
-    /// high shelf at [`LIFT_CORNER`], loop and direct part alike): a strummed string leaves
-    /// the pick brighter than a single aimed pluck. 0 plays it as recorded.
+    /// ([`crate::RecordedPluck::loop_top`]), coloured by `colour`.
     pub fn pluck_recorded_onset(
         &mut self,
         frequency: f32,
         amplitude: f32,
         speed: f32,
         pluck: &crate::RecordedPluck,
-        lift: f32,
+        colour: PluckColour,
     ) {
         self.strike_recorded(
             frequency,
             amplitude,
             speed,
-            (pluck.onset, pluck.loop_top, lift),
+            (pluck.onset, pluck.loop_top, colour),
             &pluck.excitation,
             &pluck.direct,
         );
@@ -655,13 +668,13 @@ impl StringVoice {
     }
 
     /// Starts a recorded pluck whose attack is `onset` samples in, its loop part the
-    /// recording's below `loop_top` Hz, its highs lifted by `lift` dB.
+    /// recording's below `loop_top` Hz, coloured by `colour`.
     fn strike_recorded(
         &mut self,
         frequency: f32,
         amplitude: f32,
         speed: f32,
-        (onset, loop_top, lift): (f32, f32, f32),
+        (onset, loop_top, colour): (f32, f32, PluckColour),
         excitation: &[f32],
         direct: &[f32],
     ) {
@@ -735,8 +748,15 @@ impl StringVoice {
             rate,
             amplitude,
         );
-        if lift.is_finite() && lift.abs() > 0.01 {
-            let lift = lift.clamp(-24.0, 24.0);
+        let db = |value: f32| {
+            if value.is_finite() {
+                value.clamp(-24.0, 24.0)
+            } else {
+                0.0
+            }
+        };
+        let (lift, presence) = (db(colour.lift), db(colour.presence));
+        if lift.abs() > 0.01 || presence.abs() > 0.01 {
             let direct = if wait > 0 {
                 &mut self.pending_direct
             } else {
@@ -750,8 +770,9 @@ impl StringVoice {
             .flatten()
             {
                 let mut shelf = Biquad::shelf(rate, LIFT_CORNER, lift, true);
+                let mut bell = Biquad::peaking(rate, PRESENCE_AT, PRESENCE_Q, presence);
                 for x in part.iter_mut() {
-                    *x = shelf.process(*x);
+                    *x = bell.process(shelf.process(*x));
                 }
             }
         }

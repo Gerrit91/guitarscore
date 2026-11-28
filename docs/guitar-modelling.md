@@ -630,6 +630,28 @@ and the air make of it.
   dry; elsewhere the air would come out wrongly coloured). Through the engine, the
   strumming now matches the microphone within about 3 dB in every third octave (was 8-16
   dB short from 2.5 kHz up), compressed or not; chords within about 5 dB.
+- **Single-note air, evened strums, brighter (owner: "something wrong in the strumming,
+  especially the D chord: high frequencies that should not be there"; "a bit brighter to
+  match the mic").** Found: the D chord's strings were 7-12 dB strong from 630 Hz up
+  against the microphone. Strummed notes all took the single mf pluck of their string and
+  fret, and the recordings' single notes are uneven (the open G's mf take 15-20 dB darker
+  and mid-heavy against its p and ff, the high E's played soft): one odd take on every
+  stroke. Strummed notes (a brush stroke, or three or more notes at once with no stroke
+  written; an arpeggio is none) now take the plucks at least about as strong as the note
+  by turns (`PluckBank::choose_strong`), evened out to the set's median loudness for their
+  strength within 9 dB (`RecordedPluck::loudness`, measured as the set loads). The real D
+  bar also had the open A ringing along (110 Hz, a D/A): the tab's four-string D is
+  thinner than the recording's by nature. The air: made pitch-free (the residual still
+  held its own chord's overtones, wrong on another chord; now the same short-time
+  spectrum smoothed over a sixth of an octave with random phase); a stroke's air scaled
+  by its size ((strings/6)^0.75, measured: G, C, D strokes 0, -1.4, -2.8 dB); single
+  picked notes bring their own (24 clips from `01`: every string, open and fret 5, mf and
+  ff; nearest string and strength; 1.5 times the recording's balance). The pluck colour
+  (`PluckColour`): a high shelf at 5 kHz, +6 dB on every acoustic pluck, +8 on a strummed
+  one, and -6 dB at 4.2 kHz (the plucks through the body were 6-9 dB strong there against
+  the microphone everywhere). Referenced to the mids (630 Hz-1.6 kHz), strums, chords and
+  notes now sit within a few dB of the microphone up to 14 kHz; single strums scatter by
+  up to 10 dB around 4 kHz with the plucks they draw.
 - **Known.** Above 4 kHz the microphone also hears the pick and the strum through the air
   (up to 10 dB more on strums than the pickup's notes give through the body). A hard open
   G rattles (its highs 20 dB above the other notes; no model of it). Late in a strummed

@@ -383,7 +383,13 @@ fn reference_gain(model: StringModel, strings: &[PluckString], top: f32) -> f32 
     let pre = (PRE_SECONDS * RATE_F) as usize;
     let mut played = StringVoice::new(RATE_F, 60.0, model);
     played.set_open(REFERENCE);
-    played.pluck_recorded_onset(REFERENCE, amplitude, speed, pluck, 0.0);
+    played.pluck_recorded_onset(
+        REFERENCE,
+        amplitude,
+        speed,
+        pluck,
+        gscore_guitar::PluckColour::default(),
+    );
     let played = render(played, frames + pre);
     window(&computed, 0) / window(&played, pre).max(1e-9)
 }

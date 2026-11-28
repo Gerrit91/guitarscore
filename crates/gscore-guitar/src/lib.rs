@@ -40,7 +40,7 @@ mod string;
 mod string_loop;
 mod tail;
 
-pub use air::{AirClip, AirDirection, AirFile, StrokeAir};
+pub use air::{AirClip, AirFile, AirKind, StrokeAir};
 pub use amp::{AmpKnobs, AmpVoice};
 pub use body::{Body, BodyKind, body_response};
 pub use cabinet::built_in_cabinet;
@@ -61,7 +61,7 @@ pub use plucks::{
     PluckFile, PluckSet, PluckString, RecordedPluck, resample,
 };
 pub use reverb::{BUILT_IN_ROOM, built_in_room};
-pub use string::{Attack, LIFT_CORNER, Pluck, Release, StringVoice};
+pub use string::{Attack, LIFT_CORNER, PRESENCE_AT, Pluck, PluckColour, Release, StringVoice};
 pub use tail::{LENGTH_RANGE, MAX_LENGTHENED_SECONDS};
 
 /// The frequency of MIDI note `key` plus `cents`, in Hz (A4 = note 69 = 440 Hz).

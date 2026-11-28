@@ -315,7 +315,7 @@ fn every_recorded_pluck_has_its_attack_on_its_note() {
                         amplitude,
                         speed,
                         pluck,
-                        0.0,
+                        gscore_guitar::PluckColour::default(),
                     );
                     let mut out = vec![0.0_f32; 9_600];
                     for block in out.chunks_mut(BLOCK) {
@@ -381,36 +381,47 @@ fn a_lifted_pluck_rings_brighter_and_keeps_its_low_end() {
     let play = |lift: f32| {
         let mut voice = StringVoice::new(RATE, 25.0, model);
         voice.set_open(146.83);
-        voice.pluck_recorded_onset(146.83, amplitude, speed, pluck, lift);
+        voice.pluck_recorded_onset(
+            146.83,
+            amplitude,
+            speed,
+            pluck,
+            gscore_guitar::PluckColour {
+                lift,
+                presence: 0.0,
+            },
+        );
         let mut out = vec![0.0_f32; 48_000];
         for block in out.chunks_mut(BLOCK) {
             voice.render(block);
         }
         out
     };
-    // The level of `out` from 0.1 to 0.6 s after the note between `low` and `high` Hz: the
-    // D string's overtones there, one DFT bin each, summed.
+    // The level of `out` from 0.05 to 0.22 s after the note between `low` and `high` Hz:
+    // every bin there (the overtones up high are stretched off the harmonic series).
     let band = |out: &[f32], low: f32, high: f32| {
-        let from = ((PRE_SECONDS + 0.1) * RATE) as usize;
-        let part = &out[from..from + 24_000];
+        const LENGTH: usize = 8_192;
+        let from = ((PRE_SECONDS + 0.05) * RATE) as usize;
+        let part = &out[from..from + LENGTH];
+        let step = RATE / LENGTH as f32;
         let mut power = 0.0_f64;
-        let mut n = (low / 146.83).ceil();
-        while n * 146.83 < high {
-            let w = std::f64::consts::TAU * f64::from(n * 146.83) / f64::from(RATE);
+        let mut f = low;
+        while f < high {
+            let w = std::f64::consts::TAU * f64::from(f) / f64::from(RATE);
             let (mut re, mut im) = (0.0, 0.0);
             for (i, &x) in part.iter().enumerate() {
-                re += f64::from(x) * (w * i as f64).cos();
-                im += f64::from(x) * (w * i as f64).sin();
+                let hann = 0.5 - 0.5 * (std::f64::consts::TAU * i as f64 / LENGTH as f64).cos();
+                re += f64::from(x) * hann * (w * i as f64).cos();
+                im += f64::from(x) * hann * (w * i as f64).sin();
             }
             power += re * re + im * im;
-            n += 1.0;
+            f += step;
         }
         10.0 * power.max(1e-30).log10() as f32
     };
     let (plain, lifted) = (play(0.0), play(6.0));
-    // Well above the shelf's corner, the lift's 6 dB (overtone by overtone it scatters by a
-    // decibel or so: the string's beating).
-    let (low, high) = (1.25 * LIFT_CORNER, 4.5 * LIFT_CORNER);
+    // Well above the shelf's corner, the lift's 6 dB.
+    let (low, high) = (1.25 * LIFT_CORNER, 2.2 * LIFT_CORNER);
     let highs = band(&lifted, low, high) - band(&plain, low, high);
     let lows = band(&lifted, 100.0, 500.0) - band(&plain, 100.0, 500.0);
     assert!((4.5..7.5).contains(&highs), "highs {highs:.1} dB");
@@ -431,7 +442,13 @@ fn stroke_air_is_heard_once_beside_the_pluck() {
     let play = |with_air: bool| {
         let mut voice = StringVoice::new(RATE, 25.0, model);
         voice.set_open(82.41);
-        voice.pluck_recorded_onset(82.41, amplitude, speed, pluck, 0.0);
+        voice.pluck_recorded_onset(
+            82.41,
+            amplitude,
+            speed,
+            pluck,
+            gscore_guitar::PluckColour::default(),
+        );
         if with_air {
             voice.add_air(&air, 2.0);
         }

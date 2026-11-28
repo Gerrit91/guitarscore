@@ -7588,3 +7588,14 @@ saved sounds get their kind's style.
   too: 30-60 % of its top); hard strums through the measured body without a compressor
   run about 6 dB hot (a track clips above full scale before its pan).
 
+## 2026-11-28 — M22: acoustic single-note air, evened strums, brighter plucks
+
+- Air for single picked notes (24 clips from 01), all air pitch-free, a stroke's air
+  scaled by its size; air file now `steel-air.gsar` (kinds down/up/single, open string).
+- Strummed notes (brush stroke, or 3+ notes at once without a stroke) take the strong
+  plucks by turns, evened to the set's median loudness (`PluckBank::choose_strong`,
+  `RecordedPluck::loudness`). The D chord's 7-12 dB excess came from one odd recorded take
+  on every stroke; the recording's D was also a D/A.
+- `PluckColour` replaces the lift: shelf at 5 kHz (+6, strums +8) and -6 dB at 4.2 kHz.
+  Against the microphone, referenced to the mids: within a few dB up to 14 kHz.
+
