@@ -227,7 +227,7 @@ impl Default for Tasks {
 }
 
 /// File name extensions offered by the file dialog.
-const EXTENSIONS: &[&str] = &["gp", "gpx", "gp5", "gp4", "gp3"];
+const EXTENSIONS: &[&str] = &["gp", "gpx", "gp5", "gp4", "gp3", "tg"];
 
 impl Tasks {
     /// Whether a job is still running.

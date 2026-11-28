@@ -8,7 +8,7 @@ layout and mixer work up to Stems).
 
 | Feature | Status |
 |--------|--------|
-| Read GP3, GP4, GP5, GPX (GP6) and GP7+ files | Live |
+| Read GP3, GP4, GP5, GPX (GP6), GP7+ and TuxGuitar 2.x (`.tg`) files | Live; TuxGuitar is read only (save as GP7); PowerTab is recognized with a message but not read yet (`docs/tuxguitar.md`) |
 | Save GP7+ files safely (`.bak`, atomic replace, re-read check) | Live; track color, mixer volume/pan, mute and solo are kept, and anything else the format cannot keep is reported before writing |
 | `info`, ASCII-tab `dump`, `roundtrip-check` | Live |
 | Song information, tracks, instruments, tunings, time signatures | Live |

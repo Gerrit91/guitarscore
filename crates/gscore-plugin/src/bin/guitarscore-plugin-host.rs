@@ -3,6 +3,15 @@
 //! `docs/plugin-hosting.md`). Started by the app, which talks to it on stdin and stdout;
 //! not meant to be run by hand. (The app itself serves the same with `--plugin-host`.)
 
+// A binary target sees all of its package's dependencies (and, built as a test target, its
+// dev dependencies); this thin wrapper uses only the library. Without these the pinned
+// toolchain's `unused_crate_dependencies` lint fails CI (`-D warnings`).
+use clack_extensions as _;
+use clack_host as _;
+#[cfg(test)]
+use clack_plugin as _;
+use thiserror as _;
+
 use std::io::{BufReader, BufWriter};
 
 fn main() {

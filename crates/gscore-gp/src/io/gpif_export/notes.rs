@@ -149,6 +149,15 @@ pub(super) fn build_note_xml(
         s.push_str("<Property name=\"Muted\"><Enable /></Property>");
     }
 
+    // GuitarScore addition: GPIF has no field for a trill's speed; keep it in a property of
+    // our own so our own save (and a TuxGuitar or GP3-5 import) keeps it.
+    if let Some(trill) = &note.effect.trill {
+        s.push_str(&format!(
+            "<Property name=\"GuitarScoreTrill\"><Number>{}</Number></Property>",
+            trill.duration.value
+        ));
+    }
+
     s.push_str("</Properties>");
     // GuitarScore addition: Guitar Pro's opaque note properties, written back as read.
     s.push_str(&xproperties_xml(&note.x_properties));

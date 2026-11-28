@@ -73,6 +73,8 @@ pub(super) fn convert_note(
     // GuitarScore addition: the whole bend shape from our own property, when the file has
     // one (it keeps bends GPIF's three points cannot).
     let mut bend_property: Option<(BendEffect, [i8; 3])> = None;
+    // GuitarScore addition: a trill's speed, which GPIF has no field for.
+    let mut trill_speed: Option<u16> = None;
 
     // GuitarScore addition: a GP6 drum note (kit element and variation, no fret).
     let property = |name: &str| {
@@ -129,6 +131,12 @@ pub(super) fn convert_note(
                     let (shape, stamp) = split_shape_stamp(text)?;
                     Some((parse_bend_shape(shape)?, stamp))
                 });
+            }
+            "GuitarScoreTrill" => {
+                trill_speed = prop
+                    .number
+                    .and_then(|number| u16::try_from(number).ok())
+                    .filter(|value| (1..=64).contains(value));
             }
             "Slide" => {
                 if let Some(flags) = prop.flags {
@@ -263,7 +271,10 @@ pub(super) fn convert_note(
     if let Some(trill_fret) = g_note.trill {
         s_note.effect.trill = Some(TrillEffect {
             fret: low_i8(trill_fret),
-            duration: Duration::default(),
+            duration: trill_speed.map_or_else(Duration::default, |value| Duration {
+                value,
+                ..Duration::default()
+            }),
         });
     }
 

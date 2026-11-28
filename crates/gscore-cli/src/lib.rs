@@ -34,7 +34,7 @@ use clap::{Parser, Subcommand};
 #[command(
     name = "gscore-cli",
     version = gscore_version::VERSION,
-    after_help = "Supported formats: .gp3, .gp4, .gp5, .gpx (Guitar Pro 6), .gp (Guitar Pro 7+)"
+    after_help = "Supported formats: .gp3, .gp4, .gp5, .gpx (Guitar Pro 6), .gp (Guitar Pro 7+), .tg (TuxGuitar, read only)"
 )]
 struct Cli {
     #[command(subcommand)]

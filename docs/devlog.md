@@ -7541,3 +7541,36 @@ saved sounds get their kind's style.
 - Rechecked after the fixes: `gscore-cli audit` on the corpus's GP7/GP8 files, the owner's
   testdata and the band files (165 files): 0 losses; all 243 corpus and testdata files
   convert to GP7 without a song difference.
+
+## 2026-11-28 — TuxGuitar files open; CI's plugin-host lint fixed
+
+- **TuxGuitar 2.x (`.tg`) reading** (`crates/gscore-gp/src/io/tg/`, new; `docs/tuxguitar.md`):
+  a `.tg` is a zip with `version.txt` and `content.xml`. The reader checks the version
+  (major 2; a newer 2.x minor is read), requires exactly those two entries (TuxGuitar
+  rejects extras too), and maps the song, channels, measure headers (time signature,
+  tempo with `base`/`dotted`, repeats, alternate endings, section markers and colors,
+  triplet feel, line breaks), tracks (name, tuning, capo, color, fret count, solo/mute,
+  lyrics) and measures/beats/notes with their effects (ties, dead notes, slides, hammers,
+  ghost notes, accents, palm mute, staccato, let ring, vibrato, fade-in, bends, whammy,
+  harmonics, grace notes, trills, tremolo picking, tapping/slapping/popping, chords,
+  strokes) into the Guitar Pro song model. It is read only: Save writes GP7. Of TuxGuitar's
+  18 sample files, the 12 valid ones convert to GP7 with no song difference and the 6
+  intentionally invalid ones are refused with an actionable error.
+- Trill speed has no Guitar Pro 7 field; it is now kept in a `GuitarScoreTrill` property, so
+  a TuxGuitar or GP3-5 trill keeps its speed through a GP7 save (and the GP7 round trip is
+  unchanged).
+- PowerTab (`.ptb`) is recognized (`ptab-4` header) and reported as not supported yet; the
+  user is told to save it as `.tg` from TuxGuitar. A PowerTab reader needs its own binary
+  layout work and tests, and no sample files were available here.
+- Integration: `FileFormat::Tg` in `gscore-io` (detection from the zip entry names or the
+  raw `<TuxGuitarFile>` XML), `Song::read_tg`, the CLI's help and the app's open dialog
+  (`.tg`); `convert` from `.tg` to `.gp`, `dump`, `info`, `midi` and the app's open/save
+  path all work through the same model.
+- Tests: `io/tg/tests.rs` (synthetic `.tg` archives: song text, channels, headers, tunings,
+  lyrics, chords, every mapped effect, percussion, raw XML, bad versions, extra entries,
+  wrong root and garbage), plus `gscore-io` tests for detection/import and PowerTab's
+  message. `cargo xtask ci` passes.
+- **CI:** the `unused_crate_dependencies` lint failed on the thin
+  `guitarscore-plugin-host` binary (it sees the package's dependencies and dev-dependencies
+  but uses only `gscore_plugin`). It now names them as used (`use clack_host as _;` etc.),
+  the same remedy as the test-plugin commit.
