@@ -9,6 +9,7 @@
 
 use crate::curve::Curve;
 use crate::event::{Channel, MidiEvent, PITCH_BEND_CENTER, controller};
+use crate::tempo::PPQ;
 
 /// Pitch bend range set on a borrowed channel with RPN 0,0, in semitones. Guitar Pro's own
 /// MIDI export sets six semitones, so the same bend sounds the same in both.
@@ -20,6 +21,11 @@ const MAX_RANGE_SEMITONES: u8 = 24;
 const QUARTER_TONES_PER_SEMITONE: i32 = 2;
 /// How far an "out" slide moves when no target note is known: a whole step.
 const OUT_SLIDE_QUARTER_TONES: i32 = 4;
+/// The longest a slide to the next note (or out of its note) takes: a 32nd note. It comes
+/// at the end of the note, which is heard at its own pitch first, and arrives on the next
+/// note's beat (spread over the whole note, a fast lick's slide was one smear with neither
+/// end heard, the owner noticed, 2026-11-28).
+const SLIDE_RAMP_TICKS: u64 = PPQ as u64 / 8;
 /// How many messages approximate a pitch ramp.
 const RAMP_STEPS: u64 = 16;
 
@@ -32,6 +38,8 @@ pub struct PitchShape {
     pub(crate) start: i32,
     pub(crate) target: i32,
     pub(crate) ramp: u64,
+    /// How long the start is held before the ramp begins (ticks).
+    pub(crate) hold: u64,
     /// A vibrato on top of the movement, if any.
     pub(crate) vibrato: Option<Wave>,
     /// The note's bend curve and its beat's whammy curve, added on top, and the note's
@@ -62,6 +70,7 @@ impl PitchShape {
             start: 0,
             target: i32::from(quarter_tones),
             ramp: ramp_ticks(length, ramp_limit),
+            hold: 0,
             vibrato: None,
             bend: None,
             whammy: None,
@@ -75,6 +84,7 @@ impl PitchShape {
             start: i32::from(quarter_tones),
             target: 0,
             ramp: ramp_ticks(length, length),
+            hold: 0,
             vibrato: None,
             bend: None,
             whammy: None,
@@ -82,12 +92,15 @@ impl PitchShape {
         }
     }
 
-    /// A slide from this note's pitch to a note `delta_semitones` away.
+    /// A slide from this note's pitch to a note `delta_semitones` away: held, then sliding
+    /// over the end of the note (see [`SLIDE_RAMP_TICKS`]).
     pub(crate) fn slide_to(delta_semitones: i32, length: u64) -> Self {
+        let (hold, ramp) = slide_at_end(length);
         PitchShape {
             start: 0,
             target: delta_semitones.saturating_mul(QUARTER_TONES_PER_SEMITONE),
-            ramp: ramp_ticks(length, length),
+            ramp,
+            hold,
             vibrato: None,
             bend: None,
             whammy: None,
@@ -101,6 +114,7 @@ impl PitchShape {
             start: delta_semitones.saturating_mul(QUARTER_TONES_PER_SEMITONE),
             target: 0,
             ramp: ramp_ticks(length, ramp_limit),
+            hold: 0,
             vibrato: None,
             bend: None,
             whammy: None,
@@ -108,8 +122,10 @@ impl PitchShape {
         }
     }
 
-    /// A slide out with no target note, up or down by a whole step.
+    /// A slide out with no target note, up or down by a whole step, over the end of the
+    /// note (the note is heard first).
     pub(crate) fn slide_out(up: bool, length: u64) -> Self {
+        let (hold, ramp) = slide_at_end(length);
         PitchShape {
             start: 0,
             target: if up {
@@ -117,7 +133,8 @@ impl PitchShape {
             } else {
                 OUT_SLIDE_QUARTER_TONES.saturating_neg()
             },
-            ramp: ramp_ticks(length, length),
+            ramp,
+            hold,
             vibrato: None,
             bend: None,
             whammy: None,
@@ -131,6 +148,7 @@ impl PitchShape {
             start: 0,
             target: 0,
             ramp: 0,
+            hold: 0,
             vibrato: None,
             bend: None,
             whammy: None,
@@ -206,8 +224,9 @@ impl PitchShape {
             return events;
         }
         let steps = RAMP_STEPS.min(self.ramp).max(1);
+        let ramp_start = start_tick.saturating_add(self.hold);
         for step in 1..=steps {
-            let tick = start_tick.saturating_add(
+            let tick = ramp_start.saturating_add(
                 self.ramp
                     .saturating_mul(step)
                     .checked_div(steps)
@@ -244,7 +263,7 @@ impl PitchShape {
             // A shape without curves stays at its start; a sampled one is at its target.
             if sampled { 1.0 } else { 0.0 }
         } else {
-            (offset as f64 / self.ramp as f64).min(1.0)
+            (offset.saturating_sub(self.hold) as f64 / self.ramp as f64).min(1.0)
         };
         let length = self.vibrato.map_or(self.length, |wave| wave.length).max(1);
         let share = (offset as f64 / length as f64).min(1.0);
@@ -298,7 +317,7 @@ impl PitchShape {
             let progress = if self.ramp == 0 {
                 1.0
             } else {
-                (offset as f64 / self.ramp as f64).min(1.0)
+                (offset.saturating_sub(self.hold) as f64 / self.ramp as f64).min(1.0)
             };
             let share = offset as f64 / length as f64;
             let curves: f64 = [self.bend, self.whammy]
@@ -334,6 +353,14 @@ fn pitch_bend_cents(cents: f64, range: u8) -> u16 {
     // Truncated toward the center, as the whole-quarter-tone values are.
     let offset_value = (value - f64::from(PITCH_BEND_CENTER)).trunc();
     ((f64::from(PITCH_BEND_CENTER) + offset_value) as i64).clamp(0, 0x3FFF) as u16
+}
+
+/// How long a slide at the end of a `length`-tick note holds and how long it ramps: the
+/// last [`SLIDE_RAMP_TICKS`] (half the note at most), arriving a tick before it ends.
+fn slide_at_end(length: u64) -> (u64, u64) {
+    let room = length.saturating_sub(1);
+    let ramp = room.min(SLIDE_RAMP_TICKS).min(length / 2).max(room.min(1));
+    (room.saturating_sub(ramp), ramp)
 }
 
 /// How many ticks a ramp lasts: at most `limit`, and one tick before the note ends.
@@ -421,6 +448,28 @@ mod tests {
         assert_eq!(pitch_bend_value(4, range), 8192 + 2730);
         // ... and a sixth of a twelve-semitone range.
         assert_eq!(pitch_bend_value(4, 12), 8192 + 1365);
+    }
+
+    #[test]
+    fn a_slide_holds_its_note_then_slides_over_its_end() {
+        // A sixteenth (240 ticks) sliding up three semitones (300 cents): its own pitch for
+        // most of it, the slide in the last 32nd, arriving a tick before the next note.
+        let slide = PitchShape::slide_to(3, 240);
+        assert_eq!(slide.cents_at(0), 0.0);
+        assert_eq!(slide.cents_at(119), 0.0, "held");
+        assert!(
+            slide.cents_at(179) > 100.0 && slide.cents_at(179) < 200.0,
+            "sliding"
+        );
+        assert_eq!(slide.cents_at(239), 300.0, "there");
+        // A short note slides over its second half at most.
+        let short = PitchShape::slide_to(3, 100);
+        assert_eq!(short.cents_at(49), 0.0);
+        assert_eq!(short.cents_at(99), 300.0);
+        // The MIDI messages hold too, then step up within the last 32nd.
+        let events = slide.events(channel(), 1_000);
+        assert!(events.iter().skip(1).all(|(tick, _)| *tick > 1_119));
+        assert_eq!(events.last().map(|(tick, _)| *tick), Some(1_239));
     }
 
     #[test]
