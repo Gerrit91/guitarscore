@@ -316,3 +316,20 @@ fn the_cursor_bar_is_not_folded_into_a_multi_bar_rest() {
     // A cursor in the middle splits the run there and leaves a run after it.
     assert_eq!(counts(&layout_editing(&song, Some(2))), ["44", "2", "2"]);
 }
+
+#[test]
+fn a_bar_inserted_into_a_multi_bar_rest_is_shown_while_the_cursor_is_on_it() {
+    // Six empty bars: one multi-bar rest. Insert a bar at bar 3 (the editor puts the
+    // cursor on the new bar, as `ActionId::InsertMeasure` does).
+    let mut song = song(1, 6, &[]);
+    let _ = song.insert_measure(MeasureIndex::new(2)).unwrap();
+    assert_eq!(song.measure_count(), 7);
+    // The new bar is the cursor's: visible, with a run before and after it.
+    assert_eq!(
+        counts(&layout_editing(&song, Some(2))),
+        ["44", "2", "4"],
+        "the inserted bar does not join the rest while the cursor is on it"
+    );
+    // Once the cursor leaves it and it is still empty, it joins the run again.
+    assert_eq!(counts(&layout_editing(&song, Some(0))), ["44", "6"]);
+}
