@@ -921,11 +921,24 @@ fn the_sound_section_opens_the_sound_chain_and_the_strings_sound() {
     };
     assert!(shown(&harness, "Electric guitar \u{b7} pick"));
     assert!(shown(&harness, "Computed"));
+    // Every variant shows without scrolling: the last row ends above the window's buttons.
+    let fits = |harness: &Harness<'_, GuitarScoreApp>| {
+        let last = harness.get_by_label("Computed").rect();
+        let listen = harness.get_by_label("Listen").rect();
+        assert!(
+            last.bottom() < listen.top() - 8.0,
+            "the last variant ends at {}, the buttons start at {}",
+            last.bottom(),
+            listen.top()
+        );
+    };
+    fits(&harness);
     assert!(!shown(&harness, "Bass \u{b7} fingers"));
     harness.get_by_label("Bass").click();
     harness.run();
     assert!(shown(&harness, "Bass \u{b7} fingers") && shown(&harness, "Bass \u{b7} pick"));
     assert!(!shown(&harness, "Electric guitar \u{b7} pick"));
+    fits(&harness);
     harness.snapshot("sound_chain_strike_bass");
     harness.get_by_label("Bass \u{b7} pick").scroll_to_me();
     harness.run();

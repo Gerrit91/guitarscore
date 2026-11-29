@@ -36,9 +36,12 @@ const WIDTH: f32 = 700.0;
 const HEADER_HEIGHT: f32 = 30.0;
 /// The height of the chosen box's knobs: the tallest editor's but the EQ's, so the window
 /// keeps one size whichever box is chosen; a chain with an EQ in it (its curve and
-/// columns) takes the taller one...
+/// columns) or played by modelled strings takes a taller one...
 const EDITOR_HEIGHT: f32 = 250.0;
 const EQ_EDITOR_HEIGHT: f32 = 430.0;
+/// A track played by modelled strings: the Kind tab's tiles and every row of its Variants
+/// table (a bass has three) fit without scrolling.
+const STRINGS_EDITOR_HEIGHT: f32 = 320.0;
 /// ...unless the screen is too small for it: then it takes what the rest of the window
 /// leaves (about this much), down to this height, and scrolls.
 const EDITOR_ROOM: f32 = 420.0;
@@ -3387,6 +3390,8 @@ impl GuitarScoreApp {
                                     .any(|block| block.choice == BlockChoice::Eq)
                                 {
                                     EQ_EDITOR_HEIGHT
+                                } else if matches!(player.engine, TrackEngine::Modelled(_)) {
+                                    STRINGS_EDITOR_HEIGHT
                                 } else {
                                     EDITOR_HEIGHT
                                 };
@@ -3402,6 +3407,10 @@ impl GuitarScoreApp {
                                     .id_salt("sound chain editor")
                                     .auto_shrink([false, false])
                                     .max_height(editor_height)
+                                    // The window is sized by last frame's contents: ask
+                                    // for the full height at once, or a taller editor
+                                    // (an EQ added) first shows a scroll bar for a frame.
+                                    .min_scrolled_height(editor_height)
                                     .show(ui, |ui| {
                                         ui.set_min_height(editor_height);
                                         if window.selected == SELECT_INPUT {
