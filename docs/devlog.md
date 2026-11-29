@@ -8272,3 +8272,21 @@ saved sounds get their kind's style.
   the 40 ms a look-ahead gives a song's note. Strings beyond the recordings (a 7-string's
   low B, a 6-string bass's high C) take the nearest recorded string's pluck, retuned:
   tested over every set to fret 24.
+
+## 2026-11-29 — Plugins follow the song's tempo; bends for instruments without expressions
+
+- Every plugin (chain blocks, buses, master, instruments) gets the song's transport with
+  each block: tempo as played, playing or not, the position and the bar's start in quarter
+  notes, the bar number and its time signature (`gscore_guitar::Transport`, set by the
+  synth engine from the sequence's measure spans; `gscore_plugin::Transport` on the wire).
+  CLAP gets a `TransportEvent` (tempo, beat timeline, time signature, playing); VST3 its
+  `ProcessContext` (no longer a fixed 120 BPM 4/4). Synced delays and arpeggiators in
+  plugins now follow the song. Test: `an_instrument_follows_the_songs_tempo_position_and_bar`.
+- Instruments without per-note tuning: a CLAP instrument whose note port takes only MIDI
+  gets its notes as MIDI (note on/off, pitch bend; before, it got CLAP notes it ignored);
+  a VST3 instrument without the tuning note expression gets its bends on the parameter its
+  `IMidiMapping` gives the pitch wheel. Both assume MIDI's ±2 semitones; the wheel is the
+  channel's, so a bend moves the notes sounding with it; a note after a bend starts with
+  the wheel centred. The host now offers CLAP's note-ports extension (CLAP and MIDI).
+  Tests: `a_midi_only_instrument_gets_notes_and_bends_as_midi`,
+  `a_bend_without_the_tuning_expression_moves_the_pitch_wheel`.

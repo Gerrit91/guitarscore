@@ -38,7 +38,7 @@ mod wire;
 pub use effect::{AudioConfig, Description, Effect, Param, Processor, Requests};
 pub use error::PluginError;
 pub use library::{Format, Library, PluginInfo};
-pub use note::{MAX_NOTES, Note, NoteKind};
+pub use note::{MAX_NOTES, Note, NoteKind, Transport};
 pub use scan::{bundles_in, default_dirs};
 pub use serve::serve;
 

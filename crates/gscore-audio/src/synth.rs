@@ -631,6 +631,36 @@ impl SynthEngine {
         ));
     }
 
+    /// Where the loaded song is: its tempo as played, whether it plays, and its position
+    /// and bar in quarter notes.
+    fn song_transport(&self) -> Option<gscore_guitar::Transport> {
+        let bpm = self.transport.bpm()?;
+        let tick = self.transport.position();
+        let quarters = |ticks: u64| ticks as f64 / f64::from(gscore_play::PPQ);
+        let measure = self
+            .transport
+            .sequence()
+            .and_then(|sequence| sequence.measure_at(tick));
+        let (bar_start, bar, numerator, denominator) = match measure {
+            Some(span) => (
+                quarters(span.start),
+                u32::try_from(span.measure.get()).unwrap_or(u32::MAX),
+                span.signature.numerator(),
+                span.signature.denominator(),
+            ),
+            None => (0.0, 0, 4, 4),
+        };
+        Some(gscore_guitar::Transport {
+            bpm,
+            playing: self.transport.state() == PlayState::Playing,
+            beats: quarters(tick),
+            bar_start,
+            bar,
+            numerator,
+            denominator,
+        })
+    }
+
     /// The clock: microseconds of rendered audio.
     fn now(&self) -> u64 {
         let micros = u128::from(self.frames) * 1_000_000 / u128::from(self.sample_rate.max(1));
@@ -664,9 +694,11 @@ impl SynthEngine {
                 &mut self.mixer,
             ),
         );
-        // A synced delay follows the tempo as played (kept when nothing is loaded).
-        if let Some(bpm) = self.transport.bpm() {
-            self.mixer.set_tempo(bpm);
+        // Synced delays and plugins follow the song as played (kept when nothing is
+        // loaded).
+        if let Some(transport) = self.song_transport() {
+            self.mixer.set_transport(transport);
+            self.instruments.set_transport(transport);
         }
         if let (Some(l), Some(r)) = (self.left.get_mut(..frames), self.right.get_mut(..frames)) {
             // Each channel apart, for the strips.

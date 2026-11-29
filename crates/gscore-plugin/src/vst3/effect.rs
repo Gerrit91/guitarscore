@@ -16,15 +16,20 @@ use std::sync::{Arc, Mutex};
 use vst3::Steinberg::Vst::{
     AudioBusBuffers, AudioBusBuffers__type0,
     BusDirections_::{kInput, kOutput},
-    BusInfo, IAudioProcessor, IAudioProcessorTrait, IComponent, IComponentHandler, IComponentTrait,
+    BusInfo,
+    ControllerNumbers_::kPitchBend,
+    IAudioProcessor, IAudioProcessorTrait, IComponent, IComponentHandler, IComponentTrait,
     IConnectionPoint, IConnectionPointTrait, IEditController, IEditControllerTrait, IEventList,
-    IEventListTrait, IParamValueQueue, IParamValueQueueTrait, IParameterChanges,
+    IEventListTrait, IMidiMapping, IMidiMappingTrait, INoteExpressionController,
+    INoteExpressionControllerTrait, IParamValueQueue, IParamValueQueueTrait, IParameterChanges,
     IParameterChangesTrait,
     MediaTypes_::{kAudio, kEvent},
-    ParamID, ParamValue, ParameterInfo,
+    NoteExpressionTypeInfo, ParamID, ParamValue, ParameterInfo,
     ParameterInfo_::ParameterFlags_::{kIsHidden, kIsReadOnly},
     ProcessContext,
-    ProcessContext_::StatesAndFlags_::{kPlaying, kTempoValid, kTimeSigValid},
+    ProcessContext_::StatesAndFlags_::{
+        kBarPositionValid, kPlaying, kProjectTimeMusicValid, kTempoValid, kTimeSigValid,
+    },
     ProcessData,
     ProcessModes_::{kOffline, kRealtime},
     ProcessSetup, SpeakerArr, String128,
@@ -40,7 +45,8 @@ unsafe impl Send for Processor {}
 
 use crate::PluginError;
 use crate::effect::{AudioConfig, Param, Requests};
-use crate::{MAX_NOTES, Note, NoteKind};
+use crate::{MAX_NOTES, Note, NoteKind, Transport};
+use vst3::Steinberg::Vst::NoteExpressionTypeIDs_::kTuningTypeID;
 
 use super::host::{Handler, HostApp, Shared, host_context};
 use super::module::{Class as ModuleClass, Module};
@@ -71,6 +77,9 @@ pub(crate) struct Effect {
     buses: Buses,
     /// Played by notes: no audio input needed, the event input bus is used.
     instrument: bool,
+    /// An instrument without the tuning note expression: the parameter its pitch wheel is
+    /// mapped to (its bends go there), if it has one.
+    bend_param: Option<ParamID>,
     pub(super) sample_rate: f64,
     pub(super) max_frames: u32,
     #[cfg(all(unix, not(target_os = "macos")))]
@@ -198,6 +207,11 @@ impl Effect {
                 reason: unusable(instrument),
             });
         }
+        let bend_param = if instrument {
+            pitch_wheel_fallback(&controller)
+        } else {
+            None
+        };
         Ok(Self {
             id: id.to_owned(),
             component,
@@ -209,6 +223,7 @@ impl Effect {
             separate,
             buses,
             instrument,
+            bend_param,
             sample_rate: 48_000.0,
             max_frames: 64,
             #[cfg(all(unix, not(target_os = "macos")))]
@@ -273,6 +288,12 @@ impl Effect {
     }
 
     fn make_processor(&self, audio: ComPtr<IAudioProcessor>) -> Processor {
+        let mut processor = self.make_processor_inner(audio);
+        processor.bend_param = self.bend_param;
+        processor
+    }
+
+    fn make_processor_inner(&self, audio: ComPtr<IAudioProcessor>) -> Processor {
         let frames = self.max_frames as usize;
         let buffers = |channels: &[u32]| -> Vec<Vec<Vec<f32>>> {
             channels
@@ -663,6 +684,12 @@ pub(crate) struct Processor {
     pending: Vec<Pending>,
     offline: bool,
     failed: bool,
+    /// Where the song is, told to the plugin in its process context.
+    transport: Transport,
+    /// Bends go to this parameter (the pitch wheel), not as tuning expressions; and the
+    /// wheel is away from its centre.
+    bend_param: Option<ParamID>,
+    bent: bool,
 }
 
 impl fmt::Debug for Processor {
@@ -697,11 +724,7 @@ impl Processor {
         let input_buffers = bus_buffers(&input_pointers);
         let output_buffers = bus_buffers(&output_pointers);
         let mut context: ProcessContext = zeroed();
-        context.state = (kPlaying | kTempoValid | kTimeSigValid) as u32;
         context.sampleRate = sample_rate.max(1.0);
-        context.tempo = 120.0;
-        context.timeSigNumerator = 4;
-        context.timeSigDenominator = 4;
         Self {
             audio,
             _component: component,
@@ -720,7 +743,15 @@ impl Processor {
             pending: Vec::with_capacity(MAX_PENDING),
             offline: false,
             failed: false,
+            transport: Transport::default(),
+            bend_param: None,
+            bent: false,
         }
+    }
+
+    /// Where the song is from the next block on.
+    pub(crate) fn set_transport(&mut self, transport: Transport) {
+        self.transport = transport;
     }
 
     /// Sets parameter `id` to `value` (normalized) from the next block on.
@@ -771,6 +802,24 @@ impl Processor {
         if self.failed {
             return Ok(());
         }
+        // Without the tuning expression a bend moves the pitch wheel's parameter (for the
+        // block; MIDI's wheel is the channel's), and a new note after a bend starts with
+        // the wheel centred.
+        let wheel = self.bend_param.is_some();
+        if let Some(id) = self.bend_param {
+            let mut moved = None;
+            for note in notes {
+                match note.kind {
+                    NoteKind::Tuning { semitones } => moved = Some(semitones),
+                    NoteKind::On { .. } if self.bent && moved.is_none() => moved = Some(0.0),
+                    _ => {}
+                }
+            }
+            if let Some(semitones) = moved {
+                self.set_param(id, wheel_value(semitones));
+                self.bent = semitones.abs() > 1e-3;
+            }
+        }
         let frames = left.len().min(right.len());
         let mut done = 0;
         while done < frames {
@@ -784,7 +833,8 @@ impl Processor {
             self.events.set(
                 notes.iter().filter(|note| {
                     let at = note.at as usize;
-                    at >= done && (at < end || last)
+                    let tuning = matches!(note.kind, NoteKind::Tuning { .. });
+                    at >= done && (at < end || last) && !(wheel && tuning)
                 }),
                 done,
                 n,
@@ -833,8 +883,19 @@ impl Processor {
         self.context.sampleRate = self.context.sampleRate.max(1.0);
         self.context.projectTimeSamples = self.sample_time;
         self.context.continousTimeSamples = self.sample_time;
-        self.context.projectTimeMusic = (self.sample_time as f64) * 2.0 / self.context.sampleRate;
-        self.context.barPositionMusic = self.context.projectTimeMusic;
+        // The song's tempo, position and time signature (VST3 counts in quarter notes).
+        let transport = self.transport;
+        let playing = if transport.playing { kPlaying } else { 0 };
+        #[allow(clippy::unnecessary_cast)] // `u32` here, `i32` on Windows.
+        let state =
+            (playing | kTempoValid | kTimeSigValid | kProjectTimeMusicValid | kBarPositionValid)
+                as u32;
+        self.context.state = state;
+        self.context.tempo = transport.tempo;
+        self.context.timeSigNumerator = i32::from(transport.numerator);
+        self.context.timeSigDenominator = i32::from(transport.denominator);
+        self.context.projectTimeMusic = transport.beats;
+        self.context.barPositionMusic = transport.bar_start;
         let inputs = self.input_buffers.as_mut_ptr();
         let outputs = self.output_buffers.as_mut_ptr();
         let parameters = self
@@ -949,6 +1010,39 @@ impl Default for EventList {
     }
 }
 
+/// The pitch wheel's range assumed for an instrument without the tuning expression, in
+/// semitones each way (MIDI's default; the plugin's own setting decides).
+const WHEEL_RANGE: f64 = 2.0;
+
+/// The pitch wheel's parameter value (normalized, 0.5 its centre) for `semitones`.
+fn wheel_value(semitones: f32) -> f64 {
+    (0.5 + f64::from(semitones) / (2.0 * WHEEL_RANGE)).clamp(0.0, 1.0)
+}
+
+/// For an instrument whose controller offers no tuning note expression on its first event
+/// bus: the parameter its MIDI mapping gives the pitch wheel, if any.
+fn pitch_wheel_fallback(controller: &ComPtr<IEditController>) -> Option<ParamID> {
+    if let Some(expressions) = controller.cast::<INoteExpressionController>() {
+        // SAFETY: the controller is live; the count only reads.
+        let count = unsafe { expressions.getNoteExpressionCount(0, 0) }.clamp(0, 256);
+        for index in 0..count {
+            let mut info: NoteExpressionTypeInfo = zeroed();
+            // SAFETY: `info` is a writable `NoteExpressionTypeInfo`.
+            let result = unsafe { expressions.getNoteExpressionInfo(0, 0, index, &mut info) };
+            #[allow(clippy::unnecessary_cast)] // u32 here, i32 on Windows
+            let tuning = kTuningTypeID as u32;
+            if ok(result) && info.typeId == tuning {
+                return None;
+            }
+        }
+    }
+    let mapping = controller.cast::<IMidiMapping>()?;
+    let mut id: ParamID = 0;
+    // SAFETY: the controller is live and `id` is a writable parameter id.
+    let result = unsafe { mapping.getMidiControllerAssignment(0, 0, kPitchBend as i16, &mut id) };
+    ok(result).then_some(id)
+}
+
 /// VST3's tuning note expression: normalized, 0.5 the note's own pitch, 0 and 1 120
 /// semitones down and up.
 fn tuning_value(semitones: f32) -> f64 {
@@ -967,7 +1061,6 @@ impl EventList {
         use vst3::Steinberg::Vst::Event_::EventTypes_::{
             kNoteExpressionValueEvent, kNoteOffEvent, kNoteOnEvent,
         };
-        use vst3::Steinberg::Vst::NoteExpressionTypeIDs_::kTuningTypeID;
         use vst3::Steinberg::Vst::{
             Event, Event__type0, NoteExpressionValueEvent, NoteOffEvent, NoteOnEvent,
         };
@@ -1252,5 +1345,19 @@ impl IParamValueQueueTrait for ParamQueue {
             unsafe { *index = i32::try_from(data.points.len().saturating_sub(1)).unwrap_or(0) };
         }
         kResultOk
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_bend_without_the_tuning_expression_moves_the_pitch_wheel() {
+        assert!((wheel_value(0.0) - 0.5).abs() < 1e-9);
+        assert!((wheel_value(2.0) - 1.0).abs() < 1e-9);
+        assert!((wheel_value(-1.0) - 0.25).abs() < 1e-9);
+        // Beyond the wheel's range it stays at its end.
+        assert!((wheel_value(7.0) - 1.0).abs() < 1e-9);
     }
 }

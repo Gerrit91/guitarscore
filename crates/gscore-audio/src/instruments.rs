@@ -53,6 +53,8 @@ pub trait Instrument: Send {
     }
     /// Rendering offline (an export): it may wait for its sound.
     fn set_offline(&mut self, _offline: bool) {}
+    /// Where the song is from the next block on.
+    fn set_transport(&mut self, _transport: gscore_guitar::Transport) {}
 }
 
 /// What makes an instrument (a plugin and its settings).
@@ -279,6 +281,13 @@ impl Instruments {
             .get(track)
             .and_then(Option::as_deref)
             .map_or(0, |player| player.instrument.latency())
+    }
+
+    /// Where the song is, for every instrument.
+    pub(crate) fn set_transport(&mut self, transport: gscore_guitar::Transport) {
+        for player in self.players.iter_mut().flatten() {
+            player.instrument.set_transport(transport);
+        }
     }
 
     /// Ends every note (stop, pause, seek, a new sequence).

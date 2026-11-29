@@ -14,6 +14,9 @@ use clack_extensions::audio_ports::{
 use clack_extensions::gui::{GuiSize, HostGui, HostGuiImpl, PluginGui};
 use clack_extensions::latency::{HostLatency, HostLatencyImpl, PluginLatency};
 use clack_extensions::log::{HostLog, HostLogImpl, LogSeverity};
+use clack_extensions::note_ports::{
+    HostNotePorts, HostNotePortsImpl, NoteDialects, NotePortRescanFlags, PluginNotePorts,
+};
 use clack_extensions::params::{
     HostParams, HostParamsImplMainThread, HostParamsImplShared, ParamClearFlags, ParamRescanFlags,
     PluginParams,
@@ -42,6 +45,7 @@ impl HostHandlers for GsHost {
             .register::<HostState>()
             .register::<HostLatency>()
             .register::<HostAudioPorts>()
+            .register::<HostNotePorts>()
             .register::<HostGui>()
             .register::<HostTimer>();
         #[cfg(unix)]
@@ -56,6 +60,7 @@ pub(crate) struct Shared {
     pub(crate) state: OnceLock<Option<PluginState>>,
     pub(crate) latency: OnceLock<Option<PluginLatency>>,
     pub(crate) audio_ports: OnceLock<Option<PluginAudioPorts>>,
+    pub(crate) note_ports: OnceLock<Option<PluginNotePorts>>,
     pub(crate) gui: OnceLock<Option<PluginGui>>,
     pub(crate) timer: OnceLock<Option<PluginTimer>>,
     #[cfg(unix)]
@@ -92,6 +97,7 @@ impl<'a> SharedHandler<'a> for Shared {
         let _ = self.state.set(instance.get_extension());
         let _ = self.latency.set(instance.get_extension());
         let _ = self.audio_ports.set(instance.get_extension());
+        let _ = self.note_ports.set(instance.get_extension());
         let _ = self.gui.set(instance.get_extension());
         let _ = self.timer.set(instance.get_extension());
         #[cfg(unix)]
@@ -252,6 +258,19 @@ impl HostStateImpl for MainThread<'_> {
 impl HostLatencyImpl for MainThread<'_> {
     fn changed(&self) {
         self.shared.latency_changed.store(true, Ordering::Release);
+    }
+}
+
+impl HostNotePortsImpl for MainThread<'_> {
+    fn supported_dialects(&self) -> NoteDialects {
+        // CLAP's own notes (with their expressions), or MIDI for a plugin that takes only
+        // that (see `Processor::block`).
+        NoteDialects::CLAP | NoteDialects::MIDI
+    }
+
+    fn rescan(&self, _flags: NotePortRescanFlags) {
+        // The dialect is read when the plugin is made; a change takes a restart.
+        self.shared.restart.store(true, Ordering::Release);
     }
 }
 

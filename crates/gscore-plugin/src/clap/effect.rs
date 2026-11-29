@@ -8,16 +8,20 @@ use std::fmt;
 use std::sync::atomic::Ordering;
 
 use clack_extensions::audio_ports::AudioPortInfoBuffer;
+use clack_extensions::note_ports::{NoteDialects, NotePortInfoBuffer};
 use clack_extensions::params::{ParamInfoBuffer, ParamInfoFlags};
 use clack_host::events::event_types::{
-    NoteExpressionEvent, NoteExpressionType, NoteOffEvent, NoteOnEvent, ParamValueEvent,
+    MidiEvent, NoteExpressionEvent, NoteExpressionType, NoteOffEvent, NoteOnEvent, ParamValueEvent,
+    TransportEvent, TransportFlags,
 };
+use clack_host::events::{EventFlags, EventHeader};
 use clack_host::prelude::*;
+use clack_host::utils::{BeatTime, SecondsTime};
 
 use crate::clap::Library;
 use crate::clap::host::{GsHost, MainThread, Shared};
 use crate::effect::Requests;
-use crate::{AudioConfig, MAX_NOTES, Note, NoteKind, Param};
+use crate::{AudioConfig, MAX_NOTES, Note, NoteKind, Param, Transport};
 use crate::{HOST_NAME, PluginError};
 
 /// A plugin's ports are capped at this many (a hostile plugin must not make us allocate
@@ -43,6 +47,8 @@ pub(crate) struct Effect {
     id: String,
     pub(crate) instance: PluginInstance<GsHost>,
     ports: Ports,
+    /// An instrument that takes only MIDI: its notes go as MIDI, bends as pitch bend.
+    midi: bool,
 }
 
 impl fmt::Debug for Effect {
@@ -105,10 +111,12 @@ impl Effect {
                 reason: "it has no audio input and output to put in a sound chain".into(),
             });
         }
+        let midi = instrument && takes_only_midi(&mut instance);
         Ok(Self {
             id: id.to_owned(),
             instance,
             ports,
+            midi,
         })
     }
 
@@ -163,6 +171,9 @@ impl Effect {
             max_frames: frames,
             steady_time: 0,
             failed: false,
+            transport: Transport::default(),
+            midi: self.midi,
+            bent: false,
         })
     }
 
@@ -316,6 +327,11 @@ pub(crate) struct Processor {
     max_frames: usize,
     steady_time: u64,
     failed: bool,
+    /// Where the song is, told to the plugin with each block.
+    transport: Transport,
+    /// Notes go as MIDI (see [`Effect`]); the pitch wheel is away from its centre.
+    midi: bool,
+    bent: bool,
 }
 
 impl fmt::Debug for Processor {
@@ -347,9 +363,14 @@ impl Processor {
         }
     }
 
-    /// Rendering faster than real time: CLAP plugins are told through the host's
-    /// transport, which GuitarScore does not model yet, so there is nothing to set.
+    /// Rendering faster than real time: CLAP has no offline flag in its transport; a
+    /// plugin renders the same either way.
     pub(crate) fn set_offline(&mut self, _offline: bool) {}
+
+    /// Where the song is from the next block on.
+    pub(crate) fn set_transport(&mut self, transport: Transport) {
+        self.transport = transport;
+    }
 
     /// Whether the plugin failed while processing: it is bypassed from then on.
     pub(crate) fn failed(&self) -> bool {
@@ -432,6 +453,10 @@ impl Processor {
             let time = u32::try_from((note.at as usize).saturating_sub(offset))
                 .unwrap_or(last)
                 .min(last);
+            if self.midi {
+                midi_events(&mut self.events, &mut self.bent, time, note);
+                continue;
+            }
             // CLAP note ids are non-negative `i32`s.
             let pckn = Pckn::new(0u16, 0u16, u16::from(note.key), note.id & 0x7FFF_FFFF);
             match note.kind {
@@ -468,6 +493,7 @@ impl Processor {
                     ),
                 }
             }));
+        let transport = transport_event(&self.transport);
         let started = self
             .audio
             .ensure_processing_started()
@@ -479,7 +505,7 @@ impl Processor {
                 &InputEvents::from_buffer(&self.events),
                 &mut OutputEvents::from_buffer(&mut self.output_events),
                 Some(self.steady_time),
-                None,
+                Some(&transport),
             )
             .map_err(|e| PluginError::Process(e.to_string()))?;
         self.steady_time = self.steady_time.saturating_add(n as u64);
@@ -491,6 +517,87 @@ impl Processor {
             right.copy_from_slice(b.get(..n).unwrap_or_default());
         }
         Ok(())
+    }
+}
+
+/// MIDI's pitch bend range assumed for a MIDI-only instrument, in semitones (MIDI's
+/// default; the plugin's own setting decides).
+const MIDI_BEND_RANGE: f32 = 2.0;
+
+/// `note` as MIDI on channel 1 for a plugin that takes only MIDI: note on and off, and a
+/// pitch move as the pitch wheel (the whole channel's, MIDI has no other). A note started
+/// after a bend gets the wheel back to its centre first.
+fn midi_events(events: &mut EventBuffer, bent: &mut bool, time: u32, note: &Note) {
+    let key = note.key.min(127);
+    let wheel = |events: &mut EventBuffer, semitones: f32| {
+        let value = (8192.0 + semitones / MIDI_BEND_RANGE * 8192.0)
+            .round()
+            .clamp(0.0, 16383.0);
+        let value = value as u16;
+        let (lsb, msb) = ((value & 0x7F) as u8, (value >> 7) as u8);
+        events.push(&MidiEvent::new(time, 0, [0xE0, lsb, msb]));
+    };
+    match note.kind {
+        NoteKind::On { velocity } => {
+            if *bent {
+                wheel(events, 0.0);
+                *bent = false;
+            }
+            let velocity = (velocity.clamp(0.0, 1.0) * 127.0).round().max(1.0) as u8;
+            events.push(&MidiEvent::new(time, 0, [0x90, key, velocity]));
+        }
+        NoteKind::Off => events.push(&MidiEvent::new(time, 0, [0x80, key, 0])),
+        NoteKind::Tuning { semitones } => {
+            wheel(events, semitones);
+            *bent = semitones.abs() > 1e-3;
+        }
+    }
+}
+
+/// Whether the instrument's first note input takes MIDI and not CLAP's own notes.
+fn takes_only_midi(instance: &mut PluginInstance<GsHost>) -> bool {
+    let Some(note_ports) =
+        instance.access_shared_handler(|h| h.note_ports.get().copied().flatten())
+    else {
+        return false;
+    };
+    let handle = instance.plugin_handle();
+    if note_ports.count(&handle, true) == 0 {
+        return false;
+    }
+    let mut buffer = NotePortInfoBuffer::new();
+    note_ports
+        .get(&handle, 0, true, &mut buffer)
+        .is_some_and(|info| {
+            !info.supported_dialects.contains(NoteDialects::CLAP)
+                && info.supported_dialects.contains(NoteDialects::MIDI)
+        })
+}
+
+/// CLAP's transport for `transport`: tempo, the beat timeline and the time signature (no
+/// seconds timeline, no loop).
+fn transport_event(transport: &Transport) -> TransportEvent {
+    let mut flags = TransportFlags::HAS_TEMPO
+        | TransportFlags::HAS_BEATS_TIMELINE
+        | TransportFlags::HAS_TIME_SIGNATURE;
+    if transport.playing {
+        flags |= TransportFlags::IS_PLAYING;
+    }
+    TransportEvent {
+        header: EventHeader::new_core(0, EventFlags::empty()),
+        flags,
+        song_pos_beats: BeatTime::from_float(transport.beats),
+        song_pos_seconds: SecondsTime::from_int(0),
+        tempo: transport.tempo,
+        tempo_inc: 0.0,
+        loop_start_beats: BeatTime::from_int(0),
+        loop_end_beats: BeatTime::from_int(0),
+        loop_start_seconds: SecondsTime::from_int(0),
+        loop_end_seconds: SecondsTime::from_int(0),
+        bar_start: BeatTime::from_float(transport.bar_start),
+        bar_number: transport.bar,
+        time_signature_numerator: transport.numerator,
+        time_signature_denominator: transport.denominator,
     }
 }
 
@@ -541,5 +648,63 @@ impl std::io::Write for Capped {
 
     fn flush(&mut self) -> std::io::Result<()> {
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+
+    use super::*;
+
+    fn midi(events: &EventBuffer) -> Vec<[u8; 3]> {
+        events
+            .iter()
+            .filter_map(|event| event.as_event::<MidiEvent>().map(|midi| midi.data()))
+            .collect()
+    }
+
+    #[test]
+    fn a_midi_only_instrument_gets_notes_and_bends_as_midi() {
+        let mut events = EventBuffer::with_capacity(16);
+        let mut bent = false;
+        let note = |kind| Note {
+            at: 0,
+            id: 1,
+            key: 45,
+            kind,
+        };
+        midi_events(
+            &mut events,
+            &mut bent,
+            0,
+            &note(NoteKind::On { velocity: 1.0 }),
+        );
+        // A whole tone up: the wheel's top at MIDI's 2 semitones.
+        midi_events(
+            &mut events,
+            &mut bent,
+            3,
+            &note(NoteKind::Tuning { semitones: 2.0 }),
+        );
+        midi_events(&mut events, &mut bent, 5, &note(NoteKind::Off));
+        // The next note starts with the wheel centred again.
+        midi_events(
+            &mut events,
+            &mut bent,
+            9,
+            &note(NoteKind::On { velocity: 0.5 }),
+        );
+        assert_eq!(
+            midi(&events),
+            vec![
+                [0x90, 45, 127],
+                [0xE0, 0x7F, 0x7F],
+                [0x80, 45, 0],
+                [0xE0, 0x00, 0x40],
+                [0x90, 45, 64],
+            ]
+        );
+        assert!(!bent);
     }
 }

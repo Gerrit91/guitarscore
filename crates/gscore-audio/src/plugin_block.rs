@@ -278,7 +278,24 @@ impl PluginBlock {
     }
 }
 
+/// The plugin host's transport for the engine's.
+fn transport_of(transport: gscore_guitar::Transport) -> gscore_plugin::Transport {
+    gscore_plugin::Transport {
+        tempo: f64::from(transport.bpm),
+        playing: transport.playing,
+        beats: transport.beats,
+        bar_start: transport.bar_start,
+        bar: i32::try_from(transport.bar).unwrap_or(i32::MAX),
+        numerator: u16::from(transport.numerator),
+        denominator: transport.denominator,
+    }
+}
+
 impl crate::Instrument for PluginBlock {
+    fn set_transport(&mut self, transport: gscore_guitar::Transport) {
+        self.remote.set_transport(transport_of(transport));
+    }
+
     fn note(&mut self, at: usize, note: crate::InstrumentNote) {
         use crate::InstrumentEvent;
         use gscore_plugin::NoteKind;
@@ -323,6 +340,10 @@ impl crate::Instrument for PluginBlock {
 }
 
 impl ExternalBlock for PluginBlock {
+    fn set_transport(&mut self, transport: gscore_guitar::Transport) {
+        self.remote.set_transport(transport_of(transport));
+    }
+
     fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
         self.follow_values();
         self.remote.process(left, right);

@@ -25,7 +25,9 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use crate::wire::{FromHost, ToHost, read_frame, write_frame};
-use crate::{AudioConfig, Description, MAX_NOTES, Note, NoteKind, PluginError, PluginInfo};
+use crate::{
+    AudioConfig, Description, MAX_NOTES, Note, NoteKind, PluginError, PluginInfo, Transport,
+};
 
 /// Frames in one block sent to a host.
 pub const BLOCK: usize = 64;
@@ -109,6 +111,8 @@ struct Packet {
     params: Vec<(u32, f64)>,
     /// The notes played in it (an instrument's), their frames counted from its start.
     notes: Vec<Note>,
+    /// Where the song is at its start.
+    transport: Transport,
     /// The plugin forgets its sound before this block.
     reset: bool,
     /// The block is rendered offline (an export).
@@ -123,6 +127,7 @@ impl Packet {
             right: Vec::with_capacity(BLOCK),
             params: Vec::with_capacity(MAX_PARAMS),
             notes: Vec::with_capacity(MAX_NOTES),
+            transport: Transport::default(),
             reset: false,
             offline: false,
         }
@@ -271,6 +276,8 @@ pub struct RemoteEffect {
     frames_in: u64,
     /// Notes not sent yet, each with the frame (of `frames_in`) it is due at.
     notes: Vec<(u64, Note)>,
+    /// Where the song is, for the next block gathered.
+    transport: Transport,
 }
 
 impl RemoteEffect {
@@ -395,7 +402,13 @@ impl RemoteEffect {
             offline: false,
             frames_in: 0,
             notes: Vec::with_capacity(MAX_WAITING_NOTES),
+            transport: Transport::default(),
         })
+    }
+
+    /// Where the song is (tempo, position, time signature): sent with the next block.
+    pub fn set_transport(&mut self, transport: Transport) {
+        self.transport = transport;
     }
 
     /// Plays `note` (an instrument's) `at` frames after the start of the sound the next
@@ -505,6 +518,7 @@ impl RemoteEffect {
         packet.right.extend_from_slice(&self.gather.right);
         packet.params.clear();
         packet.params.append(&mut self.pending);
+        packet.transport = self.transport;
         packet.reset = std::mem::take(&mut self.reset);
         packet.offline = self.offline;
         self.gather.left.clear();
@@ -689,6 +703,7 @@ fn write_blocks(
         let message = ToHost::Process {
             params: std::mem::take(&mut packet.params),
             notes: std::mem::take(&mut packet.notes),
+            transport: packet.transport,
             left: std::mem::take(&mut packet.left),
             right: std::mem::take(&mut packet.right),
             offline: packet.offline,
@@ -772,6 +787,7 @@ fn read_blocks(
             right,
             params: Vec::with_capacity(MAX_PARAMS),
             notes: Vec::with_capacity(MAX_NOTES),
+            transport: Transport::default(),
             reset: false,
             offline: false,
         };

@@ -286,18 +286,18 @@ impl std::fmt::Debug for Mixer {
 impl Mixer {
     /// Tells every chain (tracks, drum parts, buses, master) the tempo played now, quarter
     /// notes a minute with the playback speed: a synced delay follows it. No allocation.
-    pub(crate) fn set_tempo(&mut self, bpm: f32) {
-        self.tones.set_tempo(bpm);
+    pub(crate) fn set_transport(&mut self, transport: gscore_guitar::Transport) {
+        self.tones.set_transport(transport);
         for chain in self.part_chains.iter_mut().flatten().flatten() {
-            chain.set_tempo(bpm);
+            chain.set_transport(transport);
         }
         for bus in &mut self.buses {
             if let Some(chain) = &mut bus.chain {
-                chain.set_tempo(bpm);
+                chain.set_transport(transport);
             }
         }
         if let Some(chain) = &mut self.master_chain {
-            chain.set_tempo(bpm);
+            chain.set_transport(transport);
         }
     }
 

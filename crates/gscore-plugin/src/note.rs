@@ -41,3 +41,54 @@ impl Note {
         (self.at, rank)
     }
 }
+
+/// Where the song is, for a plugin that follows it (a synced delay, an arpeggiator): sent
+/// with every block.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Transport {
+    /// Quarter notes per minute, as played (with the playback speed).
+    pub tempo: f64,
+    pub playing: bool,
+    /// The song position at the block's start, in quarter notes.
+    pub beats: f64,
+    /// Where the bar playing began, in quarter notes, and its number (0 the first).
+    pub bar_start: f64,
+    pub bar: i32,
+    /// Its time signature.
+    pub numerator: u16,
+    pub denominator: u16,
+}
+
+impl Default for Transport {
+    fn default() -> Self {
+        Self {
+            tempo: 120.0,
+            playing: false,
+            beats: 0.0,
+            bar_start: 0.0,
+            bar: 0,
+            numerator: 4,
+            denominator: 4,
+        }
+    }
+}
+
+impl Transport {
+    /// The transport with every value in range (what came from another process).
+    pub(crate) fn sanitized(self) -> Self {
+        let finite = |value: f64, otherwise: f64| if value.is_finite() { value } else { otherwise };
+        Self {
+            tempo: finite(self.tempo, 120.0).clamp(1.0, 1000.0),
+            playing: self.playing,
+            beats: finite(self.beats, 0.0).max(0.0),
+            bar_start: finite(self.bar_start, 0.0).max(0.0),
+            bar: self.bar.max(0),
+            numerator: self.numerator.clamp(1, 64),
+            denominator: if [1, 2, 4, 8, 16, 32, 64].contains(&self.denominator) {
+                self.denominator
+            } else {
+                4
+            },
+        }
+    }
+}

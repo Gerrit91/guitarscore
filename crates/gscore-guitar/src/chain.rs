@@ -395,6 +395,17 @@ impl Chain {
         self.output = 10.0_f32.powf(db / 20.0);
     }
 
+    /// Where the song is: its synced delays follow the tempo, its external blocks (plugins)
+    /// everything.
+    pub fn set_transport(&mut self, transport: crate::Transport) {
+        self.set_tempo(transport.bpm);
+        for block in &mut self.blocks {
+            if let Block::External(instance) = block {
+                instance.block.set_transport(transport);
+            }
+        }
+    }
+
     /// Tells its external blocks that it renders offline (an export): they may wait for
     /// their sound rather than keep pace with a device.
     pub fn set_offline(&mut self, offline: bool) {

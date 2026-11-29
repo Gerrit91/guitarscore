@@ -96,6 +96,7 @@ fn read_input(
                                 ToHost::Process {
                                     params,
                                     notes,
+                                    transport,
                                     left,
                                     right,
                                     offline,
@@ -103,6 +104,7 @@ fn read_input(
                                     let _ = queue.send(Work::Block {
                                         params,
                                         notes,
+                                        transport,
                                         left,
                                         right,
                                         offline,
@@ -140,6 +142,7 @@ enum Work {
     Block {
         params: Vec<(u32, f64)>,
         notes: Vec<crate::Note>,
+        transport: crate::Transport,
         left: Vec<f32>,
         right: Vec<f32>,
         offline: bool,
@@ -188,6 +191,7 @@ impl Host {
             ToHost::Process {
                 params,
                 notes,
+                transport,
                 left,
                 right,
                 offline,
@@ -196,6 +200,7 @@ impl Host {
                     let _ = running.work.send(Work::Block {
                         params,
                         notes,
+                        transport,
                         left,
                         right,
                         offline,
@@ -334,11 +339,13 @@ fn run_audio(mut processor: Processor, jobs: &Receiver<Work>, output: &Output) -
             Work::Block {
                 params,
                 mut notes,
+                transport,
                 mut left,
                 mut right,
                 offline,
             } => {
                 processor.set_offline(offline);
+                processor.set_transport(transport);
                 for (id, value) in params {
                     processor.set_param(id, value);
                 }

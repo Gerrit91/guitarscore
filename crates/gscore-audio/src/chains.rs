@@ -93,9 +93,9 @@ impl std::fmt::Debug for TrackTones {
 
 impl TrackTones {
     /// Tells every chain the tempo played now (a synced delay follows it).
-    pub(crate) fn set_tempo(&mut self, bpm: f32) {
+    pub(crate) fn set_transport(&mut self, transport: gscore_guitar::Transport) {
         for chain in self.chains.iter_mut().flatten() {
-            chain.set_tempo(bpm);
+            chain.set_transport(transport);
         }
     }
 
