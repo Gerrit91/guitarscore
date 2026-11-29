@@ -179,11 +179,15 @@ amp model, an impulse response, a sample library).
 
 ## Never crash: the host process (step 3, built 2026-11-27)
 
-- Every plugin runs in a host process of its own: the app itself started with
-  `--plugin-host` (so a release ships nothing extra), or `guitarscore-plugin-host` (a binary
-  of `gscore-plugin`, used by its tests) when it lies next to the program. Describing a
-  plugin and listing a library's plugins run in short-lived hosts of their own too, so
-  opening the plugin list or the parameter view cannot crash the app either.
+- Every plugin runs in a host process of its own: the app started with `--plugin-host` (so
+  a release ships nothing extra), `gscore-cli` with the same flag (for the CLI's renders),
+  or `guitarscore-plugin-host` (a binary of `gscore-plugin`, used by its tests) when it
+  lies next to the program. **The app and the CLI always serve their own requests**; a
+  `guitarscore-plugin-host` from another build is never used by them, because an old host
+  cannot read a new wire message (it looked like "the plugin did not answer in time").
+  `GSCORE_PLUGIN_HOST` is the deliberate override for tests. Describing a plugin and
+  listing a library's plugins run in short-lived hosts of their own too, so opening the
+  plugin list or the parameter view cannot crash the app either.
 - Pipes, not shared memory: the messages (`wire.rs`) go over the host's stdin and stdout,
   framed, every length capped, what the host sends read as hostile (a plugin with a memory
   fault can write anything). No `unsafe` beyond the one load.

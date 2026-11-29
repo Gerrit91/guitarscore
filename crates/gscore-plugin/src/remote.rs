@@ -47,6 +47,10 @@ pub const HOST_FLAG: &str = "--plugin-host";
 
 /// The dedicated host program, if there is one: `GSCORE_PLUGIN_HOST` if set, else next to
 /// the running program (or a few folders up, where `cargo test` runs from).
+///
+/// The app and `gscore-cli` do not use it: they serve plugin requests themselves (see
+/// [`host_command`]), so a host binary from another build (whose wire format differs) can
+/// never be used by them.
 pub fn host_program() -> Option<PathBuf> {
     if let Some(path) = std::env::var_os("GSCORE_PLUGIN_HOST") {
         return Some(PathBuf::from(path));
@@ -60,14 +64,35 @@ pub fn host_program() -> Option<PathBuf> {
         .find(|path| path.is_file())
 }
 
-/// How a host is started: the dedicated program, or else the running program (the app)
-/// with [`HOST_FLAG`].
+/// Whether `exe` is a program that serves plugin requests itself when started with
+/// [`HOST_FLAG`]: the app and `gscore-cli`. A test binary has a dedicated host instead.
+fn self_serves(exe: &Path) -> bool {
+    exe.file_stem()
+        .map(|stem| stem.to_string_lossy().into_owned())
+        .is_some_and(|stem| stem == "guitarscore" || stem == "gscore-cli")
+}
+
+/// How a host is started.
+///
+/// `GSCORE_PLUGIN_HOST` wins (tests and a deliberate choice). Otherwise the app and
+/// `gscore-cli` serve the request themselves: a `guitarscore-plugin-host` next to them may
+/// be from an older build, and an old host cannot read a new wire message (it would look
+/// like "the plugin did not answer in time"). Tests and other tools use the dedicated host
+/// beside them, or the current program with [`HOST_FLAG`].
 fn host_command() -> Result<Command, String> {
-    if let Some(program) = host_program() {
+    if let Some(program) = std::env::var_os("GSCORE_PLUGIN_HOST") {
         return Ok(Command::new(program));
     }
     let exe = std::env::current_exe()
         .map_err(|e| format!("cannot find the program to host plugins: {e}"))?;
+    if self_serves(&exe) {
+        let mut command = Command::new(exe);
+        command.arg(HOST_FLAG);
+        return Ok(command);
+    }
+    if let Some(program) = host_program() {
+        return Ok(Command::new(program));
+    }
     let mut command = Command::new(exe);
     command.arg(HOST_FLAG);
     Ok(command)
@@ -835,6 +860,14 @@ fn stop(child: &mut Child) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_app_and_cli_serve_their_own_plugin_requests() {
+        assert!(self_serves(Path::new("/opt/guitarscore")));
+        assert!(self_serves(Path::new("/opt/gscore-cli")));
+        assert!(!self_serves(Path::new("/opt/guitarscore-plugin-host")));
+        assert!(!self_serves(Path::new("/tmp/test_remote-abc")));
+    }
 
     #[test]
     fn a_block_far_ahead_jumps_instead_of_waiting_for_good() {

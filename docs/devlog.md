@@ -8102,3 +8102,14 @@ saved sounds get their kind's style.
 - Open: Windows/macOS editors, VST3 instruments (with P4), a live restart when a plugin
   changes its latency, a blocklist for bundles that crash while scanned, and the owner's
   ear on a song through KVR VST3 effects.
+
+## 2026-11-29 — The app and the CLI host plugins themselves
+
+- The plugin list came up empty with "the plugin did not answer in time" and old CLAP
+  errors for `.vst3` bundles: the app had found a `guitarscore-plugin-host` binary from an
+  earlier build (the VST3 wire added a plugin-format field), and the old host answered in a
+  layout the new app could not read. A stale dedicated host is invisible until the wire
+  changes, so the app now **always starts itself** with `--plugin-host`; `gscore-cli`
+  handles the flag too and does the same. Only `GSCORE_PLUGIN_HOST` (tests, a deliberate
+  choice) or a non-app program uses the dedicated binary. No more silent mismatch.
+- Rebuilt the host in the checkout for the session; the listing works again.

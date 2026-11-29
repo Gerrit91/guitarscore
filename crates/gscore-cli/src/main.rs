@@ -7,6 +7,13 @@ use std::io::Write;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
+    // Started with `--plugin-host`, `gscore-cli` serves plugin requests itself (a host
+    // process `gscore-plugin` starts); a release's CLI then needs no second program.
+    if std::env::args().nth(1).as_deref() == Some(gscore_plugin::remote::HOST_FLAG) {
+        let input = std::io::BufReader::new(std::io::stdin());
+        let output = std::io::BufWriter::new(std::io::stdout());
+        return ExitCode::from(u8::try_from(gscore_plugin::serve(input, output)).unwrap_or(1));
+    }
     gscore_cli::install_crash_reporting();
     match gscore_cli::run_cli(std::env::args_os().skip(1)) {
         Ok(output) => {
