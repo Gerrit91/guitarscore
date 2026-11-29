@@ -517,6 +517,7 @@ impl Writer {
                 Some(BlockKind::Eq) => self.u8(7),
                 Some(BlockKind::Chorus) => self.u8(8),
                 Some(BlockKind::Delay) => self.u8(9),
+                Some(BlockKind::Spectrum) => self.u8(10),
             }
         }
     }
@@ -823,6 +824,7 @@ impl<'a> Reader<'a> {
                 7 => Some(BlockKind::Eq),
                 8 => Some(BlockKind::Chorus),
                 9 => Some(BlockKind::Delay),
+                10 => Some(BlockKind::Spectrum),
                 other => return Err(format!("unknown block {other}")),
             };
         }
@@ -1107,5 +1109,22 @@ mod tests {
         let mut right = [0.0_f32; 128];
         engine.render(&mut left, &mut right);
         assert!(left.iter().chain(&right).all(|sample| sample.is_finite()));
+    }
+}
+
+#[cfg(test)]
+mod spectrum_wire_tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    #[test]
+    fn a_spectrum_block_crosses_the_wire() {
+        let spec = ChainSpec {
+            blocks: [Some(BlockKind::Spectrum), None, None, None, None],
+        };
+        let message = SoundMessage::Chain(1, spec, ChainKnobs::default());
+        let back = decode_sound(&encode_sound(&message)).unwrap();
+        assert_eq!(format!("{back:?}"), format!("{message:?}"));
     }
 }

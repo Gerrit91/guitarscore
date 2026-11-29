@@ -28,6 +28,7 @@ impl Chain {
     /// The chain on `left` and `right`, in place: mono (`stereo_in` false: only `left` is
     /// read, as from the strings) until a block makes it stereo, or stereo from the start.
     pub fn process_in_place(&mut self, left: &mut [f32], right: &mut [f32], stereo_in: bool) {
+        self.probe_frames = 0;
         let frames = left.len().min(right.len());
         let (Some(left), Some(right)) = (left.get_mut(..frames), right.get_mut(..frames)) else {
             return;
@@ -35,6 +36,11 @@ impl Chain {
         if !stereo_in {
             right.copy_from_slice(left);
         }
+        // The place whose input the display wants, if this chain has its buffers.
+        let probe = self.probe;
+        let mut probe_left = self.probe_left.get_mut(..frames);
+        let mut probe_right = self.probe_right.get_mut(..frames);
+        let mut captured = false;
         let mut stereo = stereo_in;
         let mut start = 0;
         while start < self.blocks.len() {
@@ -45,11 +51,21 @@ impl Chain {
                 .skip(start)
                 .position(|block| matches!(block, Block::External(_)))
                 .map_or(self.blocks.len(), |offset| start.saturating_add(offset));
+            let at = probe
+                .filter(|place| *place >= start && *place < end)
+                .map(|place| place.saturating_sub(start));
+            let capture = match (at, probe_left.as_deref_mut(), probe_right.as_deref_mut()) {
+                (Some(at), Some(left), Some(right)) => {
+                    captured = true;
+                    Some(Probe { at, left, right })
+                }
+                _ => None,
+            };
             if let (Some(blocks), Some(settings)) = (
                 self.blocks.get_mut(start..end),
                 self.settings.get(start..end),
             ) {
-                stereo = run(blocks, settings, left, right, stereo);
+                stereo = run(blocks, settings, left, right, stereo, capture);
             }
             if let (Some(Block::External(instance)), Some(settings)) =
                 (self.blocks.get_mut(end), self.settings.get(end))
@@ -67,6 +83,9 @@ impl Chain {
                 stereo = true;
             }
             start = end.saturating_add(1);
+        }
+        if captured {
+            self.probe_frames = frames;
         }
         let mut peak = 0.0_f32;
         for (l, r) in left.iter_mut().zip(right.iter_mut()) {
@@ -91,6 +110,14 @@ impl Chain {
     }
 }
 
+/// Where one run captures the samples reaching block `at` (for a spectrum display).
+struct Probe<'a> {
+    /// The block's place within the run.
+    at: usize,
+    left: &'a mut [f32],
+    right: &'a mut [f32],
+}
+
 /// Runs the built-in `blocks` sample by sample over `left` and `right` (`right` equal to
 /// `left` while the signal is mono). Returns whether the signal is stereo after them.
 fn run(
@@ -99,12 +126,21 @@ fn run(
     left: &mut [f32],
     right: &mut [f32],
     stereo_in: bool,
+    mut probe: Option<Probe<'_>>,
 ) -> bool {
     let mut stereo_out = stereo_in;
-    for (l, r) in left.iter_mut().zip(right.iter_mut()) {
+    for (index, (l, r)) in left.iter_mut().zip(right.iter_mut()).enumerate() {
         let mut signal = [*l, *r];
         let mut stereo = stereo_in;
-        for (block, settings) in blocks.iter_mut().zip(settings) {
+        for (at, (block, settings)) in blocks.iter_mut().zip(settings).enumerate() {
+            if probe.as_ref().is_some_and(|probe| probe.at == at)
+                && let Some(probe) = probe.as_mut()
+                && let (Some(left), Some(right)) =
+                    (probe.left.get_mut(index), probe.right.get_mut(index))
+            {
+                *left = signal[0];
+                *right = signal[1];
+            }
             if !settings.bypass {
                 sample(block, settings, &mut signal, &mut stereo);
             }

@@ -10,11 +10,12 @@
 //! - **the peak mark**, a line at the highest level of the last [`MARK_HOLD`] seconds,
 //!   which then drops quickly to the bar.
 
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 
 use rustysynth::PARTS;
 
 use crate::chains::MAX_TONES;
+use crate::spectrum::{SPECTRUM_BANDS, SPECTRUM_FLOOR_DB, SPECTRUM_TOP_DB};
 
 /// How long the bar holds a peak, in seconds, before it falls.
 const BAR_HOLD: f32 = 0.3;
@@ -89,6 +90,14 @@ pub struct Meters {
     /// (0 or below; `f32` bits).
     reductions: Vec<AtomicU32>,
     bus_reduction: AtomicU32,
+    /// The live spectrum's bands, low to high, in dBFS (bits), and the track the
+    /// interface asked to see (`usize::MAX`: none). One track at a time.
+    spectrum: [AtomicU32; SPECTRUM_BANDS],
+    spectrum_target: AtomicUsize,
+    /// Which part of a drum track and which place of the chain the spectrum is for
+    /// (`usize::MAX`: the track's own chain, after it).
+    spectrum_part: AtomicUsize,
+    spectrum_place: AtomicUsize,
     /// Frames the mix is held back to make up for the plugins' latency.
     compensation: AtomicU32,
 }
@@ -108,6 +117,10 @@ impl Default for Meters {
             master: Meter::default(),
             reductions: (0..MAX_TONES).map(|_| AtomicU32::new(0)).collect(),
             bus_reduction: AtomicU32::new(0),
+            spectrum: std::array::from_fn(|_| AtomicU32::new(SPECTRUM_FLOOR_DB.to_bits())),
+            spectrum_target: AtomicUsize::new(usize::MAX),
+            spectrum_part: AtomicUsize::new(usize::MAX),
+            spectrum_place: AtomicUsize::new(usize::MAX),
             compensation: AtomicU32::new(0),
         }
     }
@@ -185,8 +198,83 @@ impl Meters {
         f32::from_bits(self.bus_reduction.load(Ordering::Relaxed))
     }
 
+    /// Asks for the live spectrum of the song's track `track` (`None`: none). The mixer
+    /// analyses only that one track, so the picture costs the audio thread nothing while
+    /// no window shows it.
+    pub fn set_spectrum_target(&self, track: Option<usize>) {
+        let target = track.unwrap_or(usize::MAX);
+        let previous = self.spectrum_target.swap(target, Ordering::Relaxed);
+        if previous != target {
+            self.spectrum_part.store(usize::MAX, Ordering::Relaxed);
+            self.spectrum_place.store(usize::MAX, Ordering::Relaxed);
+            // A new picture starts dark, never with the last track's sound.
+            self.publish_spectrum(&[SPECTRUM_FLOOR_DB; SPECTRUM_BANDS]);
+        }
+    }
+
+    /// Asks for one part of a drum track's kit (`None`: the track's own chain, after it).
+    pub fn set_spectrum_part(&self, part: Option<usize>) {
+        let part = part.unwrap_or(usize::MAX);
+        if self.spectrum_part.swap(part, Ordering::Relaxed) != part {
+            self.publish_spectrum(&[SPECTRUM_FLOOR_DB; SPECTRUM_BANDS]);
+        }
+    }
+
+    /// Asks for the input of the block in `place` (`None`: the chain's output). A Spectrum
+    /// block marks the place; the mixer captures the signal reaching it.
+    pub fn set_spectrum_place(&self, place: Option<usize>) {
+        let place = place.unwrap_or(usize::MAX);
+        if self.spectrum_place.swap(place, Ordering::Relaxed) != place {
+            self.publish_spectrum(&[SPECTRUM_FLOOR_DB; SPECTRUM_BANDS]);
+        }
+    }
+
+    /// The live spectrum of the track the interface asked for, low to high, in dBFS
+    /// ([`SPECTRUM_FLOOR_DB`] where nothing shows).
+    pub fn spectrum(&self) -> [f32; SPECTRUM_BANDS] {
+        if self.spectrum_target().is_none() {
+            return [SPECTRUM_FLOOR_DB; SPECTRUM_BANDS];
+        }
+        std::array::from_fn(|band| {
+            self.spectrum.get(band).map_or(SPECTRUM_FLOOR_DB, |value| {
+                f32::from_bits(value.load(Ordering::Relaxed))
+            })
+        })
+    }
+
+    /// The track whose spectrum the interface asked for (`None`: none).
+    pub(crate) fn spectrum_target(&self) -> Option<usize> {
+        let target = self.spectrum_target.load(Ordering::Relaxed);
+        (target != usize::MAX).then_some(target)
+    }
+
+    /// The drum part whose spectrum the interface asked for (`None`: the track's chain).
+    pub(crate) fn spectrum_part(&self) -> Option<usize> {
+        let part = self.spectrum_part.load(Ordering::Relaxed);
+        (part != usize::MAX).then_some(part)
+    }
+
+    /// The place whose input the interface asked to see (`None`: the chain's output).
+    pub(crate) fn spectrum_place(&self) -> Option<usize> {
+        let place = self.spectrum_place.load(Ordering::Relaxed);
+        (place != usize::MAX).then_some(place)
+    }
+
+    /// Publishes a new spectrum (from the audio thread; never blocks). A broken level
+    /// shows as silence, so the interface never draws a number it cannot place.
+    pub(crate) fn publish_spectrum(&self, bands: &[f32; SPECTRUM_BANDS]) {
+        for (value, &level) in self.spectrum.iter().zip(bands) {
+            let level = if level.is_finite() {
+                level.clamp(SPECTRUM_FLOOR_DB, SPECTRUM_TOP_DB)
+            } else {
+                SPECTRUM_FLOOR_DB
+            };
+            value.store(level.to_bits(), Ordering::Relaxed);
+        }
+    }
+
     /// Whether any meter still shows something (an interface keeps redrawing until all
-    /// have come to rest).
+    /// have come to rest, the live spectrum included).
     pub fn moving(&self) -> bool {
         let shows = |meter: &Meter| meter.get().mark_left > 0.0 || meter.get().mark_right > 0.0;
         let reducing = |value: &AtomicU32| f32::from_bits(value.load(Ordering::Relaxed)) < 0.0;
@@ -198,6 +286,10 @@ impl Meters {
             || self.parts.iter().any(shows)
             || reducing(&self.bus_reduction)
             || self.reductions.iter().any(reducing)
+            || self
+                .spectrum
+                .iter()
+                .any(|value| f32::from_bits(value.load(Ordering::Relaxed)) > SPECTRUM_FLOOR_DB)
     }
 }
 
@@ -465,5 +557,41 @@ mod tests {
         assert_eq!(meters.master().left, 0.7);
         assert_eq!(meters.reverb(), Level::default());
         assert!(meters.moving());
+    }
+
+    #[test]
+    fn the_spectrum_is_asked_for_by_track_and_read_where_it_is_written() {
+        let meters = Meters::default();
+        assert_eq!(meters.spectrum_target(), None);
+        assert_eq!(meters.spectrum(), [SPECTRUM_FLOOR_DB; SPECTRUM_BANDS]);
+        assert!(!meters.moving());
+        meters.set_spectrum_target(Some(4));
+        assert_eq!(meters.spectrum_target(), Some(4));
+        assert_eq!(meters.spectrum_part(), None);
+        assert_eq!(meters.spectrum_place(), None);
+        meters.set_spectrum_part(Some(2));
+        meters.set_spectrum_place(Some(3));
+        assert_eq!(meters.spectrum_part(), Some(2));
+        assert_eq!(meters.spectrum_place(), Some(3));
+        // Another track (or none) forgets which part and place were asked for.
+        meters.set_spectrum_target(None);
+        assert_eq!(meters.spectrum_target(), None);
+        assert_eq!(meters.spectrum_part(), None);
+        assert_eq!(meters.spectrum_place(), None);
+        // With no target the graph is dark, whatever was published last.
+        assert_eq!(meters.spectrum(), [SPECTRUM_FLOOR_DB; SPECTRUM_BANDS]);
+        meters.set_spectrum_target(Some(4));
+        let mut bands = [SPECTRUM_FLOOR_DB; SPECTRUM_BANDS];
+        // A hand-made spectrum: the graph reads it back band by band.
+        for (band, level) in bands.iter_mut().enumerate() {
+            *level = -90.0 + band as f32;
+        }
+        meters.publish_spectrum(&bands);
+        assert_eq!(meters.spectrum(), bands);
+        assert!(meters.moving());
+        // NaN from a broken signal must not reach the graph: it shows as silence.
+        bands[0] = f32::NAN;
+        meters.publish_spectrum(&bands);
+        assert_eq!(meters.spectrum()[0], SPECTRUM_FLOOR_DB);
     }
 }

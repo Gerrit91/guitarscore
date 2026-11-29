@@ -25,6 +25,9 @@ use crate::reverb::Reverb;
 
 /// The places for blocks after the strings.
 pub const BLOCKS: usize = 5;
+/// The most frames a chain captures for a spectrum display: the engine's blocks are far
+/// shorter, and a capture never allocates.
+const PROBE_FRAMES: usize = 256;
 /// Below this level the chain's output counts as silent...
 pub(crate) const SILENCE: f32 = 1e-6;
 /// ...and after this long of silence (seconds) the tail is over: a room's response may
@@ -59,6 +62,9 @@ pub enum BlockKind {
     Chorus,
     /// A digital delay, its time free or synced to the tempo ([`Chain::set_tempo`]).
     Delay,
+    /// A place to look at the signal: it passes the sound unchanged, and the mixer can
+    /// capture the samples reaching it for a spectrum display ([`Chain::set_probe`]).
+    Spectrum,
     /// A block made outside this crate (a plugin): stereo from here on.
     External(External),
 }
@@ -99,6 +105,7 @@ enum PreparedBlock {
     Eq,
     Chorus,
     Delay,
+    Spectrum,
     External(External),
 }
 
@@ -136,6 +143,7 @@ impl ChainSpec {
                 BlockKind::Eq => PreparedBlock::Eq,
                 BlockKind::Chorus => PreparedBlock::Chorus,
                 BlockKind::Delay => PreparedBlock::Delay,
+                BlockKind::Spectrum => PreparedBlock::Spectrum,
                 BlockKind::External(external) => PreparedBlock::External(external),
             })
         });
@@ -151,6 +159,11 @@ impl PreparedChain {
     /// A chain for one track, its buffers made now. Allocates.
     pub fn instance(&self, settings: &[BlockSettings; BLOCKS], output_db: f32) -> Chain {
         let rate = self.sample_rate as f32;
+        // Only a chain with a place to look at carries the capture buffers.
+        let has_spectrum = self
+            .blocks
+            .iter()
+            .any(|block| matches!(block, Some(PreparedBlock::Spectrum)));
         let blocks = self.blocks.clone().map(|block| match block {
             None => Block::Empty,
             Some(PreparedBlock::Impulse(spectra)) => Block::Impulse(Box::new(ImpulseBlock {
@@ -191,6 +204,7 @@ impl PreparedChain {
             Some(PreparedBlock::Drive) => Block::Drive(Box::new(
                 [(); 2].map(|()| Drive::new(rate, crate::DriveKnobs::default())),
             )),
+            Some(PreparedBlock::Spectrum) => Block::Empty,
             // One that cannot be made leaves its place empty: the sound passes.
             Some(PreparedBlock::External(external)) => external
                 .0
@@ -206,6 +220,18 @@ impl PreparedChain {
             output: 1.0,
             quiet: usize::MAX,
             air_block: self.air_block,
+            probe: None,
+            probe_frames: 0,
+            probe_left: if has_spectrum {
+                vec![0.0; PROBE_FRAMES]
+            } else {
+                Vec::new()
+            },
+            probe_right: if has_spectrum {
+                vec![0.0; PROBE_FRAMES]
+            } else {
+                Vec::new()
+            },
         };
         chain.set_settings(settings);
         chain.set_output_db(output_db);
@@ -267,6 +293,13 @@ pub struct Chain {
     pub(crate) quiet: usize,
     /// Where the measured acoustic body plays, if it does.
     air_block: Option<usize>,
+    /// The place whose input the mixer wants to see (a Spectrum block), if any.
+    pub(crate) probe: Option<usize>,
+    /// How many frames of the last block the probe captured.
+    pub(crate) probe_frames: usize,
+    /// The captured samples, left and right (empty unless the chain has a Spectrum block).
+    pub(crate) probe_left: Vec<f32>,
+    pub(crate) probe_right: Vec<f32>,
 }
 
 impl Chain {
@@ -278,6 +311,22 @@ impl Chain {
         self.air_block
             .and_then(|place| self.settings.get(place))
             .is_some_and(|settings| !settings.bypass && settings.impulse.mix > 0.0)
+    }
+
+    /// Asks the chain to capture the signal reaching `place` (before its block) on the
+    /// next run, for a spectrum display ([`Self::probe`]). `None` stops capturing. Only a
+    /// chain with a Spectrum block has the buffers; another chain captures nothing.
+    pub fn set_probe(&mut self, place: Option<usize>) {
+        self.probe = place.filter(|place| *place < BLOCKS);
+        self.probe_frames = 0;
+    }
+
+    /// The signal captured before the probed place in the last run (left and right), if
+    /// any. Empty when there is no probe or the place was not reached.
+    pub fn probe(&self) -> Option<(&[f32], &[f32])> {
+        let left = self.probe_left.get(..self.probe_frames)?;
+        let right = self.probe_right.get(..self.probe_frames)?;
+        (!left.is_empty()).then_some((left, right))
     }
 
     /// Takes new knob values at once (no allocation).

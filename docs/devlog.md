@@ -7995,3 +7995,42 @@ saved sounds get their kind's style.
   farewell -15.0 → -13.0; Hit21 -13.0 → -13.2. A full-song render takes ~20 s in release.
 - Open: items 2-4 of the owner's 2026-11-29 list (plugin editors on top on Wayland,
   plugin chooser as a table, sortable/filterable Found plugins table).
+
+## 2026-11-29 — A live spectrum behind the compressor
+
+- The mixer now has an analysis path: `SpectrumAnalyzer` (`gscore-audio/src/spectrum.rs`)
+  takes the signal of the one track the interface asks for, a Hann-windowed 2048-point FFT
+  every 1024 samples (~47 graphs a second at 48 kHz), and gathers it into 64 log-spaced
+  bands (20 Hz to 20 kHz, or the Nyquist frequency) in dBFS. The bands are published in
+  atomics through `Meters`, like the levels, so the audio callback never waits for the
+  interface; a new track or `None` clears the picture at once. `Meters::moving` includes
+  the spectrum, so the window keeps redrawing while it moves.
+- The Sound chain's compressor editor draws it above the knobs (20 Hz to 20 kHz, 0 to
+  -100 dBFS, frequency and level grid) and says "Play to see the track's frequencies" while
+  nothing plays. The graph shows the track after its chain; only the track chain's
+  compressor has it for now (the compressor bus, master and EQ can follow the same path
+  later). Snapshot `sound_chain_compressor` updated; a track-panel test checks the graph is
+  there for the compressor and not for the source's editor. `cargo test -p gscore-audio
+  --lib` covers the FFT (a 1.125 kHz sine lands in its band at -6 dBFS), the fall to the
+  floor, hostile samples, and the mixer analysing only the asked-for track.
+
+## 2026-11-29 — A Spectrum block in the sound chain
+
+- **A new Spectrum block** (`BlockChoice::Spectrum`, `BlockKind::Spectrum`): a display that
+  passes the sound unchanged, so it can sit anywhere in a chain. Its editor shows the same
+  live spectrum as the compressor's, but of the signal **reaching that place**, not the
+  chain's output: the blocks before it shape the picture, those after it do not.
+- **The capture path:** `Chain` can probe a place (`set_probe`; two preallocated buffers of
+  256 frames, only allocated when the chain has a Spectrum block). `process_in_place`
+  copies the signal just before the probed block, without allocating; `Meters` now carries
+  the asked-for track, drum part and place, and the mixer sets the probe on the right
+  chain and feeds `SpectrumAnalyzer` from it. A compressor's graph still asks for no place
+  and shows the chain's output; a drum part's compressor now shows that part's output.
+- The add menu gets a Spectrum entry (its symbol is the bars in `block_symbols`) and the
+  block's box says "Spec / live". Tests: the probe is the input at its place and the block
+  changes nothing (`gscore-guitar`), an EQ after a Spectrum block is not in its graph
+  (`gscore-audio`), the block crosses the sound wire, and the app adds it and draws the
+  graph. Snapshots `block_symbols` and `sound_chain_add_menu` updated.
+- Still open: the **master** chain and the buses have no analyzer path (a Spectrum block on
+  the master passes sound but has no graph), and the browser build has no meters, so the
+  graph stays empty there.

@@ -290,6 +290,7 @@ fn box_text(block: &BlockSetting) -> (String, String) {
         BlockChoice::Chorus => "stereo".to_owned(),
         BlockChoice::Delay if block.delay_sync => block.delay_note.note().label().to_owned(),
         BlockChoice::Delay => format!("{:.0} ms", block.delay_ms),
+        BlockChoice::Spectrum => "live".to_owned(),
         BlockChoice::Plugin => block
             .plugin
             .as_ref()
@@ -313,6 +314,7 @@ fn box_text(block: &BlockSetting) -> (String, String) {
     let title = match block.choice {
         BlockChoice::Empty => "+".to_owned(),
         BlockChoice::Compressor => "Comp".to_owned(),
+        BlockChoice::Spectrum => "Spec".to_owned(),
         BlockChoice::Plugin => block
             .plugin
             .as_ref()
@@ -1308,7 +1310,7 @@ fn menu_row(
 }
 
 /// What an empty place can hold: the block, the name its menu shows, and what it does.
-pub(super) fn block_choices() -> [(BlockChoice, &'static str, &'static str); 9] {
+pub(super) fn block_choices() -> [(BlockChoice, &'static str, &'static str); 10] {
     [
         (
             BlockChoice::Drive,
@@ -1361,6 +1363,12 @@ pub(super) fn block_choices() -> [(BlockChoice, &'static str, &'static str); 9] 
             BlockChoice::Reverb,
             "Reverb",
             "A computed reverb, from a small room to a cathedral, no file needed",
+        ),
+        (
+            BlockChoice::Spectrum,
+            "Spectrum",
+            "A live spectrum of the sound reaching this place: it passes the sound \
+             unchanged, so it can sit anywhere in the chain",
         ),
     ]
 }
@@ -2204,6 +2212,7 @@ pub(super) fn editor(
     chain: &ChainSetting,
     place: usize,
     reduction: f32,
+    spectrum: Option<&[f32; gscore_audio::SPECTRUM_BANDS]>,
 ) -> Edited {
     let Some(block) = chain.blocks.get(place) else {
         return Edited::default();
@@ -2235,7 +2244,7 @@ pub(super) fn editor(
             }
         }
         ui.add_space(4.0);
-        let moved = block_knobs(ui, &mut edited, false, reduction);
+        let moved = block_knobs(ui, &mut edited, false, reduction, spectrum);
         changed |= moved.changed;
         // A value from a hand-edited settings file comes back within its range.
         changed |= edited.length != block.length;
@@ -2262,14 +2271,36 @@ pub(super) fn block_knobs(
     block: &mut BlockSetting,
     all_wet: bool,
     reduction: f32,
+    spectrum: Option<&[f32; gscore_audio::SPECTRUM_BANDS]>,
 ) -> KnobChanges {
     let mut moved = KnobChanges::default();
     if all_wet {
         block.mix = 1.0;
     }
-    // The EQ is a curve with a column of knobs under it, not a row of knobs.
+    // The EQ is a curve with a column of knobs under it, and the compressor a live
+    // spectrum above its controls: both a column of their own, not a row of knobs.
     if block.choice == BlockChoice::Eq {
         moved.changed |= super::eq_editor::eq_knobs(ui, block);
+        return moved;
+    }
+    // The live spectrum is a row of its own above the controls: the compressor's shows
+    // the chain's output, a Spectrum block's shows the signal reaching that place.
+    if matches!(
+        block.choice,
+        BlockChoice::Compressor | BlockChoice::Spectrum
+    ) && let Some(spectrum) = spectrum
+    {
+        super::amp_knobs::spectrum_graph(ui, spectrum, block.choice == BlockChoice::Spectrum);
+        ui.add_space(4.0);
+    }
+    if block.choice == BlockChoice::Spectrum {
+        ui.label(
+            RichText::new(
+                "A display only: the sound passes this place unchanged. The graph shows the \
+                 signal reaching it, so the blocks before it are heard in the picture.",
+            )
+            .weak(),
+        );
         return moved;
     }
     ui.horizontal_wrapped(|ui| {
@@ -2281,7 +2312,7 @@ pub(super) fn block_knobs(
             BlockChoice::Compressor => {
                 moved.changed |= super::amp_knobs::compressor_knobs(ui, block, reduction);
             }
-            BlockChoice::Eq => {}
+            BlockChoice::Spectrum | BlockChoice::Eq => {}
             BlockChoice::Chorus => {
                 moved.changed |= super::amp_knobs::chorus_knobs(ui, block, all_wet);
             }
@@ -2909,6 +2940,9 @@ impl GuitarScoreApp {
     pub(super) fn show_sound_chain(&mut self, ctx: &egui::Context) {
         let Some(mut window) = self.sound_chain.take() else {
             self.stop_comparing();
+            if let Some(meters) = self.playback.meters() {
+                meters.set_spectrum_target(None);
+            }
             return;
         };
         // A change applied while the window is drawn (a knob, a block, a source) must be
@@ -3042,6 +3076,10 @@ impl GuitarScoreApp {
         let reduction = meters
             .as_ref()
             .map_or(0.0, |meters| meters.reduction(window.track));
+        if let Some(meters) = &meters {
+            meters.set_spectrum_target(Some(window.track));
+            meters.set_spectrum_part(window.part.map(DrumPart::index));
+        }
         if meters.as_ref().is_some_and(|meters| meters.moving()) {
             ctx.request_repaint_after(std::time::Duration::from_millis(30));
         }
@@ -3050,6 +3088,29 @@ impl GuitarScoreApp {
         let part_chain = window
             .part
             .map(|part| self.track_drum_part(window.track, part));
+        // A Spectrum block in the chain shown: the audio thread captures the signal
+        // reaching that place for the graph. The compressor's own graph is the chain's
+        // output, so it asks for no place.
+        let shown_chain = part_chain.as_ref().map_or(&tone.chain, |own| &own.chain);
+        let selected_place = window
+            .selected
+            .checked_sub(1)
+            .filter(|place| *place < BLOCKS);
+        let probe_place = selected_place.filter(|place| {
+            shown_chain
+                .blocks
+                .get(*place)
+                .is_some_and(|block| block.choice == BlockChoice::Spectrum)
+        });
+        if let Some(meters) = &meters {
+            meters.set_spectrum_place(probe_place);
+        }
+        // The live spectrum, for the compressor's or the Spectrum block's graph (and the
+        // one track the audio thread analyses while the window is open).
+        let spectrum = meters.as_ref().map_or(
+            [gscore_audio::SPECTRUM_FLOOR_DB; gscore_audio::SPECTRUM_BANDS],
+            |meters| meters.spectrum(),
+        );
         let part_level = part_chain.as_ref().map(|own| own.level);
         let part_room = part_chain.as_ref().map(|own| own.room);
         let dialed_in: Vec<DrumPart> = self
@@ -3564,7 +3625,13 @@ impl GuitarScoreApp {
                                                 }
                                             }
                                             Some(place) => {
-                                                let edited = editor(ui, &chain, place, reduction);
+                                                let edited = editor(
+                                                    ui,
+                                                    &chain,
+                                                    place,
+                                                    reduction,
+                                                    Some(&spectrum),
+                                                );
                                                 if let Some(changed) = edited.chain {
                                                     actions.chain = Some(changed);
                                                 }
@@ -3922,6 +3989,9 @@ impl GuitarScoreApp {
             }
         }
         if actions.close {
+            if let Some(meters) = self.playback.meters() {
+                meters.set_spectrum_target(None);
+            }
             self.save_settings();
         } else {
             self.sound_chain = Some(window);
