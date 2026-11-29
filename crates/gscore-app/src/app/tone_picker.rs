@@ -313,7 +313,7 @@ pub(super) fn picker_rows(
 
 /// A group's header: a disclosure triangle and its name. Folded groups show only this.
 /// True when clicked.
-fn group_header(
+pub(super) fn group_header(
     ui: &mut egui::Ui,
     group: &str,
     open: bool,

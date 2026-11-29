@@ -146,7 +146,93 @@ impl GuitarScoreApp {
     }
 }
 
-/// The found plugins as a table: an eye, name, maker, version, kind and where it is.
+/// The plugin categories, in the order the table shows them, each with the CLAP feature
+/// words that put a plugin in it (the first category with one of its words wins).
+const CATEGORIES: [(&str, &[&str]); 11] = [
+    (
+        "Instruments",
+        &[
+            "instrument",
+            "synthesizer",
+            "sampler",
+            "drum",
+            "drum-machine",
+        ],
+    ),
+    ("Amps and distortion", &["distortion"]),
+    ("Reverb", &["reverb"]),
+    ("Delay", &["delay"]),
+    (
+        "Modulation",
+        &[
+            "chorus",
+            "flanger",
+            "phaser",
+            "tremolo",
+            "frequency-shifter",
+            "ring-modulator",
+            "rotary-speaker",
+        ],
+    ),
+    ("EQ and filters", &["equalizer", "filter", "de-esser"]),
+    (
+        "Dynamics",
+        &[
+            "compressor",
+            "limiter",
+            "expander",
+            "gate",
+            "transient-enhancer",
+        ],
+    ),
+    (
+        "Pitch",
+        &["pitch-shifter", "pitch-correction", "phase-vocoder"],
+    ),
+    ("Multi-effects", &["multi-effects"]),
+    (
+        "Utility",
+        &["utility", "mixing", "mastering", "analyzer", "restoration"],
+    ),
+    ("Other effects", &["audio-effect"]),
+];
+
+/// The category a plugin with CLAP `features` is listed under.
+fn category(features: &[String]) -> &'static str {
+    CATEGORIES
+        .iter()
+        .find(|(_, words)| {
+            features
+                .iter()
+                .any(|feature| words.contains(&feature.as_str()))
+        })
+        .map_or("Other", |(name, _)| name)
+}
+
+/// Where a category comes in the table (unknown ones last).
+fn category_rank(name: &str) -> usize {
+    CATEGORIES
+        .iter()
+        .position(|(category, _)| *category == name)
+        .unwrap_or(CATEGORIES.len())
+}
+
+/// The table's columns after the eye: name, maker, version, kind, where; each a share of
+/// the row's width.
+const COLUMNS: [(&str, f32); 5] = [
+    ("Name", 0.30),
+    ("Maker", 0.22),
+    ("Version", 0.12),
+    ("Kind", 0.12),
+    ("Where", 0.24),
+];
+
+/// The room the eye takes at a row's left.
+const EYE_WIDTH: f32 = 26.0;
+
+/// The found plugins as a table in the side panels' style (one dark surface, soft lines
+/// between the rows), grouped by category under headers that fold: an eye, then name,
+/// maker, version, kind and where it is.
 fn plugin_table(
     ui: &mut egui::Ui,
     installed: &Installed,
@@ -156,56 +242,51 @@ fn plugin_table(
     if installed.plugins.is_empty() {
         ui.label(RichText::new("No plugins were found in these folders.").weak());
     } else {
-        egui::ScrollArea::vertical()
-            .id_salt("plugin list table")
-            .max_height(LIST_HEIGHT)
-            .auto_shrink([false, true])
-            .show(ui, |ui| {
-                egui::Grid::new("plugin_list_grid")
-                    .num_columns(6)
-                    .striped(true)
-                    .spacing([14.0, 4.0])
-                    .show(ui, |ui| {
-                        for heading in ["", "Name", "Maker", "Version", "Kind", "Where"] {
-                            ui.label(RichText::new(heading).strong());
-                        }
-                        ui.end_row();
-                        for listed in &installed.plugins {
-                            let key = listed.key();
-                            let is_hidden = hidden.iter().any(|hidden| hidden == &key);
-                            let (label, tip) = if is_hidden {
-                                (
-                                    format!("Show {}", listed.name),
-                                    "Hidden from the plugin chooser: click to show it there again",
-                                )
-                            } else {
-                                (
-                                    format!("Hide {}", listed.name),
-                                    "Hide it from the plugin chooser (a block already holding it keeps playing)",
-                                )
-                            };
-                            let icon = if is_hidden {
-                                icons::Icon::EyeOff
-                            } else {
-                                icons::Icon::Eye
-                            };
-                            if icons::button(ui, icon, &label, tip).clicked() {
-                                *toggle = Some((key, !is_hidden));
-                            }
-                            ui.label(RichText::new(&listed.name).strong())
-                                .on_hover_text(&listed.id);
-                            ui.label(text_or_dash(&listed.vendor));
-                            ui.label(text_or_dash(&listed.version));
-                            ui.label(kind_of(listed));
-                            ui.add(
-                                egui::Label::new(RichText::new(where_of(listed)).small().weak())
-                                    .truncate(),
-                            )
-                            .on_hover_text(listed.library.display().to_string());
-                            ui.end_row();
-                        }
-                    });
-            });
+        let mut sorted: Vec<(&'static str, &Listed)> = installed
+            .plugins
+            .iter()
+            .map(|listed| (category(&listed.features), listed))
+            .collect();
+        sorted.sort_by(|(a, first), (b, second)| {
+            category_rank(a)
+                .cmp(&category_rank(b))
+                .then_with(|| first.name.to_lowercase().cmp(&second.name.to_lowercase()))
+        });
+        let tokens = style::tokens(ui);
+        let row_height = super::table::row_height(ui);
+        // The folded groups, kept with the window's id while the app runs.
+        let closed_id = egui::Id::unique("gscore-plugin-list-closed");
+        let mut closed: std::collections::BTreeSet<&'static str> =
+            ui.data(|data| data.get_temp(closed_id)).unwrap_or_default();
+        header_row(ui, row_height, tokens);
+        let visible = (LIST_HEIGHT / row_height).floor().max(1.0) as usize;
+        super::table::surface(ui, "plugin list table", visible, |ui| {
+            let width = ui.available_width();
+            let mut index = 0;
+            while let Some((group, _)) = sorted.get(index) {
+                let group = *group;
+                let open = !closed.contains(group);
+                if super::tone_picker::group_header(ui, group, open, width, row_height, tokens) {
+                    if open {
+                        closed.insert(group);
+                    } else {
+                        closed.remove(group);
+                    }
+                }
+                let end = sorted
+                    .iter()
+                    .skip(index)
+                    .position(|(other, _)| *other != group)
+                    .map_or(sorted.len(), |offset| index.saturating_add(offset));
+                if open {
+                    for (_, listed) in sorted.get(index..end).unwrap_or_default() {
+                        plugin_row(ui, listed, hidden, toggle, row_height, tokens);
+                    }
+                }
+                index = end.max(index.saturating_add(1));
+            }
+        });
+        ui.data_mut(|data| data.insert_temp(closed_id, closed));
     }
     if !installed.problems.is_empty() {
         ui.add_space(6.0);
@@ -214,6 +295,136 @@ fn plugin_table(
             ui.label(RichText::new(problem).small().weak());
         }
     }
+}
+
+/// The columns' names above the table, in the weak color.
+fn header_row(ui: &mut egui::Ui, row_height: f32, tokens: &style::Tokens) {
+    let (rect, _) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), row_height),
+        egui::Sense::hover(),
+    );
+    // The surface's margin and the rows' own inset, so the names stand over their columns.
+    let inner = rect.shrink2(egui::vec2(2.0, 0.0));
+    for (name, rect) in COLUMNS
+        .iter()
+        .map(|(name, _)| *name)
+        .zip(column_rects(inner))
+    {
+        ui.painter().text(
+            egui::pos2(rect.left(), rect.center().y),
+            egui::Align2::LEFT_CENTER,
+            name,
+            egui::FontId::proportional(11.0),
+            tokens.text_weak,
+        );
+    }
+}
+
+/// Where each column's text goes in a row `rect`, after the eye.
+fn column_rects(rect: egui::Rect) -> impl Iterator<Item = egui::Rect> {
+    let left = rect.left() + EYE_WIDTH + 4.0;
+    let width = (rect.right() - 7.0 - left).max(0.0);
+    let mut x = left;
+    COLUMNS.iter().map(move |(_, share)| {
+        let column = egui::Rect::from_min_max(
+            egui::pos2(x, rect.top()),
+            egui::pos2(x + width * share - 8.0, rect.bottom()),
+        );
+        x += width * share;
+        column
+    })
+}
+
+/// One plugin's row: the eye to hide it from the chooser (or show it again), then its
+/// columns, clipped each to its own; hovered, the row lights up and names the plugin's id
+/// and file. A hidden plugin's row is drawn weaker.
+fn plugin_row(
+    ui: &mut egui::Ui,
+    listed: &Listed,
+    hidden: &[String],
+    toggle: &mut Option<(String, bool)>,
+    row_height: f32,
+    tokens: &style::Tokens,
+) {
+    let key = listed.key();
+    let is_hidden = hidden.iter().any(|hidden| hidden == &key);
+    let (rect, response) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), row_height),
+        egui::Sense::hover(),
+    );
+    if response.hovered() {
+        ui.painter().rect_filled(rect, 3.0, tokens.control_hover);
+    }
+    let eye_rect = egui::Rect::from_center_size(
+        egui::pos2(rect.left() + 4.0 + EYE_WIDTH / 2.0, rect.center().y),
+        egui::vec2(EYE_WIDTH - 4.0, row_height - 2.0),
+    );
+    let (label, tip) = if is_hidden {
+        (
+            format!("Show {}", listed.name),
+            "Hidden from the plugin chooser: click to show it there again",
+        )
+    } else {
+        (
+            format!("Hide {}", listed.name),
+            "Hide it from the plugin chooser (a block already holding it keeps playing)",
+        )
+    };
+    let icon = if is_hidden {
+        icons::Icon::EyeOff
+    } else {
+        icons::Icon::Eye
+    };
+    let eye = ui.put(eye_rect, |ui: &mut egui::Ui| {
+        icons::button(ui, icon, &label, tip)
+    });
+    if eye.clicked() {
+        *toggle = Some((key, !is_hidden));
+    }
+    let ink = if is_hidden {
+        tokens.text_weak
+    } else {
+        tokens.text
+    };
+    let texts = [
+        listed.name.clone(),
+        text_or_dash(&listed.vendor).to_owned(),
+        text_or_dash(&listed.version).to_owned(),
+        kind_of(listed).to_owned(),
+        where_of(listed),
+    ];
+    for (index, (text, column)) in texts.iter().zip(column_rects(rect)).enumerate() {
+        let (size, color) = match index {
+            0 => (12.0, ink),
+            _ => (11.5, tokens.text_weak),
+        };
+        ui.painter().with_clip_rect(column).text(
+            egui::pos2(column.left(), column.center().y),
+            egui::Align2::LEFT_CENTER,
+            text,
+            egui::FontId::proportional(size),
+            color,
+        );
+    }
+    ui.ctx().accesskit_node_builder(response.id, |node| {
+        node.set_role(egui::Role::Row);
+        node.set_label(format!(
+            "{}, {}, {}",
+            listed.name,
+            text_or_dash(&listed.vendor),
+            kind_of(listed)
+        ));
+    });
+    // A soft line under the row, as in the side panels' tables.
+    let line = rect.bottom() - 0.5;
+    ui.painter().line_segment(
+        [
+            egui::pos2(rect.left() + 7.0, line),
+            egui::pos2(rect.right() - 7.0, line),
+        ],
+        egui::Stroke::new(1.0, tokens.line.gamma_multiply(0.55)),
+    );
+    response.on_hover_text(format!("{}\n{}", listed.id, listed.library.display()));
 }
 
 /// `text`, or a dash when the plugin leaves it empty.
@@ -238,4 +449,118 @@ fn where_of(listed: &Listed) -> String {
         || listed.library.display().to_string(),
         |name| name.to_string_lossy().into_owned(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn listed(name: &str, features: &[&str]) -> Listed {
+        Listed {
+            library: std::path::PathBuf::from(format!("/plugins/{name}.clap")),
+            id: format!("org.example.{}", name.to_lowercase().replace(' ', "-")),
+            name: name.to_owned(),
+            vendor: "Example".to_owned(),
+            version: "1.0".to_owned(),
+            features: features.iter().map(|f| (*f).to_owned()).collect(),
+        }
+    }
+
+    #[test]
+    fn plugins_are_grouped_by_their_clap_features() {
+        let words = |features: &[&str]| -> Vec<String> {
+            features.iter().map(|f| (*f).to_owned()).collect()
+        };
+        assert_eq!(
+            category(&words(&["audio-effect", "reverb", "stereo"])),
+            "Reverb"
+        );
+        assert_eq!(
+            category(&words(&["instrument", "synthesizer"])),
+            "Instruments"
+        );
+        assert_eq!(
+            category(&words(&["audio-effect", "distortion"])),
+            "Amps and distortion"
+        );
+        assert_eq!(
+            category(&words(&["audio-effect", "equalizer"])),
+            "EQ and filters"
+        );
+        assert_eq!(
+            category(&words(&["audio-effect", "compressor"])),
+            "Dynamics"
+        );
+        assert_eq!(
+            category(&words(&["audio-effect", "stereo"])),
+            "Other effects"
+        );
+        assert_eq!(category(&words(&["note-effect"])), "Other");
+        // The categories' order is the table's.
+        assert!(category_rank("Instruments") < category_rank("Reverb"));
+        assert!(category_rank("Other effects") < category_rank("Other"));
+    }
+
+    #[test]
+    fn the_found_plugins_table_matches_its_snapshot() {
+        let _gpu = crate::test_support::lock_gpu();
+        let installed = Installed {
+            plugins: vec![
+                listed("Hall Reverb", &["audio-effect", "reverb", "stereo"]),
+                listed("Room Reverb", &["audio-effect", "reverb"]),
+                listed("Tape Echo", &["audio-effect", "delay"]),
+                listed("Bus Compressor", &["audio-effect", "compressor"]),
+                listed("Keys", &["instrument", "synthesizer"]),
+                listed("Stereo Tool", &["audio-effect"]),
+            ],
+            problems: Vec::new(),
+        };
+        let hidden = vec![
+            installed
+                .plugins
+                .get(1)
+                .map(Listed::key)
+                .unwrap_or_default(),
+        ];
+        let mut harness = egui_kittest::Harness::builder()
+            .with_size(egui::vec2(760.0, 330.0))
+            .wgpu()
+            .build_ui_state(
+                move |ui, toggled: &mut Option<(String, bool)>| {
+                    style::install(ui.ctx());
+                    let mut toggle = None;
+                    plugin_table(ui, &installed, &hidden, &mut toggle);
+                    if toggle.is_some() {
+                        *toggled = toggle;
+                    }
+                },
+                None,
+            );
+        harness.run();
+        harness.snapshot("plugin_list_table");
+        // The groups in their order, under headers that fold.
+        use egui_kittest::kittest::Queryable as _;
+        for group in [
+            "Instruments",
+            "Reverb",
+            "Delay",
+            "Dynamics",
+            "Other effects",
+        ] {
+            harness.get_by_label(&format!("Group: {group}"));
+        }
+        harness.get_by_label("Hide Tape Echo").click();
+        harness.run();
+        assert_eq!(
+            harness.state().as_ref().map(|(_, hide)| *hide),
+            Some(true),
+            "the eye hides the plugin"
+        );
+        harness.get_by_label("Group: Reverb").click();
+        harness.run();
+        assert!(
+            harness.query_by_label("Hide Hall Reverb").is_none(),
+            "folded"
+        );
+    }
 }
