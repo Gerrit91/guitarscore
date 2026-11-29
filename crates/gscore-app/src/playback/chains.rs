@@ -415,6 +415,7 @@ impl Playback {
                 (BlockChoice::Eq, _) => Some(BlockKind::Eq),
                 (BlockChoice::Chorus, _) => Some(BlockKind::Chorus),
                 (BlockChoice::Delay, _) => Some(BlockKind::Delay),
+                (BlockChoice::Spectrum, _) => Some(BlockKind::Spectrum),
                 // A cabinet without a file of its own plays the built-in one.
                 (BlockChoice::Cabinet, None) => block.built_in_cabinet().map(BlockKind::Impulse),
                 // A room without a file plays the built-in one.
@@ -943,6 +944,9 @@ impl Playback {
             BlockChoice::Empty => None,
             BlockChoice::Reverb => Some(BlockKind::Reverb),
             BlockChoice::Compressor => Some(BlockKind::Compressor),
+            // A bus never runs a display: it holds a reverb, a room, a compressor or
+            // nothing (see the buses' `sanitized`).
+            BlockChoice::Spectrum => None,
             // A room without a file plays the built-in one.
             BlockChoice::Room => match block.file.as_ref() {
                 None => block.built_in_room(),
@@ -1219,6 +1223,7 @@ impl Playback {
                     (BlockChoice::Empty | BlockChoice::Plugin, _) => None,
                     (BlockChoice::Chorus, _) => Some(BlockKind::Chorus),
                     (BlockChoice::Delay, _) => Some(BlockKind::Delay),
+                    (BlockChoice::Spectrum, _) => Some(BlockKind::Spectrum),
                     (BlockChoice::Compressor, _) => Some(BlockKind::Compressor),
                     (BlockChoice::Eq, _) => Some(BlockKind::Eq),
                     (BlockChoice::Amp, _) => Some(BlockKind::Amp),

@@ -6,9 +6,9 @@
 //! atomics by [`crate::Meters`], like the levels, so the audio thread never waits for the
 //! interface and the interface never waits for the audio thread.
 //!
-//! Only one track is analysed at a time: this is a picture of the sound being shaped, not
-//! a measurement of the whole mix, and it must cost the audio callback almost nothing while
-//! no Sound chain window shows it.
+//! Only one chain is analysed at a time (a track's, or one part of a kit's): this is a
+//! picture of the sound being shaped, not a measurement of the whole mix, and it must cost
+//! the audio callback almost nothing while no Sound chain window shows it.
 
 use std::f32::consts::TAU;
 

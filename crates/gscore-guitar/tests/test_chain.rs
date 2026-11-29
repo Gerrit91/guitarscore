@@ -362,3 +362,78 @@ fn the_output_level_scales_the_chain_and_stays_in_range() {
         }
     }
 }
+
+/// A Spectrum block passes the sound unchanged, and the chain can capture the signal
+/// reaching it for a display: the probe is the input at that place, and the output is
+/// what the blocks before it made.
+#[test]
+fn a_spectrum_block_passes_the_sound_and_captures_its_input() {
+    let settings = [BlockSettings::default(); BLOCKS];
+    let mut amp_only = ChainSpec {
+        blocks: [Some(BlockKind::Amp), None, None, None, None],
+    }
+    .prepare(RATE)
+    .instance(&settings, 0.0);
+    let mut with_spectrum = ChainSpec {
+        blocks: [
+            Some(BlockKind::Amp),
+            Some(BlockKind::Spectrum),
+            None,
+            None,
+            None,
+        ],
+    }
+    .prepare(RATE)
+    .instance(&settings, 0.0);
+    with_spectrum.set_probe(Some(1));
+    let mut signal = [0.0_f32; 64];
+    let mut right = [0.0_f32; 64];
+    for (index, sample) in signal.iter_mut().enumerate() {
+        *sample = 0.2 * (index as f32 * 0.3).sin();
+        right[index] = -0.1 * (index as f32 * 0.2).cos();
+    }
+    let mut amp_left = signal;
+    let mut amp_right = right;
+    let mut spectrum_left = signal;
+    let mut spectrum_right = right;
+    amp_only.process_stereo(&mut amp_left, &mut amp_right);
+    with_spectrum.process_stereo(&mut spectrum_left, &mut spectrum_right);
+    // The place changes nothing.
+    for ((a, b), (c, d)) in amp_left
+        .iter()
+        .zip(&spectrum_left)
+        .zip(amp_right.iter().zip(&spectrum_right))
+    {
+        assert!((a - b).abs() < 1e-6, "{a} != {b}");
+        assert!((c - d).abs() < 1e-6, "{c} != {d}");
+    }
+    // The probe is what reached the Spectrum block: the amp's output, not the raw signal.
+    let (probe_left, probe_right) = with_spectrum.probe().expect("a captured block");
+    assert_eq!(probe_left.len(), 64);
+    for (probe, amp) in probe_left.iter().zip(&amp_left) {
+        assert!((probe - amp).abs() < 1e-6, "{probe} != {amp}");
+    }
+    for (probe, amp) in probe_right.iter().zip(&amp_right) {
+        assert!((probe - amp).abs() < 1e-6, "{probe} != {amp}");
+    }
+    // A place before the first block captures the input itself.
+    with_spectrum.set_probe(Some(0));
+    let input_left = signal;
+    let input_right = right;
+    let mut left = input_left;
+    let mut right = input_right;
+    with_spectrum.process_stereo(&mut left, &mut right);
+    let (probe_left, probe_right) = with_spectrum.probe().expect("the input");
+    for ((probe, input), (probe_r, input_r)) in probe_left
+        .iter()
+        .zip(&input_left)
+        .zip(probe_right.iter().zip(&input_right))
+    {
+        assert!((probe - input).abs() < 1e-6, "{probe} != {input}");
+        assert!((probe_r - input_r).abs() < 1e-6, "{probe_r} != {input_r}");
+    }
+    // Without a probe, the chain captures nothing.
+    with_spectrum.set_probe(None);
+    with_spectrum.process_stereo(&mut left, &mut right);
+    assert!(with_spectrum.probe().is_none());
+}

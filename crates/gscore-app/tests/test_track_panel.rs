@@ -1172,6 +1172,27 @@ fn the_compressor_shows_the_tracks_live_spectrum() {
     );
 }
 
+/// A Spectrum block can sit anywhere in the chain; its editor carries the graph of the
+/// signal reaching it and changes nothing in the sound.
+#[test]
+fn a_spectrum_block_shows_the_signal_reaching_it() {
+    let mut harness = app_with("basic/note_lengths.gp");
+    open_sound_chain(&mut harness);
+    let place = empty_block_index(&harness);
+    harness.get_by_label(&format!("Block {place}: +")).click();
+    harness.run();
+    harness.get_by_label("Spectrum").click();
+    harness.run_steps(2);
+    harness
+        .get_by_label(&format!("Block {place}: Spec"))
+        .click();
+    harness.run();
+    assert!(
+        harness.query_all_by_label("Live spectrum").next().is_some(),
+        "the Spectrum block's editor has the graph"
+    );
+}
+
 #[test]
 fn the_first_box_chooses_the_instrument_the_midi_synth_plays() {
     let mut harness = app_with("basic/note_lengths.gp");

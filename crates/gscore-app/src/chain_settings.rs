@@ -38,6 +38,8 @@ pub enum BlockChoice {
     Chorus,
     /// The digital delay, free or synced to the tempo.
     Delay,
+    /// A display of the signal reaching this place: it passes the sound unchanged.
+    Spectrum,
     /// A CLAP plugin (M24, experimental): see [`PluginBlock`].
     Plugin,
 }
@@ -56,6 +58,7 @@ impl BlockChoice {
             BlockChoice::Eq => "EQ",
             BlockChoice::Chorus => "Chorus",
             BlockChoice::Delay => "Delay",
+            BlockChoice::Spectrum => "Spectrum",
             BlockChoice::Plugin => "Plugin",
         }
     }
@@ -628,7 +631,10 @@ impl BlockSetting {
                     delay.ping_pong,
                 )
             }
-            BlockChoice::Cabinet | BlockChoice::Empty | BlockChoice::Plugin => {
+            BlockChoice::Cabinet
+            | BlockChoice::Empty
+            | BlockChoice::Spectrum
+            | BlockChoice::Plugin => {
                 let impulse = ImpulseKnobs::default();
                 (
                     impulse.mix,

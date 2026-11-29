@@ -120,6 +120,14 @@ pub(super) fn paint(painter: &Painter, rect: Rect, choice: BlockChoice, color: C
                 painter.rect_filled(handle, size * 0.03, color);
             }
         }
+        BlockChoice::Spectrum => {
+            // A spectrum: bars of different heights on a baseline.
+            painter.line_segment([at(-0.44, 0.4), at(0.44, 0.4)], thin);
+            for (index, height) in [0.26_f32, 0.5, 0.34, 0.66, 0.42].into_iter().enumerate() {
+                let x = -0.34 + index as f32 * 0.17;
+                painter.line_segment([at(x, 0.4), at(x, 0.4 - height)], stroke);
+            }
+        }
         BlockChoice::Plugin => {
             // A plug: its body, two prongs above it and the cable leaving below.
             let body = Rect::from_min_max(at(-0.26, -0.14), at(0.26, 0.2));
@@ -150,6 +158,7 @@ mod tests {
             BlockChoice::Delay,
             BlockChoice::Reverb,
             BlockChoice::Room,
+            BlockChoice::Spectrum,
             BlockChoice::Plugin,
         ];
         let mut harness = egui_kittest::Harness::builder()

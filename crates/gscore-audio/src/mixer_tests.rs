@@ -240,3 +240,72 @@ fn the_live_spectrum_follows_the_track_the_interface_asked_for() {
         meters.spectrum()
     );
 }
+
+/// A Spectrum block's graph is the signal reaching that place, not the chain's output:
+/// an EQ after it must not show up in the picture.
+#[test]
+fn a_spectrum_blocks_place_is_captured_before_the_blocks_after_it() {
+    use gscore_guitar::{BLOCKS, BlockKind, BlockSettings, ChainSpec, EqKnobs};
+
+    let song = testing::song(&[testing::GUITAR_6], 1).unwrap();
+    let sequence = Arc::new(Sequence::new(&song, None).unwrap());
+    let mut mixer = Mixer::new(48_000);
+    mixer.follow(&sequence);
+    // A Spectrum block in the first place, an EQ that removes the high tone after it.
+    let spec = ChainSpec {
+        blocks: [
+            Some(BlockKind::Spectrum),
+            Some(BlockKind::Eq),
+            None,
+            None,
+            None,
+        ],
+    };
+    let mut settings = [BlockSettings::default(); BLOCKS];
+    settings[1].eq = EqKnobs {
+        high_cut: 1_500.0,
+        ..EqKnobs::default()
+    };
+    let knobs = crate::chains::ChainKnobs {
+        settings,
+        output_db: 0.0,
+    };
+    let chain = spec.prepare(48_000).instance(&settings, 0.0);
+    let _ = mixer.set_chain(0, Some(Box::new(chain)), knobs);
+
+    let meters = mixer.meters();
+    meters.set_spectrum_target(Some(0));
+    meters.set_spectrum_place(Some(0));
+    let mut tone = Tone::new();
+    let mut left = [0.0_f32; BLOCK];
+    let mut right = [0.0_f32; BLOCK];
+    let step = std::f32::consts::TAU * 8_000.0 / 48_000.0;
+    let mut phase = 0.0_f32;
+    let mut play = |mixer: &mut Mixer, tone: &mut Tone, phase: &mut f32| {
+        for _ in 0..(2 * 48_000 / BLOCK) {
+            for sample in &mut tone.samples {
+                *sample = 0.5 * phase.sin();
+                *phase += step;
+                if *phase > std::f32::consts::TAU {
+                    *phase -= std::f32::consts::TAU;
+                }
+            }
+            mixer.mix(BLOCK, tone, &Silence, &mut left, &mut right);
+        }
+    };
+    play(&mut mixer, &mut tone, &mut phase);
+    assert!(
+        meters.spectrum().iter().any(|level| *level > -15.0),
+        "the probe hears the 8 kHz tone before the EQ: {:?}",
+        meters.spectrum()
+    );
+
+    // Without a place, the graph is the chain's output: the EQ has taken the tone away.
+    meters.set_spectrum_place(None);
+    play(&mut mixer, &mut tone, &mut phase);
+    assert!(
+        meters.spectrum().iter().all(|level| *level < -20.0),
+        "after the EQ the same tone is gone: {:?}",
+        meters.spectrum()
+    );
+}

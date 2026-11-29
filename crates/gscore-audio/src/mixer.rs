@@ -784,6 +784,21 @@ impl Mixer {
         else {
             return;
         };
+        // What the interface asked to see: this track, and whether it is one part of a
+        // kit's chain rather than the track's own. `part_fed` keeps the track's later feed
+        // from overwriting what the part already sent.
+        let spectrum_target = self.spectrum.target() == Some(strip.song_track);
+        let spectrum_part = if spectrum_target && strip.drums {
+            self.meters.spectrum_part()
+        } else {
+            None
+        };
+        let spectrum_place = if spectrum_target {
+            self.meters.spectrum_place()
+        } else {
+            None
+        };
+        let mut part_fed = false;
         // The source: the strings (mono), the channels the track plays on (stereo), or -
         // for a drum track - its channel's parts, each through its own chain, summed.
         let mut part_reduction = 0.0_f32;
@@ -850,15 +865,34 @@ impl Mixer {
                 // A part that is silent with its chain's tail over is not run (a kit has
                 // six parts, and most of them rest most of the time), as a strip's chain.
                 let hit = peak_of(work_left) > 0.0 || peak_of(work_right) > 0.0;
-                if let Some(chain) = self
+                let selected = spectrum_part == Some(part);
+                let chain = self
                     .part_chains
                     .get_mut(strip.song_track)
                     .and_then(|parts| parts.get_mut(part))
-                    .and_then(Option::as_mut)
-                    .filter(|chain| hit || chain.ringing())
-                {
-                    chain.process_in_place(work_left, work_right, true);
-                    part_reduction = part_reduction.min(chain.take_gain_reduction());
+                    .and_then(Option::as_mut);
+                let run = chain.as_ref().is_some_and(|chain| hit || chain.ringing());
+                if let Some(chain) = chain {
+                    chain.set_probe(if selected { spectrum_place } else { None });
+                    if run {
+                        chain.process_in_place(work_left, work_right, true);
+                        part_reduction = part_reduction.min(chain.take_gain_reduction());
+                    }
+                    // The part's own chain output, or the input of its Spectrum block.
+                    if selected
+                        && run
+                        && spectrum_place.is_some()
+                        && let Some((left, right)) = chain.probe()
+                    {
+                        feed_spectrum(&mut self.spectrum, &self.meters, left, right);
+                        part_fed = true;
+                    }
+                }
+                if selected {
+                    if !part_fed {
+                        feed_spectrum(&mut self.spectrum, &self.meters, work_left, work_right);
+                    }
+                    part_fed = true;
                 }
                 // The level, and the pan (the part is stereo already: centre leaves it as
                 // it is).
@@ -1040,12 +1074,8 @@ impl Mixer {
         let ringing = chain.as_ref().is_some_and(|chain| chain.ringing());
         if !sounding && !ringing && !held {
             // A resting track feeds silence, so its spectrum falls like its meters.
-            if self.spectrum.target() == Some(strip.song_track) {
-                let ready = self.spectrum.push(work_left, work_right);
-                if ready {
-                    let bands = *self.spectrum.bands();
-                    self.meters.publish_spectrum(&bands);
-                }
+            if spectrum_target && !part_fed {
+                feed_spectrum(&mut self.spectrum, &self.meters, work_left, work_right);
             }
             self.settle_meter(position, 0.0, 0.0, 0.0);
             self.settle_chain_output(position);
@@ -1053,12 +1083,29 @@ impl Mixer {
         }
         let reduction = match chain {
             Some(chain) => {
+                // The track's own chain asks for the place only when the display is for
+                // this chain (not one part of a kit, which fed itself above).
+                let probing = spectrum_target && spectrum_part.is_none();
+                chain.set_probe(if probing { spectrum_place } else { None });
                 chain.process_in_place(work_left, work_right, stereo);
+                if probing {
+                    let fed = spectrum_place.is_some()
+                        && chain.probe().is_some_and(|(left, right)| {
+                            feed_spectrum(&mut self.spectrum, &self.meters, left, right);
+                            true
+                        });
+                    if !fed {
+                        feed_spectrum(&mut self.spectrum, &self.meters, work_left, work_right);
+                    }
+                }
                 chain.take_gain_reduction().min(part_reduction)
             }
             None => {
                 if !stereo {
                     work_right.copy_from_slice(work_left);
+                }
+                if spectrum_target && !part_fed {
+                    feed_spectrum(&mut self.spectrum, &self.meters, work_left, work_right);
                 }
                 part_reduction
             }
@@ -1067,15 +1114,6 @@ impl Mixer {
             && (wait > 0 || held)
         {
             delay.process(work_left, work_right, wait);
-        }
-        // The live spectrum of the track the interface asked to see, as it leaves the
-        // chain: what the compressor is working on is in it.
-        if self.spectrum.target() == Some(strip.song_track) {
-            let ready = self.spectrum.push(work_left, work_right);
-            if ready {
-                let bands = *self.spectrum.bands();
-                self.meters.publish_spectrum(&bands);
-            }
         }
         // What leaves the chain (and its output level), before the fader and pan: its own
         // meter, for setting the chain's output.
@@ -1264,6 +1302,15 @@ impl Mixer {
         let fall = self.ballistics;
         self.master_peak.update(peak_of(left), peak_of(right), fall);
         self.meters.publish(Which::Master, self.master_peak);
+    }
+}
+
+/// Feeds one block of the analysed signal to the spectrum, publishing it when the
+/// analyser has a new picture.
+fn feed_spectrum(spectrum: &mut SpectrumAnalyzer, meters: &Meters, left: &[f32], right: &[f32]) {
+    if spectrum.push(left, right) {
+        let bands = *spectrum.bands();
+        meters.publish_spectrum(&bands);
     }
 }
 
