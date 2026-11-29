@@ -309,3 +309,107 @@ fn a_spectrum_blocks_place_is_captured_before_the_blocks_after_it() {
         meters.spectrum()
     );
 }
+
+/// A track that leaves the sequence (it is muted, or not soloed) has no strip any more, so
+/// nothing can feed its graph. The picture must go dark at once instead of holding the
+/// last sound it showed before it was muted.
+#[test]
+fn a_track_that_leaves_the_sequence_goes_dark_in_the_spectrum() {
+    use gscore_model::TrackIndex;
+
+    let song = testing::song(&[testing::GUITAR_6, testing::GUITAR_6], 1).unwrap();
+    let sequence = Arc::new(Sequence::new(&song, None).unwrap());
+    assert_eq!(sequence.tracks.len(), 2, "both tracks play");
+    let mut mixer = Mixer::new(48_000);
+    mixer.follow(&sequence);
+
+    let meters = mixer.meters();
+    meters.set_spectrum_target(Some(0));
+    let mut tone = Tone::new();
+    let mut left = [0.0_f32; BLOCK];
+    let mut right = [0.0_f32; BLOCK];
+    let step = std::f32::consts::TAU * 1_000.0 / 48_000.0;
+    let mut phase = 0.0_f32;
+    let mut play = |mixer: &mut Mixer, tone: &mut Tone, phase: &mut f32| {
+        for _ in 0..(48_000 / BLOCK) {
+            for sample in &mut tone.samples {
+                *sample = 0.5 * phase.sin();
+                *phase += step;
+                if *phase > std::f32::consts::TAU {
+                    *phase -= std::f32::consts::TAU;
+                }
+            }
+            mixer.mix(BLOCK, tone, &Silence, &mut left, &mut right);
+        }
+    };
+    play(&mut mixer, &mut tone, &mut phase);
+    assert!(
+        meters.spectrum().iter().any(|level| *level > -20.0),
+        "the track shows its spectrum while it plays: {:?}",
+        meters.spectrum()
+    );
+
+    // Muting the track rebuilds the sequence without it; the window stays open on it.
+    let without = Arc::new(sequence.with_tracks(|track| track != TrackIndex::new(0)));
+    mixer.follow(&without);
+    mixer.mix(BLOCK, &tone, &Silence, &mut left, &mut right);
+    assert!(
+        meters
+            .spectrum()
+            .iter()
+            .all(|level| *level <= SPECTRUM_FLOOR_DB),
+        "a track that no longer plays shows nothing: {:?}",
+        meters.spectrum()
+    );
+}
+
+/// A silent modelled track must not inherit the right channel another (stereo) strip left
+/// in the mixer's shared work buffer. That leak made the spectrum and the input meter of a
+/// track with no notes show the previous track's sound.
+#[test]
+fn a_silent_modelled_track_does_not_show_another_strips_right_channel() {
+    /// The modelled strings of the second track only, and silent: the first track plays
+    /// through its SoundFont channel.
+    struct SilentStrings;
+
+    impl Strings for SilentStrings {
+        fn slot_of(&self, position: usize) -> Option<usize> {
+            (position == 1).then_some(0)
+        }
+
+        fn output(&self, _slot: usize) -> &[f32] {
+            &[]
+        }
+    }
+
+    let song = testing::song(&[testing::GUITAR_6, testing::GUITAR_6], 1).unwrap();
+    let sequence = Arc::new(Sequence::new(&song, None).unwrap());
+    assert_eq!(sequence.tracks.len(), 2);
+    let channel = usize::from(sequence.tracks[0].channel.get());
+    let mut mixer = Mixer::new(48_000);
+    mixer.follow(&sequence);
+    let meters = mixer.meters();
+    meters.set_spectrum_target(Some(1));
+    let mut left = [0.0_f32; BLOCK];
+    let mut right = [0.0_f32; BLOCK];
+    for _ in 0..(48_000 / BLOCK) {
+        if let Some(buffer) = mixer.channel_buffers().get_mut(channel) {
+            buffer[0].fill(0.5);
+            buffer[1].fill(0.5);
+        }
+        mixer.mix(BLOCK, &SilentStrings, &Silence, &mut left, &mut right);
+    }
+    assert!(
+        meters
+            .spectrum()
+            .iter()
+            .all(|level| *level <= SPECTRUM_FLOOR_DB),
+        "the silent track shows no spectrum: {:?}",
+        meters.spectrum()
+    );
+    assert!(
+        meters.input(1).mark_left <= 0.0 && meters.input(1).mark_right <= 0.0,
+        "nor an input level: {:?}",
+        meters.input(1)
+    );
+}

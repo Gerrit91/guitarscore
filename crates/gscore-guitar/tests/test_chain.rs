@@ -437,3 +437,44 @@ fn a_spectrum_block_passes_the_sound_and_captures_its_input() {
     with_spectrum.process_stereo(&mut left, &mut right);
     assert!(with_spectrum.probe().is_none());
 }
+
+/// Any block's input can be captured for a spectrum display, not only a Spectrum block's:
+/// the compressor and the EQ ask for their own place too, and a chain carries the capture
+/// buffers whether or not it has a Spectrum block.
+#[test]
+fn any_blocks_input_can_be_probed_without_a_spectrum_block() {
+    let settings = [BlockSettings::default(); BLOCKS];
+    let mut chain = ChainSpec {
+        blocks: [Some(BlockKind::Amp), Some(BlockKind::Eq), None, None, None],
+    }
+    .prepare(RATE)
+    .instance(&settings, 0.0);
+    let mut input_left = [0.0_f32; 64];
+    let mut input_right = [0.0_f32; 64];
+    for (index, sample) in input_left.iter_mut().enumerate() {
+        *sample = 0.2 * (index as f32 * 0.3).sin();
+        input_right[index] = -0.1 * (index as f32 * 0.2).cos();
+    }
+    // What the amp alone makes of the input: the signal reaching the EQ at place 1.
+    let mut amp_only = ChainSpec {
+        blocks: [Some(BlockKind::Amp), None, None, None, None],
+    }
+    .prepare(RATE)
+    .instance(&settings, 0.0);
+    let mut expected_left = input_left;
+    let mut expected_right = input_right;
+    amp_only.process_stereo(&mut expected_left, &mut expected_right);
+
+    chain.set_probe(Some(1));
+    let mut left = input_left;
+    let mut right = input_right;
+    chain.process_stereo(&mut left, &mut right);
+    let (probe_left, probe_right) = chain.probe().expect("the EQ's input");
+    assert_eq!(probe_left.len(), 64);
+    for (probe, expected) in probe_left.iter().zip(&expected_left) {
+        assert!((probe - expected).abs() < 1e-6, "{probe} != {expected}");
+    }
+    for (probe, expected) in probe_right.iter().zip(&expected_right) {
+        assert!((probe - expected).abs() < 1e-6, "{probe} != {expected}");
+    }
+}

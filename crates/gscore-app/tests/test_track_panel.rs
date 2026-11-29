@@ -1269,6 +1269,25 @@ fn a_spectrum_block_shows_the_signal_reaching_it() {
     );
 }
 
+/// The EQ draws the same live spectrum behind its curve, of the signal reaching its place
+/// in the chain (so the blocks before it are in the picture, those after it are not).
+#[test]
+fn the_eq_shows_the_live_spectrum_behind_its_curve() {
+    let mut harness = app_with("basic/note_lengths.gp");
+    open_sound_chain(&mut harness);
+    let place = empty_block_index(&harness);
+    harness.get_by_label(&format!("Block {place}: +")).click();
+    harness.run();
+    harness.get_by_label("EQ").click();
+    harness.run_steps(2);
+    harness.get_by_label(&format!("Block {place}: EQ")).click();
+    harness.run();
+    assert!(
+        harness.query_all_by_label("Live spectrum").next().is_some(),
+        "the EQ's editor has the live spectrum behind its curve"
+    );
+}
+
 #[test]
 fn the_first_box_chooses_the_instrument_the_midi_synth_plays() {
     let mut harness = app_with("basic/note_lengths.gp");

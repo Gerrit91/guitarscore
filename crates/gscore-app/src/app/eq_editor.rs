@@ -2,6 +2,7 @@
 //! and its knobs in columns from the low cut through the bands to the high cut.
 
 use egui::{Align2, Color32, FontId, Pos2, Rect, RichText, Sense, Stroke, pos2, vec2};
+use gscore_audio::{SPECTRUM_BANDS, SPECTRUM_FLOOR_DB, SPECTRUM_TOP_DB};
 use gscore_guitar::{BandShape, knob_ranges};
 
 use crate::app::string_sound::{CELL, round_knob};
@@ -71,6 +72,51 @@ fn gain_at_y(y: f32, rect: Rect) -> f32 {
         return 0.0;
     }
     ((rect.center().y - y) / (rect.height() / 2.0) * EQ_DB).clamp(-EQ_DB, EQ_DB)
+}
+
+/// Where `level_db` (dBFS) sits up the curve: the live spectrum has its own scale behind
+/// the EQ's ±18 dB grid (0 dBFS at the top, the analyser's floor at the bottom), as the
+/// analysers on console EQs do.
+fn spectrum_y(level_db: f32, rect: Rect) -> f32 {
+    let span = SPECTRUM_TOP_DB - SPECTRUM_FLOOR_DB;
+    if span.abs() <= f32::EPSILON {
+        return rect.bottom();
+    }
+    let share = ((SPECTRUM_TOP_DB - level_db.clamp(SPECTRUM_FLOOR_DB, SPECTRUM_TOP_DB)) / span)
+        .clamp(0.0, 1.0);
+    rect.top() + rect.height() * share
+}
+
+/// The live spectrum drawn across `rect` behind the curve: a bar per band and their
+/// outline, from full scale to the analyser's floor.
+fn draw_spectrum(
+    painter: &egui::Painter,
+    rect: Rect,
+    bands: &[f32; SPECTRUM_BANDS],
+    tokens: &style::Tokens,
+) {
+    // Nothing playing: keep the curve clean rather than draw a baseline along the box.
+    if bands.iter().all(|level| *level <= SPECTRUM_FLOOR_DB + 0.5) {
+        return;
+    }
+    let bar_width = rect.width() / SPECTRUM_BANDS.max(1) as f32;
+    let mut tops = Vec::with_capacity(SPECTRUM_BANDS);
+    for (band, &level) in bands.iter().enumerate() {
+        let x = rect.left() + band as f32 * bar_width;
+        let top = spectrum_y(level, rect);
+        tops.push(pos2(x + 0.5 * bar_width, top));
+        let bar = Rect::from_min_max(
+            pos2(x + 0.5, top),
+            pos2(x + bar_width - 0.5, rect.bottom() - 1.0),
+        );
+        if bar.height() > 0.5 {
+            painter.rect_filled(bar, 1.0, tokens.accent.gamma_multiply(0.16));
+        }
+    }
+    painter.add(egui::Shape::line(
+        tops,
+        Stroke::new(1.0, tokens.accent.gamma_multiply(0.55)),
+    ));
 }
 
 /// A frequency as the handles show it.
@@ -253,12 +299,28 @@ fn cut_handle(ui: &mut egui::Ui, rect: Rect, value: &mut f32, reset: f32, label:
 }
 
 /// The EQ's frequency response above its knobs: the sum of every band and both cuts, each
-/// band's own curve faint behind it, the 0 dB line, and a handle per band and cut. Returns
+/// band's own curve faint behind it, the 0 dB line, and a handle per band and cut. When the
+/// live spectrum is there it is drawn first, so it shows what the curve acts on. Returns
 /// whether a knob moved.
-fn eq_curve(ui: &mut egui::Ui, block: &mut BlockSetting) -> bool {
+fn eq_curve(
+    ui: &mut egui::Ui,
+    block: &mut BlockSetting,
+    spectrum: Option<&[f32; SPECTRUM_BANDS]>,
+) -> bool {
     let tokens = style::tokens(ui);
     let width = ui.available_width().max(CELL.x);
-    let (rect, _) = ui.allocate_exact_size(vec2(width, EQ_CURVE_HEIGHT), Sense::hover());
+    let (rect, response) = ui.allocate_exact_size(vec2(width, EQ_CURVE_HEIGHT), Sense::hover());
+    if spectrum.is_some() {
+        ui.ctx().accesskit_node_builder(response.id, |node| {
+            node.set_label("Live spectrum");
+            node.set_role(egui::Role::Image);
+        });
+        let _ = response.on_hover_text(
+            "The sound reaching this EQ, from full scale to -100 dBFS on its own scale \
+             behind the ±18 dB curve: the blocks before it shape it. Play the song to see \
+             it move.",
+        );
+    }
     let defaults = gscore_guitar::EqKnobs::default();
     let mut changed = false;
     // The handles sit where the knobs have them now; drawing follows, so a drag shows its
@@ -284,6 +346,11 @@ fn eq_curve(ui: &mut egui::Ui, block: &mut BlockSetting) -> bool {
     let response = gscore_guitar::EqResponse::new(EQ_RATE, eq_values(block));
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 3.0, tokens.control.gamma_multiply(0.45));
+    // The live spectrum behind the grid and curve: the signal reaching this EQ, so the
+    // curve is seen shaping it.
+    if let Some(bands) = spectrum {
+        draw_spectrum(&painter, rect, bands, tokens);
+    }
     // The grid: a line per labeled decade and every 6 dB.
     for hz in [
         20.0, 50.0, 100.0, 200.0, 500.0, 1_000.0, 2_000.0, 5_000.0, 10_000.0, 20_000.0,
@@ -404,9 +471,14 @@ fn eq_column<R>(
 
 /// The 4-band EQ: its frequency response with a handle per band and cut, then the knobs in
 /// columns from the low cut through the bands to the high cut. Band 1 is a low shelf and
-/// band 4 a high shelf; the middle two are bells.
-pub(super) fn eq_knobs(ui: &mut egui::Ui, block: &mut BlockSetting) -> bool {
-    let mut changed = eq_curve(ui, block);
+/// band 4 a high shelf; the middle two are bells. `spectrum` is the live signal reaching the
+/// block, drawn behind the curve when the window has it.
+pub(super) fn eq_knobs(
+    ui: &mut egui::Ui,
+    block: &mut BlockSetting,
+    spectrum: Option<&[f32; SPECTRUM_BANDS]>,
+) -> bool {
+    let mut changed = eq_curve(ui, block, spectrum);
     ui.add_space(4.0);
     let defaults = gscore_guitar::EqKnobs::default();
     ui.horizontal_top(|ui| {
