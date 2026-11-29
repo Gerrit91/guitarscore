@@ -1328,6 +1328,38 @@ fn a_saved_tone_is_renamed_beside_the_save_buttons() {
 }
 
 #[test]
+fn a_saved_tone_chosen_in_the_track_panel_has_its_rename_and_delete_in_the_window() {
+    let mut harness = app_with_saved_tone(testdata("basic/note_lengths.gp"));
+    // Chosen in the track panel's tone table, before the window opens.
+    harness.get_by_label(SAVED_TONE).scroll_to_me();
+    harness.run();
+    harness.get_by_label(SAVED_TONE).click();
+    harness.run();
+    harness.run();
+    open_sound_chain(&mut harness);
+    assert!(harness.query_all_by_label("Rename tone").next().is_some());
+    assert!(harness.query_all_by_label("Delete tone").next().is_some());
+    // Changed since: still the saved tone it was dialed in from.
+    harness.get_by_label("Block 3: +").click();
+    harness.run();
+    harness.get_by_label("Reverb").click();
+    harness.run();
+    harness.run();
+    assert!(harness.query_all_by_label("Rename tone").next().is_some());
+    // A built-in tone has nothing to rename or delete.
+    tone_combo(&harness).click();
+    harness.run();
+    harness
+        .query_all_by_label("Built-in")
+        .last()
+        .expect("the menu's Built-in entry")
+        .click();
+    harness.run();
+    harness.run();
+    assert!(harness.query_all_by_label("Rename tone").next().is_none());
+}
+
+#[test]
 fn a_saved_tone_is_deleted_beside_the_save_buttons_after_confirming() {
     let mut harness = app_with_saved_tone(testdata("basic/note_lengths.gp"));
     open_sound_chain(&mut harness);
@@ -2182,7 +2214,7 @@ fn a_dialed_tone_belongs_to_the_track() {
     use gscore_play::StringKind;
 
     let mut harness = app_with("basic/multi_staff.gp");
-    // Dial the pick position of the tone the shown track plays.
+    // Dial the palm mute of the tone the shown track plays.
     let dial = |harness: &mut Harness<'static, GuitarScoreApp>, track: usize, value: &str| {
         harness.state_mut().set_shown_track(track);
         harness.run();
@@ -2200,13 +2232,13 @@ fn a_dialed_tone_belongs_to_the_track() {
             harness.get_by_label("Block 0: Strings").click();
             harness.run();
         }
-        // The picking hand's knobs are on the Strike tab.
+        // The palm mute is on the Strike tab (the picking knobs are greyed for recorded plucks).
         harness.get_by_label("Strike").click();
         harness.run();
-        harness.get_by_label("Pick position value").click();
+        harness.get_by_label("Palm mute value").click();
         harness.run();
         harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
-        harness.get_by_label("Pick position value").type_text(value);
+        harness.get_by_label("Palm mute value").type_text(value);
         harness.run();
         harness.key_press(egui::Key::Enter);
         harness.run();
@@ -2220,7 +2252,7 @@ fn a_dialed_tone_belongs_to_the_track() {
             .playback()
             .tone(track, program, kind)
             .sound
-            .pick_position
+            .palm_mute
     };
     let keeps_own_tone = |harness: &Harness<'static, GuitarScoreApp>, track: usize| {
         harness
@@ -2337,7 +2369,7 @@ fn a_songs_edited_tone_survives_with_default_settings() {
         harness
     };
     let mut harness = open(&path);
-    // Dial the pick position of the tone the first track's preset (27) plays.
+    // Dial the palm mute of the tone the first track's preset (27) plays.
     open_sound_chain(&mut harness);
     // Built-in removes a tone the song carries, so the knobs start from the default.
     harness.get_by_label("Built-in tone").click();
@@ -2351,13 +2383,13 @@ fn a_songs_edited_tone_survives_with_default_settings() {
         harness.get_by_label("Block 0: Strings").click();
         harness.run();
     }
-    // The picking hand's knobs are on the Strike tab.
+    // The palm mute is on the Strike tab (the picking knobs are greyed for recorded plucks).
     harness.get_by_label("Strike").click();
     harness.run();
-    harness.get_by_label("Pick position value").click();
+    harness.get_by_label("Palm mute value").click();
     harness.run();
     harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
-    harness.get_by_label("Pick position value").type_text("0.4");
+    harness.get_by_label("Palm mute value").type_text("0.4");
     harness.run();
     harness.key_press(egui::Key::Enter);
     harness.run();
@@ -2398,9 +2430,9 @@ fn a_songs_edited_tone_survives_with_default_settings() {
         .playback()
         .tone(0, 27, StringKind::Electric);
     assert!(
-        (tone.sound.pick_position - 0.4).abs() < 1e-6,
+        (tone.sound.palm_mute - 0.4).abs() < 1e-6,
         "{:?}",
-        tone.sound.pick_position
+        tone.sound.palm_mute
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -2420,13 +2452,13 @@ fn the_built_in_entry_forgets_a_tracks_tone() {
     open_sound_chain(&mut harness);
     harness.get_by_label("Block 0: Strings").click();
     harness.run();
-    // The picking hand's knobs are on the Strike tab.
+    // The palm mute is on the Strike tab (the picking knobs are greyed for recorded plucks).
     harness.get_by_label("Strike").click();
     harness.run();
-    harness.get_by_label("Pick position value").click();
+    harness.get_by_label("Palm mute value").click();
     harness.run();
     harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
-    harness.get_by_label("Pick position value").type_text("0.4");
+    harness.get_by_label("Palm mute value").type_text("0.4");
     harness.run();
     harness.key_press(egui::Key::Enter);
     harness.run();

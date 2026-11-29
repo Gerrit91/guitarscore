@@ -577,6 +577,38 @@ struct ShownPreset {
     chosen: Option<super::tone_picker::PickerChoice>,
 }
 
+/// The saved tone the window's save, rename and delete work on: the one chosen or saved in
+/// the window for the shown preset, else the saved tone of the shown kind that the track
+/// plays (`current`) or was dialed in from (its basis).
+fn working_tone(
+    window: &SoundChainWindow,
+    shown: &ShownPreset,
+    current: Option<&super::tone_picker::PickerChoice>,
+    presets: &[ChainPreset],
+) -> Option<String> {
+    let kind = kind_id(shown.kind);
+    let saved = |name: &str| {
+        presets
+            .iter()
+            .any(|preset| preset.kind == kind && preset.name == name)
+    };
+    if let Some((_, name)) = window
+        .preset
+        .as_ref()
+        .filter(|(program, _)| *program == shown.program)
+    {
+        return Some(name.clone());
+    }
+    match current {
+        Some(super::tone_picker::PickerChoice::Saved { name, .. }) if saved(name) => {
+            Some(name.clone())
+        }
+        // A built-in tone or a General MIDI program plays: nothing saved to work on.
+        Some(_) => None,
+        None => shown.basis.clone().filter(|name| saved(name)),
+    }
+}
+
 /// The tone's buttons beside its dropdown: save (active once the tone changed; it saves
 /// over the saved tone being worked on, or asks for a name), save under a new name,
 /// delete the saved tone, and go back to the built-in tone.
@@ -850,12 +882,10 @@ fn preset_row(
     let (program, kind, clip) = (shown.program, shown.kind, shown.clip);
     let current =
         super::tone_picker::current_tone_choice(tone, shown.chosen.as_ref(), default_tone, presets);
-    // The saved tone being worked on, if one was chosen or saved for this preset.
-    let working = window
-        .preset
-        .as_ref()
-        .filter(|(saved, _)| *saved == program)
-        .map(|(_, name)| name.clone());
+    // The saved tone being worked on: one chosen or saved in this window for this preset,
+    // else the saved tone the track plays or was dialed in from (chosen in the track
+    // panel, or before the window opened), so its rename and delete are always at hand.
+    let working = working_tone(window, &shown, current.as_ref(), presets);
     // Changed: the tone is neither a built-in one nor a saved one as it was saved.
     let changed = current.is_none()
         || matches!(
