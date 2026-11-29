@@ -1,5 +1,10 @@
 # Handover: VST3 hosting (M24 step 6)
 
+> **Status 2026-11-29: built** on branch `vst3-hosting` (from `main` after the handover):
+> scanning, effects, parameters and value texts, state, latency, offline, host messages,
+> the X11 editor and a test VST3. Open: Windows/macOS editors, instruments, a live restart
+> on a latency change, a blocklist. See `docs/plugin-hosting.md` and the devlog entry.
+
 For the next model. Owner's order (2026-11-29): VST3 after the loudness and plugin-table
 work of session 5. Read first: `AGENTS.md` (section 2 rules, the M24 entry),
 `docs/plugin-hosting.md` (design, the unsafe exception, the host process, editors,

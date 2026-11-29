@@ -1,6 +1,7 @@
 # Plugin hosting (M24): design note
 
-Status: step 1 started 2026-11-26 (branch `m24-plugins`). Owner decisions are dated.
+Status: M24 in progress (CLAP since 2026-11-26, VST3 since 2026-11-29). Owner decisions
+are dated.
 
 ## What and why
 
@@ -19,22 +20,24 @@ approval. This section is the note.
 
 - **Why it is needed:** a plugin is native code in a dynamic library. Opening the library
   runs its initializers and gives us function pointers that we have to trust to follow the
-  CLAP ABI. Rust cannot check either, so opening a library is `unsafe` and cannot be
-  written in safe Rust.
+  CLAP or VST3 ABI. Rust cannot check either, so opening a library is `unsafe` and cannot be
+  written in safe Rust. VST3 goes further: every plugin call is a COM vtable call, and the
+  host itself implements COM objects (component handler, plug frame, run loop, messages).
 - **How small it is:** the host uses clack (`clack-host`, `clack-extensions`, MIT/Apache-2.0,
   crates.io), safe wrappers around the CLAP API with the `unsafe` and its proofs inside
   clack. GuitarScore's own `unsafe` is a single block, `PluginEntry::load` in
-  `crates/gscore-plugin/src/library.rs`, with its `SAFETY` comment. The test plugin
+  `crates/gscore-plugin/src/clap/library.rs`, with its `SAFETY` comment. The test plugin
   (`crates/gscore-plugin/examples/test_plugin.rs`, built by `cargo test`, never shipped)
   allows it too, because a CLAP library must export its unmangled `clap_entry` symbol;
   clack's macro writes it.
-- **Editor above the app (2026-11-29, owner approved "editors stay on top"):** a second,
-  small block in `crates/gscore-plugin/src/editor.rs`, `set_transient`, hands the plugin
+- **Editor above the app (2026-11-29, owner approved "editors stay on top"):** a small
+  block in `crates/gscore-plugin/src/clap/editor.rs`, `set_transient`, hands the plugin
   the app window's native id (an X11 window id or a Win32 `HWND`) through clack's unsafe
   `gui.set_transient`: unsafe only because clack cannot check the window stays valid. Both
   are numbers the window system checks on every use, never memory of ours. The app is a
   native Wayland window on most Linux desktops, which has no such id: the editor then
-  floats on its own as before.
+  floats on its own as before. VST3 editors are X11 windows owned by the host process
+  (`src/vst3/x11.rs`), kept above through EWMH.
 - **Isolated crate:** `gscore-plugin` (layer 2, no workspace dependencies). It is the only
   crate that may use `clack-*` and `libloading`, and the only one that does not take
   `[workspace.lints]` as they are: a `forbid` cannot be allowed locally, so it copies the
@@ -48,16 +51,21 @@ approval. This section is the note.
 
 ## Structure
 
-- `gscore-plugin`: finding libraries (`default_dirs`, `bundles_in`: CLAP's standard folders,
-  `CLAP_PATH` first), opening them (`Library`, `PluginInfo`), an effect's main-thread side
+- `gscore-plugin`: finding libraries (`default_dirs`, `bundles_in`: CLAP and VST3 standard
+  folders, `CLAP_PATH` first), opening them (`Library`, `PluginInfo` with its format), an
+  effect's main-thread side
   (`Effect`: parameters, value texts, settings as an opaque blob, latency, requests) and
   its audio side (`Processor`: stereo in place, split into blocks, parameter changes as
   events, all buffers made at activation, nothing allocated while processing). Settings ›
   Audio I/O adds the user's own plugin folders to the search, before the standard ones; a
   change looks again.
-- CLAP's threads: an `Effect` stays on the thread that made it (that thread is the
-  plugin's "main thread"); the `Processor` goes to the audio thread and comes back to
-  `Effect::deactivate`. In the app, one plugin thread owns every `Effect`, and later the host
+- `src/clap/` and `src/vst3/` are the two formats; `library.rs`, `effect.rs` and
+  `editor.rs` choose between them so the host process, the wire and the app speak only of
+  plugins.
+- Threads: an `Effect` stays on the thread that made it (that thread is the plugin's "main
+  thread"); the `Processor` goes to the audio thread and comes back to
+  `Effect::deactivate`. VST3's component and controller live on the main thread, its
+  `IAudioProcessor::process` on the audio thread. In the app, one plugin thread owns every `Effect`, and later the host
   process's main thread does.
 - `gscore-guitar` stays pure and wasm-clean. The chain gets a small trait for a block whose
   processing happens elsewhere. `gscore-audio` implements it on native builds with a
@@ -112,13 +120,62 @@ amp model, an impulse response, a sample library).
   ("Bring editor to front" once it is open: the host shows the window again). Not checked
   by hand yet: no X server here to show one headlessly.
 
-## VST3 (owner, 2026-11-27)
+## VST3 (owner 2026-11-27; built 2026-11-29)
 
-The `vst3` crate (coupler-rs, MIT/Apache-2.0: the interface definitions only) with our own
-hosting code in a VST3 module of `gscore-plugin`, run in the same host processes as CLAP.
-The unsafe exception grows from one block to that module: every call into a VST3 plugin is
-through a COM-style interface and unsafe; each block keeps its SAFETY comment, and xtask
-still names the files allowed.
+- **License checked again 2026-11-29:** the VST 3 SDK is MIT since version 3.8 (Steinberg,
+  2025-10-20). The precondition for this step holds; nothing from the SDK is copied into the
+  repository.
+- The `vst3` crate (coupler-rs 0.3.0, MIT OR Apache-2.0: the interface definitions only)
+  with our own hosting code in `src/vst3/`, run in the same host processes as CLAP.
+  Dependencies approved for this step: `vst3` (bindings), `libloading` (opening the
+  bundle's library; CLAP's clack already pulls it), `x11rb` 0.13.2 (MIT/Apache-2.0, pure
+  Rust, already in the lock file through winit) for the editor's X11 window, and `libc`
+  (MIT/Apache-2.0) only to poll the plugin's file descriptors in `IRunLoop`.
+- **Scan:** `.vst3` bundles in the user's folders and the standard ones (`~/.vst3`,
+  `/usr/lib/vst3`, `/usr/local/lib/vst3`; `%COMMONPROGRAMFILES%\VST3`; the macOS
+  `/Library/...` pair). The bundle's binary is `Contents/<arch>-linux/<name>.so`,
+  `Contents/x86_64-win/<name>.vst3` or `Contents/MacOS/<name>` (a single `.vst3` file on
+  Windows is taken as it is). Linux runs `ModuleEntry`/`ModuleExit`, Windows
+  `InitDll`/`ExitDll`; macOS's `bundleEntry`/`bundleExit` (which want a `CFBundleRef`) are
+  skipped, and `GetPluginFactory` is used, as when a bundle is loaded by `dlopen`. Classes
+  of category "Audio Module Class" are listed; their sub-categories ("Fx|Reverb",
+  "Instrument|Synth") become the feature words the Found plugins table groups by.
+  `PluginInfo::id` is the class id in hex, and `PluginInfo::format` says which format it is.
+- **Effect:** IComponent + IAudioProcessor + IEditController (a separate controller is
+  connected through `IConnectionPoint` and given the component state first). Bus counts
+  come from the component; the main bus is activated, side chains are deactivated but still
+  given silent buffers (LSP reads every bus it reported, activated or not). `setupProcessing`
+  uses 32-bit float and the host's 64-frame blocks; `setActive`/`setProcessing` frame the
+  run. Sound goes in place through the main stereo (or mono) bus. `kOffline` is passed in
+  `ProcessData.processMode` for an export. Latency comes from `getLatencySamples`, read
+  after activation.
+- **Parameters:** the controller's list, normalized 0 to 1 both ways (`Param` carries that
+  range), steps from `stepCount`, hidden/read-only flags, and the plugin's own value text
+  (`getParamStringByValue`) for the parameter view. Changes are delivered as
+  `IParameterChanges` with one point per parameter per block; the plugin's own changes go
+  into a second `IParameterChanges` object (some plugins require it, DPF among them).
+- **State:** the component state, then the controller state, in one blob tagged
+  `GV3\0` (length-prefixed component part). A CLAP blob is refused by a VST3 plugin; old
+  CLAP blobs are unchanged.
+- **Host objects:** the host application (name/version, and `IMessage`/`IAttributeList`
+  objects a plugin's editor uses to talk to its controller — DPF needs them for its
+  editor), the component handler (`IComponentHandler` + `IComponentHandler2`: parameter
+  edits mark the settings dirty; `restartComponent` flags latency, parameters or a
+  restart), the plug frame and `IRunLoop` (Linux) for the editor.
+- **Editor (Linux):** the host process creates a top-level X11 window with `x11rb`, sets
+  `WM_TRANSIENT_FOR` to the app's window when it has an X11 id, asks the window manager to
+  keep it `_NET_WM_STATE_ABOVE`, and embeds the plugin's `IPlugView` with
+  `X11EmbedWindowID`. `IPlugFrame::resizeView` resizes the window and tells the view;
+  `IRunLoop` registers the plugin's fds and timers, run from the host's 10 ms tick
+  (`libc::poll` with no wait). Closing the window (`WM_DELETE_WINDOW`) removes the view and
+  reports "editor closed" to the app, as CLAP's floating editor does. Windows `HWND` and
+  macOS `NSView` editors are not built yet: `has_editor` says no there, and the egui
+  parameter view is the way to set the plugin.
+- **Instruments** (VST3 or CLAP) are still not a track's sound source (M24 step 5 / P4):
+  a plugin without an audio input is refused as a chain block.
+- **Restart requests:** they are read into `Requests` but the host does not yet remake the
+  plugin around the audio thread; a latency change is picked up when the chain is made
+  again (the same is true of CLAP today).
 
 ## Never crash: the host process (step 3, built 2026-11-27)
 
@@ -205,14 +262,22 @@ return is late, the dry tracks are not).
 4. Plugin editors in the host process (X11 through XWayland on Linux).
 5. A CLAP instrument as a track's sound (notes, bends and slides as CLAP note events and
    expressions; tempo and transport).
-6. VST3.
+6. VST3. *Built 2026-11-29:* scanning, effects, parameters and value texts, component and
+   controller state, latency, offline mode, the component handler and host messages, and
+   the X11 editor. Open: Windows/macOS editors, instruments, a live restart on a latency
+   change, a blocklist for bundles that crash while scanned.
 
 ## Test plugins
 
 - `examples/test_plugin.rs`: our gain effect, used by every automated test.
+- `examples/test_vst3.rs`: our VST3 gain (single component, one parameter, settings,
+  64 frames of latency, no editor), bundled into a temporary `.vst3` by the tests. It
+  covers scanning, the host process, parameters, state and offline rendering without any
+  plugin installed.
 - By hand: Dragonfly Reverb 3.2.10 (four reverbs, GPL-3) and LSP Plugins 1.2.37 (198
   plugins in one library, LGPL-3/GPL-3), both in the owner's Downloads folder. They are
-  only loaded, never bundled or committed. `GSCORE_TEST_CLAP=<file>[#id] cargo test -p
-  gscore-plugin` runs the real-plugin test against one of them. On 2026-11-26,
-  `gscore-cli plugins --check` ran all 4 Dragonfly reverbs and 179 LSP effects without a
-  failure.
+  only loaded, never bundled or committed. `GSCORE_TEST_CLAP=<file>[#id]` or
+  `GSCORE_TEST_VST3=<bundle>[#id]` `cargo test -p gscore-plugin` runs the real-plugin tests
+  against one of them (`--test test_vst3` also has `a_real_vst3_editor_opens_and_closes`
+  and `every_effect_in_the_bundle_checks`). On 2026-11-29, `gscore-cli plugins --check`
+  ran all 4 Dragonfly VST3 reverbs and all 198 LSP VST3 effects without a failure.

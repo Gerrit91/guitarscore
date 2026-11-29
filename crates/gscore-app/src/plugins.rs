@@ -45,6 +45,8 @@ pub(crate) struct PluginView {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Listed {
     pub(crate) library: PathBuf,
+    /// CLAP or VST3 (shown in the found-plugins table).
+    pub(crate) format: gscore_plugin::Format,
     pub(crate) id: String,
     pub(crate) name: String,
     pub(crate) vendor: String,
@@ -366,6 +368,7 @@ mod native {
                     .plugins
                     .extend(plugins.into_iter().map(|info| Listed {
                         library: library.clone(),
+                        format: info.format,
                         id: info.id,
                         name: info.name,
                         vendor: info.vendor,

@@ -69,6 +69,9 @@ const RESTRICTED: &[(&[&str], &[&str])] = &[
             "clack-extensions",
             "clack-plugin",
             "libloading",
+            "vst3",
+            "libc",
+            "x11rb",
         ],
     ),
     // Guitar Pro file internals: the model wraps them, gscore-io is the safe entry point.

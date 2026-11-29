@@ -399,8 +399,8 @@ fn plugin_list<'a>(
     if shown.is_empty() {
         ui.label(
             RichText::new(
-                "No CLAP effects are installed (or all are hidden): put .clap files in a \
-                 plugin folder from Settings › Audio I/O, then Look again.",
+                "No effects are installed (or all are hidden): put .clap or .vst3 plugins \
+                 in a plugin folder from Settings › Audio I/O, then Look again.",
             )
             .weak(),
         );

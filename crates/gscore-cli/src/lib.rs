@@ -270,7 +270,7 @@ enum Command {
         #[arg(long)]
         check: Option<PathBuf>,
     },
-    /// List the CLAP plugins installed, or check them
+    /// List the CLAP and VST3 plugins installed, or check them
     ///
     /// Without paths: the folders CLAP plugins are installed in (`CLAP_PATH`, then the
     /// user's and the system's). A path may be a `.clap` library or a folder. Opening a

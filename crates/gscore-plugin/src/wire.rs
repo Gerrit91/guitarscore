@@ -9,7 +9,7 @@
 use std::io::{self, Read, Write};
 use std::path::PathBuf;
 
-use crate::{AudioConfig, Param, PluginInfo};
+use crate::{AudioConfig, Format, Param, PluginInfo};
 
 /// The largest message read (a scan of a big library, a large settings blob): 64 MiB.
 pub(crate) const MAX_MESSAGE: usize = 64 << 20;
@@ -28,11 +28,13 @@ pub(crate) enum ToHost {
         state: Vec<u8>,
         config: AudioConfig,
     },
-    /// One block of sound to run through it, with parameter changes before it.
+    /// One block of sound to run through it, with parameter changes before it, and
+    /// whether it renders offline (an export).
     Process {
         params: Vec<(u32, f64)>,
         left: Vec<f32>,
         right: Vec<f32>,
+        offline: bool,
     },
     /// Forget the sound so far.
     Reset,
@@ -127,6 +129,7 @@ impl ToHost {
                 params,
                 left,
                 right,
+                offline,
             } => {
                 w.u8(1);
                 w.u32(len32(params.len()));
@@ -134,6 +137,7 @@ impl ToHost {
                     w.u32(id);
                     w.f64(value);
                 }
+                w.u8(u8::from(*offline));
                 w.samples(left);
                 w.samples(right);
             }
@@ -185,6 +189,7 @@ impl ToHost {
                 }
                 ToHost::Process {
                     params,
+                    offline: r.u8()? != 0,
                     left: r.samples()?,
                     right: r.samples()?,
                 }
@@ -358,6 +363,10 @@ impl Writer {
     }
 
     fn info(&mut self, info: &PluginInfo) {
+        self.u8(match info.format {
+            Format::Clap => 0,
+            Format::Vst3 => 1,
+        });
         self.text(&info.id);
         self.text(&info.name);
         self.text(&info.vendor);
@@ -479,6 +488,11 @@ impl Reader<'_> {
     }
 
     fn info(&mut self) -> Result<PluginInfo, String> {
+        let format = match self.u8()? {
+            0 => Format::Clap,
+            1 => Format::Vst3,
+            other => return Err(format!("unknown plugin format {other}")),
+        };
         let id = self.text()?;
         let name = self.text()?;
         let vendor = self.text()?;
@@ -489,6 +503,7 @@ impl Reader<'_> {
             features.push(self.text()?);
         }
         Ok(PluginInfo {
+            format,
             id,
             name,
             vendor,
@@ -532,6 +547,7 @@ mod tests {
     #[test]
     fn every_message_reads_back_as_written() {
         let info = PluginInfo {
+            format: Format::Clap,
             id: "a.b".into(),
             name: "Näme".into(),
             vendor: "V".into(),
@@ -563,6 +579,7 @@ mod tests {
                 params: vec![(1, 0.25)],
                 left: vec![0.5, -0.5],
                 right: vec![0.0, 1.0],
+                offline: true,
             },
             ToHost::Reset,
             ToHost::Describe {
@@ -611,6 +628,7 @@ mod tests {
         // Every prefix of a real message, and junk, and lengths that lie.
         let message = FromHost::Described(Ok((
             PluginInfo {
+                format: Format::Vst3,
                 id: "a".into(),
                 name: "b".into(),
                 vendor: String::new(),

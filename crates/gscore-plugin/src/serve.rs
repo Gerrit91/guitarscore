@@ -97,11 +97,13 @@ fn read_input(
                                     params,
                                     left,
                                     right,
+                                    offline,
                                 } => {
                                     let _ = queue.send(Work::Block {
                                         params,
                                         left,
                                         right,
+                                        offline,
                                     });
                                     None
                                 }
@@ -137,6 +139,7 @@ enum Work {
         params: Vec<(u32, f64)>,
         left: Vec<f32>,
         right: Vec<f32>,
+        offline: bool,
     },
     Reset,
 }
@@ -182,12 +185,14 @@ impl Host {
                 params,
                 left,
                 right,
+                offline,
             } => match &self.running {
                 Some(running) => {
                     let _ = running.work.send(Work::Block {
                         params,
                         left,
                         right,
+                        offline,
                     });
                     None
                 }
@@ -245,8 +250,9 @@ impl Host {
         if !state.is_empty() {
             effect.load_state(state)?;
         }
-        let latency = effect.latency();
+        // After activation: a VST3 plugin reports its latency once it is set up.
         let processor = effect.activate(config)?;
+        let latency = effect.latency();
         let (work, jobs) = mpsc::channel();
         let output = Arc::clone(output);
         let audio = std::thread::Builder::new()
@@ -318,7 +324,9 @@ fn run_audio(mut processor: Processor, jobs: &Receiver<Work>, output: &Output) -
                 params,
                 mut left,
                 mut right,
+                offline,
             } => {
+                processor.set_offline(offline);
                 for (id, value) in params {
                     processor.set_param(id, value);
                 }

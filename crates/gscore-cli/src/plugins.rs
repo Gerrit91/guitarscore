@@ -1,4 +1,4 @@
-//! `plugins`: the CLAP plugins installed (or in the given libraries and folders), and with
+//! `plugins`: the CLAP and VST3 plugins installed (or in the given libraries and folders), and with
 //! `--check` whether each effect starts, processes sound and keeps its settings.
 
 use std::fmt::Write as _;
@@ -28,7 +28,7 @@ pub(crate) fn run(paths: &[PathBuf], check: bool) -> Result<String, CliError> {
     let mut problems = Vec::new();
     if libraries.is_empty() {
         let shown: Vec<String> = dirs.iter().map(|d| d.display().to_string()).collect();
-        let _ = writeln!(out, "No CLAP plugins in {}.", shown.join(", "));
+        let _ = writeln!(out, "No plugins in {}.", shown.join(", "));
         return Ok(out);
     }
     let mut count = 0_usize;
@@ -78,12 +78,13 @@ fn describe(info: &PluginInfo) -> String {
         (false, false) => "other",
     };
     format!(
-        "{} ({} {}) {} [{}] - {kind}",
+        "{} ({} {}) {} [{}] - {kind}, {}",
         info.name,
         info.vendor,
         info.version,
         info.id,
-        info.features.join(", ")
+        info.features.join(", "),
+        info.format.label()
     )
 }
 
@@ -92,8 +93,9 @@ fn describe(info: &PluginInfo) -> String {
 fn check_effect(library: &Library, id: &str) -> Result<String, String> {
     let mut effect = Effect::new(library, id).map_err(|e| e.to_string())?;
     let params = effect.params().len();
-    let latency = effect.latency();
     let mut processor = effect.activate(CONFIG).map_err(|e| e.to_string())?;
+    // After activation: a VST3 plugin reports its latency once it is set up.
+    let latency = effect.latency();
     let frames = CONFIG.sample_rate as usize;
     let mut left: Vec<f32> = (0..frames)
         .map(|i| {

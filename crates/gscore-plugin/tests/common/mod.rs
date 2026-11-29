@@ -23,3 +23,54 @@ pub(crate) fn library_path() -> PathBuf {
         .find(|path| path.exists())
         .unwrap_or_else(|| exe.with_file_name(&name))
 }
+
+/// The test VST3 plugin (`examples/test_vst3.rs`) in a bundle, as an installed plugin is.
+/// Made once; tests that open it keep one at a time (a bundle's module entry points are not
+/// re-entrant in every plugin).
+#[allow(dead_code)] // used by test_vst3 and test_remote, not by every target's `mod common`.
+pub(crate) fn vst3_bundle() -> PathBuf {
+    static ONCE: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    ONCE.get_or_init(|| {
+        let name = format!(
+            "{}test_vst3{}",
+            std::env::consts::DLL_PREFIX,
+            std::env::consts::DLL_SUFFIX
+        );
+        let exe = std::env::current_exe().unwrap();
+        let library = exe
+            .ancestors()
+            .skip(1)
+            .take(6)
+            .map(|dir| dir.join("examples").join(&name))
+            .find(|path| path.exists())
+            .unwrap_or_else(|| exe.with_file_name(&name));
+        let bundle = std::env::temp_dir()
+            .join(format!("gscore-vst3-plugin-{}", std::process::id()))
+            .join("Test Gain.vst3");
+        let contents = bundle.join("Contents");
+        #[cfg(all(unix, not(target_os = "macos")))]
+        let (directory, binary) = {
+            let arch = match std::env::consts::ARCH {
+                "x86_64" => "x86_64-linux",
+                "aarch64" => "aarch64-linux",
+                other => other,
+            };
+            (contents.join(arch), "Test Gain.so")
+        };
+        #[cfg(windows)]
+        let (directory, binary) = {
+            let arch = match std::env::consts::ARCH {
+                "x86_64" => "x86_64-win",
+                "x86" => "x86-win",
+                other => other,
+            };
+            (contents.join(arch), "Test Gain.vst3")
+        };
+        #[cfg(target_os = "macos")]
+        let (directory, binary) = (contents.join("MacOS"), "Test Gain");
+        std::fs::create_dir_all(&directory).unwrap();
+        std::fs::copy(&library, directory.join(binary)).unwrap();
+        bundle
+    })
+    .clone()
+}

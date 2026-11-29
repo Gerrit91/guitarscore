@@ -8034,3 +8034,43 @@ saved sounds get their kind's style.
 - Still open: the **master** chain and the buses have no analyzer path (a Spectrum block on
   the master passes sound but has no graph), and the browser build has no meters, so the
   graph stays empty there.
+
+## 2026-11-29 — VST3 hosting (M24 step 6)
+
+- **The VST 3 SDK license was checked again** (2026-11-29): MIT since 3.8 (2025-10-20). The
+  step held; nothing from the SDK is in the repository.
+- **`gscore-plugin` hosts VST3**: the CLAP code moved to `src/clap/`; `library.rs`,
+  `effect.rs` and `editor.rs` choose the format, so the host process, the wire and the app
+  still speak only of plugins. `PluginInfo` now says its format (wire and Found plugins
+  table); `PluginInfo::id` for VST3 is the class id in hex, and keys stay
+  `library#id`, so old CLAP settings and hidden lists are unchanged.
+- **Scanning**: `.vst3` bundles in the user's and the standard folders (`~/.vst3`,
+  `/usr/lib/vst3`, `/usr/local/lib/vst3`, the Windows/macOS ones), the bundle's binary per
+  OS, `ModuleEntry`/`ModuleExit` or `InitDll`/`ExitDll`, `GetPluginFactory`, and the
+  "Audio Module Class" classes with their sub-categories as the feature words.
+- **Effects**: IComponent + IAudioProcessor + IEditController (separate controllers
+  connected and given the component state), main bus active with stereo or mono, silent
+  buffers for side chains, `setupProcessing` at 64-frame blocks, in-place processing,
+  latency after activation, `kOffline` for exports. Parameters are normalized 0–1 with the
+  plugin's value texts, delivered as `IParameterChanges` (plus the output changes object
+  DPF requires). State is component + controller, tagged `GV3\0`.
+- **Host objects**: host application with `IMessage`/`IAttributeList` (DPF editors need
+  them), component handler 1 + 2, plug frame, and Linux `IRunLoop` for the editor's fds and
+  timers.
+- **Editor**: a top-level X11 window created by the host process (`x11rb`), embedded
+  `IPlugView`, `IPlugFrame::resizeView`, EWMH "above", `WM_TRANSIENT_FOR` the app's window
+  when it has an X11 id, closed through `WM_DELETE_WINDOW`; it runs from the host's 10 ms
+  tick. Windows/macOS editors are not built yet (the egui parameter view is the fallback).
+- **Test plugin**: `examples/test_vst3.rs`, a single-component gain with one parameter,
+  settings, 64 frames of latency and no editor, bundled in a temp `.vst3` by the tests.
+  New tests cover scanning, the host process, parameter changes, state (and that a CLAP
+  blob is refused), offline rendering and the missing platform binary.
+- **By hand**: `gscore-cli plugins --check` ran all 4 Dragonfly VST3 reverbs and all 198
+  LSP VST3 effects without a failure. Two crashes found on the way: LSP read the side-chain
+  buses it reported even though they were deactivated (all buses now get silent buffers),
+  and DPF asserted on a null `outputParameterChanges` (now a real object). The gated editor
+  test opened Dragonfly Hall's editor in the host's X11 window and closed it.
+- Found plugins table: a **Format** column (snapshot `plugin_list_table` updated).
+- Open: Windows/macOS editors, VST3 instruments (with P4), a live restart when a plugin
+  changes its latency, a blocklist for bundles that crash while scanned, and the owner's
+  ear on a song through KVR VST3 effects.

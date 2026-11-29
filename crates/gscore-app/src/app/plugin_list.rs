@@ -219,12 +219,13 @@ fn category_rank(name: &str) -> usize {
 
 /// The table's columns after the eye: name, maker, version, kind, where; each a share of
 /// the row's width.
-const COLUMNS: [(&str, f32); 5] = [
-    ("Name", 0.30),
-    ("Maker", 0.22),
-    ("Version", 0.12),
-    ("Kind", 0.12),
-    ("Where", 0.24),
+const COLUMNS: [(&str, f32); 6] = [
+    ("Name", 0.27),
+    ("Maker", 0.20),
+    ("Version", 0.10),
+    ("Format", 0.09),
+    ("Kind", 0.11),
+    ("Where", 0.23),
 ];
 
 /// The room the eye takes at a row's left.
@@ -390,6 +391,7 @@ fn plugin_row(
         listed.name.clone(),
         text_or_dash(&listed.vendor).to_owned(),
         text_or_dash(&listed.version).to_owned(),
+        listed.format.label().to_owned(),
         kind_of(listed).to_owned(),
         where_of(listed),
     ];
@@ -458,6 +460,7 @@ mod tests {
     fn listed(name: &str, features: &[&str]) -> Listed {
         Listed {
             library: std::path::PathBuf::from(format!("/plugins/{name}.clap")),
+            format: gscore_plugin::Format::Clap,
             id: format!("org.example.{}", name.to_lowercase().replace(' ', "-")),
             name: name.to_owned(),
             vendor: "Example".to_owned(),

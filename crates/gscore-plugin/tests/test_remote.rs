@@ -41,6 +41,33 @@ fn the_host_program_is_found() {
 }
 
 #[test]
+fn a_vst3_plugin_runs_in_a_host_process() {
+    // The test VST3 plugin: a gain, so its sound can be told apart from silence.
+    let bundle = common::vst3_bundle();
+    let library = gscore_plugin::Library::open(&bundle).unwrap();
+    let id = library
+        .plugins()
+        .into_iter()
+        .find(|plugin| plugin.name == "GuitarScore Test VST3 Gain")
+        .unwrap()
+        .id;
+    let mut effect = RemoteEffect::start(&bundle, &id, &[], CONFIG).unwrap();
+    assert_eq!(effect.latency(), 64 + PROCESS_LATENCY);
+    effect.set_param(1, 0.5); // normalized 0.5 is plain 1.0
+    let out = play(&mut effect, 60);
+    let lead = PROCESS_LATENCY as usize;
+    assert!(out[..lead].iter().all(|&s| s == 0.0), "silence first");
+    let back = &out[lead..];
+    let good = back.iter().filter(|&&s| (s - 0.5).abs() < 1e-6).count();
+    assert!(
+        good * 10 >= back.len() * 9,
+        "most blocks are back in time: {good} of {}",
+        back.len()
+    );
+    assert_eq!(effect.failure(), None);
+}
+
+#[test]
 fn sound_comes_back_from_the_host_at_the_stated_latency() {
     let mut effect = RemoteEffect::start(&library_path(), ID, &[], CONFIG).unwrap();
     assert_eq!(effect.latency(), 64 + PROCESS_LATENCY);
@@ -220,6 +247,45 @@ fn a_real_plugins_editor_does_not_stop_its_sound() {
     assert_eq!(effect.status().editor(), Ok(true), "the editor opened");
     assert_eq!(effect.failure(), None);
     // The tail still comes through after the editor opened.
+    let after = play(&mut effect, 40);
+    let heard = after.iter().filter(|s| s.abs() > 1e-5).count();
+    assert!(
+        heard > 100,
+        "the plugin still sounds after its editor opened: {heard} samples, failure {:?}",
+        effect.failure()
+    );
+    effect.status().close_editor();
+}
+
+/// A real VST3 plugin's editor in the host process: the window opens there and the sound
+/// keeps coming. Checked by hand with `GSCORE_TEST_VST3` and a display.
+#[test]
+fn a_real_vst3_editor_does_not_stop_its_sound() {
+    let Ok(spec) = std::env::var("GSCORE_TEST_VST3") else {
+        return;
+    };
+    let (path, id) = spec
+        .split_once('#')
+        .map_or((spec.as_str(), None), |(p, i)| (p, Some(i)));
+    let library = gscore_plugin::Library::open(path.as_ref()).unwrap();
+    let plugins = library.plugins();
+    let id = id.map_or_else(
+        || plugins.iter().find(|p| p.is_effect()).unwrap().id.clone(),
+        str::to_owned,
+    );
+    let mut effect = RemoteEffect::start(path.as_ref(), &id, &[], CONFIG).unwrap();
+    let intro = play(&mut effect, 20);
+    assert!(
+        intro[PROCESS_LATENCY as usize..]
+            .iter()
+            .any(|s| s.abs() > 1e-4)
+    );
+    effect
+        .status()
+        .open_editor("GuitarScore VST3 editor check", 1.0, None);
+    std::thread::sleep(Duration::from_millis(800));
+    assert_eq!(effect.status().editor(), Ok(true), "the editor opened");
+    assert_eq!(effect.failure(), None);
     let after = play(&mut effect, 40);
     let heard = after.iter().filter(|s| s.abs() > 1e-5).count();
     assert!(

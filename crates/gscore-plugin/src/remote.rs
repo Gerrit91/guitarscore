@@ -82,6 +82,8 @@ struct Packet {
     params: Vec<(u32, f64)>,
     /// The plugin forgets its sound before this block.
     reset: bool,
+    /// The block is rendered offline (an export).
+    offline: bool,
 }
 
 impl Packet {
@@ -92,6 +94,7 @@ impl Packet {
             right: Vec::with_capacity(BLOCK),
             params: Vec::with_capacity(MAX_PARAMS),
             reset: false,
+            offline: false,
         }
     }
 }
@@ -418,6 +421,7 @@ impl RemoteEffect {
         packet.params.clear();
         packet.params.append(&mut self.pending);
         packet.reset = std::mem::take(&mut self.reset);
+        packet.offline = self.offline;
         self.gather.left.clear();
         self.gather.right.clear();
         if let Err(
@@ -601,6 +605,7 @@ fn write_blocks(
             params: std::mem::take(&mut packet.params),
             left: std::mem::take(&mut packet.left),
             right: std::mem::take(&mut packet.right),
+            offline: packet.offline,
         };
         // The reader labels the answers in the order the blocks went out.
         let _ = sent_seqs.send(packet.seq);
@@ -681,6 +686,7 @@ fn read_blocks(
             right,
             params: Vec::with_capacity(MAX_PARAMS),
             reset: false,
+            offline: false,
         };
         if let Err(mpsc::TrySendError::Full(packet) | mpsc::TrySendError::Disconnected(packet)) =
             to_audio.try_send(packet)
