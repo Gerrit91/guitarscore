@@ -5,7 +5,10 @@ This document provides guidelines for contributing to the GuitarScore project.
 ## Building
 
 `rust-toolchain.toml` pins the Rust version and installs `rustfmt`, `clippy` and the
-`wasm32-unknown-unknown` target. With a distribution's Rust instead, install the wasm
+`wasm32-unknown-unknown` target. The pin follows the latest stable Rust (owner,
+2026-11-29): when a new stable is out, raise it in `rust-toolchain.toml` and in every
+`toolchain:` line of `.github/workflows/` together. CI uses exactly that version, so a
+local build on another one may pass where CI fails (lints change between versions). With a distribution's Rust instead, install the wasm
 target yourself (Arch: `pacman -S rust-wasm`). Building the Guitar Pro reader for wasm also
 needs `clang`.
 
