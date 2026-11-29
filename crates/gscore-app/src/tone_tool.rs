@@ -86,7 +86,8 @@ Commands:
       Level every built-in tone with the others. By default each tone plays a reference
       phrase of its kind (four bars of chords and single notes, a bass line for a bass)
       through the engine, its own strings with the recorded plucks and its chain, and its
-      output level is set so the phrase's loudness reaches `--target` (default -20 LUFS);
+      output level is set so the phrase's loudness reaches `--target` (default -20 LUFS;
+      acoustic tones 3.5 dB higher, as their parts are mostly played softer);
       the level is the chain's output knob, so no amp or drive setting is touched. Prints the measured level and the output
       deviation of every tone. --static cancels the chains' level trims at the output knob
       instead (no rendering), --tone limits it to one tone, --dry-run writes nothing.
@@ -153,6 +154,12 @@ struct UpdateArgs {
 /// guitars, leads and basses alike sit at about this level in a song at 0 dB, the drum kit
 /// a little above (see `chain_settings::default_drum_bus_chain`).
 const DEFAULT_TARGET_DB: f32 = -20.0;
+
+/// How much higher an acoustic tone (steel or nylon strings) is levelled than the target:
+/// the reference phrase is chords at forte, but an acoustic part is mostly played softer
+/// (fingerpicked, at mp), and came out 5-7 dB under the electric guitars in a song at 0 dB
+/// (owner, 2026-11-29: "way too low volume, I need to crank up the speakers").
+const ACOUSTIC_TARGET_LIFT_DB: f32 = 3.5;
 
 /// What `normalize` was asked to do.
 #[derive(Debug)]

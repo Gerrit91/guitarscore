@@ -113,6 +113,10 @@ pub(super) fn run_normalize(args: NormalizeArgs) -> Result<(), String> {
         let trimmed = tone_library::chain_level_trim(&tone.chain);
         match (target_db, &bank) {
             (Some(target_db), Some(bank)) => {
+                let target_db = match tone.kind {
+                    StringKind::Steel | StringKind::Nylon => target_db + ACOUSTIC_TARGET_LIFT_DB,
+                    StringKind::Electric | StringKind::Bass => target_db,
+                };
                 tone_library::normalize_string_level(&mut tone, target_level);
                 // Measure the chain without the output knob, so the result does not depend
                 // on an earlier run.

@@ -381,7 +381,7 @@
             "plugin": null
           }
         ],
-        "output_db": -5.77878
+        "output_db": -2.1130085
       },
       "source": {
         "preset": "Classical Guitar 1",
@@ -577,7 +577,7 @@
             "treble": 0.5,
             "tone": 0.5,
             "drive_tight": 0.5,
-            "input_db": -12.0,
+            "input_db": 12.0,
             "attack_ms": 0.05,
             "release_ms": 300.0,
             "comp_ratio": "four",
@@ -751,7 +751,7 @@
             "plugin": null
           }
         ],
-        "output_db": 4.665016
+        "output_db": 3.0063057
       },
       "source": {
         "preset": "Acoustic Miked",

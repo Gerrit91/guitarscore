@@ -7851,3 +7851,14 @@ saved sounds get their kind's style.
   start. Intro before and after: `preview-acoustic/truecolors/intro-*.wav`.
 - Tone tool: `tones mix --machine` renders with this machine's settings (sounds, tones,
   buses, master chain).
+
+## 2026-11-29 — Acoustic tones louder
+
+- Owner: the acoustic in "True Colors" far too quiet. Measured -25 to -27 LUFS against
+  guitars at -18 to -20 in the owner's songs: the reference phrase is chords at forte, a
+  fingerpicked part at mp is 5-7 dB softer, and the tone's compressor (input -12 dB)
+  hardly touched it.
+- Steel Fingerpicked's compressor input is +12 dB (soft and hard playing come out more
+  even), and `tones normalize` levels acoustic tones (steel, nylon) 3.5 dB above the target
+  (`ACOUSTIC_TARGET_LIFT_DB`). Steel Fingerpicked output +3.0 dB, Nylon Classical -2.1 dB.
+  The True Colors acoustic now measures -19.2 LUFS at 0 dB.
