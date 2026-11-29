@@ -7802,3 +7802,22 @@ saved sounds get their kind's style.
   Tests: `only_a_bar_just_added_is_kept_out_of_a_rest_and_only_while_editing`,
   `only_a_bar_just_added_steps_out_of_a_multi_bar_rest`; snapshot `mixer_selected_track`
   (the rest the cursor sits in stays whole).
+
+## 2026-11-29 — Built-in chains for SoundFont tracks
+
+- With the guitars, bass and drums levelled (and the master's GB-4), the tracks the
+  SoundFont plays were hard to hear: a vocal line ("Voice Oohs") measured as loud as one
+  distorted guitar, and is masked at that level in the same range; in the owner's songs
+  the vocals came out at -22 to -25 LUFS beside guitars at -20.
+- A SoundFont track (not a drum kit) without a tone of its own now runs its program's
+  built-in chain (`default_soundfont_chain`): an OC-3 that evens out its written dynamics,
+  and a level by what the program plays (`SoundFontFamily`): voices (52-54, 85) Peak
+  Reduction +8, output +4; brass, reeds, pipes and synth leads +6 / -1; keys and organs
+  +4 / 0; strings, ensembles, pads and synth effects +4 / -3; the rest +4 / 0. Playback,
+  audio export and the chain window all use it.
+- Measured with every track at 0 dB (`tones mix`): vocals -12.6 to -14.7 LUFS against
+  guitars about -18 (4-5 dB over them), a melodic line 1.5 dB over, piano and pads with
+  the band; whole mixes -11 to -12.7 LUFS.
+- Tests `a_soundfont_voice_carries_over_the_band_and_pads_sit_under_it`,
+  `an_export_runs_a_soundfont_tracks_built_in_chain_as_playback_does`; the chain window
+  tests take the OC-3 out first or expect it; snapshot `sound_chain_eq` shows it.

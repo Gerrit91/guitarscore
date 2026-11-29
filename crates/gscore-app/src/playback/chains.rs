@@ -120,6 +120,9 @@ pub(crate) struct ExportTones {
     )>,
     /// The drum bus a drum track without a tone of its own runs, as in playback.
     drum_bus: (ChainSpec, gscore_audio::ChainKnobs),
+    /// The built-in chain of every General MIDI program, for a SoundFont track without a
+    /// tone of its own, as in playback (by program).
+    soundfont: Vec<(ChainSpec, gscore_audio::ChainKnobs)>,
 }
 
 impl ExportTones {
@@ -141,8 +144,10 @@ impl ExportTones {
                     .iter()
                     .find(|(track, ..)| *track == target.track)
                     .map(|(_, _, _, spec, knobs)| (spec.clone(), *knobs))
-                    // A drum track without one runs the drum bus, as playback does.
-                    .or_else(|| target.drums.then(|| self.drum_bus.clone())),
+                    // A drum track without one runs the drum bus, any other track its
+                    // program's built-in chain, as playback does.
+                    .or_else(|| target.drums.then(|| self.drum_bus.clone()))
+                    .or_else(|| self.soundfont.get(usize::from(target.program)).cloned()),
                 Some(kind) => {
                     // The song's own tone for this track first.
                     let own = self
@@ -682,10 +687,12 @@ impl Playback {
                         .unwrap_or_else(|| {
                             // A drum track with no tone of its own runs the drum bus: a
                             // light compressor that glues the kit together.
+                            // Any other track the SoundFont plays runs its program's
+                            // built-in chain.
                             if target.drums {
                                 self.drum_bus_chain()
                             } else {
-                                ChainSetting::default()
+                                crate::chain_settings::default_soundfont_chain(target.program)
                             }
                         }),
                 },
@@ -833,12 +840,19 @@ impl Playback {
             .collect();
         let drum_chain = self.drum_bus_chain();
         let drum_bus = (self.chain_spec(None, &drum_chain), drum_chain.chain_knobs());
+        let soundfont = (0..=127_u8)
+            .map(|program| {
+                let chain = crate::chain_settings::default_soundfont_chain(program);
+                (self.chain_spec(None, &chain), chain.chain_knobs())
+            })
+            .collect();
         ExportTones {
             own,
             defaults,
             program_defaults,
             rse_defaults,
             drum_bus,
+            soundfont,
         }
     }
 
@@ -1280,6 +1294,25 @@ mod tests {
 
     use super::*;
     use crate::chain_settings::BlockSetting;
+
+    #[test]
+    fn an_export_runs_a_soundfont_tracks_built_in_chain_as_playback_does() {
+        // A vocal track (Voice Oohs) without a tone of its own: the export runs its
+        // program's built-in chain, an OC-3 and its level, as playback sends it.
+        use gscore_model::testing::{TestNote, song_with_notes};
+        let mut song = song_with_notes(&[(4, &[TestNote::new(1, 3)])]).unwrap();
+        let _ = song
+            .set_track_program(gscore_model::TrackIndex::new(0), 53)
+            .unwrap();
+        let sequence = Sequence::new(&song, None).unwrap();
+        let (_, chains) = Playback::default().export_tones().resolve(&sequence);
+        let (track, spec, knobs) = chains.first().expect("the track has a chain");
+        assert_eq!(*track, 0);
+        assert_eq!(spec.blocks[0], Some(BlockKind::Compressor));
+        let expected = crate::chain_settings::default_soundfont_chain(53);
+        assert_eq!(knobs.output_db, expected.output_db);
+        assert_eq!(knobs.settings[0], expected.blocks[0].knobs());
+    }
 
     /// A short mono 16-bit WAV file.
     fn wav() -> Vec<u8> {

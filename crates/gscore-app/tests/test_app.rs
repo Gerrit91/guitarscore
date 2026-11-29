@@ -995,9 +995,19 @@ fn the_track_dialogs_match_their_snapshots() {
     harness.get_by_label("Sound chain").click();
     harness.run();
     harness.run();
-    // Forget a tone the song carries, so the chain starts from the default for the editors.
+    // Forget a tone the song carries, so the chain starts from the default for the editors:
+    // the program's OC-3, taken out here so the board starts empty.
     harness.get_by_label("Built-in tone").click();
     harness.run();
+    harness.get_by_label("Block 1: Comp");
+    // (The board's trash can and the track panel's list both offer it.)
+    harness
+        .query_all_by_label("Remove block 1")
+        .next()
+        .unwrap()
+        .click();
+    harness.run();
+    harness.get_by_label("Block 1: +");
     harness.get_by_label("Block 2: +").click();
     harness.run();
     harness.get_by_label("Reverb").click();
