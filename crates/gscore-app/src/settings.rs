@@ -17,6 +17,8 @@ pub const MAX_RECENT_FILES: usize = 20;
 pub const MAX_OPEN_FILES: usize = 64;
 /// How many files' cursor and selection positions are remembered.
 pub const MAX_FILE_POSITIONS: usize = 64;
+/// Most plugin folders the settings keep (a hostile list must not slow every scan).
+pub(crate) const MAX_PLUGIN_FOLDERS: usize = 64;
 /// Most changed actions accepted from the settings file, and keys per action.
 const MAX_SHORTCUT_OVERRIDES: usize = 1024;
 const MAX_KEYS_PER_ACTION: usize = 32;
@@ -932,8 +934,12 @@ pub struct Settings {
     /// Whether the built-in synthesizer plays guitar and bass tracks with the modelled
     /// strings instead of the SoundFont (experimental, M22).
     pub modelled_guitars: bool,
-    /// Whether sound chains may hold CLAP plugins (experimental, M24; desktop only).
+    /// Whether sound chains may hold plugins (CLAP and later VST3; M24; desktop only).
+    /// The key stays `plugins` so settings files from the CLAP-only days load unchanged.
     pub plugins: bool,
+    /// Folders the user added to look for plugins in, one list for every format: searched
+    /// before the standard folders (CLAP's, and VST3's once VST3 is hosted).
+    pub plugin_folders: Vec<PathBuf>,
     /// The sample rate the built-in synthesizer asks the device for (and WAV export uses);
     /// `None`: the device's own.
     pub sample_rate: Option<u32>,
@@ -1043,6 +1049,7 @@ impl Default for Settings {
             prefer_synth: true,
             modelled_guitars: true,
             plugins: false,
+            plugin_folders: Vec::new(),
             sample_rate: None,
             output_device: None,
             output_device_name: None,
@@ -1285,6 +1292,15 @@ impl Settings {
         self.file_positions.truncate(MAX_FILE_POSITIONS);
         self.file_positions
             .retain(|position| !position.path.as_os_str().is_empty());
+        // Plugin folders: no empty or repeated entries, and only a sane number of them.
+        let mut folders: Vec<PathBuf> = Vec::new();
+        for folder in std::mem::take(&mut self.plugin_folders) {
+            if !folder.as_os_str().is_empty() && !folders.contains(&folder) {
+                folders.push(folder);
+            }
+        }
+        folders.truncate(MAX_PLUGIN_FOLDERS);
+        self.plugin_folders = folders;
         // A hostile or broken file cannot make the keymap huge.
         self.shortcut_overrides.truncate(MAX_SHORTCUT_OVERRIDES);
         self.shortcut_overrides
@@ -1605,6 +1621,39 @@ mod tests {
                 .count(),
             1
         );
+    }
+
+    #[test]
+    fn plugin_folders_round_trip_and_are_cleaned() {
+        // A settings file from the CLAP-only days has no folder list.
+        let old: Settings = serde_json::from_str(r#"{"plugins":true}"#).expect("deserialize");
+        assert!(old.plugins);
+        assert!(old.plugin_folders.is_empty());
+        let mut settings = Settings {
+            plugins: true,
+            plugin_folders: vec![
+                PathBuf::from("/plugins/one"),
+                PathBuf::from(""),
+                PathBuf::from("/plugins/one"),
+                PathBuf::from("/plugins/two"),
+            ],
+            ..Settings::default()
+        };
+        settings.sanitize();
+        assert_eq!(
+            settings.plugin_folders,
+            vec![PathBuf::from("/plugins/one"), PathBuf::from("/plugins/two")]
+        );
+        let text = serde_json::to_string(&settings).expect("serialize");
+        assert!(text.contains("plugin_folders"), "{text}");
+        let back: Settings = serde_json::from_str(&text).expect("read back");
+        assert_eq!(back, settings);
+        // A hostile list cannot make every scan enormous.
+        settings.plugin_folders = (0..MAX_PLUGIN_FOLDERS + 3)
+            .map(|index| PathBuf::from(format!("/plugins/{index}")))
+            .collect();
+        settings.sanitize();
+        assert_eq!(settings.plugin_folders.len(), MAX_PLUGIN_FOLDERS);
     }
 
     #[test]

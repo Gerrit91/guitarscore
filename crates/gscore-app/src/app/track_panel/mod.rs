@@ -174,6 +174,7 @@ impl GuitarScoreApp {
         };
         // The sound's player, tone and picker rows are app state: read them before the
         // document is borrowed for the widgets.
+        let plugin_offer = self.plugin_offer();
         let sound_panel = self.sound_panel(index);
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
@@ -236,6 +237,7 @@ impl GuitarScoreApp {
                     sound(
                         ui,
                         sound_panel.as_ref(),
+                        &plugin_offer,
                         &mut open_sound,
                         &mut sound_actions,
                     );
@@ -291,6 +293,19 @@ impl GuitarScoreApp {
                 *slot = BlockSetting::default();
             }
             self.set_track_tone(index, tone);
+        }
+        if let Some(place) = sound_actions.plugin_editor {
+            let tone = chain_tone(self);
+            let name = tone
+                .chain
+                .blocks
+                .get(place)
+                .and_then(|block| block.plugin.as_ref())
+                .map_or_else(|| "Plugin".to_owned(), |plugin| plugin.name.clone());
+            self.open_plugin_editor(index, place, &name, ui.ctx());
+        }
+        if let Some((preset_kind, name)) = sound_actions.delete_preset {
+            self.delete_saved_tone(&preset_kind, &name);
         }
         if let Some((place, choice)) = sound_actions.add {
             let mut tone = chain_tone(self);
@@ -633,9 +648,13 @@ struct SoundActions {
     add: Option<(usize, BlockChoice)>,
     /// A block row was clicked: open the Sound chain window at its place.
     open_at: Option<usize>,
+    /// A Plugin block row's editor button: open its own window.
+    plugin_editor: Option<usize>,
     /// A block that needs an impulse response was added: open the file dialog for its
     /// place.
     load: Option<usize>,
+    /// A saved tone deleted from the tone table (its kind and name).
+    delete_preset: Option<(String, String)>,
 }
 
 /// The sound: what plays the track (one setting, shared with the Sound chain window) and,
@@ -647,6 +666,7 @@ struct SoundActions {
 fn sound(
     ui: &mut egui::Ui,
     panel: Option<&super::track_engine::SoundPanel>,
+    plugins: &super::sound_chain::PluginOffer,
     open: &mut bool,
     actions: &mut SoundActions,
 ) {
@@ -707,7 +727,7 @@ fn sound(
                 if matches!(player.engine, gscore_play::TrackEngine::Modelled(_)) {
                     tone_name_row(ui, &panel.tone_name);
                 }
-                chain_rows(ui, &panel.chain, actions);
+                chain_rows(ui, &panel.chain, plugins, actions);
             }
         }
     }
@@ -736,6 +756,7 @@ fn tone_name_row(ui: &mut egui::Ui, name: &str) {
 fn chain_rows(
     ui: &mut egui::Ui,
     chain: &crate::chain_settings::ChainSetting,
+    plugins: &super::sound_chain::PluginOffer,
     actions: &mut SoundActions,
 ) {
     for (place, block) in chain.blocks.iter().enumerate() {
@@ -768,6 +789,27 @@ fn chain_rows(
                 ui.close();
             }
         }
+        // Always listed, so plugins can be found; greyed out while they are off or
+        // nothing is installed, with what to do about it.
+        let plugin = ui
+            .add_enabled_ui(plugins.usable, |ui| {
+                super::sound_chain::block_menu_item(
+                    ui,
+                    BlockChoice::Plugin,
+                    "Plugin",
+                    plugins.tip(),
+                )
+            })
+            .inner;
+        let plugin = if plugins.usable {
+            plugin
+        } else {
+            plugin.on_disabled_hover_text(plugins.tip())
+        };
+        if plugin.clicked() {
+            actions.add = Some((place, BlockChoice::Plugin));
+            ui.close();
+        }
     });
 }
 
@@ -799,6 +841,23 @@ fn chain_row(ui: &mut egui::Ui, place: usize, block: &BlockSetting, actions: &mu
             });
             if mute.clicked() {
                 actions.bypass = Some(place);
+            }
+            // A plugin's own window, one click from its row (the same window the Sound
+            // chain window and the board's menu open).
+            if block.choice == BlockChoice::Plugin
+                && block.plugin.is_some()
+                && icons::button(
+                    ui,
+                    Icon::WindowRestore,
+                    &format!(
+                        "Open the plugin editor of block {}",
+                        place.saturating_add(1)
+                    ),
+                    "Open the plugin's own window (or bring it to the front)",
+                )
+                .clicked()
+            {
+                actions.plugin_editor = Some(place);
             }
             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                 // An ordinary button at rest; under the pointer the whole row turns blue.
@@ -857,8 +916,12 @@ fn tone_presets_section(
                 panel.default_tone.as_deref(),
                 &panel.saved,
             );
-            if let Some(choice) =
-                super::tone_picker::picker(ui, "track_tone_picker", "tone presets", &rows, picker)
+            let picked =
+                super::tone_picker::picker(ui, "track_tone_picker", "tone presets", &rows, picker);
+            if let Some(delete) = picked.delete {
+                actions.delete_preset = Some(delete);
+            }
+            if let Some(choice) = picked.choice
                 && let Some(tone) = tone_of_choice(&choice, &panel.saved)
             {
                 actions.tone = Some((choice, tone));
@@ -866,8 +929,9 @@ fn tone_presets_section(
         }
         gscore_play::TrackEngine::SoundFont | gscore_play::TrackEngine::MidiOut => {
             let rows = super::tone_picker::general_midi_rows(player.program, player.drums);
-            if let Some(choice) =
-                super::tone_picker::picker(ui, "track_program_picker", "programs", &rows, picker)
+            let picked =
+                super::tone_picker::picker(ui, "track_program_picker", "programs", &rows, picker);
+            if let Some(choice) = picked.choice
                 && let Some(program) = choice_program(&choice)
             {
                 commands.push((

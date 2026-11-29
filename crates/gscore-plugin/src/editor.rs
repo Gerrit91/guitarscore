@@ -54,6 +54,12 @@ impl Effect {
             reason: reason.to_owned(),
         };
         if self.editor_open {
+            // Already open: showing it again raises its window in most plugins, which is
+            // "bring it to the front".
+            if let Some(gui) = self.gui() {
+                let handle = self.instance.plugin_handle();
+                let _ = gui.show(&handle);
+            }
             return Ok(());
         }
         let gui = self.gui().ok_or_else(|| fail("it has no editor"))?;

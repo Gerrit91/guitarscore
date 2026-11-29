@@ -519,6 +519,8 @@ impl GuitarScoreApp {
                     self.start_stems_export(folder, ctx);
                 }
                 Event::PickedStemsFolder(None) => {}
+                Event::PickedPluginFolder(Some(folder)) => self.add_plugin_folder(folder),
+                Event::PickedPluginFolder(None) => {}
                 Event::PickedSoundFont(Some(picked)) => self.playback.use_soundfont(picked.path),
                 Event::PickedSoundFont(None) => {}
                 Event::PickedImpulse {

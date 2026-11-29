@@ -174,8 +174,13 @@ pub fn write_wav_part_with(
     for &(track, model) in track_models {
         engine.set_track_model(track, Some(model));
     }
+    // A plugin hands its track's sound back late; the mixer holds every other strip back
+    // by as much. The file starts that much after the song does, so the frames the mix
+    // was held back are dropped at the front (and rendered at the end instead).
+    let mut held_back = 0u32;
     for (track, spec, knobs) in chains {
         if let Some(mut chain) = prepare_chain(spec, knobs, sample_rate) {
+            held_back = held_back.max(chain.latency());
             // Rendered faster than real time: a plugin in a host process waits for its
             // sound instead of keeping a device's pace.
             chain.set_offline(true);
@@ -217,6 +222,9 @@ pub fn write_wav_part_with(
     if let Some(choice) = &buses.master
         && let Some(chain) = prepare_chain(&choice.spec, &choice.knobs, sample_rate)
     {
+        // The master chain is after every strip: its plugin's latency holds the whole
+        // mix back as well.
+        held_back = held_back.saturating_add(chain.latency());
         let _ = engine.set_master_chain(Some(chain), choice.knobs);
     }
     for &(track, value) in &buses.comp_sends {
@@ -226,22 +234,43 @@ pub fn write_wav_part_with(
     engine.play();
     let mut left = [0.0_f32; BLOCK];
     let mut right = [0.0_f32; BLOCK];
+    // The frames the mix is held back (a plugin's latency): rendered at the end, not
+    // written at the front, so the file starts with the song.
+    let held_back = u64::from(held_back);
+    let total = frames.saturating_add(held_back);
+    let mut rendered = 0_u64;
     let mut written = 0_u64;
     while written < frames {
-        let count = usize::try_from((frames - written).min(BLOCK as u64)).unwrap_or(BLOCK);
+        let Some(count) = total
+            .saturating_sub(rendered)
+            .min(BLOCK as u64)
+            .try_into()
+            .ok()
+            .filter(|count: &usize| *count > 0)
+        else {
+            break;
+        };
         engine.render(
             left.get_mut(..count).unwrap_or_default(),
             right.get_mut(..count).unwrap_or_default(),
         );
         for index in 0..count {
+            let position = rendered.saturating_add(index as u64);
+            if position < held_back {
+                continue;
+            }
+            if written >= frames {
+                break;
+            }
             let l = left.get(index).copied().unwrap_or(0.0);
             let r = right.get(index).copied().unwrap_or(0.0);
             writer
                 .write_all(&sample(l).to_le_bytes())
                 .and_then(|()| writer.write_all(&sample(r).to_le_bytes()))
                 .map_err(|e| PlayError::Device(format!("cannot write the WAV file: {e}")))?;
+            written = written.saturating_add(1);
         }
-        written = written.saturating_add(count as u64);
+        rendered = rendered.saturating_add(count as u64);
     }
     writer
         .flush()
@@ -336,6 +365,101 @@ mod tests {
         assert_eq!(info.frames, 4 * 16_000);
         // Something was rendered (a sine SoundFont plays it).
         assert!(out[44..].iter().any(|&byte| byte != 0));
+    }
+
+    #[test]
+    fn a_late_plugin_does_not_shift_the_rendered_song() {
+        use std::collections::VecDeque;
+        use std::sync::Arc;
+
+        use gscore_guitar::{BlockKind, ChainSpec, External, ExternalBlock, ExternalSource};
+        use gscore_model::testing::{self, TestNote};
+        use gscore_play::Sequence;
+
+        /// A plugin stand-in: hands its sound back `frames` late, and says so.
+        struct Late {
+            frames: usize,
+            line: VecDeque<(f32, f32)>,
+        }
+        impl ExternalBlock for Late {
+            fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
+                for (l, r) in left.iter_mut().zip(right.iter_mut()) {
+                    self.line.push_back((*l, *r));
+                    let (out_l, out_r) = if self.line.len() > self.frames {
+                        self.line.pop_front().unwrap_or_default()
+                    } else {
+                        (0.0, 0.0)
+                    };
+                    *l = out_l;
+                    *r = out_r;
+                }
+            }
+
+            fn reset(&mut self) {
+                self.line.clear();
+            }
+
+            fn latency(&self) -> u32 {
+                u32::try_from(self.frames).unwrap_or(u32::MAX)
+            }
+        }
+        struct LateSource(usize);
+        impl ExternalSource for LateSource {
+            fn key(&self) -> &str {
+                "late"
+            }
+
+            fn instance(&self, _rate: u32) -> Option<Box<dyn ExternalBlock>> {
+                Some(Box::new(Late {
+                    frames: self.0,
+                    line: VecDeque::with_capacity(self.0.saturating_add(64)),
+                }))
+            }
+        }
+
+        let bank = SoundBank::from_bytes(&sine_soundfont("Sine")).unwrap();
+        let song = testing::song_with_notes(&[(4, &[TestNote::new(1, 5)])]).unwrap();
+        let sequence = Sequence::new(&song, None).unwrap();
+        let render = |chains: &[ChainChoice]| {
+            let mut out = Vec::new();
+            write_wav_with(
+                &mut out,
+                &sequence,
+                &bank,
+                16_000,
+                &[],
+                &[],
+                chains,
+                &[],
+                &[],
+                &[],
+                &BusChoices::default(),
+            )
+            .unwrap();
+            out
+        };
+        // The first sample that is not silence, in frames.
+        let onset = |bytes: &[u8]| {
+            bytes
+                .get(44..)
+                .unwrap_or_default()
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .position(|pair| *pair != [0, 0])
+                .unwrap_or(0)
+        };
+        let plain = render(&[]);
+        let mut spec = ChainSpec::default();
+        spec.blocks[0] = Some(BlockKind::External(External(Arc::new(LateSource(300)))));
+        let late = render(&[(0, spec, ChainKnobs::default())]);
+        assert_eq!(late.len(), plain.len(), "the file is as long as without it");
+        assert!(
+            onset(&late).abs_diff(onset(&plain)) <= 2,
+            "the note starts where it does without the plugin: {} against {}",
+            onset(&late),
+            onset(&plain)
+        );
     }
 
     #[test]

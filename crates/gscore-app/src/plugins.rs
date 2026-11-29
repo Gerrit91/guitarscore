@@ -109,6 +109,9 @@ mod native {
     #[derive(Debug, Default)]
     pub(crate) struct Plugins {
         enabled: bool,
+        /// The user's plugin folders (Settings › Audio I/O), searched before the standard
+        /// ones.
+        folders: Vec<PathBuf>,
         controls: HashMap<Owner, Arc<PluginControl>>,
         views: HashMap<String, Asked<PluginView, Described>>,
         installed: Option<Asked<Installed, Scanned>>,
@@ -141,6 +144,23 @@ mod native {
 
         pub(crate) fn set_enabled(&mut self, enabled: bool) {
             self.enabled = enabled;
+        }
+
+        /// Keeps `folders` as the user's plugin folders and looks for plugins again if
+        /// they changed.
+        pub(crate) fn set_folders(&mut self, folders: Vec<PathBuf>) {
+            if self.folders == folders {
+                return;
+            }
+            self.folders = folders;
+            self.installed = None;
+        }
+
+        /// Every folder searched for plugins: the user's first, then the standard ones.
+        pub(crate) fn search_dirs(&self) -> Vec<PathBuf> {
+            let mut dirs = self.folders.clone();
+            dirs.extend(gscore_plugin::default_dirs());
+            dirs
         }
 
         /// The engine's block for `block`, or `None` while plugins are off. A block
@@ -240,9 +260,10 @@ mod native {
         /// of its own) on the first call, again after [`Self::rescan`].
         pub(crate) fn installed(&mut self) -> Found<&Installed> {
             if self.installed.is_none() {
+                let dirs = self.search_dirs();
                 let answer = background(
-                    || {
-                        gscore_plugin::bundles_in(&gscore_plugin::default_dirs())
+                    move || {
+                        gscore_plugin::bundles_in(&dirs)
                             .into_iter()
                             .map(|library| {
                                 let plugins = remote::scan(&library);
@@ -339,10 +360,36 @@ mod native {
             .sort_by_cached_key(|listed| (listed.name.to_lowercase(), listed.id.clone()));
         installed
     }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn the_users_folders_come_before_the_standard_ones() {
+            let mut plugins = Plugins::default();
+            plugins.set_folders(vec![PathBuf::from("/my/plugins")]);
+            let dirs = plugins.search_dirs();
+            assert_eq!(dirs.first(), Some(&PathBuf::from("/my/plugins")));
+            assert!(
+                dirs.len() > 1,
+                "the standard folders follow: {}",
+                dirs.len()
+            );
+            // The same list twice is no change; another one looks again.
+            plugins.installed = Some(Asked::Done(Found::Ready(Installed::default())));
+            plugins.set_folders(vec![PathBuf::from("/my/plugins")]);
+            assert!(plugins.installed.is_some());
+            plugins.set_folders(vec![PathBuf::from("/other/plugins")]);
+            assert!(plugins.installed.is_none());
+        }
+    }
 }
 
 #[cfg(target_arch = "wasm32")]
 mod web {
+    use std::path::PathBuf;
+
     use gscore_guitar::BlockKind;
 
     use super::{Found, Installed, Owner, PluginBlock, PluginView};
@@ -357,6 +404,12 @@ mod web {
         }
 
         pub(crate) fn set_enabled(&mut self, _enabled: bool) {}
+
+        pub(crate) fn set_folders(&mut self, _folders: Vec<PathBuf>) {}
+
+        pub(crate) fn search_dirs(&self) -> Vec<PathBuf> {
+            Vec::new()
+        }
 
         pub(crate) fn block_kind(
             &mut self,

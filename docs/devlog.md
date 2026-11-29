@@ -7879,3 +7879,30 @@ saved sounds get their kind's style.
   top dying faster, a softer and darker harmonic (the harmonic's partials 6-8 down from
   -12 to -30 dB, measured). Left for later at the owner's word.
 - `tones render --notes` plays each note for a whole bar, so it rings out.
+
+## 2026-11-29 — Plugins: settings and folders, the entry always listed, editors one click away, tones cleaned up, export offset
+
+- Settings › Audio I/O has one "Plugins (CLAP, VST3)" switch and a list of plugin folders
+  (Add folder… with the system dialog, Remove). `Settings::plugin_folders` (serde default;
+  the old `plugins` key still loads) is searched before the standard folders, and a change
+  looks again. Tests: `plugin_folders_round_trip_and_are_cleaned`,
+  `the_users_folders_come_before_the_standard_ones`.
+- "Plugin" is always in the add-block menu of a track's board and of the track panel's
+  "+ Add a block", greyed while plugins are off or nothing is installed, the tooltip
+  saying which and naming every folder searched (`PluginOffer`). The existing snapshot is
+  unchanged.
+- The plugin's editor opens in one click from the board's block menu (or "Bring editor to
+  front" when open) and from a floating-window button on the track panel's block row;
+  opening an open editor calls `gui.show` again, which raises it.
+- Saved tones: a right-click on a saved row in the tone table offers delete (confirmed);
+  Settings › Audio I/O lists them with Rename… and Delete. A renamed tone follows in the
+  tracks' basis and remembered choice. Tests:
+  `a_saved_tone_is_deleted_from_the_tone_table_after_confirming`,
+  `a_saved_tone_can_be_renamed_in_the_settings`.
+- WAV export starts with the song again: the frames the mix is held back (the largest
+  track chain's plugin latency, plus the master chain's) are dropped at the front and
+  rendered at the end instead. Test `a_late_plugin_does_not_shift_the_rendered_song` (a
+  300-frame late stand-in). The playing cursor still runs ahead of the compensation (owner
+  decision), and bus/drum-part plugins are not in the offset.
+- Still open from the handover: VST3 (P3), a plugin as a track's instrument (P4), scaling
+  and release-package checks (P6), the mixer stomp box's editor entry (P5 remainder).

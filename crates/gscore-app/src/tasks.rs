@@ -54,6 +54,9 @@ pub(crate) enum Event {
     /// The folder dialog for exporting stems closed; `None` if it was cancelled.
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     PickedStemsFolder(Option<PathBuf>),
+    /// The folder dialog for adding a plugin folder closed; `None` if cancelled.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    PickedPluginFolder(Option<PathBuf>),
     /// An export finished (a message for the status bar) or failed (why).
     Exported(Result<String, String>),
     /// A tone file was written (its path) or not (why); `None` if the dialog was cancelled.
@@ -875,6 +878,24 @@ impl Tasks {
     #[cfg(target_arch = "wasm32")]
     pub(crate) fn pick_stems_folder(&mut self, _ctx: &egui::Context) -> Result<(), String> {
         Err("exporting audio is not available in the browser build yet".to_owned())
+    }
+
+    /// Asks for a folder to look for plugins in (Settings › Audio I/O).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn pick_plugin_folder(&mut self, ctx: &egui::Context) -> Result<(), String> {
+        self.spawn("plugin folder dialog", ctx, || {
+            Event::PickedPluginFolder(
+                rfd::FileDialog::new()
+                    .set_title("Add a plugin folder")
+                    .pick_folder(),
+            )
+        })
+    }
+
+    /// The browser has no plugin folders.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn pick_plugin_folder(&mut self, _ctx: &egui::Context) -> Result<(), String> {
+        Err("plugins are not available in the browser build".to_owned())
     }
 
     /// Writes one WAV per track and one per mixer bus of `song` into `folder`, named

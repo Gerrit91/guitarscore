@@ -432,6 +432,9 @@ impl GuitarScoreApp {
         );
         app.playback
             .store_modelled_guitars(app.settings.modelled_guitars);
+        app.playback
+            .plugins()
+            .set_folders(app.settings.plugin_folders.clone());
         app.playback.plugins().set_enabled(app.settings.plugins);
         app.playback.set_sample_rate(app.settings.sample_rate);
         app.playback
@@ -542,6 +545,7 @@ impl GuitarScoreApp {
         settings.prefer_synth = matches!(self.playback.output(), Output::Synth(_));
         settings.modelled_guitars = self.playback.modelled_guitars();
         settings.plugins = self.playback.plugins_enabled();
+        settings.plugin_folders = self.settings.plugin_folders.clone();
         settings.sample_rate = self.playback.sample_rate();
         settings.output_device = self.playback.output_device().map(str::to_owned);
         if settings.output_device.is_none() {

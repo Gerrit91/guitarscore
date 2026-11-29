@@ -41,11 +41,13 @@ approval. This section is the note.
 
 ## Structure
 
-- `gscore-plugin`: finding libraries (`default_dirs`, `bundles_in`: CLAP's folders,
+- `gscore-plugin`: finding libraries (`default_dirs`, `bundles_in`: CLAP's standard folders,
   `CLAP_PATH` first), opening them (`Library`, `PluginInfo`), an effect's main-thread side
   (`Effect`: parameters, value texts, settings as an opaque blob, latency, requests) and
   its audio side (`Processor`: stereo in place, split into blocks, parameter changes as
-  events, all buffers made at activation, nothing allocated while processing).
+  events, all buffers made at activation, nothing allocated while processing). Settings ›
+  Audio I/O adds the user's own plugin folders to the search, before the standard ones; a
+  change looks again.
 - CLAP's threads: an `Effect` stays on the thread that made it (that thread is the
   plugin's "main thread"); the `Processor` goes to the audio thread and comes back to
   `Effect::deactivate`. In the app, one plugin thread owns every `Effect`, and later the host
@@ -95,7 +97,9 @@ amp model, an impulse response, a sample library).
   that the running plugin already has them, so the chain is not made again (that would
   restart the plugin and close its editor).
 - The Plugin block has "Open editor" / "Close editor"; a plugin without a floating editor
-  says why. Not checked by hand yet: no X server here to show one headlessly.
+  says why. The board's block menu and the track panel's block row open it in one click
+  ("Bring editor to front" once it is open: the host shows the window again). Not checked
+  by hand yet: no X server here to show one headlessly.
 
 ## VST3 (owner, 2026-11-27)
 
@@ -149,8 +153,11 @@ still names the files allowed.
 - `gscore-audio` (native): `PluginSource` is the chain's source; `PluginControl` carries the
   parameter values set while it plays (taken on the audio thread without waiting), its
   latency and why it does not play.
-- The app: Settings › Audio I/O "CLAP plugins (experimental)", off by default. A track's
-  board offers "Plugin" in an empty place's menu; the block lists the installed effects
+- The app: Settings › Audio I/O "Plugins (CLAP, VST3)" (VST3 joins with step 6), off by
+  default, with the list of plugin folders the user added (searched first). A track's
+  board offers "Plugin" in an empty place's menu, also while it is greyed (plugins off,
+  or nothing found in the folders, with the reason and the folders named); the track
+  panel's "+ Add a block" list does the same. The block lists the installed effects
   (scanned in the background on the plugin thread), then shows the chosen plugin's
   parameters as sliders with a filter, "Reset" and "Change…". The tone keeps the plugin
   (library, id, name, maker), its saved settings (base64, empty for its defaults) and the
@@ -171,10 +178,13 @@ that falls silent runs on until its line is empty. `Meters::compensation` says h
 and `SynthPlayer::latency` adds it, so MIDI-out tracks wait as long. A bypassed plugin, or
 one that failed, counts nothing (its sound does not pass it). Up to 8192 frames (170 ms at
 48 kHz) are made up; the lines are made with the mixer (4 MB), nothing allocates while
-playing. Reading a late track ahead would add no delay, but it reaches into the scheduler,
-loops and seeks: left for later if the delay bothers.
+playing. WAV export drops the held-back frames at the front and renders as many more at the
+end, so the file starts with the song (plus a master chain's latency). Reading a late track
+ahead would add no delay, but it reaches into the scheduler, loops and seeks: left for later
+if the delay bothers.
 Open: the cursor runs ahead of what is heard by the compensation (as by the device's own
-latency today); WAV export starts that much later.
+latency today); a plugin on a bus or a drum part is not part of the export offset (its own
+return is late, the dry tracks are not).
 3. The host process, the watchdog and background scanning with the blocklist. Plugins
    leave "experimental" only after this step. *Built 2026-11-27, blocklist open.*
 4. Plugin editors in the host process (X11 through XWayland on Linux).

@@ -505,10 +505,7 @@ fn strings_editor(
                     .strong(),
                 );
                 let rows = super::tone_picker::general_midi_rows(player.program, player.drums);
-                if let Some(
-                    super::tone_picker::PickerChoice::Program(program)
-                    | super::tone_picker::PickerChoice::DrumKit(program),
-                ) = super::tone_picker::picker_rows(
+                let picked = super::tone_picker::picker_rows(
                     ui,
                     "chain_program_picker",
                     "programs",
@@ -516,7 +513,12 @@ fn strings_editor(
                     programs,
                     6,
                     None,
-                ) {
+                );
+                if let Some(
+                    super::tone_picker::PickerChoice::Program(program)
+                    | super::tone_picker::PickerChoice::DrumKit(program),
+                ) = picked.choice
+                {
                     actions.program = Some(program);
                 }
             });
@@ -1024,13 +1026,45 @@ pub(super) fn board_origin(track: usize, part: Option<DrumPart>) -> usize {
 }
 
 /// What a board has besides its blocks.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 pub(super) struct BoardExtras {
     /// The input trim's and the output's boxes (`None`: a board without them, the
     /// master's).
     pub(super) ends: Option<ChainEnds>,
-    /// An empty place's menu offers a plugin (M24, a track's own chain).
-    pub(super) plugins: bool,
+    /// An empty place's menu offers a plugin (`None`: this board has no Plugin entry, as
+    /// the master's and a drum part's do not yet).
+    pub(super) plugins: Option<PluginOffer>,
+    /// For each place, whether its plugin's editor window is open (the menu says "Bring
+    /// it to the front" then).
+    pub(super) editors_open: [bool; BLOCKS],
+}
+
+/// Whether an empty place's menu can offer a Plugin block, and why it cannot.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub(super) struct PluginOffer {
+    /// Choosing Plugin leads somewhere: an effect is installed, or the scan is still
+    /// running.
+    pub(super) usable: bool,
+    /// Plugins are being looked for right now.
+    pub(super) scanning: bool,
+    /// For a greyed entry: what to do about it (plugins off, or none found where they
+    /// were looked for).
+    pub(super) reason: Option<String>,
+}
+
+impl PluginOffer {
+    /// The menu entry's tooltip.
+    pub(super) fn tip(&self) -> &str {
+        if self.usable {
+            if self.scanning {
+                "A CLAP effect installed on this computer (still looking for them)"
+            } else {
+                "A CLAP effect installed on this computer"
+            }
+        } else {
+            self.reason.as_deref().unwrap_or("Plugins cannot be used")
+        }
+    }
 }
 
 /// What the board asked for.
@@ -1054,6 +1088,8 @@ pub(super) struct BoardActions {
     pub(super) paste_chain: bool,
     /// A block dragged here from another board: the place and the block.
     pub(super) dropped: Option<(usize, BlockSetting)>,
+    /// A block's menu asked for its plugin's editor (to open, or to bring to the front).
+    pub(super) plugin_editor: Option<usize>,
 }
 
 /// The first empty place of `chain`, if there is one.
@@ -1431,7 +1467,11 @@ pub(super) fn board(
     clipboard: Option<&SoundClip>,
     extras: BoardExtras,
 ) -> BoardActions {
-    let BoardExtras { ends, plugins } = extras;
+    let BoardExtras {
+        ends,
+        plugins,
+        editors_open,
+    } = extras;
     let tokens = style::tokens(ui);
     let count = BLOCKS.saturating_add(1);
     // The slots left to right, with their widths.
@@ -1688,23 +1728,22 @@ pub(super) fn board(
                         }
                     }
                     // Always listed, so plugins can be found; greyed out while they are
-                    // off, with where to turn them on.
-                    let plugin = ui
-                        .add_enabled_ui(plugins, |ui| {
-                            block_menu_item(
-                                ui,
-                                BlockChoice::Plugin,
-                                "Plugin",
-                                "A CLAP effect installed on this computer (experimental)",
-                            )
-                        })
-                        .inner
-                        .on_disabled_hover_text(
-                            "Plugins are off: turn on \"CLAP plugins\" in Settings › Audio I/O",
-                        );
-                    if plugin.clicked() {
-                        actions.fill = Some((place, BlockChoice::Plugin));
-                        ui.close();
+                    // off or nothing is installed, with what to do about it.
+                    if let Some(offer) = &plugins {
+                        let plugin = ui
+                            .add_enabled_ui(offer.usable, |ui| {
+                                block_menu_item(ui, BlockChoice::Plugin, "Plugin", offer.tip())
+                            })
+                            .inner;
+                        let plugin = if offer.usable {
+                            plugin
+                        } else {
+                            plugin.on_disabled_hover_text(offer.tip())
+                        };
+                        if plugin.clicked() {
+                            actions.fill = Some((place, BlockChoice::Plugin));
+                            ui.close();
+                        }
                     }
                 });
                 // A right-click on an empty place pastes what the clipboard holds, as a
@@ -1772,6 +1811,25 @@ pub(super) fn board(
                     {
                         actions.remove = Some(place);
                         ui.close();
+                    }
+                    // A Plugin block's own window, one click away (the same window opens
+                    // in the parameter view; here it is reachable without selecting it).
+                    // Only a board that may hold plugins has one: a part's or the
+                    // master's chain has no plugin host behind it yet.
+                    if plugins.is_some()
+                        && let Some(plugin) = block.and_then(|block| block.plugin.as_ref())
+                    {
+                        let open = editors_open.get(place).copied().unwrap_or(false);
+                        let label = if open {
+                            "Bring editor to front"
+                        } else {
+                            "Open editor"
+                        };
+                        let tip = format!("The plugin's own window ({})", plugin.name);
+                        if menu_row(ui, label, &tip, |_, _, _| {}).clicked() {
+                            actions.plugin_editor = Some(place);
+                            ui.close();
+                        }
                     }
                     ui.separator();
                     if let Some(block) = block
@@ -2377,6 +2435,143 @@ pub(super) fn block_knobs(
 }
 
 impl GuitarScoreApp {
+    /// Whether an empty place's menu can offer a Plugin block, and why it cannot: plugins
+    /// off in Settings, still being looked for, or nothing installed in the folders.
+    pub(super) fn plugin_offer(&mut self) -> PluginOffer {
+        if !self.playback.plugins_enabled() {
+            return PluginOffer {
+                usable: false,
+                scanning: false,
+                reason: Some("Plugins are off: turn them on in Settings › Audio I/O".into()),
+            };
+        }
+        let (usable, scanning, failed) = match self.playback.plugins().installed() {
+            crate::plugins::Found::Waiting => (true, true, None),
+            crate::plugins::Found::Ready(installed) => (!installed.effects.is_empty(), false, None),
+            crate::plugins::Found::Failed(why) => (false, false, Some(why.clone())),
+        };
+        if usable {
+            return PluginOffer {
+                usable: true,
+                scanning,
+                reason: None,
+            };
+        }
+        let reason = match failed {
+            Some(why) => format!("Plugins could not be looked for: {why}"),
+            None => {
+                let named = self
+                    .playback
+                    .plugins()
+                    .search_dirs()
+                    .iter()
+                    .map(|dir| dir.display().to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                format!(
+                    "No plugins found: put one in a folder Settings › Audio I/O searches \
+                     ({named}), then look again"
+                )
+            }
+        };
+        PluginOffer {
+            usable: false,
+            scanning: false,
+            reason: Some(reason),
+        }
+    }
+
+    /// Opens the editor of the Plugin block at `place` of `track`'s chain in a window of
+    /// its own (or brings that window to the front when it is open), saying why when it
+    /// cannot.
+    pub(super) fn open_plugin_editor(
+        &mut self,
+        track: usize,
+        place: usize,
+        name: &str,
+        ctx: &egui::Context,
+    ) {
+        let title = format!("{name} — {}", self.track_name(track));
+        let scale = f64::from(ctx.pixels_per_point());
+        if let Err(why) = self
+            .playback
+            .plugins()
+            .open_editor((track, place), &title, scale)
+        {
+            self.notice = Some(why);
+        }
+    }
+
+    /// Deletes the saved tone `name` of `kind` (from the tone picker or Settings ›
+    /// Audio I/O). Tracks keep the knobs they have; they no longer name it.
+    pub(super) fn delete_saved_tone(&mut self, preset_kind: &str, name: &str) {
+        if !self
+            .settings
+            .string_presets
+            .iter()
+            .any(|preset| preset.kind == preset_kind && preset.name == name)
+        {
+            return;
+        }
+        self.settings
+            .string_presets
+            .retain(|preset| !(preset.kind == preset_kind && preset.name == name));
+        self.playback
+            .store_string_presets(self.settings.string_presets.clone());
+        self.save_settings();
+        for tab in &mut self.tabs {
+            tab.tone_basis.retain(|_, basis| basis != name);
+        }
+    }
+
+    /// Renames a saved tone of `kind` from `old` to `new` (from Settings › Audio I/O).
+    /// True when it was renamed; otherwise a notice says why not.
+    pub(super) fn rename_saved_tone(&mut self, preset_kind: &str, old: &str, new: &str) -> bool {
+        let new = new.trim();
+        if new.is_empty() {
+            self.notice = Some("A saved tone needs a name.".into());
+            return false;
+        }
+        if self
+            .settings
+            .string_presets
+            .iter()
+            .any(|preset| preset.kind == preset_kind && preset.name == new && preset.name != old)
+        {
+            self.notice = Some(format!("There is already a saved tone named \"{new}\"."));
+            return false;
+        }
+        let Some(preset) = self
+            .settings
+            .string_presets
+            .iter_mut()
+            .find(|preset| preset.kind == preset_kind && preset.name == old)
+        else {
+            return false;
+        };
+        preset.name = new.to_owned();
+        self.playback
+            .store_string_presets(self.settings.string_presets.clone());
+        self.save_settings();
+        // A tone dialed in from the old name, and a remembered choice of it, follow.
+        for tab in &mut self.tabs {
+            for basis in tab.tone_basis.values_mut() {
+                if basis == old {
+                    *basis = new.to_owned();
+                }
+            }
+            for choice in tab.tone_choice.values_mut() {
+                if let super::tone_picker::PickerChoice::Saved { kind, name } = choice
+                    && kind == preset_kind
+                    && name == old
+                {
+                    *name = new.to_owned();
+                }
+            }
+        }
+        true
+    }
+
     /// Opens the Sound chain window for `track`.
     pub(super) fn open_sound_chain(&mut self, track: usize) {
         match &mut self.sound_chain {
@@ -2838,7 +3033,11 @@ impl GuitarScoreApp {
         // Plugins are offered in a track's own chain (not a drum part's yet), and what
         // the plugin thread knows of a selected Plugin block is read now: drawing never
         // waits for it.
-        let plugins_allowed = self.playback.plugins_enabled() && window.part.is_none();
+        let plugin_offer = if window.part.is_none() {
+            Some(self.plugin_offer())
+        } else {
+            None
+        };
         let plugin_panel = match (window.part, window.selected.checked_sub(1)) {
             (None, Some(place)) => {
                 self.plugin_panel(window.track, &tone.chain, place, window.plugin_choosing)
@@ -2984,6 +3183,22 @@ impl GuitarScoreApp {
                                         ("MIDI out".to_owned(), player.midi_out.label())
                                     }
                                 };
+                                // Which plugins already have their own window open (the
+                                // board's menu then brings it to the front).
+                                let mut editors_open = [false; BLOCKS];
+                                if window.part.is_none() {
+                                    let plugins = self.playback.plugins();
+                                    for (place, block) in chain.blocks.iter().enumerate() {
+                                        if block.choice == BlockChoice::Plugin
+                                            && let Some(open) = editors_open.get_mut(place)
+                                        {
+                                            *open = matches!(
+                                                plugins.editor((window.track, place)),
+                                                Ok(true)
+                                            );
+                                        }
+                                    }
+                                }
                                 let board = board(
                                     ui,
                                     (source.0.as_str(), source.1.as_str()),
@@ -2996,7 +3211,8 @@ impl GuitarScoreApp {
                                             input_db: trim_db,
                                             output_db: chain.output_db,
                                         }),
-                                        plugins: plugins_allowed,
+                                        plugins: plugin_offer.clone(),
+                                        editors_open,
                                     },
                                 );
                                 let mut board = board;
@@ -3101,6 +3317,9 @@ impl GuitarScoreApp {
                                     }
                                     actions.chain = Some(changed);
                                     window.selected = place.saturating_add(1);
+                                }
+                                if let Some(place) = board.plugin_editor {
+                                    actions.plugin_editor = Some((place, true));
                                 }
                                 if let Some((place, choice)) = board.fill {
                                     let mut changed = chain.clone();
@@ -3478,16 +3697,7 @@ impl GuitarScoreApp {
             self.notice = Some(error);
         }
         if let Some((preset_kind, name)) = actions.delete_preset {
-            self.settings
-                .string_presets
-                .retain(|preset| !(preset.kind == preset_kind && preset.name == name));
-            self.playback
-                .store_string_presets(self.settings.string_presets.clone());
-            self.save_settings();
-            // A tone dialed in from the deleted one no longer names it.
-            for tab in &mut self.tabs {
-                tab.tone_basis.retain(|_, basis| *basis != name);
-            }
+            self.delete_saved_tone(&preset_kind, &name);
         }
         if let Some(place) = actions.load
             && let Err(error) = self.tasks.pick_impulse(
@@ -3546,15 +3756,7 @@ impl GuitarScoreApp {
                     .get(place)
                     .and_then(|block| block.plugin.as_ref())
                     .map_or_else(|| "Plugin".to_owned(), |plugin| plugin.name.clone());
-                let title = format!("{name} — {}", self.track_name(track));
-                let scale = f64::from(ctx.pixels_per_point());
-                if let Err(why) = self
-                    .playback
-                    .plugins()
-                    .open_editor((track, place), &title, scale)
-                {
-                    self.notice = Some(why);
-                }
+                self.open_plugin_editor(track, place, &name, ctx);
             } else {
                 self.playback.plugins().close_editor((track, place));
             }

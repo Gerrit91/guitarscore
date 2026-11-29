@@ -1210,6 +1210,63 @@ fn the_track_panel_names_the_tone_and_marks_a_change() {
 }
 
 #[test]
+fn a_saved_tone_can_be_renamed_in_the_settings() {
+    let mut harness = app_with_saved_tone(testdata("basic/note_lengths.gp"));
+    harness.get_by_label("File").click();
+    harness.run();
+    harness.get_by_label("Settings… ctrl+,").click();
+    harness.run();
+    harness.get_by_label("Audio I/O").click();
+    harness.run();
+    harness.get_by_label("Rename…").scroll_to_me();
+    harness.run();
+    harness.get_by_label("Rename…").click();
+    harness.run();
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    harness
+        .get_by_role(egui::accesskit::Role::TextInput)
+        .type_text("Renamed Lead");
+    harness.run();
+    harness.get_by_label("Rename").click();
+    harness.run();
+    assert_eq!(
+        harness
+            .state()
+            .settings()
+            .string_presets
+            .first()
+            .map(|preset| preset.name.as_str()),
+        Some("Renamed Lead")
+    );
+}
+
+#[test]
+fn a_saved_tone_is_deleted_from_the_tone_table_after_confirming() {
+    let mut harness = app_with_saved_tone(testdata("basic/note_lengths.gp"));
+    harness.run();
+    // Filter the table down to the saved tone's row.
+    harness.get_by_label("Filter the tone presets").click();
+    harness.run();
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    harness
+        .get_by_label("Filter tone presets")
+        .type_text(SAVED_TONE);
+    harness.run();
+    // Its context menu offers deleting it, but asks first.
+    context_click(&mut harness, SAVED_TONE);
+    harness
+        .get_by_label(&format!("Delete \"{SAVED_TONE}\"…"))
+        .click();
+    harness.run();
+    harness.get_by_label("Delete").click();
+    harness.run();
+    assert!(
+        harness.state().settings().string_presets.is_empty(),
+        "the saved tone is gone"
+    );
+}
+
+#[test]
 fn a_saved_tone_clicked_in_the_track_panel_is_the_current_one() {
     // The saved tone leaves out most knobs, as one saved by an older version does.
     let mut harness = app_with_saved_tone(testdata("basic/note_lengths.gp"));

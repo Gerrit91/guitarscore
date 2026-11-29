@@ -67,6 +67,17 @@ pub(super) struct TonePickerState {
     reveal: Option<String>,
     /// The choice the last frame highlighted, so a new one is revealed once.
     seen: Option<String>,
+    /// A saved tone waiting for the delete confirmation: its kind and name.
+    pending_delete: Option<(String, String)>,
+}
+
+/// What the picker asked for this frame.
+#[derive(Debug, Default)]
+pub(super) struct PickerAnswer {
+    /// The row clicked.
+    pub choice: Option<PickerChoice>,
+    /// A saved tone the user confirmed deleting: its kind and name.
+    pub delete: Option<(String, String)>,
 }
 
 impl TonePickerState {
@@ -97,7 +108,7 @@ pub(super) fn picker(
     what: &str,
     rows: &[PickerRow],
     state: &mut TonePickerState,
-) -> Option<PickerChoice> {
+) -> PickerAnswer {
     picker_rows(
         ui,
         id_salt,
@@ -109,7 +120,7 @@ pub(super) fn picker(
     )
 }
 
-/// Shows the picker with `visible` rows at once and returns the row clicked this frame.
+/// Shows the picker with `visible` rows at once and returns what it asked for this frame.
 /// `reveal` asks for a row to be scrolled into view even when it is not the current choice
 /// (the saved tone being worked on, which may have moved since it was saved).
 pub(super) fn picker_rows(
@@ -120,7 +131,7 @@ pub(super) fn picker_rows(
     state: &mut TonePickerState,
     visible: usize,
     reveal: Option<&PickerChoice>,
-) -> Option<PickerChoice> {
+) -> PickerAnswer {
     // A new current choice is scrolled into view once, as is the first frame's; a tone
     // being worked on is revealed even when its knobs moved away from it.
     let selected = reveal.map(PickerChoice::id).or_else(|| {
@@ -140,7 +151,7 @@ pub(super) fn picker_rows(
         pos2(ui.max_rect().right() - 26.0, top.y + 1.0),
         vec2(24.0, 24.0),
     );
-    let mut chosen = None;
+    let mut answer = PickerAnswer::default();
     // One dark surface behind the whole table, not a dark box per row with the panel
     // showing through the gaps.
     super::table::surface(ui, id_salt, visible, |ui| {
@@ -179,15 +190,15 @@ pub(super) fn picker_rows(
                 }
                 if open {
                     for row in shown.get(index..end).unwrap_or_default() {
-                        if table_row(ui, row, state.reveal.as_deref()) {
-                            chosen = Some(row.choice.clone());
+                        if table_row(ui, row, state.reveal.as_deref(), &mut state.pending_delete) {
+                            answer.choice = Some(row.choice.clone());
                         }
                     }
                 }
             } else if let Some(row) = shown.get(index)
-                && table_row(ui, row, state.reveal.as_deref())
+                && table_row(ui, row, state.reveal.as_deref(), &mut state.pending_delete)
             {
-                chosen = Some(row.choice.clone());
+                answer.choice = Some(row.choice.clone());
             }
             index = end.max(index.saturating_add(1));
         }
@@ -262,7 +273,42 @@ pub(super) fn picker_rows(
             state.filter_open = false;
         }
     }
-    chosen
+    // A saved tone's menu asked to delete it: confirm first, then say so.
+    if let Some((kind, name)) = state.pending_delete.clone() {
+        let reply = super::alert::alert(
+            ui.ctx(),
+            "Delete tone",
+            super::alert::AlertIcon::Warning,
+            &format!("Delete the saved tone \"{name}\"?"),
+            |ui| {
+                ui.label(
+                    "It goes from the tone lists for every track. A track playing it keeps \
+                     its knobs as they are now.",
+                );
+            },
+            &[
+                super::alert::Answer {
+                    text: "Delete",
+                    main: true,
+                },
+                super::alert::Answer {
+                    text: "Cancel",
+                    main: false,
+                },
+            ],
+        );
+        match reply {
+            super::alert::Reply::Answer(0) => {
+                answer.delete = Some((kind, name));
+                state.pending_delete = None;
+            }
+            super::alert::Reply::Answer(_) | super::alert::Reply::Closed => {
+                state.pending_delete = None;
+            }
+            super::alert::Reply::Open => {}
+        }
+    }
+    answer
 }
 
 /// A group's header: a disclosure triangle and its name. Folded groups show only this.
@@ -331,7 +377,12 @@ fn group_header(
 
 /// One row of the table: the shared row of [`super::table`], revealed when it is the one
 /// a change asks for. True when clicked.
-fn table_row(ui: &mut egui::Ui, row: &PickerRow, reveal: Option<&str>) -> bool {
+fn table_row(
+    ui: &mut egui::Ui,
+    row: &PickerRow,
+    reveal: Option<&str>,
+    pending_delete: &mut Option<(String, String)>,
+) -> bool {
     let label = if row.default {
         format!("{}  ·  default", row.label)
     } else {
@@ -351,6 +402,16 @@ fn table_row(ui: &mut egui::Ui, row: &PickerRow, reveal: Option<&str>) -> bool {
     );
     if reveal == Some(row.choice.id().as_str()) {
         ui.scroll_to_rect(rect, Some(Align::Center));
+    }
+    // A saved tone can be deleted from here (with a confirmation): the same list serves
+    // the track panel and the Sound chain window.
+    if let PickerChoice::Saved { kind, name } = &row.choice {
+        egui::Popup::context_menu(&response).show(|ui| {
+            if ui.button(format!("Delete \"{name}\"…")).clicked() {
+                *pending_delete = Some((kind.clone(), name.clone()));
+                ui.close();
+            }
+        });
     }
     response.clicked()
 }

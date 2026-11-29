@@ -21,6 +21,12 @@ Each package below stands alone unless it names another.
   `%COMMONPROGRAMFILES%\VST3`, `/Library/Audio/Plug-Ins/VST3`). Keep the setting's JSON
   key working for old settings files (serde default / alias). Rescan when the list
   changes. Tests: settings round trip, scan uses the folders.
+- *Done 2026-11-29 on branch `plugins-settings`*: "Plugins (CLAP, VST3)" switch, folder
+  list with Add folder… (rfd) and Remove, stored as `Settings::plugin_folders` (serde
+  default; `plugins` key unchanged), searched before the standard folders; a change
+  rescans. Tests: `plugin_folders_round_trip_and_are_cleaned` (gscore-app) and
+  `the_users_folders_come_before_the_standard_ones` (plugins.rs). VST3 folders join
+  `default_dirs` with P3.
 
 ## P2 "Plugin" always in the add-block menu (small)
 
@@ -30,9 +36,12 @@ Each package below stands alone unless it names another.
   "+ Add a block" list and for drum parts, buses and master if they get plugins.
   Snapshot test `sound_chain_add_menu` changes.
 - *Done 2026-11-29 on branch `plugins-settings`* for the board's menu: always listed,
-  greyed while plugins are off (tooltip: turn them on in Settings). Still open: "none
-  found" greying (needs the scan result there) and the track panel's "+ Add a block" list
-  (`track_panel/mod.rs` ~765), which has no Plugin entry at all.
+  greyed while plugins are off (tooltip: turn them on in Settings). *Then completed the
+  same day*: the track panel's "+ Add a block" list has the entry too, and both grey it
+  with "no plugins found" naming every folder searched (`PluginOffer`,
+  `GuitarScoreApp::plugin_offer`). The snapshot `sound_chain_add_menu` is unchanged (the
+  entry's label did not move). Drum parts, buses and master still offer no plugin (step 2
+  open in the design note), so they have no entry yet.
 
 ## P3 VST3 hosting (large)
 
@@ -65,6 +74,12 @@ Each package below stands alone unless it names another.
   (`plugin_view.rs` ~230). Wanted: a button on the plugin's box on the board (and its
   context menu), on the side panel's block row, and in the mixer stomp box menu, so the
   floating window opens in one click. "Bring to front" if it is already open.
+- *Done 2026-11-29*: the board's block context menu has "Open editor" (or "Bring editor to
+  front" when it is open); the track panel's block row has a floating-window button; the
+  parameter view stays. Opening an editor that is already open calls `gui.show` again,
+  which raises the plugin's window in most plugins (CLAP has no separate "raise"). Still
+  open: the mixer stomp box has no context menu yet (its click opens the Sound chain
+  window, which is one more click).
 
 ## P6 Check on Windows and Linux; scaling (investigation)
 
@@ -82,6 +97,13 @@ Each package below stands alone unless it names another.
   what is heard by the compensation; WAV export starts that much later. Measure with a
   plugin of known latency (the test plugin reports 64) and fix the export offset; decide
   with the owner whether the cursor should be delayed.
+- *Export offset fixed 2026-11-29*: `write_wav_part_with` drops the frames the mix is held
+  back (the largest track chain's latency, plus the master chain's) at the front of the
+  file and renders as many more at the end, so the song starts at frame 0. Test
+  `wav::tests::a_late_plugin_does_not_shift_the_rendered_song` uses a 300-frame late
+  stand-in. Still open: the cursor runs ahead by the compensation (owner decision), and a
+  plugin on a bus or a drum part is not part of the offset (its own return is late; the
+  dry tracks are not).
 
 ## P8 Deleting saved tones (answer + small UX)
 
@@ -90,3 +112,10 @@ Each package below stands alone unless it names another.
   It only shows while that saved tone is the one loaded, which is hard to find. Small
   improvement: a delete entry (with confirmation) in the tone picker's list per saved tone,
   and in Settings a list of saved tones with rename/delete.
+- *Done 2026-11-29*: a right-click on a saved row in the tone table (track panel) offers
+  `Delete "name"…` and asks first (`PickerAnswer.delete`, the shared `alert` modal). The
+  Audio I/O tab lists every saved tone with Rename… (a modal; a taken or empty name is
+  refused) and Delete (confirmed). Both share `GuitarScoreApp::delete_saved_tone` and
+  `rename_saved_tone`, which also follow a renamed tone in each tab's basis and choice.
+  Tests: `a_saved_tone_is_deleted_from_the_tone_table_after_confirming`,
+  `a_saved_tone_can_be_renamed_in_the_settings`.
