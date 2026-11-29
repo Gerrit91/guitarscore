@@ -112,6 +112,9 @@ struct Pending {
 /// How long before its attack a pluck starts on a vibrating string (seconds): the end of
 /// its build-up, while the old note rings on until then.
 const RESTRIKE_LEAD: f32 = 0.008;
+/// How long before its attack a live note's recorded pluck starts (seconds): the attack's
+/// first moment, without the build-up a song's note gets from the look-ahead.
+const LIVE_LEAD: f32 = 0.003;
 
 /// What is left of the old note when a waiting pluck starts.
 const FADED: f32 = 1e-3;
@@ -634,8 +637,8 @@ impl StringVoice {
             amplitude,
             speed,
             (onset, crate::plucks::LOOP_TOP, PluckColour::default()),
-            excitation,
-            direct,
+            (excitation, direct),
+            crate::PRE_SECONDS,
         );
     }
 
@@ -657,8 +660,30 @@ impl StringVoice {
             amplitude,
             speed,
             (pluck.onset, pluck.loop_top, colour),
-            &pluck.excitation,
-            &pluck.direct,
+            (&pluck.excitation, &pluck.direct),
+            crate::PRE_SECONDS,
+        );
+    }
+
+    /// Like [`StringVoice::pluck_recorded_onset`] for a note played live (a monitored MIDI
+    /// input), which no look-ahead can start early: the pluck starts [`LIVE_LEAD`] before
+    /// its attack (the attack's first moment kept), not [`crate::PRE_SECONDS`], so it is
+    /// heard at once.
+    pub fn pluck_recorded_live(
+        &mut self,
+        frequency: f32,
+        amplitude: f32,
+        speed: f32,
+        pluck: &crate::RecordedPluck,
+        colour: PluckColour,
+    ) {
+        self.strike_recorded(
+            frequency,
+            amplitude,
+            speed,
+            (pluck.onset, pluck.loop_top, colour),
+            (&pluck.excitation, &pluck.direct),
+            LIVE_LEAD,
         );
     }
 
@@ -698,8 +723,8 @@ impl StringVoice {
         amplitude: f32,
         speed: f32,
         (onset, loop_top, colour): (f32, f32, PluckColour),
-        excitation: &[f32],
-        direct: &[f32],
+        (excitation, direct): (&[f32], &[f32]),
+        lead_seconds: f32,
     ) {
         let frequency = if frequency.is_finite() {
             frequency.clamp(8.0, self.sample_rate * 0.45)
@@ -727,7 +752,7 @@ impl StringVoice {
         // pluck starts [`RESTRIKE_LEAD`] before its attack, not the whole build-up before
         // (from then on, the old note was cut short: choppy fast runs, the owner heard,
         // 2026-11-28). A new pitch fades the old note out over the contact before that.
-        let lead = crate::PRE_SECONDS * rate;
+        let lead = lead_seconds.clamp(0.0, crate::PRE_SECONDS) * rate;
         let wait = if self.sounding || self.pending.is_some() {
             (lead - RESTRIKE_LEAD * rate).max(0.0) as usize
         } else {
@@ -739,7 +764,7 @@ impl StringVoice {
         } else {
             crate::PRE_SECONDS * rate
         };
-        let onset_out = (crate::PRE_SECONDS * rate - wait as f32).max(0.0);
+        let onset_out = (lead - wait as f32).max(0.0);
         // Played faster, the loop part keeps to its own band (the string rings only below
         // twice its loop top, where the model's overtones sit where the real ones do); the
         // direct part is band-limited before it is sped up, or its top would fold down.

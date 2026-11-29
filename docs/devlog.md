@@ -8250,3 +8250,25 @@ saved sounds get their kind's style.
 - Tests: `a_five_string_bass_low_b_plays_its_own_recorded_plucks`, the B string in
   `every_recorded_pluck_has_its_attack_on_its_note`. Preview for the owner:
   `~/Documents/Reference Recordings/preview-bass-lowb` (DI, now, before).
+
+## 2026-11-29 — VST3: controllers connected both ways; a VST3 test instrument; live notes recorded
+
+- Surge XT as VST3 listed no parameters: the host connected the component to its separate
+  controller but not the controller back (VST3 asks for both). A JUCE controller sets its
+  parameters up when it is connected itself. Now both ways, and both are disconnected
+  before they terminate. Surge XT lists 2855 parameters (775 and JUCE's MIDI controller
+  ones); Dragonfly and all 198 LSP VST3 plugins still check.
+- The VST3 feature words keep each word once ("Instrument|Synth" gave "instrument" twice).
+- `examples/test_vst3.rs` has a second plugin, "GuitarScore Test VST3 Synth": a sine per
+  note from its `IEventList` (on, off, tuning expression), no audio input, an event bus,
+  and a separate controller that lists its "Level" parameter only once connected (as
+  JUCE's). Its factory is an `IPluginFactory2` with sub-categories. Tests in
+  `test_instrument.rs`: instrument, not effect; the controller's parameter; pitch, tuning
+  and note-off in process; in a host process.
+- The test plugins mark the host side's dependencies used (CI's 1.99.1 reported them).
+- A note played live (MIDI input, monitoring) on a recorded variant is struck with its
+  recorded pluck too, as the song's notes are (owner: a variant sounds the same
+  throughout); it starts 3 ms before its attack (`StringVoice::pluck_recorded_live`), not
+  the 40 ms a look-ahead gives a song's note. Strings beyond the recordings (a 7-string's
+  low B, a 6-string bass's high C) take the nearest recorded string's pluck, retuned:
+  tested over every set to fret 24.

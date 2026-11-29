@@ -295,7 +295,12 @@ fn features(sub_categories: &str) -> Vec<String> {
         Some("instrument") => features.push("instrument".into()),
         _ => {}
     }
-    features.extend(words);
+    // Each word once ("Instrument|Synth" gave "instrument" twice).
+    for word in words {
+        if !features.contains(&word) {
+            features.push(word);
+        }
+    }
     features
 }
 

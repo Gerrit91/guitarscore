@@ -468,6 +468,9 @@ impl Drop for Effect {
         // (a plugin checks the refcount and warns otherwise).
         self.processor.take();
         deactivate(&self.component);
+        if self.separate {
+            disconnect(&self.component, &self.controller);
+        }
         // SAFETY: the component was initialized; terminate releases what it made.
         unsafe {
             let _ = self.component.terminate();
@@ -510,7 +513,9 @@ fn controller_for(
     Ok((controller, false))
 }
 
-/// Connects a component and its separate controller (their `IConnectionPoint`s).
+/// Connects a component and its separate controller (their `IConnectionPoint`s), both ways
+/// as VST3 asks of a host: a JUCE plugin's controller (Surge XT) sets its parameters up
+/// only when it is connected to its component itself, and listed none before (2026-11-29).
 fn connect(component: &ComPtr<IComponent>, controller: &ComPtr<IEditController>) {
     let (Some(component_point), Some(controller_point)) = (
         component.cast::<IConnectionPoint>(),
@@ -519,7 +524,25 @@ fn connect(component: &ComPtr<IComponent>, controller: &ComPtr<IEditController>)
         return;
     };
     // SAFETY: both objects are live and their connection points are interfaces of them.
-    let _ = unsafe { component_point.connect(controller_point.as_ptr()) };
+    unsafe {
+        let _ = component_point.connect(controller_point.as_ptr());
+        let _ = controller_point.connect(component_point.as_ptr());
+    }
+}
+
+/// Undoes [`connect`] before the two are terminated.
+fn disconnect(component: &ComPtr<IComponent>, controller: &ComPtr<IEditController>) {
+    let (Some(component_point), Some(controller_point)) = (
+        component.cast::<IConnectionPoint>(),
+        controller.cast::<IConnectionPoint>(),
+    ) else {
+        return;
+    };
+    // SAFETY: both objects are live; each was connected to the other in `connect`.
+    unsafe {
+        let _ = component_point.disconnect(controller_point.as_ptr());
+        let _ = controller_point.disconnect(component_point.as_ptr());
+    }
 }
 
 /// The component's state bytes.

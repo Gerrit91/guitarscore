@@ -14,6 +14,13 @@
 use clack_host as _;
 use gscore_plugin as _;
 use thiserror as _;
+// The host side's dependencies (VST3, X11), used by the library, not by this plugin.
+#[cfg(all(unix, not(target_os = "macos")))]
+use libc as _;
+use libloading as _;
+use vst3 as _;
+#[cfg(all(unix, not(target_os = "macos")))]
+use x11rb as _;
 
 use std::ffi::CStr;
 use std::fmt::Write as _;

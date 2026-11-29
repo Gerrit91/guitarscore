@@ -99,6 +99,25 @@ impl Recorded {
         }
     }
 
+    /// The pluck a note played live (a monitored MIDI input) is struck with: its fret is
+    /// not known, so it counts as an open string at its own pitch, as the strings play it.
+    /// So a live note sounds as the variant does in the song (owner, 2026-11-29: a variant
+    /// sounds the same throughout).
+    pub(super) fn live_pluck(
+        &self,
+        model: &StringModel,
+        instrument: GuitarModel,
+        key: u8,
+        velocity: u8,
+    ) -> Option<(&RecordedPluck, f32, f32)> {
+        let set = model.pluck.set(instrument)?;
+        let bank = self
+            .banks
+            .get(PluckSet::ALL.iter().position(|each| *each == set)?)?
+            .as_ref()?;
+        bank.choose(frequency(key, 0.0), 0, f32::from(velocity.min(127)) / 127.0)
+    }
+
     /// How a recorded pluck on an `instrument` is coloured (see
     /// [`gscore_guitar::PluckColour`]). On the acoustic, fitted to the owner's microphone
     /// (2026-11-28): its top lifted on every note, a little more on a strummed one

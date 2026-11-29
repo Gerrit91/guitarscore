@@ -282,6 +282,61 @@ fn attack_at(out: &[f32], from: f32, until: f32) -> f32 {
 }
 
 #[test]
+fn a_live_recorded_pluck_is_heard_at_once() {
+    // A note played live (a MIDI input) is struck with the variant's recorded pluck too,
+    // but cannot start early: its attack comes within a few ms, not 40 ms later.
+    use gscore_guitar::{PluckBank, PluckSet};
+    let bank = PluckBank::load(PluckSet::BassFinger, RATE as u32).unwrap();
+    let (pluck, amplitude, speed) = bank.choose(41.2, 0, 0.62).unwrap();
+    let mut voice = StringVoice::new(RATE, 25.0, PluckSet::BassFinger.instrument().strings());
+    voice.set_open(41.2);
+    voice.pluck_recorded_live(
+        41.2,
+        amplitude,
+        speed,
+        pluck,
+        gscore_guitar::PluckColour::default(),
+    );
+    let mut out = vec![0.0_f32; 9_600];
+    for block in out.chunks_mut(BLOCK) {
+        voice.render(block);
+    }
+    let attack = attack_at(&out, 0.0, 0.06);
+    assert!(attack < 0.008, "attack at {:.1} ms", attack * 1000.0);
+}
+
+#[test]
+fn every_string_of_a_variant_takes_a_recorded_pluck_never_a_computed_one() {
+    // Owner, 2026-11-29: a variant sounds the same throughout, on a 7-string guitar's low B
+    // or a 6-string bass's high C as well: their notes take the nearest recorded string's
+    // pluck, retuned (never cut off by the room a pluck has).
+    use gscore_guitar::{PluckBank, PluckSet};
+    for (set, opens) in [
+        (
+            PluckSet::ElectricPick,
+            &[46.25, 61.74, 82.41, 329.63, 440.0][..],
+        ),
+        (PluckSet::SteelPick, &[61.74, 82.41, 329.63][..]),
+        (PluckSet::BassFinger, &[23.12, 30.87, 98.0, 130.81][..]),
+        (PluckSet::BassPick, &[30.87, 130.81][..]),
+    ] {
+        let bank = PluckBank::load(set, RATE as u32).unwrap();
+        for &open in opens {
+            for fret in [0_u8, 7, 15, 24] {
+                let (_, amplitude, speed) = bank
+                    .choose(open, fret, 0.62)
+                    .unwrap_or_else(|| panic!("{set:?} {open} Hz fret {fret}: no recorded pluck"));
+                assert!(amplitude.is_finite() && amplitude > 0.0);
+                assert!(
+                    (0.25..=4.0).contains(&speed),
+                    "{set:?} {open} fret {fret}: {speed}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn a_five_string_bass_low_b_plays_its_own_recorded_plucks() {
     // 2026-11-29 (owner): the low B sounded artificial. Its passes were recorded (after the
     // tab in bass1 01 and 02) but not cut into the sets, so a B note took the E string's
