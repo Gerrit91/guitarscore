@@ -7790,3 +7790,15 @@ saved sounds get their kind's style.
   note starts the SoundFont loading, whose progress bar repaints until it is done; under
   CI load that outlasted `Harness::run`'s 64 frames. That keystroke now runs one frame and
   the tests' own wait for the loading does the rest.
+
+## 2026-11-29 — Multi-bar rests stay whole under the cursor
+
+- An empty bar under the cursor used to step out of its multi-bar rest, wherever the
+  cursor went: while playing (the cursor follows the playback) the rest split bar by bar
+  as it passed, and a click into a rest cut it at a place hard to explain. Now only a bar
+  just added (the bar count grew and the cursor is on an empty bar) stays out of a rest,
+  until the cursor leaves it; while playing and in the practice view no bar does. A bar
+  in a rest is a slice of it, so the cursor and playback still cross it bar by bar.
+  Tests: `only_a_bar_just_added_is_kept_out_of_a_rest_and_only_while_editing`,
+  `only_a_bar_just_added_steps_out_of_a_multi_bar_rest`; snapshot `mixer_selected_track`
+  (the rest the cursor sits in stays whole).

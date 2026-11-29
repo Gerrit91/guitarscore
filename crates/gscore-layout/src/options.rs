@@ -52,9 +52,9 @@ pub struct LayoutOptions {
     /// Write a run of bars where every shown staff rests as one multi-bar rest (a thick
     /// bar with the number of bars above it).
     pub multi_bar_rests: bool,
-    /// The bar the editor's cursor is in. It is never folded into a multi-bar rest, so an
-    /// empty bar the user just created (or moved into) stays visible and editable. `None`
-    /// for printing and for anything that only shows the score.
+    /// A bar never folded into a multi-bar rest: the app passes an empty bar the user just
+    /// added while the cursor is in it, so it stays visible and can be filled. `None` for
+    /// printing and for anything that only shows the score.
     pub editing_measure: Option<gscore_model::MeasureIndex>,
 }
 

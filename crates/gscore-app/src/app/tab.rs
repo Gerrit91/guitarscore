@@ -80,6 +80,13 @@ pub(super) struct Tab {
     pub(super) tone_choice: std::collections::BTreeMap<usize, super::tone_picker::PickerChoice>,
     /// The cursor and revision the view last scrolled to, to scroll only on a change.
     pub(super) shown_cursor: Option<(Cursor, u64)>,
+    /// The song's bar count when the page was last drawn (`None` before the first frame):
+    /// when it grows, the empty bar the cursor lands on was just added.
+    pub(super) seen_bars: Option<usize>,
+    /// A bar just added (inserted, appended, pasted) that the cursor is still in: it stays
+    /// out of a multi-bar rest until the cursor leaves it, so it can be filled. Any other
+    /// empty bar stays folded in its rest, also under the cursor.
+    pub(super) fresh_bar: Option<gscore_model::MeasureIndex>,
     /// A bar was clicked in the song grid: the view turns to the cursor as playback turns
     /// it (its line to the top), even when the cursor was already there.
     pub(super) turn_to_cursor: bool,
@@ -171,6 +178,8 @@ impl Tab {
             tone_basis: std::collections::BTreeMap::new(),
             tone_choice: std::collections::BTreeMap::new(),
             shown_cursor: None,
+            seen_bars: None,
+            fresh_bar: None,
             turn_to_cursor: false,
             grid_keys: false,
             grid_rows: None,
