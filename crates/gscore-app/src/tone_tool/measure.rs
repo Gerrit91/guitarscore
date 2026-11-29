@@ -94,33 +94,26 @@ pub(super) struct PhraseMeasurement {
 /// power chords on the low strings, an open chord struck in quarters and a line of single
 /// notes; a bass a line of roots.
 fn phrase(kind: gscore_play::StringKind) -> Result<gscore_model::Song, String> {
-    use gscore_model::TrackIndex;
-    use gscore_model::testing::{TestNote, song_with_notes};
-    let n = TestNote::new;
+    use gscore_model::{
+        BeatIndex, BeatPosition, Fret, MeasureIndex, NoteValue, Pitch, Song, StaffIndex,
+        StringNumber, TrackIndex, VoiceIndex,
+    };
+    let error = |e: gscore_model::ModelError| e.to_string();
     let bass = kind == gscore_play::StringKind::Bass;
-    let mut beats: Vec<(u16, Vec<TestNote<'static>>)> = Vec::new();
+    // Each bar: its note value and its beats, each beat's notes as (string, fret).
+    type Bar = (u16, Vec<Vec<(u8, u8)>>);
+    let mut bars: Vec<Bar> = Vec::new();
     if bass {
-        for (string, fret) in [(4, 0), (3, 0), (2, 0), (4, 3)] {
-            for _ in 0..8 {
-                beats.push((8, vec![n(string, fret)]));
-            }
+        for root in [(4, 0), (3, 0), (2, 0), (4, 3)] {
+            bars.push((8, vec![vec![root]; 8]));
         }
     } else {
-        for chord in [
-            vec![n(6, 0), n(5, 2), n(4, 2)],
-            vec![n(5, 0), n(4, 2), n(3, 2)],
-        ] {
-            for _ in 0..8 {
-                beats.push((8, chord.clone()));
-            }
+        for chord in [vec![(6, 0), (5, 2), (4, 2)], vec![(5, 0), (4, 2), (3, 2)]] {
+            bars.push((8, vec![chord; 8]));
         }
-        for _ in 0..4 {
-            beats.push((
-                4,
-                vec![n(6, 3), n(5, 2), n(4, 0), n(3, 0), n(2, 0), n(1, 3)],
-            ));
-        }
-        for (string, fret) in [
+        let open_g = vec![(6, 3), (5, 2), (4, 0), (3, 0), (2, 0), (1, 3)];
+        bars.push((4, vec![open_g; 4]));
+        let line = [
             (3, 2),
             (3, 4),
             (2, 2),
@@ -129,15 +122,10 @@ fn phrase(kind: gscore_play::StringKind) -> Result<gscore_model::Song, String> {
             (1, 2),
             (1, 3),
             (1, 5),
-        ] {
-            beats.push((8, vec![n(string, fret)]));
-        }
+        ];
+        bars.push((8, line.iter().map(|&note| vec![note]).collect()));
     }
-    let borrowed: Vec<(u16, &[TestNote<'_>])> = beats
-        .iter()
-        .map(|(value, notes)| (*value, notes.as_slice()))
-        .collect();
-    let mut song = song_with_notes(&borrowed).map_err(|e| e.to_string())?;
+    let mut song = Song::new_score().map_err(error)?;
     let at = TrackIndex::new(0);
     let program = match kind {
         gscore_play::StringKind::Nylon => 24,
@@ -145,20 +133,42 @@ fn phrase(kind: gscore_play::StringKind) -> Result<gscore_model::Song, String> {
         gscore_play::StringKind::Electric => 27,
         gscore_play::StringKind::Bass => 33,
     };
-    let _ = song
-        .set_track_program(at, program)
-        .map_err(|e| e.to_string())?;
-    let _ = song.set_track_volume(at, 127).map_err(|e| e.to_string())?;
+    let _ = song.set_track_program(at, program).map_err(error)?;
+    let _ = song.set_track_volume(at, 127).map_err(error)?;
     if bass {
-        let _ = song.set_track_strings(at, 4).map_err(|e| e.to_string())?;
-        for (string, pitch) in (1_u8..).zip(gscore_model::testing::BASS_4) {
-            let string = gscore_model::StringNumber::new(string).map_err(|e| e.to_string())?;
-            let pitch =
-                gscore_model::Pitch::new(pitch.unsigned_abs()).map_err(|e| e.to_string())?;
+        let _ = song.set_track_strings(at, 4).map_err(error)?;
+        // E1 A1 D2 G2, highest string first.
+        for (string, pitch) in (1_u8..).zip([43_u8, 38, 33, 28]) {
+            let string = StringNumber::new(string).map_err(error)?;
+            let pitch = Pitch::new(pitch).map_err(error)?;
             let _ = song
                 .set_track_string_pitch(at, string, pitch)
-                .map_err(|e| e.to_string())?;
+                .map_err(error)?;
         }
+    }
+    for (measure, (value, beats)) in bars.iter().enumerate() {
+        let measure = MeasureIndex::new(measure);
+        if measure.get() > 0 {
+            let _ = song.insert_measure(measure).map_err(error)?;
+        }
+        let position = |beat: usize| BeatPosition {
+            track: at,
+            staff: StaffIndex::new(0),
+            measure,
+            voice: VoiceIndex::new(0),
+            beat: BeatIndex::new(beat),
+        };
+        let length = NoteValue::new(*value, 0, None).map_err(error)?;
+        for (beat, notes) in beats.iter().enumerate() {
+            let _ = song.insert_beat(position(beat), length).map_err(error)?;
+            for &(string, fret) in notes {
+                let string = StringNumber::new(string).map_err(error)?;
+                let fret = Fret::new(fret).map_err(error)?;
+                let _ = song.set_note(position(beat), string, fret).map_err(error)?;
+            }
+        }
+        // The rests the new bar came with now follow the phrase's beats.
+        while song.delete_beat(position(beats.len())).is_ok() {}
     }
     Ok(song)
 }
@@ -210,4 +220,29 @@ pub(super) fn measure_phrase(
         peak_db: 20.0 * peak.max(1e-9).log10(),
         skipped,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_reference_phrases_are_four_whole_bars() {
+        use gscore_play::StringKind;
+        for kind in [
+            StringKind::Nylon,
+            StringKind::Steel,
+            StringKind::Electric,
+            StringKind::Bass,
+        ] {
+            let song = phrase(kind).expect("the phrase builds");
+            assert_eq!(song.measure_count(), 4, "{kind:?}");
+            assert!(song.issues().is_empty(), "{kind:?}: {:?}", song.issues());
+            let track = song
+                .track(gscore_model::TrackIndex::new(0))
+                .expect("the phrase's track");
+            let strings = if kind == StringKind::Bass { 4 } else { 6 };
+            assert_eq!(track.string_count(), strings, "{kind:?}");
+        }
+    }
 }
