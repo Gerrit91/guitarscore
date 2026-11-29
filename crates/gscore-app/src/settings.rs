@@ -608,6 +608,7 @@ impl ReverbBus {
             crate::chain_settings::BlockChoice::Empty
                 | crate::chain_settings::BlockChoice::Room
                 | crate::chain_settings::BlockChoice::Reverb
+                | crate::chain_settings::BlockChoice::Plugin
         ) {
             self.block =
                 crate::chain_settings::BlockSetting::of(crate::chain_settings::BlockChoice::Reverb);
@@ -664,6 +665,7 @@ impl CompressorBus {
             self.block.choice,
             crate::chain_settings::BlockChoice::Empty
                 | crate::chain_settings::BlockChoice::Compressor
+                | crate::chain_settings::BlockChoice::Plugin
         ) {
             self.block = crate::chain_settings::BlockSetting::of(
                 crate::chain_settings::BlockChoice::Compressor,
@@ -711,7 +713,9 @@ impl ChorusBus {
         self.level = self.level.min(127);
         if !matches!(
             self.block.choice,
-            crate::chain_settings::BlockChoice::Empty | crate::chain_settings::BlockChoice::Chorus
+            crate::chain_settings::BlockChoice::Empty
+                | crate::chain_settings::BlockChoice::Chorus
+                | crate::chain_settings::BlockChoice::Plugin
         ) {
             self.block =
                 crate::chain_settings::BlockSetting::of(crate::chain_settings::BlockChoice::Chorus);

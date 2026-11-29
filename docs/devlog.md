@@ -8163,3 +8163,15 @@ saved sounds get their kind's style.
 - Open: the mixer buses (reverb, compressor, chorus) still offer no plugin; their
   sanitisers keep only their own effect. A bus plugin's latency is not in the export
   offset yet (the same open item as before for buses).
+
+## 2026-11-29 — Plugins on the mixer buses, and the end of step 2
+
+- The reverb, compressor and chorus buses offer a Plugin block now. Each bus window has a
+  Plugin choice beside its own effects, shows the parameter view and editor, keeps the
+  state in the song's bus (one undo step), and Restart makes that bus's chain again; an
+  export prepares bus plugins with controls of its own (not the live ones).
+- With the master and drum parts from the entry above, every chain of the sound plan (a
+  track, a drum part, a bus and the master) can hold a plugin. Tests:
+  `a_master_or_part_chain_runs_its_plugin_block` also prepares a bus block.
+- Open from step 2: a bus or master plugin's latency in the export offset (the master's is
+  added; a bus's is not), plugins on a drum part in the export offset, and the owner's ear.

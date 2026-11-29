@@ -1873,8 +1873,7 @@ pub(super) fn board(
                     }
                     // A Plugin block's own window, one click away (the same window opens
                     // in the parameter view; here it is reachable without selecting it).
-                    // Only a board that may hold plugins has one: a part's or the
-                    // master's chain has no plugin host behind it yet.
+                    // Only a board whose places offer plugins has one.
                     if plugins.is_some()
                         && let Some(plugin) = block.and_then(|block| block.plugin.as_ref())
                     {

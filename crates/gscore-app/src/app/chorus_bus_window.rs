@@ -8,7 +8,8 @@ use egui::{Margin, Pos2, RichText, vec2};
 use super::GuitarScoreApp;
 use super::sound_chain::block_knobs;
 use super::style;
-use crate::chain_settings::{BlockChoice, BlockSetting};
+use crate::chain_settings::{BlockChoice, BlockSetting, ChainSetting};
+use crate::plugins::Owner;
 
 /// Width of the window's content.
 const WIDTH: f32 = 620.0;
@@ -19,13 +20,19 @@ const WINDOW_ID: &str = "gscore_chorus_bus";
 #[derive(Debug)]
 pub(super) struct ChorusBusWindow {
     pos: Option<Pos2>,
+    plugin_filter: String,
+    plugin_choosing: bool,
 }
 
 impl GuitarScoreApp {
     /// Opens the chorus bus's window (from the mixer's bus strip).
     pub(super) fn open_chorus_bus_window(&mut self) {
         if self.chorus_bus_window.is_none() {
-            self.chorus_bus_window = Some(ChorusBusWindow { pos: None });
+            self.chorus_bus_window = Some(ChorusBusWindow {
+                pos: None,
+                plugin_filter: String::new(),
+                plugin_choosing: false,
+            });
         }
     }
 
@@ -41,6 +48,34 @@ impl GuitarScoreApp {
             .get_or_insert_with(|| style::centered_window_pos(ctx, size));
         let bus = self.song_buses().chorus.unwrap_or_default();
         let mut block = bus.block.clone();
+        let plugin_offer = self.plugin_offer();
+        let mut bus_chain = ChainSetting::default();
+        if let Some(slot) = bus_chain.blocks.first_mut() {
+            *slot = block.clone();
+        }
+        let plugin_panel = (block.choice == BlockChoice::Plugin)
+            .then(|| {
+                self.plugin_panel(
+                    Owner::bus(gscore_audio::Bus::Chorus, 0),
+                    &bus_chain,
+                    0,
+                    window.plugin_choosing,
+                )
+            })
+            .flatten();
+        if plugin_panel.is_none() {
+            window.plugin_choosing = false;
+        }
+        if plugin_panel
+            .as_ref()
+            .is_some_and(super::plugin_view::PluginPanel::waiting)
+        {
+            ctx.request_repaint_after(std::time::Duration::from_millis(100));
+        }
+        let mut plugin_restart = false;
+        let mut plugin_rescan = false;
+        let mut plugin_manage = false;
+        let mut plugin_editor: Option<bool> = None;
         // What the window asked for: another kind of block (the bus is prepared again) or
         // just knobs (sent to the running one).
         let mut rebuilt = false;
@@ -97,10 +132,46 @@ impl GuitarScoreApp {
                                     rebuilt = true;
                                 }
                             }
+                            let plugin = ui
+                                .add_enabled(
+                                    plugin_offer.usable || plugin_offer.scanning,
+                                    egui::Button::selectable(
+                                        block.choice == BlockChoice::Plugin,
+                                        "Plugin",
+                                    ),
+                                )
+                                .on_hover_text(plugin_offer.tip());
+                            if plugin.clicked() && block.choice != BlockChoice::Plugin {
+                                block = BlockSetting::of(BlockChoice::Plugin);
+                                rebuilt = true;
+                            }
                         });
                         ui.add_space(4.0);
-                        let moved = block_knobs(ui, &mut block, true, 0.0, None);
-                        rebuilt |= moved.rebuild;
+                        if block.choice == BlockChoice::Plugin {
+                            if let Some(panel) = &plugin_panel {
+                                let edit = super::plugin_view::show(
+                                    ui,
+                                    &bus_chain,
+                                    panel,
+                                    &mut window.plugin_filter,
+                                );
+                                if let Some(changed_chain) = edit.chain
+                                    && let Some(slot) = changed_chain.blocks.first()
+                                {
+                                    block = slot.clone();
+                                }
+                                plugin_rescan |= edit.rescan;
+                                plugin_manage |= edit.manage;
+                                plugin_restart |= edit.restart;
+                                plugin_editor = edit.editor;
+                                if let Some(choosing) = edit.choosing {
+                                    window.plugin_choosing = choosing;
+                                }
+                            }
+                        } else {
+                            let moved = block_knobs(ui, &mut block, true, 0.0, None);
+                            rebuilt |= moved.rebuild;
+                        }
                         ui.add_space(6.0);
                         ui.separator();
                         ui.horizontal(|ui| {
@@ -129,6 +200,23 @@ impl GuitarScoreApp {
         };
         if rebuilt || edited != bus {
             self.set_song_chorus_bus(edited);
+        }
+        if let Some(open) = plugin_editor {
+            let owner = Owner::bus(gscore_audio::Bus::Chorus, 0);
+            if open {
+                self.open_plugin_editor(owner, "Plugin", "Chorus bus", ctx);
+            } else {
+                self.playback.plugins().close_editor(owner);
+            }
+        }
+        if plugin_restart {
+            self.playback.restart_bus(gscore_audio::Bus::Chorus);
+        }
+        if plugin_rescan {
+            self.playback.plugins().rescan();
+        }
+        if plugin_manage {
+            self.plugin_list = true;
         }
         // Escape closes the window the user is looking at (a popup or a text field gets it
         // first).

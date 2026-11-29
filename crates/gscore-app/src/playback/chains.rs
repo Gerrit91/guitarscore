@@ -1000,8 +1000,8 @@ impl Playback {
     /// block: a reverb or a room, a compressor, or nothing.
     fn bus_parts(
         &mut self,
-        which: gscore_audio::Bus,
         block: &BlockSetting,
+        owner: Option<Owner>,
     ) -> (ChainSpec, [BlockSettings; BLOCKS]) {
         let mut settings = [BlockSettings::default(); BLOCKS];
         if let Some(slot) = settings.first_mut() {
@@ -1046,7 +1046,7 @@ impl Playback {
             BlockChoice::Plugin => block
                 .plugin
                 .as_ref()
-                .and_then(|plugin| self.plugins.block_kind(plugin, Some(Owner::bus(which, 0)))),
+                .and_then(|plugin| self.plugins.block_kind(plugin, owner)),
         };
         if let Some(slot) = spec.blocks.first_mut() {
             *slot = prepared;
@@ -1061,7 +1061,7 @@ impl Playback {
             return;
         }
         let structure = (block.choice, block.file.clone());
-        let (spec, settings) = self.bus_parts(which, block);
+        let (spec, settings) = self.bus_parts(block, Some(Owner::bus(which, 0)));
         let knobs = gscore_audio::ChainKnobs {
             settings,
             output_db: 0.0,
@@ -1107,6 +1107,20 @@ impl Playback {
     }
 
     /// Makes the master's chain again (a plugin that crashed, or asked to restart).
+    /// Makes a bus's chain again (a plugin that crashed, or asked to restart).
+    pub(crate) fn restart_bus(&mut self, which: gscore_audio::Bus) {
+        match which {
+            gscore_audio::Bus::Reverb => self.reverb_sent.sent = false,
+            gscore_audio::Bus::Compressor => self.compressor_sent.sent = false,
+            gscore_audio::Bus::Chorus => self.chorus_sent.sent = false,
+        }
+        match which {
+            gscore_audio::Bus::Reverb => self.send_reverb_bus(),
+            gscore_audio::Bus::Compressor => self.send_compressor_bus(),
+            gscore_audio::Bus::Chorus => self.send_chorus_bus(),
+        }
+    }
+
     pub(crate) fn restart_master_chain(&mut self) {
         self.master_sent = None;
         self.send_master_chain();
@@ -1284,12 +1298,9 @@ impl Playback {
         let compressor = self.compressor_bus.clone();
         let chorus = self.chorus_bus.clone();
         let master = self.master_chain.clone();
-        let (reverb_spec, reverb_settings) =
-            self.bus_parts(gscore_audio::Bus::Reverb, &reverb.block);
-        let (comp_spec, comp_settings) =
-            self.bus_parts(gscore_audio::Bus::Compressor, &compressor.block);
-        let (chorus_spec, chorus_settings) =
-            self.bus_parts(gscore_audio::Bus::Chorus, &chorus.block);
+        let (reverb_spec, reverb_settings) = self.bus_parts(&reverb.block, None);
+        let (comp_spec, comp_settings) = self.bus_parts(&compressor.block, None);
+        let (chorus_spec, chorus_settings) = self.bus_parts(&chorus.block, None);
         let master_spec = self.chain_spec(None, &master);
         let master_settings = {
             let mut settings = [BlockSettings::default(); BLOCKS];
@@ -1448,6 +1459,15 @@ mod tests {
                 "{owner:?}"
             );
         }
+        // A mixer bus holds one block, prepared apart from a track's chain.
+        let Some(block) = chain.blocks.first() else {
+            return;
+        };
+        let (spec, _) = playback.bus_parts(block, Some(Owner::bus(gscore_audio::Bus::Reverb, 0)));
+        assert!(matches!(
+            spec.blocks.first(),
+            Some(Some(BlockKind::External(_)))
+        ));
     }
 
     #[test]
