@@ -61,7 +61,9 @@ impl Chain {
                         *sample = 0.0;
                     }
                 }
-                instance.0.process(left, right);
+                // A plugin's place blends it with the dry sound by its mix knob (kept with
+                // the impulse knobs, as for a Cab: 1, only the plugin, unless turned).
+                instance.process(left, right, settings.impulse.mix);
                 stereo = true;
             }
             start = end.saturating_add(1);

@@ -54,8 +54,99 @@ impl PartialEq for External {
     }
 }
 
-/// A running instance inside a chain.
-pub(crate) struct Instance(pub(crate) Box<dyn ExternalBlock>);
+/// The longest latency (frames) the dry sound waits for when a block is blended with it;
+/// a block later than this is blended a little early.
+const MAX_DRY_DELAY: usize = 8192;
+
+/// How many frames go through the block at a time while it is blended with the dry sound
+/// (its dry copy waits on the stack).
+const MIX_CHUNK: usize = 256;
+
+/// `index` wrapped around a ring of `room` places (0 for an empty ring).
+fn wrap(index: usize, room: usize) -> usize {
+    index.checked_rem(room).unwrap_or(0)
+}
+
+/// A running instance inside a chain, and its dry sound: the input of the last
+/// `MAX_DRY_DELAY + MIX_CHUNK` frames, so the dry sound can be delayed by the block's
+/// latency and blended with what comes out of it in step.
+pub(crate) struct Instance {
+    pub(crate) block: Box<dyn ExternalBlock>,
+    dry: [Vec<f32>; 2],
+    /// Where the next input frame is written in `dry`.
+    at: usize,
+}
+
+impl Instance {
+    /// An instance of `block`: its dry sound's room is made here, off the audio thread.
+    pub(crate) fn new(block: Box<dyn ExternalBlock>) -> Self {
+        let room = MAX_DRY_DELAY.saturating_add(MIX_CHUNK);
+        Instance {
+            block,
+            dry: [vec![0.0; room], vec![0.0; room]],
+            at: 0,
+        }
+    }
+
+    /// Runs `left` and `right` through the block, blended with the dry sound: `mix` 1 is
+    /// only the block (the default), 0 only the dry sound, delayed as late as the block's
+    /// so the two stay together. No allocation.
+    pub(crate) fn process(&mut self, left: &mut [f32], right: &mut [f32], mix: f32) {
+        let mix = if mix.is_finite() {
+            mix.clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        if mix >= 1.0 {
+            // Only the block: its whole buffer at once, the dry sound kept for when the mix
+            // is turned down (else the dry side would start with stale sound).
+            self.remember(left, right);
+            self.block.process(left, right);
+            return;
+        }
+        for (left, right) in left.chunks_mut(MIX_CHUNK).zip(right.chunks_mut(MIX_CHUNK)) {
+            let start = self.at;
+            self.remember(left, right);
+            self.block.process(left, right);
+            let room = self.dry[0].len();
+            let delay = usize::try_from(self.block.latency())
+                .unwrap_or(usize::MAX)
+                .min(MAX_DRY_DELAY);
+            // The dry frame that went in `delay` frames before each one that comes out.
+            let mut from = wrap(start.saturating_add(room).saturating_sub(delay), room);
+            for (l, r) in left.iter_mut().zip(right.iter_mut()) {
+                let dry_l = self.dry[0].get(from).copied().unwrap_or(0.0);
+                let dry_r = self.dry[1].get(from).copied().unwrap_or(0.0);
+                *l = *l * mix + dry_l * (1.0 - mix);
+                *r = *r * mix + dry_r * (1.0 - mix);
+                from = wrap(from.saturating_add(1), room);
+            }
+        }
+    }
+
+    /// Writes `left` and `right` into the dry sound's ring.
+    fn remember(&mut self, left: &[f32], right: &[f32]) {
+        let room = self.dry[0].len();
+        let [dry_l, dry_r] = &mut self.dry;
+        for (l, r) in left.iter().zip(right) {
+            if let Some(slot) = dry_l.get_mut(self.at) {
+                *slot = *l;
+            }
+            if let Some(slot) = dry_r.get_mut(self.at) {
+                *slot = *r;
+            }
+            self.at = wrap(self.at.saturating_add(1), room);
+        }
+    }
+
+    /// Forgets the sound so far, the block's and the dry sound's.
+    pub(crate) fn reset(&mut self) {
+        self.block.reset();
+        for side in &mut self.dry {
+            side.fill(0.0);
+        }
+    }
+}
 
 impl fmt::Debug for Instance {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

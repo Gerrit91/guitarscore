@@ -179,3 +179,114 @@ fn reset_reaches_the_block_and_equal_keys_are_equal_blocks() {
     let other = BlockKind::External(External(Arc::new(Source(probe, "other"))));
     assert_ne!(kind, other);
 }
+
+#[test]
+fn the_mix_blends_the_block_with_the_dry_sound() {
+    // The block silences the left side and turns the right one over.
+    let (_, kind) = probe(0.0);
+    let mut settings = [BlockSettings::default(); BLOCKS];
+    assert!(
+        (settings[0].impulse.mix - 1.0).abs() < 1e-6,
+        "only the block by default"
+    );
+    settings[0].impulse.mix = 0.25;
+    let mut chain = spec([Some(kind), None, None, None, None])
+        .prepare(RATE)
+        .instance(&settings, 0.0);
+    // Longer than one of the blend's chunks.
+    let (mut left, mut right) = (vec![0.4; 600], vec![0.4; 600]);
+    chain.process_stereo(&mut left, &mut right);
+    // A quarter of the block, three quarters of the dry sound.
+    assert!(
+        left.iter().all(|&s| (s - 0.3).abs() < 1e-6),
+        "{:?}",
+        &left[..4]
+    );
+    assert!(
+        right.iter().all(|&s| (s - 0.2).abs() < 1e-6),
+        "{:?}",
+        &right[..4]
+    );
+}
+
+/// Plays its input `LATE` frames late, and says so.
+struct LateBlock {
+    line: Vec<f32>,
+}
+
+const LATE: usize = 300;
+
+impl ExternalBlock for LateBlock {
+    fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
+        for (l, r) in left.iter_mut().zip(right.iter_mut()) {
+            self.line.push(*l);
+            let out = self.line.remove(0);
+            *l = out;
+            *r = out;
+        }
+    }
+
+    fn reset(&mut self) {
+        self.line.fill(0.0);
+    }
+
+    fn latency(&self) -> u32 {
+        LATE as u32
+    }
+}
+
+struct LateSource;
+
+impl ExternalSource for LateSource {
+    fn key(&self) -> &str {
+        "late"
+    }
+
+    fn instance(&self, _rate: u32) -> Option<Box<dyn ExternalBlock>> {
+        Some(Box::new(LateBlock {
+            line: vec![0.0; LATE],
+        }))
+    }
+}
+
+#[test]
+fn the_dry_sound_waits_for_a_late_block() {
+    let kind = BlockKind::External(External(Arc::new(LateSource)));
+    let mut settings = [BlockSettings::default(); BLOCKS];
+    settings[0].impulse.mix = 0.5;
+    let mut chain = spec([Some(kind), None, None, None, None])
+        .prepare(RATE)
+        .instance(&settings, 0.0);
+    let mut left = vec![0.0_f32; 1024];
+    left[10] = 1.0;
+    let mut right = left.clone();
+    chain.process_stereo(&mut left, &mut right);
+    // Block and dry sound come out together, at the block's latency: one whole click, no
+    // early dry one.
+    for (i, (&l, &r)) in left.iter().zip(&right).enumerate() {
+        let expected = if i == 10 + LATE { 1.0 } else { 0.0 };
+        assert!((l - expected).abs() < 1e-6, "left {i}: {l}");
+        assert!((r - expected).abs() < 1e-6, "right {i}: {r}");
+    }
+}
+
+#[test]
+fn turning_the_mix_down_while_playing_finds_the_dry_sound_ready() {
+    let kind = BlockKind::External(External(Arc::new(LateSource)));
+    let mut settings = [BlockSettings::default(); BLOCKS];
+    let mut chain = spec([Some(kind), None, None, None, None])
+        .prepare(RATE)
+        .instance(&settings, 0.0);
+    let ramp: Vec<f32> = (0..512).map(|i| i as f32 / 512.0).collect();
+    let (mut left, mut right) = (ramp.clone(), ramp.clone());
+    chain.process_stereo(&mut left, &mut right);
+    settings[0].impulse.mix = 0.0;
+    chain.set_settings(&settings);
+    let (mut left, mut right) = (vec![0.0_f32; 64], vec![0.0_f32; 64]);
+    chain.process_stereo(&mut left, &mut right);
+    // Only the dry sound, `LATE` frames late: the ramp's frames from 512 - LATE on.
+    for (i, &l) in left.iter().enumerate() {
+        let expected = ramp[512 - LATE + i];
+        assert!((l - expected).abs() < 1e-6, "{i}: {l} against {expected}");
+    }
+}

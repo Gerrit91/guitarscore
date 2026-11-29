@@ -195,7 +195,9 @@ impl PreparedChain {
             Some(PreparedBlock::External(external)) => external
                 .0
                 .instance(self.sample_rate)
-                .map_or(Block::Empty, |instance| Block::External(Instance(instance))),
+                .map_or(Block::Empty, |instance| {
+                    Block::External(Instance::new(instance))
+                }),
         });
         let mut chain = Chain {
             rate,
@@ -361,7 +363,7 @@ impl Chain {
     pub fn set_offline(&mut self, offline: bool) {
         for block in &mut self.blocks {
             if let Block::External(instance) = block {
-                instance.0.set_offline(offline);
+                instance.block.set_offline(offline);
             }
         }
     }
@@ -373,7 +375,7 @@ impl Chain {
             .iter()
             .zip(&self.settings)
             .filter_map(|(block, settings)| match block {
-                Block::External(instance) if !settings.bypass => Some(instance.0.latency()),
+                Block::External(instance) if !settings.bypass => Some(instance.block.latency()),
                 _ => None,
             })
             .fold(0, u32::saturating_add)
@@ -452,7 +454,7 @@ impl Chain {
                         filter.reset();
                     }
                 }
-                Block::External(instance) => instance.0.reset(),
+                Block::External(instance) => instance.reset(),
             }
         }
         self.quiet = usize::MAX;

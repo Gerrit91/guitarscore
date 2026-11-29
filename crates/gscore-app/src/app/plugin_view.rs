@@ -269,6 +269,9 @@ pub(super) fn show(
             }
         });
     });
+    if let Some(changed) = mix_knob(ui, chain, panel.place) {
+        edit.chain = Some(changed);
+    }
     if let Err(why) = &panel.editor {
         ui.label(RichText::new(format!("Its editor could not open: {why}")).color(tokens.mute));
     }
@@ -320,6 +323,40 @@ pub(super) fn show(
         }
     }
     edit
+}
+
+/// The block's Mix knob: how much of the plugin is heard against the dry sound (1, only
+/// the plugin, as a plugin plays by default). The chain with the new mix, if it moved.
+fn mix_knob(ui: &mut egui::Ui, chain: &ChainSetting, place: usize) -> Option<ChainSetting> {
+    let block = chain.blocks.get(place)?;
+    let mut mix = block.mix;
+    let moved = ui
+        .horizontal(|ui| {
+            super::string_sound::round_knob(
+                ui,
+                &mut mix,
+                gscore_guitar::knob_ranges::MIX,
+                "Mix",
+                "",
+                1.0,
+                false,
+                "How much of the plugin is heard: 1 only the plugin, 0.5 the dry sound \
+                 blended back in, 0 only the dry sound. The dry sound waits as long as the \
+                 plugin's latency, so the two stay together.",
+            )
+            .changed
+        })
+        .inner;
+    if !moved {
+        return None;
+    }
+    let mut changed = chain.clone();
+    let slot = changed.blocks.get_mut(place)?;
+    slot.mix = mix.clamp(
+        gscore_guitar::knob_ranges::MIX.0,
+        gscore_guitar::knob_ranges::MIX.1,
+    );
+    Some(changed)
 }
 
 /// A one-line filter with a clear button.
@@ -465,6 +502,65 @@ fn params(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_mix_knob_blends_a_plugin_with_the_dry_sound() {
+        use crate::chain_settings::{BlockSetting, PluginBlock};
+        use egui_kittest::kittest::Queryable as _;
+
+        let mut chain = ChainSetting::default();
+        let mut block = BlockSetting::of(BlockChoice::Plugin);
+        block.plugin = Some(Box::new(PluginBlock {
+            name: "Hall".into(),
+            ..PluginBlock::default()
+        }));
+        if let Some(slot) = chain.blocks.get_mut(1) {
+            *slot = block;
+        }
+        // A plugin plays alone (as before there was a Mix knob) until it is turned.
+        assert!(
+            chain
+                .blocks
+                .get(1)
+                .is_some_and(|b| (b.mix - 1.0).abs() < 1e-6)
+        );
+        let panel = PluginPanel {
+            place: 1,
+            problem: None,
+            // Not waiting (a spinner would keep the test drawing).
+            view: Some(Found::Failed("no host in this test".into())),
+            installed: None,
+            hidden: Vec::new(),
+            off: false,
+            editor: Ok(false),
+        };
+        let mut harness = egui_kittest::Harness::builder()
+            .with_size(vec2(700.0, 300.0))
+            .build_ui_state(
+                move |ui, edited: &mut Option<ChainSetting>| {
+                    let base = edited.clone().unwrap_or_else(|| chain.clone());
+                    let mut filter = String::new();
+                    if let Some(changed) = show(ui, &base, &panel, &mut filter).chain {
+                        *edited = Some(changed);
+                    }
+                },
+                None,
+            );
+        harness.run();
+        harness.get_by_label("Mix value").click();
+        harness.run();
+        harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+        harness.get_by_label("Mix value").type_text("0.4");
+        harness.run();
+        harness.key_press(egui::Key::Enter);
+        harness.run();
+        let mix = harness
+            .state()
+            .as_ref()
+            .and_then(|chain| chain.blocks.get(1))
+            .map(|block| block.mix);
+        assert!(mix.is_some_and(|mix| (mix - 0.4).abs() < 1e-6), "{mix:?}");
+    }
 
     #[test]
     fn the_filter_matches_every_word_in_any_case() {
