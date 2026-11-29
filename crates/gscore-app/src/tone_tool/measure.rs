@@ -90,7 +90,7 @@ pub(super) struct PhraseMeasurement {
 }
 
 /// Single notes to play instead of the reference phrase (`tones render --notes`), to hear
-/// one string and fret alone: each a half note, at `dynamic` (the default dynamic when
+/// one string and fret alone: each a whole note (two seconds), at `dynamic` (the default dynamic when
 /// `None`).
 #[derive(Debug, Clone, Default)]
 pub(super) struct Notes {
@@ -117,8 +117,9 @@ fn phrase(
     let mut bars: Vec<Bar> = Vec::new();
     let custom = notes;
     if let Some(notes) = notes {
-        for pair in notes.notes.chunks(2) {
-            bars.push((2, pair.iter().map(|&note| vec![note]).collect()));
+        // Each a whole bar, so it rings out.
+        for &note in &notes.notes {
+            bars.push((1, vec![vec![note]]));
         }
     } else if bass {
         for root in [(4, 0), (3, 0), (2, 0), (4, 3)] {

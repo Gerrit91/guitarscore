@@ -108,7 +108,7 @@ Commands:
       Each built-in tone (or the one named, or those of one kind: nylon, steel, electric,
       bass) playing its kind's reference phrase, the one `normalize` levels on, into
       DIR/NAME.wav: to hear the tones side by side. --notes plays these single notes
-      instead (STRING:FRET, string 1 the highest, each a half note), at --dynamic (ppp to
+      instead (STRING:FRET, string 1 the highest, each a whole note), at --dynamic (ppp to
       fff; default mf), to hear one string and fret alone.
   check [--file FILE]
       Validate the embedded library (every tone under its program's fixed name, family

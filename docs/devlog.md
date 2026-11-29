@@ -7862,3 +7862,20 @@ saved sounds get their kind's style.
   even), and `tones normalize` levels acoustic tones (steel, nylon) 3.5 dB above the target
   (`ACOUSTIC_TARGET_LIFT_DB`). Steel Fingerpicked output +3.0 dB, Nylon Classical -2.1 dB.
   The True Colors acoustic now measures -19.2 LUFS at 0 dB.
+
+## 2026-11-29 — Acoustic: the second vibration's highs fade sooner (open issue left)
+
+- Owner: a "resonation, like rattling" as acoustic notes ring out. Rendered long notes with
+  the computed strike showed each partial above the 4th dipping and swelling by 8-17 dB:
+  the string's second vibration (share 0.75 on the steel strings) has its own decay, so
+  its loss filter delays each partial a little differently and the two beat; on the
+  acoustic's long, bright top that lasted the whole note. Electric (second 0.05) and bass
+  (dark top) showed nothing audible.
+- On strings heard at the bridge (no magnetic pickup: steel, nylon) the second
+  vibration's highs now decay at 0.15 of the first's (was 0.6, kept for the others):
+  rendered, every partial decays smoothly. The owner heard it a bit better.
+- Open: on two natural harmonics let ring (True Colors bars 11-12) the owner still hears
+  a high rattle. Tried without effect to the ear: string detune off, half inharmonicity,
+  top dying faster, a softer and darker harmonic (the harmonic's partials 6-8 down from
+  -12 to -30 dB, measured). Left for later at the owner's word.
+- `tones render --notes` plays each note for a whole bar, so it rings out.

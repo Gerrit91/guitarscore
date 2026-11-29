@@ -157,6 +157,15 @@ const HARDEST: f32 = 12_000.0;
 /// The second vibration's decay against the first's: its fundamental and its highs.
 const SECOND_DECAY: f32 = 0.45;
 const SECOND_HIGH_DECAY: f32 = 0.6;
+/// The same for the highs of a string heard at its bridge (an acoustic: no magnetic
+/// pickup), whose bridge on a soundboard takes the second vibration's highs much sooner.
+/// The two vibrations' loss filters delay each partial a little differently, so their
+/// partials sit a little apart and beat; on the acoustic's long, bright top that lasted
+/// the whole note, the partials swelling and dipping by 8-17 dB as it rang out: a
+/// "resonation, like rattling" (owner, 2026-11-29). Dying this soon, the beating stays in
+/// the attack, as a real string's shimmer. (The owner heard it a bit better; a rattle
+/// on two harmonics let ring in bars 11-12 of True Colors is still open.)
+const SECOND_HIGH_DECAY_AT_BRIDGE: f32 = 0.15;
 /// The bridge force is scaled to the swing's level at this frequency, Hz.
 const BRIDGE_AT: f32 = 1_000.0;
 /// A palm-muted note's bridge mix is levelled to the ringing one's at this frequency, Hz.
@@ -1205,7 +1214,12 @@ impl StringVoice {
         let second = Tuning {
             frequency: frequency * (self.model.detune / 1200.0).exp2(),
             decay: self.decay * SECOND_DECAY,
-            high_decay: self.high_decay * SECOND_HIGH_DECAY,
+            high_decay: self.high_decay
+                * if self.model.pickup == Pickup::None {
+                    SECOND_HIGH_DECAY_AT_BRIDGE
+                } else {
+                    SECOND_HIGH_DECAY
+                },
             ..first
         };
         let [first_loop, second_loop] = &mut self.loops;
