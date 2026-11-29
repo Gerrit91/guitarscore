@@ -3456,7 +3456,9 @@ fn the_song_grid_stripes_can_be_switched_on_in_the_settings() {
     );
     harness.get_by_label("Close Settings").click();
     harness.run();
-    harness.snapshot("grid_with_stripes");
+    // Anti-aliased edges differ a little between GPUs: on the CI runner a few pixels are
+    // off by up to 1.5 (YIQ distance), none above 2.
+    harness.snapshot_options("grid_with_stripes", &curve_tolerance());
 }
 
 #[test]
@@ -4748,7 +4750,9 @@ fn a_drum_tracks_window_edits_the_kits_parts() {
     harness.get_by_label("Kick").click();
     harness.run();
     harness.get_by_label("Block 1: +");
-    harness.snapshot("sound_chain_drum_kick");
+    // Anti-aliased edges differ a little between GPUs: on the CI runner a few pixels are
+    // off by up to 1.5 (YIQ distance), none above 2.
+    harness.snapshot_options("sound_chain_drum_kick", &curve_tolerance());
     // A block added to the kick is the kick's tone in the song from then on (an edit with
     // undo), and this machine's kit keeps its own.
     harness.get_by_label("Block 1: +").click();
