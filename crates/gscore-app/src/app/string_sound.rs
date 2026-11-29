@@ -276,11 +276,14 @@ impl StringsTab {
 }
 
 /// The knobs of one kind of string: the group of the chosen tab (`tab`, which the tabs on
-/// top change; the Kind tab's choice is the caller's). Returns whether any moved.
+/// top change; the Kind tab's choice is the caller's). With `recorded` plucks playing the
+/// picked notes, the knobs those ignore are greyed, with a note why. Returns whether any
+/// moved.
 pub(super) fn sound_knobs(
     ui: &mut egui::Ui,
     sound: &mut StringSound,
     tab: &mut StringsTab,
+    recorded: bool,
 ) -> bool {
     let mut changed = false;
     let items: Vec<(&str, &str, &str, bool)> = StringsTab::ALL
@@ -298,101 +301,20 @@ pub(super) fn sound_knobs(
     }
     ui.add_space(4.0);
     let tab = *tab;
-    group(ui, tab, StringsTab::Strike, |ui| {
-        changed |= round_knob(
-            ui,
-            &mut sound.pick_position,
-            ranges::PICK_POSITION,
-            "Pick position",
-            "",
-            0.2,
-            false,
-            "Where the pick strikes, as a share of the string from the bridge: near the \
-             bridge is thin and twangy, toward the middle round and hollow.",
-        )
-        .changed;
-        changed |= spot_choice(ui, sound);
-        changed |= round_knob(
-            ui,
-            &mut sound.hardness,
-            ranges::HARDNESS,
-            "Hardness",
-            "",
-            0.9,
-            false,
-            "How hard the pick is: a soft thumb (0) to a hard pick (1). Harder strikes are \
-             brighter.",
-        )
-        .changed;
-        changed |= round_knob(
-            ui,
-            &mut sound.softness,
-            ranges::SOFTNESS,
-            "Roundness",
-            "",
-            0.0,
-            false,
-            "The shape of the strike: a sharp snap (0), bright and buzzy, to a rounded \
-             pluck (1), soft. Lower notes sound less synthetic when it is rounder.",
-        )
-        .changed;
-        changed |= round_knob(
-            ui,
-            &mut sound.pick_noise,
-            ranges::PICK_NOISE,
-            "Pick noise",
-            "",
-            0.5,
-            false,
-            "The pick's click as it slips off the string and the short scrape of its edge: \
-             0 none, 1 full. Harder strikes click louder; a soft pick (low hardness) clicks \
-             duller and scrapes a little longer.",
-        )
-        .changed;
-        changed |= round_knob(
-            ui,
-            &mut sound.attack_pitch,
-            ranges::ATTACK_PITCH,
-            "Attack pitch",
-            " ct",
-            4.0,
-            false,
-            "How sharp a hard pluck starts, in cents: the string's tension rises with its \
-             swing and settles within about 50 ms. Softer plucks start less sharp.",
-        )
-        .changed;
-        changed |= round_knob(
-            ui,
-            &mut sound.palm_mute,
-            ranges::PALM_MUTE,
-            "Palm mute",
-            "",
-            0.5,
-            false,
-            "How hard the palm mutes, for palm-muted notes only: light (0), the hand right \
-             at the bridge, the note rings on and keeps some brightness; heavy (1), the hand \
-             further onto the strings, a short, dark, tight chug.",
-        )
-        .changed;
-        let mut palm_bridge = sound.palm_bridge.unwrap_or(sound.bridge);
-        if round_knob(
-            ui,
-            &mut palm_bridge,
-            ranges::BRIDGE,
-            "Palm bridge",
-            "",
-            0.93,
-            false,
-            "The Bridge knob for palm-muted and dead notes, on strings with a pickup, at \
-             the same loudness: higher is a leaner, harder chug. The same as Bridge: as \
-             ringing notes.",
-        )
-        .changed
-        {
-            sound.palm_bridge = Some(palm_bridge);
-            changed = true;
+    if tab == StringsTab::Strike {
+        if recorded {
+            // Recorded plucks bring their own strike: the picking knobs shape only what is
+            // still computed, so they are shown greyed apart from the palm's.
+            recorded_note(ui, RECORDED_STRIKE_NOTE);
+            knob_row(ui, false, |ui| changed |= strike_knobs(ui, sound));
+            knob_row(ui, true, |ui| changed |= palm_knobs(ui, sound));
+        } else {
+            knob_row(ui, true, |ui| {
+                changed |= strike_knobs(ui, sound);
+                changed |= palm_knobs(ui, sound);
+            });
         }
-    });
+    }
     group(ui, tab, StringsTab::String, |ui| {
         changed |= round_knob(
             ui,
@@ -544,69 +466,220 @@ pub(super) fn sound_knobs(
         changed |= pickup_knobs(ui, sound)
     });
     // Not "Tone": that is the saved tones' word in the same window.
-    group(ui, tab, StringsTab::Output, |ui| {
-        changed |= round_knob(
-            ui,
-            &mut sound.bridge,
-            ranges::BRIDGE,
-            "Bridge",
-            "",
-            0.85,
-            false,
-            "How much of what is heard is the force the string puts on the bridge (or a \
-             magnetic pickup's signal) rather than its swing: 0 full and round, 1 lean in \
-             the lows like a real guitar. Takes away the synth-bass character of low notes.",
-        )
-        .changed;
-        changed |= round_knob(
-            ui,
-            &mut sound.low_cut,
-            ranges::LOW_CUT,
-            "Low cut",
-            " Hz",
-            110.0,
-            true,
-            "The body or pickup barely passes the lowest frequencies: below this they are \
-             rolled off.",
-        )
-        .changed;
-        changed |= round_knob(
-            ui,
-            &mut sound.tone,
-            ranges::TONE,
-            "Tone",
-            " Hz",
-            16_000.0,
-            true,
-            "The pickup's or body's tone: overtones above this frequency are rolled off. \
-             With a pickup, its coil's resonance: about 3 kHz for a humbucker, 4-5 kHz for a \
-             single coil.",
-        )
-        .changed;
-        changed |= round_knob(
-            ui,
-            &mut sound.resonance,
-            ranges::RESONANCE,
-            "Resonance",
-            "",
-            1.8,
-            false,
-            "A peak at the tone frequency, like a pickup's resonance: 0.5 flat, 4 a strong \
-             nasal peak.",
-        )
-        .changed;
-        changed |= round_knob(
-            ui,
-            &mut sound.level,
-            ranges::LEVEL,
-            "Level",
-            "",
-            0.4,
-            false,
-            "How loud these strings are against the rest of the mix.",
-        )
-        .changed;
-    });
+    if tab == StringsTab::Output {
+        // Recorded plucks play through neutral filters (the recording carries the colour):
+        // the tone filter and the low cut shape only the computed notes then.
+        if recorded {
+            recorded_note(ui, RECORDED_OUTPUT_NOTE);
+            knob_row(ui, true, |ui| {
+                changed |= bridge_knob(ui, sound);
+                changed |= level_knob(ui, sound);
+            });
+            knob_row(ui, false, |ui| changed |= output_filter_knobs(ui, sound));
+        } else {
+            knob_row(ui, true, |ui| {
+                changed |= bridge_knob(ui, sound);
+                changed |= output_filter_knobs(ui, sound);
+                changed |= level_knob(ui, sound);
+            });
+        }
+    }
+    changed
+}
+
+/// The Bridge knob; whether it moved.
+fn bridge_knob(ui: &mut egui::Ui, sound: &mut StringSound) -> bool {
+    round_knob(
+        ui,
+        &mut sound.bridge,
+        ranges::BRIDGE,
+        "Bridge",
+        "",
+        0.85,
+        false,
+        "How much of what is heard is the force the string puts on the bridge (or a \
+         magnetic pickup's signal) rather than its swing: 0 full and round, 1 lean in \
+         the lows like a real guitar. Takes away the synth-bass character of low notes.",
+    )
+    .changed
+}
+
+/// The output's low cut and tone filter (its frequency and resonance); whether any moved.
+fn output_filter_knobs(ui: &mut egui::Ui, sound: &mut StringSound) -> bool {
+    let mut changed = false;
+    changed |= round_knob(
+        ui,
+        &mut sound.low_cut,
+        ranges::LOW_CUT,
+        "Low cut",
+        " Hz",
+        110.0,
+        true,
+        "The body or pickup barely passes the lowest frequencies: below this they are \
+         rolled off.",
+    )
+    .changed;
+    changed |= round_knob(
+        ui,
+        &mut sound.tone,
+        ranges::TONE,
+        "Tone",
+        " Hz",
+        16_000.0,
+        true,
+        "The pickup's or body's tone: overtones above this frequency are rolled off. \
+         With a pickup, its coil's resonance: about 3 kHz for a humbucker, 4-5 kHz for a \
+         single coil.",
+    )
+    .changed;
+    changed |= round_knob(
+        ui,
+        &mut sound.resonance,
+        ranges::RESONANCE,
+        "Resonance",
+        "",
+        1.8,
+        false,
+        "A peak at the tone frequency, like a pickup's resonance: 0.5 flat, 4 a strong \
+         nasal peak.",
+    )
+    .changed;
+    changed
+}
+
+/// The strings' level in the mix; whether it moved.
+fn level_knob(ui: &mut egui::Ui, sound: &mut StringSound) -> bool {
+    round_knob(
+        ui,
+        &mut sound.level,
+        ranges::LEVEL,
+        "Level",
+        "",
+        0.4,
+        false,
+        "How loud these strings are against the rest of the mix.",
+    )
+    .changed
+}
+
+/// What the Strike tab says while recorded plucks play the picked notes.
+const RECORDED_STRIKE_NOTE: &str = "Recorded plucks play the picked notes: the greyed knobs \
+     shape only palm mutes, dead notes and harmonics, which are always computed.";
+
+/// What the Output tab says while recorded plucks play the picked notes.
+const RECORDED_OUTPUT_NOTE: &str = "Recorded plucks bring their own tone: the greyed knobs \
+     shape only palm mutes, dead notes and harmonics.";
+
+/// A weak note above knobs that do less than usual.
+fn recorded_note(ui: &mut egui::Ui, text: &str) {
+    ui.label(egui::RichText::new(text).weak());
+    ui.add_space(2.0);
+}
+
+/// The picking hand's knobs: where and how hard the pick strikes, its shape and noise.
+/// Whether any moved.
+fn strike_knobs(ui: &mut egui::Ui, sound: &mut StringSound) -> bool {
+    let mut changed = false;
+    changed |= round_knob(
+        ui,
+        &mut sound.pick_position,
+        ranges::PICK_POSITION,
+        "Pick position",
+        "",
+        0.2,
+        false,
+        "Where the pick strikes, as a share of the string from the bridge: near the \
+         bridge is thin and twangy, toward the middle round and hollow.",
+    )
+    .changed;
+    changed |= spot_choice(ui, sound);
+    changed |= round_knob(
+        ui,
+        &mut sound.hardness,
+        ranges::HARDNESS,
+        "Hardness",
+        "",
+        0.9,
+        false,
+        "How hard the pick is: a soft thumb (0) to a hard pick (1). Harder strikes are \
+         brighter.",
+    )
+    .changed;
+    changed |= round_knob(
+        ui,
+        &mut sound.softness,
+        ranges::SOFTNESS,
+        "Roundness",
+        "",
+        0.0,
+        false,
+        "The shape of the strike: a sharp snap (0), bright and buzzy, to a rounded \
+         pluck (1), soft. Lower notes sound less synthetic when it is rounder.",
+    )
+    .changed;
+    changed |= round_knob(
+        ui,
+        &mut sound.pick_noise,
+        ranges::PICK_NOISE,
+        "Pick noise",
+        "",
+        0.5,
+        false,
+        "The pick's click as it slips off the string and the short scrape of its edge: \
+         0 none, 1 full. Harder strikes click louder; a soft pick (low hardness) clicks \
+         duller and scrapes a little longer.",
+    )
+    .changed;
+    changed |= round_knob(
+        ui,
+        &mut sound.attack_pitch,
+        ranges::ATTACK_PITCH,
+        "Attack pitch",
+        " ct",
+        4.0,
+        false,
+        "How sharp a hard pluck starts, in cents: the string's tension rises with its \
+         swing and settles within about 50 ms. Softer plucks start less sharp.",
+    )
+    .changed;
+    changed
+}
+
+/// The palm's knobs, which shape palm mutes and dead notes whatever strikes the picked
+/// notes. Whether any moved.
+fn palm_knobs(ui: &mut egui::Ui, sound: &mut StringSound) -> bool {
+    let mut changed = false;
+    changed |= round_knob(
+        ui,
+        &mut sound.palm_mute,
+        ranges::PALM_MUTE,
+        "Palm mute",
+        "",
+        0.5,
+        false,
+        "How hard the palm mutes, for palm-muted notes only: light (0), the hand right \
+         at the bridge, the note rings on and keeps some brightness; heavy (1), the hand \
+         further onto the strings, a short, dark, tight chug.",
+    )
+    .changed;
+    let mut palm_bridge = sound.palm_bridge.unwrap_or(sound.bridge);
+    if round_knob(
+        ui,
+        &mut palm_bridge,
+        ranges::BRIDGE,
+        "Palm bridge",
+        "",
+        0.93,
+        false,
+        "The Bridge knob for palm-muted and dead notes, on strings with a pickup, at \
+         the same loudness: higher is a leaner, harder chug. The same as Bridge: as \
+         ringing notes.",
+    )
+    .changed
+    {
+        sound.palm_bridge = Some(palm_bridge);
+        changed = true;
+    }
     changed
 }
 
@@ -891,7 +964,15 @@ fn group(ui: &mut egui::Ui, shown: StringsTab, this: StringsTab, add: impl FnOnc
     if shown != this {
         return;
     }
+    knob_row(ui, true, add);
+}
+
+/// A wrapped row of knobs, greyed (and not to be turned) unless `enabled`.
+fn knob_row(ui: &mut egui::Ui, enabled: bool, add: impl FnOnce(&mut egui::Ui)) {
     ui.horizontal_wrapped(|ui| {
+        if !enabled {
+            ui.disable();
+        }
         ui.spacing_mut().item_spacing = vec2(2.0, 2.0);
         add(ui);
     });

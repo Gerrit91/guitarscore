@@ -541,7 +541,11 @@ fn strings_editor(
     // The string sound on tabs, apart from what plays the track: which strings first (the
     // Kind tab), then their knobs.
     ui.separator();
-    changed |= sound_knobs(ui, sound, tab);
+    // Recorded plucks play the picked notes unless the computed strike is chosen (or the
+    // kind has no recordings).
+    let recorded =
+        super::string_sound::strike_of(sound, kind) != gscore_guitar::PluckStyle::Computed;
+    changed |= sound_knobs(ui, sound, tab, recorded);
     if *tab == super::string_sound::StringsTab::Kind {
         // The kinds, and under them the chosen kind's variants: how its notes are struck
         // (only the strikes that kind of string has).

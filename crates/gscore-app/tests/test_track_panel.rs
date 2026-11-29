@@ -863,6 +863,67 @@ fn a_block_is_dragged_from_one_drum_part_to_another() {
 }
 
 #[test]
+fn strike_and_tone_knobs_grey_while_recorded_plucks_play() {
+    let _gpu = common::lock_gpu();
+    let mut harness = app_with("basic/note_lengths.gp");
+    open_sound_chain(&mut harness);
+    harness.get_by_label("Block 0: Strings").click();
+    harness.run();
+    let disabled = |harness: &Harness<'_, GuitarScoreApp>, label: &str| {
+        // The knob (a slider), not a menu or a heading of the same name.
+        harness
+            .query_all_by_label(label)
+            .find(|node| node.accesskit_node().role() == egui::accesskit::Role::Slider)
+            .unwrap_or_else(|| panic!("no {label} knob"))
+            .accesskit_node()
+            .is_disabled()
+    };
+    // The electric guitar plays its recorded pick: the picking knobs do nothing for picked
+    // notes, the palm's still work.
+    click_in_chain(&harness, "Strike");
+    harness.run();
+    harness.get_by_label_contains("Recorded plucks play the picked notes");
+    for knob in [
+        "Pick position",
+        "Hardness",
+        "Roundness",
+        "Pick noise",
+        "Attack pitch",
+    ] {
+        assert!(disabled(&harness, knob), "{knob}");
+    }
+    for knob in ["Palm mute", "Palm bridge"] {
+        assert!(!disabled(&harness, knob), "{knob}");
+    }
+    harness.snapshot("sound_chain_strike_recorded");
+    click_in_chain(&harness, "Output");
+    harness.run();
+    harness.get_by_label_contains("Recorded plucks bring their own tone");
+    for knob in ["Low cut", "Tone", "Resonance"] {
+        assert!(disabled(&harness, knob), "{knob}");
+    }
+    for knob in ["Bridge", "Level"] {
+        assert!(!disabled(&harness, knob), "{knob}");
+    }
+    // The computed strike: every knob counts again.
+    click_in_chain(&harness, "Kind");
+    harness.run();
+    harness.get_by_label("Computed").click();
+    harness.run();
+    click_in_chain(&harness, "Strike");
+    harness.run();
+    assert!(
+        harness
+            .query_all_by_label_contains("Recorded plucks")
+            .next()
+            .is_none()
+    );
+    for knob in ["Pick position", "Hardness", "Palm mute"] {
+        assert!(!disabled(&harness, knob), "{knob}");
+    }
+}
+
+#[test]
 fn the_sound_section_opens_the_sound_chain_and_the_strings_sound() {
     let _gpu = common::lock_gpu();
     let mut harness = app_with("basic/note_lengths.gp");

@@ -4705,13 +4705,14 @@ fn a_songs_mixer_state_travels_in_its_notes() {
     harness.run();
     harness.get_by_label("Block 0: Strings").click();
     harness.run();
-    // The picking hand's knobs are on the Strike tab.
+    // The picking hand's knobs are on the Strike tab (the palm's: the electric guitar's
+    // recorded pick greys the others).
     harness.get_by_label("Strike").click();
     harness.run();
-    harness.get_by_label("Pick position value").click();
+    harness.get_by_label("Palm mute value").click();
     harness.run();
     harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
-    harness.get_by_label("Pick position value").type_text("0.4");
+    harness.get_by_label("Palm mute value").type_text("0.4");
     harness.run();
     harness.key_press(egui::Key::Enter);
     harness.run();
@@ -4752,7 +4753,7 @@ fn a_songs_mixer_state_travels_in_its_notes() {
         .get(&0)
         .cloned()
         .expect("the song's tone came back");
-    assert!((tone.sound.pick_position - 0.4).abs() < 1e-6, "{tone:?}");
+    assert!((tone.sound.palm_mute - 0.4).abs() < 1e-6, "{tone:?}");
     // The song's own bus came back and plays (the fresh app's default bus is not muted).
     assert!(reopened.state().playback().reverb_bus().muted);
     // The notes the user sees are their own: our block is not shown.
