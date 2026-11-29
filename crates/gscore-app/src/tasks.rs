@@ -103,6 +103,10 @@ pub(crate) enum Event {
     },
     /// A job panicked (the panic hook wrote a crash report); the message says which.
     Failed(String),
+    /// A dialog job panicked: it unlocks the interface, then reaches the app as
+    /// [`Event::Failed`]. Its own variant, so another job failing while a dialog is open
+    /// does not unlock it.
+    DialogFailed(String),
 }
 
 impl Event {
@@ -124,7 +128,7 @@ impl Event {
                 | Event::PickedTone(_)
                 // A dialog job that panicked never sends its own answer: unlock rather
                 // than leave the interface waiting forever.
-                | Event::Failed(_)
+                | Event::DialogFailed(_)
         )
     }
 }
@@ -345,6 +349,9 @@ impl Tasks {
         if !self.begin_dialog() {
             return Ok(());
         }
+        let failed = format!("the {name} failed unexpectedly; a crash report was written");
+        let job =
+            move || catch_unwind(AssertUnwindSafe(job)).unwrap_or(Event::DialogFailed(failed));
         let result = self.spawn(name, ctx, job);
         if result.is_err() {
             self.dialog_open = false;
@@ -1199,6 +1206,10 @@ impl Tasks {
             if event.answers_dialog() {
                 self.dialog_open = false;
             }
+            let event = match event {
+                Event::DialogFailed(why) => Event::Failed(why),
+                event => event,
+            };
             events.push(event);
         }
         let opened = events

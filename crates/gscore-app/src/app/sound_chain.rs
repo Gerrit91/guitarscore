@@ -2568,7 +2568,10 @@ impl GuitarScoreApp {
             .store_string_presets(self.settings.string_presets.clone());
         self.save_settings();
         for tab in &mut self.tabs {
-            tab.tone_basis.retain(|_, basis| basis != name);
+            let kinds = track_tone_kinds(tab);
+            tab.tone_basis.retain(|track, basis| {
+                basis != name || kinds.get(track).is_some_and(|kind| *kind != preset_kind)
+            });
         }
     }
 
@@ -2603,8 +2606,10 @@ impl GuitarScoreApp {
         self.save_settings();
         // A tone dialed in from the old name, and a remembered choice of it, follow.
         for tab in &mut self.tabs {
-            for basis in tab.tone_basis.values_mut() {
-                if basis == old {
+            // Only tracks playing a tone of this kind: a bass tone of the same name stays.
+            let kinds = track_tone_kinds(tab);
+            for (track, basis) in &mut tab.tone_basis {
+                if basis == old && kinds.get(track).is_some_and(|kind| *kind == preset_kind) {
                     *basis = new.to_owned();
                 }
             }
@@ -4043,4 +4048,16 @@ mod tests {
         assert!(!move_block(&mut off.blocks, 1, BLOCKS.saturating_add(3)));
         assert_eq!(off, chain);
     }
+}
+
+/// The kind of string (its settings id) of each track of `tab` that has a tone of its own:
+/// a saved tone's name only stands for that tone on tracks of its kind.
+fn track_tone_kinds(tab: &super::tab::Tab) -> std::collections::BTreeMap<usize, &'static str> {
+    tab.tone_basis
+        .keys()
+        .filter_map(|&track| {
+            let tone = tab.track_sound(track).tone?.tone()?;
+            Some((track, kind_id(tone.kind)))
+        })
+        .collect()
 }

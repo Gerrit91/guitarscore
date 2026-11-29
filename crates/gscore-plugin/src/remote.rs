@@ -690,8 +690,9 @@ fn read_blocks(
                 mpsc::TrySendError::Full(packet) | mpsc::TrySendError::Disconnected(packet),
             ) = free.try_send(packet)
             {
+                // Kept for later (not a `break`: that would end this reader, and the
+                // plugin would fall silent with no failure shown).
                 spare.push_front(packet);
-                break;
             }
         }
         while let Some(packet) = spare.pop_front() {

@@ -219,6 +219,10 @@ pub fn write_wav_part_with(
         }
         engine.set_bus_settings(bus, choice.knobs, choice.level, choice.muted);
     }
+    // The mixer makes up a track's latency only so far: the other strips are held back
+    // by at most this much, so no more is dropped (the rest is the late track's own).
+    let max_compensation = u32::try_from(crate::compensation::MAX_COMPENSATION).unwrap_or(u32::MAX);
+    held_back = held_back.min(max_compensation);
     if let Some(choice) = &buses.master
         && let Some(chain) = prepare_chain(&choice.spec, &choice.knobs, sample_rate)
     {

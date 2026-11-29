@@ -595,7 +595,7 @@ impl GuitarScoreApp {
                         self.abandon_save();
                     }
                 },
-                Event::Failed(error) => {
+                Event::Failed(error) | Event::DialogFailed(error) => {
                     // A preview that panicked stops waiting for its page.
                     self.recent.stop_waiting();
                     self.notice = Some(error);

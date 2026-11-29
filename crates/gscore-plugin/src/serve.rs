@@ -246,12 +246,14 @@ impl Host {
         let latency = effect.latency();
         let processor = effect.activate(config)?;
         let (work, jobs) = mpsc::channel();
-        *self.work.lock().unwrap_or_else(PoisonError::into_inner) = Some(work.clone());
         let output = Arc::clone(output);
         let audio = std::thread::Builder::new()
             .name("host audio".into())
             .spawn(move || run_audio(processor, &jobs, &output))
             .map_err(|e| PluginError::Process(e.to_string()))?;
+        // Only once the audio thread runs: a sender to a thread that never started would
+        // swallow every sound block without an answer.
+        *self.work.lock().unwrap_or_else(PoisonError::into_inner) = Some(work.clone());
         self.running = Some(Running {
             effect,
             work,
