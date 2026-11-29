@@ -29,6 +29,10 @@ Each package below stands alone unless it names another.
   in the folders, naming them) when it cannot be used. Same in the side panel's
   "+ Add a block" list and for drum parts, buses and master if they get plugins.
   Snapshot test `sound_chain_add_menu` changes.
+- *Done 2026-11-29 on branch `plugins-settings`* for the board's menu: always listed,
+  greyed while plugins are off (tooltip: turn them on in Settings). Still open: "none
+  found" greying (needs the scan result there) and the track panel's "+ Add a block" list
+  (`track_panel/mod.rs` ~765), which has no Plugin entry at all.
 
 ## P3 VST3 hosting (large)
 

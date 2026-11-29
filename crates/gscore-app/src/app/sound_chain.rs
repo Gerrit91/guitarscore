@@ -1687,15 +1687,22 @@ pub(super) fn board(
                             ui.close();
                         }
                     }
-                    if plugins
-                        && block_menu_item(
-                            ui,
-                            BlockChoice::Plugin,
-                            "Plugin",
-                            "A CLAP effect installed on this computer (experimental)",
-                        )
-                        .clicked()
-                    {
+                    // Always listed, so plugins can be found; greyed out while they are
+                    // off, with where to turn them on.
+                    let plugin = ui
+                        .add_enabled_ui(plugins, |ui| {
+                            block_menu_item(
+                                ui,
+                                BlockChoice::Plugin,
+                                "Plugin",
+                                "A CLAP effect installed on this computer (experimental)",
+                            )
+                        })
+                        .inner
+                        .on_disabled_hover_text(
+                            "Plugins are off: turn on \"CLAP plugins\" in Settings › Audio I/O",
+                        );
+                    if plugin.clicked() {
                         actions.fill = Some((place, BlockChoice::Plugin));
                         ui.close();
                     }
