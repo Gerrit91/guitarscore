@@ -1170,17 +1170,9 @@ impl eframe::App for GuitarScoreApp {
         self.show_updates(&ctx);
         #[cfg(not(target_arch = "wasm32"))]
         self.show_desktop_menu_question(&ctx);
-        // A native file dialog is a window of its own: while it is open, a sheet over the
-        // app takes clicks (its keys are skipped above) so nothing behind it changes.
         #[cfg(not(target_arch = "wasm32"))]
         if self.tasks.dialog_open() {
-            egui::Area::new(egui::Id::unique("gscore-dialog-lock"))
-                .order(egui::Order::Foreground)
-                .fixed_pos(ctx.content_rect().min)
-                .show(&ctx, |ui| {
-                    ui.allocate_rect(ctx.content_rect(), egui::Sense::click_and_drag());
-                    ui.ctx().set_cursor_icon(egui::CursorIcon::Progress);
-                });
+            dialog_lock_sheet(&ctx);
         }
         // Every edit of this frame goes to the recovery journal (one per open document),
         // and so does where the user is, so a recovered document opens there.
@@ -1208,10 +1200,82 @@ impl eframe::App for GuitarScoreApp {
     }
 }
 
+/// What the sheet over a locked app says.
+#[cfg(not(target_arch = "wasm32"))]
+const DIALOG_LOCK_NOTE: &str =
+    "A file dialog is open: choose a file there or cancel it to go on working here.";
+
+/// A native file dialog is a window of its own: while it is open, a sheet over the
+/// app takes clicks (its keys are skipped in `ui`) so nothing behind it changes, and a note
+/// near the bottom (where the dialog, centered on the app, does not cover it) says why.
+#[cfg(not(target_arch = "wasm32"))]
+fn dialog_lock_sheet(ctx: &egui::Context) {
+    let screen = ctx.content_rect();
+    egui::Area::new(egui::Id::unique("gscore-dialog-lock"))
+        .order(egui::Order::Foreground)
+        .fixed_pos(screen.min)
+        .show(ctx, |ui| {
+            let response = ui.allocate_rect(screen, egui::Sense::click_and_drag());
+            ui.ctx().set_cursor_icon(egui::CursorIcon::NotAllowed);
+            response.on_hover_text(DIALOG_LOCK_NOTE);
+        });
+    egui::Area::new(egui::Id::unique("gscore-dialog-lock-note"))
+        .order(egui::Order::Foreground)
+        .anchor(egui::Align2::CENTER_BOTTOM, egui::vec2(0.0, -48.0))
+        .interactable(false)
+        .show(ctx, |ui| {
+            egui::Frame::popup(ui.style()).show(ui, |ui| {
+                ui.label(DIALOG_LOCK_NOTE);
+            });
+        });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::settings::Settings;
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn the_locked_app_says_a_file_dialog_is_open() {
+        use egui_kittest::kittest::Queryable as _;
+        let mut harness = egui_kittest::Harness::builder()
+            .with_size(egui::vec2(1000.0, 700.0))
+            .build_eframe(|cc| {
+                GuitarScoreApp::with_settings(
+                    &cc.egui_ctx,
+                    None,
+                    Keymap::default(),
+                    None,
+                    Settings::default(),
+                    None,
+                )
+            });
+        harness.run();
+        assert!(
+            harness
+                .query_all_by_label_contains("A file dialog is open")
+                .next()
+                .is_none()
+        );
+        harness.state_mut().tasks.pretend_dialog_open(true);
+        harness.run();
+        // The note (and the sheet's tooltip, when the pointer rests on it).
+        assert!(
+            harness
+                .query_all_by_label_contains("A file dialog is open")
+                .next()
+                .is_some()
+        );
+        harness.state_mut().tasks.pretend_dialog_open(false);
+        harness.run();
+        assert!(
+            harness
+                .query_all_by_label_contains("A file dialog is open")
+                .next()
+                .is_none()
+        );
+    }
 
     #[test]
     fn a_narrow_window_shows_one_side_panel_the_one_just_opened() {

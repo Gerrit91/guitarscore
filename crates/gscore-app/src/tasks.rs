@@ -304,6 +304,12 @@ impl Tasks {
         self.dialog_open
     }
 
+    /// Marks a dialog as open or closed without showing one (tests of the locked app).
+    #[cfg(test)]
+    pub(crate) fn pretend_dialog_open(&mut self, open: bool) {
+        self.dialog_open = open;
+    }
+
     /// The folder the last file or folder dialog ended in, if it is still there.
     pub(crate) fn last_dir(&self) -> Option<PathBuf> {
         #[cfg(target_arch = "wasm32")]
