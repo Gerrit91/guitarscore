@@ -901,8 +901,10 @@ fn an_entered_fret_is_heard_and_undo_is_not() {
     let mut harness = app_with(&testdata("basic/note_lengths.gp"));
     harness.state_mut().playback_mut().use_soundfont(font);
 
-    // The first fret starts the synthesizer; it is heard once the SoundFont is loaded.
-    type_char(&mut harness, "5", Modifiers::NONE);
+    // The first fret starts the synthesizer; it is heard once the SoundFont is loaded. One
+    // frame only: the loading's progress bar repaints until it is done, which under load
+    // takes longer than `run` waits; `step_until` waits for it instead.
+    type_one_frame(&mut harness, "5");
     let ready = step_until(&mut harness, Duration::from_secs(10), |app| {
         !app.playback().is_loading() || app.playback().error().is_some()
     });
@@ -999,7 +1001,8 @@ fn an_effect_chosen_in_the_palette_plays_its_beat_and_play_still_plays_the_song(
     std::fs::write(&font, gscore_audio::testing::sine_soundfont("Sine")).unwrap();
     let mut harness = app_with(&testdata("basic/note_lengths.gp"));
     harness.state_mut().playback_mut().use_soundfont(font);
-    type_char(&mut harness, "5", Modifiers::NONE);
+    // One frame: the loading's progress bar repaints until it is done (see above).
+    type_one_frame(&mut harness, "5");
     let ready = step_until(&mut harness, Duration::from_secs(10), |app| {
         !app.playback().is_loading() || app.playback().error().is_some()
     });
@@ -2588,4 +2591,65 @@ fn a_beat_tie_tile_in_an_empty_bar_ties_the_previous_chord() {
         kind_at(&harness, 1, 0, 2),
         Some(gscore_model::NoteKind::Tie)
     );
+}
+
+/// The widths (content to barline) of `count` bars from `first` as the page drew them: a
+/// multi-bar rest gives each of its bars an equal slice.
+fn bar_widths(harness: &Harness<'static, GuitarScoreApp>, first: usize, count: usize) -> Vec<f32> {
+    let layout = harness
+        .state()
+        .document()
+        .unwrap()
+        .shown_layout()
+        .expect("the page was drawn");
+    let places = layout.places_of(TrackIndex::new(0)).unwrap();
+    (first..first + count)
+        .map(|measure| {
+            let place = places.measure(MeasureIndex::new(measure)).unwrap();
+            place.right - place.content
+        })
+        .collect()
+}
+
+fn one_rest(widths: &[f32]) -> bool {
+    let first = widths.first().copied().unwrap_or_default();
+    widths.iter().all(|width| (width - first).abs() < 0.01)
+}
+
+#[test]
+fn only_a_bar_just_added_steps_out_of_a_multi_bar_rest() {
+    let mut harness = app_with(&testdata("basic/note_lengths.gp"));
+    let bars = harness.state().document().unwrap().song().measure_count();
+    let insert = |harness: &mut Harness<'static, GuitarScoreApp>, at: usize| {
+        let document = harness.state_mut().document_mut().unwrap();
+        document
+            .editor_mut()
+            .execute_command(gscore_edit::Command::InsertMeasure {
+                measure: MeasureIndex::new(at),
+            })
+            .unwrap();
+    };
+    // Four empty bars after the song, the cursor back at its start: one multi-bar rest.
+    for _ in 0..4 {
+        insert(&mut harness, bars);
+    }
+    put_cursor(&mut harness, 0, 0, 1);
+    harness.run();
+    assert!(one_rest(&bar_widths(&harness, bars, 4)), "one rest");
+    // Clicked into: the rest stays whole, the cursor in that bar's slice.
+    put_cursor(&mut harness, bars + 2, 0, 1);
+    harness.run();
+    assert!(one_rest(&bar_widths(&harness, bars, 4)), "still one rest");
+    // A bar inserted in the middle, the cursor on it: it steps out to be filled.
+    insert(&mut harness, bars + 2);
+    put_cursor(&mut harness, bars + 2, 0, 1);
+    harness.run();
+    assert!(
+        !one_rest(&bar_widths(&harness, bars, 5)),
+        "the new bar is shown"
+    );
+    // Once the cursor leaves it, still empty, it joins the rest again.
+    put_cursor(&mut harness, 0, 0, 1);
+    harness.run();
+    assert!(one_rest(&bar_widths(&harness, bars, 5)), "joined again");
 }

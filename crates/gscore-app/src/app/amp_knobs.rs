@@ -1,14 +1,17 @@
 //! The knobs of an amp block in the Sound chain window (its voice, chosen by clicking its
 //! name, then Gain, the tone stack and the output level as round knobs), of a
-//! drive pedal, and of a compressor (its ratio buttons, its knobs and its gain-reduction
-//! meter). The EQ's own editor is in [`super::eq_editor`].
+//! drive pedal, and of a compressor (its type, then that type's switches and knobs, and
+//! its gain-reduction meter). The EQ's own editor is in [`super::eq_editor`].
 
-use egui::{Align2, FontId, Rect, Sense, Stroke, vec2};
+use egui::{Align2, FontId, Rect, RichText, Sense, Stroke, vec2};
 use gscore_guitar::knob_ranges;
 
 use crate::app::string_sound::round_knob;
 use crate::app::style;
-use crate::chain_settings::{AmpVoiceSetting, BlockSetting, CompRatioSetting};
+use crate::chain_settings::{
+    AmpVoiceSetting, BlockSetting, BusAttackSetting, BusRatioSetting, BusReleaseSetting,
+    CompModelSetting, CompRatioSetting,
+};
 
 /// What each voice is, for its tooltip.
 fn voice_tip(voice: AmpVoiceSetting) -> &'static str {
@@ -151,16 +154,60 @@ fn ratio_tip(ratio: CompRatioSetting) -> &'static str {
     }
 }
 
-/// A compressor's ratio, input and output, attack, release and mix, and its gain-reduction
-/// meter (as far down as the track's compressor turns it, `reduction` dB); whether
-/// anything changed.
+/// What each compressor type is, for its tooltip.
+fn model_tip(model: CompModelSetting) -> &'static str {
+    match model {
+        CompModelSetting::Fet => {
+            "A FET compressor, after the 1176 family: very fast, punchy and a little \
+             colored. For picked parts, a snappy bass, the drums' slam."
+        }
+        CompModelSetting::Opto => {
+            "An optical levelling amplifier, after the LA-3A family: slow and smooth, it \
+             evens a part out without being heard. For bass and clean guitars."
+        }
+        CompModelSetting::Bus => {
+            "A console's bus compressor, after the G Master Buss family: clean, stepped \
+             controls, the glue on a whole mix or a drum kit."
+        }
+    }
+}
+
+/// A compressor's type and that type's controls, and its gain-reduction meter (as far
+/// down as the track's compressor turns it, `reduction` dB); whether anything changed.
 pub(super) fn compressor_knobs(
     ui: &mut egui::Ui,
     block: &mut BlockSetting,
     reduction: f32,
 ) -> bool {
     let mut changed = false;
-    // The ratios as one segment row, above the knobs.
+    let items: Vec<(&str, &str, &str, bool)> = CompModelSetting::ALL
+        .iter()
+        .map(|model| (model.label(), model.label(), model_tip(*model), true))
+        .collect();
+    let chosen = CompModelSetting::ALL
+        .iter()
+        .position(|model| *model == block.comp_model)
+        .unwrap_or(0);
+    if let Some(index) = super::tiles::segments_with_tips_vertical(ui, &items, chosen)
+        && let Some(model) = CompModelSetting::ALL.get(index)
+    {
+        block.comp_model = *model;
+        changed = true;
+    }
+    ui.add_space(8.0);
+    changed |= match block.comp_model {
+        CompModelSetting::Fet => fet_knobs(ui, block),
+        CompModelSetting::Opto => opto_knobs(ui, block),
+        CompModelSetting::Bus => bus_knobs(ui, block),
+    };
+    changed |= mix_knob(ui, block);
+    gain_reduction_meter(ui, reduction);
+    changed
+}
+
+/// The CA-76's ratio buttons, input and output, attack and release.
+fn fet_knobs(ui: &mut egui::Ui, block: &mut BlockSetting) -> bool {
+    let mut changed = false;
     let items: Vec<(&str, &str, &str, bool)> = CompRatioSetting::ALL
         .iter()
         .map(|ratio| (ratio.label(), ratio.label(), ratio_tip(*ratio), true))
@@ -223,7 +270,157 @@ pub(super) fn compressor_knobs(
          breathes instead of pumping.",
     )
     .changed;
+    changed
+}
+
+/// The OC-3's Compress/Limit switch, Peak Reduction and Gain.
+fn opto_knobs(ui: &mut egui::Ui, block: &mut BlockSetting) -> bool {
+    let mut changed = false;
+    let items = [
+        (
+            "Comp",
+            "Compress",
+            "Compress: about 3:1 with a wide knee, the smooth levelling it is known for.",
+            true,
+        ),
+        (
+            "Limit",
+            "Limit",
+            "Limit: about 10:1 and firmer, to hold the peaks of a part down.",
+            true,
+        ),
+    ];
+    let chosen = usize::from(block.comp_limit);
+    if let Some(index) = super::tiles::segments_with_tips_vertical(ui, &items, chosen) {
+        block.comp_limit = index == 1;
+        changed = true;
+    }
+    ui.add_space(4.0);
     changed |= round_knob(
+        ui,
+        &mut block.input_db,
+        knob_ranges::COMP_GAIN,
+        "Peak Red.",
+        " dB",
+        0.0,
+        false,
+        "Peak Reduction: how hard the signal is driven into the light cell. The cell \
+         clamps down in about 10 ms and lets go in two stages: half at once, the rest \
+         over a second or more, longer the longer it worked.",
+    )
+    .changed;
+    changed |= round_knob(
+        ui,
+        &mut block.gain_db,
+        knob_ranges::COMP_GAIN,
+        "Gain",
+        " dB",
+        0.0,
+        false,
+        "The output gain: brings back what the levelling took off.",
+    )
+    .changed;
+    changed
+}
+
+/// The GB-4's ratio switch, threshold, attack and release steps and make-up.
+fn bus_knobs(ui: &mut egui::Ui, block: &mut BlockSetting) -> bool {
+    let mut changed = false;
+    let ratio_tip = "The ratio: 2 glues a mix gently, 4 is the classic bus setting, 10 \
+                     holds a part hard.";
+    let items: Vec<(&str, &str, &str, bool)> = BusRatioSetting::ALL
+        .iter()
+        .map(|ratio| (ratio.label(), ratio.label(), ratio_tip, true))
+        .collect();
+    let chosen = BusRatioSetting::ALL
+        .iter()
+        .position(|ratio| *ratio == block.bus_ratio)
+        .unwrap_or(0);
+    if let Some(index) = super::tiles::segments_with_tips_vertical(ui, &items, chosen)
+        && let Some(ratio) = BusRatioSetting::ALL.get(index)
+    {
+        block.bus_ratio = *ratio;
+        changed = true;
+    }
+    ui.add_space(4.0);
+    changed |= round_knob(
+        ui,
+        &mut block.comp_threshold_db,
+        knob_ranges::THRESHOLD,
+        "Threshold",
+        " dB",
+        -12.0,
+        false,
+        "The level (dBFS) above which it compresses: lower, more compression. A few dB \
+         of reduction on the loudest parts is the usual glue.",
+    )
+    .changed;
+    changed |= round_knob(
+        ui,
+        &mut block.gain_db,
+        knob_ranges::COMP_GAIN,
+        "Make-up",
+        " dB",
+        0.0,
+        false,
+        "The make-up gain: brings back what the compression took off.",
+    )
+    .changed;
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing = vec2(2.0, 2.0);
+        ui.label(RichText::new("Attack ms").small());
+        let items: Vec<(&str, &str, &str, bool)> = BusAttackSetting::ALL
+            .iter()
+            .map(|step| {
+                (
+                    step.label(),
+                    step.label(),
+                    "How quickly it clamps down: 10 or 30 ms let the drums' hits through, \
+                     the fastest steps catch every peak.",
+                    true,
+                )
+            })
+            .collect();
+        let chosen = BusAttackSetting::ALL
+            .iter()
+            .position(|step| *step == block.bus_attack)
+            .unwrap_or(0);
+        if let Some(index) = super::tiles::segments_compact_with_tips(ui, &items, chosen)
+            && let Some(step) = BusAttackSetting::ALL.get(index)
+        {
+            block.bus_attack = *step;
+            changed = true;
+        }
+        ui.label(RichText::new("Release s").small());
+        let items: Vec<(&str, &str, &str, bool)> = BusReleaseSetting::ALL
+            .iter()
+            .map(|step| {
+                (
+                    step.label(),
+                    step.label(),
+                    "How quickly it lets go. Auto: quickly after a short peak, slowly after \
+                     a long squeeze, so a mix breathes without pumping.",
+                    true,
+                )
+            })
+            .collect();
+        let chosen = BusReleaseSetting::ALL
+            .iter()
+            .position(|step| *step == block.bus_release)
+            .unwrap_or(0);
+        if let Some(index) = super::tiles::segments_compact_with_tips(ui, &items, chosen)
+            && let Some(step) = BusReleaseSetting::ALL.get(index)
+        {
+            block.bus_release = *step;
+            changed = true;
+        }
+    });
+    changed
+}
+
+/// Every compressor type's Mix.
+fn mix_knob(ui: &mut egui::Ui, block: &mut BlockSetting) -> bool {
+    round_knob(
         ui,
         &mut block.mix,
         knob_ranges::MIX,
@@ -234,9 +431,7 @@ pub(super) fn compressor_knobs(
         "The share of the compressed signal: 1 all of it, 0.5 the dry signal blended back \
          in (parallel compression).",
     )
-    .changed;
-    gain_reduction_meter(ui, reduction);
-    changed
+    .changed
 }
 
 /// The gain-reduction needle, as a horizontal bar: 0 dB at the left, as far down as

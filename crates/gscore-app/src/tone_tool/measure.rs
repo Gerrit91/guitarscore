@@ -1,5 +1,6 @@
-//! Measuring a tone's loudness for `cargo xtask tones normalize --measure`: one fixed note
-//! on the tone's own strings and chain, the same input for every tone, rendered offline.
+//! Measuring a tone's loudness for `cargo xtask tones normalize`: a reference phrase of its
+//! kind on the tone's own strings and chain, the same notes for every tone, rendered
+//! offline through the engine.
 //!
 //! This runs only in the tool (the `tones` example), never in the application.
 
@@ -7,105 +8,14 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use gscore_guitar::{
-    Attack, BLOCKS, BlockKind, BlockSettings, ChainSpec, ImpulseResponse, Pluck, StringVoice,
-};
+use gscore_guitar::{BLOCKS, BlockKind, BlockSettings, ChainSpec, ImpulseResponse};
 
 use crate::chain_settings::{BlockChoice, ChainSetting, Tone};
 
 /// The rate everything is measured at.
 pub(super) const RATE: u32 = 48_000;
-/// The reference note: A2, plucked at a fixed strength.
-const FREQUENCY: f32 = 110.0;
-const VELOCITY: f32 = 0.8;
-/// How long the note sounds, and the stretch measured (after the attack, before the tail
-/// has died away).
-const SECONDS: f32 = 2.0;
-const FROM: f32 = 0.2;
-const TO: f32 = 1.5;
-/// Below this level a stretch counts as silent, dBFS.
+/// Below this loudness a phrase counts as silent, LUFS.
 pub(super) const SILENT_DB: f32 = -100.0;
-
-/// A tone's level measured over the reference note.
-pub(super) struct Measurement {
-    /// RMS of the chain's output, dBFS.
-    pub(super) rms_db: f32,
-    /// The loudest sample of the measured stretch, dBFS: how close the note comes to the
-    /// meter's red.
-    pub(super) peak_db: f32,
-    /// The loudest sample of the strings alone (before the chain), dBFS: what the mixer's
-    /// input meter sees.
-    pub(super) input_db: f32,
-    /// The note had died away before the usual stretch (a muted, short string), so its
-    /// first [`FROM`] seconds were measured instead.
-    pub(super) short: bool,
-    /// Impulse responses the chain could not load (their place was left empty, as playback
-    /// does, so the measurement is of what would be heard without them).
-    pub(super) skipped: Vec<String>,
-}
-
-/// Renders `tone`'s reference note through its chain (at its current output level) and
-/// measures it.
-pub(super) fn measure(
-    tone: &Tone,
-    impulses: &mut HashMap<PathBuf, Option<Arc<ImpulseResponse>>>,
-) -> Result<Measurement, String> {
-    let mut voice = StringVoice::new(RATE as f32, 60.0, tone.sound.model());
-    voice.pluck(Pluck {
-        frequency: FREQUENCY,
-        velocity: VELOCITY,
-        attack: Attack::Pick,
-        palm_mute: false,
-        dead: false,
-        harmonic: false,
-    });
-    let frames = (RATE as f32 * SECONDS) as usize;
-    let mut mono = vec![0.0_f32; frames];
-    voice.render(&mut mono);
-
-    let loudest = |window: &[f32]| {
-        let loudest = window
-            .iter()
-            .fold(0.0_f32, |loudest, sample| loudest.max(sample.abs()));
-        20.0 * loudest.max(1e-9).log10()
-    };
-    let input_db = loudest(&mono);
-    let (spec, settings, skipped) = chain_spec(&tone.chain, impulses);
-    let mut chain = spec.prepare(RATE).instance(&settings, tone.chain.output_db);
-    let mut left = mono.clone();
-    let mut right = mono;
-    chain.process_in_place(&mut left, &mut right, false);
-
-    let from = (RATE as f32 * FROM) as usize;
-    let to = ((RATE as f32 * TO) as usize).min(left.len());
-    let window = left.get(from..to).unwrap_or_default();
-    if window.is_empty() {
-        return Err("the reference note is too short to measure".to_owned());
-    }
-    let level = |window: &[f32]| {
-        let sum: f32 = window.iter().map(|sample| sample * sample).sum();
-        let rms = (sum / window.len().max(1) as f32).sqrt();
-        20.0 * rms.max(1e-9).log10()
-    };
-    let mut rms_db = level(window);
-    let mut peak_db = loudest(window);
-    // A string that is over before the stretch begins (a muted tone) is measured where it
-    // sounds: its first moments. A tone silent there too has no level to match; the
-    // caller decides what to do with it.
-    let short = rms_db < SILENT_DB;
-    if short {
-        let first = left.get(..from).unwrap_or_default();
-        rms_db = level(first);
-        peak_db = loudest(first);
-    }
-    Ok(Measurement {
-        rms_db,
-        peak_db,
-        input_db,
-        short,
-        skipped,
-    })
-}
 
 /// The engine's chain for `setting`, with impulse responses loaded from disk (a missing or
 /// damaged one leaves its place empty and is reported, as playback does).
@@ -165,6 +75,185 @@ fn impulse(
         Err(error) => {
             cache.insert(path.to_path_buf(), None);
             Err(format!("{}: {error}", path.display()))
+        }
+    }
+}
+
+/// A tone's loudness over the reference phrase (see [`phrase`]).
+pub(super) struct PhraseMeasurement {
+    /// The integrated loudness of the chain's output, LUFS.
+    pub(super) lufs: f32,
+    /// The loudest sample, dBFS.
+    pub(super) peak_db: f32,
+    /// Impulse responses the chain could not load (left out, as playback does).
+    pub(super) skipped: Vec<String>,
+}
+
+/// The reference phrase a tone of `kind` is levelled on: four bars of eighths at forte,
+/// as a song plays its strings (the plucks recorded for them included). A guitar plays
+/// power chords on the low strings, an open chord struck in quarters and a line of single
+/// notes; a bass a line of roots.
+fn phrase(kind: gscore_play::StringKind) -> Result<gscore_model::Song, String> {
+    use gscore_model::{
+        BeatIndex, BeatPosition, Fret, MeasureIndex, NoteValue, Pitch, Song, StaffIndex,
+        StringNumber, TrackIndex, VoiceIndex,
+    };
+    let error = |e: gscore_model::ModelError| e.to_string();
+    let bass = kind == gscore_play::StringKind::Bass;
+    // Each bar: its note value and its beats, each beat's notes as (string, fret).
+    type Bar = (u16, Vec<Vec<(u8, u8)>>);
+    let mut bars: Vec<Bar> = Vec::new();
+    if bass {
+        for root in [(4, 0), (3, 0), (2, 0), (4, 3)] {
+            bars.push((8, vec![vec![root]; 8]));
+        }
+    } else {
+        for chord in [vec![(6, 0), (5, 2), (4, 2)], vec![(5, 0), (4, 2), (3, 2)]] {
+            bars.push((8, vec![chord; 8]));
+        }
+        let open_g = vec![(6, 3), (5, 2), (4, 0), (3, 0), (2, 0), (1, 3)];
+        bars.push((4, vec![open_g; 4]));
+        let line = [
+            (3, 2),
+            (3, 4),
+            (2, 2),
+            (2, 3),
+            (2, 5),
+            (1, 2),
+            (1, 3),
+            (1, 5),
+        ];
+        bars.push((8, line.iter().map(|&note| vec![note]).collect()));
+    }
+    let mut song = Song::new_score().map_err(error)?;
+    let at = TrackIndex::new(0);
+    let program = match kind {
+        gscore_play::StringKind::Nylon => 24,
+        gscore_play::StringKind::Steel => 25,
+        gscore_play::StringKind::Electric => 27,
+        gscore_play::StringKind::Bass => 33,
+    };
+    let _ = song.set_track_program(at, program).map_err(error)?;
+    let _ = song.set_track_volume(at, 127).map_err(error)?;
+    if bass {
+        let _ = song.set_track_strings(at, 4).map_err(error)?;
+        // E1 A1 D2 G2, highest string first.
+        for (string, pitch) in (1_u8..).zip([43_u8, 38, 33, 28]) {
+            let string = StringNumber::new(string).map_err(error)?;
+            let pitch = Pitch::new(pitch).map_err(error)?;
+            let _ = song
+                .set_track_string_pitch(at, string, pitch)
+                .map_err(error)?;
+        }
+    }
+    for (measure, (value, beats)) in bars.iter().enumerate() {
+        let measure = MeasureIndex::new(measure);
+        if measure.get() > 0 {
+            let _ = song.insert_measure(measure).map_err(error)?;
+        }
+        let position = |beat: usize| BeatPosition {
+            track: at,
+            staff: StaffIndex::new(0),
+            measure,
+            voice: VoiceIndex::new(0),
+            beat: BeatIndex::new(beat),
+        };
+        let length = NoteValue::new(*value, 0, None).map_err(error)?;
+        for (beat, notes) in beats.iter().enumerate() {
+            let _ = song.insert_beat(position(beat), length).map_err(error)?;
+            for &(string, fret) in notes {
+                let string = StringNumber::new(string).map_err(error)?;
+                let fret = Fret::new(fret).map_err(error)?;
+                let _ = song.set_note(position(beat), string, fret).map_err(error)?;
+            }
+        }
+        // The rests the new bar came with now follow the phrase's beats.
+        while song.delete_beat(position(beats.len())).is_ok() {}
+    }
+    Ok(song)
+}
+
+/// Renders `tone` playing the reference phrase of its kind through the engine (its
+/// strings, the recorded plucks, the modelled strings' input trim and its chain at its
+/// current output level): the WAV file, and the impulse responses left out.
+pub(super) fn render_phrase(
+    tone: &Tone,
+    bank: &gscore_audio::SoundBank,
+    impulses: &mut HashMap<PathBuf, Option<Arc<ImpulseResponse>>>,
+) -> Result<(Vec<u8>, Vec<String>), String> {
+    let song = phrase(tone.kind)?;
+    let sequence = gscore_play::Sequence::new(&song, None)
+        .map_err(|e| e.to_string())?
+        .with_modelled_guitars();
+    let (spec, settings, skipped) = chain_spec(&tone.chain, impulses);
+    let knobs = gscore_audio::ChainKnobs {
+        settings,
+        output_db: tone.chain.output_db,
+    };
+    let models: Vec<_> = crate::playback::STRING_KINDS
+        .iter()
+        .map(|&kind| (kind, gscore_audio::default_string_model(kind)))
+        .collect();
+    let mut wav = Vec::new();
+    gscore_audio::write_wav_with(
+        &mut wav,
+        &sequence,
+        bank,
+        RATE,
+        &models,
+        &[(0, tone.sound.model())],
+        &[(0, spec, knobs)],
+        &[(0, crate::chain_settings::MODELLED_TRIM_DB)],
+        &[],
+        &[],
+        &gscore_audio::BusChoices::default(),
+    )
+    .map_err(|e| e.to_string())?;
+    Ok((wav, skipped))
+}
+
+/// Renders `tone` playing the reference phrase of its kind (see [`render_phrase`]) and
+/// measures it.
+pub(super) fn measure_phrase(
+    tone: &Tone,
+    bank: &gscore_audio::SoundBank,
+    impulses: &mut HashMap<PathBuf, Option<Arc<ImpulseResponse>>>,
+) -> Result<PhraseMeasurement, String> {
+    let (wav, skipped) = render_phrase(tone, bank, impulses)?;
+    let (left, right) = super::mix::decode_wav(&wav);
+    let peak = left
+        .iter()
+        .chain(&right)
+        .fold(0.0_f32, |peak, s| peak.max(s.abs()));
+    let lufs = super::mix::integrated_loudness(&left, &right, RATE as f32).unwrap_or(SILENT_DB);
+    Ok(PhraseMeasurement {
+        lufs,
+        peak_db: 20.0 * peak.max(1e-9).log10(),
+        skipped,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_reference_phrases_are_four_whole_bars() {
+        use gscore_play::StringKind;
+        for kind in [
+            StringKind::Nylon,
+            StringKind::Steel,
+            StringKind::Electric,
+            StringKind::Bass,
+        ] {
+            let song = phrase(kind).expect("the phrase builds");
+            assert_eq!(song.measure_count(), 4, "{kind:?}");
+            assert!(song.issues().is_empty(), "{kind:?}: {:?}", song.issues());
+            let track = song
+                .track(gscore_model::TrackIndex::new(0))
+                .expect("the phrase's track");
+            let strings = if kind == StringKind::Bass { 4 } else { 6 };
+            assert_eq!(track.string_count(), strings, "{kind:?}");
         }
     }
 }

@@ -1,5 +1,5 @@
-//! The compressor bus's window: what the mixer's second bus runs - a CA-76 compressor, or
-//! nothing - with its knobs and its gain-reduction meter. The bus is parallel ("New York")
+//! The compressor bus's window: what the mixer's second bus runs - a compressor (any of
+//! its types), or nothing - with its knobs and its gain-reduction meter. The bus is parallel ("New York")
 //! compression: each track's Comp send feeds it, and its fader blends the compressed sum
 //! back in under the dry tracks. Opened from the bus strip's "Edit…" button.
 
@@ -81,9 +81,10 @@ impl GuitarScoreApp {
                             for (choice, label, tip) in [
                                 (
                                     BlockChoice::Compressor,
-                                    "CA-76",
-                                    "A FET compressor after the 1176 family: fast, punchy, a \
-                                     little colored",
+                                    "On",
+                                    "A compressor: the FET (CA-76), the optical leveller \
+                                     (OC-3) or the console's bus compressor (GB-4), chosen \
+                                     below",
                                 ),
                                 (
                                     BlockChoice::Empty,

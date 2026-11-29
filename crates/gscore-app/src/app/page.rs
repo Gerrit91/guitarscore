@@ -199,6 +199,11 @@ impl GuitarScoreApp {
         } else {
             PAGE_MARGIN
         };
+        // While the song plays, the cursor follows the playback, and the practice view edits
+        // nothing: the cursor's bar is not being edited, so a multi-bar rest stays whole.
+        let not_editing = practice
+            || self.playback.state() == PlayState::Playing
+            || self.playback.count_in_pending();
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
         };
@@ -206,15 +211,16 @@ impl GuitarScoreApp {
         // The track picker changes the view; the cursor follows it.
         document.editor_mut().set_track(TrackIndex::new(tab.track));
         let cursor = document.editor().cursor();
-        // Only an empty bar can be folded into a multi-bar rest; passing the cursor's bar
-        // then keeps it visible. A bar with notes is always shown, so the layout cache is
-        // not disturbed while moving through them.
-        let editing_measure = document
-            .song()
-            .track(cursor.track)
-            .and_then(|track| track.measure(cursor.measure))
-            .filter(|measure| !measure.has_notes())
-            .map(|_| cursor.measure);
+        // A bar just added stays shown while the cursor is in it (see `fresh_bar`).
+        let bars = document.song().measure_count();
+        if tab.seen_bars.is_some_and(|seen| bars > seen) {
+            tab.fresh_bar = Some(cursor.measure);
+        }
+        tab.seen_bars = Some(bars);
+        if tab.fresh_bar != Some(cursor.measure) {
+            tab.fresh_bar = None;
+        }
+        let editing_measure = editing_measure(document.song(), cursor, tab.fresh_bar, not_editing);
         // The song's page setup shapes both views, so lines break the same in each.
         let options = self
             .options
@@ -1282,6 +1288,27 @@ fn selection_bands(
     bands
 }
 
+/// The bar the layout keeps out of a multi-bar rest: a bar just added (`fresh`), while the
+/// cursor is still in it and it is still empty, so it can be filled. Any other empty bar
+/// stays in its rest, also under the cursor: a rest split wherever one clicks was hard to
+/// follow. While nothing is being edited (`not_editing`: the song plays and the cursor
+/// follows it, or the practice view) every rest stays whole; the cursor glides across it,
+/// one slice per bar.
+fn editing_measure(
+    song: &Song,
+    cursor: Cursor,
+    fresh: Option<MeasureIndex>,
+    not_editing: bool,
+) -> Option<MeasureIndex> {
+    if not_editing || fresh != Some(cursor.measure) {
+        return None;
+    }
+    song.track(cursor.track)
+        .and_then(|track| track.measure(cursor.measure))
+        .filter(|measure| !measure.has_notes())
+        .map(|_| cursor.measure)
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
@@ -1289,8 +1316,51 @@ mod tests {
     use gscore_edit::{BeatSpot, Selection};
     use gscore_layout::{BeatPlace, MeasurePlace, Places, SystemPlace};
 
-    use super::{cursor_scroll, page_scroll, screen_turn, shift_click_selection, shown_selection};
+    use super::{
+        cursor_scroll, editing_measure, page_scroll, screen_turn, shift_click_selection,
+        shown_selection,
+    };
     use egui::Rect;
+
+    /// Only a bar just added stays out of a multi-bar rest while the cursor is in it; an
+    /// empty bar merely clicked stays in its rest, and while the song plays every rest
+    /// stays whole.
+    #[test]
+    fn only_a_bar_just_added_is_kept_out_of_a_rest_and_only_while_editing() {
+        use gscore_edit::Cursor;
+        use gscore_model::testing::{GUITAR_6, TestNote, song, song_with_notes};
+        use gscore_model::{MeasureIndex, TrackIndex};
+        let empty = song(&[GUITAR_6], 4).unwrap();
+        let mut cursor = Cursor::start(TrackIndex::new(0));
+        cursor.measure = MeasureIndex::new(2);
+        let fresh = Some(MeasureIndex::new(2));
+        assert_eq!(
+            editing_measure(&empty, cursor, fresh, false),
+            Some(MeasureIndex::new(2))
+        );
+        assert_eq!(
+            editing_measure(&empty, cursor, None, false),
+            None,
+            "clicked"
+        );
+        assert_eq!(
+            editing_measure(&empty, cursor, Some(MeasureIndex::new(1)), false),
+            None,
+            "the cursor left the new bar"
+        );
+        assert_eq!(
+            editing_measure(&empty, cursor, fresh, true),
+            None,
+            "playing"
+        );
+        // A bar with notes is shown anyway: nothing to keep out.
+        let notes = song_with_notes(&[(4, &[TestNote::new(1, 3)])]).unwrap();
+        let start = Cursor::start(TrackIndex::new(0));
+        assert_eq!(
+            editing_measure(&notes, start, Some(MeasureIndex::new(0)), false),
+            None
+        );
+    }
 
     /// A shift-click grows the selection to the side clicked, never around the beat the
     /// selection started at: bars 5 to 10 selected from bar 5, a shift-click in bar 2 makes

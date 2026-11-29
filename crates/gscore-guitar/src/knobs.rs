@@ -134,6 +134,8 @@ pub mod knob_ranges {
     pub const ATTACK: (f32, f32) = (0.02, 0.8);
     /// A compressor's release, ms.
     pub const RELEASE: (f32, f32) = (50.0, 1_100.0);
+    /// The bus compressor's threshold, dBFS.
+    pub const THRESHOLD: (f32, f32) = (-40.0, 0.0);
     /// An amp's or a drive's output level, dB.
     pub const LEVEL: (f32, f32) = (-24.0, 12.0);
     /// An EQ band's gain, dB.
@@ -229,6 +231,12 @@ impl BlockSettings {
                 ),
                 ratio: self.compressor.ratio,
                 mix: fit(self.compressor.mix, knob_ranges::MIX, c.mix),
+                threshold_db: fit(
+                    self.compressor.threshold_db,
+                    knob_ranges::THRESHOLD,
+                    c.threshold_db,
+                ),
+                ..self.compressor
             },
             eq: self.eq.sanitized(),
             chorus: self.chorus.sanitized(),

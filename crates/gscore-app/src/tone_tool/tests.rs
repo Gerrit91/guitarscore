@@ -563,3 +563,12 @@ fn an_rse_sound_is_mapped_to_a_tone_listed_and_forgotten_again() {
     assert!(validate(&broken).is_err());
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn render_needs_a_folder_and_takes_a_tone_or_a_kind() {
+    let args = |list: &[&str]| -> Vec<String> { list.iter().map(|s| (*s).to_owned()).collect() };
+    assert!(parse_render(&args(&[])).is_err(), "no --out");
+    assert!(parse_render(&args(&["--out", "x", "--kind", "banjo"])).is_err());
+    assert!(parse_render(&args(&["--out", "x", "--tone"])).is_err());
+    assert!(parse_render(&args(&["--out", "x", "--kind", "bass", "--tone", "Slap"])).is_ok());
+}

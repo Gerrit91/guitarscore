@@ -1111,12 +1111,12 @@ fn a_block_added_to_a_midi_synth_track_is_its_only_block() {
     harness.run();
     harness.get_by_label("MIDI synth").click();
     harness.run();
-    assert!(
-        harness
-            .query_all_by_label_contains("Chain block")
-            .next()
-            .is_none(),
-        "the MIDI synth's chain starts empty"
+    // The MIDI synth's chain starts as its program's built-in one: the OC-3 alone, none
+    // of the modelled guitar's blocks.
+    assert_eq!(
+        harness.query_all_by_label_contains("Chain block").count(),
+        1,
+        "the MIDI synth's chain starts with its program's compressor"
     );
     harness
         .get_by_label("Add a sound chain block")
@@ -1136,7 +1136,7 @@ fn a_block_added_to_a_midi_synth_track_is_its_only_block() {
         .map(|block| block.choice)
         .filter(|choice| *choice != BlockChoice::Empty)
         .collect();
-    assert_eq!(blocks, [BlockChoice::Reverb]);
+    assert_eq!(blocks, [BlockChoice::Compressor, BlockChoice::Reverb]);
 }
 
 #[test]

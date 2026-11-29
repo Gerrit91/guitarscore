@@ -13,6 +13,13 @@
 //! hang in ways Rust cannot catch, so the app runs each plugin in a host process of its
 //! own ([`remote`], [`serve`]): a crash takes only that process down.
 
+// `clack-plugin` is a dev dependency for the test plugin (`examples/test_plugin.rs`), which
+// every test target of this package links. This crate's own lib test target never names it,
+// so mark it used here; without this the pinned toolchain's `unused_crate_dependencies`
+// lint fails CI (`-D warnings`).
+#[cfg(test)]
+use clack_plugin as _;
+
 mod editor;
 mod effect;
 mod error;

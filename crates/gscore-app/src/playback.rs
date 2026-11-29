@@ -453,7 +453,7 @@ impl Default for Playback {
             reverb_sent: chains::SentBus::default(),
             compressor_sent: chains::SentBus::default(),
             chorus_sent: chains::SentBus::default(),
-            master_chain: crate::chain_settings::ChainSetting::default(),
+            master_chain: crate::chain_settings::default_master_chain(),
             master_sent: None,
             impulses: std::collections::HashMap::new(),
             chain_notices: Vec::new(),

@@ -22,7 +22,7 @@ use crate::app::string_sound::{kind_name, round_knob, sound_knobs};
 use crate::app::style::{self, Tokens};
 use crate::app::track_engine::TrackPlayer;
 use crate::chain_settings::{
-    BlockChoice, BlockSetting, CabinetSetting, ChainSetting, DrumPart, Tone,
+    BlockChoice, BlockSetting, CabinetSetting, ChainSetting, CompModelSetting, DrumPart, Tone,
 };
 use crate::playback::{Heard, MidiOutRoute};
 use crate::settings::{
@@ -268,7 +268,12 @@ fn box_text(block: &BlockSetting) -> (String, String) {
         BlockChoice::Reverb => "computed".to_owned(),
         BlockChoice::Amp => block.voice.label().to_owned(),
         BlockChoice::Drive => "overdrive".to_owned(),
-        BlockChoice::Compressor => format!("CA-76 · {}", block.comp_ratio.label()),
+        BlockChoice::Compressor => match block.comp_model {
+            CompModelSetting::Fet => format!("CA-76 · {}", block.comp_ratio.label()),
+            CompModelSetting::Opto if block.comp_limit => "OC-3 · Limit".to_owned(),
+            CompModelSetting::Opto => "OC-3".to_owned(),
+            CompModelSetting::Bus => format!("GB-4 · {}", block.bus_ratio.label()),
+        },
         BlockChoice::Eq => "4 bands".to_owned(),
         BlockChoice::Chorus => "stereo".to_owned(),
         BlockChoice::Delay if block.delay_sync => block.delay_note.note().label().to_owned(),
@@ -1256,8 +1261,9 @@ pub(super) fn block_choices() -> [(BlockChoice, &'static str, &'static str); 9] 
         (
             BlockChoice::Compressor,
             "Compressor",
-            "A FET compressor (CA-76): tames peaks, thickens a part, and its meter shows how \
-             far it works",
+            "A compressor: a FET (CA-76), an optical leveller (OC-3) or a console's bus \
+             compressor (GB-4). It tames peaks, thickens a part, and its meter shows how far \
+             it works",
         ),
         (
             BlockChoice::Room,

@@ -275,8 +275,9 @@ impl GuitarScoreApp {
             .tabs
             .get(self.active)
             .is_some_and(|tab| tab.track_sound(track).tone.is_some());
+        // A track the SoundFont plays runs its program's built-in chain, as playback does.
         if !modelled && !player.drums && !song_tone {
-            tone.chain = ChainSetting::default();
+            tone.chain = crate::chain_settings::default_soundfont_chain(player.program);
         }
         tone
     }

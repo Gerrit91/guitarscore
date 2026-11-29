@@ -995,9 +995,19 @@ fn the_track_dialogs_match_their_snapshots() {
     harness.get_by_label("Sound chain").click();
     harness.run();
     harness.run();
-    // Forget a tone the song carries, so the chain starts from the default for the editors.
+    // Forget a tone the song carries, so the chain starts from the default for the editors:
+    // the program's OC-3, taken out here so the board starts empty.
     harness.get_by_label("Built-in tone").click();
     harness.run();
+    harness.get_by_label("Block 1: Comp");
+    // (The board's trash can and the track panel's list both offer it.)
+    harness
+        .query_all_by_label("Remove block 1")
+        .next()
+        .unwrap()
+        .click();
+    harness.run();
+    harness.get_by_label("Block 1: +");
     harness.get_by_label("Block 2: +").click();
     harness.run();
     harness.get_by_label("Reverb").click();
@@ -4249,7 +4259,7 @@ fn every_change_in_a_bus_window_is_its_own_undo_step_and_a_drag_is_one() {
 #[test]
 fn the_compressor_bus_is_a_strip_and_a_window() {
     let _gpu = common::lock_gpu();
-    use gscore_app::chain_settings::{BlockChoice, CompRatioSetting};
+    use gscore_app::chain_settings::{BlockChoice, CompModelSetting, CompRatioSetting};
 
     // A wide window, so the strips after the tracks (the two buses) are on screen.
     let mut harness = Harness::builder()
@@ -4310,7 +4320,7 @@ fn the_compressor_bus_is_a_strip_and_a_window() {
         harness.state().playback().compressor_bus().block.choice,
         BlockChoice::Empty
     );
-    harness.get_by_label("CA-76").click();
+    harness.get_by_label("On").click();
     harness.run();
     assert_eq!(
         harness.state().playback().compressor_bus().block.choice,
@@ -4321,6 +4331,20 @@ fn the_compressor_bus_is_a_strip_and_a_window() {
     harness.get_by_label("Default").click();
     harness.run();
     assert_eq!(harness.state().playback().compressor_bus().block, bus.block);
+    // The compressor's type: each shows its own controls and is heard at once.
+    for (model, label, knob) in [
+        (CompModelSetting::Opto, "OC-3", "Peak Red."),
+        (CompModelSetting::Bus, "GB-4", "Threshold"),
+        (CompModelSetting::Fet, "CA-76", "Attack"),
+    ] {
+        harness.get_by_label(label).click();
+        harness.run();
+        assert_eq!(
+            harness.state().playback().compressor_bus().block.comp_model,
+            model
+        );
+        assert!(harness.query_all_by_label(knob).next().is_some(), "{knob}");
+    }
     // Escape closes the window, as it does for the app's other windows.
     harness.key_press(egui::Key::Escape);
     harness.run();
@@ -4715,10 +4739,11 @@ fn a_drum_tracks_window_edits_the_kits_parts() {
     harness.get_by_label("Sound chain").click();
     harness.run();
     harness.run();
-    // The kit's own chain (the drum bus) is shown first, empty until the owner designs
-    // the defaults: the kit plays as the SoundFont renders it.
+    // The kit's own chain (the drum bus) is shown first: its compressor first, the
+    // places after it free.
     harness.get_by_label("Part");
-    harness.get_by_label("Block 1: +");
+    harness.get_by_label("Block 1: Comp");
+    harness.get_by_label("Block 2: +");
     // A part's board is empty too.
     harness.get_by_label("Kick").click();
     harness.run();
@@ -4772,10 +4797,10 @@ fn a_drum_tracks_window_edits_the_kits_parts() {
             .kit_drum_part_chain(DrumPart::Kick),
         "back to the kit's kick"
     );
-    // Back to the kit: the track's own chain, the drum bus (empty).
+    // Back to the kit: the track's own chain, the drum bus (its compressor).
     harness.get_by_label("Kit").click();
     harness.run();
-    harness.get_by_label("Block 1: +");
+    harness.get_by_label("Block 1: Comp");
     harness.get_by_label("Close").click();
     harness.run();
 }

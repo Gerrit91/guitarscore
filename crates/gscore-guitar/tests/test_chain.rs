@@ -308,6 +308,7 @@ fn a_compressor_flattens_a_chords_crest() {
             release_ms: 200.0,
             ratio: CompRatio::Twenty,
             mix: 1.0,
+            ..CompressorKnobs::default()
         };
         let mut chain = spec.prepare(RATE).instance(&knobs, 0.0);
         // A strummed chord: loud when picked, then ringing out.

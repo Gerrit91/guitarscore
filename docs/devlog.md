@@ -7693,3 +7693,131 @@ saved sounds get their kind's style.
   signature), and app tests that click Tie and Tie beat in an empty bar. `cargo xtask ci`
   passes; the `mixer_selected_track` snapshot was regenerated for the cursor's rest bar being
   visible.
+
+## 2026-11-29 — CI's gscore-plugin lib-test lint fixed
+
+- `cargo clippy --workspace --all-targets -D warnings` failed on main with
+  `unused_crate_dependencies` for `clack_plugin` in `gscore-plugin (lib test)`. The pinned
+  1.99.1 checks dev dependencies on the lib test target; `clack-plugin` is only used by
+  `examples/test_plugin.rs`. The bin target got the same workaround in the TuxGuitar commit;
+  `src/lib.rs` now has `#[cfg(test)] use clack_plugin as _;`.
+- A local Rust 1.100 build does not fire the lint there (behavior changed after 1.99.1), so
+  the failure only shows in CI. The `use ... as _;` form was verified in a scratch crate not
+  to introduce an `unused_imports` warning.
+
+## 2026-11-29 — Mix balance: built-in tones, dynamics and drum bus levelled for 0 dB
+
+- Owner: with every track at 0 dB, gain guitars were far too loud, the drums too quiet, the
+  whole mix too quiet, and the bass's mf/f steps too big. New `cargo xtask tones mix
+  SONG...`: renders each track alone as a fresh machine plays it (built-in tones, drum
+  parts, room, buses; every track at 0 dB), then the whole mix, and prints the integrated
+  loudness (ITU-R BS.1770, LUFS) and peak. On the owner's band songs before: distorted
+  guitars -20 to -21 LUFS, bass -24 to -26, drums -28 to -38 (peaking at -9 dBFS), mix
+  -19 to -22.
+- The built-in electric and bass tones were still the owner's old saved presets' string
+  sounds (only their pluck fell back to the recordings; the basses had no pickup and a
+  4.1 kHz tone). They now play the fitted kind sounds (recorded plucks); Clean Single Coil
+  keeps a single coil (middle), Warm Jazz a neck humbucker, Muted Overdriven Guitar its
+  short dark sustain, the Pick bass the recorded bass pick set. Their links to the saved
+  presets are gone, so `tones update` no longer copies the old presets back. Nylon stays
+  computed (no recorded nylon plucks). Every bass tone starts with a compressor (ratio 4,
+  input +12 dB, slowest attack, 150 ms release).
+- `tones normalize` measures a reference phrase per kind (four bars at forte: power
+  chords, an open chord, single notes; a root line for a bass) through the engine with the
+  recorded plucks and the tone's chain, and sets the output knob for -20 LUFS (was one
+  synthetic note at -24 dBFS RMS, which made the gain tones about 6 dB louder than the
+  clean ones in songs).
+- Recorded plucks: a take's level follows its measured loudness on one velocity curve per
+  set (the set's medium takes at their strength, scaled by the velocity), not its label.
+  The labels lied: the electric's hard takes were 4 dB softer than its medium ones (f
+  under mf), the acoustic and the bass jumped up to 10 dB between neighbouring dynamics.
+  Now each dynamic is about 1.5-2 dB above the one below on every string (test
+  `every_dynamic_is_a_little_louder_than_the_one_below`); evening out is held within
+  12 dB of the label scaling.
+- Drum bus default: a compressor (ratio 4, input +14 dB, slowest attack, 120 ms release)
+  and +3 dB output, so a kit sits a little above the string tones. Audio export now runs
+  the drum bus on a kit without a tone of its own, as playback always did.
+- After, whole songs: guitars -19.7 to -22 LUFS whatever their gain, bass -20, drums
+  about -18 to -20, mix -12 to -14. Snapshots regenerated (drum strip's stomp box shows
+  the compressor; the strings window of Clean Single Coil shows its pickup).
+- Next (owner): an opto-style compressor (LA-3A kind) for bass and drum glue, and an
+  SSL-style bus compressor on the master, so the mix can be loud without the safety
+  limiter.
+
+## 2026-11-29 — Compressor types: OC-3 (opto) and GB-4 (bus)
+
+- The compressor block has a type: CA-76 (the FET, as before; a setting saved before
+  types existed loads as one), OC-3 (an optical leveller after the LA-3A family: Peak
+  Reduction, Gain, Compress/Limit; about 10 ms attack and a two-stage release, half back
+  in 60 ms, the rest over a second or more, longer after a long squeeze; a trace of
+  color) and GB-4 (a console bus compressor after the G Master Buss family: threshold,
+  ratio 2/4/10, attack 0.1-30 ms and release 0.1-1.2 s in steps or Auto, make-up; clean).
+  Mix works on every type. The type is a column of its own in front of the knobs, in
+  every chain, the compressor bus and the master; the box shows it ("GB-4 · 2").
+- Settings: `comp_model`, `comp_limit`, `comp_threshold_db`, `bus_ratio`, `bus_attack`,
+  `bus_release` on a block. Sound wire format GSS2 (the compressor's new knobs).
+- Defaults: the drum bus is a GB-4 (4:1, threshold -24 dBFS, 10 ms, Auto, +3 dB make-up,
+  +3 dB output; kits measure -18.3 to -21 LUFS in the owner's songs, was -19.5 to -22
+  with the CA-76). The master has a GB-4 at 2:1, threshold -14 dBFS, 30 ms, Auto, +2 dB
+  (was empty). Round Acoustic, Clean Finger, Smooth Fretless, Driven and Deep Round run an
+  OC-3 (Peak Reduction +10 dB) instead of the CA-76, levelled again to -20 LUFS; Pick,
+  Slap and Bright Slap keep the CA-76. Whole mixes: -11.3 to -13.4 LUFS.
+- `tones mix --drums-only`: only the drum tracks alone and the whole mix (3 minutes for
+  three songs instead of 10).
+- Found: the eight built-in bass tones are one and the same sound (the same strings, no
+  amp on Driven, no slap or fretless character); they differ only by their compressor
+  now. Voicing them is open.
+
+## 2026-11-29 — Each bass tone its own sound
+
+- The eight built-in basses were one placeholder under eight names. Each now has its own
+  strings and chain, after its description: Round Acoustic (no magnetic pickup, short
+  woody sustain, the acoustic body, boxiness cut), Clean Finger (the fitted bass, opto,
+  boom eased, attack lifted), Pick (the recorded pick takes on the bridge pickup, CA-76,
+  clank and top), Smooth Fretless (neck pickup, fretted notes ring nearly as long as open
+  ones, singing highs, a mid "mwah", light chorus), Slap and Bright Slap (the computed
+  strike, hard with its click, near the neck; scooped EQ then a CA-76 at 12:1; the bright
+  one on the bridge pickup with less low end), Driven (opto into the Bass amp pushed,
+  upper-mid grind, high cut), Deep Round (neck pickup, fast-dying highs as flatwounds,
+  low shelf, high cut). Levelled again to -20 LUFS on the reference phrase.
+- A recorded pluck brings its own output filters: the strings' tone, resonance and low
+  cut only shape the computed strike, so the recorded tones take their top end from the
+  chain's EQ.
+- Test `no_two_built_in_tones_sound_the_same`. New `tones render --out DIR [--tone NAME]
+  [--kind KIND]`: built-in tones playing the reference phrase into WAV files, to listen
+  side by side.
+- Flaky `an_entered_fret_is_heard_and_undo_is_not` (and two tests like it): the first
+  note starts the SoundFont loading, whose progress bar repaints until it is done; under
+  CI load that outlasted `Harness::run`'s 64 frames. That keystroke now runs one frame and
+  the tests' own wait for the loading does the rest.
+
+## 2026-11-29 — Multi-bar rests stay whole under the cursor
+
+- An empty bar under the cursor used to step out of its multi-bar rest, wherever the
+  cursor went: while playing (the cursor follows the playback) the rest split bar by bar
+  as it passed, and a click into a rest cut it at a place hard to explain. Now only a bar
+  just added (the bar count grew and the cursor is on an empty bar) stays out of a rest,
+  until the cursor leaves it; while playing and in the practice view no bar does. A bar
+  in a rest is a slice of it, so the cursor and playback still cross it bar by bar.
+  Tests: `only_a_bar_just_added_is_kept_out_of_a_rest_and_only_while_editing`,
+  `only_a_bar_just_added_steps_out_of_a_multi_bar_rest`; snapshot `mixer_selected_track`
+  (the rest the cursor sits in stays whole).
+
+## 2026-11-29 — Built-in chains for SoundFont tracks
+
+- With the guitars, bass and drums levelled (and the master's GB-4), the tracks the
+  SoundFont plays were hard to hear: a vocal line ("Voice Oohs") measured as loud as one
+  distorted guitar, and is masked at that level in the same range; in the owner's songs
+  the vocals came out at -22 to -25 LUFS beside guitars at -20.
+- A SoundFont track (not a drum kit) without a tone of its own now runs its program's
+  built-in chain (`default_soundfont_chain`): an OC-3 that evens out its written dynamics,
+  and a level by what the program plays (`SoundFontFamily`): voices (52-54, 85) Peak
+  Reduction +8, output +4; brass, reeds, pipes and synth leads +6 / -1; keys and organs
+  +4 / 0; strings, ensembles, pads and synth effects +4 / -3; the rest +4 / 0. Playback,
+  audio export and the chain window all use it.
+- Measured with every track at 0 dB (`tones mix`): vocals -12.6 to -14.7 LUFS against
+  guitars about -18 (4-5 dB over them), a melodic line 1.5 dB over, piano and pads with
+  the band; whole mixes -11 to -12.7 LUFS.
+- Tests `a_soundfont_voice_carries_over_the_band_and_pads_sit_under_it`,
+  `an_export_runs_a_soundfont_tracks_built_in_chain_as_playback_does`; the chain window
+  tests take the OC-3 out first or expect it; snapshot `sound_chain_eq` shows it.
