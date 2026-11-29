@@ -175,6 +175,8 @@ impl SynthPlayer {
         shared.loading.store(true, Ordering::Release);
         let path = soundfont.to_path_buf();
         let thread_shared = Arc::clone(&shared);
+        // Tests render the whole synthesizer but write silence to the speakers.
+        let silent = crate::silent_output();
         let thread = std::thread::Builder::new()
             .name("gscore-synth".to_owned())
             .spawn(move || {
@@ -183,6 +185,7 @@ impl SynthPlayer {
                         &path,
                         sample_rate,
                         device.as_deref(),
+                        silent,
                         receiver,
                         &Housekeeping {
                             quit: quit_receiver,
@@ -673,6 +676,7 @@ fn run(
     path: &Path,
     sample_rate: Option<u32>,
     device: Option<&str>,
+    silent: bool,
     commands: Receiver<Command>,
     house: &Housekeeping,
     shared: &Arc<Shared>,
@@ -680,7 +684,15 @@ fn run(
     let (retired_sender, retired) = mpsc::sync_channel::<Retired>(RETIRED);
     let stream = SoundBank::open(path).and_then(|bank| {
         *lock(&shared.bank) = Some(bank.name().to_owned());
-        open_stream(&bank, sample_rate, device, commands, retired_sender, shared)
+        open_stream(
+            &bank,
+            sample_rate,
+            device,
+            silent,
+            commands,
+            retired_sender,
+            shared,
+        )
     });
     // The error first: whoever sees loading end must also see why it failed.
     let _stream = match stream {
@@ -760,6 +772,7 @@ fn open_stream(
     bank: &SoundBank,
     sample_rate: Option<u32>,
     device: Option<&str>,
+    silent: bool,
     commands: Receiver<Command>,
     retired: SyncSender<Retired>,
     shared: &Arc<Shared>,
@@ -800,6 +813,7 @@ fn open_stream(
         retired,
         shared: Arc::clone(shared),
         channels: usize::from(config.channels),
+        silent,
     };
     let stream = match format {
         SampleFormat::F32 => build::<f32>(&device, &config, parts),
@@ -852,6 +866,8 @@ struct Parts {
     retired: SyncSender<Retired>,
     shared: Arc<Shared>,
     channels: usize,
+    /// A test run: render every sample, then write silence to the device.
+    silent: bool,
 }
 
 fn build<T>(
@@ -930,6 +946,10 @@ where
     parts
         .engine
         .render_interleaved(data, parts.channels, <T as Sample>::from_sample::<f32>);
+    if parts.silent {
+        // A test run: the engine played it, the speakers do not hear it.
+        data.fill(T::EQUILIBRIUM);
+    }
     let spent = started.elapsed().as_secs_f32();
     let frames = data.len() / parts.channels.max(1);
     let available = frames as f32 / parts.engine.sample_rate().max(1) as f32;

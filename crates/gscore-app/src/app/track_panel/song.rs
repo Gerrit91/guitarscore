@@ -297,6 +297,7 @@ fn sections(
                     draggable: true,
                     accessible: &accessible,
                     hint: &hint,
+                    reserve_right: 0.0,
                 },
             );
             if response.clicked() {

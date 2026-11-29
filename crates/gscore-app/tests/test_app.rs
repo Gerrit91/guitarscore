@@ -3438,6 +3438,34 @@ fn the_audio_tab_is_last_and_named_audio_io() {
 }
 
 #[test]
+fn the_found_plugins_window_opens_from_the_settings() {
+    let mut harness = app_with(Some(testdata("basic/note_lengths.gp")));
+    harness.get_by_label("File").click();
+    harness.run();
+    harness.get_by_label("Settings… ctrl+,").click();
+    harness.run();
+    harness.get_by_label("Audio I/O").click();
+    harness.run();
+    harness.get_by_label("Found plugins…").click();
+    // The window is drawn after the settings window's frame (the button opens it at the
+    // end of that frame), and its table takes a few frames to settle.
+    harness.run_steps(8);
+    // The table's own controls, and its way back to the folders.
+    harness.get_by_label("Rescan folders");
+    harness.get_by_label("Plugin folders…");
+    harness
+        .query_all_by_label("Close")
+        .find(|node| node.accesskit_node().role() == egui::accesskit::Role::Button)
+        .expect("the window's Close button")
+        .click();
+    harness.run_steps(4);
+    assert!(
+        harness.query_by_label("Rescan folders").is_none(),
+        "the window closes"
+    );
+}
+
+#[test]
 fn the_song_grid_stripes_can_be_switched_on_in_the_settings() {
     let _gpu = common::lock_gpu();
     let mut harness = app_with(Some(testdata("basic/multi_staff.gp")));

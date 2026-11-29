@@ -19,6 +19,8 @@ pub const MAX_OPEN_FILES: usize = 64;
 pub const MAX_FILE_POSITIONS: usize = 64;
 /// Most plugin folders the settings keep (a hostile list must not slow every scan).
 pub(crate) const MAX_PLUGIN_FOLDERS: usize = 64;
+/// Most hidden plugins the settings keep.
+pub(crate) const MAX_HIDDEN_PLUGINS: usize = 4096;
 /// Most changed actions accepted from the settings file, and keys per action.
 const MAX_SHORTCUT_OVERRIDES: usize = 1024;
 const MAX_KEYS_PER_ACTION: usize = 32;
@@ -940,6 +942,11 @@ pub struct Settings {
     /// Folders the user added to look for plugins in, one list for every format: searched
     /// before the standard folders (CLAP's, and VST3's once VST3 is hosted).
     pub plugin_folders: Vec<PathBuf>,
+    /// Plugins the user hid from the plugin chooser, as `library#id` (they stay installed
+    /// and a block that already holds one keeps playing it).
+    pub hidden_plugins: Vec<String>,
+    /// The folder the last file or folder dialog ended in, so the next one starts there.
+    pub last_dialog_dir: Option<PathBuf>,
     /// The sample rate the built-in synthesizer asks the device for (and WAV export uses);
     /// `None`: the device's own.
     pub sample_rate: Option<u32>,
@@ -1050,6 +1057,8 @@ impl Default for Settings {
             modelled_guitars: true,
             plugins: false,
             plugin_folders: Vec::new(),
+            hidden_plugins: Vec::new(),
+            last_dialog_dir: None,
             sample_rate: None,
             output_device: None,
             output_device_name: None,
@@ -1301,6 +1310,15 @@ impl Settings {
         }
         folders.truncate(MAX_PLUGIN_FOLDERS);
         self.plugin_folders = folders;
+        // Hidden plugins: no empty or repeated keys, and only a sane number.
+        let mut hidden: Vec<String> = Vec::new();
+        for key in std::mem::take(&mut self.hidden_plugins) {
+            if !key.is_empty() && key.len() <= 4096 && !hidden.contains(&key) {
+                hidden.push(key);
+            }
+        }
+        hidden.truncate(MAX_HIDDEN_PLUGINS);
+        self.hidden_plugins = hidden;
         // A hostile or broken file cannot make the keymap huge.
         self.shortcut_overrides.truncate(MAX_SHORTCUT_OVERRIDES);
         self.shortcut_overrides
@@ -1887,6 +1905,8 @@ mod tests {
         settings.grid_height_chosen = Some(180.0);
         settings.open_files = vec![PathBuf::from("/tabs/a.gp"), PathBuf::from("/tabs/b.gp")];
         settings.active_file = Some(PathBuf::from("/tabs/b.gp"));
+        settings.hidden_plugins = vec!["/plugins/one.clap#com.example.reverb".to_owned()];
+        settings.last_dialog_dir = Some(PathBuf::from("/tabs"));
         settings.file_positions = vec![FilePosition {
             path: PathBuf::from("/tabs/b.gp"),
             track: 1,

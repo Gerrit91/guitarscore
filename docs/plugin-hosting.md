@@ -90,7 +90,10 @@ amp model, an impulse response, a sample library).
   registers. std has no poll: each descriptor is offered every 10 ms tick, which plugins
   read without waiting.
 - The host process got three threads: a reader for the app's messages, the main thread
-  (the plugin and its editor), and an audio thread for the sound.
+  (the plugin and its editor), and an audio thread for the sound. The reader hands sound
+  blocks straight to the audio thread (2026-11-29): opening an editor, which can keep the
+  plugin's main thread busy, never starves the sound. The app's packet pool recycles blocks
+  the audio side is not taking, so a few stops or a stall no longer silence the plugin.
 - While the editor is open the host saves the plugin's settings every second and sends
   them when they changed (some plugins do not report changes), and again when the window
   closes. The app writes them into the track's tone as one undo step and tells playback
@@ -139,7 +142,11 @@ still names the files allowed.
    trait, the plugin thread, choosing a plugin, the egui parameter view, saving the blob
    with the tone, latency made up, WAV export and `gscore-cli wav` rendering offline.
    *2a-2c done 2026-11-26* (see below); open: latency, export, the master and buses,
-   drum parts, the plugin's own value texts.
+   drum parts, the plugin's own value texts. Settings' plugin section also has "Found
+  plugins…": a window with every plugin found (maker, version, kind, where), a folder
+  rescan and an eye that hides one from the chooser (kept in the settings). Saved tones
+  are managed in the Sound chain window's Tone menu (rename, delete) and by the trash can
+  on their rows in the track panel's tone table, not in Settings.
 
 ## Step 2 as built
 

@@ -49,6 +49,7 @@ mod note_tools;
 mod page;
 mod page_menu;
 mod paste;
+mod plugin_list;
 mod plugin_view;
 mod practice;
 pub use practice::PracticeChoice;
@@ -205,6 +206,10 @@ pub struct GuitarScoreApp {
     kit_room: Option<kit_room::KitRoomWindow>,
     /// The Sound chain window, while it is open.
     sound_chain: Option<sound_chain::SoundChainWindow>,
+    /// The window listing every found plugin (M24), while it is open.
+    plugin_list: bool,
+    /// Where that window is.
+    plugin_list_pos: Option<egui::Pos2>,
     /// A block or chain copied in a chain board, for pasting into a track, a drum part or
     /// the master (kept while the app runs).
     sound_clipboard: Option<sound_chain::SoundClip>,
@@ -405,6 +410,8 @@ impl GuitarScoreApp {
             transpose: None,
             kit_room: None,
             sound_chain: None,
+            plugin_list: false,
+            plugin_list_pos: None,
             sound_clipboard: None,
             copied: None,
             compare_tone: None,
@@ -436,6 +443,7 @@ impl GuitarScoreApp {
             .plugins()
             .set_folders(app.settings.plugin_folders.clone());
         app.playback.plugins().set_enabled(app.settings.plugins);
+        app.tasks.set_last_dir(app.settings.last_dialog_dir.clone());
         app.playback.set_sample_rate(app.settings.sample_rate);
         app.playback
             .set_output_device(app.settings.output_device.clone());
@@ -546,6 +554,7 @@ impl GuitarScoreApp {
         settings.modelled_guitars = self.playback.modelled_guitars();
         settings.plugins = self.playback.plugins_enabled();
         settings.plugin_folders = self.settings.plugin_folders.clone();
+        settings.last_dialog_dir = self.tasks.last_dir();
         settings.sample_rate = self.playback.sample_rate();
         settings.output_device = self.playback.output_device().map(str::to_owned);
         if settings.output_device.is_none() {
@@ -1070,13 +1079,17 @@ impl eframe::App for GuitarScoreApp {
         self.handle_close_request(&ctx);
         self.apply_theme(&ctx);
         // Keys first, before any widget sees them (a focused button would take Space).
-        self.interface_zoom_keys(&ctx);
-        // The Sound chain board's keys first, while it has the keyboard.
-        self.take_sound_chain_keys(&ctx);
-        self.share_clipboard();
-        self.handle_keys(&ctx);
-        self.step_entry_tick(&ctx);
-        self.deferred_audition_tick(&ctx);
+        // While a file dialog is open the app takes none: the dialog has the user's
+        // attention, and a click or a key behind it must not change the song.
+        if !self.tasks.dialog_open() {
+            self.interface_zoom_keys(&ctx);
+            // The Sound chain board's keys first, while it has the keyboard.
+            self.take_sound_chain_keys(&ctx);
+            self.share_clipboard();
+            self.handle_keys(&ctx);
+            self.step_entry_tick(&ctx);
+            self.deferred_audition_tick(&ctx);
+        }
         #[cfg(not(target_arch = "wasm32"))]
         self.poll_midi_input(&ctx);
         // A count-in that has finished starts the song it was counting in.
@@ -1135,6 +1148,7 @@ impl eframe::App for GuitarScoreApp {
         self.show_paste_around(&ctx);
         self.show_tuning_dialog(&ctx);
         self.show_sound_chain(&ctx);
+        self.show_plugin_list(&ctx);
         self.show_reverb_bus_window(&ctx);
         self.show_compressor_bus_window(&ctx);
         self.show_chorus_bus_window(&ctx);
@@ -1156,6 +1170,18 @@ impl eframe::App for GuitarScoreApp {
         self.show_updates(&ctx);
         #[cfg(not(target_arch = "wasm32"))]
         self.show_desktop_menu_question(&ctx);
+        // A native file dialog is a window of its own: while it is open, a sheet over the
+        // app takes clicks (its keys are skipped above) so nothing behind it changes.
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.tasks.dialog_open() {
+            egui::Area::new(egui::Id::unique("gscore-dialog-lock"))
+                .order(egui::Order::Foreground)
+                .fixed_pos(ctx.content_rect().min)
+                .show(&ctx, |ui| {
+                    ui.allocate_rect(ctx.content_rect(), egui::Sense::click_and_drag());
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::Progress);
+                });
+        }
         // Every edit of this frame goes to the recovery journal (one per open document),
         // and so does where the user is, so a recovered document opens there.
         let mut journal_error = None;

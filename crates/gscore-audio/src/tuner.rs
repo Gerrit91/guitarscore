@@ -192,6 +192,7 @@ fn open_stream(shared: &Arc<Shared>, device: Option<&str>) -> Result<Stream, Pla
         channels: usize::from(config.channels),
         phase: 0.0,
         gain: 0.0,
+        silent: crate::silent_output(),
     };
     let stream = match format {
         SampleFormat::F32 => build::<f32>(&device, &config, parts),
@@ -221,6 +222,8 @@ struct Parts {
     phase: f32,
     /// The current fade gain, 0 to 1.
     gain: f32,
+    /// A test run: the tone is computed, the speakers do not hear it.
+    silent: bool,
 }
 
 fn build<T>(
@@ -292,6 +295,9 @@ where
             *slot = T::from_sample(sample);
         }
         parts.phase = (parts.phase + increment).fract().abs();
+    }
+    if parts.silent {
+        data.fill(T::EQUILIBRIUM);
     }
 }
 

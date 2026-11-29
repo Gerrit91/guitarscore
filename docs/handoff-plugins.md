@@ -27,6 +27,11 @@ Each package below stands alone unless it names another.
   rescans. Tests: `plugin_folders_round_trip_and_are_cleaned` (gscore-app) and
   `the_users_folders_come_before_the_standard_ones` (plugins.rs). VST3 folders join
   `default_dirs` with P3.
+- *Added the same day*: "Found plugins…" opens a window of every plugin found in a table
+  (eye to hide/show it in the chooser, name, maker, version, kind, where), with "Rescan
+  folders" and a jump to the folder list. Hiding is `Settings::hidden_plugins`
+  (`library#id`), kept across runs; the window is also reached from a Plugin block's
+  chooser. Test: `the_found_plugins_window_opens_from_the_settings`.
 
 ## P2 "Plugin" always in the add-block menu (small)
 
@@ -119,3 +124,28 @@ Each package below stands alone unless it names another.
   `rename_saved_tone`, which also follow a renamed tone in each tab's basis and choice.
   Tests: `a_saved_tone_is_deleted_from_the_tone_table_after_confirming`,
   `a_saved_tone_can_be_renamed_in_the_settings`.
+- *Owner's correction, same day*: the Settings list was the wrong place. It is gone. The
+  Sound chain window's Tone menu now has a pencil and a trash can on every saved tone
+  (rename and delete, both confirmed); the tone table in the track panel has a trash can
+  on each saved row too, besides the right-click. Tests:
+  `a_saved_tone_can_be_renamed_in_the_sound_chain_menu`,
+  `a_saved_tone_is_deleted_from_the_sound_chain_menu_after_confirming`.
+
+## Addendum (2026-11-29): the owner's follow-ups
+
+- The saved-tone list left Settings › Audio I/O (wrong place): rename and delete are in the
+  Sound chain window's Tone menu, and the track panel's tone table has a trash can on each
+  saved row. See P8 above.
+- A "Found plugins…" window (Settings › Audio I/O and the Plugin block's chooser) lists
+  every plugin in a table with maker, version, kind, where it is and its id, a folder
+  rescan, and an eye that hides/shows it in the chooser. See P1 above.
+- File and folder dialogs remember the last folder and only one opens at a time; while one
+  is open the app ignores keys and a sheet takes clicks behind it. Tests:
+  `a_dialog_remembers_where_the_last_one_ended`, `only_one_dialog_is_open_at_a_time`.
+- Test runs are silent: the internal synthesizer and tuner render into a silent device
+  buffer (a test binary is recognized by its path), so the engine, timing and checks are
+  unchanged. Test: `a_cargo_test_binary_is_silent`.
+- Opening a plugin's editor no longer starves the sound (the host's reader hands sound
+  blocks straight to the audio thread), and blocks the audio side is not taking are
+  recycled instead of dropped (the pool could run dry after a few stops). Regression test:
+  `sound_comes_back_after_repeated_resets`.

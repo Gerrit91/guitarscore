@@ -27,6 +27,8 @@ pub(super) struct Row<'a> {
     pub accessible: &'a str,
     /// The hover text.
     pub hint: &'a str,
+    /// Room kept free at the right (a row's own button, as a saved tone's trash can).
+    pub reserve_right: f32,
 }
 
 /// The height of a table's rows.
@@ -105,7 +107,7 @@ pub(super) fn row(ui: &mut egui::Ui, row: &Row<'_>) -> (Rect, Response) {
         );
         left = rect.left() + 9.0;
     }
-    let mut right = rect.right() - 7.0;
+    let mut right = rect.right() - 7.0 - row.reserve_right;
     if let Some(detail) = row.detail {
         let font = egui::TextStyle::Small.resolve(ui.style());
         let galley = ui

@@ -48,10 +48,28 @@ pub(crate) struct Listed {
     pub(crate) id: String,
     pub(crate) name: String,
     pub(crate) vendor: String,
+    pub(crate) version: String,
     pub(crate) features: Vec<String>,
 }
 
 impl Listed {
+    /// The key the settings keep when the user hides this plugin.
+    pub(crate) fn key(&self) -> String {
+        plugin_key(&self.library, &self.id)
+    }
+
+    /// Whether the plugin makes sound from notes.
+    pub(crate) fn is_instrument(&self) -> bool {
+        self.features.iter().any(|feature| feature == "instrument")
+    }
+
+    /// Whether the plugin changes sound it is given.
+    pub(crate) fn is_effect(&self) -> bool {
+        self.features
+            .iter()
+            .any(|feature| feature == "audio-effect")
+    }
+
     /// A fresh block of this plugin: its own defaults, nothing turned.
     pub(crate) fn block(&self) -> PluginBlock {
         PluginBlock {
@@ -65,11 +83,17 @@ impl Listed {
     }
 }
 
+/// A plugin's key in the settings' hidden list: its library and its id (a library can
+/// offer several plugins).
+pub(crate) fn plugin_key(library: &std::path::Path, id: &str) -> String {
+    format!("{}#{id}", library.display())
+}
+
 /// The installed plugins found by a scan, and the libraries that could not be opened.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub(crate) struct Installed {
-    /// The effects (a block holds effects only, for now), sorted by name.
-    pub(crate) effects: Vec<Listed>,
+    /// Every plugin found (effects and instruments), sorted by name.
+    pub(crate) plugins: Vec<Listed>,
     /// Libraries that failed to open, with why.
     pub(crate) problems: Vec<String>,
 }
@@ -336,27 +360,21 @@ mod native {
         let mut installed = Installed::default();
         for (library, found) in scanned {
             match found {
-                Ok(plugins) => {
-                    installed
-                        .effects
-                        .extend(
-                            plugins
-                                .into_iter()
-                                .filter(PluginInfo::is_effect)
-                                .map(|info| Listed {
-                                    library: library.clone(),
-                                    id: info.id,
-                                    name: info.name,
-                                    vendor: info.vendor,
-                                    features: info.features,
-                                }),
-                        )
-                }
+                Ok(plugins) => installed
+                    .plugins
+                    .extend(plugins.into_iter().map(|info| Listed {
+                        library: library.clone(),
+                        id: info.id,
+                        name: info.name,
+                        vendor: info.vendor,
+                        version: info.version,
+                        features: info.features,
+                    })),
                 Err(error) => installed.problems.push(error.to_string()),
             }
         }
         installed
-            .effects
+            .plugins
             .sort_by_cached_key(|listed| (listed.name.to_lowercase(), listed.id.clone()));
         installed
     }

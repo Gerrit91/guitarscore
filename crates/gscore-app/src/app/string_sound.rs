@@ -831,6 +831,7 @@ pub(super) fn strike_table(ui: &mut egui::Ui, kind: StringKind, sound: &mut Stri
                     draggable: false,
                     accessible: label,
                     hint,
+                    reserve_right: 0.0,
                 };
                 let (_, response) = super::table::row(ui, &row);
                 if response.clicked() && *style != current {

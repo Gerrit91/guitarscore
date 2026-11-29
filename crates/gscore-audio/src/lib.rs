@@ -98,6 +98,37 @@ pub fn default_string_model(kind: gscore_play::StringKind) -> gscore_guitar::Str
     guitars::default_model(kind)
 }
 
+/// Whether `path` is a test binary: cargo places the executables of `cargo test` in a
+/// `deps` folder beside the program.
+#[cfg(not(target_arch = "wasm32"))]
+fn is_test_binary(path: &std::path::Path) -> bool {
+    use std::path::Component;
+    let mut parts = path.components().rev();
+    let _file = parts.next();
+    let folder = parts.next();
+    let named = |part: Option<Component<'_>>, name: &str| matches!(part, Some(Component::Normal(folder)) if folder == name);
+    // `target/debug/deps/test_app-...`, or a harness whose binary is built into
+    // `target/debug/build/<crate>/<hash>/out/test_app-...`.
+    if named(folder, "deps") {
+        return true;
+    }
+    let mut parts = path.components().rev();
+    let _file = parts.next();
+    let out = parts.next();
+    let _hash = parts.next();
+    let _crate = parts.next();
+    let build = parts.next();
+    named(out, "out") && named(build, "build")
+}
+
+/// Whether this process is a test: the internal synthesizer then renders every callback
+/// exactly as the app does (the engine, clock, meters and timing stay exercised) but writes
+/// silence to the device, so a test run does not play through the owner's speakers.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn silent_output() -> bool {
+    std::env::current_exe().is_ok_and(|path| is_test_binary(&path))
+}
+
 // The integration test builds songs with `gscore-model`'s test support; this marks the
 // test-only dependency for the library test target's unused-dependency check.
 #[cfg(test)]
@@ -105,3 +136,28 @@ use gscore_model as _;
 // The integration tests use this crate with `test-support` (a dev-dependency on itself).
 #[cfg(test)]
 use gscore_audio as _;
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn a_cargo_test_binary_is_silent() {
+        assert!(super::is_test_binary(std::path::Path::new(
+            "/tmp/target/debug/deps/test_app-0f1e"
+        )));
+        assert!(super::is_test_binary(std::path::Path::new(
+            "/tmp/target/release/deps/test_app"
+        )));
+        assert!(super::is_test_binary(std::path::Path::new(
+            "/tmp/target/debug/build/gscore-audio/0123/out/gscore_audio-0123"
+        )));
+        assert!(!super::is_test_binary(std::path::Path::new(
+            "/usr/bin/guitarscore"
+        )));
+        // The library tests themselves run from `target/*/deps`, so the synthesizer
+        // renders into silence here while everything else still runs.
+        assert!(super::silent_output());
+    }
+}

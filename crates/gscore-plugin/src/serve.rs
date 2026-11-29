@@ -43,13 +43,14 @@ enum Inbox {
 pub fn serve(input: impl Read + Send + 'static, output: impl Write + Send + 'static) -> i32 {
     let output: Output = Arc::new(Mutex::new(Box::new(output)));
     let (to_main, inbox) = mpsc::channel();
+    let mut host = Host::default();
+    let work = Arc::clone(&host.work);
     let reader = std::thread::Builder::new()
         .name("host input".into())
-        .spawn(move || read_input(input, &to_main));
+        .spawn(move || read_input(input, &to_main, &work));
     if reader.is_err() {
         return 1;
     }
-    let mut host = Host::default();
     let code = loop {
         let wait = if host.editor_open() {
             EDITOR_TICK
@@ -75,12 +76,47 @@ pub fn serve(input: impl Read + Send + 'static, output: impl Write + Send + 'sta
     code
 }
 
-fn read_input(mut input: impl Read, to_main: &Sender<Inbox>) {
+fn read_input(
+    mut input: impl Read,
+    to_main: &Sender<Inbox>,
+    work: &Arc<Mutex<Option<Sender<Work>>>>,
+) {
     loop {
         let ended = match read_frame(&mut input) {
             Ok(Some(frame)) => match ToHost::decode(&frame) {
                 Ok(message) => {
-                    if to_main.send(Inbox::Message(message)).is_err() {
+                    // Sound blocks go straight to the audio thread: the main thread may be
+                    // busy opening an editor or running its window, and the sound must not
+                    // wait for it. Before a plugin started (or after it stopped) the main
+                    // thread answers.
+                    let backlog = {
+                        let mut queue = work.lock().unwrap_or_else(PoisonError::into_inner);
+                        match queue.as_mut() {
+                            Some(queue) => match message {
+                                ToHost::Process {
+                                    params,
+                                    left,
+                                    right,
+                                } => {
+                                    let _ = queue.send(Work::Block {
+                                        params,
+                                        left,
+                                        right,
+                                    });
+                                    None
+                                }
+                                ToHost::Reset => {
+                                    let _ = queue.send(Work::Reset);
+                                    None
+                                }
+                                other => Some(other),
+                            },
+                            None => Some(message),
+                        }
+                    };
+                    if let Some(message) = backlog
+                        && to_main.send(Inbox::Message(message)).is_err()
+                    {
                         return;
                     }
                     continue;
@@ -118,6 +154,10 @@ struct Running {
 #[derive(Default)]
 struct Host {
     running: Option<Running>,
+    /// The audio thread's work queue once a plugin runs: the reader forwards blocks to it
+    /// directly, so opening an editor (which can take a while on the plugin's main thread)
+    /// never starves the sound.
+    work: Arc<Mutex<Option<Sender<Work>>>>,
 }
 
 impl Host {
@@ -206,6 +246,7 @@ impl Host {
         let latency = effect.latency();
         let processor = effect.activate(config)?;
         let (work, jobs) = mpsc::channel();
+        *self.work.lock().unwrap_or_else(PoisonError::into_inner) = Some(work.clone());
         let output = Arc::clone(output);
         let audio = std::thread::Builder::new()
             .name("host audio".into())
@@ -244,6 +285,7 @@ impl Host {
     }
 
     fn finish(&mut self) {
+        *self.work.lock().unwrap_or_else(PoisonError::into_inner) = None;
         if let Some(mut running) = self.running.take() {
             running.effect.close_editor();
             drop(running.work);

@@ -7906,3 +7906,50 @@ saved sounds get their kind's style.
   decision), and bus/drum-part plugins are not in the offset.
 - Still open from the handover: VST3 (P3), a plugin as a track's instrument (P4), scaling
   and release-package checks (P6), the mixer stomp box's editor entry (P5 remainder).
+
+## 2026-11-29 — Plugins list, saved tones where they belong, file dialogs, silent tests
+
+- Settings › Audio I/O gained "Found plugins…": a window with every plugin found in a
+  table (eye to hide/show it in the chooser, name, maker, version, kind, where and id),
+  "Rescan folders", and a link to the folder list. `Settings::hidden_plugins` keeps the
+  hidden ones as `library#id`; the chooser and the add-block menu leave them out, a block
+  already holding one keeps playing. The plugin scan now lists instruments as well as
+  effects (the chooser filters effects). Test:
+  `the_found_plugins_window_opens_from_the_settings`.
+- Saved tones left Settings: rename and delete now live in the Sound chain window's Tone
+  menu (pencil and trash can per saved tone, both confirmed), and every saved row in the
+  track panel's tone table has a trash can too. Tests:
+  `a_saved_tone_can_be_renamed_in_the_sound_chain_menu`,
+  `a_saved_tone_is_deleted_from_the_sound_chain_menu_after_confirming`.
+- File and folder dialogs start in the folder the last one ended in
+  (`Settings::last_dialog_dir`, per session and across runs; a folder that is gone is
+  ignored), and only one dialog can be open: a second request leaves the first one up.
+  While a dialog is open the app takes no keys and a sheet over it takes clicks, so
+  nothing behind it changes. Tests: `a_dialog_remembers_where_the_last_one_ended`,
+  `only_one_dialog_is_open_at_a_time`.
+- Test runs no longer play through the speakers. The internal synthesizer and the tuner
+  detect a test binary (its path under `target/.../deps` or `.../build/.../out`) and write
+  silence to the device *after* rendering the whole callback: the engine, clock, meters,
+  timing and every assertion work as before, only the samples are dropped. Test:
+  `tests::a_cargo_test_binary_is_silent`.
+
+## 2026-11-29 — Plugins: sound through an open editor, repeated stops; dialogs and silent tests
+
+- Opening a plugin's editor during playback silenced the track: the host's main thread
+  fetched blocks from the app and handed them to the audio thread, so whatever kept it
+  busy in the editor also starved the sound. The host's reader now hands `Process` and
+  `Reset` straight to the audio thread; only starting, describing, scanning and the
+  editor itself go through the main thread. The app's `RemoteEffect` also returns a block
+  packet to the free pool when its audio side is not taking it, instead of dropping it
+  (the pool shrank with every stop/stall and the plugin fell silent after a few).
+  Regression test: `sound_comes_back_after_repeated_resets` (test plugin).
+- File and folder dialogs start where the last one ended (`Settings::last_dialog_dir`,
+  kept across runs; a folder that is gone is ignored), and only one dialog is open at a
+  time. While it is open the app ignores keys and a full-size sheet takes clicks behind
+  it. Tests: `a_dialog_remembers_where_the_last_one_ended`,
+  `only_one_dialog_is_open_at_a_time`.
+- Test runs are silent: the internal synthesizer and the tuner notice a test binary
+  (`target/.../deps` or `.../build/.../out`) and write silence to the device after
+  rendering the whole callback. The engine, clock, meters, timing and the tests' checks
+  are unchanged; MIDI output tests still send their bytes. Test:
+  `tests::a_cargo_test_binary_is_silent`.

@@ -668,6 +668,14 @@ fn a_block_and_a_chain_are_copied_between_tracks_and_a_drum_part() {
     }));
 }
 
+/// The Sound chain window's Tone dropdown.
+fn tone_combo<'a>(harness: &'a Harness<'_, GuitarScoreApp>) -> egui_kittest::Node<'a> {
+    harness
+        .query_all_by_label("Tone")
+        .find(|node| node.accesskit_node().role() == egui::accesskit::Role::ComboBox)
+        .expect("the tone dropdown")
+}
+
 /// Right-clicks the node with `label`, opening its context menu.
 fn context_click(harness: &mut Harness<'static, GuitarScoreApp>, label: &str) {
     let rect = harness.get_by_label(label).rect();
@@ -1210,17 +1218,14 @@ fn the_track_panel_names_the_tone_and_marks_a_change() {
 }
 
 #[test]
-fn a_saved_tone_can_be_renamed_in_the_settings() {
+fn a_saved_tone_can_be_renamed_in_the_sound_chain_menu() {
     let mut harness = app_with_saved_tone(testdata("basic/note_lengths.gp"));
-    harness.get_by_label("File").click();
+    open_sound_chain(&mut harness);
+    tone_combo(&harness).click();
     harness.run();
-    harness.get_by_label("Settings… ctrl+,").click();
-    harness.run();
-    harness.get_by_label("Audio I/O").click();
-    harness.run();
-    harness.get_by_label("Rename…").scroll_to_me();
-    harness.run();
-    harness.get_by_label("Rename…").click();
+    harness
+        .get_by_label(&format!("Rename saved tone {SAVED_TONE}"))
+        .click();
     harness.run();
     harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
     harness
@@ -1238,6 +1243,23 @@ fn a_saved_tone_can_be_renamed_in_the_settings() {
             .map(|preset| preset.name.as_str()),
         Some("Renamed Lead")
     );
+}
+
+#[test]
+fn a_saved_tone_is_deleted_from_the_sound_chain_menu_after_confirming() {
+    let mut harness = app_with_saved_tone(testdata("basic/note_lengths.gp"));
+    open_sound_chain(&mut harness);
+    tone_combo(&harness).click();
+    harness.run();
+    harness
+        .query_all_by_label(&format!("Delete saved tone {SAVED_TONE}"))
+        .find(|node| node.accesskit_node().role() == egui::accesskit::Role::Button)
+        .expect("the saved tone's trash can")
+        .click();
+    harness.run();
+    harness.get_by_label("Delete").click();
+    harness.run();
+    assert!(harness.state().settings().string_presets.is_empty());
 }
 
 #[test]

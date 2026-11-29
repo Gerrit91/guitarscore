@@ -643,8 +643,19 @@ fn read_blocks(
             params: Vec::with_capacity(MAX_PARAMS),
             reset: false,
         };
-        if to_audio.try_send(packet).is_err() {
-            // The audio side is not taking blocks (stopped): nothing to do with it.
+        if let Err(mpsc::TrySendError::Full(packet) | mpsc::TrySendError::Disconnected(packet)) =
+            to_audio.try_send(packet)
+        {
+            // The audio side is not taking blocks (stopped, or behind for a moment).
+            // Give the packet back to the free pool: dropping it would shrink the pool
+            // and silence the plugin for good after a few stops.
+            if let Err(
+                mpsc::TrySendError::Full(packet) | mpsc::TrySendError::Disconnected(packet),
+            ) = free.try_send(packet)
+            {
+                spare.push_front(packet);
+                break;
+            }
         }
         while let Some(packet) = spare.pop_front() {
             if let Err(

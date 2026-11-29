@@ -115,6 +115,13 @@ pub(super) struct SoundChainWindow {
     plugin_filter: String,
     /// A Plugin block that holds a plugin shows the list to choose another.
     plugin_choosing: bool,
+    /// A saved tone waiting for its delete confirmation: its kind and name.
+    deleting_preset: Option<(String, String)>,
+    /// A saved tone being renamed: its kind and old name, with the new name typed.
+    renaming_preset: Option<(String, String)>,
+    rename_text: String,
+    /// The rename field takes the keyboard once (when its dialog opens).
+    rename_focus: bool,
 }
 
 /// A key the board handles while it has the keyboard.
@@ -155,6 +162,8 @@ struct Actions {
     close: bool,
     /// Look for installed plugins again.
     plugin_rescan: bool,
+    /// Show the window with every found plugin (and hiding).
+    plugin_manage: bool,
     /// Open (true) or close (false) the editor of the plugin in this place.
     plugin_editor: Option<(usize, bool)>,
     listen: bool,
@@ -827,6 +836,7 @@ fn preset_row(
     window: &mut SoundChainWindow,
     actions: &mut Actions,
 ) {
+    use super::icons::{self, Icon};
     let (program, kind, clip) = (shown.program, shown.kind, shown.clip);
     let current =
         super::tone_picker::current_tone_choice(tone, shown.chosen.as_ref(), default_tone, presets);
@@ -882,12 +892,42 @@ fn preset_row(
                             ui.label(RichText::new("Saved").weak());
                             for preset in presets {
                                 let selected = preset.name == shown_name;
-                                if ui.selectable_label(selected, &preset.name).clicked() {
-                                    chosen = Some(super::tone_picker::PickerChoice::Saved {
-                                        kind: preset.kind.clone(),
-                                        name: preset.name.clone(),
-                                    });
-                                }
+                                ui.horizontal(|ui| {
+                                    if ui.selectable_label(selected, &preset.name).clicked() {
+                                        chosen = Some(super::tone_picker::PickerChoice::Saved {
+                                            kind: preset.kind.clone(),
+                                            name: preset.name.clone(),
+                                        });
+                                    }
+                                    // Rename and delete the saved tone from its own menu,
+                                    // where the tones are (Settings keeps only folders and
+                                    // machines).
+                                    let (kind_id, name) =
+                                        (preset.kind.clone(), preset.name.clone());
+                                    if icons::button(
+                                        ui,
+                                        Icon::Rename,
+                                        &format!("Rename saved tone {name}"),
+                                        "Rename this saved tone",
+                                    )
+                                    .clicked()
+                                    {
+                                        window.rename_text = name.clone();
+                                        window.renaming_preset =
+                                            Some((kind_id.clone(), name.clone()));
+                                        window.rename_focus = true;
+                                    }
+                                    if icons::button(
+                                        ui,
+                                        Icon::Delete,
+                                        &format!("Delete saved tone {name}"),
+                                        "Delete this saved tone (asked first)",
+                                    )
+                                    .clicked()
+                                    {
+                                        window.deleting_preset = Some((kind_id, name));
+                                    }
+                                });
                             }
                         }
                         for family in crate::tone_library::ToneFamily::ALL {
@@ -2445,9 +2485,17 @@ impl GuitarScoreApp {
                 reason: Some("Plugins are off: turn them on in Settings › Audio I/O".into()),
             };
         }
+        let hidden = &self.settings.hidden_plugins;
         let (usable, scanning, failed) = match self.playback.plugins().installed() {
             crate::plugins::Found::Waiting => (true, true, None),
-            crate::plugins::Found::Ready(installed) => (!installed.effects.is_empty(), false, None),
+            crate::plugins::Found::Ready(installed) => (
+                installed
+                    .plugins
+                    .iter()
+                    .any(|listed| listed.is_effect() && !hidden.contains(&listed.key())),
+                false,
+                None,
+            ),
             crate::plugins::Found::Failed(why) => (false, false, Some(why.clone())),
         };
         if usable {
@@ -2602,6 +2650,10 @@ impl GuitarScoreApp {
                     imported: None,
                     plugin_filter: String::new(),
                     plugin_choosing: false,
+                    deleting_preset: None,
+                    renaming_preset: None,
+                    rename_text: String::new(),
+                    rename_focus: false,
                 });
             }
         }
@@ -3481,6 +3533,7 @@ impl GuitarScoreApp {
                                                         actions.chain = Some(changed);
                                                     }
                                                     actions.plugin_rescan |= edit.rescan;
+                                                    actions.plugin_manage |= edit.manage;
                                                     actions.rebuild |= edit.restart;
                                                     actions.plugin_editor =
                                                         edit.editor.map(|open| (panel.place, open));
@@ -3748,6 +3801,9 @@ impl GuitarScoreApp {
         if actions.plugin_rescan {
             self.playback.plugins().rescan();
         }
+        if actions.plugin_manage {
+            self.plugin_list = true;
+        }
         if let Some((place, open)) = actions.plugin_editor {
             if open {
                 let name = tone
@@ -3759,6 +3815,81 @@ impl GuitarScoreApp {
                 self.open_plugin_editor(track, place, &name, ctx);
             } else {
                 self.playback.plugins().close_editor((track, place));
+            }
+        }
+        // A saved tone's own menu asked to delete or rename it: the dialogs, after the
+        // window's widgets so they sit above it.
+        if let Some((kind, name)) = window.deleting_preset.clone() {
+            let reply = super::alert::alert(
+                ctx,
+                "Delete tone",
+                super::alert::AlertIcon::Warning,
+                &format!("Delete the saved tone \"{name}\"?"),
+                |ui| {
+                    ui.label(
+                        "It goes from the tone lists for every track. A track playing it keeps \
+                         its knobs as they are now.",
+                    );
+                },
+                &[
+                    super::alert::Answer {
+                        text: "Delete",
+                        main: true,
+                    },
+                    super::alert::Answer {
+                        text: "Cancel",
+                        main: false,
+                    },
+                ],
+            );
+            match reply {
+                super::alert::Reply::Answer(0) => {
+                    self.delete_saved_tone(&kind, &name);
+                    window.deleting_preset = None;
+                }
+                super::alert::Reply::Answer(_) | super::alert::Reply::Closed => {
+                    window.deleting_preset = None;
+                }
+                super::alert::Reply::Open => {}
+            }
+        }
+        if let Some((kind, old)) = window.renaming_preset.clone() {
+            let mut apply = false;
+            let mut cancel = false;
+            egui::Modal::new(egui::Id::unique("gscore-sound-chain-rename-tone")).show(ctx, |ui| {
+                ui.heading("Rename saved tone");
+                ui.label(RichText::new(format!("New name for \"{old}\"")).weak());
+                let field = ui
+                    .add(egui::TextEdit::singleline(&mut window.rename_text).desired_width(240.0));
+                ui.ctx().accesskit_node_builder(field.id, |node| {
+                    node.set_label("New tone name");
+                });
+                if window.rename_focus {
+                    field.request_focus();
+                    window.rename_focus = false;
+                }
+                let enter =
+                    field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
+                if ui.input(|input| input.key_pressed(egui::Key::Escape)) {
+                    cancel = true;
+                }
+                ui.horizontal(|ui| {
+                    if ui.button("Rename").clicked() || enter {
+                        apply = true;
+                    }
+                    if ui.button("Cancel").clicked() {
+                        cancel = true;
+                    }
+                });
+            });
+            if apply {
+                let new = window.rename_text.clone();
+                if self.rename_saved_tone(&kind, &old, &new) {
+                    window.renaming_preset = None;
+                }
+            }
+            if cancel {
+                window.renaming_preset = None;
             }
         }
         if actions.close {

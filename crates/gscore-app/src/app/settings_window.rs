@@ -31,17 +31,6 @@ const FIELD_LABEL: f32 = 84.0;
 const FIELD_MIN: f32 = 200.0;
 const FIELD_MAX: f32 = 320.0;
 
-/// A saved tone's string kind, as the settings list names it.
-fn kind_label(id: &str) -> &str {
-    match id {
-        "nylon" => "Nylon",
-        "steel" => "Steel",
-        "electric" => "Electric",
-        "bass" => "Bass",
-        other => other,
-    }
-}
-
 /// The window's tabs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(super) enum SettingsTab {
@@ -77,13 +66,6 @@ pub(super) struct SettingsWindow {
     /// The audio outputs, for the Audio I/O tab.
     #[cfg(not(target_arch = "wasm32"))]
     outputs: OutputScan,
-    /// A saved tone being renamed: its kind and old name, with the new name typed.
-    renaming: Option<(String, String)>,
-    rename_text: String,
-    /// The rename field should take the keyboard once (when its dialog opens).
-    focus_rename: bool,
-    /// A saved tone waiting for the delete confirmation: its kind and name.
-    deleting: Option<(String, String)>,
 }
 
 impl SettingsWindow {
@@ -98,10 +80,6 @@ impl SettingsWindow {
             soundfonts: SoundFontScan::default(),
             #[cfg(not(target_arch = "wasm32"))]
             outputs: OutputScan::default(),
-            renaming: None,
-            rename_text: String::new(),
-            focus_rename: false,
-            deleting: None,
         }
     }
 }
@@ -217,6 +195,14 @@ impl GuitarScoreApp {
                 document.song().page_setup()
             });
         self.settings_window = Some(SettingsWindow::new(info, page));
+    }
+
+    /// Opens the settings window at the Audio I/O tab (the plugin folders).
+    pub(super) fn open_settings_plugin_folders(&mut self) {
+        self.open_settings_window();
+        if let Some(window) = &mut self.settings_window {
+            window.tab = SettingsTab::Audio;
+        }
     }
 
     /// Closes the settings window as its close button does.
@@ -573,7 +559,6 @@ impl GuitarScoreApp {
         self.sample_rate_choice(ui);
         self.guitar_sound(ui);
         self.plugins_section(ui);
-        self.saved_tones(ui, window);
         ui.separator();
         ui.heading("Input");
         self.midi_input_settings(ui);
@@ -727,7 +712,6 @@ impl GuitarScoreApp {
             self.notice = Some(error);
         }
         self.guitar_sound(ui);
-        self.saved_tones(ui, window);
         ui.separator();
         ui.heading("Input");
         self.midi_input_settings(ui);
@@ -905,6 +889,15 @@ impl GuitarScoreApp {
             {
                 add = true;
             }
+            if ui
+                .button("Found plugins…")
+                .on_hover_text(
+                    "Every plugin found, where it is, and hiding the ones you do not use",
+                )
+                .clicked()
+            {
+                self.open_plugin_list();
+            }
         });
         for (index, folder) in self.settings.plugin_folders.iter().enumerate() {
             ui.horizontal(|ui| {
@@ -952,132 +945,6 @@ impl GuitarScoreApp {
         );
         if changed {
             self.save_settings();
-        }
-    }
-
-    /// The tones saved from the Sound chain window: rename or delete them here, where the
-    /// whole list is in one place.
-    fn saved_tones(&mut self, ui: &mut Ui, window: &mut SettingsWindow) {
-        ui.add_space(4.0);
-        ui.separator();
-        ui.heading("Saved tones");
-        if self.settings.string_presets.is_empty() {
-            ui.label(
-                RichText::new(
-                    "None yet: save one from a track's Sound chain window (\"Save as…\").",
-                )
-                .weak(),
-            );
-            return;
-        }
-        let mut rename = None;
-        let mut delete = None;
-        for preset in &self.settings.string_presets {
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(&preset.name).strong());
-                ui.label(RichText::new(kind_label(&preset.kind)).weak());
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui
-                        .small_button("Delete")
-                        .on_hover_text(
-                            "Delete this saved tone (a track playing it keeps its knobs)",
-                        )
-                        .clicked()
-                    {
-                        delete = Some((preset.kind.clone(), preset.name.clone()));
-                    }
-                    if ui
-                        .small_button("Rename…")
-                        .on_hover_text("Give this saved tone another name")
-                        .clicked()
-                    {
-                        rename = Some((preset.kind.clone(), preset.name.clone()));
-                    }
-                });
-            });
-        }
-        if let Some((kind, name)) = rename {
-            window.rename_text = name.clone();
-            window.renaming = Some((kind, name));
-            window.focus_rename = true;
-        }
-        if let Some(pair) = delete {
-            window.deleting = Some(pair);
-        }
-        // Renaming: a name, then Rename or Enter; a taken name is refused with a notice.
-        if let Some((kind, old)) = window.renaming.clone() {
-            let mut apply = false;
-            let mut cancel = false;
-            egui::Modal::new(egui::Id::unique("gscore-rename-tone")).show(ui.ctx(), |ui| {
-                ui.heading("Rename saved tone");
-                ui.label(RichText::new(format!("New name for \"{old}\"")).weak());
-                let field = ui
-                    .add(egui::TextEdit::singleline(&mut window.rename_text).desired_width(240.0));
-                ui.ctx().accesskit_node_builder(field.id, |node| {
-                    node.set_label("New tone name");
-                });
-                if window.focus_rename {
-                    field.request_focus();
-                    window.focus_rename = false;
-                }
-                let enter =
-                    field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
-                if ui.input(|input| input.key_pressed(egui::Key::Escape)) {
-                    cancel = true;
-                }
-                ui.horizontal(|ui| {
-                    if ui.button("Rename").clicked() || enter {
-                        apply = true;
-                    }
-                    if ui.button("Cancel").clicked() {
-                        cancel = true;
-                    }
-                });
-            });
-            if apply {
-                let new = window.rename_text.clone();
-                if self.rename_saved_tone(&kind, &old, &new) {
-                    window.renaming = None;
-                }
-            }
-            if cancel {
-                window.renaming = None;
-            }
-        }
-        // Deleting asks first: it is gone from every track's tone list.
-        if let Some((kind, name)) = window.deleting.clone() {
-            let reply = super::alert::alert(
-                ui.ctx(),
-                "Delete tone",
-                super::alert::AlertIcon::Warning,
-                &format!("Delete the saved tone \"{name}\"?"),
-                |ui| {
-                    ui.label(
-                        "It goes from the tone lists for every track. A track playing it keeps \
-                         its knobs as they are now.",
-                    );
-                },
-                &[
-                    super::alert::Answer {
-                        text: "Delete",
-                        main: true,
-                    },
-                    super::alert::Answer {
-                        text: "Cancel",
-                        main: false,
-                    },
-                ],
-            );
-            match reply {
-                super::alert::Reply::Answer(0) => {
-                    self.delete_saved_tone(&kind, &name);
-                    window.deleting = None;
-                }
-                super::alert::Reply::Answer(_) | super::alert::Reply::Closed => {
-                    window.deleting = None;
-                }
-                super::alert::Reply::Open => {}
-            }
         }
     }
 

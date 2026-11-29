@@ -28,6 +28,8 @@ pub(super) struct PluginPanel {
     view: Option<Found<PluginView>>,
     /// The installed effects (while choosing).
     installed: Option<Found<Installed>>,
+    /// The plugins the user hid from the chooser (their `library#id` keys).
+    hidden: Vec<String>,
     /// Plugins are switched off in the settings.
     off: bool,
     /// Whether the plugin's own editor is open, or why it could not open.
@@ -58,6 +60,8 @@ pub(super) struct PluginEdit {
     pub(super) restart: bool,
     /// Open (true) or close (false) the plugin's own editor.
     pub(super) editor: Option<bool>,
+    /// Show the window with every found plugin (and the folders, and hiding).
+    pub(super) manage: bool,
 }
 
 impl GuitarScoreApp {
@@ -117,11 +121,13 @@ impl GuitarScoreApp {
         };
         let problem = (!off).then(|| plugins.problem((track, place))).flatten();
         let editor = plugins.editor((track, place));
+        let hidden = self.settings.hidden_plugins.clone();
         Some(PluginPanel {
             place,
             problem,
             view,
             installed,
+            hidden,
             off,
             editor,
         })
@@ -181,6 +187,15 @@ pub(super) fn show(
                 {
                     edit.rescan = true;
                 }
+                if ui
+                    .small_button("Found plugins…")
+                    .on_hover_text(
+                        "Every plugin found, where it is, and hiding the ones you do not use",
+                    )
+                    .clicked()
+                {
+                    edit.manage = true;
+                }
             });
         });
         filter_field(ui, filter, "Filter plugins");
@@ -195,7 +210,7 @@ pub(super) fn show(
                 ui.label(RichText::new(error).color(tokens.mute));
             }
             Found::Ready(installed) => {
-                if let Some(listed) = plugin_list(ui, installed, filter) {
+                if let Some(listed) = plugin_list(ui, installed, filter, &panel.hidden) {
                     let mut new_chain = chain.clone();
                     if let Some(slot) = new_chain.blocks.get_mut(panel.place) {
                         slot.plugin = Some(Box::new(listed.block()));
@@ -336,13 +351,19 @@ fn plugin_list<'a>(
     ui: &mut egui::Ui,
     installed: &'a Installed,
     filter: &str,
+    hidden: &[String],
 ) -> Option<&'a crate::plugins::Listed> {
     let mut chosen = None;
-    if installed.effects.is_empty() {
+    let shown: Vec<&crate::plugins::Listed> = installed
+        .plugins
+        .iter()
+        .filter(|listed| listed.is_effect() && !hidden.contains(&listed.key()))
+        .collect();
+    if shown.is_empty() {
         ui.label(
             RichText::new(
-                "No CLAP effects are installed: put .clap files in ~/.clap or /usr/lib/clap \
-                 (or a folder named in CLAP_PATH), then Look again.",
+                "No CLAP effects are installed (or all are hidden): put .clap files in a \
+                 plugin folder from Settings › Audio I/O, then Look again.",
             )
             .weak(),
         );
@@ -352,7 +373,7 @@ fn plugin_list<'a>(
         .max_height(LIST_HEIGHT)
         .auto_shrink([false, true])
         .show(ui, |ui| {
-            for listed in &installed.effects {
+            for listed in shown {
                 let text = format!(
                     "{} {} {}",
                     listed.name,

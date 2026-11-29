@@ -388,6 +388,7 @@ fn table_row(
     } else {
         row.label.clone()
     };
+    let saved = matches!(row.choice, PickerChoice::Saved { .. });
     let (rect, response) = super::table::row(
         ui,
         &super::table::Row {
@@ -398,13 +399,47 @@ fn table_row(
             draggable: false,
             accessible: &label,
             hint: &row.hint,
+            reserve_right: if saved { 24.0 } else { 0.0 },
         },
     );
     if reveal == Some(row.choice.id().as_str()) {
         ui.scroll_to_rect(rect, Some(Align::Center));
     }
-    // A saved tone can be deleted from here (with a confirmation): the same list serves
-    // the track panel and the Sound chain window.
+    // A saved tone has its trash can at the row's right; a click asks first. (A
+    // right-click anywhere on the row offers the same.)
+    if let PickerChoice::Saved { kind, name } = &row.choice {
+        let trash = Rect::from_center_size(
+            pos2(rect.right() - 12.0, rect.center().y),
+            vec2(22.0, rect.height().max(18.0)),
+        );
+        let button = ui.interact(
+            trash,
+            ui.scope_id().with(("delete_saved_tone", row.choice.id())),
+            Sense::click(),
+        );
+        ui.ctx().accesskit_node_builder(button.id, |node| {
+            node.set_role(egui::Role::Button);
+            node.set_label(format!("Delete saved tone {name}"));
+        });
+        let tokens = style::tokens(ui);
+        let visuals = ui.style().interact(&button);
+        if button.hovered() || button.has_focus() {
+            ui.painter().rect_filled(trash, 3.0, visuals.weak_bg_fill);
+        }
+        super::icons::paint(
+            ui.painter(),
+            trash.shrink(2.5),
+            if button.hovered() || button.has_focus() {
+                tokens.text
+            } else {
+                tokens.text_weak
+            },
+            super::icons::Icon::Delete,
+        );
+        if button.clicked() {
+            *pending_delete = Some((kind.clone(), name.clone()));
+        }
+    }
     if let PickerChoice::Saved { kind, name } = &row.choice {
         egui::Popup::context_menu(&response).show(|ui| {
             if ui.button(format!("Delete \"{name}\"…")).clicked() {

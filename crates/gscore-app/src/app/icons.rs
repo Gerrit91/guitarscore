@@ -95,6 +95,8 @@ pub(crate) enum Icon {
     Rename,
     /// What the score shows (an eye).
     Eye,
+    /// Hidden (an eye with a slash through it).
+    EyeOff,
     /// A dark score page (a crescent moon).
     Moon,
     /// The transposition (a tuning fork).
@@ -924,6 +926,28 @@ pub(crate) fn paint(painter: &Painter, rect: Rect, color: Color32, icon: Icon) {
                 ));
             }
             painter.circle_filled(center, size * 0.17, color);
+        }
+        Icon::EyeOff => {
+            // The same eye, with a slash: hidden.
+            let half = size * 0.46;
+            let left = center + vec2(-half, 0.0);
+            let right = center + vec2(half, 0.0);
+            for lid in [-1.0, 1.0] {
+                painter.add(egui::epaint::QuadraticBezierShape::from_points_stroke(
+                    [left, center + vec2(0.0, lid * size * 0.62), right],
+                    false,
+                    Color32::TRANSPARENT,
+                    stroke,
+                ));
+            }
+            painter.circle_filled(center, size * 0.17, color);
+            painter.line_segment(
+                [
+                    center + vec2(-size * 0.5, size * 0.5),
+                    center + vec2(size * 0.5, -size * 0.5),
+                ],
+                stroke,
+            );
         }
         Icon::Moon => {
             // A crescent: the outline of a disc with a second, equal disc bitten out of

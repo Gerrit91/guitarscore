@@ -61,6 +61,22 @@ fn sound_comes_back_from_the_host_at_the_stated_latency() {
 }
 
 #[test]
+fn sound_comes_back_after_repeated_resets() {
+    // Stopping and starting again must not leave the pipeline without free packets.
+    let mut effect = RemoteEffect::start(&library_path(), ID, &[], CONFIG).unwrap();
+    effect.set_param(GAIN, 0.5);
+    for pass in 0..8 {
+        effect.reset();
+        let out = play(&mut effect, 24);
+        let back = &out[PROCESS_LATENCY as usize..];
+        assert!(
+            back.iter().any(|s| (*s - 0.25).abs() < 1e-6),
+            "pass {pass}: the plugin's sound came back"
+        );
+    }
+}
+
+#[test]
 fn offline_every_block_is_waited_for() {
     // An export renders as fast as it can: nothing may be lost to the pace.
     let mut effect = RemoteEffect::start(&library_path(), ID, &[], CONFIG).unwrap();
