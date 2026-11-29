@@ -272,7 +272,20 @@ pub(crate) struct Mixer {
     compensation: Vec<Delay>,
     /// The largest plugin latency of the tracks playing: every strip comes out this late.
     latency: usize,
+    /// The drum kits whose parts wait for their latest part (a plugin in a part's chain):
+    /// a delay per part for each of [`KIT_SLOTS`] kits, and the song track holding each.
+    kit_delays: Vec<[Delay; PARTS]>,
+    kit_owner: [Option<usize>; KIT_SLOTS],
+    /// The dry mix and each bus's return, held back to the latest bus's plugin, and that
+    /// bus's latency (the whole mix comes out this much later again).
+    dry_delay: Delay,
+    bus_delays: [Delay; 3],
+    bus_latency: usize,
 }
+
+/// How many drum kits can have their parts' plugin latency made up (each takes a delay
+/// per part, made with the mixer); further kits play their parts unaligned.
+const KIT_SLOTS: usize = 4;
 
 impl std::fmt::Debug for Mixer {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -339,7 +352,57 @@ impl Mixer {
             ballistics: Ballistics::new(sample_rate, BLOCK),
             compensation: (0..MAX_STRIPS).map(|_| Delay::default()).collect(),
             latency: 0,
+            kit_delays: (0..KIT_SLOTS)
+                .map(|_| std::array::from_fn(|_| Delay::default()))
+                .collect(),
+            kit_owner: [None; KIT_SLOTS],
+            dry_delay: Delay::default(),
+            bus_delays: std::array::from_fn(|_| Delay::default()),
+            bus_latency: 0,
         }
+    }
+
+    /// The latest plugin latency among the parts of the song's drum track `track`.
+    fn part_latency(&self, track: usize) -> u32 {
+        self.part_chains.get(track).map_or(0, |parts| {
+            parts
+                .iter()
+                .flatten()
+                .map(|chain| chain.latency())
+                .max()
+                .unwrap_or(0)
+        })
+    }
+
+    /// How late the song's track `track` comes out of its chain: its source's latency (a
+    /// plugin instrument), its parts' (a kit) and its chain's.
+    fn track_latency(&self, track: usize, strings: &impl Strings) -> u32 {
+        self.tones
+            .latency(track)
+            .saturating_add(self.part_latency(track))
+            .saturating_add(strings.latency(track))
+    }
+
+    /// The delay slot of the drum kit `track` whose parts must wait `latency` frames for
+    /// the latest (taken if free; given back when none must wait).
+    fn kit_slot(&mut self, track: usize, latency: usize) -> Option<usize> {
+        let held = self
+            .kit_owner
+            .iter()
+            .position(|owner| *owner == Some(track));
+        if latency == 0 {
+            if let Some(slot) = held.and_then(|slot| self.kit_owner.get_mut(slot)) {
+                *slot = None;
+            }
+            return None;
+        }
+        held.or_else(|| {
+            let free = self.kit_owner.iter().position(Option::is_none)?;
+            if let Some(owner) = self.kit_owner.get_mut(free) {
+                *owner = Some(track);
+            }
+            Some(free)
+        })
     }
 
     /// The song's loudness gain in dB (clamped to [`LOUDNESS_RANGE_DB`]; NaN is 0), on
@@ -377,9 +440,10 @@ impl Mixer {
         }
     }
 
-    /// The frames every strip is held back by (the largest plugin latency playing).
+    /// The frames the whole mix comes out late (the largest plugin latency of the tracks
+    /// playing, and of the buses after them).
     pub(crate) fn latency(&self) -> usize {
-        self.latency
+        self.latency.saturating_add(self.bus_latency)
     }
 
     /// The meters, to be read elsewhere.
@@ -798,17 +862,24 @@ impl Mixer {
             .strips
             .iter()
             .take(self.count)
-            .map(|strip| {
-                self.tones
-                    .latency(strip.song_track)
-                    .saturating_add(strings.latency(strip.song_track))
-            })
+            .map(|strip| self.track_latency(strip.song_track, strings))
             .max()
             .unwrap_or(0);
         self.latency = usize::try_from(latency)
             .unwrap_or(usize::MAX)
             .min(crate::compensation::MAX_COMPENSATION);
-        self.meters.set_compensation(latency);
+        // A bus's plugin hands its return back late: the dry mix and the other buses wait
+        // for the latest.
+        self.bus_latency = self
+            .buses
+            .iter()
+            .filter_map(|bus| bus.chain.as_deref())
+            .map(|chain| chain.latency() as usize)
+            .max()
+            .unwrap_or(0)
+            .min(crate::compensation::MAX_COMPENSATION);
+        self.meters
+            .set_compensation(u32::try_from(self.latency()).unwrap_or(u32::MAX));
         // The one track whose live spectrum the interface asked for (a new one starts
         // from silence).
         self.spectrum.follow(self.meters.spectrum_target());
@@ -824,6 +895,9 @@ impl Mixer {
             // picture (or another track's sound) on screen.
             self.spectrum.reset();
             self.meters.publish_spectrum(self.spectrum.bands());
+        }
+        if self.bus_latency > 0 || self.dry_delay.holds(crate::compensation::MAX_COMPENSATION) {
+            self.dry_delay.process(left, right, self.bus_latency);
         }
         for bus in Bus::ALL {
             self.mix_bus(bus, frames, left, right);
@@ -854,6 +928,22 @@ impl Mixer {
     ) -> bool {
         let Some(strip) = self.strips.get(position).copied() else {
             return false;
+        };
+        // How late this strip's sound is (for the compensation after its chain), and for a
+        // kit, how long its parts wait for their latest part (a part plugin's latency).
+        let own_latency =
+            usize::try_from(self.track_latency(strip.song_track, strings)).unwrap_or(usize::MAX);
+        let kit_latency = if strip.drums {
+            usize::try_from(self.part_latency(strip.song_track))
+                .unwrap_or(usize::MAX)
+                .min(crate::compensation::MAX_COMPENSATION)
+        } else {
+            0
+        };
+        let kit_slot = if strip.drums {
+            self.kit_slot(strip.song_track, kit_latency)
+        } else {
+            None
         };
         let [work_left, work_right] = &mut self.work;
         let (Some(work_left), Some(work_right)) =
@@ -980,6 +1070,18 @@ impl Mixer {
                         fed = true;
                     }
                     part_fed = true;
+                }
+                if let Some(delay) = kit_slot
+                    .and_then(|slot| self.kit_delays.get_mut(slot))
+                    .and_then(|delays| delays.get_mut(part))
+                {
+                    let own = self
+                        .part_chains
+                        .get(strip.song_track)
+                        .and_then(|parts| parts.get(part))
+                        .and_then(Option::as_deref)
+                        .map_or(0, |chain| chain.latency() as usize);
+                    delay.process(work_left, work_right, kit_latency.saturating_sub(own));
                 }
                 // The level, and the pan (the part is stereo already: centre leaves it as
                 // it is).
@@ -1171,12 +1273,7 @@ impl Mixer {
         }
         let sounding = peak_of(work_left) > 0.0 || (stereo && peak_of(work_right) > 0.0);
         // This strip waits for the latest plugin's track: the rest of the latency.
-        let own = usize::try_from(
-            self.tones
-                .latency(strip.song_track)
-                .saturating_add(strings.latency(strip.song_track)),
-        )
-        .unwrap_or(usize::MAX);
+        let own = own_latency;
         let wait = self.latency.saturating_sub(own);
         let held = self
             .compensation
@@ -1392,6 +1489,29 @@ impl Mixer {
             }
             _ => false,
         };
+        // Held back to the latest bus (a bus plugin's latency), on until it is empty.
+        let own = state
+            .chain
+            .as_deref()
+            .map_or(0, |chain| chain.latency() as usize);
+        let wait = self.bus_latency.saturating_sub(own);
+        let mut played = played;
+        if let Some(delay) = self.bus_delays.get_mut(bus.index())
+            && wait > 0
+            && (played || delay.holds(wait))
+        {
+            let [out_left, out_right] = &mut state.output;
+            let (out_left, out_right) = (
+                out_left.get_mut(..frames).unwrap_or_default(),
+                out_right.get_mut(..frames).unwrap_or_default(),
+            );
+            if !played {
+                out_left.fill(0.0);
+                out_right.fill(0.0);
+                played = true;
+            }
+            delay.process(out_left, out_right, wait);
+        }
         let (mut peak_left, mut peak_right) = (0.0_f32, 0.0_f32);
         if played {
             let (level, muted) = state.mix;

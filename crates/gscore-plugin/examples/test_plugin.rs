@@ -47,6 +47,10 @@ const LATENCY: u32 = 64;
 const CRASH: u32 = 2;
 /// Set to 1: the next block never ends.
 const HANG: u32 = 3;
+/// Set to 1: the plugin asks to be restarted, and then reports [`LONG_LATENCY`].
+const LONG: u32 = 4;
+/// Its latency after `LONG`, in frames.
+const LONG_LATENCY: u32 = 128;
 
 struct TestGain;
 
@@ -76,6 +80,8 @@ impl DefaultPluginFactory for TestGain {
         Ok(Shared {
             gain: AtomicU64::new(1.0_f64.to_bits()),
             misbehave: std::sync::atomic::AtomicU32::new(0),
+            long: std::sync::atomic::AtomicBool::new(false),
+            restart: std::sync::atomic::AtomicBool::new(false),
         })
     }
 
@@ -90,6 +96,9 @@ impl DefaultPluginFactory for TestGain {
 struct Shared {
     gain: AtomicU64,
     misbehave: std::sync::atomic::AtomicU32,
+    /// The longer latency is asked for, and a restart to take it.
+    long: std::sync::atomic::AtomicBool,
+    restart: std::sync::atomic::AtomicBool,
 }
 
 impl Shared {
@@ -109,6 +118,10 @@ impl Shared {
                     Some(GAIN) => self.set_gain(change.value()),
                     Some(id @ (CRASH | HANG)) if change.value() >= 1.0 => {
                         self.misbehave.store(id, Ordering::Relaxed);
+                    }
+                    Some(LONG) if change.value() >= 1.0 && !self.long.load(Ordering::Relaxed) => {
+                        self.long.store(true, Ordering::Relaxed);
+                        self.restart.store(true, Ordering::Relaxed);
                     }
                     _ => {}
                 }
@@ -183,22 +196,27 @@ impl PluginStateImpl for MainThread<'_> {
 
 impl PluginLatencyImpl for MainThread<'_> {
     fn get(&self) -> u32 {
-        LATENCY
+        if self.shared.long.load(Ordering::Relaxed) {
+            LONG_LATENCY
+        } else {
+            LATENCY
+        }
     }
 }
 
 struct Processor<'a> {
     shared: &'a Shared,
+    host: HostAudioProcessorHandle<'a>,
 }
 
 impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for Processor<'a> {
     fn activate(
-        _host: HostAudioProcessorHandle<'a>,
+        host: HostAudioProcessorHandle<'a>,
         _main_thread: &MainThread<'a>,
         shared: &'a Shared,
         _config: PluginAudioConfiguration,
     ) -> Result<Self, PluginError> {
-        Ok(Self { shared })
+        Ok(Self { shared, host })
     }
 
     fn process(
@@ -208,6 +226,10 @@ impl<'a> PluginAudioProcessor<'a, Shared, MainThread<'a>> for Processor<'a> {
         events: Events,
     ) -> Result<ProcessStatus, PluginError> {
         self.shared.apply(events.input);
+        if self.shared.restart.swap(false, Ordering::Relaxed) {
+            // Its latency changes: it must be activated again.
+            self.host.request_restart();
+        }
         match self.shared.misbehave.load(Ordering::Relaxed) {
             CRASH => std::process::abort(),
             HANG => loop {

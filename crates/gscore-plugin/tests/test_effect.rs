@@ -165,3 +165,24 @@ fn a_real_plugin_named_in_the_environment_runs() {
     let blob = effect.save_state().unwrap();
     effect.load_state(&blob).unwrap();
 }
+
+#[test]
+fn a_plugin_asking_for_a_restart_is_seen_and_reports_its_new_latency() {
+    const LONG: u32 = 4;
+    let library = Library::open(&library_path()).unwrap();
+    let mut effect = Effect::new(&library, ID).unwrap();
+    let config = AudioConfig {
+        sample_rate: 48_000,
+        max_frames: 64,
+    };
+    let mut processor = effect.activate(config).unwrap();
+    processor.set_param(LONG, 1.0);
+    let (mut left, mut right) = (vec![0.0_f32; 64], vec![0.0_f32; 64]);
+    processor.process(&mut left, &mut right).unwrap();
+    let requests = effect.idle();
+    assert!(requests.restart, "{requests:?}");
+    effect.deactivate(processor);
+    let processor = effect.activate(config).unwrap();
+    assert_eq!(effect.latency(), 128);
+    effect.deactivate(processor);
+}

@@ -35,6 +35,27 @@ fn play(effect: &mut RemoteEffect, blocks: usize) -> Vec<f32> {
 }
 
 #[test]
+fn a_plugin_that_changes_its_latency_is_restarted_and_its_new_latency_made_up() {
+    const LONG: u32 = 4;
+    let mut effect = RemoteEffect::start(&library_path(), ID, &[], CONFIG).unwrap();
+    assert_eq!(effect.latency(), 64 + PROCESS_LATENCY);
+    let _ = play(&mut effect, 20);
+    // It asks its host for a restart, after which it is 64 frames later.
+    effect.set_param(LONG, 1.0);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while effect.latency() != 128 + PROCESS_LATENCY && Instant::now() < deadline {
+        let _ = play(&mut effect, 10);
+    }
+    assert_eq!(effect.latency(), 128 + PROCESS_LATENCY);
+    assert_eq!(effect.failure(), None, "restarted in place, not failed");
+    // It goes on playing (the gain at its default of 1).
+    let out = play(&mut effect, 60);
+    let tail = &out[out.len() - 64 * 20..];
+    let good = tail.iter().filter(|&&s| (s - 0.5).abs() < 1e-6).count();
+    assert!(good * 10 >= tail.len() * 9, "{good} of {}", tail.len());
+}
+
+#[test]
 fn the_host_program_is_found() {
     let found = remote::host_program().unwrap();
     assert!(found.is_file(), "{}", found.display());

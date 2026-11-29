@@ -244,6 +244,7 @@ pub(crate) fn render_part_with(
     // was held back are dropped at the front (and rendered at the end instead).
     let mut held_back = 0u32;
     let mut chain_latency: Vec<(usize, u32)> = Vec::new();
+    let mut instrument_latency: Vec<(usize, u32)> = Vec::new();
     for (track, spec, knobs) in chains {
         if let Some(mut chain) = prepare_chain(spec, knobs, sample_rate) {
             held_back = held_back.max(chain.latency());
@@ -268,6 +269,7 @@ pub(crate) fn render_part_with(
             .map_or(0, |(_, latency)| *latency);
         let late = chain.saturating_add(player.latency());
         held_back = held_back.max(late);
+        instrument_latency.push((choice.track, player.latency()));
         let _ = engine.set_instrument(choice.track, Some(player));
     }
     for &(track, db) in trims {
@@ -281,14 +283,37 @@ pub(crate) fn render_part_with(
         engine.set_track_room_settings(*track, *knobs);
         engine.set_track_room_send(*track, *send);
     }
+    // A drum part's plugin holds its kit (and so the mix) back as the mixer does: the
+    // kit waits for its latest part, after its chain and instrument.
+    let mut part_latency: Vec<(usize, u32)> = Vec::new();
     for (track, part, level, pan, room, spec, knobs) in parts {
-        if let Some(chain) = prepare_chain(spec, knobs, sample_rate) {
+        if let Some(mut chain) = prepare_chain(spec, knobs, sample_rate) {
+            chain.set_offline(true);
+            let late = chain.latency();
+            match part_latency.iter_mut().find(|(kit, _)| kit == track) {
+                Some((_, latest)) => *latest = (*latest).max(late),
+                None => part_latency.push((*track, late)),
+            }
             let _ = engine.set_part_chain(*track, *part, Some(chain), *knobs);
         }
         engine.set_part_level(*track, *part, *level);
         engine.set_part_pan(*track, *part, *pan);
         engine.set_part_room(*track, *part, *room);
     }
+    for &(kit, late) in &part_latency {
+        let own = |list: &[(usize, u32)]| {
+            list.iter()
+                .find(|(track, _)| *track == kit)
+                .map_or(0, |(_, latency)| *latency)
+        };
+        held_back = held_back.max(
+            own(&chain_latency)
+                .saturating_add(own(&instrument_latency))
+                .saturating_add(late),
+        );
+    }
+    // A bus's plugin returns late: the mix waits for the latest bus too.
+    let mut bus_latency = 0u32;
     for (bus, choice) in [
         (crate::Bus::Reverb, &buses.reverb),
         (crate::Bus::Compressor, &buses.compressor),
@@ -297,7 +322,9 @@ pub(crate) fn render_part_with(
         let Some(choice) = choice else {
             continue;
         };
-        if let Some(chain) = prepare_chain(&choice.spec, &choice.knobs, sample_rate) {
+        if let Some(mut chain) = prepare_chain(&choice.spec, &choice.knobs, sample_rate) {
+            chain.set_offline(true);
+            bus_latency = bus_latency.max(chain.latency());
             engine.set_bus(bus, Some(chain));
         }
         engine.set_bus_settings(bus, choice.knobs, choice.level, choice.muted);
@@ -305,7 +332,9 @@ pub(crate) fn render_part_with(
     // The mixer makes up a track's latency only so far: the other strips are held back
     // by at most this much, so no more is dropped (the rest is the late track's own).
     let max_compensation = u32::try_from(crate::compensation::MAX_COMPENSATION).unwrap_or(u32::MAX);
-    held_back = held_back.min(max_compensation);
+    held_back = held_back
+        .min(max_compensation)
+        .saturating_add(bus_latency.min(max_compensation));
     if let Some(choice) = &buses.master
         && let Some(chain) = prepare_chain(&choice.spec, &choice.knobs, sample_rate)
     {
@@ -500,7 +529,7 @@ mod tests {
         let bank = SoundBank::from_bytes(&sine_soundfont("Sine")).unwrap();
         let song = testing::song_with_notes(&[(4, &[TestNote::new(1, 5)])]).unwrap();
         let sequence = Sequence::new(&song, None).unwrap();
-        let render = |chains: &[ChainChoice]| {
+        let render_with = |chains: &[ChainChoice], buses: &BusChoices| {
             let mut out = Vec::new();
             write_wav_with(
                 &mut out,
@@ -513,11 +542,12 @@ mod tests {
                 &[],
                 &[],
                 &[],
-                &BusChoices::default(),
+                buses,
             )
             .unwrap();
             out
         };
+        let render = |chains: &[ChainChoice]| render_with(chains, &BusChoices::default());
         // The first sample that is not silence, in frames.
         let onset = |bytes: &[u8]| {
             bytes
@@ -532,12 +562,31 @@ mod tests {
         let plain = render(&[]);
         let mut spec = ChainSpec::default();
         spec.blocks[0] = Some(BlockKind::External(External(Arc::new(LateSource(300)))));
-        let late = render(&[(0, spec, ChainKnobs::default())]);
+        let late = render(&[(0, spec.clone(), ChainKnobs::default())]);
         assert_eq!(late.len(), plain.len(), "the file is as long as without it");
         assert!(
             onset(&late).abs_diff(onset(&plain)) <= 2,
             "the note starts where it does without the plugin: {} against {}",
             onset(&late),
+            onset(&plain)
+        );
+        // A late plugin on a bus holds the dry mix back to its return; the file still
+        // starts with the song.
+        let late_bus = BusChoices {
+            compressor: Some(BusChoice {
+                spec,
+                knobs: ChainKnobs::default(),
+                level: 127,
+                muted: false,
+            }),
+            ..BusChoices::default()
+        };
+        let bus = render_with(&[], &late_bus);
+        assert_eq!(bus.len(), plain.len());
+        assert!(
+            onset(&bus).abs_diff(onset(&plain)) <= 2,
+            "a bus plugin does not shift the song: {} against {}",
+            onset(&bus),
             onset(&plain)
         );
     }

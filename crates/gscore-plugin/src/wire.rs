@@ -84,6 +84,8 @@ pub(crate) enum FromHost {
     EditorClosed,
     /// The plugin's settings changed in its editor: its saved settings now.
     State(Vec<u8>),
+    /// The plugin was restarted with another latency (frames, its own).
+    Latency(u32),
 }
 
 /// Writes `message` as one frame.
@@ -294,6 +296,10 @@ impl FromHost {
                 w.u8(6);
                 w.bytes(state);
             }
+            FromHost::Latency(latency) => {
+                w.u8(7);
+                w.u32(*latency);
+            }
         }
         w.0
     }
@@ -333,6 +339,7 @@ impl FromHost {
             4 => FromHost::EditorOpened(r.result(|_| Ok(()))?),
             5 => FromHost::EditorClosed,
             6 => FromHost::State(r.bytes()?),
+            7 => FromHost::Latency(r.u32()?),
             other => return Err(format!("unknown answer {other}")),
         };
         r.end()?;
@@ -754,6 +761,7 @@ mod tests {
             FromHost::EditorOpened(Err("no".into())),
             FromHost::EditorClosed,
             FromHost::State(vec![9, 8]),
+            FromHost::Latency(256),
         ];
         for message in from_host {
             assert_eq!(FromHost::decode(&message.encode()).unwrap(), message);

@@ -135,7 +135,7 @@ impl Packet {
 }
 
 /// What the threads and the audio side share.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct Health {
     failed: AtomicBool,
     why: Mutex<Option<String>>,
@@ -149,6 +149,8 @@ struct Health {
     editor_error: Mutex<Option<String>>,
     /// Settings the plugin's editor changed, not taken by the app yet.
     state: Mutex<Option<Vec<u8>>>,
+    /// The plugin's own latency after a restart in its host (`u32::MAX`: as it started).
+    latency: std::sync::atomic::AtomicU32,
 }
 
 /// What the writer thread sends.
@@ -159,6 +161,22 @@ enum Outgoing {
     Command(ToHost),
     /// The effect is dropped: ask the host to quit and end.
     Stop,
+}
+
+impl Default for Health {
+    fn default() -> Self {
+        Self {
+            failed: AtomicBool::new(false),
+            why: Mutex::new(None),
+            sent: AtomicU64::new(0),
+            answered: AtomicU64::new(0),
+            closing: AtomicBool::new(false),
+            editor_open: AtomicBool::new(false),
+            editor_error: Mutex::new(None),
+            state: Mutex::new(None),
+            latency: std::sync::atomic::AtomicU32::new(u32::MAX),
+        }
+    }
 }
 
 impl Health {
@@ -421,9 +439,13 @@ impl RemoteEffect {
         }
     }
 
-    /// The frames its sound comes back late: the plugin's own latency and the pipeline's.
+    /// The frames its sound comes back late: the plugin's own latency and the pipeline's
+    /// (the plugin's new one after its host restarted it with another).
     pub fn latency(&self) -> u32 {
-        self.latency
+        match self.health.latency.load(Ordering::Acquire) {
+            u32::MAX => self.latency,
+            own => own.saturating_add(PROCESS_LATENCY),
+        }
     }
 
     /// Why the plugin stopped playing (it crashed, hung or failed), if it did.
@@ -760,6 +782,12 @@ fn read_blocks(
             }
             Ok(FromHost::State(state)) => {
                 *health.state.lock().unwrap_or_else(PoisonError::into_inner) = Some(state);
+                continue;
+            }
+            Ok(FromHost::Latency(latency)) => {
+                health
+                    .latency
+                    .store(latency.min(u32::MAX - 1), Ordering::Release);
                 continue;
             }
             Ok(FromHost::Processed(Err(why))) => {

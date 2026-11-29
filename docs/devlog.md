@@ -8290,3 +8290,22 @@ saved sounds get their kind's style.
   the wheel centred. The host now offers CLAP's note-ports extension (CLAP and MIDI).
   Tests: `a_midi_only_instrument_gets_notes_and_bends_as_midi`,
   `a_bend_without_the_tuning_expression_moves_the_pitch_wheel`.
+
+## 2026-11-29 — Latency made up on buses and drum parts; a plugin restarted with a new latency
+
+- A drum part's plugin: the kit's parts wait for their latest part (a delay per part for
+  up to four kits, `KIT_SLOTS`, made with the mixer), and the kit's strip counts that
+  latency like a track chain's, so the other tracks wait for it. A bus's plugin: the dry
+  mix and the other buses wait for the latest bus's return. `Mixer::latency` (the click,
+  the meters' compensation) is the strips' and the buses' together.
+- The WAV export drops as many frames at the front as playback holds back: track chains,
+  instruments, the kits' latest parts, the latest bus and the master. Test: a late plugin
+  on the compressor bus does not shift the rendered song.
+- A plugin that asks to be restarted (or reports a new latency) is deactivated and
+  activated again in its host between two blocks (blocks wait in the queue meanwhile); the
+  host tells the app its new latency (`FromHost::Latency`), which `RemoteEffect::latency`
+  reports and the mixer makes up from then on. The CLAP test plugin has a hidden "Long"
+  switch for it. Tests: `a_plugin_asking_for_a_restart_is_seen_and_reports_its_new_latency`,
+  `a_plugin_that_changes_its_latency_is_restarted_and_its_new_latency_made_up`.
+- Note for tests: `cargo test --test <one>` does not rebuild the test plugins (examples);
+  `cargo build -p gscore-plugin --examples` first, or run the whole package.
