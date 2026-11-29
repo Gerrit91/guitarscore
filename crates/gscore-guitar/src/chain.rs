@@ -159,11 +159,6 @@ impl PreparedChain {
     /// A chain for one track, its buffers made now. Allocates.
     pub fn instance(&self, settings: &[BlockSettings; BLOCKS], output_db: f32) -> Chain {
         let rate = self.sample_rate as f32;
-        // Only a chain with a place to look at carries the capture buffers.
-        let has_spectrum = self
-            .blocks
-            .iter()
-            .any(|block| matches!(block, Some(PreparedBlock::Spectrum)));
         let blocks = self.blocks.clone().map(|block| match block {
             None => Block::Empty,
             Some(PreparedBlock::Impulse(spectra)) => Block::Impulse(Box::new(ImpulseBlock {
@@ -222,16 +217,8 @@ impl PreparedChain {
             air_block: self.air_block,
             probe: None,
             probe_frames: 0,
-            probe_left: if has_spectrum {
-                vec![0.0; PROBE_FRAMES]
-            } else {
-                Vec::new()
-            },
-            probe_right: if has_spectrum {
-                vec![0.0; PROBE_FRAMES]
-            } else {
-                Vec::new()
-            },
+            probe_left: vec![0.0; PROBE_FRAMES],
+            probe_right: vec![0.0; PROBE_FRAMES],
         };
         chain.set_settings(settings);
         chain.set_output_db(output_db);
@@ -314,8 +301,9 @@ impl Chain {
     }
 
     /// Asks the chain to capture the signal reaching `place` (before its block) on the
-    /// next run, for a spectrum display ([`Self::probe`]). `None` stops capturing. Only a
-    /// chain with a Spectrum block has the buffers; another chain captures nothing.
+    /// next run, for a spectrum display ([`Self::probe`]). `None` stops capturing. Every
+    /// chain carries the buffers (a compressor, the EQ or a Spectrum block can ask for its
+    /// place); a chain without one simply captures nothing.
     pub fn set_probe(&mut self, place: Option<usize>) {
         self.probe = place.filter(|place| *place < BLOCKS);
         self.probe_frames = 0;

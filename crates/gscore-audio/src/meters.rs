@@ -220,8 +220,9 @@ impl Meters {
         }
     }
 
-    /// Asks for the input of the block in `place` (`None`: the chain's output). A Spectrum
-    /// block marks the place; the mixer captures the signal reaching it.
+    /// Asks for the input of the block in `place` (`None`: the chain's output, when no
+    /// graph asks for a place). A block that draws a live spectrum (a compressor, the EQ,
+    /// a Spectrum block) marks its place; the mixer captures the signal reaching it.
     pub fn set_spectrum_place(&self, place: Option<usize>) {
         let place = place.unwrap_or(usize::MAX);
         if self.spectrum_place.swap(place, Ordering::Relaxed) != place {

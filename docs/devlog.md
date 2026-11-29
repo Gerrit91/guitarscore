@@ -8025,7 +8025,8 @@ saved sounds get their kind's style.
   copies the signal just before the probed block, without allocating; `Meters` now carries
   the asked-for track, drum part and place, and the mixer sets the probe on the right
   chain and feeds `SpectrumAnalyzer` from it. A compressor's graph still asks for no place
-  and shows the chain's output; a drum part's compressor now shows that part's output.
+  and shows the chain's output (changed later the same day: every graph probes its own
+  place, see the entry below); a drum part's compressor now shows that part's output.
 - The add menu gets a Spectrum entry (its symbol is the bars in `block_symbols`) and the
   block's box says "Spec / live". Tests: the probe is the input at its place and the block
   changes nothing (`gscore-guitar`), an EQ after a Spectrum block is not in its graph
@@ -8034,3 +8035,31 @@ saved sounds get their kind's style.
 - Still open: the **master** chain and the buses have no analyzer path (a Spectrum block on
   the master passes sound but has no graph), and the browser build has no meters, so the
   graph stays empty there.
+
+## 2026-11-29 — The EQ's live spectrum, and every graph at its own place
+
+- **The EQ draws the live spectrum behind its curve** (`eq_editor::draw_spectrum`): one bar
+  per band and their outline on the analyser's own 0 to -100 dBFS scale, under the grid and
+  the response, so what the bands act on is seen while they act. The editor reads the same
+  `Meters::spectrum` as the compressor and the Spectrum block; it has an accessible "Live
+  spectrum" node, and `the_eq_shows_the_live_spectrum_behind_its_curve` checks it.
+- **Every graph now shows the input at its own place in the chain.** The Sound chain window
+  asks the mixer to probe the selected graph block's place for the compressor too (it used
+  to show the chain's output, so blocks after it coloured its picture). The EQ and the
+  Spectrum block already did this. The probe is captured before the block, never after it.
+- **Two routing bugs behind the phantom signals:**
+  - A mono source (the modelled strings) filled only the left side of the mixer's shared
+    work buffer, so a **silent modelled track** fed the **previous (stereo) strip's right
+    channel** into its input meter and its live spectrum: a steady picture on a track with
+    no notes. Both sides are now the same for a mono source
+    (`a_silent_modelled_track_does_not_show_another_strips_right_channel`).
+  - A track that leaves the sequence (muted, or not soloed while another is) has no strip
+    any more, so nothing could feed its graph and the last picture stayed. When the
+    asked-for track fed no strip this block, the analyser is now cleared at once
+    (`a_track_that_leaves_the_sequence_goes_dark_in_the_spectrum`). A probe place that a
+    run does not reach feeds silence instead of the chain's output (the wrong point), and
+    a probed **plugin** place is captured before the plugin from the whole buffer
+    (`Chain::process_in_place`).
+- Tests: `cargo test -p gscore-audio --lib`, `cargo test -p gscore-guitar --test
+  test_chain`, the sound-chain app tests. Still open: the master chain and the buses have
+  no analyser path, and the browser build has no meters.

@@ -67,6 +67,28 @@ impl Chain {
             ) {
                 stereo = run(blocks, settings, left, right, stereo, capture);
             }
+            // A place that is a plugin (an external block) runs on whole buffers, outside
+            // `run`: the signal reaching it is the buffer as the built-in blocks left it.
+            if probe == Some(end)
+                && let (Some(probe_left), Some(probe_right)) =
+                    (probe_left.as_deref_mut(), probe_right.as_deref_mut())
+            {
+                let len = probe_left
+                    .len()
+                    .min(probe_right.len())
+                    .min(left.len())
+                    .min(right.len());
+                if let (Some(to_left), Some(to_right), Some(from_left), Some(from_right)) = (
+                    probe_left.get_mut(..len),
+                    probe_right.get_mut(..len),
+                    left.get(..len),
+                    right.get(..len),
+                ) {
+                    to_left.copy_from_slice(from_left);
+                    to_right.copy_from_slice(from_right);
+                    captured = true;
+                }
+            }
             if let (Some(Block::External(instance)), Some(settings)) =
                 (self.blocks.get_mut(end), self.settings.get(end))
                 && !settings.bypass

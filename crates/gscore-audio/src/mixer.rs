@@ -799,8 +799,18 @@ impl Mixer {
         // The one track whose live spectrum the interface asked for (a new one starts
         // from silence).
         self.spectrum.follow(self.meters.spectrum_target());
+        let target = self.spectrum.target();
+        let mut target_fed = false;
         for position in 0..self.count {
-            self.mix_strip(position, frames, strings, drums, left, right);
+            target_fed |= self.mix_strip(position, frames, strings, drums, left, right);
+        }
+        if target.is_some() && !target_fed {
+            // The asked-for track is not among the strips at all: it is muted (or not
+            // soloed) and the sequence leaves it out, so no strip can feed its graph.
+            // Nothing of it is playing: go dark at once instead of leaving the last
+            // picture (or another track's sound) on screen.
+            self.spectrum.reset();
+            self.meters.publish_spectrum(self.spectrum.bands());
         }
         for bus in Bus::ALL {
             self.mix_bus(bus, frames, left, right);
@@ -818,7 +828,8 @@ impl Mixer {
         }
     }
 
-    /// One strip into `left` and `right` (and its send into the bus).
+    /// One strip into `left` and `right` (and its send into the bus). Returns whether it
+    /// fed the live spectrum the interface asked for.
     fn mix_strip(
         &mut self,
         position: usize,
@@ -827,15 +838,15 @@ impl Mixer {
         drums: &dyn DrumParts,
         left: &mut [f32],
         right: &mut [f32],
-    ) {
+    ) -> bool {
         let Some(strip) = self.strips.get(position).copied() else {
-            return;
+            return false;
         };
         let [work_left, work_right] = &mut self.work;
         let (Some(work_left), Some(work_right)) =
             (work_left.get_mut(..frames), work_right.get_mut(..frames))
         else {
-            return;
+            return false;
         };
         // What the interface asked to see: this track, and whether it is one part of a
         // kit's chain rather than the track's own. `part_fed` keeps the track's later feed
@@ -852,6 +863,8 @@ impl Mixer {
             None
         };
         let mut part_fed = false;
+        // Whether this strip fed the asked-for spectrum this block.
+        let mut fed = false;
         // The source: the strings (mono), the channels the track plays on (stereo), or -
         // for a drum track - its channel's parts, each through its own chain, summed.
         let mut part_reduction = 0.0_f32;
@@ -869,7 +882,7 @@ impl Mixer {
             let (Some(sum_left), Some(sum_right)) =
                 (sum_left.get_mut(..frames), sum_right.get_mut(..frames))
             else {
-                return;
+                return false;
             };
             sum_left.fill(0.0);
             sum_right.fill(0.0);
@@ -931,19 +944,27 @@ impl Mixer {
                         chain.process_in_place(work_left, work_right, true);
                         part_reduction = part_reduction.min(chain.take_gain_reduction());
                     }
-                    // The part's own chain output, or the input of its Spectrum block.
-                    if selected
-                        && run
-                        && spectrum_place.is_some()
-                        && let Some((left, right)) = chain.probe()
-                    {
-                        feed_spectrum(&mut self.spectrum, &self.meters, left, right);
+                    // The part's own chain output, or exactly the input of its Spectrum
+                    // block (silence when that place was not reached this run).
+                    if selected && run && spectrum_place.is_some() {
+                        match chain.probe() {
+                            Some((left, right)) => {
+                                feed_spectrum(&mut self.spectrum, &self.meters, left, right);
+                            }
+                            None => {
+                                let silence = [0.0_f32; BLOCK];
+                                let silence = silence.get(..frames).unwrap_or_default();
+                                feed_spectrum(&mut self.spectrum, &self.meters, silence, silence);
+                            }
+                        }
                         part_fed = true;
+                        fed = true;
                     }
                 }
                 if selected {
                     if !part_fed {
                         feed_spectrum(&mut self.spectrum, &self.meters, work_left, work_right);
+                        fed = true;
                     }
                     part_fed = true;
                 }
@@ -1090,6 +1111,12 @@ impl Mixer {
                 }
             }
         };
+        // A mono source (the strings) feeds both sides alike. The shared work buffer keeps
+        // the last strip's right channel otherwise, and a silent modelled track would then
+        // show leftover sound in its input meter and its live spectrum.
+        if !stereo {
+            work_right.copy_from_slice(work_left);
+        }
         // The input trim, before the chain (and its meter, so the amp's drive can be set
         // by how hard the input hits it).
         let trim = self.trim_db.get(strip.song_track).copied().unwrap_or(0.0);
@@ -1129,10 +1156,11 @@ impl Mixer {
             // A resting track feeds silence, so its spectrum falls like its meters.
             if spectrum_target && !part_fed {
                 feed_spectrum(&mut self.spectrum, &self.meters, work_left, work_right);
+                fed = true;
             }
             self.settle_meter(position, 0.0, 0.0, 0.0);
             self.settle_chain_output(position);
-            return;
+            return fed;
         }
         let reduction = match chain {
             Some(chain) => {
@@ -1142,14 +1170,26 @@ impl Mixer {
                 chain.set_probe(if probing { spectrum_place } else { None });
                 chain.process_in_place(work_left, work_right, stereo);
                 if probing {
-                    let fed = spectrum_place.is_some()
-                        && chain.probe().is_some_and(|(left, right)| {
-                            feed_spectrum(&mut self.spectrum, &self.meters, left, right);
-                            true
-                        });
-                    if !fed {
-                        feed_spectrum(&mut self.spectrum, &self.meters, work_left, work_right);
+                    // Exactly the signal reaching the asked-for place: the probe before
+                    // that block. A place that was not reached this run has no signal, so
+                    // the graph shows silence rather than the chain's output (a different
+                    // point in the chain).
+                    match spectrum_place {
+                        Some(_) => match chain.probe() {
+                            Some((left, right)) => {
+                                feed_spectrum(&mut self.spectrum, &self.meters, left, right);
+                            }
+                            None => {
+                                let silence = [0.0_f32; BLOCK];
+                                let silence = silence.get(..frames).unwrap_or_default();
+                                feed_spectrum(&mut self.spectrum, &self.meters, silence, silence);
+                            }
+                        },
+                        None => {
+                            feed_spectrum(&mut self.spectrum, &self.meters, work_left, work_right);
+                        }
                     }
+                    fed = true;
                 }
                 chain.take_gain_reduction().min(part_reduction)
             }
@@ -1159,6 +1199,7 @@ impl Mixer {
                 }
                 if spectrum_target && !part_fed {
                     feed_spectrum(&mut self.spectrum, &self.meters, work_left, work_right);
+                    fed = true;
                 }
                 part_reduction
             }
@@ -1239,6 +1280,7 @@ impl Mixer {
             }
         }
         self.settle_meter(position, peak_left, peak_right, reduction);
+        fed
     }
 
     /// Silences the chain-output meter of strip `position` (its chain is not running).
