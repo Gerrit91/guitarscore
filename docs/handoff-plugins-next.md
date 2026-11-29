@@ -213,3 +213,16 @@ panel's chain row icons and mute toggle are as tall as the block's row (13 snaps
 7. Earlier still open: P3 VST3, P4 plugin instruments, P6 scaling checks, mixer stomp box
    editor entry, plugins for drum parts/buses/master, the "none found" state of the
    effect chooser.
+
+8. **Strike knobs grey when recorded plucks play** (owner 2026-11-29: "If the strike knobs
+   do not work for string kinds that are not computed, we must grey out the knobs and
+   indicate that these have no effects"). `string_sound.rs` `sound_knobs`, Strike group:
+   with recorded plucks (`StringSound::pluck`, `None` = the kind's preset: bass, electric,
+   steel play recorded; nylon has no recorded set) pick position + spot choice, hardness,
+   roundness, pick noise and attack pitch do nothing for picked notes. Palm mute and palm
+   bridge still work (palm mutes, dead notes and harmonics are always computed). Split the
+   group: greyed strike knobs (`ui.disable()` in their own wrapped row) with a weak note
+   ("Recorded plucks play the picked notes: these shape only palm mutes, dead notes and
+   harmonics"), then the palm knobs enabled. The Output tab's tone, resonance and low cut
+   are also ignored for recorded notes (`string.rs`: a recorded pluck brings its own
+   output filters); grey those the same way. Snapshots change; owner looks first.
