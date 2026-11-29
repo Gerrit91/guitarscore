@@ -25,7 +25,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use crate::wire::{FromHost, ToHost, read_frame, write_frame};
-use crate::{AudioConfig, Param, PluginError, PluginInfo};
+use crate::{AudioConfig, Description, PluginError, PluginInfo};
 
 /// Frames in one block sent to a host.
 pub const BLOCK: usize = 64;
@@ -814,11 +814,7 @@ fn one_shot(message: &ToHost) -> Result<FromHost, ShotError> {
 
 /// The plugin `id` of `library` with the settings `state` loaded: its description, its
 /// parameters, their values and its latency (in a host of its own).
-pub fn describe(
-    library: &Path,
-    id: &str,
-    state: &[u8],
-) -> Result<(PluginInfo, Vec<Param>, Vec<f64>, u32), PluginError> {
+pub fn describe(library: &Path, id: &str, state: &[u8]) -> Result<Description, PluginError> {
     let message = ToHost::Describe {
         library: library.to_owned(),
         id: id.to_owned(),

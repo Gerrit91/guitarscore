@@ -31,6 +31,8 @@ pub(crate) struct ParamView {
     pub(crate) stepped: bool,
     /// Its value with the block's saved settings loaded.
     pub(crate) value: f64,
+    /// The plugin's own text for that value ("250 Hz", "-6.0 dB"), empty if it has none.
+    pub(crate) text: String,
 }
 
 /// What the parameter view needs of a plugin.
@@ -119,12 +121,12 @@ mod native {
 
     use gscore_audio::{PluginControl, PluginSource};
     use gscore_guitar::{BlockKind, External};
-    use gscore_plugin::{Param, PluginError, PluginInfo, remote};
+    use gscore_plugin::{PluginError, PluginInfo, remote};
 
     use super::{Found, Installed, Listed, Owner, ParamView, PluginBlock, PluginView};
 
     /// What `remote::describe` answers.
-    type Described = Result<(PluginInfo, Vec<Param>, Vec<f64>, u32), PluginError>;
+    type Described = Result<gscore_plugin::Description, PluginError>;
     /// One library's plugins, or why it could not be opened.
     type Scanned = Vec<(PathBuf, Result<Vec<PluginInfo>, PluginError>)>;
 
@@ -377,16 +379,15 @@ mod native {
         }
     }
 
-    fn view_of(
-        (_, params, values, latency): (PluginInfo, Vec<Param>, Vec<f64>, u32),
-    ) -> PluginView {
+    fn view_of((_, params, values, texts, latency): gscore_plugin::Description) -> PluginView {
         let params = params
             .iter()
             .zip(values.iter().copied())
-            .filter(|(param, _)| !param.hidden && !param.read_only)
-            .filter(|(param, _)| param.min.is_finite() && param.max.is_finite())
-            .filter(|(param, _)| param.max > param.min)
-            .map(|(param, value)| ParamView {
+            .zip(texts.iter())
+            .filter(|((param, _), _)| !param.hidden && !param.read_only)
+            .filter(|((param, _), _)| param.min.is_finite() && param.max.is_finite())
+            .filter(|((param, _), _)| param.max > param.min)
+            .map(|((param, value), text)| ParamView {
                 id: param.id,
                 name: param.name.clone(),
                 module: param.module.clone(),
@@ -399,6 +400,7 @@ mod native {
                 } else {
                     param.default
                 },
+                text: text.clone(),
             })
             .collect();
         PluginView { params, latency }

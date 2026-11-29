@@ -34,7 +34,7 @@ mod serve;
 mod vst3;
 mod wire;
 
-pub use effect::{AudioConfig, Effect, Param, Processor, Requests};
+pub use effect::{AudioConfig, Description, Effect, Param, Processor, Requests};
 pub use error::PluginError;
 pub use library::{Format, Library, PluginInfo};
 pub use scan::{bundles_in, default_dirs};

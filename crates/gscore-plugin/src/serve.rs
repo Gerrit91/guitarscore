@@ -343,7 +343,16 @@ fn run_audio(mut processor: Processor, jobs: &Receiver<Work>, output: &Output) -
     processor
 }
 
-type Described = Result<(crate::PluginInfo, Vec<crate::Param>, Vec<f64>, u32), String>;
+type Described = Result<
+    (
+        crate::PluginInfo,
+        Vec<crate::Param>,
+        Vec<f64>,
+        Vec<String>,
+        u32,
+    ),
+    String,
+>;
 
 fn describe(library: &std::path::Path, id: &str, state: &[u8]) -> Described {
     let described = (|| {
@@ -358,11 +367,17 @@ fn describe(library: &std::path::Path, id: &str, state: &[u8]) -> Described {
             effect.load_state(state)?;
         }
         let params = effect.params();
-        let values = params
+        let values: Vec<f64> = params
             .iter()
             .map(|param| effect.value(param.id).unwrap_or(param.default))
             .collect();
-        Ok::<_, PluginError>((info, params, values, effect.latency()))
+        // The plugin's own text for each value ("250 Hz", "-6.0 dB"), when it has one.
+        let texts = params
+            .iter()
+            .zip(values.iter())
+            .map(|(param, value)| effect.value_text(param.id, *value).unwrap_or_default())
+            .collect();
+        Ok::<_, PluginError>((info, params, values, texts, effect.latency()))
     })();
     described.map_err(|e| e.to_string())
 }

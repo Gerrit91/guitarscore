@@ -216,7 +216,7 @@ amp model, an impulse response, a sample library).
    trait, the plugin thread, choosing a plugin, the egui parameter view, saving the blob
    with the tone, latency made up, WAV export and `gscore-cli wav` rendering offline.
    *2a-2c done 2026-11-26* (see below); open: latency, export, the master and buses,
-   drum parts, the plugin's own value texts. Settings' plugin section also has "Found
+   drum parts. Settings' plugin section also has "Found
   plugins…": a window with every plugin found (maker, version, kind, where), a folder
   rescan and an eye that hides one from the chooser (kept in the settings). Saved tones
   are managed in the Sound chain window's Tone menu (rename, delete) and by the trash can
@@ -246,8 +246,9 @@ amp model, an impulse response, a sample library).
   not make the chain again: the value goes to the playing plugin. Another plugin or other
   saved settings make it again. Plugins off, or a plugin that cannot start: the place
   passes the sound, and the block says why.
-- Not yet: a drum part's chain, the master and the buses offer no plugin; the plugin's own
-  texts for values ("-6.0 dB") are not shown.
+- Not yet: a drum part's chain, the master and the buses offer no plugin. The parameter
+  view now shows the plugin's own text for the value it was described at ("250 Hz",
+  "-6.0 dB") and the number while a slider is moved.
 
 ## Latency (2026-11-27)
 

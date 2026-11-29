@@ -508,8 +508,18 @@ fn params(
                             label.on_hover_text(&param.module);
                         }
                         let mut value = plugin.value(param.id).unwrap_or(param.value);
+                        // The plugin's own text for the value it was described at ("250
+                        // Hz"); while a slider is moved it shows the number instead, until
+                        // the view is described again (a changed saved state).
+                        let text = param.text.clone();
+                        let described = param.value;
+                        let stepped = param.stepped;
+                        let tolerance = (param.max - param.min).abs().max(1.0) * 1e-6;
                         let slider = egui::Slider::new(&mut value, param.min..=param.max)
-                            .clamping(egui::SliderClamping::Always);
+                            .clamping(egui::SliderClamping::Always)
+                            .custom_formatter(move |shown, _| {
+                                shown_value(shown, described, tolerance, stepped, &text)
+                            });
                         let slider = if param.stepped {
                             slider.step_by(1.0).fixed_decimals(0)
                         } else {
@@ -530,6 +540,18 @@ fn params(
                 });
         });
     moved
+}
+
+/// What a parameter slider shows: the plugin's own text while the value is the one it was
+/// described at, and the number once it is moved.
+fn shown_value(shown: f64, described: f64, tolerance: f64, stepped: bool, text: &str) -> String {
+    if !text.is_empty() && (shown - described).abs() <= tolerance {
+        text.to_owned()
+    } else if stepped {
+        format!("{shown:.0}")
+    } else {
+        format!("{shown:.2}")
+    }
 }
 
 #[cfg(test)]
@@ -593,6 +615,14 @@ mod tests {
             .and_then(|chain| chain.blocks.get(1))
             .map(|block| block.mix);
         assert!(mix.is_some_and(|mix| (mix - 0.4).abs() < 1e-6), "{mix:?}");
+    }
+
+    #[test]
+    fn a_slider_shows_the_plugins_text_until_it_is_moved() {
+        assert_eq!(shown_value(0.5, 0.5, 1e-6, false, "-6.0 dB"), "-6.0 dB");
+        assert_eq!(shown_value(0.4, 0.5, 1e-6, false, "-6.0 dB"), "0.40");
+        assert_eq!(shown_value(2.0, 0.5, 1e-6, true, ""), "2");
+        assert_eq!(shown_value(0.5, 0.5, 1e-6, true, ""), "0");
     }
 
     #[test]

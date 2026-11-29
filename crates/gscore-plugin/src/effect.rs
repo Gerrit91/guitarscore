@@ -9,7 +9,7 @@
 
 use std::fmt;
 
-use crate::{Library, PluginError, clap, vst3};
+use crate::{Library, PluginError, PluginInfo, clap, vst3};
 
 /// The sound a plugin is activated for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -39,6 +39,10 @@ pub struct Param {
     pub hidden: bool,
     pub read_only: bool,
 }
+
+/// A plugin's description as a host answers it: the plugin, its parameters, their values,
+/// the plugin's own text for each value, and its latency.
+pub type Description = (PluginInfo, Vec<Param>, Vec<f64>, Vec<String>, u32);
 
 /// What a plugin asked its owner for (see [`Effect::idle`]).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

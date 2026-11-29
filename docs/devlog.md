@@ -8131,3 +8131,17 @@ saved sounds get their kind's style.
   the settings round trip and cleaning, and the window's blocked row with its Allow button.
 - Open: a plugin that crashes while *playing* is still only bypassed for that run (Restart
   remakes it); the blocklist is about scanning.
+
+## 2026-11-29 — The plugin's own value texts in the parameter view
+
+- The parameter view shows what the plugin calls a value ("250 Hz", "-6.0 dB", "1.00x")
+  instead of the bare number, for CLAP and VST3 alike. The describe answer now carries one
+  text per parameter (`FromHost::Described` and the host's `describe`), and the slider uses
+  it through egui's custom formatter.
+- The text belongs to the value the plugin was described at (the block's saved settings).
+  While a slider is moved it shows the number, and it comes back when the value returns to
+  the described one or the view is described again. Test:
+  `a_slider_shows_the_plugins_text_until_it_is_moved`; the host-side test checks the test
+  plugin's "1.50x".
+- Still open: a text for a value picked while dragging would need a round trip to the
+  plugin (the block saves it with the next describe); not worth a host start per step.

@@ -9,7 +9,7 @@
 use std::io::{self, Read, Write};
 use std::path::PathBuf;
 
-use crate::{AudioConfig, Format, Param, PluginInfo};
+use crate::{AudioConfig, Description, Format, Param, PluginInfo};
 
 /// The largest message read (a scan of a big library, a large settings blob): 64 MiB.
 pub(crate) const MAX_MESSAGE: usize = 64 << 20;
@@ -67,8 +67,9 @@ pub(crate) enum FromHost {
     Started(Result<u32, String>),
     /// A block back (same length as sent), or why the plugin failed on it.
     Processed(Result<(Vec<f32>, Vec<f32>), String>),
-    /// The answer to `Describe`: the plugin, its parameters and their values, its latency.
-    Described(Result<(PluginInfo, Vec<Param>, Vec<f64>, u32), String>),
+    /// The answer to `Describe`: the plugin, its parameters, their values and the plugin's
+    /// own text for each, and its latency.
+    Described(Result<Description, String>),
     /// The answer to `Scan`.
     Scanned(Result<Vec<PluginInfo>, String>),
     /// The answer to `OpenEditor`.
@@ -232,7 +233,7 @@ impl FromHost {
             }
             FromHost::Described(result) => {
                 w.u8(2);
-                w.result(result, |w, (info, params, values, latency)| {
+                w.result(result, |w, (info, params, values, texts, latency)| {
                     w.info(info);
                     w.u32(len32(params.len()));
                     for param in params {
@@ -241,6 +242,10 @@ impl FromHost {
                     w.u32(len32(values.len()));
                     for value in values {
                         w.f64(*value);
+                    }
+                    w.u32(len32(texts.len()));
+                    for text in texts {
+                        w.text(text);
                     }
                     w.u32(*latency);
                 });
@@ -284,7 +289,12 @@ impl FromHost {
                 for _ in 0..count {
                     values.push(r.f64()?);
                 }
-                Ok((info, params, values, r.u32()?))
+                let count = r.count()?;
+                let mut texts = Vec::with_capacity(count.min(1024));
+                for _ in 0..count {
+                    texts.push(r.text()?);
+                }
+                Ok((info, params, values, texts, r.u32()?))
             })?),
             3 => FromHost::Scanned(r.result(|r| {
                 let count = r.count()?;
@@ -610,7 +620,13 @@ mod tests {
             FromHost::Started(Ok(64)),
             FromHost::Started(Err("no".into())),
             FromHost::Processed(Ok((vec![0.1], vec![0.2]))),
-            FromHost::Described(Ok((info.clone(), vec![param], vec![0.5], 3))),
+            FromHost::Described(Ok((
+                info.clone(),
+                vec![param],
+                vec![0.5],
+                vec!["half".into()],
+                3,
+            ))),
             FromHost::Scanned(Ok(vec![info])),
             FromHost::Scanned(Err("crash".into())),
             FromHost::EditorOpened(Ok(())),
@@ -637,6 +653,7 @@ mod tests {
             },
             Vec::new(),
             vec![1.0],
+            vec![String::new()],
             0,
         )))
         .encode();

@@ -181,10 +181,12 @@ fn a_plugin_that_hangs_is_stopped_by_the_watchdog() {
 #[test]
 fn describe_and_scan_run_in_hosts_of_their_own() {
     let settings = 1.5_f64.to_le_bytes();
-    let (info, params, values, latency) = remote::describe(&library_path(), ID, &settings).unwrap();
+    let (info, params, values, texts, latency) =
+        remote::describe(&library_path(), ID, &settings).unwrap();
     assert_eq!(info.id, ID);
     assert_eq!(params.len(), 1);
     assert_eq!(values, vec![1.5]);
+    assert_eq!(texts, vec!["1.50x".to_owned()]);
     assert_eq!(latency, 64);
     let plugins = remote::scan(&library_path()).unwrap();
     assert_eq!(plugins.len(), 1);
