@@ -17,9 +17,19 @@ use super::GuitarScoreApp;
 use super::song_state::{Buses, DrumPartSound, SoundEngine, TrackSound};
 use super::tab::Tab;
 use super::tone_picker::{PickerChoice, current_tone_choice};
-use crate::chain_settings::{ChainSetting, DrumPart, Tone};
+use crate::chain_settings::{BlockChoice, ChainSetting, DrumPart, Tone};
 use crate::playback::{Heard, MidiOutRoute, TrackDrumPart};
 use crate::settings::{ChainPreset, CompressorBus, ReverbBus};
+
+/// The first Plugin block of `chain`, if any: its place and the plugin's name.
+pub(super) fn first_plugin_block(chain: &ChainSetting) -> Option<(usize, String)> {
+    chain.blocks.iter().enumerate().find_map(|(place, block)| {
+        (block.choice == BlockChoice::Plugin)
+            .then_some(block.plugin.as_ref())
+            .flatten()
+            .map(|plugin| (place, plugin.name.clone()))
+    })
+}
 
 /// What plays a track, and why.
 #[derive(Debug, Clone, PartialEq)]
@@ -256,6 +266,19 @@ impl GuitarScoreApp {
             Some(tab) => self.track_tone_in(tab, track, kind),
             None => self.playback.default_tone_for(0, kind),
         }
+    }
+
+    /// The first Plugin block of `track`'s chain, if it has one: its place and name. The
+    /// mixer's strip shows a window icon for it (the same editor the Sound chain window and
+    /// the track panel open).
+    pub(super) fn track_plugin_editor(&self, track: usize) -> Option<(usize, String)> {
+        let player = self.track_player(track)?;
+        let kind = match player.engine {
+            TrackEngine::Modelled(kind) => kind,
+            _ => player.preset_kind.unwrap_or(StringKind::Steel),
+        };
+        let tone = self.track_chain_tone(track, &player, kind);
+        first_plugin_block(&tone.chain)
     }
 
     /// [`Self::track_tone`] with the chain `track` really runs, which is what the chain's
@@ -931,5 +954,36 @@ impl GuitarScoreApp {
         if self.playback.master_chain() != master {
             self.playback.set_master_chain(master);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::chain_settings::{BlockSetting, PluginBlock};
+
+    #[test]
+    fn the_mixer_finds_the_first_plugin_block() {
+        let mut chain = ChainSetting::default();
+        assert_eq!(first_plugin_block(&chain), None);
+        if let Some(slot) = chain.blocks.get_mut(3) {
+            *slot = BlockSetting::of(BlockChoice::Plugin);
+            slot.plugin = Some(Box::new(PluginBlock {
+                name: "Hall Reverb".into(),
+                ..PluginBlock::default()
+            }));
+        }
+        assert_eq!(
+            first_plugin_block(&chain),
+            Some((3, "Hall Reverb".to_owned()))
+        );
+        // A Plugin choice without a plugin (a place being chosen) is not an editor.
+        if let Some(slot) = chain.blocks.get_mut(1) {
+            *slot = BlockSetting::of(BlockChoice::Plugin);
+        }
+        assert_eq!(
+            first_plugin_block(&chain),
+            Some((3, "Hall Reverb".to_owned()))
+        );
     }
 }
