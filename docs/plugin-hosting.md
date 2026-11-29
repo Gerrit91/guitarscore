@@ -92,8 +92,9 @@ amp model, an impulse response, a sample library).
 - The host process got three threads: a reader for the app's messages, the main thread
   (the plugin and its editor), and an audio thread for the sound. The reader hands sound
   blocks straight to the audio thread (2026-11-29): opening an editor, which can keep the
-  plugin's main thread busy, never starves the sound. The app's packet pool recycles blocks
-  the audio side is not taking, so a few stops or a stall no longer silence the plugin.
+  plugin's main thread busy, never starves the sound. The app recycles blocks its audio
+  side is not taking and jumps to the newest block when the ones expected were lost, so a
+  stall, a burst or a few stops no longer leave the plugin silent for good.
 - While the editor is open the host saves the plugin's settings every second and sends
   them when they changed (some plugins do not report changes), and again when the window
   closes. The app writes them into the track's tone as one undo step and tells playback

@@ -7953,3 +7953,7 @@ saved sounds get their kind's style.
   rendering the whole callback. The engine, clock, meters, timing and the tests' checks
   are unchanged; MIDI output tests still send their bytes. Test:
   `tests::a_cargo_test_binary_is_silent`.
+- The app-side pipeline also resynchronizes: a block more than the pipeline ahead means the
+  expected ones were lost, and waiting for them would keep playback behind for good (each
+  block of silence advances the expectation by exactly one block, the same rate the host
+  sends). It jumps to the block that is current; `seq_turn` is unit-tested.

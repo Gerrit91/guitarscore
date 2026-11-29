@@ -470,17 +470,54 @@ impl RemoteEffect {
                     Err(TryRecvError::Empty | TryRecvError::Disconnected) => return None,
                 },
             };
-            if packet.seq == self.expected {
-                return Some(packet);
-            }
-            if packet.seq > self.expected {
-                // The expected one was lost: its turn is silence, this one waits for its own.
-                self.early = Some(packet);
-                return None;
+            match seq_turn(self.expected, packet.seq) {
+                Turn::This => return Some(packet),
+                Turn::Early => {
+                    // Early, as the pipeline intends: it waits for its turn.
+                    self.early = Some(packet);
+                    return None;
+                }
+                Turn::Jump => {
+                    // Far ahead: blocks were lost (a stall, a stop, a burst that filled
+                    // the queue). Waiting for the expected one would keep us behind for
+                    // good, so jump to what is current.
+                    self.early = None;
+                    self.expected = packet.seq;
+                    return Some(packet);
+                }
+                Turn::Late => {}
             }
             // Too late for its turn.
             let _ = self.recycle.try_send(packet);
         }
+    }
+}
+
+/// What a block that came back means for the block expected now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Turn {
+    /// It is the block to play now.
+    This,
+    /// It came early, as the pipeline intends: it waits for its turn.
+    Early,
+    /// Too late: the block's turn has passed.
+    Late,
+    /// Far ahead: blocks were lost, so this one is current (jump to it).
+    Jump,
+}
+
+/// How `seq` relates to `expected`.
+fn seq_turn(expected: u64, seq: u64) -> Turn {
+    if seq == expected {
+        return Turn::This;
+    }
+    let ahead = seq.wrapping_sub(expected);
+    if ahead > 0 && ahead <= PIPELINE as u64 {
+        Turn::Early
+    } else if ahead > PIPELINE as u64 && ahead < u64::MAX / 2 {
+        Turn::Jump
+    } else {
+        Turn::Late
     }
 }
 
@@ -784,4 +821,27 @@ fn stop(child: &mut Child) {
         let _ = child.kill();
     }
     let _ = child.wait();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_block_far_ahead_jumps_instead_of_waiting_for_good() {
+        // The block expected now.
+        assert_eq!(seq_turn(10, 10), Turn::This);
+        // Within the pipeline: it waits.
+        assert_eq!(seq_turn(10, 11), Turn::Early);
+        assert_eq!(seq_turn(10, 10 + PIPELINE as u64), Turn::Early);
+        // More than the pipeline ahead: blocks were lost, so play this one.
+        assert_eq!(seq_turn(10, 10 + PIPELINE as u64 + 1), Turn::Jump);
+        assert_eq!(seq_turn(10, 10_000), Turn::Jump);
+        // Behind: too late.
+        assert_eq!(seq_turn(10, 9), Turn::Late);
+        assert_eq!(seq_turn(10, 1), Turn::Late);
+        // Around the counter's end.
+        assert_eq!(seq_turn(u64::MAX - 2, 2), Turn::Early);
+        assert_eq!(seq_turn(u64::MAX - 2, 10), Turn::Jump);
+    }
 }

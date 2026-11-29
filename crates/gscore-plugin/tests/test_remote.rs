@@ -188,3 +188,42 @@ fn a_plugin_without_an_editor_says_so() {
     drop(effect);
     assert_eq!(status.take_state(), None);
 }
+
+/// A real plugin named by `GSCORE_TEST_CLAP` opens its editor and keeps playing (checked
+/// by hand on a machine with a display; skipped otherwise).
+#[test]
+fn a_real_plugins_editor_does_not_stop_its_sound() {
+    let Ok(spec) = std::env::var("GSCORE_TEST_CLAP") else {
+        return;
+    };
+    let (path, id) = spec
+        .split_once('#')
+        .map_or((spec.as_str(), None), |(p, i)| (p, Some(i)));
+    let library = gscore_plugin::Library::open(path.as_ref()).unwrap();
+    let plugins = library.plugins();
+    let id = id.map_or_else(
+        || plugins.iter().find(|p| p.is_effect()).unwrap().id.clone(),
+        str::to_owned,
+    );
+    let mut effect = RemoteEffect::start(path.as_ref(), &id, &[], CONFIG).unwrap();
+    // Excite the reverb, then let its tail ring.
+    let intro = play(&mut effect, 20);
+    assert!(
+        intro[PROCESS_LATENCY as usize..]
+            .iter()
+            .any(|s| s.abs() > 1e-4)
+    );
+    effect.status().open_editor("GuitarScore editor check", 1.0);
+    std::thread::sleep(Duration::from_millis(800));
+    assert_eq!(effect.status().editor(), Ok(true), "the editor opened");
+    assert_eq!(effect.failure(), None);
+    // The tail still comes through after the editor opened.
+    let after = play(&mut effect, 40);
+    let heard = after.iter().filter(|s| s.abs() > 1e-5).count();
+    assert!(
+        heard > 100,
+        "the plugin still sounds after its editor opened: {heard} samples, failure {:?}",
+        effect.failure()
+    );
+    effect.status().close_editor();
+}
