@@ -3740,6 +3740,35 @@ fn shortcuts_can_be_changed_and_reverted_from_the_editor() {
 }
 
 #[test]
+fn the_shortcut_table_spans_the_window() {
+    let mut harness = app_with(Some(testdata("basic/note_lengths.gp")));
+    harness.get_by_label("File").click();
+    harness.run();
+    harness.get_by_label("Settings… ctrl+,").click();
+    harness.run();
+    harness.get_by_label("Editor").click();
+    harness.run();
+    harness.get_by_label("Edit shortcuts…").scroll_to_me();
+    harness.run();
+    harness.get_by_label("Edit shortcuts…").click();
+    harness.run();
+    harness.run();
+    // The buttons column ends at the window's right edge, not after the longest text.
+    let window = harness.get_by_label("Close Shortcuts").rect();
+    let change = harness
+        .query_all_by_label("Change")
+        .next()
+        .expect("a Change button")
+        .rect();
+    assert!(
+        window.right() - change.left() < 160.0,
+        "the buttons start at {}, the window ends at {}",
+        change.left(),
+        window.right()
+    );
+}
+
+#[test]
 fn the_history_window_lists_changes_and_undoes_them() {
     let mut harness = app_with(Some(testdata("basic/note_lengths.gp")));
     harness.get_by_label("1/8").click();

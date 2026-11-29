@@ -14,6 +14,22 @@ use crate::keys::KeyReader;
 /// The shortcut window's default size.
 const SHORTCUT_SIZE: egui::Vec2 = egui::vec2(700.0, 580.0);
 
+/// The room between the table's columns.
+const COLUMN_GAP: f32 = 14.0;
+
+/// The room the last column keeps for a row's Change and Revert buttons.
+const BUTTONS_WIDTH: f32 = 110.0;
+
+/// The widths of the table's three columns (command, keys, buttons) for a table `full`
+/// wide: the buttons keep their room at the right and the text columns share the rest, so
+/// the table always fills the window, however wide it is dragged.
+fn column_widths(full: f32) -> [f32; 3] {
+    let text = (full - BUTTONS_WIDTH - 2.0 * COLUMN_GAP).max(0.0);
+    let keys = (text * 0.4).floor();
+    let buttons = (full - text - 2.0 * COLUMN_GAP).max(0.0);
+    [text - keys, keys, buttons]
+}
+
 /// A captured shortcut waiting for the user to allow replacing another action's binding.
 #[derive(Debug, Clone, Copy)]
 struct PendingShortcut {
@@ -126,14 +142,22 @@ impl GuitarScoreApp {
                             .auto_shrink([false, false])
                             .max_height(440.0)
                             .show(ui, |ui| {
+                                let widths = column_widths(ui.available_width());
                                 egui::Grid::new("shortcut_table")
                                     .num_columns(3)
-                                    .spacing([14.0, 4.0])
+                                    .spacing([COLUMN_GAP, 4.0])
                                     .striped(true)
                                     .show(ui, |ui| {
-                                        ui.strong("Command");
-                                        ui.strong("Shortcut");
-                                        ui.label("");
+                                        // The header's cells set the columns' widths, so
+                                        // the table (and its stripes) spans the window.
+                                        for (title, width) in
+                                            ["Command", "Shortcut", ""].into_iter().zip(widths)
+                                        {
+                                            ui.horizontal(|ui| {
+                                                ui.set_min_width(width);
+                                                ui.strong(title);
+                                            });
+                                        }
                                         ui.end_row();
                                         let filter = panel.filter.to_lowercase();
                                         for info in ACTIONS {
@@ -275,4 +299,21 @@ fn fixed_keys(action: ActionId) -> Option<&'static str> {
         ActionId::StepChordNote => "A–G (step entry)",
         _ => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_columns_fill_the_table() {
+        for full in [300.0_f32, 500.0, 700.0, 1400.0] {
+            let [command, keys, buttons] = column_widths(full);
+            assert!((command + keys + buttons + 2.0 * COLUMN_GAP - full).abs() < 0.01);
+            assert!(command >= keys);
+            assert!((buttons - BUTTONS_WIDTH).abs() < 0.01);
+        }
+        // Narrower than the buttons and gaps: nothing negative.
+        assert!(column_widths(50.0).iter().all(|width| *width >= 0.0));
+    }
 }
