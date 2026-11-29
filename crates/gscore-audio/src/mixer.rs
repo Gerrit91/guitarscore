@@ -43,6 +43,7 @@ use rustysynth::PARTS;
 use crate::chains::{ChainKnobs, MAX_TONES, TrackTones};
 use crate::compensation::Delay;
 use crate::meters::{Ballistics, Meters, Needle, Peak, Which, peak_of};
+use crate::spectrum::SpectrumAnalyzer;
 use crate::synth::BLOCK;
 
 /// MIDI channels of the synthesizer.
@@ -244,6 +245,8 @@ pub(crate) struct Mixer {
     work: [[f32; BLOCK]; 2],
     parts_work: [[f32; BLOCK]; 2],
     meters: Arc<Meters>,
+    /// The live spectrum of the one track the interface asked to see.
+    spectrum: SpectrumAnalyzer,
     ballistics: Ballistics,
     /// Each strip's delay after its chain, making up for other tracks' plugin latency.
     compensation: Vec<Delay>,
@@ -308,6 +311,7 @@ impl Mixer {
             work: [[0.0; BLOCK]; 2],
             parts_work: [[0.0; BLOCK]; 2],
             meters: Arc::new(Meters::default()),
+            spectrum: SpectrumAnalyzer::new(sample_rate),
             ballistics: Ballistics::new(sample_rate, BLOCK),
             compensation: (0..MAX_STRIPS).map(|_| Delay::default()).collect(),
             latency: 0,
@@ -742,6 +746,9 @@ impl Mixer {
             .unwrap_or(usize::MAX)
             .min(crate::compensation::MAX_COMPENSATION);
         self.meters.set_compensation(latency);
+        // The one track whose live spectrum the interface asked for (a new one starts
+        // from silence).
+        self.spectrum.follow(self.meters.spectrum_target());
         for position in 0..self.count {
             self.mix_strip(position, frames, strings, drums, left, right);
         }
@@ -1032,6 +1039,14 @@ impl Mixer {
         let chain = self.tones.chain(strip.song_track);
         let ringing = chain.as_ref().is_some_and(|chain| chain.ringing());
         if !sounding && !ringing && !held {
+            // A resting track feeds silence, so its spectrum falls like its meters.
+            if self.spectrum.target() == Some(strip.song_track) {
+                let ready = self.spectrum.push(work_left, work_right);
+                if ready {
+                    let bands = *self.spectrum.bands();
+                    self.meters.publish_spectrum(&bands);
+                }
+            }
             self.settle_meter(position, 0.0, 0.0, 0.0);
             self.settle_chain_output(position);
             return;
@@ -1052,6 +1067,15 @@ impl Mixer {
             && (wait > 0 || held)
         {
             delay.process(work_left, work_right, wait);
+        }
+        // The live spectrum of the track the interface asked to see, as it leaves the
+        // chain: what the compressor is working on is in it.
+        if self.spectrum.target() == Some(strip.song_track) {
+            let ready = self.spectrum.push(work_left, work_right);
+            if ready {
+                let bands = *self.spectrum.bands();
+                self.meters.publish_spectrum(&bands);
+            }
         }
         // What leaves the chain (and its output level), before the fader and pan: its own
         // meter, for setting the chain's output.

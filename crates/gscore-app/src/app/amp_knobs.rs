@@ -3,7 +3,8 @@
 //! drive pedal, and of a compressor (its type, then that type's switches and knobs, and
 //! its gain-reduction meter). The EQ's own editor is in [`super::eq_editor`].
 
-use egui::{Align2, FontId, Rect, RichText, Sense, Stroke, vec2};
+use egui::{Align2, FontId, Rect, RichText, Sense, Stroke, pos2, vec2};
+use gscore_audio::{SPECTRUM_BANDS, SPECTRUM_FLOOR_DB, SPECTRUM_TOP_DB};
 use gscore_guitar::knob_ranges;
 
 use crate::app::string_sound::round_knob;
@@ -172,8 +173,127 @@ fn model_tip(model: CompModelSetting) -> &'static str {
     }
 }
 
+/// The height of the live spectrum and the frequencies its ends show.
+const SPECTRUM_HEIGHT: f32 = 82.0;
+const SPECTRUM_LOW_HZ: f32 = 20.0;
+const SPECTRUM_HIGH_HZ: f32 = 20_000.0;
+
+/// Where `frequency` sits across the spectrum: 0 at 20 Hz, 1 at 20 kHz (log scale).
+fn spectrum_x(frequency: f32, rect: Rect) -> f32 {
+    let share = (frequency.clamp(SPECTRUM_LOW_HZ, SPECTRUM_HIGH_HZ) / SPECTRUM_LOW_HZ).ln()
+        / (SPECTRUM_HIGH_HZ / SPECTRUM_LOW_HZ).ln();
+    rect.left() + rect.width() * share
+}
+
+/// Where `level_db` sits up the spectrum: 0 at full scale, 1 at the floor.
+fn spectrum_y(level_db: f32, rect: Rect) -> f32 {
+    let share = ((SPECTRUM_TOP_DB - level_db.clamp(SPECTRUM_FLOOR_DB, SPECTRUM_TOP_DB))
+        / (SPECTRUM_TOP_DB - SPECTRUM_FLOOR_DB))
+        .clamp(0.0, 1.0);
+    rect.top() + rect.height() * share
+}
+
+/// The track's live spectrum behind the compressor: 20 Hz to 20 kHz on a log scale, from
+/// the analyser's floor to full scale. Bars and their outline show the level of each band;
+/// while nothing plays the panel says so instead of drawing an empty grid.
+pub(super) fn spectrum_graph(ui: &mut egui::Ui, bands: &[f32; SPECTRUM_BANDS]) {
+    let tokens = style::tokens(ui);
+    let width = ui.available_width().max(1.0);
+    let (rect, response) = ui.allocate_exact_size(vec2(width, SPECTRUM_HEIGHT), Sense::hover());
+    ui.ctx().accesskit_node_builder(response.id, |node| {
+        node.set_label("Live spectrum");
+        node.set_role(egui::Role::Image);
+    });
+    let painter = ui.painter_at(rect);
+    painter.rect_filled(rect, 3.0, tokens.control.gamma_multiply(0.45));
+    painter.rect_stroke(
+        rect,
+        3.0,
+        Stroke::new(1.0, tokens.line),
+        egui::StrokeKind::Inside,
+    );
+    // The frequency grid, log-spaced, with the labels a spectrum usually carries.
+    for (hz, label) in [
+        (100.0_f32, Some("100")),
+        (200.0, None),
+        (500.0, None),
+        (1_000.0, Some("1k")),
+        (2_000.0, None),
+        (5_000.0, None),
+        (10_000.0, Some("10k")),
+    ] {
+        let x = spectrum_x(hz, rect);
+        painter.line_segment(
+            [pos2(x, rect.top()), pos2(x, rect.bottom())],
+            Stroke::new(1.0, tokens.line.gamma_multiply(0.7)),
+        );
+        if let Some(label) = label {
+            painter.text(
+                pos2(x + 3.0, rect.bottom() - 2.0),
+                Align2::LEFT_BOTTOM,
+                label,
+                FontId::proportional(8.0),
+                tokens.text_weak,
+            );
+        }
+    }
+    // The level grid, and the labels at its side.
+    for (level, label) in [
+        (-20.0_f32, Some("-20")),
+        (-40.0, Some("-40")),
+        (-60.0, Some("-60")),
+    ] {
+        let y = spectrum_y(level, rect);
+        painter.line_segment(
+            [pos2(rect.left(), y), pos2(rect.right(), y)],
+            Stroke::new(1.0, tokens.line.gamma_multiply(0.7)),
+        );
+        if let Some(label) = label {
+            painter.text(
+                pos2(rect.right() - 3.0, y - 1.0),
+                Align2::RIGHT_BOTTOM,
+                label,
+                FontId::proportional(8.0),
+                tokens.text_weak,
+            );
+        }
+    }
+    let bar_width = rect.width() / SPECTRUM_BANDS.max(1) as f32;
+    let mut tops = Vec::with_capacity(SPECTRUM_BANDS);
+    for (band, &level) in bands.iter().enumerate() {
+        let x = rect.left() + band as f32 * bar_width;
+        let top = spectrum_y(level, rect);
+        tops.push(pos2(x + 0.5 * bar_width, top));
+        let bar = Rect::from_min_max(
+            pos2(x + 0.5, top),
+            pos2(x + bar_width - 0.5, rect.bottom() - 1.0),
+        );
+        if bar.height() > 0.5 {
+            painter.rect_filled(bar, 1.0, tokens.accent.gamma_multiply(0.5));
+        }
+    }
+    painter.add(egui::Shape::line(
+        tops,
+        Stroke::new(1.2, tokens.accent.gamma_multiply(0.95)),
+    ));
+    if bands.iter().all(|level| *level <= SPECTRUM_FLOOR_DB + 0.5) {
+        painter.text(
+            rect.center(),
+            Align2::CENTER_CENTER,
+            "Play to see the track's frequencies",
+            FontId::proportional(10.0),
+            tokens.text_weak,
+        );
+    }
+    response.on_hover_text(
+        "The track's live spectrum after its sound chain, 20 Hz to 20 kHz: the peaks are \
+         the notes and resonances the compressor reacts to. Play the song to see it move.",
+    );
+}
+
 /// A compressor's type and that type's controls, and its gain-reduction meter (as far
-/// down as the track's compressor turns it, `reduction` dB); whether anything changed.
+/// down as the track's compressor turns it, `reduction` dB); whether anything changed. Its
+/// live spectrum is drawn above, by the Sound chain editor.
 pub(super) fn compressor_knobs(
     ui: &mut egui::Ui,
     block: &mut BlockSetting,

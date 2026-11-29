@@ -2194,6 +2194,7 @@ pub(super) fn editor(
     chain: &ChainSetting,
     place: usize,
     reduction: f32,
+    spectrum: Option<&[f32; gscore_audio::SPECTRUM_BANDS]>,
 ) -> Edited {
     let Some(block) = chain.blocks.get(place) else {
         return Edited::default();
@@ -2225,7 +2226,7 @@ pub(super) fn editor(
             }
         }
         ui.add_space(4.0);
-        let moved = block_knobs(ui, &mut edited, false, reduction);
+        let moved = block_knobs(ui, &mut edited, false, reduction, spectrum);
         changed |= moved.changed;
         // A value from a hand-edited settings file comes back within its range.
         changed |= edited.length != block.length;
@@ -2252,15 +2253,24 @@ pub(super) fn block_knobs(
     block: &mut BlockSetting,
     all_wet: bool,
     reduction: f32,
+    spectrum: Option<&[f32; gscore_audio::SPECTRUM_BANDS]>,
 ) -> KnobChanges {
     let mut moved = KnobChanges::default();
     if all_wet {
         block.mix = 1.0;
     }
-    // The EQ is a curve with a column of knobs under it, not a row of knobs.
+    // The EQ is a curve with a column of knobs under it, and the compressor a live
+    // spectrum above its controls: both a column of their own, not a row of knobs.
     if block.choice == BlockChoice::Eq {
         moved.changed |= super::eq_editor::eq_knobs(ui, block);
         return moved;
+    }
+    // The compressor's live spectrum is a row of its own above its controls.
+    if block.choice == BlockChoice::Compressor
+        && let Some(spectrum) = spectrum
+    {
+        super::amp_knobs::spectrum_graph(ui, spectrum);
+        ui.add_space(4.0);
     }
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(2.0, 2.0);
@@ -2894,6 +2904,9 @@ impl GuitarScoreApp {
     pub(super) fn show_sound_chain(&mut self, ctx: &egui::Context) {
         let Some(mut window) = self.sound_chain.take() else {
             self.stop_comparing();
+            if let Some(meters) = self.playback.meters() {
+                meters.set_spectrum_target(None);
+            }
             return;
         };
         // A change applied while the window is drawn (a knob, a block, a source) must be
@@ -3027,6 +3040,15 @@ impl GuitarScoreApp {
         let reduction = meters
             .as_ref()
             .map_or(0.0, |meters| meters.reduction(window.track));
+        // The live spectrum of this track, for the compressor's graph (and the one track
+        // the audio thread analyses while the window is open).
+        let spectrum = meters.as_ref().map_or(
+            [gscore_audio::SPECTRUM_FLOOR_DB; gscore_audio::SPECTRUM_BANDS],
+            |meters| meters.spectrum(),
+        );
+        if let Some(meters) = &meters {
+            meters.set_spectrum_target(Some(window.track));
+        }
         if meters.as_ref().is_some_and(|meters| meters.moving()) {
             ctx.request_repaint_after(std::time::Duration::from_millis(30));
         }
@@ -3543,7 +3565,13 @@ impl GuitarScoreApp {
                                                 }
                                             }
                                             Some(place) => {
-                                                let edited = editor(ui, &chain, place, reduction);
+                                                let edited = editor(
+                                                    ui,
+                                                    &chain,
+                                                    place,
+                                                    reduction,
+                                                    Some(&spectrum),
+                                                );
                                                 if let Some(changed) = edited.chain {
                                                     actions.chain = Some(changed);
                                                 }
@@ -3893,6 +3921,9 @@ impl GuitarScoreApp {
             }
         }
         if actions.close {
+            if let Some(meters) = self.playback.meters() {
+                meters.set_spectrum_target(None);
+            }
             self.save_settings();
         } else {
             self.sound_chain = Some(window);

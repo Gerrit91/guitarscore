@@ -7957,3 +7957,21 @@ saved sounds get their kind's style.
   expected ones were lost, and waiting for them would keep playback behind for good (each
   block of silence advances the expectation by exactly one block, the same rate the host
   sends). It jumps to the block that is current; `seq_turn` is unit-tested.
+
+## 2026-11-29 — A live spectrum behind the compressor
+
+- The mixer now has an analysis path: `SpectrumAnalyzer` (`gscore-audio/src/spectrum.rs`)
+  takes the signal of the one track the interface asks for, a Hann-windowed 2048-point FFT
+  every 1024 samples (~47 graphs a second at 48 kHz), and gathers it into 64 log-spaced
+  bands (20 Hz to 20 kHz, or the Nyquist frequency) in dBFS. The bands are published in
+  atomics through `Meters`, like the levels, so the audio callback never waits for the
+  interface; a new track or `None` clears the picture at once. `Meters::moving` includes
+  the spectrum, so the window keeps redrawing while it moves.
+- The Sound chain's compressor editor draws it above the knobs (20 Hz to 20 kHz, 0 to
+  -100 dBFS, frequency and level grid) and says "Play to see the track's frequencies" while
+  nothing plays. The graph shows the track after its chain; only the track chain's
+  compressor has it for now (the compressor bus, master and EQ can follow the same path
+  later). Snapshot `sound_chain_compressor` updated; a track-panel test checks the graph is
+  there for the compressor and not for the source's editor. `cargo test -p gscore-audio
+  --lib` covers the FFT (a 1.125 kHz sine lands in its band at -6 dBFS), the fall to the
+  floor, hostile samples, and the mixer analysing only the asked-for track.

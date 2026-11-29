@@ -169,7 +169,7 @@ impl GuitarScoreApp {
                                 );
                             }
                             Some(place) => {
-                                let edited = editor(ui, &chain, place, 0.0);
+                                let edited = editor(ui, &chain, place, 0.0, None);
                                 if let Some(edited_chain) = edited.chain {
                                     chain = edited_chain;
                                     changed = true;

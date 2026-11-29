@@ -104,8 +104,9 @@ cut (`gscore-guitar/src/eq.rs` `EqKnobs`). What it needs:
   each column titled and tinted in its band's color, the same order as the handles on
   the curve. Today they wrap in one row (`app/amp_knobs.rs` `eq_knobs`).
 - **Proposed:** the outer bands switchable between shelf and bell, and the cuts' slope
-  (12 or 24 dB per octave); a live spectrum of the signal behind the curve later (needs an
-  analysis path from the audio thread, like the meters).
+  (12 or 24 dB per octave); a live spectrum of the signal behind the curve. The analysis
+  path exists now (`gscore-audio`'s `Meters`/`SpectrumAnalyzer`; the compressor uses it
+  since 2026-11-29), so the EQ only has to draw `Meters::spectrum` behind its curve.
 
 ## 5. A sound chain for the metronome (owner's question)
 

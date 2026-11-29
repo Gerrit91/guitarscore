@@ -70,7 +70,7 @@ impl GuitarScoreApp {
                             .weak(),
                         );
                         ui.add_space(6.0);
-                        let moved = block_knobs(ui, &mut room, true, 0.0);
+                        let moved = block_knobs(ui, &mut room, true, 0.0, None);
                         changed |= moved.changed;
                         ui.add_space(6.0);
                         ui.separator();

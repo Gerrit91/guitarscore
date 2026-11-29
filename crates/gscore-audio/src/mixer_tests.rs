@@ -8,6 +8,9 @@ use gscore_model::testing;
 use gscore_play::{Channel, MidiEvent, Sequence, controller};
 
 use super::{Bus, Mixer};
+use crate::mixer::{DrumParts, Strings};
+use crate::spectrum::{SPECTRUM_BANDS, SPECTRUM_FLOOR_DB};
+use crate::synth::BLOCK;
 use crate::transport::{Command, Sink, Transport};
 
 /// Solo keeps the buses: the soloed track is the only one in the sequence, and its strip
@@ -156,5 +159,84 @@ fn a_rebuilt_sequence_puts_its_setup_on_its_own_tracks() {
         pan(&mixer, 2),
         Some(127),
         "the unsoloed guitar is still panned right"
+    );
+}
+
+/// A modelled track's strings for the mixer: one block of sound.
+struct Tone {
+    samples: [f32; BLOCK],
+}
+
+impl Tone {
+    fn new() -> Self {
+        Tone {
+            samples: [0.0; BLOCK],
+        }
+    }
+}
+
+impl Strings for Tone {
+    fn slot_of(&self, position: usize) -> Option<usize> {
+        (position == 0).then_some(0)
+    }
+
+    fn output(&self, _slot: usize) -> &[f32] {
+        &self.samples
+    }
+}
+
+/// A drum channel with nothing in it.
+struct Silence;
+
+impl DrumParts for Silence {
+    fn part(&self, _channel: usize, _part: usize, _side: usize) -> &[f32] {
+        &[]
+    }
+}
+
+/// The live spectrum analyses the one track the interface asked for and leaves the graph
+/// dark otherwise; a new target starts from silence.
+#[test]
+fn the_live_spectrum_follows_the_track_the_interface_asked_for() {
+    // `testing` is a dev-dependency and its songs are modelled guitar tracks.
+    let song = testing::song(&[testing::GUITAR_6], 1).unwrap();
+    let sequence = Arc::new(Sequence::new(&song, None).unwrap());
+    let mut mixer = Mixer::new(48_000);
+    mixer.follow(&sequence);
+    let meters = mixer.meters();
+    meters.set_spectrum_target(Some(0));
+
+    let mut tone = Tone::new();
+    let mut left = [0.0_f32; BLOCK];
+    let mut right = [0.0_f32; BLOCK];
+    let step = std::f32::consts::TAU * 1_000.0 / 48_000.0;
+    let mut phase = 0.0_f32;
+    for _ in 0..(48_000 / BLOCK) {
+        for sample in &mut tone.samples {
+            *sample = 0.5 * phase.sin();
+            phase += step;
+            if phase > std::f32::consts::TAU {
+                phase -= std::f32::consts::TAU;
+            }
+        }
+        mixer.mix(BLOCK, &tone, &Silence, &mut left, &mut right);
+    }
+    let bands = meters.spectrum();
+    assert_eq!(bands.len(), SPECTRUM_BANDS);
+    assert!(
+        bands.iter().any(|level| *level > -20.0),
+        "the spectrum followed the track: {bands:?}"
+    );
+
+    // No target: the audio thread stops analysing and the graph goes dark.
+    meters.set_spectrum_target(None);
+    mixer.mix(BLOCK, &tone, &Silence, &mut left, &mut right);
+    assert!(
+        meters
+            .spectrum()
+            .iter()
+            .all(|level| *level <= SPECTRUM_FLOOR_DB),
+        "{:?}",
+        meters.spectrum()
     );
 }

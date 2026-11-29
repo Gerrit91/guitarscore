@@ -1147,6 +1147,31 @@ fn a_block_added_to_a_midi_synth_track_is_its_only_block() {
     assert_eq!(blocks, [BlockChoice::Compressor, BlockChoice::Reverb]);
 }
 
+/// The compressor's editor carries the track's live spectrum; another block's does not.
+#[test]
+fn the_compressor_shows_the_tracks_live_spectrum() {
+    let mut harness = app_with("basic/note_lengths.gp");
+    harness.get_by_label("MIDI synth").scroll_to_me();
+    harness.run();
+    harness.get_by_label("MIDI synth").click();
+    harness.run();
+    open_sound_chain(&mut harness);
+    // The program's built-in chain has its compressor in the first place.
+    harness.get_by_label("Block 1: Comp").click();
+    harness.run();
+    assert!(
+        harness.query_all_by_label("Live spectrum").next().is_some(),
+        "the compressor's editor has the spectrum"
+    );
+    // The source's editor has no graph.
+    harness.get_by_label("Block 0: MIDI").click();
+    harness.run_steps(2);
+    assert!(
+        harness.query_all_by_label("Live spectrum").next().is_none(),
+        "only the compressor shows the spectrum"
+    );
+}
+
 #[test]
 fn the_first_box_chooses_the_instrument_the_midi_synth_plays() {
     let mut harness = app_with("basic/note_lengths.gp");
