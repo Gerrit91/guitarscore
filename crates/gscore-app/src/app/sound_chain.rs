@@ -3886,6 +3886,18 @@ impl GuitarScoreApp {
     }
 }
 
+/// The kind of string (its settings id) of each track of `tab` that has a tone of its own:
+/// a saved tone's name only stands for that tone on tracks of its kind.
+fn track_tone_kinds(tab: &super::tab::Tab) -> std::collections::BTreeMap<usize, &'static str> {
+    tab.tone_basis
+        .keys()
+        .filter_map(|&track| {
+            let tone = tab.track_sound(track).tone?.tone()?;
+            Some((track, kind_id(tone.kind)))
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::indexing_slicing, clippy::unwrap_used)]
@@ -4029,16 +4041,4 @@ mod tests {
         assert!(!move_block(&mut off.blocks, 1, BLOCKS.saturating_add(3)));
         assert_eq!(off, chain);
     }
-}
-
-/// The kind of string (its settings id) of each track of `tab` that has a tone of its own:
-/// a saved tone's name only stands for that tone on tracks of its kind.
-fn track_tone_kinds(tab: &super::tab::Tab) -> std::collections::BTreeMap<usize, &'static str> {
-    tab.tone_basis
-        .keys()
-        .filter_map(|&track| {
-            let tone = tab.track_sound(track).tone?.tone()?;
-            Some((track, kind_id(tone.kind)))
-        })
-        .collect()
 }
