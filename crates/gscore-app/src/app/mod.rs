@@ -119,6 +119,9 @@ pub struct GuitarScoreApp {
     tabs: Vec<Tab>,
     active: usize,
     tasks: Tasks,
+    /// The app window's native id (an X11 window or a Win32 `HWND`), which plugin editors
+    /// are kept above; `None` where there is none to give (a Wayland window, tests).
+    native_window: Option<u64>,
     /// A message for the user (an error), shown in the notice bar and the status bar and
     /// dismissed by itself after a while (or at once with its button).
     notice: Option<String>,
@@ -367,6 +370,7 @@ impl GuitarScoreApp {
             tabs: Vec::new(),
             active: 0,
             tasks: Tasks::default(),
+            native_window: None,
             notice: None,
             page_scroll: None,
             notice_shown: None,
@@ -1025,8 +1029,20 @@ impl GuitarScoreApp {
 }
 
 impl eframe::App for GuitarScoreApp {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        // The app's window, for file dialogs and plugin editors to stay in front of.
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            use raw_window_handle::HasWindowHandle as _;
+            self.tasks.set_dialog_parent(&*frame);
+            self.native_window = frame
+                .window_handle()
+                .ok()
+                .and_then(|handle| native_window_id(handle.as_raw()));
+        }
+        #[cfg(target_arch = "wasm32")]
+        let _ = frame;
         // A notice starts its own lifetime, whether it replaces another or is new.
         let now = ctx.input(|input| input.time);
         if self.notice != self.notice_shown {
@@ -1200,6 +1216,22 @@ impl eframe::App for GuitarScoreApp {
     }
 }
 
+/// The native id another process can keep a window above: an X11 window's id, or a
+/// Win32 `HWND`. A Wayland surface has none (the plugin editor then floats on its own),
+/// nor has a macOS view (a pointer, meaningless in the plugin's process).
+#[cfg(not(target_arch = "wasm32"))]
+// An X11 window id is a `c_ulong`: `u64` on Linux, `u32` on Windows.
+#[allow(clippy::useless_conversion)]
+fn native_window_id(raw: raw_window_handle::RawWindowHandle) -> Option<u64> {
+    use raw_window_handle::RawWindowHandle;
+    match raw {
+        RawWindowHandle::Xlib(handle) => Some(u64::from(handle.window)).filter(|id| *id != 0),
+        RawWindowHandle::Xcb(handle) => Some(u64::from(handle.window.get())),
+        RawWindowHandle::Win32(handle) => u64::try_from(handle.hwnd.get()).ok(),
+        _ => None,
+    }
+}
+
 /// What the sheet over a locked app says.
 #[cfg(not(target_arch = "wasm32"))]
 const DIALOG_LOCK_NOTE: &str =
@@ -1208,6 +1240,9 @@ const DIALOG_LOCK_NOTE: &str =
 /// A native file dialog is a window of its own: while it is open, a sheet over the
 /// app takes clicks (its keys are skipped in `ui`) so nothing behind it changes, and a note
 /// near the bottom (where the dialog, centered on the app, does not cover it) says why.
+/// The dialog is the app window's child (`Tasks::set_dialog_parent`), so the desktop keeps
+/// it in front and hands it the keyboard when the app is clicked (rfd gives no handle to
+/// raise it ourselves).
 #[cfg(not(target_arch = "wasm32"))]
 fn dialog_lock_sheet(ctx: &egui::Context) {
     let screen = ctx.content_rect();
@@ -1234,6 +1269,33 @@ fn dialog_lock_sheet(ctx: &egui::Context) {
 mod tests {
     use super::*;
     use crate::settings::Settings;
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn plugin_editors_get_the_windows_id_other_processes_can_use() {
+        use raw_window_handle::{
+            RawWindowHandle, WaylandWindowHandle, Win32WindowHandle, XcbWindowHandle,
+            XlibWindowHandle,
+        };
+        use std::num::{NonZeroIsize, NonZeroU32};
+        use std::ptr::NonNull;
+        assert_eq!(
+            native_window_id(RawWindowHandle::Xlib(XlibWindowHandle::new(0x360_0007))),
+            Some(0x360_0007)
+        );
+        assert_eq!(
+            native_window_id(RawWindowHandle::Xlib(XlibWindowHandle::new(0))),
+            None
+        );
+        let xcb = XcbWindowHandle::new(NonZeroU32::new(42).expect("not zero"));
+        assert_eq!(native_window_id(RawWindowHandle::Xcb(xcb)), Some(42));
+        let hwnd = Win32WindowHandle::new(NonZeroIsize::new(0x1234).expect("not zero"));
+        assert_eq!(native_window_id(RawWindowHandle::Win32(hwnd)), Some(0x1234));
+        // A Wayland surface is a pointer into this process: nothing to hand over.
+        let mut surface = 0_u8;
+        let wayland = WaylandWindowHandle::new(NonNull::from(&mut surface).cast());
+        assert_eq!(native_window_id(RawWindowHandle::Wayland(wayland)), None);
+    }
 
     #[cfg(not(target_arch = "wasm32"))]
     #[test]

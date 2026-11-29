@@ -31,6 +31,43 @@ fn floating() -> GuiConfiguration<'static> {
     }
 }
 
+/// Makes the floating editor a transient of the app's window `parent`, so it stays above
+/// it. macOS has no window id that would mean anything in this process: nothing happens.
+// UNSAFE EXCEPTION (docs/plugin-hosting.md): clack marks `set_transient` unsafe because
+// the window must stay valid while the editor exists, which it cannot check.
+#[allow(unsafe_code)]
+fn set_transient(
+    gui: &PluginGui,
+    handle: &clack_host::prelude::PluginMainThreadHandle,
+    parent: u64,
+) -> Result<(), clack_extensions::gui::GuiError> {
+    #[cfg(windows)]
+    let window = {
+        // An integer turned into a pointer is safe; it is never dereferenced here.
+        let hwnd = usize::try_from(parent).unwrap_or(0) as *mut std::ffi::c_void;
+        // SAFETY: an HWND is a handle the system checks on every use, not memory of
+        // ours; a window that is gone makes the plugin's calls fail, nothing worse.
+        unsafe { clack_extensions::gui::Window::from_win32_hwnd(hwnd) }
+    };
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let window = clack_extensions::gui::Window::from_x11_handle(
+        std::ffi::c_ulong::try_from(parent).unwrap_or(0),
+    );
+    #[cfg(target_os = "macos")]
+    {
+        let _ = (gui, handle, parent);
+        return Ok(());
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        // SAFETY: the window is an X11 window id or an HWND, numbers the window system
+        // checks on every use (not memory of ours). The app's window outlives the editor
+        // in practice; if it closes first, the window system answers the plugin's calls
+        // with an error, which cannot corrupt this process.
+        unsafe { gui.set_transient(handle, window) }
+    }
+}
+
 impl Effect {
     fn gui(&self) -> Option<PluginGui> {
         self.instance
@@ -46,8 +83,15 @@ impl Effect {
     }
 
     /// Opens the plugin's editor in a floating window titled `title`, at `scale` (the
-    /// display's scale, 1 for none; a plugin may ignore it).
-    pub fn open_editor(&mut self, title: &str, scale: f64) -> Result<(), PluginError> {
+    /// display's scale, 1 for none; a plugin may ignore it). With `parent`, the app's
+    /// native window (an X11 window id on Linux, an `HWND` on Windows), the editor is
+    /// made its transient: the window manager keeps it above the app and moves it along.
+    pub fn open_editor(
+        &mut self,
+        title: &str,
+        scale: f64,
+        parent: Option<u64>,
+    ) -> Result<(), PluginError> {
         let id = self.id().to_owned();
         let fail = move |reason: &str| PluginError::Unsupported {
             id: id.clone(),
@@ -77,6 +121,10 @@ impl Effect {
         }
         if let Ok(title) = CString::new(title.replace('\0', "")) {
             gui.suggest_title(&handle, &title);
+        }
+        if let Some(parent) = parent {
+            // A plugin that cannot do it still opens its editor, floating on its own.
+            let _ = set_transient(&gui, &handle, parent);
         }
         if gui.show(&handle).is_err() {
             gui.destroy(&handle);

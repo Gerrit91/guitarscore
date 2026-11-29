@@ -219,15 +219,17 @@ mod native {
             self.controls.get(&owner).and_then(|c| c.problem())
         }
 
-        /// Opens the plugin's own editor at `owner` in a floating window.
+        /// Opens the plugin's own editor at `owner` in a floating window, kept above the
+        /// app's native window `parent` when given.
         pub(crate) fn open_editor(
             &self,
             owner: Owner,
             title: &str,
             scale: f64,
+            parent: Option<u64>,
         ) -> Result<(), String> {
             match self.controls.get(&owner) {
-                Some(control) if control.open_editor(title, scale) => Ok(()),
+                Some(control) if control.open_editor(title, scale, parent) => Ok(()),
                 _ => Err("the plugin is not running (switch plugins on, or play once)".into()),
             }
         }
@@ -448,6 +450,7 @@ mod web {
             _owner: Owner,
             _title: &str,
             _scale: f64,
+            _parent: Option<u64>,
         ) -> Result<(), String> {
             Err("plugins are not available in the browser".into())
         }

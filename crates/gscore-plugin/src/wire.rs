@@ -47,8 +47,13 @@ pub(crate) enum ToHost {
     Scan { library: PathBuf },
     /// Stop the plugin and end.
     Quit,
-    /// Open the plugin's editor in a floating window, titled, at a display scale.
-    OpenEditor { title: String, scale: f64 },
+    /// Open the plugin's editor in a floating window, titled, at a display scale, kept
+    /// above the app's window when its native id is known (see `Effect::open_editor`).
+    OpenEditor {
+        title: String,
+        scale: f64,
+        parent: Option<u64>,
+    },
     /// Close it.
     CloseEditor,
 }
@@ -144,10 +149,16 @@ impl ToHost {
                 w.path(library);
             }
             ToHost::Quit => w.u8(5),
-            ToHost::OpenEditor { title, scale } => {
+            ToHost::OpenEditor {
+                title,
+                scale,
+                parent,
+            } => {
                 w.u8(6);
                 w.text(title);
                 w.f64(*scale);
+                // 0 is no window in X11 and Win32 alike: it stands for none.
+                w.u64(parent.unwrap_or(0));
             }
             ToHost::CloseEditor => w.u8(7),
         }
@@ -189,6 +200,7 @@ impl ToHost {
             6 => ToHost::OpenEditor {
                 title: r.text()?,
                 scale: r.f64()?,
+                parent: Some(r.u64()?).filter(|id| *id != 0),
             },
             7 => ToHost::CloseEditor,
             other => return Err(format!("unknown message {other}")),
@@ -308,6 +320,10 @@ impl Writer {
         self.0.extend_from_slice(&value.to_le_bytes());
     }
 
+    fn u64(&mut self, value: u64) {
+        self.0.extend_from_slice(&value.to_le_bytes());
+    }
+
     fn bytes(&mut self, bytes: &[u8]) {
         self.u32(len32(bytes.len()));
         self.0.extend_from_slice(bytes);
@@ -392,6 +408,11 @@ impl Reader<'_> {
     fn f64(&mut self) -> Result<f64, String> {
         let bytes: [u8; 8] = self.take(8)?.try_into().map_err(|_| "bad number")?;
         Ok(f64::from_le_bytes(bytes))
+    }
+
+    fn u64(&mut self) -> Result<u64, String> {
+        let bytes: [u8; 8] = self.take(8)?.try_into().map_err(|_| "bad number")?;
+        Ok(u64::from_le_bytes(bytes))
     }
 
     /// A list's length, refused past [`MAX_ITEMS`].
@@ -556,6 +577,12 @@ mod tests {
             ToHost::OpenEditor {
                 title: "Room".into(),
                 scale: 1.5,
+                parent: None,
+            },
+            ToHost::OpenEditor {
+                title: "Hall".into(),
+                scale: 1.0,
+                parent: Some(0x0360_0007),
             },
             ToHost::CloseEditor,
         ];

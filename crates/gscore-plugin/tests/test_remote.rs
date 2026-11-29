@@ -172,7 +172,7 @@ fn a_plugin_without_an_editor_says_so() {
     let effect = RemoteEffect::start(&library_path(), ID, &[], CONFIG).unwrap();
     let status = effect.status();
     assert_eq!(status.editor(), Ok(false));
-    status.open_editor("Test", 1.0);
+    status.open_editor("Test", 1.0, None);
     let started = Instant::now();
     let answer = loop {
         match status.editor() {
@@ -213,7 +213,9 @@ fn a_real_plugins_editor_does_not_stop_its_sound() {
             .iter()
             .any(|s| s.abs() > 1e-4)
     );
-    effect.status().open_editor("GuitarScore editor check", 1.0);
+    effect
+        .status()
+        .open_editor("GuitarScore editor check", 1.0, None);
     std::thread::sleep(Duration::from_millis(800));
     assert_eq!(effect.status().editor(), Ok(true), "the editor opened");
     assert_eq!(effect.failure(), None);

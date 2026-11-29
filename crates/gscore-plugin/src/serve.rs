@@ -199,16 +199,18 @@ impl Host {
                 }
                 None
             }
-            ToHost::OpenEditor { title, scale } => {
-                Some(FromHost::EditorOpened(match &mut self.running {
-                    Some(running) => {
-                        let opened = running.effect.open_editor(&title, scale);
-                        running.checked = Instant::now();
-                        opened.map_err(|e| e.to_string())
-                    }
-                    None => Err("no plugin is running".into()),
-                }))
-            }
+            ToHost::OpenEditor {
+                title,
+                scale,
+                parent,
+            } => Some(FromHost::EditorOpened(match &mut self.running {
+                Some(running) => {
+                    let opened = running.effect.open_editor(&title, scale, parent);
+                    running.checked = Instant::now();
+                    opened.map_err(|e| e.to_string())
+                }
+                None => Err("no plugin is running".into()),
+            })),
             ToHost::CloseEditor => {
                 let running = self.running.as_mut()?;
                 if !running.effect.editor_open() {

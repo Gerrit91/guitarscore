@@ -140,8 +140,9 @@ pub struct Status(Arc<Health>, SyncSender<Outgoing>);
 
 impl Status {
     /// Asks the host to open the plugin's editor in a floating window (the answer shows
-    /// in [`Self::editor`]).
-    pub fn open_editor(&self, title: &str, scale: f64) {
+    /// in [`Self::editor`]), above the app's window `parent` when given (its X11 window id
+    /// on Linux, its `HWND` on Windows).
+    pub fn open_editor(&self, title: &str, scale: f64, parent: Option<u64>) {
         *self
             .0
             .editor_error
@@ -150,6 +151,7 @@ impl Status {
         let _ = self.1.try_send(Outgoing::Command(ToHost::OpenEditor {
             title: title.to_owned(),
             scale,
+            parent,
         }));
     }
 

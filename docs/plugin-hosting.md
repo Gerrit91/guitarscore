@@ -28,6 +28,13 @@ approval. This section is the note.
   (`crates/gscore-plugin/examples/test_plugin.rs`, built by `cargo test`, never shipped)
   allows it too, because a CLAP library must export its unmangled `clap_entry` symbol;
   clack's macro writes it.
+- **Editor above the app (2026-11-29, owner approved "editors stay on top"):** a second,
+  small block in `crates/gscore-plugin/src/editor.rs`, `set_transient`, hands the plugin
+  the app window's native id (an X11 window id or a Win32 `HWND`) through clack's unsafe
+  `gui.set_transient`: unsafe only because clack cannot check the window stays valid. Both
+  are numbers the window system checks on every use, never memory of ours. The app is a
+  native Wayland window on most Linux desktops, which has no such id: the editor then
+  floats on its own as before.
 - **Isolated crate:** `gscore-plugin` (layer 2, no workspace dependencies). It is the only
   crate that may use `clack-*` and `libloading`, and the only one that does not take
   `[workspace.lints]` as they are: a `forbid` cannot be allowed locally, so it copies the

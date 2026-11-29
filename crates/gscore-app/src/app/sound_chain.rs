@@ -2521,10 +2521,10 @@ impl GuitarScoreApp {
     ) {
         let title = format!("{name} — {}", self.track_name(track));
         let scale = f64::from(ctx.pixels_per_point());
-        if let Err(why) = self
-            .playback
-            .plugins()
-            .open_editor((track, place), &title, scale)
+        if let Err(why) =
+            self.playback
+                .plugins()
+                .open_editor((track, place), &title, scale, self.native_window)
         {
             self.notice = Some(why);
         }

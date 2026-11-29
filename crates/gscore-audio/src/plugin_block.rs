@@ -83,12 +83,13 @@ impl PluginControl {
             .cloned()
     }
 
-    /// Opens the plugin's own editor in a floating window. False while no host plays it
-    /// (plugins off, not started yet, or stopped).
-    pub fn open_editor(&self, title: &str, scale: f64) -> bool {
+    /// Opens the plugin's own editor in a floating window, above the app's native window
+    /// `parent` when given. False while no host plays it (plugins off, not started yet, or
+    /// stopped).
+    pub fn open_editor(&self, title: &str, scale: f64, parent: Option<u64>) -> bool {
         match self.live() {
             Some(status) => {
-                status.open_editor(title, scale);
+                status.open_editor(title, scale, parent);
                 true
             }
             None => false,
