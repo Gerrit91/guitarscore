@@ -438,7 +438,16 @@ commands. Details of every step are in `docs/devlog.md`; known shortfalls in
   dialogs (`craft-dialogs`), crash-safe writes (`craft-atomic`), settings and keymap
   (`craft-settings`, `craft-keymap`), i18n, GPU device choice, and `craft-automation`
   (drive a running app from tests and agents). Possibly audio, MIDI, SF2 and timeline
-  crates (seen only in a summary: check).
+  crates (seen only in a summary: check). For printing, export and compression (owner,
+  2026-11-29: "might also help for printing and exporting / compression"): `craft-print`
+  (PDF to CUPS and Windows printing: our M21 backlog's native printing), `craft-pages`
+  (page sizes, ranges, numbering), `craft-pdf` (PDF parsing and guarded authoring: against
+  our own PDF export), `craft-svg` (SVG writing: our SVG goldens and export), `craft-zip`
+  (bounded ZIP reader, deterministic writer: GP7 files are ZIP) and `craft-gzip`, PNG and
+  other image codecs (image export). Also by name only, to look at: `craft-mcp` and
+  `craft-mcp-server` (step 3), `craft-score`, `craft-midi`, `craft-sf2`, `craft-audio`,
+  `craft-update` (our update check), `craft-i18n`. Most descriptions came from a summary
+  of the README, not its text: confirm each before planning on it.
   - Step 1, evaluate (a written note, no code moved): crate by crate against what we
     have (our atomic save, keymap, settings, dialogs with the one-dialog lock, i18n not
     started), their API stability (v0.1.0, git tags, not crates.io), the egui version gap,
