@@ -927,6 +927,8 @@ fn the_sound_section_opens_the_sound_chain_and_the_strings_sound() {
     assert!(shown(&harness, "Bass \u{b7} fingers") && shown(&harness, "Bass \u{b7} pick"));
     assert!(!shown(&harness, "Electric guitar \u{b7} pick"));
     harness.snapshot("sound_chain_strike_bass");
+    harness.get_by_label("Bass \u{b7} pick").scroll_to_me();
+    harness.run();
     harness.get_by_label("Bass \u{b7} pick").click();
     harness.run();
     assert_eq!(
@@ -1218,14 +1220,20 @@ fn the_track_panel_names_the_tone_and_marks_a_change() {
 }
 
 #[test]
-fn a_saved_tone_can_be_renamed_in_the_sound_chain_menu() {
+fn a_saved_tone_is_renamed_beside_the_save_buttons() {
     let mut harness = app_with_saved_tone(testdata("basic/note_lengths.gp"));
     open_sound_chain(&mut harness);
+    // Loaded from the tone menu, its rename sits beside the save buttons.
     tone_combo(&harness).click();
     harness.run();
+    // The menu's row (drawn last: the track panel lists the tone too).
     harness
-        .get_by_label(&format!("Rename saved tone {SAVED_TONE}"))
+        .query_all_by_label(SAVED_TONE)
+        .last()
+        .expect("the saved tone in the menu")
         .click();
+    harness.run();
+    harness.get_by_label("Rename tone").click();
     harness.run();
     harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
     harness
@@ -1246,16 +1254,19 @@ fn a_saved_tone_can_be_renamed_in_the_sound_chain_menu() {
 }
 
 #[test]
-fn a_saved_tone_is_deleted_from_the_sound_chain_menu_after_confirming() {
+fn a_saved_tone_is_deleted_beside_the_save_buttons_after_confirming() {
     let mut harness = app_with_saved_tone(testdata("basic/note_lengths.gp"));
     open_sound_chain(&mut harness);
     tone_combo(&harness).click();
     harness.run();
+    // The menu's row (drawn last: the track panel lists the tone too).
     harness
-        .query_all_by_label(&format!("Delete saved tone {SAVED_TONE}"))
-        .find(|node| node.accesskit_node().role() == egui::accesskit::Role::Button)
-        .expect("the saved tone's trash can")
+        .query_all_by_label(SAVED_TONE)
+        .last()
+        .expect("the saved tone in the menu")
         .click();
+    harness.run();
+    harness.get_by_label("Delete tone").click();
     harness.run();
     harness.get_by_label("Delete").click();
     harness.run();
@@ -1739,8 +1750,10 @@ fn a_preset_can_be_saved_over_and_deleted_while_active() {
         "the saved chain took the block added after it was saved"
     );
 
-    // And delete it while it is the active one.
+    // And delete it while it is the active one (asked first).
     harness.get_by_label("Delete tone").click();
+    harness.run();
+    harness.get_by_label("Delete").click();
     harness.run();
     assert!(
         harness.state().settings().string_presets.is_empty(),

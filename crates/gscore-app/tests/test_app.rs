@@ -3453,11 +3453,8 @@ fn the_found_plugins_window_opens_from_the_settings() {
     // The table's own controls, and its way back to the folders.
     harness.get_by_label("Rescan folders");
     harness.get_by_label("Plugin folders…");
-    harness
-        .query_all_by_label("Close")
-        .find(|node| node.accesskit_node().role() == egui::accesskit::Role::Button)
-        .expect("the window's Close button")
-        .click();
+    // Its title bar's close button closes it (no Close button of its own).
+    harness.get_by_label("Close Plugins").click();
     harness.run_steps(4);
     assert!(
         harness.query_by_label("Rescan folders").is_none(),

@@ -555,6 +555,8 @@ impl GuitarScoreApp {
         if let Some(error) = self.playback.new_error() {
             self.notice = Some(error);
         }
+        // What the Synthesizer / MIDI choice switches ends here: the rest stays either way.
+        ui.separator();
         self.output_device_choice(ui, &mut window.outputs);
         self.sample_rate_choice(ui);
         self.guitar_sound(ui);

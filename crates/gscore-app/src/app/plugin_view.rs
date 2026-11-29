@@ -177,18 +177,18 @@ pub(super) fn show(
         ui.horizontal(|ui| {
             ui.label(RichText::new("Choose a plugin").strong());
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if block.plugin.is_some() && ui.small_button("Back").clicked() {
+                if block.plugin.is_some() && ui.button("Back").clicked() {
                     edit.choosing = Some(false);
                 }
                 if ui
-                    .small_button("Look again")
+                    .button("Look again")
                     .on_hover_text("Look for installed plugins again (after installing one)")
                     .clicked()
                 {
                     edit.rescan = true;
                 }
                 if ui
-                    .small_button("Found plugins…")
+                    .button("Found plugins…")
                     .on_hover_text(
                         "Every plugin found, where it is, and hiding the ones you do not use",
                     )
@@ -233,7 +233,7 @@ pub(super) fn show(
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if ui
-                .small_button("Change…")
+                .button("Change…")
                 .on_hover_text("Put another plugin in this place")
                 .clicked()
             {
@@ -255,7 +255,7 @@ pub(super) fn show(
             }
             if !plugin.values.is_empty()
                 && ui
-                    .small_button("Reset")
+                    .button("Reset")
                     .on_hover_text("Every parameter back to the plugin's saved settings")
                     .clicked()
             {
@@ -276,7 +276,7 @@ pub(super) fn show(
         ui.horizontal_wrapped(|ui| {
             ui.label(RichText::new(problem).color(tokens.mute));
             if ui
-                .small_button("Restart")
+                .button("Restart")
                 .on_hover_text("Start the plugin again (its settings as saved)")
                 .clicked()
             {
@@ -372,6 +372,7 @@ fn plugin_list<'a>(
         .id_salt("plugin list")
         .max_height(LIST_HEIGHT)
         .auto_shrink([false, true])
+        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
         .show(ui, |ui| {
             for listed in shown {
                 let text = format!(
@@ -419,6 +420,7 @@ fn params(
         .id_salt("plugin parameters")
         .max_height(LIST_HEIGHT)
         .auto_shrink([false, true])
+        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
         .show(ui, |ui| {
             egui::Grid::new("plugin parameter grid")
                 .num_columns(2)

@@ -51,7 +51,11 @@ impl GuitarScoreApp {
         }
         let folders = self.playback.plugins().search_dirs();
         let hidden = self.settings.hidden_plugins.clone();
-        let mut pos = self.plugin_list_pos;
+        // Placed every frame from this (centered at first), so dragging its title bar moves it.
+        let mut pos = Some(
+            self.plugin_list_pos
+                .unwrap_or_else(|| style::centered_window_pos(ctx, egui::vec2(WIDTH, 460.0))),
+        );
         let mut close = false;
         let mut rescan = false;
         let mut settings = false;
@@ -63,6 +67,7 @@ impl GuitarScoreApp {
             .resizable(true)
             .default_width(WIDTH)
             .default_height(460.0)
+            .current_pos(pos.unwrap_or_default())
             .frame(style::window_frame(ctx))
             .show(ctx, |ui| {
                 if style::window_title_bar(ui, "Plugins", &mut pos) {
@@ -76,9 +81,6 @@ impl GuitarScoreApp {
                         };
                         ui.label(RichText::new(format!("Installed plugins ({count})")).strong());
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.button("Close").clicked() {
-                                close = true;
-                            }
                             if ui
                                 .button("Rescan folders")
                                 .on_hover_text(

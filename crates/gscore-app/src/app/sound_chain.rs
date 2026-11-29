@@ -540,22 +540,13 @@ fn strings_editor(
     ui.separator();
     changed |= sound_knobs(ui, sound, tab);
     if *tab == super::string_sound::StringsTab::Kind {
-        // The kinds, and beside them (below on a narrow screen) how the chosen kind's notes
-        // are struck: only the strikes that kind of string has.
-        let narrow = ui.available_width() < WIDTH;
-        side_by_side(ui, narrow, |ui| {
-            ui.vertical(|ui| {
-                if !narrow {
-                    ui.set_width(super::string_kinds::TILES_WIDTH);
-                }
-                if let Some(picked) = super::string_kinds::kind_tiles(ui, kind) {
-                    actions.engine = Some(TrackEngine::Modelled(picked));
-                }
-            });
-            ui.vertical(|ui| {
-                changed |= super::string_sound::strike_table(ui, kind, sound);
-            });
-        });
+        // The kinds, and under them the chosen kind's variants: how its notes are struck
+        // (only the strikes that kind of string has).
+        if let Some(picked) = super::string_kinds::kind_tiles(ui, kind) {
+            actions.engine = Some(TrackEngine::Modelled(picked));
+        }
+        ui.add_space(6.0);
+        changed |= super::string_sound::strike_table(ui, kind, sound);
     }
     changed
 }
@@ -647,17 +638,30 @@ fn tone_buttons(
     if save_as.clicked() {
         window.saving = Some(String::new());
     }
-    if let Some(name) = &working
-        && icons::toolbar_button(
+    // The loaded saved tone's rename and delete, beside its save buttons.
+    if let Some(name) = &working {
+        if icons::toolbar_button(
+            ui,
+            Icon::Rename,
+            "Rename tone",
+            &format!("Rename \"{name}\""),
+        )
+        .clicked()
+        {
+            window.rename_text = name.clone();
+            window.renaming_preset = Some((kind_id(kind).to_owned(), name.clone()));
+            window.rename_focus = true;
+        }
+        if icons::toolbar_button(
             ui,
             Icon::Delete,
             "Delete tone",
-            &format!("Delete \"{name}\""),
+            &format!("Delete \"{name}\" (asked first)"),
         )
         .clicked()
-    {
-        actions.delete_preset = Some((kind_id(kind).to_owned(), name.clone()));
-        window.preset = None;
+        {
+            window.deleting_preset = Some((kind_id(kind).to_owned(), name.clone()));
+        }
     }
     let revert = ui
         .add_enabled_ui(!built_in, |ui| {
@@ -836,7 +840,6 @@ fn preset_row(
     window: &mut SoundChainWindow,
     actions: &mut Actions,
 ) {
-    use super::icons::{self, Icon};
     let (program, kind, clip) = (shown.program, shown.kind, shown.clip);
     let current =
         super::tone_picker::current_tone_choice(tone, shown.chosen.as_ref(), default_tone, presets);
@@ -892,42 +895,12 @@ fn preset_row(
                             ui.label(RichText::new("Saved").weak());
                             for preset in presets {
                                 let selected = preset.name == shown_name;
-                                ui.horizontal(|ui| {
-                                    if ui.selectable_label(selected, &preset.name).clicked() {
-                                        chosen = Some(super::tone_picker::PickerChoice::Saved {
-                                            kind: preset.kind.clone(),
-                                            name: preset.name.clone(),
-                                        });
-                                    }
-                                    // Rename and delete the saved tone from its own menu,
-                                    // where the tones are (Settings keeps only folders and
-                                    // machines).
-                                    let (kind_id, name) =
-                                        (preset.kind.clone(), preset.name.clone());
-                                    if icons::button(
-                                        ui,
-                                        Icon::Rename,
-                                        &format!("Rename saved tone {name}"),
-                                        "Rename this saved tone",
-                                    )
-                                    .clicked()
-                                    {
-                                        window.rename_text = name.clone();
-                                        window.renaming_preset =
-                                            Some((kind_id.clone(), name.clone()));
-                                        window.rename_focus = true;
-                                    }
-                                    if icons::button(
-                                        ui,
-                                        Icon::Delete,
-                                        &format!("Delete saved tone {name}"),
-                                        "Delete this saved tone (asked first)",
-                                    )
-                                    .clicked()
-                                    {
-                                        window.deleting_preset = Some((kind_id, name));
-                                    }
-                                });
+                                if ui.selectable_label(selected, &preset.name).clicked() {
+                                    chosen = Some(super::tone_picker::PickerChoice::Saved {
+                                        kind: preset.kind.clone(),
+                                        name: preset.name.clone(),
+                                    });
+                                }
                             }
                         }
                         for family in crate::tone_library::ToneFamily::ALL {
@@ -3850,6 +3823,14 @@ impl GuitarScoreApp {
             match reply {
                 super::alert::Reply::Answer(0) => {
                     self.delete_saved_tone(&kind, &name);
+                    // The window no longer shows it as the tone being edited.
+                    if window
+                        .preset
+                        .as_ref()
+                        .is_some_and(|(_, preset)| *preset == name)
+                    {
+                        window.preset = None;
+                    }
                     window.deleting_preset = None;
                 }
                 super::alert::Reply::Answer(_) | super::alert::Reply::Closed => {

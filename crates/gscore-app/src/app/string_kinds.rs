@@ -15,8 +15,6 @@ use super::style;
 /// One tile (width, height), and the icon inside it.
 const TILE: (f32, f32) = (100.0, 70.0);
 const PICTURE: f32 = 36.0;
-/// The width of the four tiles in a row, with their gaps.
-pub(super) const TILES_WIDTH: f32 = 4.0 * TILE.0 + 3.0 * 8.0;
 
 /// The kinds in the order shown, with their names.
 const KINDS: [(StringKind, &str); 4] = [

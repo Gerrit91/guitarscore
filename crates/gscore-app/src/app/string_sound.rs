@@ -813,7 +813,7 @@ pub(super) fn strike_table(ui: &mut egui::Ui, kind: StringKind, sound: &mut Stri
             ),
         })
         .collect();
-    ui.label(egui::RichText::new("Played with").strong());
+    ui.label(egui::RichText::new("Variants").strong());
     let mut picked = None;
     // A few rows at most: the table's surface without its scrolling (the window would
     // squeeze a scrolling table to one row).

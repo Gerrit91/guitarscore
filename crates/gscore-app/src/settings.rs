@@ -1055,7 +1055,7 @@ impl Default for Settings {
             soundfont_path: None,
             prefer_synth: true,
             modelled_guitars: true,
-            plugins: false,
+            plugins: true,
             plugin_folders: Vec::new(),
             hidden_plugins: Vec::new(),
             last_dialog_dir: None,
