@@ -2278,13 +2278,14 @@ pub(super) fn block_knobs(
         block.mix = 1.0;
     }
     // The EQ is a curve with a column of knobs under it, and the compressor a live
-    // spectrum above its controls: both a column of their own, not a row of knobs.
+    // spectrum above its controls: both a column of their own, not a row of knobs. The EQ
+    // draws the same live spectrum behind its curve (the signal reaching its place).
     if block.choice == BlockChoice::Eq {
-        moved.changed |= super::eq_editor::eq_knobs(ui, block);
+        moved.changed |= super::eq_editor::eq_knobs(ui, block, spectrum);
         return moved;
     }
-    // The live spectrum is a row of its own above the controls: the compressor's shows
-    // the chain's output, a Spectrum block's shows the signal reaching that place.
+    // The live spectrum is a row of its own above the controls, showing the signal
+    // reaching this block (every graph asks the mixer for its own place in the chain).
     if matches!(
         block.choice,
         BlockChoice::Compressor | BlockChoice::Spectrum
@@ -3088,19 +3089,22 @@ impl GuitarScoreApp {
         let part_chain = window
             .part
             .map(|part| self.track_drum_part(window.track, part));
-        // A Spectrum block in the chain shown: the audio thread captures the signal
-        // reaching that place for the graph. The compressor's own graph is the chain's
-        // output, so it asks for no place.
+        // Every block that draws a live spectrum (the compressor, the EQ and the Spectrum
+        // block) shows the signal reaching its own place: the audio thread captures
+        // exactly that point in the chain. A graph is never the chain's output seen from a
+        // block that sits in the middle of it.
         let shown_chain = part_chain.as_ref().map_or(&tone.chain, |own| &own.chain);
         let selected_place = window
             .selected
             .checked_sub(1)
             .filter(|place| *place < BLOCKS);
         let probe_place = selected_place.filter(|place| {
-            shown_chain
-                .blocks
-                .get(*place)
-                .is_some_and(|block| block.choice == BlockChoice::Spectrum)
+            shown_chain.blocks.get(*place).is_some_and(|block| {
+                matches!(
+                    block.choice,
+                    BlockChoice::Compressor | BlockChoice::Spectrum | BlockChoice::Eq
+                )
+            })
         });
         if let Some(meters) = &meters {
             meters.set_spectrum_place(probe_place);

@@ -195,9 +195,9 @@ fn spectrum_y(level_db: f32, rect: Rect) -> f32 {
 
 /// The live spectrum in the Sound chain window: 20 Hz to 20 kHz on a log scale, from the
 /// analyser's floor to full scale. `at_block` says it is a Spectrum block's own place
-/// (rather than the compressor's view of the chain's output). Bars and their outline show
-/// the level of each band; while nothing plays the panel says so instead of drawing an
-/// empty grid.
+/// (rather than the compressor's, which draws it right above its controls); both show the
+/// signal reaching the block. Bars and their outline show the level of each band; while
+/// nothing plays the panel says so instead of drawing an empty grid.
 pub(super) fn spectrum_graph(ui: &mut egui::Ui, bands: &[f32; SPECTRUM_BANDS], at_block: bool) {
     let tokens = style::tokens(ui);
     let width = ui.available_width().max(1.0);
@@ -291,8 +291,8 @@ pub(super) fn spectrum_graph(ui: &mut egui::Ui, bands: &[f32; SPECTRUM_BANDS], a
         "The sound reaching this block, 20 Hz to 20 kHz: the blocks before it shape it. \
          Play the song to see it move."
     } else {
-        "The track's live spectrum after its sound chain, 20 Hz to 20 kHz: the peaks are \
-         the notes and resonances the compressor reacts to. Play the song to see it move."
+        "The sound reaching this compressor, 20 Hz to 20 kHz: the blocks before it shape \
+         it. Play the song to see it move."
     });
 }
 
