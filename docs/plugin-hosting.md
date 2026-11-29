@@ -280,6 +280,8 @@ return is late, the dry tracks are not).
    controller state, latency, offline mode, the component handler and host messages, and
    the X11 editor. Open: Windows/macOS editors, instruments, a live restart on a latency
    change. (A blocklist for bundles that crash while scanned is built.)
+   **Next: P4, a plugin as a track's instrument — see
+   `docs/handoff-plugins-instruments.md`.**
 
 ## Test plugins
 
