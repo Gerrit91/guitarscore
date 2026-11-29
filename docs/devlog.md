@@ -7767,3 +7767,26 @@ saved sounds get their kind's style.
 - Found: the eight built-in bass tones are one and the same sound (the same strings, no
   amp on Driven, no slap or fretless character); they differ only by their compressor
   now. Voicing them is open.
+
+## 2026-11-29 — Each bass tone its own sound
+
+- The eight built-in basses were one placeholder under eight names. Each now has its own
+  strings and chain, after its description: Round Acoustic (no magnetic pickup, short
+  woody sustain, the acoustic body, boxiness cut), Clean Finger (the fitted bass, opto,
+  boom eased, attack lifted), Pick (the recorded pick takes on the bridge pickup, CA-76,
+  clank and top), Smooth Fretless (neck pickup, fretted notes ring nearly as long as open
+  ones, singing highs, a mid "mwah", light chorus), Slap and Bright Slap (the computed
+  strike, hard with its click, near the neck; scooped EQ then a CA-76 at 12:1; the bright
+  one on the bridge pickup with less low end), Driven (opto into the Bass amp pushed,
+  upper-mid grind, high cut), Deep Round (neck pickup, fast-dying highs as flatwounds,
+  low shelf, high cut). Levelled again to -20 LUFS on the reference phrase.
+- A recorded pluck brings its own output filters: the strings' tone, resonance and low
+  cut only shape the computed strike, so the recorded tones take their top end from the
+  chain's EQ.
+- Test `no_two_built_in_tones_sound_the_same`. New `tones render --out DIR [--tone NAME]
+  [--kind KIND]`: built-in tones playing the reference phrase into WAV files, to listen
+  side by side.
+- Flaky `an_entered_fret_is_heard_and_undo_is_not` (and two tests like it): the first
+  note starts the SoundFont loading, whose progress bar repaints until it is done; under
+  CI load that outlasted `Harness::run`'s 64 frames. That keystroke now runs one frame and
+  the tests' own wait for the loading does the rest.

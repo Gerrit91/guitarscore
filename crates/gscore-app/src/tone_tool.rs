@@ -27,6 +27,7 @@ mod import;
 mod measure;
 mod mix;
 mod normalize;
+mod render;
 mod rse;
 #[cfg(test)]
 mod tests;
@@ -35,6 +36,7 @@ mod update;
 use import::{SourceState, parse_import, run_import, source_state};
 use mix::{parse_mix, run_mix};
 use normalize::{parse_normalize, run_normalize};
+use render::{parse_render, run_render};
 use rse::{parse_rse, run_rse};
 use update::{parse_update, run_update};
 
@@ -95,6 +97,10 @@ Commands:
       --seconds N    only the first N seconds of each song
       --own-volumes  keep the songs' own track volumes
       --drums-only   render only the drum tracks alone (and the whole mix)
+  render --out DIR [--tone NAME] [--kind KIND] [--file FILE]
+      Each built-in tone (or the one named, or those of one kind: nylon, steel, electric,
+      bass) playing its kind's reference phrase, the one `normalize` levels on, into
+      DIR/NAME.wav: to hear the tones side by side.
   check [--file FILE]
       Validate the embedded library (every tone under its program's fixed name, family
       and description, known kinds) and list the impulse responses it still points at.
@@ -180,6 +186,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         "normalize" => run_normalize(parse_normalize(rest)?),
         "check" => run_check(parse_options(rest)?),
         "mix" => run_mix(parse_mix(rest)?),
+        "render" => run_render(parse_render(rest)?),
         "help" | "--help" | "-h" => {
             println!("{USAGE}");
             Ok(())
@@ -196,6 +203,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 "normalize",
                 "check",
                 "mix",
+                "render",
             ]
             .contains(&word)
             {

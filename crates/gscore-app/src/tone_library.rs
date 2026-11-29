@@ -523,6 +523,25 @@ mod tests {
     }
 
     #[test]
+    fn no_two_built_in_tones_sound_the_same() {
+        // Each tone is its own sound: the eight basses were once one placeholder under
+        // eight names. The output level does not count (levelling sets it).
+        let tones = all();
+        for (index, first) in tones.iter().enumerate() {
+            for second in tones.iter().skip(index + 1) {
+                let mut chain = second.tone.chain.clone();
+                chain.output_db = first.tone.chain.output_db;
+                assert!(
+                    first.tone.sound != second.tone.sound || first.tone.chain != chain,
+                    "{} and {} are the same sound",
+                    first.name,
+                    second.name
+                );
+            }
+        }
+    }
+
+    #[test]
     fn a_saved_default_keeps_its_chain_levels() {
         // A saved preset's amp output is the owner's: only the string level is matched, so
         // a clean preset saved quiet is not left weak beside the amp presets.

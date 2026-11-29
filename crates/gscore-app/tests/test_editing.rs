@@ -901,8 +901,10 @@ fn an_entered_fret_is_heard_and_undo_is_not() {
     let mut harness = app_with(&testdata("basic/note_lengths.gp"));
     harness.state_mut().playback_mut().use_soundfont(font);
 
-    // The first fret starts the synthesizer; it is heard once the SoundFont is loaded.
-    type_char(&mut harness, "5", Modifiers::NONE);
+    // The first fret starts the synthesizer; it is heard once the SoundFont is loaded. One
+    // frame only: the loading's progress bar repaints until it is done, which under load
+    // takes longer than `run` waits; `step_until` waits for it instead.
+    type_one_frame(&mut harness, "5");
     let ready = step_until(&mut harness, Duration::from_secs(10), |app| {
         !app.playback().is_loading() || app.playback().error().is_some()
     });
@@ -999,7 +1001,8 @@ fn an_effect_chosen_in_the_palette_plays_its_beat_and_play_still_plays_the_song(
     std::fs::write(&font, gscore_audio::testing::sine_soundfont("Sine")).unwrap();
     let mut harness = app_with(&testdata("basic/note_lengths.gp"));
     harness.state_mut().playback_mut().use_soundfont(font);
-    type_char(&mut harness, "5", Modifiers::NONE);
+    // One frame: the loading's progress bar repaints until it is done (see above).
+    type_one_frame(&mut harness, "5");
     let ready = step_until(&mut harness, Duration::from_secs(10), |app| {
         !app.playback().is_loading() || app.playback().error().is_some()
     });

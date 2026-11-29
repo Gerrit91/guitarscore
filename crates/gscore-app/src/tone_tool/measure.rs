@@ -175,12 +175,12 @@ fn phrase(kind: gscore_play::StringKind) -> Result<gscore_model::Song, String> {
 
 /// Renders `tone` playing the reference phrase of its kind through the engine (its
 /// strings, the recorded plucks, the modelled strings' input trim and its chain at its
-/// current output level) and measures it.
-pub(super) fn measure_phrase(
+/// current output level): the WAV file, and the impulse responses left out.
+pub(super) fn render_phrase(
     tone: &Tone,
     bank: &gscore_audio::SoundBank,
     impulses: &mut HashMap<PathBuf, Option<Arc<ImpulseResponse>>>,
-) -> Result<PhraseMeasurement, String> {
+) -> Result<(Vec<u8>, Vec<String>), String> {
     let song = phrase(tone.kind)?;
     let sequence = gscore_play::Sequence::new(&song, None)
         .map_err(|e| e.to_string())?
@@ -209,6 +209,17 @@ pub(super) fn measure_phrase(
         &gscore_audio::BusChoices::default(),
     )
     .map_err(|e| e.to_string())?;
+    Ok((wav, skipped))
+}
+
+/// Renders `tone` playing the reference phrase of its kind (see [`render_phrase`]) and
+/// measures it.
+pub(super) fn measure_phrase(
+    tone: &Tone,
+    bank: &gscore_audio::SoundBank,
+    impulses: &mut HashMap<PathBuf, Option<Arc<ImpulseResponse>>>,
+) -> Result<PhraseMeasurement, String> {
+    let (wav, skipped) = render_phrase(tone, bank, impulses)?;
     let (left, right) = super::mix::decode_wav(&wav);
     let peak = left
         .iter()

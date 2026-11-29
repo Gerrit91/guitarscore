@@ -25,6 +25,7 @@ cargo xtask tones rse ~/tabs                   # the RSE sounds Guitar Pro files
 cargo xtask tones rse --map "Distortion Guitar/Lead" --tone "80s Lead"     # start that RSE sound on a built-in tone
 cargo xtask tones normalize                    # level the built-in tones with each other
 cargo xtask tones mix SONG.gp...               # each track's loudness on a fresh machine, every track at 0 dB
+cargo xtask tones render --kind bass --out DIR   # built-in tones playing the reference phrase, as WAV files
 ```
 
 The app renders with wgpu (Vulkan, Metal or DirectX 12). Its snapshot tests render

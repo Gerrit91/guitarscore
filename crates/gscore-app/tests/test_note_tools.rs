@@ -120,7 +120,9 @@ fn a_note_entered_on_the_fretboard_is_heard() {
     harness.run();
     // The first note starts the synthesizer; notes are heard once the SoundFont is loaded.
     harness.get_by_label_contains("Fretboard: ").click();
-    harness.run();
+    // One frame: the loading's progress bar repaints until it is done, which under load
+    // takes longer than `run` waits; the loop below waits for it instead.
+    harness.step();
     let started = Instant::now();
     while harness.state().playback().is_loading() && harness.state().playback().error().is_none() {
         assert!(started.elapsed() < Duration::from_secs(10), "never loaded");
