@@ -171,3 +171,42 @@ approval). Plugin tests with a real library are manual via `GSCORE_TEST_CLAP=<fi
 - Tests must not play through the speakers, but **do not sacrifice tests** for that: the
   engine and timing still run, only the device buffer is silenced.
 - The owner hears problems first; verify UI/audio changes on the real machine when possible.
+
+## Session 3 (2026-11-29): review fixes and the owner's UX notes
+
+Done on `plugins-settings` (02ec0112, 93c38594, 198e805a): the code review's five bugs
+(reader thread ending silently, host work sender before its thread, export offset over
+MAX_COMPENSATION, dialog lock lifted by other jobs' failures, tone rename/delete across
+kinds), plugins on by default, one-size buttons in the plugin view, scroll bars only when
+needed, the Found plugins window movable and without its own Close, "Played with" is
+"Variants" under the kind tiles, saved-tone rename/delete beside the save buttons
+(delete confirmed), a divider in Settings › Audio I/O after the Synthesizer/MIDI part.
+Four snapshots updated: the owner should look at them (sound_chain_strings,
+sound_chain_strike_bass, sound_chain_add_menu, mixer_stomp_track). Full `cargo xtask ci`
+was not run after the last commits; app, plugin and audio tests and clippy pass.
+
+Open from the owner's notes (in his words where useful):
+
+1. **Variants table height**: in `sound_chain_strings` only the first row shows; the
+   "Computed" row looks cut off by the window's height. Check by eye; make the window grow
+   or the table show every row.
+2. **Blend a plugin with the dry sound**: "I do not see where I can blend in the plugin
+   with the original sound, not sure if we should always offer it". Proposal: a Mix knob
+   (dry/wet, default 100 %) on every plugin block, run in the chain around the external
+   block (`gscore-guitar` chain_run: keep a dry copy of the stretch). Ask the owner.
+3. **Plugin table style and categories**: the Found plugins table should look like the
+   edit panel's table (`app/table.rs`) and group plugins by category like the edit panel
+   (CLAP features: reverb, delay, distortion, eq, compressor, instrument, ...).
+4. **Locked interface while a file dialog is open**: show why (a tooltip or a note on the
+   lock sheet: "A file dialog is open") and, if possible, a click brings the dialog to the
+   front (rfd gives no handle; maybe parent the dialog to the main window with
+   `set_parent`, which also keeps it on top).
+5. **Always on top**: plugin editor windows and file choosers should stay on top of the
+   app by default (for plugins maybe a setting). File choosers: rfd `set_parent(&window)`
+   with the eframe window handle. Plugin editors (other process, X11 on Linux): CLAP
+   `gui.set_transient` with the app's window id (X11 window of the app under XWayland is
+   not available when the app is native Wayland; check), Windows: owner window HWND.
+6. **Keyboard shortcuts window**: the table should use the window's full width.
+7. Earlier still open: P3 VST3, P4 plugin instruments, P6 scaling checks, mixer stomp box
+   editor entry, plugins for drum parts/buses/master, the "none found" state of the
+   effect chooser.
