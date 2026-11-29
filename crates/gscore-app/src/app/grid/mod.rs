@@ -14,6 +14,7 @@ use super::shape_editor::Outcome;
 use super::style;
 use crate::chain_settings::{BlockSetting, DrumPart};
 use crate::document::GridData;
+use crate::plugins::Owner;
 use crate::state::MeasureSelection;
 
 use rows::TrackRow;
@@ -408,7 +409,8 @@ impl GuitarScoreApp {
         let ctx = ui.ctx().clone();
         for action in actions {
             if let GridAction::OpenPluginEditor { track, place, name } = action {
-                self.open_plugin_editor(track, place, &name, &ctx);
+                let where_ = self.track_name(track);
+                self.open_plugin_editor(Owner::track(track, place), &name, &where_, &ctx);
             } else {
                 self.apply_grid_action(action);
             }

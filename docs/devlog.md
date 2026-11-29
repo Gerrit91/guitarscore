@@ -8145,3 +8145,21 @@ saved sounds get their kind's style.
   plugin's "1.50x".
 - Still open: a text for a value picked while dragging would need a round trip to the
   plugin (the block saves it with the next describe); not worth a host start per step.
+
+## 2026-11-29 — Plugin blocks on the master and on drum parts
+
+- A plugin now plays in the master chain and in each drum part's chain, not only on a
+  track. `Owner` (the key of a plugin's control, parameters and editor) is an enum:
+  `Track`, `DrumPart`, `Bus`, `Master`, so a slider or an editor reaches the right playing
+  instance; `ChainOwner` maps a chain's place to its owner when the chain is prepared.
+- The master window offers Plugin on its board, shows the same parameter view and editor,
+  keeps the state with the song's master chain (one undo step), restarts a stopped plugin,
+  and the export renders master plugins offline (the master's latency is already added to
+  the held-back frames). A drum part's board offers Plugin too; its state is saved in the
+  song's part chain and Restart rebuilds that part's chain.
+- Tests: `every_chain_has_its_own_plugin_control` (four controls for four chains),
+  `a_master_or_part_chain_runs_its_plugin_block` (the chain spec holds an external block),
+  and the existing app/audio tests.
+- Open: the mixer buses (reverb, compressor, chorus) still offer no plugin; their
+  sanitisers keep only their own effect. A bus plugin's latency is not in the export
+  offset yet (the same open item as before for buses).

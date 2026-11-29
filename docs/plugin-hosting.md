@@ -246,9 +246,12 @@ amp model, an impulse response, a sample library).
   not make the chain again: the value goes to the playing plugin. Another plugin or other
   saved settings make it again. Plugins off, or a plugin that cannot start: the place
   passes the sound, and the block says why.
-- Not yet: a drum part's chain, the master and the buses offer no plugin. The parameter
-  view now shows the plugin's own text for the value it was described at ("250 Hz",
-  "-6.0 dB") and the number while a slider is moved.
+- The master chain and each drum part's chain now offer a Plugin block too (2026-11-29):
+  their plugin controls are keyed apart from a track's, the master window shows the same
+  plugin panel, its state is saved with the song's master chain, and an export renders the
+  master's plugins offline. Still open: the mixer buses (reverb, compressor, chorus) offer
+  no plugin yet. The parameter view shows the plugin's own text for the value it was
+  described at ("250 Hz", "-6.0 dB") and the number while a slider is moved.
 
 ## Latency (2026-11-27)
 

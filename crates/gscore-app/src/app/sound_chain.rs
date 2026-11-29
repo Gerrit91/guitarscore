@@ -25,6 +25,7 @@ use crate::chain_settings::{
     BlockChoice, BlockSetting, CabinetSetting, ChainSetting, CompModelSetting, DrumPart, Tone,
 };
 use crate::playback::{Heard, MidiOutRoute};
+use crate::plugins::Owner;
 use crate::settings::{
     ChainPreset, MAX_STRING_PRESET_NAME, MAX_STRING_PRESETS, StringSound, engine_from_id,
     engine_id, kind_id,
@@ -1083,8 +1084,8 @@ pub(super) struct BoardExtras {
     /// The input trim's and the output's boxes (`None`: a board without them, the
     /// master's).
     pub(super) ends: Option<ChainEnds>,
-    /// An empty place's menu offers a plugin (`None`: this board has no Plugin entry, as
-    /// the master's and a drum part's do not yet).
+    /// An empty place's menu offers a plugin (`None`: this board has no Plugin entry, as a
+    /// mixer bus's does not yet).
     pub(super) plugins: Option<PluginOffer>,
     /// For each place, whether its plugin's editor window is open (the menu says "Bring
     /// it to the front" then).
@@ -2576,17 +2577,17 @@ impl GuitarScoreApp {
     /// cannot.
     pub(super) fn open_plugin_editor(
         &mut self,
-        track: usize,
-        place: usize,
+        owner: Owner,
         name: &str,
+        where_: &str,
         ctx: &egui::Context,
     ) {
-        let title = format!("{name} — {}", self.track_name(track));
+        let title = format!("{name} — {where_}");
         let scale = f64::from(ctx.pixels_per_point());
         if let Err(why) =
             self.playback
                 .plugins()
-                .open_editor((track, place), &title, scale, self.native_window)
+                .open_editor(owner, &title, scale, self.native_window)
         {
             self.notice = Some(why);
         }
@@ -3171,9 +3172,12 @@ impl GuitarScoreApp {
             None
         };
         let plugin_panel = match (window.part, window.selected.checked_sub(1)) {
-            (None, Some(place)) => {
-                self.plugin_panel(window.track, &tone.chain, place, window.plugin_choosing)
-            }
+            (None, Some(place)) => self.plugin_panel(
+                Owner::track(window.track, place),
+                &tone.chain,
+                place,
+                window.plugin_choosing,
+            ),
             _ => None,
         };
         if plugin_panel.is_none() {
@@ -3325,7 +3329,7 @@ impl GuitarScoreApp {
                                             && let Some(open) = editors_open.get_mut(place)
                                         {
                                             *open = matches!(
-                                                plugins.editor((window.track, place)),
+                                                plugins.editor(Owner::track(window.track, place)),
                                                 Ok(true)
                                             );
                                         }
@@ -3810,7 +3814,10 @@ impl GuitarScoreApp {
         // A room's length changes its prepared response, so the chain is built again now
         // that the knob has been let go (after the new value is stored).
         if actions.rebuild {
-            self.playback.rebuild_chain(track);
+            match window.part {
+                Some(part) => self.playback.rebuild_drum_part(track, part.index()),
+                None => self.playback.rebuild_chain(track),
+            }
         }
         if let Some(name) = actions.save_preset {
             let tone = self.track_tone(track, active_kind);
@@ -3897,16 +3904,27 @@ impl GuitarScoreApp {
             self.plugin_list = true;
         }
         if let Some((place, open)) = actions.plugin_editor {
+            let owner = match window.part {
+                Some(part) => Owner::drum_part(track, part.index(), place),
+                None => Owner::track(track, place),
+            };
             if open {
-                let name = tone
-                    .chain
+                let chain = window.part.map_or_else(
+                    || tone.chain.clone(),
+                    |part| self.track_drum_part(track, part).chain,
+                );
+                let name = chain
                     .blocks
                     .get(place)
                     .and_then(|block| block.plugin.as_ref())
                     .map_or_else(|| "Plugin".to_owned(), |plugin| plugin.name.clone());
-                self.open_plugin_editor(track, place, &name, ctx);
+                let where_ = match window.part {
+                    Some(part) => format!("{} {}", self.track_name(track), part.label()),
+                    None => self.track_name(track),
+                };
+                self.open_plugin_editor(owner, &name, &where_, ctx);
             } else {
-                self.playback.plugins().close_editor((track, place));
+                self.playback.plugins().close_editor(owner);
             }
         }
         // A saved tone's own menu asked to delete or rename it: the dialogs, after the

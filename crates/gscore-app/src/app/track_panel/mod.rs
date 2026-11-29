@@ -19,6 +19,7 @@ use super::icons::{self, Icon};
 use super::instrument;
 use super::style;
 use crate::chain_settings::{BlockChoice, BlockSetting, Tone};
+use crate::plugins::Owner;
 
 /// The panel's two tabs, as Guitar Pro's inspector has them: the song's information and
 /// its sections, or the shown track's settings.
@@ -302,7 +303,8 @@ impl GuitarScoreApp {
                 .get(place)
                 .and_then(|block| block.plugin.as_ref())
                 .map_or_else(|| "Plugin".to_owned(), |plugin| plugin.name.clone());
-            self.open_plugin_editor(index, place, &name, ui.ctx());
+            let where_ = self.track_name(index);
+            self.open_plugin_editor(Owner::track(index, place), &name, &where_, ui.ctx());
         }
         if let Some((preset_kind, name)) = sound_actions.delete_preset {
             self.delete_saved_tone(&preset_kind, &name);

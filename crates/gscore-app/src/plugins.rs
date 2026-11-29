@@ -7,8 +7,45 @@ use std::path::PathBuf;
 
 use crate::chain_settings::PluginBlock;
 
-/// Where a plugin block plays: (track, place in its chain).
-pub(crate) type Owner = (usize, usize);
+/// Where a plugin block plays: its chain and its place in it. The track chain, a drum
+/// part's chain, a mixer bus and the master each keep their own plugin controls, so a
+/// slider or an editor reaches the right playing instance.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub(crate) enum Owner {
+    /// A track's own chain (a drum track's is its bus).
+    Track { track: usize, place: usize },
+    /// A drum part's chain, before the kit's bus.
+    DrumPart {
+        track: usize,
+        part: usize,
+        place: usize,
+    },
+    /// A mixer bus: the reverb, compressor or chorus bus.
+    Bus {
+        bus: gscore_audio::Bus,
+        place: usize,
+    },
+    /// The master chain, after every track and bus.
+    Master { place: usize },
+}
+
+impl Owner {
+    pub(crate) fn track(track: usize, place: usize) -> Self {
+        Owner::Track { track, place }
+    }
+
+    pub(crate) fn drum_part(track: usize, part: usize, place: usize) -> Self {
+        Owner::DrumPart { track, part, place }
+    }
+
+    pub(crate) fn bus(bus: gscore_audio::Bus, place: usize) -> Self {
+        Owner::Bus { bus, place }
+    }
+
+    pub(crate) fn master(place: usize) -> Self {
+        Owner::Master { place }
+    }
+}
 
 /// Something asked of the plugin thread: not there yet, there, or why not.
 #[derive(Debug, Clone, PartialEq)]
@@ -455,6 +492,30 @@ mod native {
             assert!(plugins.installed.is_some());
             plugins.set_folders(vec![PathBuf::from("/other/plugins")]);
             assert!(plugins.installed.is_none());
+        }
+
+        #[test]
+        fn every_chain_has_its_own_plugin_control() {
+            let mut plugins = Plugins::default();
+            plugins.set_enabled(true);
+            let block = PluginBlock {
+                library: PathBuf::from("/plugins/reverb.clap"),
+                id: "com.example.reverb".into(),
+                ..PluginBlock::default()
+            };
+            let owners = [
+                Owner::track(0, 2),
+                Owner::drum_part(0, 1, 2),
+                Owner::bus(gscore_audio::Bus::Reverb, 0),
+                Owner::master(2),
+            ];
+            for owner in owners {
+                assert!(
+                    plugins.block_kind(&block, Some(owner)).is_some(),
+                    "{owner:?}"
+                );
+            }
+            assert_eq!(plugins.controls.len(), 4, "one control per chain");
         }
 
         #[test]

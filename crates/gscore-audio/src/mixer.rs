@@ -130,7 +130,7 @@ impl Default for Strip {
 }
 
 /// The mixer's buses: every track sends into them after its fader.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Bus {
     /// The reverb bus: the tracks' Reverb knob (MIDI CC 91) sends into it.
     Reverb,

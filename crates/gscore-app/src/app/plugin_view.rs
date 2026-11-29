@@ -5,8 +5,8 @@
 
 use egui::{RichText, vec2};
 
-use crate::chain_settings::{BlockChoice, ChainSetting};
-use crate::plugins::{Found, Installed, PluginView};
+use crate::chain_settings::{BlockChoice, ChainSetting, DrumPart};
+use crate::plugins::{Found, Installed, Owner, PluginView};
 
 use super::GuitarScoreApp;
 use super::style;
@@ -68,7 +68,53 @@ impl GuitarScoreApp {
     /// Settings changed in the plugins' own editors: each goes into its track's tone (one
     /// undo step), the running plugin kept as it is.
     pub(super) fn take_plugin_states(&mut self) {
-        for ((track, place), state) in self.playback.plugins().take_states() {
+        for (owner, state) in self.playback.plugins().take_states() {
+            if let Owner::Master { place } = owner {
+                let mut chain = self.song_master_chain();
+                let Some(plugin) = chain
+                    .blocks
+                    .get_mut(place)
+                    .and_then(|block| block.plugin.as_mut())
+                else {
+                    continue;
+                };
+                let encoded = crate::base64::encode(&state);
+                if plugin.state == encoded {
+                    continue;
+                }
+                plugin.state.clone_from(&encoded);
+                plugin.values.clear();
+                self.playback.accept_master_plugin_state(place, &encoded);
+                self.set_song_master_chain(chain);
+                continue;
+            }
+            if let Owner::DrumPart { track, part, place } = owner {
+                let Some(part) = DrumPart::at(part) else {
+                    continue;
+                };
+                let mut own = self.track_drum_part(track, part);
+                let Some(plugin) = own
+                    .chain
+                    .blocks
+                    .get_mut(place)
+                    .and_then(|block| block.plugin.as_mut())
+                else {
+                    continue;
+                };
+                let encoded = crate::base64::encode(&state);
+                if plugin.state == encoded {
+                    continue;
+                }
+                plugin.state.clone_from(&encoded);
+                plugin.values.clear();
+                self.playback
+                    .accept_drum_part_plugin_state(track, part.index(), place, &encoded);
+                self.set_track_drum_part(track, part, Some(own), true);
+                continue;
+            }
+            let Owner::Track { track, place } = owner else {
+                continue;
+            };
             let Some(player) = self.track_player(track) else {
                 continue;
             };
@@ -122,7 +168,7 @@ impl GuitarScoreApp {
     /// another block.
     pub(super) fn plugin_panel(
         &mut self,
-        track: usize,
+        owner: Owner,
         chain: &ChainSetting,
         place: usize,
         choosing: bool,
@@ -139,8 +185,8 @@ impl GuitarScoreApp {
             (Some(plugin), false) => Some(plugins.view(plugin).cloned_found()),
             _ => None,
         };
-        let problem = (!off).then(|| plugins.problem((track, place))).flatten();
-        let editor = plugins.editor((track, place));
+        let problem = (!off).then(|| plugins.problem(owner)).flatten();
+        let editor = plugins.editor(owner);
         let hidden = self.settings.hidden_plugins.clone();
         Some(PluginPanel {
             place,
