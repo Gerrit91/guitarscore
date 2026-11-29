@@ -88,12 +88,13 @@ Commands:
       the level is the chain's output knob, so no amp or drive setting is touched. Prints the measured level and the output
       deviation of every tone. --static cancels the chains' level trims at the output knob
       instead (no rendering), --tone limits it to one tone, --dry-run writes nothing.
-  mix FILE... [--seconds N] [--own-volumes]
+  mix FILE... [--seconds N] [--own-volumes] [--drums-only]
       How loud each track of the songs comes out on a fresh machine (the built-in tones,
       drum parts, room and buses), every track at 0 dB: each track rendered alone, then
       the whole mix, as integrated loudness (LUFS, ITU-R BS.1770) and peak.
       --seconds N    only the first N seconds of each song
       --own-volumes  keep the songs' own track volumes
+      --drums-only   render only the drum tracks alone (and the whole mix)
   check [--file FILE]
       Validate the embedded library (every tone under its program's fixed name, family
       and description, known kinds) and list the impulse responses it still points at.

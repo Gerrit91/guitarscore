@@ -15,7 +15,9 @@ never on `main`, never push.
 - **Chorus** is a chain block (cheap, mounted per instrument), not a bus. The SoundFont's
   own chorus (CC 93) is gone since step 2 until that block exists.
 - The compressor: "CA-76", like the 1176 FET compressors. As a chain block and as the
-  compressor bus.
+  compressor bus. Since 2026-11-29 it has two more types: "OC-3" (opto, like the LA-3A)
+  and "GB-4" (console bus compressor, like the G Master Buss), the default on the drum
+  bus and the master.
 - Every drum track has its own channel and strip (done).
 - Later: a track can be played by a hardware synthesizer (MIDI out per track, "Played by:
   MIDI out" with port and channel; MIDI held back by the audio output latency; strip shows

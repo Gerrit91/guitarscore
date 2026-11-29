@@ -7743,3 +7743,27 @@ saved sounds get their kind's style.
 - Next (owner): an opto-style compressor (LA-3A kind) for bass and drum glue, and an
   SSL-style bus compressor on the master, so the mix can be loud without the safety
   limiter.
+
+## 2026-11-29 — Compressor types: OC-3 (opto) and GB-4 (bus)
+
+- The compressor block has a type: CA-76 (the FET, as before; a setting saved before
+  types existed loads as one), OC-3 (an optical leveller after the LA-3A family: Peak
+  Reduction, Gain, Compress/Limit; about 10 ms attack and a two-stage release, half back
+  in 60 ms, the rest over a second or more, longer after a long squeeze; a trace of
+  color) and GB-4 (a console bus compressor after the G Master Buss family: threshold,
+  ratio 2/4/10, attack 0.1-30 ms and release 0.1-1.2 s in steps or Auto, make-up; clean).
+  Mix works on every type. The type is a column of its own in front of the knobs, in
+  every chain, the compressor bus and the master; the box shows it ("GB-4 · 2").
+- Settings: `comp_model`, `comp_limit`, `comp_threshold_db`, `bus_ratio`, `bus_attack`,
+  `bus_release` on a block. Sound wire format GSS2 (the compressor's new knobs).
+- Defaults: the drum bus is a GB-4 (4:1, threshold -24 dBFS, 10 ms, Auto, +3 dB make-up,
+  +3 dB output; kits measure -18.3 to -21 LUFS in the owner's songs, was -19.5 to -22
+  with the CA-76). The master has a GB-4 at 2:1, threshold -14 dBFS, 30 ms, Auto, +2 dB
+  (was empty). Round Acoustic, Clean Finger, Smooth Fretless, Driven and Deep Round run an
+  OC-3 (Peak Reduction +10 dB) instead of the CA-76, levelled again to -20 LUFS; Pick,
+  Slap and Bright Slap keep the CA-76. Whole mixes: -11.3 to -13.4 LUFS.
+- `tones mix --drums-only`: only the drum tracks alone and the whole mix (3 minutes for
+  three songs instead of 10).
+- Found: the eight built-in bass tones are one and the same sound (the same strings, no
+  amp on Driven, no slap or fretless character); they differ only by their compressor
+  now. Voicing them is open.

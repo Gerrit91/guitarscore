@@ -25,6 +25,9 @@ pub(super) struct MixArgs {
     seconds: Option<f32>,
     /// Keep the song's own volumes instead of setting every track to 0 dB.
     own_volumes: bool,
+    /// Render only the drum tracks alone (and the whole mix): the drum bus and the master
+    /// are tuned in minutes instead of a quarter of an hour.
+    drums_only: bool,
 }
 
 pub(super) fn parse_mix(args: &[String]) -> Result<MixArgs, String> {
@@ -42,6 +45,7 @@ pub(super) fn parse_mix(args: &[String]) -> Result<MixArgs, String> {
                 mix.seconds = Some(seconds);
             }
             "--own-volumes" => mix.own_volumes = true,
+            "--drums-only" => mix.drums_only = true,
             other if other.starts_with("--") => {
                 return Err(format!("unknown option `{other}`\n\n{USAGE}"));
             }
@@ -70,6 +74,12 @@ pub(super) fn run_mix(args: MixArgs) -> Result<(), String> {
         println!("\n{}", path.display());
         let names: Vec<String> = song.tracks().map(|t| t.name().to_owned()).collect();
         for (track, name) in names.iter().enumerate() {
+            let drums = song
+                .track(TrackIndex::new(track))
+                .is_some_and(|view| view.is_percussion());
+            if args.drums_only && !drums {
+                continue;
+            }
             let mut only = song.clone();
             for other in 0..only.track_count() {
                 let _ = only

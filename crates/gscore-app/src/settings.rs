@@ -1051,7 +1051,7 @@ impl Default for Settings {
             reverb_bus: ReverbBus::default(),
             compressor_bus: CompressorBus::default(),
             chorus_bus: ChorusBus::default(),
-            master_chain: crate::chain_settings::ChainSetting::default(),
+            master_chain: crate::chain_settings::default_master_chain(),
             string_presets: Vec::new(),
             drum_parts: Vec::new(),
             midi_port: None,

@@ -357,6 +357,7 @@ fn hard_compressor() -> CompressorKnobs {
         release_ms: 200.0,
         ratio: CompRatio::Twenty,
         mix: 1.0,
+        ..CompressorKnobs::default()
     }
 }
 

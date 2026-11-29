@@ -9,9 +9,10 @@
 use std::sync::Arc;
 
 use gscore_guitar::{
-    AmpKnobs, AmpVoice, BANDS, BLOCKS, BandShape, BlockKind, BlockSettings, ChainSpec, ChorusKnobs,
-    CompRatio, CompressorKnobs, DelayKnobs, DelayNote, DriveKnobs, EqKnobs, ImpulseKnobs,
-    ImpulseResponse, Pickup, PluckStyle, ReverbKnobs, RoomKnobs, StringModel,
+    AmpKnobs, AmpVoice, BANDS, BLOCKS, BandShape, BlockKind, BlockSettings, BusAttack, BusRatio,
+    BusRelease, ChainSpec, ChorusKnobs, CompModel, CompRatio, CompressorKnobs, DelayKnobs,
+    DelayNote, DriveKnobs, EqKnobs, ImpulseKnobs, ImpulseResponse, Pickup, PluckStyle, ReverbKnobs,
+    RoomKnobs, StringModel,
 };
 use gscore_play::StringKind;
 
@@ -20,7 +21,7 @@ use crate::SoundBank;
 use crate::{Bus, ChainKnobs, SynthEngine, prepare_chain};
 
 /// The first bytes of an encoded message, with the format's version.
-const MAGIC: &[u8; 4] = b"GSS1";
+const MAGIC: &[u8; 4] = b"GSS2";
 /// The longest impulse response taken, in samples per channel (far above a real one).
 const MAX_RESPONSE: usize = 4_000_000;
 
@@ -354,6 +355,10 @@ const RATIOS: [CompRatio; 5] = [
     CompRatio::Twenty,
     CompRatio::All,
 ];
+const COMP_MODELS: [CompModel; 3] = CompModel::ALL_MODELS;
+const BUS_RATIOS: [BusRatio; 3] = BusRatio::ALL_RATIOS;
+const BUS_ATTACKS: [BusAttack; 6] = BusAttack::ALL_STEPS;
+const BUS_RELEASES: [BusRelease; 5] = BusRelease::ALL_STEPS;
 const SHAPES: [BandShape; 3] = [BandShape::LowShelf, BandShape::Bell, BandShape::HighShelf];
 const NOTES: [DelayNote; 10] = [
     DelayNote::Half,
@@ -600,11 +605,29 @@ impl Writer {
             release_ms,
             ratio,
             mix,
+            model,
+            limit,
+            threshold_db,
+            bus_ratio,
+            bus_attack,
+            bus_release,
         } = compressor;
-        for value in [input_db, output_db, attack_ms, release_ms, mix] {
+        for value in [
+            input_db,
+            output_db,
+            attack_ms,
+            release_ms,
+            mix,
+            threshold_db,
+        ] {
             self.f32(value);
         }
         self.u8(code_of(&RATIOS, &ratio));
+        self.u8(code_of(&COMP_MODELS, &model));
+        self.bool(limit);
+        self.u8(code_of(&BUS_RATIOS, &bus_ratio));
+        self.u8(code_of(&BUS_ATTACKS, &bus_attack));
+        self.u8(code_of(&BUS_RELEASES, &bus_release));
         let EqKnobs {
             low_cut,
             high_cut,
@@ -873,7 +896,14 @@ impl<'a> Reader<'a> {
             level_db,
             tight,
         };
-        let [input_db, output_db, attack_ms, release_ms, mix] = self.floats()?;
+        let [
+            input_db,
+            output_db,
+            attack_ms,
+            release_ms,
+            mix,
+            threshold_db,
+        ] = self.floats()?;
         let compressor = CompressorKnobs {
             input_db,
             output_db,
@@ -881,6 +911,12 @@ impl<'a> Reader<'a> {
             release_ms,
             ratio: choice_of(&RATIOS, self.u8()?, "compressor ratio")?,
             mix,
+            model: choice_of(&COMP_MODELS, self.u8()?, "compressor type")?,
+            limit: self.bool()?,
+            threshold_db,
+            bus_ratio: choice_of(&BUS_RATIOS, self.u8()?, "bus compressor ratio")?,
+            bus_attack: choice_of(&BUS_ATTACKS, self.u8()?, "bus compressor attack")?,
+            bus_release: choice_of(&BUS_RELEASES, self.u8()?, "bus compressor release")?,
         };
         let [low_cut, high_cut] = self.floats()?;
         let band_freq: [f32; BANDS] = self.floats()?;
@@ -959,6 +995,12 @@ mod tests {
         knobs.settings[3].bypass = true;
         knobs.settings[4].delay.note = DelayNote::SixteenthTriplet;
         knobs.settings[4].compressor.ratio = CompRatio::All;
+        knobs.settings[0].compressor.model = CompModel::Bus;
+        knobs.settings[0].compressor.limit = true;
+        knobs.settings[0].compressor.threshold_db = -17.5;
+        knobs.settings[0].compressor.bus_ratio = BusRatio::Ten;
+        knobs.settings[0].compressor.bus_attack = BusAttack::Ms0_3;
+        knobs.settings[0].compressor.bus_release = BusRelease::S0_6;
         knobs.settings[4].eq.band_shape[1] = BandShape::HighShelf;
         (spec, knobs)
     }

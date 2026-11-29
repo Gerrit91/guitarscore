@@ -5,8 +5,9 @@
 use std::path::PathBuf;
 
 use gscore_guitar::{
-    AmpKnobs, AmpVoice, BANDS, BLOCKS, BandShape, BlockSettings, CompRatio, CompressorKnobs,
-    DelayKnobs, DelayNote, DriveKnobs, EqKnobs, ImpulseKnobs, LENGTH_RANGE, ReverbKnobs, RoomKnobs,
+    AmpKnobs, AmpVoice, BANDS, BLOCKS, BandShape, BlockSettings, BusAttack, BusRatio, BusRelease,
+    CompModel, CompRatio, CompressorKnobs, DelayKnobs, DelayNote, DriveKnobs, EqKnobs,
+    ImpulseKnobs, LENGTH_RANGE, ReverbKnobs, RoomKnobs,
 };
 use gscore_play::StringKind;
 use serde::{Deserialize, Serialize};
@@ -260,6 +261,156 @@ impl CompRatioSetting {
     }
 }
 
+/// A compressor's type as the settings file keeps it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum CompModelSetting {
+    /// The FET compressor (CA-76): a setting saved before the types existed is one.
+    #[default]
+    Fet,
+    /// The optical levelling amplifier (OC-3).
+    Opto,
+    /// The console's bus compressor (GB-4).
+    Bus,
+}
+
+impl CompModelSetting {
+    /// Every type, in the order the chain window shows them.
+    pub const ALL: [CompModelSetting; 3] = [
+        CompModelSetting::Fet,
+        CompModelSetting::Opto,
+        CompModelSetting::Bus,
+    ];
+
+    /// The engine's type.
+    pub fn model(self) -> CompModel {
+        match self {
+            CompModelSetting::Fet => CompModel::Fet,
+            CompModelSetting::Opto => CompModel::Opto,
+            CompModelSetting::Bus => CompModel::Bus,
+        }
+    }
+
+    /// Its name.
+    pub fn label(self) -> &'static str {
+        self.model().label()
+    }
+}
+
+/// The bus compressor's ratio as the settings file keeps it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum BusRatioSetting {
+    Two,
+    #[default]
+    Four,
+    Ten,
+}
+
+impl BusRatioSetting {
+    /// Every ratio, in the order the switch has them.
+    pub const ALL: [BusRatioSetting; 3] = [
+        BusRatioSetting::Two,
+        BusRatioSetting::Four,
+        BusRatioSetting::Ten,
+    ];
+
+    /// The engine's ratio.
+    pub fn ratio(self) -> BusRatio {
+        match self {
+            BusRatioSetting::Two => BusRatio::Two,
+            BusRatioSetting::Four => BusRatio::Four,
+            BusRatioSetting::Ten => BusRatio::Ten,
+        }
+    }
+
+    /// Its label.
+    pub fn label(self) -> &'static str {
+        self.ratio().label()
+    }
+}
+
+/// The bus compressor's attack step as the settings file keeps it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum BusAttackSetting {
+    Ms0_1,
+    Ms0_3,
+    Ms1,
+    Ms3,
+    #[default]
+    Ms10,
+    Ms30,
+}
+
+impl BusAttackSetting {
+    /// Every step, fastest first.
+    pub const ALL: [BusAttackSetting; 6] = [
+        BusAttackSetting::Ms0_1,
+        BusAttackSetting::Ms0_3,
+        BusAttackSetting::Ms1,
+        BusAttackSetting::Ms3,
+        BusAttackSetting::Ms10,
+        BusAttackSetting::Ms30,
+    ];
+
+    /// The engine's step.
+    pub fn attack(self) -> BusAttack {
+        match self {
+            BusAttackSetting::Ms0_1 => BusAttack::Ms0_1,
+            BusAttackSetting::Ms0_3 => BusAttack::Ms0_3,
+            BusAttackSetting::Ms1 => BusAttack::Ms1,
+            BusAttackSetting::Ms3 => BusAttack::Ms3,
+            BusAttackSetting::Ms10 => BusAttack::Ms10,
+            BusAttackSetting::Ms30 => BusAttack::Ms30,
+        }
+    }
+
+    /// Its label.
+    pub fn label(self) -> &'static str {
+        self.attack().label()
+    }
+}
+
+/// The bus compressor's release step as the settings file keeps it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum BusReleaseSetting {
+    S0_1,
+    S0_3,
+    S0_6,
+    S1_2,
+    #[default]
+    Auto,
+}
+
+impl BusReleaseSetting {
+    /// Every step, fastest first, then Auto.
+    pub const ALL: [BusReleaseSetting; 5] = [
+        BusReleaseSetting::S0_1,
+        BusReleaseSetting::S0_3,
+        BusReleaseSetting::S0_6,
+        BusReleaseSetting::S1_2,
+        BusReleaseSetting::Auto,
+    ];
+
+    /// The engine's step.
+    pub fn release(self) -> BusRelease {
+        match self {
+            BusReleaseSetting::S0_1 => BusRelease::S0_1,
+            BusReleaseSetting::S0_3 => BusRelease::S0_3,
+            BusReleaseSetting::S0_6 => BusRelease::S0_6,
+            BusReleaseSetting::S1_2 => BusRelease::S1_2,
+            BusReleaseSetting::Auto => BusRelease::Auto,
+        }
+    }
+
+    /// Its label.
+    pub fn label(self) -> &'static str {
+        self.release().label()
+    }
+}
+
 /// An EQ band's shape as the settings file keeps it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -340,6 +491,15 @@ pub struct BlockSetting {
     pub attack_ms: f32,
     pub release_ms: f32,
     pub comp_ratio: CompRatioSetting,
+    /// The compressor's type; the OC-3's Limit switch; the GB-4's threshold (dBFS) and
+    /// its ratio, attack and release switches. The OC-3's Peak Reduction is `input_db`,
+    /// the GB-4's Make-up `gain_db`.
+    pub comp_model: CompModelSetting,
+    pub comp_limit: bool,
+    pub comp_threshold_db: f32,
+    pub bus_ratio: BusRatioSetting,
+    pub bus_attack: BusAttackSetting,
+    pub bus_release: BusReleaseSetting,
     /// An EQ's four bands: their frequencies, gains, widths (the shelves' width is their
     /// slope) and shapes. Its cuts are `low_cut` and `high_cut`.
     pub eq_band_freq: [f32; BANDS],
@@ -512,6 +672,12 @@ impl BlockSetting {
             attack_ms: CompressorKnobs::default().attack_ms,
             release_ms: CompressorKnobs::default().release_ms,
             comp_ratio: CompRatioSetting::default(),
+            comp_model: CompModelSetting::default(),
+            comp_limit: false,
+            comp_threshold_db: CompressorKnobs::default().threshold_db,
+            bus_ratio: BusRatioSetting::default(),
+            bus_attack: BusAttackSetting::default(),
+            bus_release: BusReleaseSetting::default(),
             eq_band_freq: EqKnobs::default().band_freq,
             eq_band_gain: EqKnobs::default().band_gain,
             eq_band_q: EqKnobs::default().band_q,
@@ -586,6 +752,12 @@ impl BlockSetting {
                 release_ms: self.release_ms,
                 ratio: self.comp_ratio.ratio(),
                 mix: self.mix,
+                model: self.comp_model.model(),
+                limit: self.comp_limit,
+                threshold_db: self.comp_threshold_db,
+                bus_ratio: self.bus_ratio.ratio(),
+                bus_attack: self.bus_attack.attack(),
+                bus_release: self.bus_release.release(),
             },
             eq: EqKnobs {
                 low_cut: self.low_cut,
@@ -957,17 +1129,20 @@ pub fn default_drum_part_chain(_part: DrumPart) -> ChainSetting {
 }
 
 /// The built-in chain of the drum track itself (the drum bus), for a kit without a tone of
-/// its own: a compressor that glues the kit and holds its hits (its slowest attack, so the
-/// sticks still come through), and the level that puts the kit a little above the
-/// built-in guitar and bass tones in a song with every track at 0 dB. As the SoundFont
-/// renders it, a kit came out 8 to 18 dB under them in the owner's songs (measured with
-/// `cargo xtask tones mix`, 2026-11-29): its hits peaked high but carried little level.
+/// its own: the console's bus compressor (GB-4) that glues the kit and holds its hits
+/// (a slow attack, so the sticks still come through; Auto release, so a fill does not
+/// pump), and the make-up that puts the kit a little above the built-in guitar and bass
+/// tones in a song with every track at 0 dB. As the SoundFont renders it, a kit came out
+/// 8 to 18 dB under them in the owner's songs (measured with `cargo xtask tones mix`,
+/// 2026-11-29): its hits peaked high but carried little level.
 pub fn default_drum_bus_chain() -> ChainSetting {
     let mut compressor = BlockSetting::of(BlockChoice::Compressor);
-    compressor.input_db = DRUM_BUS_INPUT_DB;
-    compressor.comp_ratio = CompRatioSetting::Four;
-    compressor.attack_ms = 0.8;
-    compressor.release_ms = 120.0;
+    compressor.comp_model = CompModelSetting::Bus;
+    compressor.comp_threshold_db = DRUM_BUS_THRESHOLD_DB;
+    compressor.bus_ratio = BusRatioSetting::Four;
+    compressor.bus_attack = BusAttackSetting::Ms10;
+    compressor.bus_release = BusReleaseSetting::Auto;
+    compressor.gain_db = DRUM_BUS_MAKE_UP_DB;
     let mut chain = ChainSetting::default();
     if let Some(first) = chain.blocks.first_mut() {
         *first = compressor;
@@ -976,10 +1151,33 @@ pub fn default_drum_bus_chain() -> ChainSetting {
     chain
 }
 
-/// How hard the drum bus's compressor is driven, dB.
-const DRUM_BUS_INPUT_DB: f32 = 14.0;
+/// The drum bus compressor's threshold (dBFS) and make-up (dB).
+const DRUM_BUS_THRESHOLD_DB: f32 = -24.0;
+const DRUM_BUS_MAKE_UP_DB: f32 = 3.0;
 /// The drum bus's output level, dB.
 const DRUM_BUS_OUTPUT_DB: f32 = 3.0;
+
+/// The built-in chain on the master: the console's bus compressor (GB-4) set as on a mix
+/// bus (2:1, the slowest attack, Auto release), taking a few dB off the loudest passages
+/// so the mix holds together and the safety limiter after it has little left to do.
+pub fn default_master_chain() -> ChainSetting {
+    let mut compressor = BlockSetting::of(BlockChoice::Compressor);
+    compressor.comp_model = CompModelSetting::Bus;
+    compressor.comp_threshold_db = MASTER_THRESHOLD_DB;
+    compressor.bus_ratio = BusRatioSetting::Two;
+    compressor.bus_attack = BusAttackSetting::Ms30;
+    compressor.bus_release = BusReleaseSetting::Auto;
+    compressor.gain_db = MASTER_MAKE_UP_DB;
+    let mut chain = ChainSetting::default();
+    if let Some(first) = chain.blocks.first_mut() {
+        *first = compressor;
+    }
+    chain
+}
+
+/// The master compressor's threshold (dBFS) and make-up (dB).
+const MASTER_THRESHOLD_DB: f32 = -14.0;
+const MASTER_MAKE_UP_DB: f32 = 2.0;
 
 /// The input trim a track played by the modelled strings starts with, before its chain:
 /// -6 dB, so their plucks do not pin the input meter at red and an amp or compressor is
