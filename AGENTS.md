@@ -431,6 +431,56 @@ commands. Details of every step are in `docs/devlog.md`; known shortfalls in
   - *Steps 2 and 3 implemented 2026-11-21* (branch `m25-practice-view`, `docs/devlog.md`):
     checked in headless Chromium only; real devices, touch tests and snapshots still open.
 
+- **M26: craft-libs and an automation channel for agents** (owner, 2026-11-29; written
+  down, not scheduled). craft-libs (github.com/storytold/craft-libs, Rust 2024, MIT OR
+  Apache-2.0, v0.1.0, taken by git tag) holds the libraries of the "Craft Apps": egui
+  widgets and shell (`craft-ui`, on egui 0.36; we are on 0.37), non-blocking native file
+  dialogs (`craft-dialogs`), crash-safe writes (`craft-atomic`), settings and keymap
+  (`craft-settings`, `craft-keymap`), i18n, GPU device choice, and `craft-automation`
+  (drive a running app from tests and agents). Possibly audio, MIDI, SF2 and timeline
+  crates (seen only in a summary: check).
+  - Step 1, evaluate (a written note, no code moved): crate by crate against what we
+    have (our atomic save, keymap, settings, dialogs with the one-dialog lock, i18n not
+    started), their API stability (v0.1.0, git tags, not crates.io), the egui version gap,
+    the MSRV (1.95) against our pinned toolchain, the layer rules (`cargo xtask layers`),
+    the wasm build, and section 10's dependency rules. Adopt only where a crate is clearly
+    better than ours and keeps up with our egui; otherwise study and keep ours.
+  - Step 2, an automation channel: `craft-automation` or our own (the backlog's "JSON
+    control channel") so an agent can drive the running app: open a file, move the
+    cursor, play/stop, read the state, take a screenshot, read the meters. Today agents
+    can only check sound offline (`cargo xtask tones mix/render`) and the UI through
+    test snapshots; the owner hears problems the offline renders miss (2026-11-29).
+  - Step 3, an MCP server (answer to "would an MCP server help developing?": yes, as a
+    thin layer over step 2): tools to open a song, play a range, record what the device
+    plays (loopback), measure loudness, render a track, take a screenshot, list issues.
+    Development only, not shipped in releases; no network listener by default.
+  - **Done when:** an agent can open one of the owner's songs in the running app, play
+    bars 11-12, and get back the audio and a screenshot without the owner's help.
+
+- **M27: Play along with a recording or a video** (owner, 2026-11-29; written down, not
+  scheduled). Align the tab's playback to an audio file or a YouTube video, as alphaTab
+  does (github.com/CoderLine/alphaTab, MPL-2.0, TypeScript: study its behaviour and
+  docs, copy no code). Its model: sync points pin bars (or beats) to media times, the
+  positions in between follow the notation's tempo; the app drives the media (play,
+  pause, seek, rate, volume) and the media clock drives the cursor.
+  - Step 1, the model: sync points (bar, beat, media time) kept with the song's
+    GuitarScore state (not the GP file), a time map from them (piecewise between points,
+    the written tempo inside each piece), and its inverse for seeking. Read Guitar Pro 8's
+    backing-track sync data if a file has it (check the GPIF format first).
+  - Step 2, a local audio file (desktop and web): decoded and played by our engine beside
+    the tracks, at the practice speed (time-stretched or pitch-following, decide), the
+    cursor following the time map; mute or solo the tab against it.
+  - Step 3, a sync editor: a strip under the song grid with the waveform; drag a bar's
+    marker to its place in the recording; tap along to place markers while it plays.
+  - Step 4, YouTube: only through YouTube's IFrame player API (no downloading: its terms
+    forbid it), so it needs a web view. The browser build can lay an iframe over the
+    page; the desktop app would need a web view window (wry or similar, a new dependency
+    to approve) or opening the browser build. Check YouTube's terms for an embedded
+    player in a desktop app first.
+  - **Done when:** the owner opens a band song with its recording, places a few markers,
+    and the cursor and the tab's playback stay with the recording from start to end, also
+    at 75 % speed.
+
 ### Still open from earlier milestones
 
 - **M18 (playback):** a speed slider, export to audio (WAV), fermatas and
