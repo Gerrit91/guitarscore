@@ -282,6 +282,25 @@ fn attack_at(out: &[f32], from: f32, until: f32) -> f32 {
 }
 
 #[test]
+fn a_five_string_bass_low_b_plays_its_own_recorded_plucks() {
+    // 2026-11-29 (owner): the low B sounded artificial. Its passes were recorded (after the
+    // tab in bass1 01 and 02) but not cut into the sets, so a B note took the E string's
+    // pluck slowed down by a fourth. Now each set has the B string itself.
+    use gscore_guitar::{PluckBank, PluckSet};
+    for set in [PluckSet::BassFinger, PluckSet::BassPick] {
+        let bank = PluckBank::load(set, RATE as u32).unwrap();
+        for (fret, velocity) in [(0_u8, 0.37), (0, 0.87), (5, 0.62)] {
+            let (_, amplitude, speed) = bank.choose(30.87, fret, velocity).unwrap();
+            assert!(
+                (speed - 1.0).abs() < 0.01,
+                "{set:?} fret {fret}: the B string's own pluck, not one sped or slowed ({speed})"
+            );
+            assert!(amplitude.is_finite() && amplitude > 0.0);
+        }
+    }
+}
+
+#[test]
 fn every_recorded_pluck_has_its_attack_on_its_note() {
     // 2026-11-28: cut from the recordings by a plain threshold, many plucks came 5 to 40 ms
     // after their nominal attack: straight sixteenths sounded uneven. Each pluck's attack
@@ -294,8 +313,8 @@ fn every_recorded_pluck_has_its_attack_on_its_note() {
             PluckSet::ElectricPick,
             &[82.41, 110.0, 146.83, 196.0, 246.94, 329.63][..],
         ),
-        (PluckSet::BassPick, &[41.2, 55.0, 73.42, 98.0][..]),
-        (PluckSet::BassFinger, &[41.2, 55.0, 73.42, 98.0][..]),
+        (PluckSet::BassPick, &[30.87, 41.2, 55.0, 73.42, 98.0][..]),
+        (PluckSet::BassFinger, &[30.87, 41.2, 55.0, 73.42, 98.0][..]),
         (
             PluckSet::SteelPick,
             &[82.41, 110.0, 146.83, 196.0, 246.94, 329.63][..],

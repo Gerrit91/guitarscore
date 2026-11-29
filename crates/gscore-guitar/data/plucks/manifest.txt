@@ -1,6 +1,17 @@
 # The notes the recorded pluck sets are taken from (see the `plucks` example).
 # set | recording (under the recordings folder) | open string Hz | fret | velocity (0-1) | about when (s)
 # Soft, medium and hard are played as p, mf and ff: velocities 47, 79 and 111 of 127.
+# The low B (5th string), played after the tab (file 01 from 298.49 s; file 02 from 123.71 s,
+# picked harder than the tab: about 5 dB over the other strings beyond the string's own, so ff).
+bass-finger | bass1/01 - DI Track.wav | 30.87 | 0 | 0.37 | 298.49
+bass-finger | bass1/01 - DI Track.wav | 30.87 | 0 | 0.62 | 306.49
+bass-finger | bass1/01 - DI Track.wav | 30.87 | 0 | 0.87 | 314.49
+bass-finger | bass1/01 - DI Track.wav | 30.87 | 5 | 0.37 | 322.49
+bass-finger | bass1/01 - DI Track.wav | 30.87 | 5 | 0.62 | 330.49
+bass-finger | bass1/01 - DI Track.wav | 30.87 | 5 | 0.87 | 338.49
+bass-finger | bass1/01 - DI Track.wav | 30.87 | 12 | 0.37 | 346.49
+bass-finger | bass1/01 - DI Track.wav | 30.87 | 12 | 0.62 | 354.49
+bass-finger | bass1/01 - DI Track.wav | 30.87 | 12 | 0.87 | 362.49
 bass-finger | bass1/01 - DI Track.wav | 41.2 | 0 | 0.37 | 10.49
 bass-finger | bass1/01 - DI Track.wav | 41.2 | 0 | 0.62 | 18.49
 bass-finger | bass1/01 - DI Track.wav | 41.2 | 0 | 0.87 | 26.49
@@ -37,6 +48,8 @@ bass-finger | bass1/01 - DI Track.wav | 98.0 | 5 | 0.87 | 266.49
 bass-finger | bass1/01 - DI Track.wav | 98.0 | 12 | 0.37 | 274.49
 bass-finger | bass1/01 - DI Track.wav | 98.0 | 12 | 0.62 | 282.49
 bass-finger | bass1/01 - DI Track.wav | 98.0 | 12 | 0.87 | 290.49
+bass-pick | bass1/02 - DI Track.wav | 30.87 | 0 | 0.87 | 123.71
+bass-pick | bass1/02 - DI Track.wav | 30.87 | 5 | 0.87 | 131.71
 bass-pick | bass1/02 - DI Track.wav | 41.2 | 0 | 0.62 | 11.71
 bass-pick | bass1/02 - DI Track.wav | 41.2 | 5 | 0.62 | 19.71
 bass-pick | bass1/02 - DI Track.wav | 55.0 | 0 | 0.62 | 27.71

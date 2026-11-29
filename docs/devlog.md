@@ -8233,3 +8233,20 @@ saved sounds get their kind's style.
   `plugin_chooser_sorted` (new, for the owner's look).
 - Still open from that list: CLAP editors kept on top on Wayland (VST3's X11 window keeps
   itself above already).
+
+## 2026-11-29 — The bass's low B plays its own recorded plucks
+
+- Owner: the 5th string (low B) sounded artificial. Its passes were recorded (bass1 01
+  after the tab from 298.49 s, 9 notes; 02 from 123.71 s, open and fret 5) but never put
+  in `data/plucks/manifest.txt`, so a B note took the E string's pluck played 25 % slower
+  (a smeared attack, its click a fourth down). Now `bass-finger` has the B at 0, 5, 12 x
+  p/mf/ff and `bass-pick` open and fret 5 (labelled ff: about 5 dB harder than the tab's
+  mf beyond the string's own level). Pitches measured -8 to +9 cents.
+- The other strings' plucks in the rebuilt sets differ from the committed ones by about
+  -48 dB (rounding); the guitar sets were not rebuilt.
+- `render_notes` takes `recorded=<set>` to strike with recorded plucks as playback does.
+- Measured ring (50 ms - 0.95 s, harmonics 2-10 against the DI): the B string is as close
+  as the E string (both a few dB weak in places): the string model is unchanged.
+- Tests: `a_five_string_bass_low_b_plays_its_own_recorded_plucks`, the B string in
+  `every_recorded_pluck_has_its_attack_on_its_note`. Preview for the owner:
+  `~/Documents/Reference Recordings/preview-bass-lowb` (DI, now, before).
