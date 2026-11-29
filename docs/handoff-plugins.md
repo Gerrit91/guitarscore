@@ -1,5 +1,8 @@
 # Handover: finishing plugin hosting (M24)
 
+> **Continuing after 2026-11-29:** see `docs/handoff-plugins-next.md` for the current state,
+> what landed, and what is still open.
+
 Owner's list, 2026-11-29. Read first: `AGENTS.md` (section 2 rules, M24 entry),
 `docs/plugin-hosting.md` (design, what is built, the unsafe exception). State today: CLAP
 effects work as chain blocks (host process per plugin, watchdog, Restart, floating editor,

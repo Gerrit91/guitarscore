@@ -1,0 +1,173 @@
+# Handover: plugin hosting (M24), 2026-11-29 (session 2)
+
+Read first: `AGENTS.md` (section 2 rules, the M24 entry), `docs/plugin-hosting.md` (design
+and as-built notes), and `docs/handoff-plugins.md` (the owner's original package list, with
+status notes). The devlog has the day-by-day record (`docs/devlog.md`, entries for
+2026-11-29).
+
+Branch `plugins-settings`; the owner pushes and merges, agents do not. The working tree is
+clean; the last commits are:
+
+```
+728f16aa Plugins: resync the audio pipeline after lost blocks
+ae94a122 Plugins: a found-plugins window with hiding, saved tones in the sound chain, dialogs...
+a5949ea5 Plugins: settings and folders, the entry always listed, editors one click away...
+```
+
+`cargo xtask ci` passes (fmt, clippy `-D warnings`, the workspace tests, `xtask layers`
+including the wasm checks). `cargo xtask web --smoke` was **not** run this session; the
+wasm app was checked with
+`cargo check -p gscore-app --lib --target wasm32-unknown-unknown --no-default-features
+--features web` and builds.
+
+## What landed this session
+
+### P1 — one plugin setting, folders, and a found-plugins window
+
+- Settings › Audio I/O: one "Plugins (CLAP, VST3)" switch and the user's folder list
+  (Add folder… through rfd, Remove). `Settings::plugin_folders` is searched before the
+  standard folders (`CLAP_PATH`, `~/.clap`, `/usr/lib/clap`, …). The JSON key `plugins` is
+  unchanged, so old settings load.
+- "Found plugins…" opens the new window in `crates/gscore-app/src/app/plugin_list.rs`:
+  every plugin in a table (eye to hide/show, name, maker, version, kind, where, id), a
+  "Rescan folders" button and a "Plugin folders…" jump to Settings. Hiding is
+  `Settings::hidden_plugins` (`library#id`); the chooser and the add-block menu leave
+  hidden effects out, a block already holding one keeps playing.
+- The plugin scan now lists instruments too (`Installed.plugins`); the effect chooser
+  filters `is_effect()`.
+- Tests: `plugin_folders_round_trip_and_are_cleaned`,
+  `the_users_folders_come_before_the_standard_ones`,
+  `the_found_plugins_window_opens_from_the_settings`.
+
+### P2 — Plugin always in the add-block menu
+
+- The board's empty-place menu and the track panel's "+ Add a block" always list Plugin.
+  `PluginOffer` (`sound_chain.rs`) carries usable/scanning/reason; greyed with a tooltip
+  when plugins are off, while scanning, or when nothing is installed (it names every
+  folder searched).
+- The `sound_chain_add_menu` snapshot is unchanged.
+- Drum parts, buses and the master still have no Plugin entry: those chains have no plugin
+  host behind them yet (design note step 2 open).
+
+### P5 — editor buttons
+
+- The board's block context menu has Open editor / "Bring editor to front"; the track
+  panel's block row has a floating-window icon button. Opening an already-open editor calls
+  `gui.show` again to raise the plugin's window. The parameter view's Open/Close stays.
+- Still open: an editor entry in the mixer stomp box (its click still opens the Sound chain
+  window). The mixer rows/strips do not carry the chain, so this needs plumbing for the
+  first plugin block.
+
+### P7 — export offset
+
+- `write_wav_part_with` drops the frames the mix is held back (largest track-chain plugin
+  latency, plus the master chain's) at the front and renders as many more at the end.
+  Test: `wav::tests::a_late_plugin_does_not_shift_the_rendered_song`.
+- Still open: the playing cursor runs ahead of the compensation (owner decision), and a
+  plugin on a bus or drum part is not part of the export offset.
+
+### P8 — saved tones, moved out of Settings (owner's correction)
+
+- The Settings list was wrong and is gone. The Sound chain window's Tone menu now has a
+  pencil and a trash can on every saved tone (rename and delete, both confirmed). The track
+  panel's tone table has a trash can on every saved row too (besides right-click delete).
+- `GuitarScoreApp::delete_saved_tone` / `rename_saved_tone` are shared; a renamed tone
+  follows in each tab's basis and choice.
+- Tests: `a_saved_tone_can_be_renamed_in_the_sound_chain_menu`,
+  `a_saved_tone_is_deleted_from_the_sound_chain_menu_after_confirming`,
+  `a_saved_tone_is_deleted_from_the_tone_table_after_confirming`.
+
+### Side quests from the owner
+
+- **File dialogs remember their last folder** (`Settings::last_dialog_dir`, kept across
+  runs; a folder that is gone is ignored). `Tasks` holds the shared last-dir and starts
+  every rfd dialog there.
+- **Only one dialog at a time**: `Tasks::spawn_dialog` refuses a second dialog; while one is
+  open, the app ignores keys and a full-screen egui sheet takes clicks so nothing behind it
+  changes. Tests: `a_dialog_remembers_where_the_last_one_ended`,
+  `only_one_dialog_is_open_at_a_time`.
+- **Tests are silent**: `gscore-audio::silent_output()` recognizes a cargo test binary
+  (path under `target/.../deps` or `target/.../build/<crate>/<hash>/out`). The internal
+  synthesizer and the tuner render the whole callback (engine, clock, meters, timing all
+  still exercised) and then write silence to the device. MIDI output is untouched, so MIDI
+  tests still send. Test: `tests::a_cargo_test_binary_is_silent`.
+
+### The owner's playback symptoms (open editor, repeated Stop/Start)
+
+Owner report: with Dragonfly Hall Reverb, opening the plugin editor during playback made
+the playback inaudible; Stop/Start 3-4 times also stopped it. Three changes in
+`crates/gscore-plugin` address the mechanisms:
+
+1. **Host reader hands sound blocks straight to the audio thread** (`serve.rs`). Before,
+   the host main thread fetched `Process` messages and forwarded them; an editor call that
+   kept that thread busy starved the audio. Only Start/Describe/Scan/OpenEditor/CloseEditor
+   go through the main thread now. `Host::work` is the shared audio work sender.
+2. **Packets the app-side audio is not taking are recycled** (`remote.rs`,
+   `read_blocks`). They used to be dropped, shrinking the free pool; after enough stops or
+   a burst the plugin had no packets left.
+3. **The app-side pipeline resyncs after lost blocks** (`remote.rs`, `seq_turn`). If a
+   returned block is more than `PIPELINE` blocks ahead of the expected one, it jumps to it
+   instead of waiting forever; waiting advanced the expectation at exactly the rate the
+   host sent, so a one-time gap was permanent. Unit-tested in `remote.rs`.
+
+A gated manual test now checks the real path:
+`GSCORE_TEST_CLAP="$HOME/Downloads/dragonfly-reverb-3.2.10-linux-x86_64/dragonfly-reverb-3.2.10/DragonflyHallReverb.clap"
+cargo test -p gscore-plugin --test test_remote a_real_plugins_editor -- --nocapture`
+(opens a window; skipped when the env var is unset). It passed here. **Ask the owner to
+retest the inaudible-playback and repeated-stop cases**; if it still happens, the next
+place to look is `RemoteEffect`'s `expected/next_seq` accounting against the actual
+`SynthPlayer` stop path, and whether the host is killed by the watchdog.
+
+## Still open (roughly in the owner's order)
+
+- **P3 — VST3 hosting** (large). Not started. Design is in `docs/plugin-hosting.md`:
+  `vst3` crate (coupler-rs, MIT/Apache-2.0), host code in `gscore-plugin`, same host
+  processes, `PluginBlock` gets a format field (default CLAP), scan `.vst3` bundles,
+  process stereo effects, parameters, component+controller state, latency, editor through
+  `IPlugView` with `Linux::IRunLoop` on X11. Recheck the VST 3 SDK license first. The
+  unsafe exception must grow to the VST3 module; update `xtask/src/unsafe_check.rs`.
+- **P4 — a plugin as a track's instrument** (large). Not started. Needs CLAP note ports,
+  note expressions for bends/slides, tempo/transport, the engine's fourth `TrackEngine`,
+  saved tone state, SoundFont fallback. Builds on the host process.
+- **P6 — Windows/Linux scaling and release packages** (investigation). Not done: editor
+  `gui.set_scale` behavior, GDK_SCALE/Xft.dpi on XWayland, per-monitor DPI on Windows,
+  starting the host from the AppImage/Windows package. Needs real machines.
+- **P5 remainder**: mixer stomp box editor entry.
+- **P2 remainder**: plugins for drum parts, buses and the master (also the design note's
+  open step-2 items), plus their chain knobs/latency.
+- **P7 remainder**: decide with the owner whether the playing cursor should be delayed;
+  bus/drum-part plugins in the export offset.
+- **Older open**: blocklist for libraries that crash while scanned; the plugin's own
+  value texts; a VST3 test plugin.
+
+## Where to look / how to work
+
+- `crates/gscore-app/src/app/plugin_list.rs` — the found-plugins window and hiding.
+- `crates/gscore-app/src/app/plugin_view.rs` — choosing, parameters, editor; `PluginPanel`
+  filters hidden plugins.
+- `crates/gscore-app/src/plugins.rs` — `Plugins` (scan result, controls, editor requests),
+  `Listed` (with `version`/`key`), `plugin_key`.
+- `crates/gscore-app/src/app/sound_chain.rs` — `PluginOffer`, the board menu, tone menu
+  rename/delete, editor opening, `plugin_offer`.
+- `crates/gscore-app/src/app/tone_picker.rs` / `table.rs` — saved tone rows and their trash
+  can (`PickerAnswer.delete`).
+- `crates/gscore-app/src/tasks.rs` — dialogs (`spawn_dialog`, `last_dir`) and the silent
+  test detection is in `crates/gscore-audio/src/lib.rs` / `synth_player.rs` / `tuner.rs`.
+- `crates/gscore-plugin/src/serve.rs` — host threads and direct block dispatch.
+- `crates/gscore-plugin/src/remote.rs` — host process client, packet pool, `seq_turn`
+  resync.
+- `crates/gscore-plugin/src/editor.rs` — the floating editor.
+
+UI changes: let the owner look before accepting snapshots (`UPDATE_SNAPSHOTS=1` only with
+approval). Plugin tests with a real library are manual via `GSCORE_TEST_CLAP=<file>[#id]`.
+
+## Owner preferences from this session
+
+- Saved tones do not belong in Settings › Audio I/O; they belong with the tones (Sound
+  chain window / track panel), as above.
+- The plugin list should be an extra window with a table, folder rescan and an eye to hide.
+- Only one file dialog at a time, and the app should be locked while it is open.
+- File dialogs should start where the last one ended.
+- Tests must not play through the speakers, but **do not sacrifice tests** for that: the
+  engine and timing still run, only the device buffer is silenced.
+- The owner hears problems first; verify UI/audio changes on the real machine when possible.
