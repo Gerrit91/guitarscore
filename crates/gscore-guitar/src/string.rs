@@ -207,6 +207,15 @@ const PALM_SHELF_BRILLIANCE: f32 = 0.5;
 /// 3.3 dB louder than f, too far apart (owner, 2026-11-13); at 1.0 it is 2.5 dB, and ppp to
 /// fff spans about 18.5 dB.
 const VELOCITY_LEVEL_EXPONENT: f32 = 1.0;
+
+/// A natural harmonic's strike against a plucked note's, and the share of the pick's
+/// click it makes: the finger at the node lets only the harmonic's few partials ring, so a
+/// harmonic sounds far quieter and purer than the note at its fret. Struck at full
+/// strength, with the full click, the harmonics of a fingerpicked acoustic part stood out
+/// "way too loud" with a scratch (owner, 2026-11-29: within 9 dB of the loudest chords,
+/// their top 6 dB under their body).
+const HARMONIC_LEVEL: f32 = 0.35;
+const HARMONIC_CLICK: f32 = 0.25;
 /// How bright the softest and the hardest strike are, as shares of the pick's hardness:
 /// a soft one rounds the edge of the pluck (was 0.4 to 1.0).
 const VELOCITY_HARDNESS: (f32, f32) = (0.55, 1.0);
@@ -528,7 +537,7 @@ impl StringVoice {
             Attack::Legato | Attack::Scrape => 0.0,
         };
         let (hardness, click) = if pluck.harmonic {
-            (hardness * 0.3, click)
+            (hardness * 0.3, click * HARMONIC_CLICK)
         } else if pluck.dead {
             (hardness * 0.5, click)
         } else if pluck.palm_mute && self.model.pickup != Pickup::None {
@@ -540,6 +549,11 @@ impl StringVoice {
         let (soft, hard) = VELOCITY_HARDNESS;
         let hardness = (hardness * (soft + (hard - soft) * velocity)).clamp(0.02, 1.0);
         let amplitude = amplitude * velocity.powf(VELOCITY_LEVEL_EXPONENT);
+        let amplitude = if pluck.harmonic {
+            amplitude * HARMONIC_LEVEL
+        } else {
+            amplitude
+        };
         self.pick
             .start(amplitude * click * self.model.pick_noise, hardness);
         if pluck.palm_mute && !pluck.dead && self.model.pickup != Pickup::None {

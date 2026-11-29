@@ -31,8 +31,11 @@ const AIR_GAIN: f32 = 2.5;
 /// stroke's 2.8 dB under a six-string G's, its energy about as the strings' count to the
 /// power 1.5 (so its amplitude to this power).
 const AIR_STRINGS_POWER: f32 = 0.75;
-/// How many notes struck together make a strum even without a brush stroke written.
-pub(super) const STRUM_NOTES: usize = 3;
+/// How many notes struck together make a strum even without a brush stroke written. Three
+/// are a fingerpicked pinch (thumb and two fingers), not a pick sweeping the strings: as a
+/// strum each played the stroke's recorded pick noise, a "shh" on every pinch of a
+/// fingerpicked intro (owner, 2026-11-29).
+pub(super) const STRUM_NOTES: usize = 4;
 
 /// The recorded plucks of one engine and the notes started early.
 pub(super) struct Recorded {

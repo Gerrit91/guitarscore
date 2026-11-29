@@ -438,8 +438,7 @@ impl Guitars {
             && *last != Some(note.onset)
         {
             *last = Some(note.onset);
-            if let Some((air, gain)) = self.recorded.air_for(note.stroke, note.velocity, chord)
-            {
+            if let Some((air, gain)) = self.recorded.air_for(note.stroke, note.velocity, chord) {
                 voice.add_air(air, gain);
             }
         }

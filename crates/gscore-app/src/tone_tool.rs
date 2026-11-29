@@ -92,7 +92,7 @@ Commands:
       instead (no rendering), --tone limits it to one tone, --dry-run writes nothing.
       --soundfont FILE builds the engine with that SoundFont (default: the one the app
       finds; the modelled strings measured do not play it).
-  mix FILE... [--seconds N] [--own-volumes] [--drums-only] [--track N] [--out DIR]
+  mix FILE... [--seconds N] [--own-volumes] [--drums-only] [--track N] [--out DIR] [--machine]
       How loud each track of the songs comes out on a fresh machine (the built-in tones,
       drum parts, room and buses), every track at 0 dB: each track rendered alone, then
       the whole mix, as integrated loudness (LUFS, ITU-R BS.1770) and peak.
@@ -101,6 +101,8 @@ Commands:
       --drums-only   render only the drum tracks alone (and the whole mix)
       --track N      render only track N (as numbered in the output), no mix
       --out DIR      also write every rendering to DIR as a WAV file, to listen to it
+      --machine      play as this machine does (its settings' sounds, tones, buses and
+                     master chain) instead of a fresh machine
   render --out DIR [--tone NAME] [--kind KIND] [--notes S:F,...] [--dynamic D] [--file FILE]
       Each built-in tone (or the one named, or those of one kind: nylon, steel, electric,
       bass) playing its kind's reference phrase, the one `normalize` levels on, into

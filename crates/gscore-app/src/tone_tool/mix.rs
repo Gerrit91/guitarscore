@@ -32,6 +32,9 @@ pub(super) struct MixArgs {
     track: Option<usize>,
     /// Also write each rendering into this folder, to listen to it.
     out: Option<PathBuf>,
+    /// Play as this machine does: its settings' string sounds and chains, saved tones,
+    /// drum parts, buses and master chain, instead of a fresh machine's.
+    machine: bool,
 }
 
 pub(super) fn parse_mix(args: &[String]) -> Result<MixArgs, String> {
@@ -60,6 +63,7 @@ pub(super) fn parse_mix(args: &[String]) -> Result<MixArgs, String> {
                 mix.track = Some(track);
             }
             "--out" => mix.out = Some(PathBuf::from(next_value(&mut rest, argument)?)),
+            "--machine" => mix.machine = true,
             other if other.starts_with("--") => {
                 return Err(format!("unknown option `{other}`\n\n{USAGE}"));
             }
@@ -80,6 +84,13 @@ pub(super) fn run_mix(args: MixArgs) -> Result<(), String> {
         .ok_or_else(|| "no SoundFont found (set GSCORE_SOUNDFONT)".to_owned())?;
     println!("SoundFont {}", soundfont.display());
     let bank = gscore_audio::SoundBank::open(&soundfont).map_err(|e| e.to_string())?;
+    let machine = if args.machine {
+        let path = settings_path(None)?;
+        println!("this machine's settings: {}", path.display());
+        Some(load_settings(&path)?)
+    } else {
+        None
+    };
     for path in &args.files {
         let imported = gscore_session::open(path)
             .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
@@ -100,7 +111,8 @@ pub(super) fn run_mix(args: MixArgs) -> Result<(), String> {
                     .set_track_mute(TrackIndex::new(other), other != track)
                     .map_err(|e| e.to_string())?;
             }
-            let (left, right, label) = render(&only, &bank, args.seconds, Some(track))?;
+            let (left, right, label) =
+                render(&only, &bank, machine.as_ref(), args.seconds, Some(track))?;
             print_line(&format!("{:>2} {name}", track + 1), &label, &left, &right);
             if let Some(dir) = &args.out {
                 write_out(dir, &format!("{:02}-{name}", track + 1), &left, &right)?;
@@ -109,7 +121,7 @@ pub(super) fn run_mix(args: MixArgs) -> Result<(), String> {
         if args.track.is_some() {
             continue;
         }
-        let (left, right, _) = render(&song, &bank, args.seconds, None)?;
+        let (left, right, _) = render(&song, &bank, machine.as_ref(), args.seconds, None)?;
         print_line("   the whole mix", "", &left, &right);
         if let Some(dir) = &args.out {
             write_out(dir, "mix", &left, &right)?;
@@ -145,10 +157,22 @@ fn prepare(song: &mut Song, own_volumes: bool) -> Result<(), String> {
 fn render(
     song: &Song,
     bank: &gscore_audio::SoundBank,
+    machine: Option<&Settings>,
     seconds: Option<f32>,
     track: Option<usize>,
 ) -> Result<(Vec<f32>, Vec<f32>, String), String> {
     let mut playback = Playback::default();
+    // As the app hands its settings to playback when it starts.
+    if let Some(settings) = machine {
+        playback.store_string_sounds(settings.string_sounds);
+        playback.store_string_chains(settings.string_chains.clone());
+        playback.store_string_presets(settings.string_presets.clone());
+        playback.store_drum_parts(settings.drum_parts.clone());
+        playback.store_reverb_bus(settings.reverb_bus.clone());
+        playback.store_compressor_bus(settings.compressor_bus.clone());
+        playback.store_chorus_bus(settings.chorus_bus.clone());
+        playback.store_master_chain(settings.master_chain.clone());
+    }
     let rse_tones: BTreeMap<usize, String> = (0..song.track_count())
         .filter_map(|track| {
             let key = crate::rse_sound::of_track(song, track)?;

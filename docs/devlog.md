@@ -7835,3 +7835,19 @@ saved sounds get their kind's style.
   "air" means the strings' natural overtones, which are kept.
 - Tone tool: `tones render --notes STRING:FRET,... --dynamic D` plays single notes,
   `tones mix --track N --out DIR` renders one track of a song and writes the WAVs.
+
+## 2026-11-29 — Acoustic: pinches are no strums, quieter harmonics
+
+- The previous fix missed the owner's ear: "True Colors" opens with three-note pinches,
+  and three notes struck together counted as a strum, which plays the stroke's recorded
+  pick-noise clip and the strum lift: a "shh" on every pinch (5-12 kHz 20 dB up). Without
+  a written brush stroke a strum now needs four notes (`STRUM_NOTES`); written brush
+  strokes and full chords keep their pick noise.
+- Natural harmonics play the computed strike (no recorded takes): they were struck as
+  hard as a plucked note with the pick's full click, within 9 dB of the loudest chords and
+  their top only 6 dB under their body. A harmonic's strike is now -9 dB with a quarter of
+  the click (`HARMONIC_LEVEL`, `HARMONIC_CLICK`).
+- The first fix had been checked on a passage at 120-160 s; the owner listened from the
+  start. Intro before and after: `preview-acoustic/truecolors/intro-*.wav`.
+- Tone tool: `tones mix --machine` renders with this machine's settings (sounds, tones,
+  buses, master chain).
