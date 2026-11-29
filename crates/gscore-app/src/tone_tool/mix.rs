@@ -28,6 +28,10 @@ pub(super) struct MixArgs {
     /// Render only the drum tracks alone (and the whole mix): the drum bus and the master
     /// are tuned in minutes instead of a quarter of an hour.
     drums_only: bool,
+    /// Only this track (1-based, as printed).
+    track: Option<usize>,
+    /// Also write each rendering into this folder, to listen to it.
+    out: Option<PathBuf>,
 }
 
 pub(super) fn parse_mix(args: &[String]) -> Result<MixArgs, String> {
@@ -46,6 +50,16 @@ pub(super) fn parse_mix(args: &[String]) -> Result<MixArgs, String> {
             }
             "--own-volumes" => mix.own_volumes = true,
             "--drums-only" => mix.drums_only = true,
+            "--track" => {
+                let text = next_value(&mut rest, argument)?;
+                let track: usize = text
+                    .parse()
+                    .ok()
+                    .filter(|&t: &usize| t > 0)
+                    .ok_or_else(|| format!("`{text}` is not a track number"))?;
+                mix.track = Some(track);
+            }
+            "--out" => mix.out = Some(PathBuf::from(next_value(&mut rest, argument)?)),
             other if other.starts_with("--") => {
                 return Err(format!("unknown option `{other}`\n\n{USAGE}"));
             }
@@ -77,7 +91,7 @@ pub(super) fn run_mix(args: MixArgs) -> Result<(), String> {
             let drums = song
                 .track(TrackIndex::new(track))
                 .is_some_and(|view| view.is_percussion());
-            if args.drums_only && !drums {
+            if (args.drums_only && !drums) || args.track.is_some_and(|only| only != track + 1) {
                 continue;
             }
             let mut only = song.clone();
@@ -88,9 +102,18 @@ pub(super) fn run_mix(args: MixArgs) -> Result<(), String> {
             }
             let (left, right, label) = render(&only, &bank, args.seconds, Some(track))?;
             print_line(&format!("{:>2} {name}", track + 1), &label, &left, &right);
+            if let Some(dir) = &args.out {
+                write_out(dir, &format!("{:02}-{name}", track + 1), &left, &right)?;
+            }
+        }
+        if args.track.is_some() {
+            continue;
         }
         let (left, right, _) = render(&song, &bank, args.seconds, None)?;
         print_line("   the whole mix", "", &left, &right);
+        if let Some(dir) = &args.out {
+            write_out(dir, "mix", &left, &right)?;
+        }
     }
     Ok(())
 }
@@ -191,6 +214,46 @@ fn render(
     left.truncate(limit);
     right.truncate(limit);
     Ok((left, right, label))
+}
+
+/// Writes `left` and `right` as `dir/name.wav` (16-bit stereo at [`RATE`]).
+fn write_out(dir: &Path, name: &str, left: &[f32], right: &[f32]) -> Result<(), String> {
+    std::fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    let name: String = name
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let path = dir.join(format!("{name}.wav"));
+    let frames = u32::try_from(left.len()).map_err(|_| "too long".to_owned())?;
+    let data = frames.saturating_mul(4);
+    let mut wav = Vec::with_capacity(44 + left.len() * 4);
+    wav.extend_from_slice(b"RIFF");
+    wav.extend_from_slice(&(36_u32.saturating_add(data)).to_le_bytes());
+    wav.extend_from_slice(b"WAVEfmt ");
+    wav.extend_from_slice(&16_u32.to_le_bytes());
+    wav.extend_from_slice(&1_u16.to_le_bytes());
+    wav.extend_from_slice(&2_u16.to_le_bytes());
+    wav.extend_from_slice(&RATE.to_le_bytes());
+    wav.extend_from_slice(&(RATE * 4).to_le_bytes());
+    wav.extend_from_slice(&4_u16.to_le_bytes());
+    wav.extend_from_slice(&16_u16.to_le_bytes());
+    wav.extend_from_slice(b"data");
+    wav.extend_from_slice(&data.to_le_bytes());
+    for (l, r) in left.iter().zip(right) {
+        for sample in [l, r] {
+            let value = (sample.clamp(-1.0, 1.0) * 32_767.0) as i16;
+            wav.extend_from_slice(&value.to_le_bytes());
+        }
+    }
+    std::fs::write(&path, wav).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+    println!("     wrote {}", path.display());
+    Ok(())
 }
 
 /// The samples of a 16-bit stereo WAV file as written by `gscore_audio::write_wav_with`.

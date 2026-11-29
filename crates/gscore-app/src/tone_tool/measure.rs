@@ -89,11 +89,23 @@ pub(super) struct PhraseMeasurement {
     pub(super) skipped: Vec<String>,
 }
 
+/// Single notes to play instead of the reference phrase (`tones render --notes`), to hear
+/// one string and fret alone: each a half note, at `dynamic` (the default dynamic when
+/// `None`).
+#[derive(Debug, Clone, Default)]
+pub(super) struct Notes {
+    pub(super) notes: Vec<(u8, u8)>,
+    pub(super) dynamic: Option<gscore_model::Dynamic>,
+}
+
 /// The reference phrase a tone of `kind` is levelled on: four bars of eighths at forte,
 /// as a song plays its strings (the plucks recorded for them included). A guitar plays
 /// power chords on the low strings, an open chord struck in quarters and a line of single
-/// notes; a bass a line of roots.
-fn phrase(kind: gscore_play::StringKind) -> Result<gscore_model::Song, String> {
+/// notes; a bass a line of roots. With `notes`, those single notes instead.
+fn phrase(
+    kind: gscore_play::StringKind,
+    notes: Option<&Notes>,
+) -> Result<gscore_model::Song, String> {
     use gscore_model::{
         BeatIndex, BeatPosition, Fret, MeasureIndex, NoteValue, Pitch, Song, StaffIndex,
         StringNumber, TrackIndex, VoiceIndex,
@@ -103,7 +115,12 @@ fn phrase(kind: gscore_play::StringKind) -> Result<gscore_model::Song, String> {
     // Each bar: its note value and its beats, each beat's notes as (string, fret).
     type Bar = (u16, Vec<Vec<(u8, u8)>>);
     let mut bars: Vec<Bar> = Vec::new();
-    if bass {
+    let custom = notes;
+    if let Some(notes) = notes {
+        for pair in notes.notes.chunks(2) {
+            bars.push((2, pair.iter().map(|&note| vec![note]).collect()));
+        }
+    } else if bass {
         for root in [(4, 0), (3, 0), (2, 0), (4, 3)] {
             bars.push((8, vec![vec![root]; 8]));
         }
@@ -166,6 +183,9 @@ fn phrase(kind: gscore_play::StringKind) -> Result<gscore_model::Song, String> {
                 let fret = Fret::new(fret).map_err(error)?;
                 let _ = song.set_note(position(beat), string, fret).map_err(error)?;
             }
+            if let Some(dynamic) = custom.and_then(|custom| custom.dynamic) {
+                let _ = song.set_dynamic(position(beat), dynamic).map_err(error)?;
+            }
         }
         // The rests the new bar came with now follow the phrase's beats.
         while song.delete_beat(position(beats.len())).is_ok() {}
@@ -178,10 +198,11 @@ fn phrase(kind: gscore_play::StringKind) -> Result<gscore_model::Song, String> {
 /// current output level): the WAV file, and the impulse responses left out.
 pub(super) fn render_phrase(
     tone: &Tone,
+    notes: Option<&Notes>,
     bank: &gscore_audio::SoundBank,
     impulses: &mut HashMap<PathBuf, Option<Arc<ImpulseResponse>>>,
 ) -> Result<(Vec<u8>, Vec<String>), String> {
-    let song = phrase(tone.kind)?;
+    let song = phrase(tone.kind, notes)?;
     let sequence = gscore_play::Sequence::new(&song, None)
         .map_err(|e| e.to_string())?
         .with_modelled_guitars();
@@ -219,7 +240,7 @@ pub(super) fn measure_phrase(
     bank: &gscore_audio::SoundBank,
     impulses: &mut HashMap<PathBuf, Option<Arc<ImpulseResponse>>>,
 ) -> Result<PhraseMeasurement, String> {
-    let (wav, skipped) = render_phrase(tone, bank, impulses)?;
+    let (wav, skipped) = render_phrase(tone, None, bank, impulses)?;
     let (left, right) = super::mix::decode_wav(&wav);
     let peak = left
         .iter()
@@ -246,7 +267,7 @@ mod tests {
             StringKind::Electric,
             StringKind::Bass,
         ] {
-            let song = phrase(kind).expect("the phrase builds");
+            let song = phrase(kind, None).expect("the phrase builds");
             assert_eq!(song.measure_count(), 4, "{kind:?}");
             assert!(song.issues().is_empty(), "{kind:?}: {:?}", song.issues());
             let track = song

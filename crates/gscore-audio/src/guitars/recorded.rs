@@ -31,8 +31,6 @@ const AIR_GAIN: f32 = 2.5;
 /// stroke's 2.8 dB under a six-string G's, its energy about as the strings' count to the
 /// power 1.5 (so its amplitude to this power).
 const AIR_STRINGS_POWER: f32 = 0.75;
-/// The same as [`AIR_GAIN`] for a single picked note's air.
-const AIR_SINGLE_GAIN: f32 = 1.5;
 /// How many notes struck together make a strum even without a brush stroke written.
 pub(super) const STRUM_NOTES: usize = 3;
 
@@ -140,14 +138,6 @@ impl Recorded {
         Some((samples, AIR_GAIN * size * velocity / recorded.max(0.01)))
     }
 
-    /// The air of a single picked note on the string whose open pitch is `open` (Hz) at
-    /// `velocity` (1-127), and its gain.
-    pub(super) fn single_air_for(&self, open: f32, velocity: u8) -> Option<(&[f32], f32)> {
-        let velocity = f32::from(velocity.min(127)) / 127.0;
-        let (samples, recorded) = self.air.as_deref()?.choose_single(open, velocity)?;
-        Some((samples, AIR_SINGLE_GAIN * velocity / recorded.max(0.01)))
-    }
-
     /// Whether another note can be started early.
     pub(super) fn has_room(&self) -> bool {
         self.early_len < EARLY
@@ -190,27 +180,6 @@ mod tests {
 
     #[test]
     fn a_strummed_acoustic_note_is_lifted_most() {
-        let note = PlayedNote {
-            track: 0,
-            string: 4,
-            fret: Some(0),
-            key: 50,
-            velocity: 79,
-            start: 0,
-            end: 960,
-            onset: 0,
-            attack: Attack::Picked,
-            stroke: None,
-            palm_mute: false,
-            dead: false,
-            harmonic: None,
-            let_ring: false,
-            damped: false,
-            grace: false,
-            brushed: false,
-            pitch: None,
-            fade: None,
-        };
         let single = Recorded::colour(GuitarModel::Steel, false);
         let strummed = Recorded::colour(GuitarModel::Steel, true);
         assert!(single.lift > 0.0 && single.presence < 0.0);
@@ -219,7 +188,7 @@ mod tests {
         for instrument in [GuitarModel::Electric, GuitarModel::Bass] {
             assert_eq!(Recorded::colour(instrument, true), PluckColour::default());
         }
-        // A strum takes the air of its size: a smaller stroke less of it.
+        // A strum takes the recorded pick noise of its size: a smaller stroke less of it.
         let mut recorded = Recorded::new(48_000);
         let six = recorded
             .air_for(Some(StrokeDirection::Down), 79, 6)
@@ -230,12 +199,6 @@ mod tests {
             .unwrap()
             .1;
         assert!(four < six && 20.0 * (six / four).log10() > 1.0);
-        // A single note takes its string's.
-        assert!(recorded.single_air_for(note_open(&note), 79).is_some());
-    }
-
-    fn note_open(note: &PlayedNote) -> f32 {
-        frequency(note.key, 0.0) / (f32::from(note.fret.unwrap_or(0)) / 12.0).exp2()
     }
 
     #[test]

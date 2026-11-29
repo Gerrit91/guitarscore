@@ -427,25 +427,19 @@ impl Guitars {
         let colour = recorded::Recorded::colour(model_of(slot.kind), strummed);
         voice.pluck_recorded_onset(frequency(note.key, 0.0), amplitude, speed, pluck, colour);
         // On an acoustic heard through its measured body: a strum's first string carries
-        // the stroke's air, a single picked note its own.
-        if model_of(slot.kind) == GuitarModel::Steel
+        // the stroke's recorded pick noise. A single note plays none: on a fingerpicked part
+        // at mp and p its clip was heard as a rattling "shh" on every note, most of the
+        // sound above 4 kHz (owner, 2026-11-29; the strings' own overtones are the air
+        // wanted).
+        if strummed
+            && model_of(slot.kind) == GuitarModel::Steel
             && self.air_tracks.get(slot.tone).copied().unwrap_or(false)
+            && let Some(last) = self.last_stroke.get_mut(slot_index)
+            && *last != Some(note.onset)
         {
-            if strummed {
-                if let Some(last) = self.last_stroke.get_mut(slot_index)
-                    && *last != Some(note.onset)
-                {
-                    *last = Some(note.onset);
-                    if let Some((air, gain)) =
-                        self.recorded.air_for(note.stroke, note.velocity, chord)
-                    {
-                        voice.add_air(air, gain);
-                    }
-                }
-            } else if let Some((air, gain)) = note.fret.and_then(|fret| {
-                let open = frequency(note.key, 0.0) / (f32::from(fret) / 12.0).exp2();
-                self.recorded.single_air_for(open, note.velocity)
-            }) {
+            *last = Some(note.onset);
+            if let Some((air, gain)) = self.recorded.air_for(note.stroke, note.velocity, chord)
+            {
                 voice.add_air(air, gain);
             }
         }

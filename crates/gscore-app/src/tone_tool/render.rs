@@ -17,6 +17,8 @@ pub(super) struct RenderArgs {
     tone: Option<String>,
     /// Only the tones of this kind (`nylon`, `steel`, `electric`, `bass`).
     kind: Option<StringKind>,
+    /// Single notes instead of the reference phrase.
+    notes: Option<measure::Notes>,
 }
 
 pub(super) fn parse_render(args: &[String]) -> Result<RenderArgs, String> {
@@ -29,6 +31,33 @@ pub(super) fn parse_render(args: &[String]) -> Result<RenderArgs, String> {
             }
             "--out" => render.out = Some(PathBuf::from(next_value(&mut rest, argument)?)),
             "--tone" => render.tone = Some(next_value(&mut rest, argument)?),
+            "--notes" => {
+                let text = next_value(&mut rest, argument)?;
+                let notes = text
+                    .split(',')
+                    .map(|note| {
+                        let (string, fret) = note.split_once(':')?;
+                        Some((string.trim().parse().ok()?, fret.trim().parse().ok()?))
+                    })
+                    .collect::<Option<Vec<(u8, u8)>>>()
+                    .filter(|notes| !notes.is_empty())
+                    .ok_or_else(|| format!("`{text}` is not a list of STRING:FRET"))?;
+                render
+                    .notes
+                    .get_or_insert_with(measure::Notes::default)
+                    .notes = notes;
+            }
+            "--dynamic" => {
+                let text = next_value(&mut rest, argument)?;
+                let dynamic = gscore_model::Dynamic::ALL
+                    .into_iter()
+                    .find(|dynamic| dynamic.id().eq_ignore_ascii_case(&text))
+                    .ok_or_else(|| format!("`{text}` is not a dynamic (ppp to fff)"))?;
+                render
+                    .notes
+                    .get_or_insert_with(measure::Notes::default)
+                    .dynamic = Some(dynamic);
+            }
             "--kind" => {
                 let text = next_value(&mut rest, argument)?;
                 render.kind = Some(match text.as_str() {
@@ -41,6 +70,13 @@ pub(super) fn parse_render(args: &[String]) -> Result<RenderArgs, String> {
             }
             other => return Err(format!("unknown option `{other}`\n\n{USAGE}")),
         }
+    }
+    if render
+        .notes
+        .as_ref()
+        .is_some_and(|notes| notes.notes.is_empty())
+    {
+        return Err(format!("`--dynamic` needs `--notes`\n\n{USAGE}"));
     }
     if render.out.is_none() {
         return Err(format!("`render` needs `--out DIR`\n\n{USAGE}"));
@@ -67,7 +103,8 @@ pub(super) fn run_render(args: RenderArgs) -> Result<(), String> {
         {
             continue;
         }
-        let (wav, skipped) = measure::render_phrase(&tone, &bank, &mut impulses)?;
+        let (wav, skipped) =
+            measure::render_phrase(&tone, args.notes.as_ref(), &bank, &mut impulses)?;
         let name: String = entry
             .name
             .chars()

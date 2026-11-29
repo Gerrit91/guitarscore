@@ -7821,3 +7821,17 @@ saved sounds get their kind's style.
 - Tests `a_soundfont_voice_carries_over_the_band_and_pads_sit_under_it`,
   `an_export_runs_a_soundfont_tracks_built_in_chain_as_playback_does`; the chain window
   tests take the OC-3 out first or expect it; snapshot `sound_chain_eq` shows it.
+
+## 2026-11-29 — Acoustic: no pick noise on single notes, no 4 kHz shelf
+
+- Owner on "True Colors" (a fingerpicked acoustic at mp and p): a rattling "shh shh" and
+  very loud harmonics. Measured on the track rendered alone: the single notes' recorded
+  pick-noise clips (`air.rs`'s single-note residuals) were most of the band above 4 kHz
+  (without them it fell 12 dB); partials 13-16 (4.3-5.6 kHz) stood 8-9 dB over the ones
+  below and rang about 5 s, two of them beating (a B-string F every 1.2 s).
+- A single note no longer plays a pick-noise clip (a strum keeps its stroke's);
+  "Steel Fingerpicked" (program 25) has no +2.5 dB shelf at 4 kHz any more, levelled again
+  (output +4.7 dB). The owner chose this from a listening set (variant F). The owner's
+  "air" means the strings' natural overtones, which are kept.
+- Tone tool: `tones render --notes STRING:FRET,... --dynamic D` plays single notes,
+  `tones mix --track N --out DIR` renders one track of a song and writes the WAVs.

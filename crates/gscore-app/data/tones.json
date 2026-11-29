@@ -532,7 +532,7 @@
               0.0,
               -3.5,
               -2.8,
-              2.5
+              0.0
             ],
             "eq_band_q": [
               0.707,
@@ -751,7 +751,7 @@
             "plugin": null
           }
         ],
-        "output_db": 7.3166676
+        "output_db": 4.665016
       },
       "source": {
         "preset": "Acoustic Miked",

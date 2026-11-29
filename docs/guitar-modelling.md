@@ -662,6 +662,14 @@ and the air make of it.
   its phase kept (random phase had turned the pick's clicks into hiss); only its narrow
   lines are taken down to 1.5 times the median spectrum around them (1024-point frames).
   The single notes' air stays pitch-free noise (the owner found the notes good).
+- **No pick noise on single notes (2026-11-29; owner on a fingerpicked song at mp and p:
+  "an unnatural, rattling noise, shh shh", and "very loud harmonics").** The single
+  notes' recorded pick noise (the residual clips above) was most of the sound above 4
+  kHz on such a part: without it that band fell by 12 dB. A single note now plays none;
+  a strum keeps its stroke's. The partials around 4.3-5.6 kHz (13-16 on a B-string F)
+  stood 8-9 dB over the ones below and rang about 5 s, two of them beating: the program's
+  tone ("Steel Fingerpicked") lost its +2.5 dB shelf at 4 kHz. What the owner calls air is
+  the strings' own natural overtones, which stay: the recorded pick noise was the rattle.
 - **Known.** Above 4 kHz the microphone also hears the pick and the strum through the air
   (up to 10 dB more on strums than the pickup's notes give through the body). A hard open
   G rattles (its highs 20 dB above the other notes; no model of it). Late in a strummed
