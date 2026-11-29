@@ -21,6 +21,7 @@ const UNSAFE_FILES: &[&str] = &[
     "src/vst3/stream.rs",
     "src/vst3/x11.rs",
     "examples/test_plugin.rs",
+    "examples/test_crash_plugin.rs",
     "examples/test_vst3.rs",
 ];
 

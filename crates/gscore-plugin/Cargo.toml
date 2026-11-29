@@ -64,3 +64,8 @@ undocumented_unsafe_blocks = "deny"
 [[example]]
 name = "test_vst3"
 crate-type = ["cdylib"]
+
+# A library that crashes while scanned, for the blocklist test (never shipped).
+[[example]]
+name = "test_crash_plugin"
+crate-type = ["cdylib"]

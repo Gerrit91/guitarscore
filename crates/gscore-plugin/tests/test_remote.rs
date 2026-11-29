@@ -41,6 +41,17 @@ fn the_host_program_is_found() {
 }
 
 #[test]
+fn a_library_that_crashes_while_scanned_is_reported_as_crashed() {
+    // The blocklist is built from this answer, so a crash must not look like a plain open
+    // error (which would be retried at every scan).
+    let result = remote::scan(&common::crash_library_path());
+    assert!(
+        matches!(result, Err(PluginError::Crashed { .. })),
+        "got {result:?}"
+    );
+}
+
+#[test]
 fn a_vst3_plugin_runs_in_a_host_process() {
     // The test VST3 plugin: a gain, so its sound can be told apart from silence.
     let bundle = common::vst3_bundle();

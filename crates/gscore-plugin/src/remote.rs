@@ -780,14 +780,30 @@ fn request(
     answer
 }
 
+/// Why a short-lived host gave no answer.
+struct ShotError {
+    reason: String,
+    /// The host crashed or stopped answering (as opposed to failing to start).
+    crashed: bool,
+}
+
 /// Runs one request in a host of its own and returns its answer.
-fn one_shot(message: &ToHost) -> Result<FromHost, String> {
-    let (mut child, mut stdin, stdout) = spawn()?;
+fn one_shot(message: &ToHost) -> Result<FromHost, ShotError> {
+    let (mut child, mut stdin, stdout) = spawn().map_err(|reason| ShotError {
+        reason,
+        crashed: false,
+    })?;
     let answer = request(&mut stdin, stdout, message);
     let result = match answer.recv_timeout(START_WAIT) {
         Ok((Ok(answer), _)) => Ok(answer),
-        Ok((Err(_), _)) => Err(died_or_late(&mut child)),
-        Err(_) => Err(died_or_late(&mut child)),
+        Ok((Err(_), _)) => Err(ShotError {
+            reason: died_or_late(&mut child),
+            crashed: true,
+        }),
+        Err(_) => Err(ShotError {
+            reason: died_or_late(&mut child),
+            crashed: true,
+        }),
     };
     let _ = write_frame(&mut stdin, &ToHost::Quit.encode());
     drop(stdin);
@@ -812,7 +828,7 @@ pub fn describe(
         id: id.to_owned(),
         reason,
     };
-    match one_shot(&message).map_err(fail)? {
+    match one_shot(&message).map_err(|error| fail(error.reason))? {
         FromHost::Described(Ok(description)) => Ok(description),
         FromHost::Described(Err(why)) => Err(fail(why)),
         _ => Err(fail("the plugin host answered nonsense".into())),
@@ -829,8 +845,16 @@ pub fn scan(library: &Path) -> Result<Vec<PluginInfo>, PluginError> {
     match one_shot(&ToHost::Scan {
         library: library.to_owned(),
     })
-    .map_err(fail)?
-    {
+    .map_err(|error| {
+        if error.crashed {
+            PluginError::Crashed {
+                path: library.to_owned(),
+                reason: error.reason,
+            }
+        } else {
+            fail(error.reason)
+        }
+    })? {
         FromHost::Scanned(Ok(plugins)) => Ok(plugins),
         FromHost::Scanned(Err(why)) => Err(fail(why)),
         _ => Err(fail("the plugin host answered nonsense".into())),

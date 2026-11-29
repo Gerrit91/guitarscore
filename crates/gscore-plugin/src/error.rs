@@ -6,9 +6,13 @@ use std::path::PathBuf;
 /// What went wrong with a plugin.
 #[derive(Debug, thiserror::Error)]
 pub enum PluginError {
-    /// The library could not be opened, or is not a CLAP plugin library.
+    /// The library could not be opened, or is not a CLAP or VST3 plugin library.
     #[error("cannot open the plugin library {path}: {reason}")]
     Open { path: PathBuf, reason: String },
+    /// The library crashed or stopped answering while it was scanned. Such a library is
+    /// put on the app's blocklist and not opened again unless the user allows it.
+    #[error("the plugin library {path} crashed while it was opened: {reason}")]
+    Crashed { path: PathBuf, reason: String },
     /// The library has no plugin with this id.
     #[error("the library has no plugin \"{0}\"")]
     NotFound(String),

@@ -98,6 +98,11 @@ pub(crate) struct Installed {
     pub(crate) plugins: Vec<Listed>,
     /// Libraries that failed to open, with why.
     pub(crate) problems: Vec<String>,
+    /// Libraries skipped because they crashed while scanned (the Found plugins window
+    /// can allow one again).
+    pub(crate) blocked: Vec<PathBuf>,
+    /// Libraries that crashed in this scan; the owner adds them to the settings once.
+    pub(crate) crashed: Vec<PathBuf>,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -138,6 +143,10 @@ mod native {
         /// The user's plugin folders (Settings › Audio I/O), searched before the standard
         /// ones.
         folders: Vec<PathBuf>,
+        /// Libraries not opened again after they crashed while scanned.
+        blocked: Vec<PathBuf>,
+        /// Crashes found in a scan, not written to the settings yet.
+        pending_blocked: Vec<PathBuf>,
         controls: HashMap<Owner, Arc<PluginControl>>,
         views: HashMap<String, Asked<PluginView, Described>>,
         installed: Option<Asked<Installed, Scanned>>,
@@ -180,6 +189,21 @@ mod native {
             }
             self.folders = folders;
             self.installed = None;
+        }
+
+        /// Keeps `blocked` as the libraries not to open, and looks for plugins again if
+        /// the list changed.
+        pub(crate) fn set_blocked(&mut self, blocked: Vec<PathBuf>) {
+            if self.blocked == blocked {
+                return;
+            }
+            self.blocked = blocked;
+            self.installed = None;
+        }
+
+        /// The libraries a scan found crashing since the last call (for the settings).
+        pub(crate) fn take_newly_blocked(&mut self) -> Vec<PathBuf> {
+            std::mem::take(&mut self.pending_blocked)
         }
 
         /// Every folder searched for plugins: the user's first, then the standard ones.
@@ -289,10 +313,12 @@ mod native {
         pub(crate) fn installed(&mut self) -> Found<&Installed> {
             if self.installed.is_none() {
                 let dirs = self.search_dirs();
+                let blocked = self.blocked.clone();
                 let answer = background(
                     move || {
                         gscore_plugin::bundles_in(&dirs)
                             .into_iter()
+                            .filter(|library| !blocked.contains(library))
                             .map(|library| {
                                 let plugins = remote::scan(&library);
                                 (library, plugins)
@@ -306,7 +332,25 @@ mod native {
             let Some(asked) = self.installed.as_mut() else {
                 return Found::Waiting;
             };
-            poll(asked, |scanned| Found::Ready(installed_of(scanned)));
+            let blocked = self.blocked.clone();
+            poll(asked, |scanned| {
+                Found::Ready(installed_of(scanned, &blocked))
+            });
+            if let Asked::Done(Found::Ready(installed)) = asked {
+                // A library that crashed goes on the blocklist once; the app writes it
+                // into the settings on its next update.
+                if !installed.crashed.is_empty() {
+                    for path in std::mem::take(&mut installed.crashed) {
+                        if !self.blocked.contains(&path) {
+                            self.blocked.push(path.clone());
+                            self.pending_blocked.push(path.clone());
+                        }
+                        if !installed.blocked.contains(&path) {
+                            installed.blocked.push(path);
+                        }
+                    }
+                }
+            }
             match asked {
                 Asked::Done(Found::Ready(installed)) => Found::Ready(installed),
                 Asked::Done(Found::Failed(error)) => Found::Failed(error.clone()),
@@ -360,8 +404,11 @@ mod native {
         PluginView { params, latency }
     }
 
-    fn installed_of(scanned: Scanned) -> Installed {
-        let mut installed = Installed::default();
+    fn installed_of(scanned: Scanned, blocked: &[PathBuf]) -> Installed {
+        let mut installed = Installed {
+            blocked: blocked.to_vec(),
+            ..Installed::default()
+        };
         for (library, found) in scanned {
             match found {
                 Ok(plugins) => installed
@@ -375,6 +422,7 @@ mod native {
                         version: info.version,
                         features: info.features,
                     })),
+                Err(PluginError::Crashed { path, .. }) => installed.crashed.push(path),
                 Err(error) => installed.problems.push(error.to_string()),
             }
         }
@@ -406,6 +454,71 @@ mod native {
             plugins.set_folders(vec![PathBuf::from("/other/plugins")]);
             assert!(plugins.installed.is_none());
         }
+
+        #[test]
+        fn a_crashed_library_is_blocked_once_and_not_a_problem() {
+            let path = PathBuf::from("/plugins/crashy.clap");
+            let scanned = vec![(
+                path.clone(),
+                Err(PluginError::Crashed {
+                    path: path.clone(),
+                    reason: "signal 11".into(),
+                }),
+            )];
+            let installed = installed_of(scanned, &[]);
+            assert!(installed.problems.is_empty(), "not a plain open problem");
+            assert_eq!(installed.crashed, vec![path.clone()]);
+            // The owner adds it to the blocklist; the settings list is what the window
+            // shows next time.
+            let shown = installed_of(Vec::new(), std::slice::from_ref(&path));
+            assert_eq!(shown.blocked, vec![path]);
+        }
+
+        #[test]
+        fn a_scan_crash_reaches_the_blocklist_once() {
+            let path = PathBuf::from("/plugins/crashy.clap");
+            let scanned = vec![(
+                path.clone(),
+                Err(PluginError::Crashed {
+                    path: path.clone(),
+                    reason: "signal 11".into(),
+                }),
+            )];
+            let mut plugins = Plugins {
+                installed: Some(Asked::Done(Found::Ready(installed_of(scanned, &[])))),
+                ..Plugins::default()
+            };
+            // The scan completed: the owner is told once, and the window shows it blocked.
+            let shown = match plugins.installed() {
+                Found::Ready(installed) => installed.blocked.clone(),
+                _ => Vec::new(),
+            };
+            assert_eq!(shown, vec![path.clone()]);
+            assert_eq!(plugins.take_newly_blocked(), vec![path.clone()]);
+            assert!(plugins.take_newly_blocked().is_empty());
+            assert!(plugins.blocked.contains(&path));
+        }
+
+        #[test]
+        fn the_blocklist_change_looks_for_plugins_again() {
+            let mut plugins = Plugins {
+                installed: Some(Asked::Done(Found::Ready(Installed::default()))),
+                ..Plugins::default()
+            };
+            plugins.set_blocked(vec![PathBuf::from("/plugins/crashy.clap")]);
+            assert!(plugins.installed.is_none());
+            plugins.installed = Some(Asked::Done(Found::Ready(Installed::default())));
+            plugins.set_blocked(vec![PathBuf::from("/plugins/crashy.clap")]);
+            assert!(plugins.installed.is_some(), "the same list is no change");
+            plugins
+                .pending_blocked
+                .push(PathBuf::from("/plugins/crashy.clap"));
+            assert_eq!(
+                plugins.take_newly_blocked(),
+                vec![PathBuf::from("/plugins/crashy.clap")]
+            );
+            assert!(plugins.take_newly_blocked().is_empty());
+        }
     }
 }
 
@@ -429,6 +542,12 @@ mod web {
         pub(crate) fn set_enabled(&mut self, _enabled: bool) {}
 
         pub(crate) fn set_folders(&mut self, _folders: Vec<PathBuf>) {}
+
+        pub(crate) fn set_blocked(&mut self, _blocked: Vec<PathBuf>) {}
+
+        pub(crate) fn take_newly_blocked(&mut self) -> Vec<PathBuf> {
+            Vec::new()
+        }
 
         pub(crate) fn search_dirs(&self) -> Vec<PathBuf> {
             Vec::new()

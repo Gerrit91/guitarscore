@@ -74,3 +74,21 @@ pub(crate) fn vst3_bundle() -> PathBuf {
     })
     .clone()
 }
+
+/// The library that ends its process while it is described (`examples/test_crash_plugin.rs`),
+/// for the blocklist test.
+#[allow(dead_code)] // used by test_remote only.
+pub(crate) fn crash_library_path() -> PathBuf {
+    let name = format!(
+        "{}test_crash_plugin{}",
+        std::env::consts::DLL_PREFIX,
+        std::env::consts::DLL_SUFFIX
+    );
+    let exe = std::env::current_exe().unwrap();
+    exe.ancestors()
+        .skip(1)
+        .take(6)
+        .map(|dir| dir.join("examples").join(&name))
+        .find(|path| path.exists())
+        .unwrap_or_else(|| exe.with_file_name(&name))
+}

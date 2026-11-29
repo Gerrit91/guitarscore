@@ -97,6 +97,26 @@ impl GuitarScoreApp {
         }
     }
 
+    /// Libraries that crashed while they were scanned go on the settings' blocklist
+    /// (once), so the next scan does not open them again. The Found plugins window can
+    /// allow one again.
+    pub(super) fn collect_blocked_plugins(&mut self) {
+        let crashed = self.playback.plugins().take_newly_blocked();
+        if crashed.is_empty() {
+            return;
+        }
+        for library in crashed {
+            if !self.settings.blocked_plugin_libraries.contains(&library) {
+                self.settings.blocked_plugin_libraries.push(library);
+            }
+        }
+        self.settings.sanitize();
+        self.save_settings();
+        self.playback
+            .plugins()
+            .set_blocked(self.settings.blocked_plugin_libraries.clone());
+    }
+
     /// What the plugin thread knows of the Plugin block at `place` of `track`'s chain
     /// `chain`; `choosing`: the list of plugins is asked for. `None` if the place holds
     /// another block.
@@ -397,11 +417,24 @@ fn plugin_list<'a>(
         .filter(|listed| listed.is_effect() && !hidden.contains(&listed.key()))
         .collect();
     if shown.is_empty() {
-        ui.label(
-            RichText::new(
-                "No effects are installed (or all are hidden): put .clap or .vst3 plugins \
-                 in a plugin folder from Settings › Audio I/O, then Look again.",
+        let blocked = if installed.blocked.is_empty() {
+            String::new()
+        } else {
+            format!(
+                " {} plugin {} blocked after crashing while scanned (Found plugins…).",
+                installed.blocked.len(),
+                if installed.blocked.len() == 1 {
+                    "library is"
+                } else {
+                    "libraries are"
+                },
             )
+        };
+        ui.label(
+            RichText::new(format!(
+                "No effects are installed (or all are hidden): put .clap or .vst3 plugins \
+                 in a plugin folder from Settings › Audio I/O, then Look again.{blocked}"
+            ))
             .weak(),
         );
     }

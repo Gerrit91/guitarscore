@@ -3,6 +3,7 @@
 //! (the eye); "Rescan folders" looks again. The Sound chain window's Plugin view and
 //! Settings › Audio I/O open it.
 
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use egui::{Margin, RichText};
@@ -60,6 +61,7 @@ impl GuitarScoreApp {
         let mut rescan = false;
         let mut settings = false;
         let mut toggle: Option<(String, bool)> = None;
+        let mut unblock: Option<PathBuf> = None;
         egui::Window::new("Plugins")
             .id(egui::Id::unique("gscore-plugin-list"))
             .title_bar(false)
@@ -125,7 +127,7 @@ impl GuitarScoreApp {
                             );
                         }
                         Found::Ready(installed) => {
-                            plugin_table(ui, installed, &hidden, &mut toggle);
+                            plugin_table(ui, installed, &hidden, &mut toggle, &mut unblock);
                         }
                     }
                 });
@@ -143,6 +145,22 @@ impl GuitarScoreApp {
         if let Some((plugin, hide)) = toggle {
             self.set_plugin_hidden(&plugin, hide);
         }
+        if let Some(library) = unblock {
+            self.allow_plugin_again(&library);
+        }
+    }
+
+    /// Takes a library off the blocklist and looks for plugins again, so a plugin that
+    /// once crashed while scanned can be tried once more.
+    fn allow_plugin_again(&mut self, library: &Path) {
+        self.settings
+            .blocked_plugin_libraries
+            .retain(|blocked| blocked != library);
+        self.settings.sanitize();
+        self.save_settings();
+        self.playback
+            .plugins()
+            .set_blocked(self.settings.blocked_plugin_libraries.clone());
     }
 }
 
@@ -239,6 +257,7 @@ fn plugin_table(
     installed: &Installed,
     hidden: &[String],
     toggle: &mut Option<(String, bool)>,
+    unblock: &mut Option<PathBuf>,
 ) {
     if installed.plugins.is_empty() {
         ui.label(RichText::new("No plugins were found in these folders.").weak());
@@ -294,6 +313,30 @@ fn plugin_table(
         ui.label(RichText::new("Could not open").strong());
         for problem in &installed.problems {
             ui.label(RichText::new(problem).small().weak());
+        }
+    }
+    if !installed.blocked.is_empty() {
+        ui.add_space(6.0);
+        ui.label(RichText::new("Blocked after crashing while scanning").strong());
+        for library in &installed.blocked {
+            ui.horizontal(|ui| {
+                let name = library.file_name().map_or_else(
+                    || library.display().to_string(),
+                    |name| name.to_string_lossy().into_owned(),
+                );
+                ui.label(RichText::new(name).small().weak())
+                    .on_hover_text(library.display().to_string());
+                if ui
+                    .small_button("Allow")
+                    .on_hover_text(
+                        "Open this library again on the next scan (it crashed or stopped \
+                         answering before)",
+                    )
+                    .clicked()
+                {
+                    *unblock = Some(library.clone());
+                }
+            });
         }
     }
 }
@@ -459,7 +502,7 @@ mod tests {
 
     fn listed(name: &str, features: &[&str]) -> Listed {
         Listed {
-            library: std::path::PathBuf::from(format!("/plugins/{name}.clap")),
+            library: PathBuf::from(format!("/plugins/{name}.clap")),
             format: gscore_plugin::Format::Clap,
             id: format!("org.example.{}", name.to_lowercase().replace(' ', "-")),
             name: name.to_owned(),
@@ -517,6 +560,8 @@ mod tests {
                 listed("Stereo Tool", &["audio-effect"]),
             ],
             problems: Vec::new(),
+            blocked: Vec::new(),
+            crashed: Vec::new(),
         };
         let hidden = vec![
             installed
@@ -532,7 +577,8 @@ mod tests {
                 move |ui, toggled: &mut Option<(String, bool)>| {
                     style::install(ui.ctx());
                     let mut toggle = None;
-                    plugin_table(ui, &installed, &hidden, &mut toggle);
+                    let mut unblock = None;
+                    plugin_table(ui, &installed, &hidden, &mut toggle, &mut unblock);
                     if toggle.is_some() {
                         *toggled = toggle;
                     }
@@ -564,6 +610,43 @@ mod tests {
         assert!(
             harness.query_by_label("Hide Hall Reverb").is_none(),
             "folded"
+        );
+    }
+
+    #[test]
+    fn a_blocked_library_says_why_and_can_be_allowed_again() {
+        use egui_kittest::kittest::Queryable as _;
+
+        let _gpu = crate::test_support::lock_gpu();
+        let library = PathBuf::from("/plugins/Crashy.clap");
+        let installed = Installed {
+            blocked: vec![library.clone()],
+            ..Installed::default()
+        };
+        let hidden: Vec<String> = Vec::new();
+        let mut harness = egui_kittest::Harness::builder()
+            .with_size(egui::vec2(760.0, 330.0))
+            .wgpu()
+            .build_ui_state(
+                move |ui, chosen: &mut Option<PathBuf>| {
+                    style::install(ui.ctx());
+                    let mut toggle = None;
+                    let mut unblock = None;
+                    plugin_table(ui, &installed, &hidden, &mut toggle, &mut unblock);
+                    if unblock.is_some() {
+                        *chosen = unblock;
+                    }
+                },
+                None,
+            );
+        harness.run();
+        harness.get_by_label("Blocked after crashing while scanning");
+        harness.get_by_label("Allow").click();
+        harness.run();
+        assert_eq!(
+            harness.state().clone(),
+            Some(library),
+            "Allow asks for the library to be opened again"
         );
     }
 }

@@ -320,7 +320,7 @@ commands. Details of every step are in `docs/devlog.md`; known shortfalls in
     `gscore-cli plugins --check`); 2 the plugin block in a sound chain (in process,
     experimental; *2a-2c done 2026-11-26*: track chains, parameter view, saved with the
     tone; open: latency, export, master, buses, drum parts); 3 the host process, watchdog and scanning (*built 2026-11-27*: a process per plugin,
-    pipes, watchdog, Restart; blocklist open); 4 editors (*built 2026-11-27*: floating window of the plugin's own, settings kept); 5 a CLAP
+    pipes, watchdog, Restart; blocklist *2026-11-29*); 4 editors (*built 2026-11-27*: floating window of the plugin's own, settings kept); 5 a CLAP
     instrument; 6 VST3 (*built 2026-11-29*: scanning, effects, parameters and value texts,
     component and controller state, latency, offline, the X11 editor; open: Windows/macOS
     editors, instruments, a live restart on a latency change).

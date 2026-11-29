@@ -8113,3 +8113,21 @@ saved sounds get their kind's style.
   handles the flag too and does the same. Only `GSCORE_PLUGIN_HOST` (tests, a deliberate
   choice) or a non-app program uses the dedicated binary. No more silent mismatch.
 - Rebuilt the host in the checkout for the session; the listing works again.
+## 2026-11-29 — A blocklist for plugin libraries that crash while scanned
+
+- A library that crashes or stops answering while a host scans it is no longer opened at
+  every scan: `remote::scan` tells that apart from an ordinary open failure
+  (`PluginError::Crashed`), and the app keeps the path in
+  `Settings::blocked_plugin_libraries` (one list for CLAP and VST3, `MAX_BLOCKED_PLUGINS`
+  512). A plain "cannot open" stays a problem that is retried.
+- `Plugins` takes the blocked list from the settings, leaves those libraries out of the
+  scan, and reports a new crash once (`take_newly_blocked`) so the app writes it and starts
+  the next scan without it. The Found plugins window has a "Blocked after crashing while
+  scanning" section with an **Allow** button; the effect chooser says how many are blocked
+  when nothing usable is left.
+- Tests: `examples/test_crash_plugin.rs` (a CLAP library whose descriptor ends the
+  process) proves `remote::scan` reports `Crashed`; `a_crashed_library_is_blocked_once...`,
+  `a_scan_crash_reaches_the_blocklist_once`, `the_blocklist_change_looks_for_plugins_again`,
+  the settings round trip and cleaning, and the window's blocked row with its Allow button.
+- Open: a plugin that crashes while *playing* is still only bypassed for that run (Restart
+  remakes it); the blocklist is about scanning.

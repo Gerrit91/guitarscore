@@ -200,8 +200,13 @@ amp model, an impulse response, a sample library).
 - A watchdog thread stops a host that leaves blocks unanswered for 2 s. A crash (the pipe
   ends), a hang or nonsense bypasses the plugin: its place passes the sound, the block
   says why and offers Restart (the chain is made again).
-- Open: a blocklist of libraries that crash while scanned (today they are listed with
-  their error at every scan); the parameter view of a plugin that stopped.
+- **Scan blocklist (2026-11-29):** a library that crashes or stops answering while it is
+  scanned is not opened again. `remote::scan` says so (`PluginError::Crashed`, apart from a
+  plain open error), and the app keeps the path in `Settings::blocked_plugin_libraries`
+  (one list for CLAP and VST3). The Found plugins window lists the blocked libraries and
+  `Allow` takes one off the list for the next scan. A library that merely fails to open
+  stays a normal problem and is tried again.
+- Open: the parameter view of a plugin that stopped.
 
 ## Steps
 
@@ -262,14 +267,14 @@ Open: the cursor runs ahead of what is heard by the compensation (as by the devi
 latency today); a plugin on a bus or a drum part is not part of the export offset (its own
 return is late, the dry tracks are not).
 3. The host process, the watchdog and background scanning with the blocklist. Plugins
-   leave "experimental" only after this step. *Built 2026-11-27, blocklist open.*
+   leave "experimental" only after this step. *Built 2026-11-27, blocklist 2026-11-29.*
 4. Plugin editors in the host process (X11 through XWayland on Linux).
 5. A CLAP instrument as a track's sound (notes, bends and slides as CLAP note events and
    expressions; tempo and transport).
 6. VST3. *Built 2026-11-29:* scanning, effects, parameters and value texts, component and
    controller state, latency, offline mode, the component handler and host messages, and
    the X11 editor. Open: Windows/macOS editors, instruments, a live restart on a latency
-   change, a blocklist for bundles that crash while scanned.
+   change. (A blocklist for bundles that crash while scanned is built.)
 
 ## Test plugins
 
