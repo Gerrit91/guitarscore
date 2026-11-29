@@ -799,7 +799,7 @@ mod tests {
     fn listed(name: &str, features: &[&str]) -> Listed {
         Listed {
             library: PathBuf::from(format!("/plugins/{name}.clap")),
-            format: gscore_plugin::Format::Clap,
+            format: crate::plugins::PluginFormat::Clap,
             id: format!("org.example.{}", name.to_lowercase().replace(' ', "-")),
             name: name.to_owned(),
             vendor: "Example".to_owned(),

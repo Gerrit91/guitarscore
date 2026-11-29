@@ -635,6 +635,8 @@ impl Playback {
         if let Some(player) = sound_player!(self) {
             let _ = player.set_instrument(track, None);
         }
+        #[cfg(target_arch = "wasm32")]
+        let _ = track;
         self.send_instruments();
     }
 

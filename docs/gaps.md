@@ -59,6 +59,12 @@ in AGENTS.md section 9.
    meter shows the overs, nothing shows how far the limiter works, and there is no limiter
    block to put in a chain yet. The kit's built-in part tones are empty until the owner
    designs them (2026-11-07).
+- **Plugins (M24, 2026-11-29).** Desktop only. VST3 editors exist on Linux (X11) only,
+  CLAP editors on Wayland are not always kept above the app; no tempo or transport reaches
+  a plugin yet (VST3 hears 120 BPM); an instrument without note expressions plays bends
+  unbent (no MIDI pitch bend); Surge XT's VST3 lists no parameters in GuitarScore's view;
+  a bus's or drum part's plugin latency is not in the export offset; a plugin that
+  changes its latency while playing is not restarted. Notes start on 64-frame blocks.
 
 ## Files
 
