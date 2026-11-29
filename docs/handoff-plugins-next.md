@@ -226,3 +226,80 @@ panel's chain row icons and mute toggle are as tall as the block's row (13 snaps
    harmonics"), then the palm knobs enabled. The Output tab's tone, resonance and low cut
    are also ignored for recorded notes (`string.rs`: a recorded pluck brings its own
    output filters); grey those the same way. Snapshots change; owner looks first.
+
+## Session 4 (2026-11-29): the approved list, items 1-6 and 8 done
+
+All on `plugins-settings`; `cargo xtask ci` passes (fmt, clippy `-D warnings`, tests,
+layers, wasm). Commits, in order:
+
+```
+abf86c9c Shortcuts window: the table spans the window's full width           (item 6)
+b475ff19 Snapshots: note_tools follows the chain row's taller icons            (missed by dcb1ff12)
+14035fae Sound chain: every Variants row shows for modelled strings            (item 1)
+34a92ad2 Strings: strike and tone knobs greyed while recorded plucks play      (item 8)
+03b4d75f Dialog lock: a note says a file dialog is open                        (item 4)
+766e112a File dialogs and plugin editors stay in front of the app              (item 5)
+29af0e75 Plugin blocks: a Mix knob blends the plugin with the dry sound        (item 2)
+344a3b16 Sound chain: a saved tone's rename and delete always show             (owner note)
+d61c0703 Found plugins: the side panels' table style, grouped by category      (item 3)
+```
+
+Notes per item:
+
+- **6** `shortcuts.rs`: `column_widths` gives command/keys/buttons widths; the header
+  cells set them. No snapshot (test: `the_shortcut_table_spans_the_window`).
+- **1** `sound_chain.rs`: `STRINGS_EDITOR_HEIGHT` 320 for a track played by modelled
+  strings (EQ chains keep 430); `min_scrolled_height` on the knob area so a growing
+  window does not flash a scroll bar. The window is 70 px taller for string tracks.
+- **8** `string_sound.rs`: `sound_knobs(.., recorded)`; split into `strike_knobs`,
+  `palm_knobs`, `bridge_knob`, `output_filter_knobs`, `level_knob`; `knob_row(enabled)`.
+  Three track panel tests and one app test now dial the palm mute (pick position is
+  greyed for the electric's recorded pick). Test:
+  `strike_and_tone_knobs_grey_while_recorded_plucks_play`.
+- **4** `app/mod.rs` `dialog_lock_sheet`: a popup note near the bottom and the same text
+  as the sheet's tooltip; cursor "not allowed". Raising the dialog on a click is left to
+  the desktop: with item 5 the dialog is the app's child, which GNOME/KDE keep in front
+  and focus. Test: `the_locked_app_says_a_file_dialog_is_open`. Not checked by eye on a
+  real desktop.
+- **5** `tasks.rs` `set_dialog_parent` (rfd base dialog with the eframe window as parent,
+  refreshed each frame); `native_window_id` (X11 id or HWND) goes with `OpenEditor` to the
+  host (`wire.rs` u64, 0 = none), which calls `gui.set_transient` (`editor.rs`, unsafe,
+  SAFETY comment; `xtask/src/unsafe_check.rs` lists `src/editor.rs`; design note updated).
+  **Owner check:** on native Wayland (the usual Linux desktop) the app has no X11 id, so
+  plugin editors still float on their own; under X11 (`WINIT_UNIX_BACKEND=x11`) and on
+  Windows they should stay above the app. No setting was added (the handover said
+  "maybe"); add one if the owner wants editors free. File dialogs should now stay in
+  front on Wayland too (xdg-foreign): please check on GNOME/KDE.
+- **2** `gscore-guitar/src/external.rs` `Instance` (block + dry ring), `chain_run.rs`
+  passes `settings.impulse.mix` (the place's mix, 1 for every plugin block made or saved
+  before). Plugin view: a Mix knob under the plugin's name (`plugin_view.rs` `mix_knob`).
+  Tests: `the_mix_blends_the_block_with_the_dry_sound`,
+  `the_dry_sound_waits_for_a_late_block`,
+  `turning_the_mix_down_while_playing_finds_the_dry_sound_ready`,
+  `the_mix_knob_blends_a_plugin_with_the_dry_sound`. Not heard on the real machine yet.
+- **Owner note "trash can and rename icon missing"**: they showed only for a saved tone
+  chosen or saved inside the window. `working_tone` now also takes the saved tone the
+  track plays or was dialed in from (so Save also writes over it then). Test:
+  `a_saved_tone_chosen_in_the_track_panel_has_its_rename_and_delete_in_the_window`.
+- **3** `plugin_list.rs`: `CATEGORIES` maps CLAP features to groups; rows painted like
+  `table.rs` (one surface, soft lines, hover), group headers from
+  `tone_picker::group_header` (now `pub(super)`), folded groups kept in egui temp data.
+  Tests: `plugins_are_grouped_by_their_clap_features`,
+  `the_found_plugins_table_matches_its_snapshot`.
+
+**Snapshots for the owner to look at** (regenerated with `UPDATE_SNAPSHOTS=1`):
+
+- changed by item 1 (string tracks' window taller): `mixer_stomp_track`,
+  `sound_chain_add_menu`, `sound_chain_cab`, `sound_chain_delay`, `sound_chain_dragging`,
+  `sound_chain_pickup`, `sound_chain_room`, `sound_chain_strike_bass`,
+  `sound_chain_strings`;
+- `note_tools` (the chain row's taller icons from dcb1ff12, not updated then);
+- new: `sound_chain_strike_recorded` (item 8), `plugin_list_table` (item 3).
+
+Still open:
+
+- **Item 7 / P3 VST3**: not started. Recheck the VST 3 SDK license first; `vst3` crate
+  0.3.0 (MIT OR Apache-2.0). The unsafe file list will grow again.
+- P4 plugin instruments, P6 scaling checks, the mixer stomp box editor entry, plugins on
+  drum parts/buses/master, the effect chooser's "none found" state (unchanged).
+- The owner's ear: the Mix knob, and the earlier inaudible-playback/repeated-stop cases.

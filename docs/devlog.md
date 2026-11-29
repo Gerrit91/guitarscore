@@ -7957,3 +7957,25 @@ saved sounds get their kind's style.
   expected ones were lost, and waiting for them would keep playback behind for good (each
   block of silence advances the expectation by exactly one block, the same rate the host
   sends). It jumps to the block that is current; `seq_turn` is unit-tested.
+
+## 2026-11-29 (plugins, session 4): the owner's approved UX list
+
+- Shortcuts window: the table spans the window (header cells set the column widths).
+- Sound chain: a track played by modelled strings gets a taller knob area (320, every
+  Variants row of a bass shows); the knob area asks for its full height at once.
+- Strings: with recorded plucks the strike knobs (pick position, spots, hardness,
+  roundness, pick noise, attack pitch) and the output's low cut, tone and resonance are
+  greyed in their own row with a note; palm mute, palm bridge, bridge and level stay.
+- File dialogs: a note on the lock sheet says a dialog is open; every dialog has the app
+  window as its rfd parent (portal + xdg-foreign on Wayland), so the desktop keeps it in
+  front. Plugin editors become the app window's transient (CLAP `gui.set_transient`) when
+  the app has an X11 window or an HWND; a second unsafe block in
+  `gscore-plugin/src/editor.rs` (xtask allows the file). Native Wayland: no id, editors
+  float as before.
+- Plugin blocks: a Mix knob (default 1). Below 1 the chain blends the plugin with a dry
+  copy delayed by the plugin's latency (ring of 8192 + 256 frames made with the chain).
+- Saved tones: rename and delete beside the save buttons show for the saved tone the
+  track plays or was dialed in from, not only one chosen in the window.
+- Found plugins: the side panels' table style, folding groups by CLAP features.
+- Open: VST3 (P3) not started; P4, P6, mixer stomp box editor, plugins on drum parts,
+  buses and the master.
