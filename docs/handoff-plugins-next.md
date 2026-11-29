@@ -185,7 +185,10 @@ Four snapshots updated: the owner should look at them (sound_chain_strings,
 sound_chain_strike_bass, sound_chain_add_menu, mixer_stomp_track). Full `cargo xtask ci`
 was not run after the last commits; app, plugin and audio tests and clippy pass.
 
-Open from the owner's notes (in his words where useful):
+Open from the owner's notes (in his words where useful). **Owner, 2026-11-29: "Yes, I want
+all of your points that you wrote up"**: every item below is approved, the Mix knob in
+item 2 included (dry/wet on every plugin block, default 100 % wet). Done since: the track
+panel's chain row icons and mute toggle are as tall as the block's row (13 snapshots).
 
 1. **Variants table height**: in `sound_chain_strings` only the first row shows; the
    "Computed" row looks cut off by the window's height. Check by eye; make the window grow

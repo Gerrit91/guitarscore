@@ -819,7 +819,7 @@ fn chain_row(ui: &mut egui::Ui, place: usize, block: &BlockSetting, actions: &mu
     let title = block.choice.label();
     ui.horizontal(|ui| {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if icons::button(
+            if icons::toolbar_button(
                 ui,
                 Icon::Delete,
                 &format!("Remove block {}", place.saturating_add(1)),
@@ -830,7 +830,8 @@ fn chain_row(ui: &mut egui::Ui, place: usize, block: &BlockSetting, actions: &mu
                 actions.remove = Some(place);
             }
             let mute = ui
-                .add(style::mute_button(block.bypass))
+                // As tall as the block's own button and the icons beside it.
+                .add_sized(icons::BUTTON, style::mute_button(block.bypass))
                 .on_hover_text(if block.bypass {
                     "This block is bypassed: click to hear it again"
                 } else {
@@ -846,7 +847,7 @@ fn chain_row(ui: &mut egui::Ui, place: usize, block: &BlockSetting, actions: &mu
             // chain window and the board's menu open).
             if block.choice == BlockChoice::Plugin
                 && block.plugin.is_some()
-                && icons::button(
+                && icons::toolbar_button(
                     ui,
                     Icon::WindowRestore,
                     &format!(
