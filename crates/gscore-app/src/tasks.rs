@@ -1553,7 +1553,11 @@ fn export_stems(
             audio,
             &track_models,
             &chains,
-            &gscore_audio::BusChoices::default(),
+            // The song's loudness gain too, so the stems add up to the mix.
+            &gscore_audio::BusChoices {
+                loudness_db: audio.buses.loudness_db,
+                ..gscore_audio::BusChoices::default()
+            },
             gscore_audio::StemPart::Tracks,
         )?;
         written = written.saturating_add(1);
@@ -1580,6 +1584,7 @@ fn export_stems(
             chorus: None,
             master: None,
             comp_sends: audio.buses.comp_sends.clone(),
+            loudness_db: audio.buses.loudness_db,
         };
         if label == reverb {
             buses.reverb = Some(choice.clone());

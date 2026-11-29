@@ -5104,3 +5104,45 @@ fn the_song_tab_keeps_its_window_size_and_its_buttons_in_view_with_long_notes() 
     assert!(done.top() > notes.bottom(), "{done:?} under {notes:?}");
     assert!(done.bottom() < 700.0, "in the window: {done:?}");
 }
+
+#[test]
+fn an_open_song_is_measured_plays_levelled_and_the_setting_turns_it_off() {
+    let mut harness = app_with(Some(testdata("basic/note_lengths.gp")));
+    let dir = std::env::temp_dir().join(format!("gscore-loudness-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let font = dir.join("sine.sf2");
+    std::fs::write(&font, gscore_audio::testing::sine_soundfont("Sine")).unwrap();
+    harness.state_mut().playback_mut().use_soundfont(font);
+    harness.state_mut().measure_song_loudness_in_tests();
+    // Measured in the background; the gain then plays.
+    let started = Instant::now();
+    while harness.state().song_loudness_gain() == 0.0 {
+        assert!(
+            started.elapsed() < Duration::from_secs(180),
+            "the measurement timed out"
+        );
+        harness.step();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let gain = harness.state().song_loudness_gain();
+    let (low, high) = gscore_audio::LOUDNESS_RANGE_DB;
+    assert!((low..=high).contains(&gain), "{gain}");
+    // The setting says what was measured, and turning it off plays the song as it is.
+    harness.get_by_label("File").click();
+    harness.run();
+    harness.get_by_label("Settings… ctrl+,").click();
+    harness.run();
+    harness.get_by_label("Audio I/O").click();
+    harness.run();
+    harness.get_by_label_contains("This song measures");
+    // The last setting of the tab: scrolled to first.
+    harness
+        .get_by_label("Even out song loudness")
+        .scroll_to_me();
+    harness.run();
+    harness.get_by_label("Even out song loudness").click();
+    harness.run();
+    assert!(!harness.state().settings().auto_loudness);
+    assert_eq!(harness.state().song_loudness_gain(), 0.0);
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -247,7 +247,7 @@ pub(super) fn measure_phrase(
         .iter()
         .chain(&right)
         .fold(0.0_f32, |peak, s| peak.max(s.abs()));
-    let lufs = super::mix::integrated_loudness(&left, &right, RATE as f32).unwrap_or(SILENT_DB);
+    let lufs = gscore_audio::integrated_loudness(&left, &right, RATE).unwrap_or(SILENT_DB);
     Ok(PhraseMeasurement {
         lufs,
         peak_db: 20.0 * peak.max(1e-9).log10(),

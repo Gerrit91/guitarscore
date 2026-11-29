@@ -939,6 +939,9 @@ pub struct Settings {
     /// Whether sound chains may hold plugins (CLAP and later VST3; M24; desktop only).
     /// The key stays `plugins` so settings files from the CLAP-only days load unchanged.
     pub plugins: bool,
+    /// Whether every song plays at about the same loudness (Settings › Audio I/O, on by
+    /// default; desktop only): its measured loudness sets a playback and export gain.
+    pub auto_loudness: bool,
     /// Folders the user added to look for plugins in, one list for every format: searched
     /// before the standard folders (CLAP's, and VST3's once VST3 is hosted).
     pub plugin_folders: Vec<PathBuf>,
@@ -1056,6 +1059,7 @@ impl Default for Settings {
             prefer_synth: true,
             modelled_guitars: true,
             plugins: true,
+            auto_loudness: true,
             plugin_folders: Vec::new(),
             hidden_plugins: Vec::new(),
             last_dialog_dir: None,
@@ -1639,6 +1643,20 @@ mod tests {
                 .count(),
             1
         );
+    }
+
+    #[test]
+    fn the_song_loudness_setting_is_on_by_default_and_round_trips() {
+        // A settings file from before the setting turns it on.
+        let old: Settings = serde_json::from_str(r#"{"plugins":true}"#).expect("deserialize");
+        assert!(old.auto_loudness);
+        let off = Settings {
+            auto_loudness: false,
+            ..Settings::default()
+        };
+        let text = serde_json::to_string(&off).expect("serialize");
+        let back: Settings = serde_json::from_str(&text).expect("deserialize");
+        assert!(!back.auto_loudness);
     }
 
     #[test]

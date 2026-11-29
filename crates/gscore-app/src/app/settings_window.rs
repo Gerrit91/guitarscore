@@ -561,6 +561,7 @@ impl GuitarScoreApp {
         self.sample_rate_choice(ui);
         self.guitar_sound(ui);
         self.plugins_section(ui);
+        self.song_loudness_setting(ui);
         ui.separator();
         ui.heading("Input");
         self.midi_input_settings(ui);

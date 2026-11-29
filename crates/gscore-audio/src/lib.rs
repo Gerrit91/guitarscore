@@ -18,9 +18,11 @@ mod click;
 mod compensation;
 mod guitars;
 mod limiter;
+mod loudness;
+pub use loudness::{LoudnessMeter, RenderChoices, integrated_loudness, measure_loudness};
 mod meters;
 mod mixer;
-pub use mixer::Bus;
+pub use mixer::{Bus, LOUDNESS_RANGE_DB};
 
 /// The kit part a General MIDI drum note is mixed in: 0 kick, 1 snare, 2 hi-hat, 3 toms,
 /// 4 cymbals, 5 the rest (the order of a drum track's parts).
@@ -124,6 +126,14 @@ fn is_test_binary(path: &std::path::Path) -> bool {
 /// Whether this process is a test: the internal synthesizer then renders every callback
 /// exactly as the app does (the engine, clock, meters and timing stay exercised) but writes
 /// silence to the device, so a test run does not play through the owner's speakers.
+/// Whether this process is a test binary (`cargo test`): the app then leaves out work
+/// that only a person needs and that would slow every test down (measuring each song's
+/// loudness), unless a test asks for it.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn in_test_binary() -> bool {
+    silent_output()
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn silent_output() -> bool {
     std::env::current_exe().is_ok_and(|path| is_test_binary(&path))

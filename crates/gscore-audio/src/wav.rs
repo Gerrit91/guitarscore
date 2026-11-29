@@ -94,6 +94,9 @@ pub struct BusChoices {
     pub master: Option<BusChoice>,
     /// Each track's Comp send (its song index, 0-127).
     pub comp_sends: Vec<(usize, u8)>,
+    /// The song's loudness gain (dB, 0: none), before the master's chain: what playback
+    /// applies so every song plays about as loud (Settings › Audio I/O).
+    pub loudness_db: f32,
 }
 
 /// What a stem leaves in its file: the tracks' own sound, or only the mixer's buses.
@@ -165,7 +168,51 @@ pub fn write_wav_part_with(
         .and_then(|bytes| u32::try_from(bytes).ok())
         .ok_or_else(|| PlayError::Device("the song is too long for a WAV file".to_owned()))?;
     write_header(&mut writer, sample_rate, data_bytes)?;
+    let choices = crate::loudness::RenderChoices {
+        models,
+        track_models,
+        chains,
+        trims,
+        rooms,
+        parts,
+        buses,
+    };
+    let written = render_part_with(sequence, bank, sample_rate, &choices, part, &mut |l, r| {
+        writer
+            .write_all(&sample(l).to_le_bytes())
+            .and_then(|()| writer.write_all(&sample(r).to_le_bytes()))
+            .map_err(|e| PlayError::Device(format!("cannot write the WAV file: {e}")))
+    })?;
+    writer
+        .flush()
+        .map_err(|e| PlayError::Device(format!("cannot write the WAV file: {e}")))?;
+    Ok(WavInfo {
+        sample_rate,
+        frames: written,
+    })
+}
 
+/// Renders `sequence` offline with `choices` and hands every frame (left, right) to
+/// `out`, from the song's first frame to a little after its last note. An error from
+/// `out` ends the render. Returns how many frames were handed over.
+pub(crate) fn render_part_with(
+    sequence: &Sequence,
+    bank: &SoundBank,
+    sample_rate: u32,
+    choices: &crate::loudness::RenderChoices<'_>,
+    part: StemPart,
+    out: &mut dyn FnMut(f32, f32) -> Result<(), PlayError>,
+) -> Result<u64, PlayError> {
+    let crate::loudness::RenderChoices {
+        models,
+        track_models,
+        chains,
+        trims,
+        rooms,
+        parts,
+        buses,
+    } = *choices;
+    let frames = frames_for(sequence, sample_rate)?;
     let mut engine = SynthEngine::new(bank, sample_rate)?;
     engine.set_dry(part == StemPart::Tracks);
     for &(kind, model) in models {
@@ -234,6 +281,8 @@ pub fn write_wav_part_with(
     for &(track, value) in &buses.comp_sends {
         engine.set_comp_send(track, value);
     }
+    // The song's loudness gain, from the first frame on (no glide in a file).
+    engine.set_loudness_gain(buses.loudness_db, false);
     engine.load(std::sync::Arc::new(sequence.clone()));
     engine.play();
     let mut left = [0.0_f32; BLOCK];
@@ -268,21 +317,12 @@ pub fn write_wav_part_with(
             }
             let l = left.get(index).copied().unwrap_or(0.0);
             let r = right.get(index).copied().unwrap_or(0.0);
-            writer
-                .write_all(&sample(l).to_le_bytes())
-                .and_then(|()| writer.write_all(&sample(r).to_le_bytes()))
-                .map_err(|e| PlayError::Device(format!("cannot write the WAV file: {e}")))?;
+            out(l, r)?;
             written = written.saturating_add(1);
         }
         rendered = rendered.saturating_add(count as u64);
     }
-    writer
-        .flush()
-        .map_err(|e| PlayError::Device(format!("cannot write the WAV file: {e}")))?;
-    Ok(WavInfo {
-        sample_rate,
-        frames: written,
-    })
+    Ok(written)
 }
 
 /// How many frames the rendered song takes, tail included.

@@ -47,6 +47,12 @@ use crate::synth::BLOCK;
 
 /// MIDI channels of the synthesizer.
 pub(crate) const CHANNELS: usize = 16;
+/// The most a song's loudness gain may turn it down or up, dB: a nearly silent song is
+/// not blown up into noise, a very loud one not pushed into the floor.
+pub const LOUDNESS_RANGE_DB: (f32, f32) = (-12.0, 12.0);
+/// How long a new loudness gain takes to settle (the time constant, seconds): slow
+/// enough to be no jump, quick enough to be done within a bar.
+const LOUDNESS_GLIDE_SECONDS: f32 = 0.4;
 /// The tracks of a sequence that get a strip (a song has at most a few dozen).
 pub(crate) const MAX_STRIPS: usize = 64;
 
@@ -240,6 +246,11 @@ pub(crate) struct Mixer {
     /// The master's chain, after the tracks and buses and before its fader.
     master_chain: Option<Box<Chain>>,
     master_peak: Peak,
+    /// The song's loudness gain before the master's chain (linear): the one asked for,
+    /// the one applied now (gliding toward it), and how far it glides each frame.
+    loudness_target: f32,
+    loudness: f32,
+    loudness_glide: f32,
     /// A strip's signal on its way through, and a drum strip's parts summed.
     work: [[f32; BLOCK]; 2],
     parts_work: [[f32; BLOCK]; 2],
@@ -305,12 +316,51 @@ impl Mixer {
             dry: true,
             master_chain: None,
             master_peak: Peak::default(),
+            loudness_target: 1.0,
+            loudness: 1.0,
+            loudness_glide: 1.0
+                - (-1.0 / (LOUDNESS_GLIDE_SECONDS * sample_rate.max(1) as f32)).exp(),
             work: [[0.0; BLOCK]; 2],
             parts_work: [[0.0; BLOCK]; 2],
             meters: Arc::new(Meters::default()),
             ballistics: Ballistics::new(sample_rate, BLOCK),
             compensation: (0..MAX_STRIPS).map(|_| Delay::default()).collect(),
             latency: 0,
+        }
+    }
+
+    /// The song's loudness gain in dB (clamped to [`LOUDNESS_RANGE_DB`]; NaN is 0), on
+    /// the sum of the tracks and buses before the master's chain. With `glide` it moves
+    /// there over about [`LOUDNESS_GLIDE_SECONDS`] (a new measurement while playing is
+    /// no jump), otherwise at once (a file's first frame).
+    pub(crate) fn set_loudness_gain(&mut self, db: f32, glide: bool) {
+        let db = if db.is_finite() { db } else { 0.0 };
+        let (low, high) = LOUDNESS_RANGE_DB;
+        self.loudness_target = 10.0_f32.powf(db.clamp(low, high) / 20.0);
+        if !glide {
+            self.loudness = self.loudness_target;
+        }
+    }
+
+    /// Applies the loudness gain to one block of the mix.
+    fn apply_loudness(&mut self, left: &mut [f32], right: &mut [f32]) {
+        let target = self.loudness_target;
+        if self.loudness == target {
+            if target != 1.0 {
+                for sample in left.iter_mut().chain(right.iter_mut()) {
+                    *sample *= target;
+                }
+            }
+            return;
+        }
+        for (l, r) in left.iter_mut().zip(right.iter_mut()) {
+            self.loudness += (target - self.loudness) * self.loudness_glide;
+            *l *= self.loudness;
+            *r *= self.loudness;
+        }
+        // Close enough is there: the plain multiply above takes over.
+        if (self.loudness - target).abs() < 1e-4 {
+            self.loudness = target;
         }
     }
 
@@ -748,6 +798,9 @@ impl Mixer {
         for bus in Bus::ALL {
             self.mix_bus(bus, frames, left, right);
         }
+        // The song's loudness gain comes first, so the master's compressor hears every
+        // song at about the same level.
+        self.apply_loudness(left, right);
         // The master's chain hears the sum of the tracks and buses (never the metronome's
         // click: that is added after this, so a limiter here does not pump with it).
         if let Some(chain) = &mut self.master_chain {

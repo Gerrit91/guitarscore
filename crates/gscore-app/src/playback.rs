@@ -410,6 +410,9 @@ pub struct Playback {
     pending_preview: Option<Arc<Sequence>>,
     /// Plugins in the chains (M24, experimental).
     plugins: crate::plugins::Plugins,
+    /// The open song's loudness gain (dB) before the master's chain, for playback and
+    /// export (see `app::song_loudness`).
+    loudness_db: f32,
 }
 
 impl Default for Playback {
@@ -473,6 +476,7 @@ impl Default for Playback {
             monitor: None,
             pending_preview: None,
             plugins: crate::plugins::Plugins::default(),
+            loudness_db: 0.0,
         }
     }
 }
@@ -987,6 +991,7 @@ impl Playback {
             self.send_master_chain();
             self.send_comp_sends();
             self.send_trims();
+            self.send_loudness_gain();
         }
         Ok(())
     }

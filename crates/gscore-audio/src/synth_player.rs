@@ -377,6 +377,12 @@ impl SynthPlayer {
         self.send(Command::MasterChainSettings(knobs))
     }
 
+    /// The song's loudness gain in dB (within [`crate::LOUDNESS_RANGE_DB`]) before the
+    /// master's chain; it glides there, so a new value is no jump.
+    pub fn set_loudness_gain(&self, db: f32) -> Result<(), PlayError> {
+        self.send(Command::LoudnessGain(db))
+    }
+
     /// Gives `part` of the song's drum track `track` the chain `spec` with `settings`,
     /// prepared on the synth's own thread, then heard. An empty chain removes it.
     pub fn set_part_chain(

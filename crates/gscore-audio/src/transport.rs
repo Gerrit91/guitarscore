@@ -83,6 +83,8 @@ pub(crate) enum Command {
     TrackRoomSend(usize, u8),
     /// A drum part's send into its kit's room (0-127).
     PartRoom(usize, usize, u8),
+    /// The song's loudness gain before the master's chain, dB (it glides there).
+    LoudnessGain(f32),
 }
 
 /// Where a transport's events go.
@@ -245,7 +247,8 @@ impl Transport {
             | Command::TrackRoom(..)
             | Command::TrackRoomSettings(..)
             | Command::TrackRoomSend(..)
-            | Command::PartRoom(..) => {}
+            | Command::PartRoom(..)
+            | Command::LoudnessGain(..) => {}
         }
         None
     }

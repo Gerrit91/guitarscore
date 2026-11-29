@@ -6,7 +6,8 @@
 //! loudness of ITU-R BS.1770 (K-weighted, gated), in LUFS, so a distorted guitar that
 //! holds its level is weighed against a drum kit that only peaks as a listener hears it.
 //!
-//! This runs only in the tool (the `tones` example), never in the application.
+//! This runs only in the tool (the `tones` example); the loudness meter is
+//! `gscore_audio`'s, the one the app's automatic song loudness uses.
 
 use std::path::PathBuf;
 
@@ -28,6 +29,8 @@ pub(super) struct MixArgs {
     /// Render only the drum tracks alone (and the whole mix): the drum bus and the master
     /// are tuned in minutes instead of a quarter of an hour.
     drums_only: bool,
+    /// Render no track alone: only the whole mix, plain and levelled.
+    mix_only: bool,
     /// Only this track (1-based, as printed).
     track: Option<usize>,
     /// Also write each rendering into this folder, to listen to it.
@@ -53,6 +56,7 @@ pub(super) fn parse_mix(args: &[String]) -> Result<MixArgs, String> {
             }
             "--own-volumes" => mix.own_volumes = true,
             "--drums-only" => mix.drums_only = true,
+            "--mix-only" => mix.mix_only = true,
             "--track" => {
                 let text = next_value(&mut rest, argument)?;
                 let track: usize = text
@@ -102,7 +106,10 @@ pub(super) fn run_mix(args: MixArgs) -> Result<(), String> {
             let drums = song
                 .track(TrackIndex::new(track))
                 .is_some_and(|view| view.is_percussion());
-            if (args.drums_only && !drums) || args.track.is_some_and(|only| only != track + 1) {
+            if args.mix_only
+                || (args.drums_only && !drums)
+                || args.track.is_some_and(|only| only != track + 1)
+            {
                 continue;
             }
             let mut only = song.clone();
@@ -111,8 +118,14 @@ pub(super) fn run_mix(args: MixArgs) -> Result<(), String> {
                     .set_track_mute(TrackIndex::new(other), other != track)
                     .map_err(|e| e.to_string())?;
             }
-            let (left, right, label) =
-                render(&only, &bank, machine.as_ref(), args.seconds, Some(track))?;
+            let (left, right, label) = render(
+                &only,
+                &bank,
+                machine.as_ref(),
+                args.seconds,
+                Some(track),
+                &|buses| buses,
+            )?;
             print_line(&format!("{:>2} {name}", track + 1), &label, &left, &right);
             if let Some(dir) = &args.out {
                 write_out(dir, &format!("{:02}-{name}", track + 1), &left, &right)?;
@@ -121,10 +134,53 @@ pub(super) fn run_mix(args: MixArgs) -> Result<(), String> {
         if args.track.is_some() {
             continue;
         }
-        let (left, right, _) = render(&song, &bank, machine.as_ref(), args.seconds, None)?;
+        let (left, right, _) = render(
+            &song,
+            &bank,
+            machine.as_ref(),
+            args.seconds,
+            None,
+            &|buses| buses,
+        )?;
         print_line("   the whole mix", "", &left, &right);
         if let Some(dir) = &args.out {
             write_out(dir, "mix", &left, &right)?;
+        }
+        // As the app's automatic song loudness plays it: measured without the master's
+        // chain, then the gain before it.
+        let (left, right, _) = render(
+            &song,
+            &bank,
+            machine.as_ref(),
+            args.seconds,
+            None,
+            &|buses| gscore_audio::BusChoices {
+                master: None,
+                ..buses
+            },
+        )?;
+        let measured = gscore_audio::integrated_loudness(&left, &right, RATE)
+            .map_or(crate::app::Loudness::Silent, crate::app::Loudness::Lufs);
+        let gain = crate::app::loudness_gain_for(measured);
+        let (left, right, _) = render(
+            &song,
+            &bank,
+            machine.as_ref(),
+            args.seconds,
+            None,
+            &|buses| gscore_audio::BusChoices {
+                loudness_db: gain,
+                ..buses
+            },
+        )?;
+        print_line(
+            "   the whole mix, levelled",
+            &format!("song loudness gain {gain:+.1} dB"),
+            &left,
+            &right,
+        );
+        if let Some(dir) = &args.out {
+            write_out(dir, "mix-levelled", &left, &right)?;
         }
     }
     Ok(())
@@ -160,6 +216,7 @@ fn render(
     machine: Option<&Settings>,
     seconds: Option<f32>,
     track: Option<usize>,
+    buses: &dyn Fn(gscore_audio::BusChoices) -> gscore_audio::BusChoices,
 ) -> Result<(Vec<f32>, Vec<f32>, String), String> {
     let mut playback = Playback::default();
     // As the app hands its settings to playback when it starts.
@@ -230,7 +287,7 @@ fn render(
         &trims,
         &playback.export_rooms(),
         &playback.export_parts(),
-        &playback.export_buses(),
+        &buses(playback.export_buses()),
     )
     .map_err(|e| e.to_string())?;
     let limit = seconds.map_or(usize::MAX, |s| (s * RATE as f32) as usize);
@@ -295,7 +352,7 @@ pub(super) fn decode_wav(wav: &[u8]) -> (Vec<f32>, Vec<f32>) {
 }
 
 fn print_line(name: &str, label: &str, left: &[f32], right: &[f32]) {
-    let lufs = integrated_loudness(left, right, RATE as f32);
+    let lufs = gscore_audio::integrated_loudness(left, right, RATE);
     let peak = left
         .iter()
         .chain(right)
@@ -315,105 +372,4 @@ fn print_line(name: &str, label: &str, left: &[f32], right: &[f32]) {
             String::new()
         }
     );
-}
-
-/// One biquad section (direct form I).
-struct Biquad {
-    b: [f32; 3],
-    a: [f32; 2],
-    x: [f32; 2],
-    y: [f32; 2],
-}
-
-impl Biquad {
-    fn run(&mut self, input: f32) -> f32 {
-        let out = self.b[0] * input + self.b[1] * self.x[0] + self.b[2] * self.x[1]
-            - self.a[0] * self.y[0]
-            - self.a[1] * self.y[1];
-        self.x = [input, self.x[0]];
-        self.y = [out, self.y[0]];
-        out
-    }
-}
-
-/// BS.1770's K-weighting at `rate`: a high shelf (+4 dB above about 1.5 kHz, the head)
-/// and a high pass at about 38 Hz.
-fn k_weighting(rate: f32) -> [Biquad; 2] {
-    use std::f32::consts::PI;
-    // The filter design of the standard's reference code (pyloudnorm, libebur128).
-    let (f0, gain_db, q) = (1_681.974_5_f32, 3.999_843_8_f32, 0.707_175_25_f32);
-    let k = (PI * f0 / rate).tan();
-    let vh = 10.0_f32.powf(gain_db / 20.0);
-    let vb = vh.powf(0.499_666_8);
-    let a0 = 1.0 + k / q + k * k;
-    let shelf = Biquad {
-        b: [
-            (vh + vb * k / q + k * k) / a0,
-            2.0 * (k * k - vh) / a0,
-            (vh - vb * k / q + k * k) / a0,
-        ],
-        a: [2.0 * (k * k - 1.0) / a0, (1.0 - k / q + k * k) / a0],
-        x: [0.0; 2],
-        y: [0.0; 2],
-    };
-    let (f0, q) = (38.135_47_f32, 0.500_327_04_f32);
-    let k = (PI * f0 / rate).tan();
-    let a0 = 1.0 + k / q + k * k;
-    let high_pass = Biquad {
-        b: [1.0, -2.0, 1.0],
-        a: [2.0 * (k * k - 1.0) / a0, (1.0 - k / q + k * k) / a0],
-        x: [0.0; 2],
-        y: [0.0; 2],
-    };
-    [shelf, high_pass]
-}
-
-/// The integrated loudness of a stereo signal (LUFS), or `None` when it is silent.
-pub(super) fn integrated_loudness(left: &[f32], right: &[f32], rate: f32) -> Option<f32> {
-    let weigh = |channel: &[f32]| {
-        let [mut shelf, mut high_pass] = k_weighting(rate);
-        channel
-            .iter()
-            .map(|&s| {
-                let w = high_pass.run(shelf.run(s));
-                w * w
-            })
-            .collect::<Vec<f32>>()
-    };
-    let (l, r) = (weigh(left), weigh(right));
-    let block = (0.4 * rate) as usize;
-    let step = block / 4;
-    if l.len() < block || step == 0 {
-        return None;
-    }
-    let mut powers = Vec::new();
-    let mut start = 0;
-    while start + block <= l.len() {
-        let window = start..start + block;
-        let sum: f64 = l
-            .get(window.clone())
-            .unwrap_or_default()
-            .iter()
-            .zip(r.get(window).unwrap_or_default())
-            .map(|(a, b)| f64::from(*a) + f64::from(*b))
-            .sum();
-        powers.push(sum / block as f64);
-        start += step;
-    }
-    let loudness = |power: f64| -0.691 + 10.0 * power.max(1e-20).log10();
-    let mean = |blocks: &[f64]| blocks.iter().sum::<f64>() / blocks.len().max(1) as f64;
-    let absolute: Vec<f64> = powers
-        .into_iter()
-        .filter(|&p| loudness(p) > -70.0)
-        .collect();
-    if absolute.is_empty() {
-        return None;
-    }
-    let relative_gate = loudness(mean(&absolute)) - 10.0;
-    let gated: Vec<f64> = absolute
-        .iter()
-        .copied()
-        .filter(|&p| loudness(p) > relative_gate)
-        .collect();
-    Some(loudness(mean(&gated)) as f32)
 }

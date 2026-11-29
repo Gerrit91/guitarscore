@@ -382,6 +382,12 @@ impl SynthEngine {
         self.mixer.set_master_chain_settings(knobs);
     }
 
+    /// The song's loudness gain in dB (within [`crate::LOUDNESS_RANGE_DB`]) on the mix
+    /// before the master's chain: gliding there with `glide`, else at once.
+    pub fn set_loudness_gain(&mut self, db: f32, glide: bool) {
+        self.mixer.set_loudness_gain(db, glide);
+    }
+
     /// Mutes or unmutes `part` of the song's drum track `track`, heard at once.
     pub fn set_part_mute(&mut self, track: usize, part: usize, muted: bool) {
         self.mixer.set_part_mute(track, part, muted);
@@ -558,6 +564,10 @@ impl SynthEngine {
             }
             Command::PartRoom(track, part, value) => {
                 self.mixer.set_part_room(track, part, value);
+                return None;
+            }
+            Command::LoudnessGain(db) => {
+                self.set_loudness_gain(db, true);
                 return None;
             }
             // A monitored note on a track the strings play goes to its string; any other

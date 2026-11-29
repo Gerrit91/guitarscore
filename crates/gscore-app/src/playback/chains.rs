@@ -1284,7 +1284,61 @@ impl Playback {
                 }),
             // Each track's Comp send, once the mixer has them (step 5).
             comp_sends: Vec::new(),
+            loudness_db: self.loudness_db,
         }
+    }
+
+    /// Sets the open song's loudness gain (dB) before the master's chain: playback glides
+    /// there, and audio export renders with it.
+    pub fn set_loudness_gain(&mut self, db: f32) {
+        let db = if db.is_finite() { db } else { 0.0 };
+        if (db - self.loudness_db).abs() > 1e-3 {
+            self.loudness_db = db;
+            self.send_loudness_gain();
+        }
+    }
+
+    /// The loudness gain playback has (dB).
+    pub fn loudness_gain(&self) -> f32 {
+        self.loudness_db
+    }
+
+    /// Gives the synthesizer the loudness gain (the browser's worklet has none yet).
+    pub(super) fn send_loudness_gain(&self) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(super::Active::Synth(player)) = &self.player {
+            let _ = player.set_loudness_gain(self.loudness_db);
+        }
+    }
+
+    /// A fingerprint of everything outside the song that shapes how it sounds (the
+    /// engines, string sounds and chains, drum parts, rooms and buses; not the master's
+    /// chain, which comes after the loudness gain): when it changes, the song is measured
+    /// again.
+    pub fn sound_fingerprint(&self) -> u64 {
+        use std::hash::{Hash as _, Hasher as _};
+        let mut hash = std::collections::hash_map::DefaultHasher::new();
+        format!(
+            "{:?}|{}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{}",
+            self.soundfont,
+            self.modelled_guitars,
+            self.track_engines,
+            self.string_sounds,
+            self.string_chains,
+            self.drum_parts,
+            self.track_drum_parts,
+            self.tones,
+            self.rse_tones,
+            self.comp_sends,
+            self.trims,
+            self.drum_rooms,
+            self.reverb_bus,
+            self.compressor_bus,
+            self.chorus_bus,
+            self.plugins_enabled(),
+        )
+        .hash(&mut hash);
+        hash.finish()
     }
 }
 

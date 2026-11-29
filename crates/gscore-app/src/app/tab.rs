@@ -29,6 +29,12 @@ impl TabId {
     pub(crate) fn number(self) -> u64 {
         self.0
     }
+
+    /// The tab id `number`, for tests that need one without a tab.
+    #[cfg(test)]
+    pub(crate) fn for_tests(number: u64) -> Self {
+        TabId(number)
+    }
 }
 
 /// One open song and the view state that belongs to it.

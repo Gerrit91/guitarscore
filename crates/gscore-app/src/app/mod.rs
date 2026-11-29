@@ -62,6 +62,8 @@ mod settings_page;
 mod settings_window;
 mod shape_editor;
 mod shortcuts;
+#[cfg(not(target_arch = "wasm32"))]
+mod song_loudness;
 mod song_state;
 mod sound_chain;
 mod staff_pickers;
@@ -108,6 +110,8 @@ use crate::tasks::Tasks;
 use tab::Tab;
 
 pub(crate) use files::Then;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use song_loudness::{Loudness, gain_for as loudness_gain_for};
 
 /// The GuitarScore application.
 #[derive(Debug)]
@@ -259,6 +263,9 @@ pub struct GuitarScoreApp {
     updates: updates::Updates,
     #[cfg(not(target_arch = "wasm32"))]
     desktop_menu: desktop_menu::DesktopMenu,
+    /// Every open song's measured loudness, and the gain it plays with.
+    #[cfg(not(target_arch = "wasm32"))]
+    loudness: song_loudness::SongLoudness,
 }
 
 /// A side panel's width: the remembered one (or `default`), in 200..`room`, whatever a
@@ -435,6 +442,8 @@ impl GuitarScoreApp {
             updates: updates::Updates::default(),
             #[cfg(not(target_arch = "wasm32"))]
             desktop_menu: desktop_menu::DesktopMenu::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            loudness: song_loudness::SongLoudness::default(),
         };
         app.playback
             .store_metronome_volume(app.settings.metronome_volume);
@@ -1114,6 +1123,9 @@ impl eframe::App for GuitarScoreApp {
         // ports and channels, other tones and other sends into the compressor bus, and
         // other mixer buses: hand them over when the open song is another or changed.
         self.sync_song_sound_if_changed();
+        // Every song about as loud: measured in the background, the gain to playback.
+        #[cfg(not(target_arch = "wasm32"))]
+        self.update_song_loudness(&ctx);
         // Settings changed in a plugin's own editor go into its track's tone.
         self.take_plugin_states();
         // Keep a loop of the selected measures going; a new selection turns it on.
