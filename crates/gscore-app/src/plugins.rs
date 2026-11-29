@@ -86,12 +86,36 @@ pub(crate) struct PluginView {
     pub(crate) latency: u32,
 }
 
+/// A plugin's format (CLAP or VST3).
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use gscore_plugin::Format as PluginFormat;
+
+/// A plugin's format, in the browser build (which hosts no plugins, so lists none).
+#[cfg(target_arch = "wasm32")]
+#[allow(dead_code)] // Never made: the browser finds no plugins.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PluginFormat {
+    Clap,
+    Vst3,
+}
+
+#[cfg(target_arch = "wasm32")]
+impl PluginFormat {
+    /// Its name, as the found-plugins table shows it.
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            PluginFormat::Clap => "CLAP",
+            PluginFormat::Vst3 => "VST3",
+        }
+    }
+}
+
 /// One installed plugin a block can hold.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Listed {
     pub(crate) library: PathBuf,
     /// CLAP or VST3 (shown in the found-plugins table).
-    pub(crate) format: gscore_plugin::Format,
+    pub(crate) format: PluginFormat,
     pub(crate) id: String,
     pub(crate) name: String,
     pub(crate) vendor: String,

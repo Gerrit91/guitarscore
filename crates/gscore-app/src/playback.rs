@@ -362,6 +362,7 @@ pub struct Playback {
     /// The plugin instrument of each track a plugin plays (M24, by song track), and the
     /// tracks the synthesizer was given one for.
     instruments: std::collections::BTreeMap<usize, crate::chain_settings::PluginBlock>,
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))] // no plugins in the browser
     instruments_sent: std::collections::BTreeSet<usize>,
     /// The mixer's reverb bus (a computed reverb or a room, all wet), its compressor bus
     /// (parallel compression) and its chorus bus, and what the synthesizer was last given
