@@ -27,6 +27,7 @@ const RATE: u32 = 48_000;
 #[derive(Default)]
 struct Recorder {
     notes: Arc<Mutex<Vec<(u64, InstrumentNote)>>>,
+    transports: Arc<Mutex<Vec<gscore_guitar::Transport>>>,
     frames: u64,
     sounding: usize,
     latency: u32,
@@ -54,6 +55,10 @@ impl Instrument for Recorder {
 
     fn latency(&self) -> u32 {
         self.latency
+    }
+
+    fn set_transport(&mut self, transport: gscore_guitar::Transport) {
+        self.transports.lock().unwrap().push(transport);
     }
 }
 
@@ -193,6 +198,26 @@ fn stopping_ends_the_instruments_notes() {
         out[64..].iter().all(|&s| s.abs() < 1e-6),
         "silent after the stop"
     );
+}
+
+#[test]
+fn an_instrument_follows_the_songs_tempo_position_and_bar() {
+    let recorder = Recorder::default();
+    let transports = Arc::clone(&recorder.transports);
+    let mut engine = engine_with(recorder, plugin_sequence(&a3()));
+    let _ = render(&mut engine, 1.0);
+    let seen = transports.lock().unwrap().clone();
+    let last = *seen.last().unwrap();
+    // The test song: 120 BPM in 4/4; one second is two quarter notes in.
+    assert!((last.bpm - 120.0).abs() < 1e-3, "{last:?}");
+    assert!(last.playing);
+    assert!((last.beats - 2.0).abs() < 0.05, "{last:?}");
+    assert_eq!((last.numerator, last.denominator, last.bar), (4, 4, 0));
+    assert!(seen.windows(2).all(|pair| pair[1].beats >= pair[0].beats));
+    engine.stop();
+    let _ = render(&mut engine, 0.05);
+    let stopped = *transports.lock().unwrap().last().unwrap();
+    assert!(!stopped.playing && stopped.beats < 0.01, "{stopped:?}");
 }
 
 #[test]

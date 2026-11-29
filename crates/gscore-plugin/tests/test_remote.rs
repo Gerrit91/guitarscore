@@ -35,6 +35,27 @@ fn play(effect: &mut RemoteEffect, blocks: usize) -> Vec<f32> {
 }
 
 #[test]
+fn a_plugin_that_changes_its_latency_is_restarted_and_its_new_latency_made_up() {
+    const LONG: u32 = 4;
+    let mut effect = RemoteEffect::start(&library_path(), ID, &[], CONFIG).unwrap();
+    assert_eq!(effect.latency(), 64 + PROCESS_LATENCY);
+    let _ = play(&mut effect, 20);
+    // It asks its host for a restart, after which it is 64 frames later.
+    effect.set_param(LONG, 1.0);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while effect.latency() != 128 + PROCESS_LATENCY && Instant::now() < deadline {
+        let _ = play(&mut effect, 10);
+    }
+    assert_eq!(effect.latency(), 128 + PROCESS_LATENCY);
+    assert_eq!(effect.failure(), None, "restarted in place, not failed");
+    // It goes on playing (the gain at its default of 1).
+    let out = play(&mut effect, 60);
+    let tail = &out[out.len() - 64 * 20..];
+    let good = tail.iter().filter(|&&s| (s - 0.5).abs() < 1e-6).count();
+    assert!(good * 10 >= tail.len() * 9, "{good} of {}", tail.len());
+}
+
+#[test]
 fn the_host_program_is_found() {
     let found = remote::host_program().unwrap();
     assert!(found.is_file(), "{}", found.display());
@@ -253,11 +274,19 @@ fn a_real_plugins_editor_does_not_stop_its_sound() {
             .iter()
             .any(|s| s.abs() > 1e-4)
     );
+    let above_before = windows_kept_above();
     effect
         .status()
         .open_editor("GuitarScore editor check", 1.0, None);
     std::thread::sleep(Duration::from_millis(800));
     assert_eq!(effect.status().editor(), Ok(true), "the editor opened");
+    // Without a parent window (the app on Wayland) the editor is kept above the others.
+    if let (Some(before), Some(after)) = (above_before, windows_kept_above()) {
+        assert!(
+            after > before,
+            "the editor is kept above: {before} -> {after}"
+        );
+    }
     assert_eq!(effect.failure(), None);
     // The tail still comes through after the editor opened.
     let after = play(&mut effect, 40);
@@ -268,6 +297,47 @@ fn a_real_plugins_editor_does_not_stop_its_sound() {
         effect.failure()
     );
     effect.status().close_editor();
+}
+
+/// How many of the window manager's client windows are kept above (`None` without a
+/// display).
+#[cfg(all(unix, not(target_os = "macos")))]
+fn windows_kept_above() -> Option<usize> {
+    use x11rb::connection::Connection;
+    use x11rb::protocol::xproto::{AtomEnum, ConnectionExt as _};
+    let (connection, screen) = x11rb::rust_connection::RustConnection::connect(None).ok()?;
+    let root = connection.setup().roots.get(screen)?.root;
+    let atom = |name: &[u8]| Some(connection.intern_atom(false, name).ok()?.reply().ok()?.atom);
+    let (list, state, above) = (
+        atom(b"_NET_CLIENT_LIST")?,
+        atom(b"_NET_WM_STATE")?,
+        atom(b"_NET_WM_STATE_ABOVE")?,
+    );
+    let windows: Vec<u32> = connection
+        .get_property(false, root, list, AtomEnum::WINDOW, 0, 4096)
+        .ok()?
+        .reply()
+        .ok()?
+        .value32()?
+        .collect();
+    Some(
+        windows
+            .into_iter()
+            .filter(|&window| {
+                connection
+                    .get_property(false, window, state, AtomEnum::ATOM, 0, 64)
+                    .ok()
+                    .and_then(|cookie| cookie.reply().ok())
+                    .and_then(|reply| reply.value32().map(|mut atoms| atoms.any(|a| a == above)))
+                    .unwrap_or(false)
+            })
+            .count(),
+    )
+}
+
+#[cfg(not(all(unix, not(target_os = "macos"))))]
+fn windows_kept_above() -> Option<usize> {
+    None
 }
 
 /// A real VST3 plugin's editor in the host process: the window opens there and the sound

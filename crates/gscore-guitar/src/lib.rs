@@ -50,7 +50,7 @@ pub use compressor::{BusAttack, BusRatio, BusRelease, CompModel, CompRatio, Comp
 pub use drive::DriveKnobs;
 pub use echo::{DelayKnobs, DelayNote, MAX_DELAY_SECONDS};
 pub use eq::{BANDS, BandShape, EqKnobs, EqResponse};
-pub use external::{External, ExternalBlock, ExternalSource};
+pub use external::{External, ExternalBlock, ExternalSource, Transport};
 pub use impulse::{ImpulseError, ImpulseResponse, MAX_SECONDS};
 pub use knobs::{BlockSettings, ImpulseKnobs, ReverbKnobs, RoomKnobs, knob_ranges};
 pub use measured_body::measured_body_response;

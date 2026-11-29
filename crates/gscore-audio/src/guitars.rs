@@ -364,6 +364,37 @@ impl Guitars {
             voice.set_level(1.0);
             // A live note's fret is not known: it counts as an open string.
             voice.set_open(0.0);
+            // Struck as the song's notes are: with a recorded pluck where the strings take
+            // them.
+            let slot_kind = self
+                .slots
+                .get(slot)
+                .copied()
+                .flatten()
+                .map(|slot| (self.model_for(slot), model_of(slot.kind)));
+            if let Some((model, instrument)) = slot_kind
+                && let Some((pluck, amplitude, speed)) =
+                    self.recorded
+                        .live_pluck(&model, instrument, note.key, note.velocity)
+            {
+                let colour = recorded::Recorded::colour(instrument, false);
+                if let Some(voice) = self.voices.get_mut(index) {
+                    voice.pluck_recorded_live(
+                        frequency(note.key, 0.0),
+                        amplitude,
+                        speed,
+                        pluck,
+                        colour,
+                    );
+                }
+                if let Some(playing) = self.playing.get_mut(index) {
+                    *playing = None;
+                }
+                return;
+            }
+            let Some(voice) = self.voices.get_mut(index) else {
+                return;
+            };
             voice.pluck(Pluck {
                 frequency: frequency(note.key, 0.0),
                 velocity: f32::from(note.velocity.min(127)) / 127.0,

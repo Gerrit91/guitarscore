@@ -25,7 +25,9 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use crate::wire::{FromHost, ToHost, read_frame, write_frame};
-use crate::{AudioConfig, Description, MAX_NOTES, Note, NoteKind, PluginError, PluginInfo};
+use crate::{
+    AudioConfig, Description, MAX_NOTES, Note, NoteKind, PluginError, PluginInfo, Transport,
+};
 
 /// Frames in one block sent to a host.
 pub const BLOCK: usize = 64;
@@ -109,6 +111,8 @@ struct Packet {
     params: Vec<(u32, f64)>,
     /// The notes played in it (an instrument's), their frames counted from its start.
     notes: Vec<Note>,
+    /// Where the song is at its start.
+    transport: Transport,
     /// The plugin forgets its sound before this block.
     reset: bool,
     /// The block is rendered offline (an export).
@@ -123,6 +127,7 @@ impl Packet {
             right: Vec::with_capacity(BLOCK),
             params: Vec::with_capacity(MAX_PARAMS),
             notes: Vec::with_capacity(MAX_NOTES),
+            transport: Transport::default(),
             reset: false,
             offline: false,
         }
@@ -130,7 +135,7 @@ impl Packet {
 }
 
 /// What the threads and the audio side share.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct Health {
     failed: AtomicBool,
     why: Mutex<Option<String>>,
@@ -144,6 +149,8 @@ struct Health {
     editor_error: Mutex<Option<String>>,
     /// Settings the plugin's editor changed, not taken by the app yet.
     state: Mutex<Option<Vec<u8>>>,
+    /// The plugin's own latency after a restart in its host (`u32::MAX`: as it started).
+    latency: std::sync::atomic::AtomicU32,
 }
 
 /// What the writer thread sends.
@@ -154,6 +161,22 @@ enum Outgoing {
     Command(ToHost),
     /// The effect is dropped: ask the host to quit and end.
     Stop,
+}
+
+impl Default for Health {
+    fn default() -> Self {
+        Self {
+            failed: AtomicBool::new(false),
+            why: Mutex::new(None),
+            sent: AtomicU64::new(0),
+            answered: AtomicU64::new(0),
+            closing: AtomicBool::new(false),
+            editor_open: AtomicBool::new(false),
+            editor_error: Mutex::new(None),
+            state: Mutex::new(None),
+            latency: std::sync::atomic::AtomicU32::new(u32::MAX),
+        }
+    }
 }
 
 impl Health {
@@ -271,6 +294,8 @@ pub struct RemoteEffect {
     frames_in: u64,
     /// Notes not sent yet, each with the frame (of `frames_in`) it is due at.
     notes: Vec<(u64, Note)>,
+    /// Where the song is, for the next block gathered.
+    transport: Transport,
 }
 
 impl RemoteEffect {
@@ -395,7 +420,13 @@ impl RemoteEffect {
             offline: false,
             frames_in: 0,
             notes: Vec::with_capacity(MAX_WAITING_NOTES),
+            transport: Transport::default(),
         })
+    }
+
+    /// Where the song is (tempo, position, time signature): sent with the next block.
+    pub fn set_transport(&mut self, transport: Transport) {
+        self.transport = transport;
     }
 
     /// Plays `note` (an instrument's) `at` frames after the start of the sound the next
@@ -408,9 +439,13 @@ impl RemoteEffect {
         }
     }
 
-    /// The frames its sound comes back late: the plugin's own latency and the pipeline's.
+    /// The frames its sound comes back late: the plugin's own latency and the pipeline's
+    /// (the plugin's new one after its host restarted it with another).
     pub fn latency(&self) -> u32 {
-        self.latency
+        match self.health.latency.load(Ordering::Acquire) {
+            u32::MAX => self.latency,
+            own => own.saturating_add(PROCESS_LATENCY),
+        }
     }
 
     /// Why the plugin stopped playing (it crashed, hung or failed), if it did.
@@ -505,6 +540,7 @@ impl RemoteEffect {
         packet.right.extend_from_slice(&self.gather.right);
         packet.params.clear();
         packet.params.append(&mut self.pending);
+        packet.transport = self.transport;
         packet.reset = std::mem::take(&mut self.reset);
         packet.offline = self.offline;
         self.gather.left.clear();
@@ -689,6 +725,7 @@ fn write_blocks(
         let message = ToHost::Process {
             params: std::mem::take(&mut packet.params),
             notes: std::mem::take(&mut packet.notes),
+            transport: packet.transport,
             left: std::mem::take(&mut packet.left),
             right: std::mem::take(&mut packet.right),
             offline: packet.offline,
@@ -747,6 +784,12 @@ fn read_blocks(
                 *health.state.lock().unwrap_or_else(PoisonError::into_inner) = Some(state);
                 continue;
             }
+            Ok(FromHost::Latency(latency)) => {
+                health
+                    .latency
+                    .store(latency.min(u32::MAX - 1), Ordering::Release);
+                continue;
+            }
             Ok(FromHost::Processed(Err(why))) => {
                 health.fail(format!("the plugin failed: {why}"));
                 return;
@@ -772,6 +815,7 @@ fn read_blocks(
             right,
             params: Vec::with_capacity(MAX_PARAMS),
             notes: Vec::with_capacity(MAX_NOTES),
+            transport: Transport::default(),
             reset: false,
             offline: false,
         };

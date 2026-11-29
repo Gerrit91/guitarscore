@@ -241,6 +241,14 @@ impl Processor {
         }
     }
 
+    /// Where the song is from the next block on (tempo, position, time signature).
+    pub fn set_transport(&mut self, transport: crate::Transport) {
+        match &mut self.inner {
+            Inner::Clap(processor) => processor.set_transport(transport),
+            Inner::Vst3(processor) => processor.set_transport(transport),
+        }
+    }
+
     /// Renders faster than real time (an export): the plugin is told it runs offline.
     pub fn set_offline(&mut self, offline: bool) {
         match &mut self.inner {

@@ -96,6 +96,7 @@ fn read_input(
                                 ToHost::Process {
                                     params,
                                     notes,
+                                    transport,
                                     left,
                                     right,
                                     offline,
@@ -103,6 +104,7 @@ fn read_input(
                                     let _ = queue.send(Work::Block {
                                         params,
                                         notes,
+                                        transport,
                                         left,
                                         right,
                                         offline,
@@ -140,6 +142,7 @@ enum Work {
     Block {
         params: Vec<(u32, f64)>,
         notes: Vec<crate::Note>,
+        transport: crate::Transport,
         left: Vec<f32>,
         right: Vec<f32>,
         offline: bool,
@@ -152,6 +155,9 @@ struct Running {
     effect: Effect,
     work: Sender<Work>,
     audio: JoinHandle<Processor>,
+    /// What it was activated with, and the latency last told the app.
+    config: crate::AudioConfig,
+    latency: u32,
     /// The settings last sent to the app.
     sent_state: Option<Vec<u8>>,
     checked: Instant,
@@ -188,6 +194,7 @@ impl Host {
             ToHost::Process {
                 params,
                 notes,
+                transport,
                 left,
                 right,
                 offline,
@@ -196,6 +203,7 @@ impl Host {
                     let _ = running.work.send(Work::Block {
                         params,
                         notes,
+                        transport,
                         left,
                         right,
                         offline,
@@ -277,6 +285,8 @@ impl Host {
             effect,
             work,
             audio,
+            config,
+            latency,
             sent_state: Some(state.to_vec()),
             checked: Instant::now(),
         });
@@ -289,7 +299,13 @@ impl Host {
         let Some(running) = &mut self.running else {
             return;
         };
-        let _ = running.effect.idle();
+        let requests = running.effect.idle();
+        if requests.restart || requests.latency_changed {
+            self.restart(output);
+        }
+        let Some(running) = &mut self.running else {
+            return;
+        };
         if !running.effect.editor_open() {
             return;
         }
@@ -303,6 +319,61 @@ impl Host {
             running.checked = Instant::now();
             send_state(running, output);
         }
+    }
+
+    /// Deactivates the plugin and activates it again (it asked to, or its latency changed
+    /// while it plays), between two blocks: the blocks sent meanwhile wait in the queue.
+    /// The app is told its new latency (its mixer makes up the new amount).
+    fn restart(&mut self, output: &Output) {
+        let Some(mut running) = self.running.take() else {
+            return;
+        };
+        // The reader waits while the queue is swapped (blocks keep their order).
+        let mut queue = self.work.lock().unwrap_or_else(PoisonError::into_inner);
+        *queue = None;
+        drop(running.work);
+        let Ok(processor) = running.audio.join() else {
+            drop(queue);
+            let _ = send(
+                output,
+                &FromHost::Processed(Err("the plugin's sound stopped while restarting".into())),
+            );
+            return;
+        };
+        running.effect.deactivate(processor);
+        let processor = match running.effect.activate(running.config) {
+            Ok(processor) => processor,
+            Err(error) => {
+                drop(queue);
+                let _ = send(output, &FromHost::Processed(Err(error.to_string())));
+                return;
+            }
+        };
+        let latency = running.effect.latency();
+        let (work, jobs) = mpsc::channel();
+        let audio_output = Arc::clone(output);
+        let Ok(audio) = std::thread::Builder::new()
+            .name("host audio".into())
+            .spawn(move || run_audio(processor, &jobs, &audio_output))
+        else {
+            drop(queue);
+            let _ = send(
+                output,
+                &FromHost::Processed(Err("the plugin's sound could not start again".into())),
+            );
+            return;
+        };
+        *queue = Some(work.clone());
+        drop(queue);
+        if latency != running.latency {
+            let _ = send(output, &FromHost::Latency(latency));
+        }
+        self.running = Some(Running {
+            work,
+            audio,
+            latency,
+            ..running
+        });
     }
 
     fn finish(&mut self) {
@@ -334,11 +405,13 @@ fn run_audio(mut processor: Processor, jobs: &Receiver<Work>, output: &Output) -
             Work::Block {
                 params,
                 mut notes,
+                transport,
                 mut left,
                 mut right,
                 offline,
             } => {
                 processor.set_offline(offline);
+                processor.set_transport(transport);
                 for (id, value) in params {
                     processor.set_param(id, value);
                 }

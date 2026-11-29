@@ -9,7 +9,9 @@
 use std::io::{self, Read, Write};
 use std::path::PathBuf;
 
-use crate::{AudioConfig, Description, Format, MAX_NOTES, Note, NoteKind, Param, PluginInfo};
+use crate::{
+    AudioConfig, Description, Format, MAX_NOTES, Note, NoteKind, Param, PluginInfo, Transport,
+};
 
 /// The largest message read (a scan of a big library, a large settings blob): 64 MiB.
 pub(crate) const MAX_MESSAGE: usize = 64 << 20;
@@ -35,6 +37,7 @@ pub(crate) enum ToHost {
     Process {
         params: Vec<(u32, f64)>,
         notes: Vec<Note>,
+        transport: Transport,
         left: Vec<f32>,
         right: Vec<f32>,
         offline: bool,
@@ -81,6 +84,8 @@ pub(crate) enum FromHost {
     EditorClosed,
     /// The plugin's settings changed in its editor: its saved settings now.
     State(Vec<u8>),
+    /// The plugin was restarted with another latency (frames, its own).
+    Latency(u32),
 }
 
 /// Writes `message` as one frame.
@@ -134,6 +139,7 @@ impl ToHost {
             ToHost::Process {
                 params,
                 notes,
+                transport,
                 left,
                 right,
                 offline,
@@ -148,6 +154,7 @@ impl ToHost {
                 for note in notes {
                     w.note(note);
                 }
+                w.transport(transport);
                 w.u8(u8::from(*offline));
                 w.samples(left);
                 w.samples(right);
@@ -210,6 +217,7 @@ impl ToHost {
                 ToHost::Process {
                     params,
                     notes,
+                    transport: r.transport()?,
                     offline: r.u8()? != 0,
                     left: r.samples()?,
                     right: r.samples()?,
@@ -288,6 +296,10 @@ impl FromHost {
                 w.u8(6);
                 w.bytes(state);
             }
+            FromHost::Latency(latency) => {
+                w.u8(7);
+                w.u32(*latency);
+            }
         }
         w.0
     }
@@ -327,6 +339,7 @@ impl FromHost {
             4 => FromHost::EditorOpened(r.result(|_| Ok(()))?),
             5 => FromHost::EditorClosed,
             6 => FromHost::State(r.bytes()?),
+            7 => FromHost::Latency(r.u32()?),
             other => return Err(format!("unknown answer {other}")),
         };
         r.end()?;
@@ -405,6 +418,17 @@ impl Writer {
         for feature in &info.features {
             self.text(feature);
         }
+    }
+
+    fn transport(&mut self, transport: &Transport) {
+        self.f64(transport.tempo);
+        self.u8(u8::from(transport.playing));
+        self.f64(transport.beats);
+        self.f64(transport.bar_start);
+        self.0.extend_from_slice(&transport.bar.to_le_bytes());
+        self.0.extend_from_slice(&transport.numerator.to_le_bytes());
+        self.0
+            .extend_from_slice(&transport.denominator.to_le_bytes());
     }
 
     fn note(&mut self, note: &Note) {
@@ -555,6 +579,26 @@ impl Reader<'_> {
         })
     }
 
+    fn transport(&mut self) -> Result<Transport, String> {
+        let tempo = self.f64()?;
+        let playing = self.u8()? != 0;
+        let beats = self.f64()?;
+        let bar_start = self.f64()?;
+        let bar = i32::from_le_bytes(self.take(4)?.try_into().map_err(|_| "bad number")?);
+        let numerator = u16::from_le_bytes(self.take(2)?.try_into().map_err(|_| "bad number")?);
+        let denominator = u16::from_le_bytes(self.take(2)?.try_into().map_err(|_| "bad number")?);
+        Ok(Transport {
+            tempo,
+            playing,
+            beats,
+            bar_start,
+            bar,
+            numerator,
+            denominator,
+        }
+        .sanitized())
+    }
+
     fn note(&mut self) -> Result<Note, String> {
         let at = self.u32()?;
         let id = self.u32()?;
@@ -662,6 +706,15 @@ mod tests {
                         kind: NoteKind::Off,
                     },
                 ],
+                transport: Transport {
+                    tempo: 96.5,
+                    playing: true,
+                    beats: 17.25,
+                    bar_start: 16.0,
+                    bar: 4,
+                    numerator: 7,
+                    denominator: 8,
+                },
                 left: vec![0.5, -0.5],
                 right: vec![0.0, 1.0],
                 offline: true,
@@ -708,6 +761,7 @@ mod tests {
             FromHost::EditorOpened(Err("no".into())),
             FromHost::EditorClosed,
             FromHost::State(vec![9, 8]),
+            FromHost::Latency(256),
         ];
         for message in from_host {
             assert_eq!(FromHost::decode(&message.encode()).unwrap(), message);

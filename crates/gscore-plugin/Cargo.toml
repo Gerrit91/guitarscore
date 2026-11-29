@@ -10,7 +10,7 @@ description = "Hosting CLAP and VST3 audio plugins (native builds only; the work
 [dependencies]
 clack-host = "0.2.0"
 thiserror = "2.0.18"
-clack-extensions = { version = "0.2.0", features = ["clack-host", "audio-ports", "gui", "latency", "log", "params", "posix-fd", "state", "timer"] }
+clack-extensions = { version = "0.2.0", features = ["clack-host", "audio-ports", "gui", "latency", "log", "note-ports", "params", "posix-fd", "state", "timer"] }
 # VST3 (M24 step 6): the interface bindings only; the hosting code is ours (docs/plugin-hosting.md).
 vst3 = "0.3.0"
 # Opening the VST3 library (CLAP's clack does this for CLAP).

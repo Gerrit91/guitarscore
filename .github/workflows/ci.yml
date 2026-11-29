@@ -28,7 +28,7 @@ jobs:
     - name: Install Rust
       uses: dtolnay/rust-toolchain@stable
       with:
-        toolchain: "1.99.1"  # keep in sync with rust-toolchain.toml
+        toolchain: "1.100.1"  # keep in sync with rust-toolchain.toml (the latest stable)
         components: rustfmt, clippy
         targets: wasm32-unknown-unknown
       

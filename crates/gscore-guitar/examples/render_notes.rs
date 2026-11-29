@@ -8,7 +8,9 @@
 //! 1; the note is damped after its length). `OUT` gets mono 48 kHz f32 samples (little
 //! endian, no header). The model starts as the electric guitar's (`model=bass|steel|nylon`
 //! starts from another preset); `key=value` pairs change its fields
-//! (`pickup=humbucker|single|none`).
+//! (`pickup=humbucker|single|none`). `recorded=bass-finger|bass-pick|electric-pick|...`
+//! strikes each note with that set's recorded pluck (as playback does), lined up on the
+//! note's start.
 
 #![allow(
     clippy::unwrap_used,
@@ -28,7 +30,8 @@
 use stats_alloc as _;
 
 use gscore_guitar::{
-    Attack, GuitarModel, Pickup, Pluck, PluckStyle, Release, StringModel, StringVoice,
+    Attack, GuitarModel, PRE_SECONDS, Pickup, Pluck, PluckBank, PluckSet, PluckStyle, Release,
+    StringModel, StringVoice,
 };
 
 const RATE: f32 = 48_000.0;
@@ -106,7 +109,20 @@ fn main() {
         Some((_, other)) => panic!("unknown model {other}"),
     };
     let mut model = preset.strings();
-    for (key, value) in pairs.iter().filter(|(key, _)| *key != "model") {
+    let recorded = pairs
+        .iter()
+        .find(|(key, _)| *key == "recorded")
+        .map(|(_, name)| {
+            let set = PluckSet::ALL
+                .into_iter()
+                .find(|set| set.file_name().trim_end_matches(".gspk") == *name)
+                .unwrap_or_else(|| panic!("unknown pluck set {name}"));
+            PluckBank::shared(set, RATE as u32).expect("the pluck set")
+        });
+    for (key, value) in pairs
+        .iter()
+        .filter(|(key, _)| *key != "model" && *key != "recorded")
+    {
         set(&mut model, key, value);
     }
     let notes: Vec<[f32; 6]> = notes
@@ -131,16 +147,33 @@ fn main() {
         let [open, fret, velocity, palm, start, length] = *note;
         let mut voice = StringVoice::new(RATE, 25.0, model);
         voice.set_open(open);
-        let begin = (start * RATE) as usize;
+        let mut begin = (start * RATE) as usize;
         let stop = ((start + length) * RATE) as usize;
-        voice.pluck(Pluck {
-            frequency: open * (fret / 12.0).exp2(),
-            velocity,
-            attack: Attack::Pick,
-            palm_mute: palm > 0.5,
-            dead: false,
-            harmonic: false,
-        });
+        let frequency = open * (fret / 12.0).exp2();
+        match recorded
+            .as_ref()
+            .and_then(|bank| bank.choose(open, fret as u8, velocity))
+        {
+            Some((pluck, amplitude, speed)) => {
+                // A recorded pluck starts before its note (the finger or pick loading it).
+                begin = begin.saturating_sub((PRE_SECONDS * RATE) as usize);
+                voice.pluck_recorded_onset(
+                    frequency,
+                    amplitude,
+                    speed,
+                    pluck,
+                    gscore_guitar::PluckColour::default(),
+                );
+            }
+            None => voice.pluck(Pluck {
+                frequency,
+                velocity,
+                attack: Attack::Pick,
+                palm_mute: palm > 0.5,
+                dead: false,
+                harmonic: false,
+            }),
+        }
         let mut at = begin;
         let mut released = false;
         let mut block = [0.0_f32; BLOCK];

@@ -8233,3 +8233,92 @@ saved sounds get their kind's style.
   `plugin_chooser_sorted` (new, for the owner's look).
 - Still open from that list: CLAP editors kept on top on Wayland (VST3's X11 window keeps
   itself above already).
+
+## 2026-11-29 — The bass's low B plays its own recorded plucks
+
+- Owner: the 5th string (low B) sounded artificial. Its passes were recorded (bass1 01
+  after the tab from 298.49 s, 9 notes; 02 from 123.71 s, open and fret 5) but never put
+  in `data/plucks/manifest.txt`, so a B note took the E string's pluck played 25 % slower
+  (a smeared attack, its click a fourth down). Now `bass-finger` has the B at 0, 5, 12 x
+  p/mf/ff and `bass-pick` open and fret 5 (labelled ff: about 5 dB harder than the tab's
+  mf beyond the string's own level). Pitches measured -8 to +9 cents.
+- The other strings' plucks in the rebuilt sets differ from the committed ones by about
+  -48 dB (rounding); the guitar sets were not rebuilt.
+- `render_notes` takes `recorded=<set>` to strike with recorded plucks as playback does.
+- Measured ring (50 ms - 0.95 s, harmonics 2-10 against the DI): the B string is as close
+  as the E string (both a few dB weak in places): the string model is unchanged.
+- Tests: `a_five_string_bass_low_b_plays_its_own_recorded_plucks`, the B string in
+  `every_recorded_pluck_has_its_attack_on_its_note`. Preview for the owner:
+  `~/Documents/Reference Recordings/preview-bass-lowb` (DI, now, before).
+
+## 2026-11-29 — VST3: controllers connected both ways; a VST3 test instrument; live notes recorded
+
+- Surge XT as VST3 listed no parameters: the host connected the component to its separate
+  controller but not the controller back (VST3 asks for both). A JUCE controller sets its
+  parameters up when it is connected itself. Now both ways, and both are disconnected
+  before they terminate. Surge XT lists 2855 parameters (775 and JUCE's MIDI controller
+  ones); Dragonfly and all 198 LSP VST3 plugins still check.
+- The VST3 feature words keep each word once ("Instrument|Synth" gave "instrument" twice).
+- `examples/test_vst3.rs` has a second plugin, "GuitarScore Test VST3 Synth": a sine per
+  note from its `IEventList` (on, off, tuning expression), no audio input, an event bus,
+  and a separate controller that lists its "Level" parameter only once connected (as
+  JUCE's). Its factory is an `IPluginFactory2` with sub-categories. Tests in
+  `test_instrument.rs`: instrument, not effect; the controller's parameter; pitch, tuning
+  and note-off in process; in a host process.
+- The test plugins mark the host side's dependencies used (CI's 1.99.1 reported them).
+- A note played live (MIDI input, monitoring) on a recorded variant is struck with its
+  recorded pluck too, as the song's notes are (owner: a variant sounds the same
+  throughout); it starts 3 ms before its attack (`StringVoice::pluck_recorded_live`), not
+  the 40 ms a look-ahead gives a song's note. Strings beyond the recordings (a 7-string's
+  low B, a 6-string bass's high C) take the nearest recorded string's pluck, retuned:
+  tested over every set to fret 24.
+
+## 2026-11-29 — Plugins follow the song's tempo; bends for instruments without expressions
+
+- Every plugin (chain blocks, buses, master, instruments) gets the song's transport with
+  each block: tempo as played, playing or not, the position and the bar's start in quarter
+  notes, the bar number and its time signature (`gscore_guitar::Transport`, set by the
+  synth engine from the sequence's measure spans; `gscore_plugin::Transport` on the wire).
+  CLAP gets a `TransportEvent` (tempo, beat timeline, time signature, playing); VST3 its
+  `ProcessContext` (no longer a fixed 120 BPM 4/4). Synced delays and arpeggiators in
+  plugins now follow the song. Test: `an_instrument_follows_the_songs_tempo_position_and_bar`.
+- Instruments without per-note tuning: a CLAP instrument whose note port takes only MIDI
+  gets its notes as MIDI (note on/off, pitch bend; before, it got CLAP notes it ignored);
+  a VST3 instrument without the tuning note expression gets its bends on the parameter its
+  `IMidiMapping` gives the pitch wheel. Both assume MIDI's ±2 semitones; the wheel is the
+  channel's, so a bend moves the notes sounding with it; a note after a bend starts with
+  the wheel centred. The host now offers CLAP's note-ports extension (CLAP and MIDI).
+  Tests: `a_midi_only_instrument_gets_notes_and_bends_as_midi`,
+  `a_bend_without_the_tuning_expression_moves_the_pitch_wheel`.
+
+## 2026-11-29 — Latency made up on buses and drum parts; a plugin restarted with a new latency
+
+- A drum part's plugin: the kit's parts wait for their latest part (a delay per part for
+  up to four kits, `KIT_SLOTS`, made with the mixer), and the kit's strip counts that
+  latency like a track chain's, so the other tracks wait for it. A bus's plugin: the dry
+  mix and the other buses wait for the latest bus's return. `Mixer::latency` (the click,
+  the meters' compensation) is the strips' and the buses' together.
+- The WAV export drops as many frames at the front as playback holds back: track chains,
+  instruments, the kits' latest parts, the latest bus and the master. Test: a late plugin
+  on the compressor bus does not shift the rendered song.
+- A plugin that asks to be restarted (or reports a new latency) is deactivated and
+  activated again in its host between two blocks (blocks wait in the queue meanwhile); the
+  host tells the app its new latency (`FromHost::Latency`), which `RemoteEffect::latency`
+  reports and the mixer makes up from then on. The CLAP test plugin has a hidden "Long"
+  switch for it. Tests: `a_plugin_asking_for_a_restart_is_seen_and_reports_its_new_latency`,
+  `a_plugin_that_changes_its_latency_is_restarted_and_its_new_latency_made_up`.
+- Note for tests: `cargo test --test <one>` does not rebuild the test plugins (examples);
+  `cargo build -p gscore-plugin --examples` first, or run the whole package.
+
+## 2026-11-29 — CLAP editors kept above the app on Wayland
+
+- A CLAP editor floats in a window the plugin makes; the app hands its window as the
+  parent, but a native Wayland app has none, and the editor (X11 through XWayland) fell
+  behind the app. Without a parent, the host process now looks for its own top-level
+  windows (`_NET_CLIENT_LIST`; `_NET_WM_PID`, else the X-Resource extension's client pid)
+  every 200 ms for 2 s after `show` and asks the window manager to keep them above
+  (`_NET_WM_STATE_ABOVE`), as the VST3 editor's own window is kept (`src/above.rs`, plain
+  x11rb, no unsafe). Checked with Dragonfly Hall Reverb on GNOME/Wayland (no window above
+  before, one after). Test: the gated `a_real_plugins_editor_does_not_stop_its_sound`
+  counts windows kept above when a display is there.
+- Still open: VST3 editors on Windows and macOS (need those machines).

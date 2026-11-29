@@ -140,7 +140,7 @@ jobs:
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
         with:
-          toolchain: "1.99.1"  # keep in sync with rust-toolchain.toml
+          toolchain: "1.100.1"  # keep in sync with rust-toolchain.toml (the latest stable)
 
       - name: Setup cargo cache
         uses: swatinem/rust-cache@v2
@@ -250,7 +250,7 @@ jobs:
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
         with:
-          toolchain: "1.99.1"  # keep in sync with rust-toolchain.toml
+          toolchain: "1.100.1"  # keep in sync with rust-toolchain.toml (the latest stable)
 
       - name: Setup cargo cache
         uses: swatinem/rust-cache@v2
@@ -306,7 +306,7 @@ jobs:
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
         with:
-          toolchain: "1.99.1"  # keep in sync with rust-toolchain.toml
+          toolchain: "1.100.1"  # keep in sync with rust-toolchain.toml (the latest stable)
           targets: aarch64-apple-darwin, x86_64-apple-darwin
 
       - name: Setup cargo cache
@@ -363,7 +363,7 @@ jobs:
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
         with:
-          toolchain: "1.99.1"  # keep in sync with rust-toolchain.toml
+          toolchain: "1.100.1"  # keep in sync with rust-toolchain.toml (the latest stable)
           targets: wasm32-unknown-unknown
 
       # wasm-bindgen must match the crate in Cargo.lock; binaryen gives wasm-opt; ffmpeg

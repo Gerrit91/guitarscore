@@ -6,6 +6,37 @@
 use std::fmt;
 use std::sync::Arc;
 
+/// Where the song is, for a block that follows it (a plugin's synced delay): its tempo,
+/// whether it plays, its position and its bar, in quarter notes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Transport {
+    /// Quarter notes per minute, as played (with the playback speed).
+    pub bpm: f32,
+    pub playing: bool,
+    /// The position, in quarter notes from the song's start.
+    pub beats: f64,
+    /// Where the bar playing began (quarter notes) and its number (0 the first).
+    pub bar_start: f64,
+    pub bar: u32,
+    /// Its time signature.
+    pub numerator: u8,
+    pub denominator: u16,
+}
+
+impl Default for Transport {
+    fn default() -> Self {
+        Self {
+            bpm: 120.0,
+            playing: false,
+            beats: 0.0,
+            bar_start: 0.0,
+            bar: 0,
+            numerator: 4,
+            denominator: 4,
+        }
+    }
+}
+
 /// One running instance of an external block, in one chain.
 pub trait ExternalBlock: Send {
     /// Runs `left` and `right` (equally long, stereo) through the block, in place. Called
@@ -24,6 +55,9 @@ pub trait ExternalBlock: Send {
     /// Rendering offline (an export, faster than real time): the block may wait for its
     /// sound instead of dropping what is not ready in time.
     fn set_offline(&mut self, _offline: bool) {}
+
+    /// Where the song is from the next block on (called before each block is processed).
+    fn set_transport(&mut self, _transport: Transport) {}
 }
 
 /// What makes the instances of an external block: one per chain it is placed in.

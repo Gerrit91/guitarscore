@@ -185,3 +185,109 @@ fn an_installed_instrument_plays_notes() {
     let start = 10 * 64 + synth.latency() as usize;
     assert!(peak(&out[start..start + 200 * 64]) > 0.01, "{id} sounds");
 }
+
+/// The VST3 test synthesizer in the test bundle (`examples/test_vst3.rs`).
+fn vst3_synth() -> (Library, String) {
+    let library = Library::open(&common::vst3_bundle()).unwrap();
+    let id = library
+        .plugins()
+        .into_iter()
+        .find(|plugin| plugin.name == "GuitarScore Test VST3 Synth")
+        .unwrap()
+        .id;
+    (library, id)
+}
+
+/// One VST3 plugin at a time in this process (a bundle's entry points are not re-entrant).
+static VST3: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+#[test]
+fn the_vst3_synth_is_an_instrument_whose_separate_controller_lists_its_parameter() {
+    let _one = VST3.lock().unwrap();
+    let (library, id) = vst3_synth();
+    let plugins = library.plugins();
+    let info = plugins.iter().find(|plugin| plugin.id == id).unwrap();
+    assert!(info.is_instrument() && !info.is_effect());
+    assert_eq!(
+        info.features.iter().filter(|f| *f == "instrument").count(),
+        1,
+        "each feature word once: {:?}",
+        info.features
+    );
+    // The controller class is not a plugin of its own.
+    assert!(
+        !plugins
+            .iter()
+            .any(|plugin| plugin.name.contains("Controller"))
+    );
+    assert!(matches!(
+        Effect::new(&library, &id),
+        Err(PluginError::Unsupported { .. })
+    ));
+    let mut synth = Effect::new_instrument(&library, &id).unwrap();
+    // Its controller lists the parameter only once connected to its component, both ways
+    // (Surge XT listed none before, 2026-11-29).
+    let params = synth.params();
+    assert_eq!(params.len(), 1);
+    assert_eq!(params[0].name, "Level");
+}
+
+#[test]
+fn the_vst3_synth_plays_notes_at_their_pitch_and_tuning() {
+    let _one = VST3.lock().unwrap();
+    let (library, id) = vst3_synth();
+    let mut synth = Effect::new_instrument(&library, &id).unwrap();
+    let mut processor = synth.activate(CONFIG).unwrap();
+    let (mut left, mut right) = (vec![0.25_f32; 4800], vec![0.25_f32; 4800]);
+    processor
+        .process_notes(&mut left, &mut right, &[on(100, 7, 69)])
+        .unwrap();
+    assert!(left[..100].iter().all(|&s| s == 0.0), "silent before it");
+    assert!(peak(&left[100..]) > 0.3, "it sounds");
+    assert!(
+        (pitch(&left[100..]) - 440.0).abs() < 2.0,
+        "{}",
+        pitch(&left)
+    );
+    let tuning = Note {
+        at: 0,
+        id: 7,
+        key: 69,
+        kind: NoteKind::Tuning { semitones: 2.0 },
+    };
+    let (mut left, mut right) = (vec![0.0_f32; 4800], vec![0.0_f32; 4800]);
+    processor
+        .process_notes(&mut left, &mut right, &[tuning])
+        .unwrap();
+    assert!((pitch(&left) - 493.88).abs() < 2.0, "{}", pitch(&left));
+    let (mut left, mut right) = (vec![0.0_f32; 4800], vec![0.0_f32; 4800]);
+    processor
+        .process_notes(&mut left, &mut right, &[off(10, 7, 69)])
+        .unwrap();
+    assert!(left[10..].iter().all(|&s| s == 0.0));
+    synth.deactivate(processor);
+}
+
+#[test]
+fn the_vst3_synth_plays_in_a_host_process() {
+    let bundle = common::vst3_bundle();
+    let id = {
+        let _one = VST3.lock().unwrap();
+        vst3_synth().1
+    };
+    let mut synth = RemoteEffect::start_instrument(&bundle, &id, &[], CONFIG).unwrap();
+    let mut out = Vec::new();
+    for block in 0..60 {
+        if block == 2 {
+            synth.note(0, on(0, 1, 69));
+        }
+        let (mut left, mut right) = (vec![0.0_f32; 64], vec![0.0_f32; 64]);
+        synth.process(&mut left, &mut right);
+        out.extend(left);
+        std::thread::sleep(Duration::from_micros(1300));
+    }
+    assert_eq!(synth.failure(), None);
+    let start = 2 * 64 + PROCESS_LATENCY as usize;
+    assert!(out[..start].iter().all(|&s| s == 0.0));
+    assert!((pitch(&out[start..]) - 440.0).abs() < 3.0);
+}
