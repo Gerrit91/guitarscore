@@ -28,6 +28,9 @@ pub(super) fn parse_normalize(args: &[String]) -> Result<NormalizeArgs, String> 
             "--target" => normalize.target_db = parse_db(&next_value(&mut rest, argument)?)?,
             "--static" => normalize.static_levels = true,
             "--dry-run" => normalize.dry_run = true,
+            "--soundfont" => {
+                normalize.soundfont = Some(PathBuf::from(next_value(&mut rest, argument)?));
+            }
             other => return Err(format!("unknown option `{other}`\n\n{USAGE}")),
         }
     }
@@ -83,7 +86,10 @@ pub(super) fn run_normalize(args: NormalizeArgs) -> Result<(), String> {
     }
     let mut impulses = HashMap::new();
     let bank = if target_db.is_some() {
-        let soundfont = gscore_audio::find_soundfont()
+        let soundfont = args
+            .soundfont
+            .clone()
+            .or_else(gscore_audio::find_soundfont)
             .ok_or_else(|| "no SoundFont found (set GSCORE_SOUNDFONT)".to_owned())?;
         Some(gscore_audio::SoundBank::open(&soundfont).map_err(|e| e.to_string())?)
     } else {

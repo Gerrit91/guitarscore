@@ -97,13 +97,17 @@ fn importing_keeps_an_ir_path_and_normalize_levels_the_tone() {
     assert!((entry.sound.level - 0.3).abs() < 1e-6);
     assert!(entry.chain.blocks.iter().any(|block| block.file.is_some()));
 
-    // `normalize` is the separate pass that levels it with the others.
+    // `normalize` is the separate pass that levels it with the others. The engine needs a
+    // SoundFont (a CI runner has none installed); the modelled strings do not play it.
+    let soundfont = dir.join("sine.sf2");
+    std::fs::write(&soundfont, gscore_audio::testing::sine_soundfont("Sine")).unwrap();
     run_normalize(NormalizeArgs {
         options: Options {
             settings: Some(settings.clone()),
             file: Some(library.clone()),
         },
         tone: Some("80s Lead".to_owned()),
+        soundfont: Some(soundfont),
         ..NormalizeArgs::default()
     })
     .unwrap();

@@ -82,7 +82,7 @@ Commands:
       be given more than once). The tone must be of the kind of string the track plays.
   rse --unmap SOUND [--dry-run]
       Forget the tone of the RSE sound SOUND.
-  normalize [--tone NAME] [--target DB] [--static] [--dry-run]
+  normalize [--tone NAME] [--target DB] [--static] [--dry-run] [--soundfont FILE]
       Level every built-in tone with the others. By default each tone plays a reference
       phrase of its kind (four bars of chords and single notes, a bass line for a bass)
       through the engine, its own strings with the recorded plucks and its chain, and its
@@ -90,6 +90,8 @@ Commands:
       the level is the chain's output knob, so no amp or drive setting is touched. Prints the measured level and the output
       deviation of every tone. --static cancels the chains' level trims at the output knob
       instead (no rendering), --tone limits it to one tone, --dry-run writes nothing.
+      --soundfont FILE builds the engine with that SoundFont (default: the one the app
+      finds; the modelled strings measured do not play it).
   mix FILE... [--seconds N] [--own-volumes] [--drums-only]
       How loud each track of the songs comes out on a fresh machine (the built-in tones,
       drum parts, room and buses), every track at 0 dB: each track rendered alone, then
@@ -157,6 +159,9 @@ struct NormalizeArgs {
     /// Level with the cheap estimate instead of rendering the reference note.
     static_levels: bool,
     dry_run: bool,
+    /// The SoundFont the engine is built with (`None`: the one the app would find). The
+    /// modelled strings measured do not use it, but the engine needs one.
+    soundfont: Option<PathBuf>,
 }
 
 impl Default for NormalizeArgs {
@@ -167,6 +172,7 @@ impl Default for NormalizeArgs {
             target_db: DEFAULT_TARGET_DB,
             static_levels: false,
             dry_run: false,
+            soundfont: None,
         }
     }
 }
