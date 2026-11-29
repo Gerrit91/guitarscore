@@ -1,7 +1,11 @@
 # Snapshot tolerance for egui_kittest (found from each crate's directory upwards).
 #
-# CI renders with a software GPU, which antialiases a few edge pixels differently from a
-# desktop GPU: the GitHub runs failed with 1-3 pixels past the 0.6 threshold and a few
-# hundred faint differences below it. A real change to the picture fails hundreds of
-# pixels, so a handful are allowed.
+# CI renders with a software GPU (Mesa's lavapipe), which antialiases edge pixels
+# differently from a desktop GPU. The GitHub runs failed with up to 13 pixels past the
+# default threshold of 0.6, none of them past 1.5 (YIQ distance), and a few hundred faint
+# differences below it; every antialiased curve or icon (a compressor's icon in the mixer's
+# stomp boxes, an EQ curve) adds some. So a pixel may differ by up to 2, and a handful may
+# differ more. A real change to the picture (a moved line, a border, a missing glyph)
+# differs by far more than 2, at hundreds of pixels.
+threshold = 2.0
 max_failed_pixels = 10
