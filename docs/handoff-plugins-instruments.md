@@ -2,7 +2,8 @@
 
 > **Status 2026-11-29: built** (CLAP and VST3; Surge XT checked in both formats). See the
 > devlog entry "Plugin instruments" and `docs/plugin-hosting.md` ("Step 5 as built").
-> The "Other open items" below and the devlog's open list remain.
+> The "Other open items" below were done the same day (devlog), except the Windows/macOS
+> VST3 editors, which need those machines.
 
 For the next model. Read first: `AGENTS.md` (section 2 rules, the M24 entry),
 `docs/plugin-hosting.md` (design and as-built notes), `docs/handoff-vst3.md` (VST3, now

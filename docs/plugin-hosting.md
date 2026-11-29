@@ -230,7 +230,9 @@ amp model, an impulse response, a sample library).
   shape sent as tuning moves of at least half a cent. CLAP: note on/off with key and note
   id, `NoteExpressionType::Tuning`; VST3: `NoteOnEvent`/`NoteOffEvent` with `noteId`, and
   `NoteExpressionValueEvent` `kTuningTypeID` (normalized: 0.5 + semitones / 240).
-  Instruments without note expressions play the bends unbent (no MIDI pitch bend yet).
+  Without note expressions: a CLAP instrument taking only MIDI gets MIDI notes and pitch
+  bend; a VST3 one gets its bends on its MIDI-mapped pitch wheel (both ±2 semitones, the
+  wheel moves the channel).
 - The instrument runs in a host process like an effect (watchdog, Restart, editor); its
   sound is late by the pipeline (512 frames) plus its own latency, made up by the mixer like
   a chain's.
