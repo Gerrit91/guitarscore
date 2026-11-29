@@ -11,8 +11,8 @@
 [![Release](https://img.shields.io/github/v/release/Gerrit91/guitarscore?include_prereleases)](https://github.com/Gerrit91/guitarscore/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-**A fast, free guitar tablature editor.** Native, written in Rust, and
-built never to lose your work. Compatible with G
+**A fast, free guitar tablature editor.** Native, written in Rust, and built never to
+lose your work. Opens and saves your Guitar Pro files.
 
 <p align="center">
   <a href="https://gerrit91.github.io/guitarscore/"><img src="https://img.shields.io/badge/%E2%96%B6%20Open%20in%20your%20browser-nothing%20to%20install-2f81f7?style=for-the-badge" alt="Open GuitarScore in your browser, nothing to install"></a>
@@ -24,9 +24,10 @@ built never to lose your work. Compatible with G
 ## Why GuitarScore
 
 - **Native and light.** One binary, no account, no cloud; on the desktop and in the browser. MIT.
-- **Your Guitar Pro files.** Opens Guitar Pro 3 to 7+ and TuxGuitar 2.x files, saves Guitar Pro 7; exports MIDI and PDF.
+- **Your Guitar Pro files.** Opens Guitar Pro 3 to 7+ and TuxGuitar 2.x files, saves Guitar Pro 7; exports MIDI, PDF and WAV.
 - **Never lose work.** A recovery journal brings your document back after a crash.
 - **Hear it.** Modelled guitars and basses with amp and effects, a mixer, a synthesizer for the rest.
+- **Your plugins.** CLAP and VST3 effects and instruments, each safely in its own process (desktop).
 - **Enter it your way.** A key for every action, or play the notes in on a MIDI keyboard or guitar.
 - **The whole song.** Notation and tab with every technique, and a song grid with sections.
 - **Practice anywhere.** A practice view for phones and tablets: score, player, loop and speed.
@@ -57,7 +58,7 @@ Guitar Pro replacement. [`docs/parity.md`](docs/parity.md) tracks every Guitar P
 feature, [`docs/gaps.md`](docs/gaps.md) the known shortfalls. Bug reports with a file
 that misbehaves are especially welcome.
 
-## Development 
+## Development
 
 To build from source, install Rust with [rustup](https://rustup.rs) (on Linux also the ALSA development
 files: `alsa-lib` or `libasound2-dev`), then:
