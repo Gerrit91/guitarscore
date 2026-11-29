@@ -508,7 +508,7 @@ impl Playback {
         if let Some(player) = sound_player!(self) {
             for ((track, part), spec, settings) in prepare {
                 if let Err(error) = player.set_part_chain(track, part, spec, settings) {
-                    self.chain_notices.push(error.to_string());
+                    chain_failed(&mut self.chain_notices, &error);
                 }
             }
             for ((track, part), settings) in knobs {
@@ -604,7 +604,7 @@ impl Playback {
                         player.set_track_room(track, spec, knobs)
                     };
                     if let Err(error) = result {
-                        self.chain_notices.push(error.to_string());
+                        chain_failed(&mut self.chain_notices, &error);
                     }
                 }
             }
@@ -739,7 +739,7 @@ impl Playback {
         if let Some(player) = sound_player!(self)
             && let Err(error) = player.set_track_model(track, sound.map(|sound| sound.model()))
         {
-            self.chain_notices.push(error.to_string());
+            chain_failed(&mut self.chain_notices, &error);
         }
     }
 
@@ -750,7 +750,7 @@ impl Playback {
         if let Some(player) = sound_player!(self)
             && let Err(error) = player.set_chain(track, spec, knobs)
         {
-            self.chain_notices.push(error.to_string());
+            chain_failed(&mut self.chain_notices, &error);
         }
     }
 
@@ -1001,7 +1001,7 @@ impl Playback {
             if sent.sent && sent.structure.as_ref() == Some(&structure) {
                 let _ = player.set_bus_settings(which, knobs, level, muted);
             } else if let Err(error) = player.set_bus(which, spec, knobs, level, muted) {
-                self.chain_notices.push(error.to_string());
+                chain_failed(&mut self.chain_notices, &error);
             } else {
                 sent.sent = true;
                 sent.structure = Some(structure);
@@ -1050,7 +1050,7 @@ impl Playback {
                 }
                 _ => {
                     if let Err(error) = player.set_master_chain(spec, chain.chain_knobs()) {
-                        self.chain_notices.push(error.to_string());
+                        chain_failed(&mut self.chain_notices, &error);
                     }
                 }
             }
@@ -1288,12 +1288,36 @@ impl Playback {
     }
 }
 
+/// Reports a chain, room or bus the player would not take in `notices`. A player that has
+/// stopped says nothing new: why it stopped (a SoundFont that would not load, a lost
+/// device) is reported where it is noticed, and must not be replaced by "the player
+/// stopped unexpectedly".
+fn chain_failed(notices: &mut Vec<String>, error: &gscore_play::PlayError) {
+    if *error != gscore_play::PlayError::Disconnected {
+        notices.push(error.to_string());
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
     use super::*;
     use crate::chain_settings::BlockSetting;
+
+    #[test]
+    fn a_stopped_player_is_not_reported_again_by_a_chain() {
+        // Why the player stopped (a SoundFont that would not load) is the notice; a chain
+        // sent to it afterwards must not replace that with "stopped unexpectedly".
+        let mut notices = Vec::new();
+        chain_failed(&mut notices, &gscore_play::PlayError::Disconnected);
+        assert!(notices.is_empty());
+        chain_failed(
+            &mut notices,
+            &gscore_play::PlayError::Device("no room".to_owned()),
+        );
+        assert_eq!(notices.len(), 1);
+    }
 
     #[test]
     fn an_export_runs_a_soundfont_tracks_built_in_chain_as_playback_does() {
