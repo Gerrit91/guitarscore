@@ -7979,3 +7979,19 @@ saved sounds get their kind's style.
 - Found plugins: the side panels' table style, folding groups by CLAP features.
 - Open: VST3 (P3) not started; P4, P6, mixer stomp box editor, plugins on drum parts,
   buses and the master.
+
+## 2026-11-29: automatic song loudness (plugins-settings, session 5)
+
+- Settings › Audio I/O "Even out song loudness" (on by default, desktop only): each open
+  song's integrated loudness (BS.1770, the tone tool's meter moved to
+  `gscore-audio/src/loudness.rs` as a streaming `LoudnessMeter`, `measure_loudness`) is
+  measured in a background thread when its tab is first shown and 1.5 s after the last
+  edit or tone change. Mix rendered without the master chain, all tracks sounding, master
+  volume at unity. Gain = -14 LUFS − measured, clamped to ±12 dB, applied in the mixer
+  before the master chain, gliding (0.4 s). WAV export and stems use it. Until measured,
+  the last gain plays. Test binaries skip measuring unless a test asks.
+- `cargo xtask tones mix --mix-only` (new flag) also prints the mix as levelled:
+  True Colors V5 (own volumes) -22.1 → -13.3 LUFS (+10.0 dB); Ballad -16.7 → -13.8;
+  farewell -15.0 → -13.0; Hit21 -13.0 → -13.2. A full-song render takes ~20 s in release.
+- Open: items 2-4 of the owner's 2026-11-29 list (plugin editors on top on Wayland,
+  plugin chooser as a table, sortable/filterable Found plugins table).

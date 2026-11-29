@@ -303,3 +303,42 @@ Still open:
 - P4 plugin instruments, P6 scaling checks, the mixer stomp box editor entry, plugins on
   drum parts/buses/master, the effect chooser's "none found" state (unchanged).
 - The owner's ear: the Mix knob, and the earlier inaudible-playback/repeated-stop cases.
+
+## Session 5 (2026-11-29): automatic song loudness; the rest of the list is open
+
+The owner's four requests of 2026-11-29 (all approved, in this order). Done: **1**. Stopped
+for budget before 2-4.
+
+1. **Automatic song loudness** (done). Settings › Audio I/O, last line: "Even out song
+   loudness" (`Settings::auto_loudness`, on by default). Code:
+   `crates/gscore-audio/src/loudness.rs` (meter, `measure_loudness`, `RenderChoices`),
+   `wav.rs` (`render_part_with`, `BusChoices::loudness_db`), `mixer.rs`
+   (`set_loudness_gain`, `LOUDNESS_RANGE_DB`, glide), `Command::LoudnessGain`,
+   `SynthPlayer::set_loudness_gain`; app: `app/song_loudness.rs` (debounce, job,
+   setting line), `Playback::set_loudness_gain` / `sound_fingerprint` (`playback/chains.rs`).
+   Target -14 LUFS measured before the master chain; with the default master the songs
+   land at -13.0 to -13.8 LUFS (see devlog). The browser build has no measurement (gain 0).
+   Tests: `gscore-audio` loudness tests (meter, gain heard, clamp, cancel), app unit tests
+   (gain for quiet/loud, clamp, debounce, setting line), settings round trip,
+   `an_open_song_is_measured_plays_levelled_and_the_setting_turns_it_off`.
+   **Owner check by ear:** True Colors and a band song one after the other should now
+   play about equally loud; a gain change after an edit should glide, not jump. Measuring
+   costs one CPU core for ~20 s per song (release) after opening or editing.
+2. **Plugin editors on top on Wayland** — not started. Findings: this machine is GNOME
+   on Wayland with `DISPLAY=:0` (XWayland) and Dragonfly plugins in `~/.clap`, so it can be
+   tried here. Plan: x11rb 0.13.2 (already in Cargo.lock through winit, MIT/Apache, pure
+   Rust `RustConnection`, `default-features = false, features = ["res"]`) in
+   `gscore-plugin`, no unsafe: in the host process find the editor's top-level window
+   (`_NET_CLIENT_LIST` entries whose `_NET_WM_PID` is the host's pid, else XRes client ids
+   by pid, else the title the host suggests) and send the EWMH `_NET_WM_STATE` add/remove
+   `_NET_WM_STATE_ABOVE` client message to the root (Mutter is XWayland's window manager
+   and honours it). To keep it above the app only, a new wire message
+   `ToHost::KeepAbove(bool)` sent when the app's window gains/loses focus; only when there
+   is no parent id (X11/Windows keep `set_transient`).
+3. **Plugin chooser as the Found plugins table** — not started.
+4. **Found plugins table: sort, filter, resizable columns, "Copy location"** — not
+   started; share the table code with 3.
+
+Changed snapshots: none (the setting is the last line of the Audio I/O tab; no snapshot
+covers that tab's end). `cargo xtask ci` was not run in full this session; gscore-audio and
+gscore-app tests and clippy were.
