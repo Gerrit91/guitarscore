@@ -7,8 +7,51 @@ use std::path::PathBuf;
 
 use crate::chain_settings::PluginBlock;
 
-/// Where a plugin block plays: (track, place in its chain).
-pub(crate) type Owner = (usize, usize);
+/// Where a plugin block plays: its chain and its place in it. The track chain, a drum
+/// part's chain, a mixer bus and the master each keep their own plugin controls, so a
+/// slider or an editor reaches the right playing instance.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub(crate) enum Owner {
+    /// A track's own chain (a drum track's is its bus).
+    Track { track: usize, place: usize },
+    /// A drum part's chain, before the kit's bus.
+    DrumPart {
+        track: usize,
+        part: usize,
+        place: usize,
+    },
+    /// A mixer bus: the reverb, compressor or chorus bus.
+    Bus {
+        bus: gscore_audio::Bus,
+        place: usize,
+    },
+    /// The master chain, after every track and bus.
+    Master { place: usize },
+    /// A track's sound source: the plugin instrument that plays it.
+    Instrument { track: usize },
+}
+
+impl Owner {
+    pub(crate) fn track(track: usize, place: usize) -> Self {
+        Owner::Track { track, place }
+    }
+
+    pub(crate) fn drum_part(track: usize, part: usize, place: usize) -> Self {
+        Owner::DrumPart { track, part, place }
+    }
+
+    pub(crate) fn bus(bus: gscore_audio::Bus, place: usize) -> Self {
+        Owner::Bus { bus, place }
+    }
+
+    pub(crate) fn master(place: usize) -> Self {
+        Owner::Master { place }
+    }
+
+    pub(crate) fn instrument(track: usize) -> Self {
+        Owner::Instrument { track }
+    }
+}
 
 /// Something asked of the plugin thread: not there yet, there, or why not.
 #[derive(Debug, Clone, PartialEq)]
@@ -31,6 +74,8 @@ pub(crate) struct ParamView {
     pub(crate) stepped: bool,
     /// Its value with the block's saved settings loaded.
     pub(crate) value: f64,
+    /// The plugin's own text for that value ("250 Hz", "-6.0 dB"), empty if it has none.
+    pub(crate) text: String,
 }
 
 /// What the parameter view needs of a plugin.
@@ -45,6 +90,8 @@ pub(crate) struct PluginView {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Listed {
     pub(crate) library: PathBuf,
+    /// CLAP or VST3 (shown in the found-plugins table).
+    pub(crate) format: gscore_plugin::Format,
     pub(crate) id: String,
     pub(crate) name: String,
     pub(crate) vendor: String,
@@ -96,6 +143,11 @@ pub(crate) struct Installed {
     pub(crate) plugins: Vec<Listed>,
     /// Libraries that failed to open, with why.
     pub(crate) problems: Vec<String>,
+    /// Libraries skipped because they crashed while scanned (the Found plugins window
+    /// can allow one again).
+    pub(crate) blocked: Vec<PathBuf>,
+    /// Libraries that crashed in this scan; the owner adds them to the settings once.
+    pub(crate) crashed: Vec<PathBuf>,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -112,12 +164,12 @@ mod native {
 
     use gscore_audio::{PluginControl, PluginSource};
     use gscore_guitar::{BlockKind, External};
-    use gscore_plugin::{Param, PluginError, PluginInfo, remote};
+    use gscore_plugin::{PluginError, PluginInfo, remote};
 
     use super::{Found, Installed, Listed, Owner, ParamView, PluginBlock, PluginView};
 
     /// What `remote::describe` answers.
-    type Described = Result<(PluginInfo, Vec<Param>, Vec<f64>, u32), PluginError>;
+    type Described = Result<gscore_plugin::Description, PluginError>;
     /// One library's plugins, or why it could not be opened.
     type Scanned = Vec<(PathBuf, Result<Vec<PluginInfo>, PluginError>)>;
 
@@ -136,6 +188,10 @@ mod native {
         /// The user's plugin folders (Settings › Audio I/O), searched before the standard
         /// ones.
         folders: Vec<PathBuf>,
+        /// Libraries not opened again after they crashed while scanned.
+        blocked: Vec<PathBuf>,
+        /// Crashes found in a scan, not written to the settings yet.
+        pending_blocked: Vec<PathBuf>,
         controls: HashMap<Owner, Arc<PluginControl>>,
         views: HashMap<String, Asked<PluginView, Described>>,
         installed: Option<Asked<Installed, Scanned>>,
@@ -180,6 +236,21 @@ mod native {
             self.installed = None;
         }
 
+        /// Keeps `blocked` as the libraries not to open, and looks for plugins again if
+        /// the list changed.
+        pub(crate) fn set_blocked(&mut self, blocked: Vec<PathBuf>) {
+            if self.blocked == blocked {
+                return;
+            }
+            self.blocked = blocked;
+            self.installed = None;
+        }
+
+        /// The libraries a scan found crashing since the last call (for the settings).
+        pub(crate) fn take_newly_blocked(&mut self) -> Vec<PathBuf> {
+            std::mem::take(&mut self.pending_blocked)
+        }
+
         /// Every folder searched for plugins: the user's first, then the standard ones.
         pub(crate) fn search_dirs(&self) -> Vec<PathBuf> {
             let mut dirs = self.folders.clone();
@@ -205,6 +276,30 @@ mod native {
             control.set_values(&block.values);
             let source = PluginSource::new(&block.library, &block.id, block.state_bytes(), control);
             Some(BlockKind::External(External(Arc::new(source))))
+        }
+
+        /// The engine's instrument for `block` playing a track, or `None` while plugins
+        /// are off. Playing at `owner` it keeps one control (the parameter view reaches it);
+        /// an export gets one of its own.
+        pub(crate) fn instrument_source(
+            &mut self,
+            block: &PluginBlock,
+            owner: Option<Owner>,
+        ) -> Option<Arc<dyn gscore_audio::InstrumentSource>> {
+            if !self.enabled {
+                return None;
+            }
+            let control = match owner {
+                Some(owner) => Arc::clone(self.controls.entry(owner).or_default()),
+                None => Arc::new(PluginControl::default()),
+            };
+            control.set_values(&block.values);
+            Some(PluginSource::instrument(
+                &block.library,
+                &block.id,
+                block.state_bytes(),
+                control,
+            ))
         }
 
         /// Plays the block at `owner` with `values` from now on.
@@ -287,10 +382,12 @@ mod native {
         pub(crate) fn installed(&mut self) -> Found<&Installed> {
             if self.installed.is_none() {
                 let dirs = self.search_dirs();
+                let blocked = self.blocked.clone();
                 let answer = background(
                     move || {
                         gscore_plugin::bundles_in(&dirs)
                             .into_iter()
+                            .filter(|library| !blocked.contains(library))
                             .map(|library| {
                                 let plugins = remote::scan(&library);
                                 (library, plugins)
@@ -304,7 +401,25 @@ mod native {
             let Some(asked) = self.installed.as_mut() else {
                 return Found::Waiting;
             };
-            poll(asked, |scanned| Found::Ready(installed_of(scanned)));
+            let blocked = self.blocked.clone();
+            poll(asked, |scanned| {
+                Found::Ready(installed_of(scanned, &blocked))
+            });
+            if let Asked::Done(Found::Ready(installed)) = asked {
+                // A library that crashed goes on the blocklist once; the app writes it
+                // into the settings on its next update.
+                if !installed.crashed.is_empty() {
+                    for path in std::mem::take(&mut installed.crashed) {
+                        if !self.blocked.contains(&path) {
+                            self.blocked.push(path.clone());
+                            self.pending_blocked.push(path.clone());
+                        }
+                        if !installed.blocked.contains(&path) {
+                            installed.blocked.push(path);
+                        }
+                    }
+                }
+            }
             match asked {
                 Asked::Done(Found::Ready(installed)) => Found::Ready(installed),
                 Asked::Done(Found::Failed(error)) => Found::Failed(error.clone()),
@@ -331,16 +446,15 @@ mod native {
         }
     }
 
-    fn view_of(
-        (_, params, values, latency): (PluginInfo, Vec<Param>, Vec<f64>, u32),
-    ) -> PluginView {
+    fn view_of((_, params, values, texts, latency): gscore_plugin::Description) -> PluginView {
         let params = params
             .iter()
             .zip(values.iter().copied())
-            .filter(|(param, _)| !param.hidden && !param.read_only)
-            .filter(|(param, _)| param.min.is_finite() && param.max.is_finite())
-            .filter(|(param, _)| param.max > param.min)
-            .map(|(param, value)| ParamView {
+            .zip(texts.iter())
+            .filter(|((param, _), _)| !param.hidden && !param.read_only)
+            .filter(|((param, _), _)| param.min.is_finite() && param.max.is_finite())
+            .filter(|((param, _), _)| param.max > param.min)
+            .map(|((param, value), text)| ParamView {
                 id: param.id,
                 name: param.name.clone(),
                 module: param.module.clone(),
@@ -353,25 +467,31 @@ mod native {
                 } else {
                     param.default
                 },
+                text: text.clone(),
             })
             .collect();
         PluginView { params, latency }
     }
 
-    fn installed_of(scanned: Scanned) -> Installed {
-        let mut installed = Installed::default();
+    fn installed_of(scanned: Scanned, blocked: &[PathBuf]) -> Installed {
+        let mut installed = Installed {
+            blocked: blocked.to_vec(),
+            ..Installed::default()
+        };
         for (library, found) in scanned {
             match found {
                 Ok(plugins) => installed
                     .plugins
                     .extend(plugins.into_iter().map(|info| Listed {
                         library: library.clone(),
+                        format: info.format,
                         id: info.id,
                         name: info.name,
                         vendor: info.vendor,
                         version: info.version,
                         features: info.features,
                     })),
+                Err(PluginError::Crashed { path, .. }) => installed.crashed.push(path),
                 Err(error) => installed.problems.push(error.to_string()),
             }
         }
@@ -403,6 +523,95 @@ mod native {
             plugins.set_folders(vec![PathBuf::from("/other/plugins")]);
             assert!(plugins.installed.is_none());
         }
+
+        #[test]
+        fn every_chain_has_its_own_plugin_control() {
+            let mut plugins = Plugins::default();
+            plugins.set_enabled(true);
+            let block = PluginBlock {
+                library: PathBuf::from("/plugins/reverb.clap"),
+                id: "com.example.reverb".into(),
+                ..PluginBlock::default()
+            };
+            let owners = [
+                Owner::track(0, 2),
+                Owner::drum_part(0, 1, 2),
+                Owner::bus(gscore_audio::Bus::Reverb, 0),
+                Owner::master(2),
+            ];
+            for owner in owners {
+                assert!(
+                    plugins.block_kind(&block, Some(owner)).is_some(),
+                    "{owner:?}"
+                );
+            }
+            assert_eq!(plugins.controls.len(), 4, "one control per chain");
+        }
+
+        #[test]
+        fn a_crashed_library_is_blocked_once_and_not_a_problem() {
+            let path = PathBuf::from("/plugins/crashy.clap");
+            let scanned = vec![(
+                path.clone(),
+                Err(PluginError::Crashed {
+                    path: path.clone(),
+                    reason: "signal 11".into(),
+                }),
+            )];
+            let installed = installed_of(scanned, &[]);
+            assert!(installed.problems.is_empty(), "not a plain open problem");
+            assert_eq!(installed.crashed, vec![path.clone()]);
+            // The owner adds it to the blocklist; the settings list is what the window
+            // shows next time.
+            let shown = installed_of(Vec::new(), std::slice::from_ref(&path));
+            assert_eq!(shown.blocked, vec![path]);
+        }
+
+        #[test]
+        fn a_scan_crash_reaches_the_blocklist_once() {
+            let path = PathBuf::from("/plugins/crashy.clap");
+            let scanned = vec![(
+                path.clone(),
+                Err(PluginError::Crashed {
+                    path: path.clone(),
+                    reason: "signal 11".into(),
+                }),
+            )];
+            let mut plugins = Plugins {
+                installed: Some(Asked::Done(Found::Ready(installed_of(scanned, &[])))),
+                ..Plugins::default()
+            };
+            // The scan completed: the owner is told once, and the window shows it blocked.
+            let shown = match plugins.installed() {
+                Found::Ready(installed) => installed.blocked.clone(),
+                _ => Vec::new(),
+            };
+            assert_eq!(shown, vec![path.clone()]);
+            assert_eq!(plugins.take_newly_blocked(), vec![path.clone()]);
+            assert!(plugins.take_newly_blocked().is_empty());
+            assert!(plugins.blocked.contains(&path));
+        }
+
+        #[test]
+        fn the_blocklist_change_looks_for_plugins_again() {
+            let mut plugins = Plugins {
+                installed: Some(Asked::Done(Found::Ready(Installed::default()))),
+                ..Plugins::default()
+            };
+            plugins.set_blocked(vec![PathBuf::from("/plugins/crashy.clap")]);
+            assert!(plugins.installed.is_none());
+            plugins.installed = Some(Asked::Done(Found::Ready(Installed::default())));
+            plugins.set_blocked(vec![PathBuf::from("/plugins/crashy.clap")]);
+            assert!(plugins.installed.is_some(), "the same list is no change");
+            plugins
+                .pending_blocked
+                .push(PathBuf::from("/plugins/crashy.clap"));
+            assert_eq!(
+                plugins.take_newly_blocked(),
+                vec![PathBuf::from("/plugins/crashy.clap")]
+            );
+            assert!(plugins.take_newly_blocked().is_empty());
+        }
     }
 }
 
@@ -427,6 +636,12 @@ mod web {
 
         pub(crate) fn set_folders(&mut self, _folders: Vec<PathBuf>) {}
 
+        pub(crate) fn set_blocked(&mut self, _blocked: Vec<PathBuf>) {}
+
+        pub(crate) fn take_newly_blocked(&mut self) -> Vec<PathBuf> {
+            Vec::new()
+        }
+
         pub(crate) fn search_dirs(&self) -> Vec<PathBuf> {
             Vec::new()
         }
@@ -436,6 +651,14 @@ mod web {
             _block: &PluginBlock,
             _owner: Option<Owner>,
         ) -> Option<BlockKind> {
+            None
+        }
+
+        pub(crate) fn instrument_source(
+            &mut self,
+            _block: &PluginBlock,
+            _owner: Option<Owner>,
+        ) -> Option<std::sync::Arc<dyn gscore_audio::InstrumentSource>> {
             None
         }
 

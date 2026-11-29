@@ -8063,3 +8063,173 @@ saved sounds get their kind's style.
 - Tests: `cargo test -p gscore-audio --lib`, `cargo test -p gscore-guitar --test
   test_chain`, the sound-chain app tests. Still open: the master chain and the buses have
   no analyser path, and the browser build has no meters.
+## 2026-11-29 — VST3 hosting (M24 step 6)
+
+- **The VST 3 SDK license was checked again** (2026-11-29): MIT since 3.8 (2025-10-20). The
+  step held; nothing from the SDK is in the repository.
+- **`gscore-plugin` hosts VST3**: the CLAP code moved to `src/clap/`; `library.rs`,
+  `effect.rs` and `editor.rs` choose the format, so the host process, the wire and the app
+  still speak only of plugins. `PluginInfo` now says its format (wire and Found plugins
+  table); `PluginInfo::id` for VST3 is the class id in hex, and keys stay
+  `library#id`, so old CLAP settings and hidden lists are unchanged.
+- **Scanning**: `.vst3` bundles in the user's and the standard folders (`~/.vst3`,
+  `/usr/lib/vst3`, `/usr/local/lib/vst3`, the Windows/macOS ones), the bundle's binary per
+  OS, `ModuleEntry`/`ModuleExit` or `InitDll`/`ExitDll`, `GetPluginFactory`, and the
+  "Audio Module Class" classes with their sub-categories as the feature words.
+- **Effects**: IComponent + IAudioProcessor + IEditController (separate controllers
+  connected and given the component state), main bus active with stereo or mono, silent
+  buffers for side chains, `setupProcessing` at 64-frame blocks, in-place processing,
+  latency after activation, `kOffline` for exports. Parameters are normalized 0–1 with the
+  plugin's value texts, delivered as `IParameterChanges` (plus the output changes object
+  DPF requires). State is component + controller, tagged `GV3\0`.
+- **Host objects**: host application with `IMessage`/`IAttributeList` (DPF editors need
+  them), component handler 1 + 2, plug frame, and Linux `IRunLoop` for the editor's fds and
+  timers.
+- **Editor**: a top-level X11 window created by the host process (`x11rb`), embedded
+  `IPlugView`, `IPlugFrame::resizeView`, EWMH "above", `WM_TRANSIENT_FOR` the app's window
+  when it has an X11 id, closed through `WM_DELETE_WINDOW`; it runs from the host's 10 ms
+  tick. Windows/macOS editors are not built yet (the egui parameter view is the fallback).
+- **Test plugin**: `examples/test_vst3.rs`, a single-component gain with one parameter,
+  settings, 64 frames of latency and no editor, bundled in a temp `.vst3` by the tests.
+  New tests cover scanning, the host process, parameter changes, state (and that a CLAP
+  blob is refused), offline rendering and the missing platform binary.
+- **By hand**: `gscore-cli plugins --check` ran all 4 Dragonfly VST3 reverbs and all 198
+  LSP VST3 effects without a failure. Two crashes found on the way: LSP read the side-chain
+  buses it reported even though they were deactivated (all buses now get silent buffers),
+  and DPF asserted on a null `outputParameterChanges` (now a real object). The gated editor
+  test opened Dragonfly Hall's editor in the host's X11 window and closed it.
+- Found plugins table: a **Format** column (snapshot `plugin_list_table` updated).
+- Open: Windows/macOS editors, VST3 instruments (with P4), a live restart when a plugin
+  changes its latency, a blocklist for bundles that crash while scanned, and the owner's
+  ear on a song through KVR VST3 effects.
+
+## 2026-11-29 — The app and the CLI host plugins themselves
+
+- The plugin list came up empty with "the plugin did not answer in time" and old CLAP
+  errors for `.vst3` bundles: the app had found a `guitarscore-plugin-host` binary from an
+  earlier build (the VST3 wire added a plugin-format field), and the old host answered in a
+  layout the new app could not read. A stale dedicated host is invisible until the wire
+  changes, so the app now **always starts itself** with `--plugin-host`; `gscore-cli`
+  handles the flag too and does the same. Only `GSCORE_PLUGIN_HOST` (tests, a deliberate
+  choice) or a non-app program uses the dedicated binary. No more silent mismatch.
+- Rebuilt the host in the checkout for the session; the listing works again.
+## 2026-11-29 — A blocklist for plugin libraries that crash while scanned
+
+- A library that crashes or stops answering while a host scans it is no longer opened at
+  every scan: `remote::scan` tells that apart from an ordinary open failure
+  (`PluginError::Crashed`), and the app keeps the path in
+  `Settings::blocked_plugin_libraries` (one list for CLAP and VST3, `MAX_BLOCKED_PLUGINS`
+  512). A plain "cannot open" stays a problem that is retried.
+- `Plugins` takes the blocked list from the settings, leaves those libraries out of the
+  scan, and reports a new crash once (`take_newly_blocked`) so the app writes it and starts
+  the next scan without it. The Found plugins window has a "Blocked after crashing while
+  scanning" section with an **Allow** button; the effect chooser says how many are blocked
+  when nothing usable is left.
+- Tests: `examples/test_crash_plugin.rs` (a CLAP library whose descriptor ends the
+  process) proves `remote::scan` reports `Crashed`; `a_crashed_library_is_blocked_once...`,
+  `a_scan_crash_reaches_the_blocklist_once`, `the_blocklist_change_looks_for_plugins_again`,
+  the settings round trip and cleaning, and the window's blocked row with its Allow button.
+- Open: a plugin that crashes while *playing* is still only bypassed for that run (Restart
+  remakes it); the blocklist is about scanning.
+
+## 2026-11-29 — The plugin's own value texts in the parameter view
+
+- The parameter view shows what the plugin calls a value ("250 Hz", "-6.0 dB", "1.00x")
+  instead of the bare number, for CLAP and VST3 alike. The describe answer now carries one
+  text per parameter (`FromHost::Described` and the host's `describe`), and the slider uses
+  it through egui's custom formatter.
+- The text belongs to the value the plugin was described at (the block's saved settings).
+  While a slider is moved it shows the number, and it comes back when the value returns to
+  the described one or the view is described again. Test:
+  `a_slider_shows_the_plugins_text_until_it_is_moved`; the host-side test checks the test
+  plugin's "1.50x".
+- Still open: a text for a value picked while dragging would need a round trip to the
+  plugin (the block saves it with the next describe); not worth a host start per step.
+
+## 2026-11-29 — Plugin blocks on the master and on drum parts
+
+- A plugin now plays in the master chain and in each drum part's chain, not only on a
+  track. `Owner` (the key of a plugin's control, parameters and editor) is an enum:
+  `Track`, `DrumPart`, `Bus`, `Master`, so a slider or an editor reaches the right playing
+  instance; `ChainOwner` maps a chain's place to its owner when the chain is prepared.
+- The master window offers Plugin on its board, shows the same parameter view and editor,
+  keeps the state with the song's master chain (one undo step), restarts a stopped plugin,
+  and the export renders master plugins offline (the master's latency is already added to
+  the held-back frames). A drum part's board offers Plugin too; its state is saved in the
+  song's part chain and Restart rebuilds that part's chain.
+- Tests: `every_chain_has_its_own_plugin_control` (four controls for four chains),
+  `a_master_or_part_chain_runs_its_plugin_block` (the chain spec holds an external block),
+  and the existing app/audio tests.
+- Open: the mixer buses (reverb, compressor, chorus) still offer no plugin; their
+  sanitisers keep only their own effect. A bus plugin's latency is not in the export
+  offset yet (the same open item as before for buses).
+
+## 2026-11-29 — Plugins on the mixer buses, and the end of step 2
+
+- The reverb, compressor and chorus buses offer a Plugin block now. Each bus window has a
+  Plugin choice beside its own effects, shows the parameter view and editor, keeps the
+  state in the song's bus (one undo step), and Restart makes that bus's chain again; an
+  export prepares bus plugins with controls of its own (not the live ones).
+- With the master and drum parts from the entry above, every chain of the sound plan (a
+  track, a drum part, a bus and the master) can hold a plugin. Tests:
+  `a_master_or_part_chain_runs_its_plugin_block` also prepares a bus block.
+- Open from step 2: a bus or master plugin's latency in the export offset (the master's is
+  added; a bus's is not), plugins on a drum part in the export offset, and the owner's ear.
+
+## 2026-11-29 — Plugin instruments (M24 step 5, P4)
+
+- A plugin can now play a track: the Sound chain window's source switch has **Plugin**
+  beside MIDI, PM and MIDI out; its first box lists the installed instruments (CLAP and
+  VST3), then shows the same parameter view, editor and Restart as a Plugin block. The
+  instrument is kept with the song (`TrackSound::instrument`, the plugin's own blob, never
+  in the GP file); the track panel names it. Without one, with plugins off, or in the
+  browser, the SoundFont plays the track.
+- `gscore-plugin`: `Note`/`NoteKind` (on, off, tuning in semitones), `Effect::new_instrument`
+  (output only; an audio input gets silence) and `Processor::process_notes`. CLAP gets
+  `NoteOnEvent`/`NoteOffEvent` with note ids and the tuning note expression; VST3 an
+  `IEventList` of note-on/off and `kTuningTypeID` note expressions, its event input bus
+  activated and no audio input bus set up when it has none. The wire carries the notes
+  with each block (`ToHost::Process`, at most `MAX_NOTES`) and `Start { instrument }`;
+  `RemoteEffect::start_instrument` and `RemoteEffect::note` queue notes at their frame
+  (preallocated; a lost block keeps its note-offs for the next one).
+- `gscore-audio`: `Instrument`/`InstrumentSource` (wasm-clean traits; `PluginSource`
+  implements both) and `Instruments` in the synth engine, beside the modelled strings:
+  notes from the `Performance` start and end at their tick, bends, slides and vibrato go
+  as tuning moves, stop/seek ends every note, live MIDI-input notes reach it. Its stereo
+  sound feeds the track's strip (`Strings::stereo`) and its latency joins the strip's
+  for the compensation (`Strings::latency`). `SynthPlayer::set_instrument` starts it on the
+  synth thread (an equal key keeps it); the WAV export renders it offline and adds its
+  latency to the held-back frames (`BusChoices::instruments`, stems too).
+- `gscore-play`: `TrackEngine::Plugin` (unit variant; the plugin is the app's data).
+- `gscore-cli plugins --check` plays a note on every instrument. Surge XT 1.3.4 passed as
+  CLAP (775 parameters) and VST3 (it lists 0 parameters through its controller: open).
+- Tests: a test CLAP synthesizer (`examples/test_synth.rs`: a sine per note, no audio
+  input, tuning expression); `test_instrument` (pitch, frame, tuning, note-off, in process
+  and in a host process; `GSCORE_TEST_INSTRUMENT=<library>` for an installed one);
+  `test_instruments` in `gscore-audio` (notes from the song, bends, stop, latency made up,
+  the SoundFont without an instrument, the test synth offline in tune); the song state
+  round trip; the export only while plugins are on; the `sound_chain_plugin_instrument`
+  snapshot.
+- Snapshots changed by the fourth source segment: `sound_chain_window`, `_amp`, `_drive`,
+  `_reverb`, `_compressor`, `_midi_out` (the owner's look).
+- Open: Surge XT's VST3 parameter list, a VST3 test instrument of our own, tempo and
+  transport for plugins (VST3 still says 120 BPM), MIDI pitch bend for instruments without
+  note expressions, Windows/macOS editors, the owner's ear.
+
+## 2026-11-29 — The plugin table: sort, filter, resize, copy; the chooser is the table
+
+- Items 3 and 4 of the owner's 2026-11-29 list. `plugin_list::plugin_table` serves the
+  Found plugins window (`TableMode::Manage`, with the eye) and the plugin chooser of an
+  effect block and of a track's instrument (`TableMode::Choose`, effects or instruments
+  only, hidden ones left out, a click chooses).
+- A click on a column header sorts the rows by it (an arrow shows the way), again the
+  other way, a third time back to the category groups. Dragging the edge between two
+  headers resizes those two columns (kept while the app runs). The Found plugins window
+  has a filter field (every word, in any column, the file's path and the feature words
+  too); the chooser keeps its own. A right-click on a row copies the plugin's location or
+  its id.
+- Tests: ordering both ways, the filter, resizing, the chooser's kind, hiding and click;
+  snapshots `plugin_list_table` (unchanged look), `plugin_chooser_table`,
+  `plugin_chooser_sorted` (new, for the owner's look).
+- Still open from that list: CLAP editors kept on top on Wayland (VST3's X11 window keeps
+  itself above already).

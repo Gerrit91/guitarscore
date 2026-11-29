@@ -101,6 +101,7 @@ pub(super) fn strips(
     comp_sends: &[u8],
     room_sends: &[u8],
     parts: &[Vec<PartRow>],
+    plugin_editors: &[Option<(usize, String)>],
     view: GridView,
     state: &mut MixerState,
     actions: &mut Vec<GridAction>,
@@ -126,6 +127,7 @@ pub(super) fn strips(
                             None
                         },
                         readings.tracks.get(index).copied().unwrap_or_default(),
+                        plugin_editors.get(index).and_then(Option::as_ref),
                         height,
                         view,
                         state,
@@ -185,6 +187,7 @@ fn track_strip(
     comp_send: u8,
     room_send: Option<u8>,
     level: Reading,
+    plugin_editor: Option<&(usize, String)>,
     height: f32,
     view: GridView,
     state: &mut MixerState,
@@ -289,12 +292,30 @@ fn track_strip(
         pos2(bottom.left(), bottom.top() + 18.0),
         vec2(bottom.width(), 20.0),
     );
-    let (buttons, stomp) = buttons_and_stomp(buttons);
+    let (buttons, stomp, plugin_rect) = buttons_and_stomp(buttons, plugin_editor.is_some());
     mute_solo(&mut strip, buttons, index, row, actions);
-    if stomp_icon(
+    if let (Some((place, name)), Some(rect)) = (plugin_editor, plugin_rect)
+        && strip_icon(
+            &mut strip,
+            rect,
+            ("plugin-editor", index),
+            icons::Icon::WindowRestore,
+            &format!("Open the plugin editor for {}", row.name),
+            "The plugin's own window (or bring it to the front): what it offers is kept \
+             with the tone",
+        )
+    {
+        actions.push(GridAction::OpenPluginEditor {
+            track: index,
+            place: *place,
+            name: name.clone(),
+        });
+    }
+    if strip_icon(
         &mut strip,
         stomp,
-        index,
+        ("stomp", index),
+        icons::Icon::StompBox,
         &format!("Sound chain for {}", row.name),
         "Open this track's sound chain: its blocks, its strings and the tone",
     ) {
@@ -392,7 +413,7 @@ fn master_strip(
         pos2(bottom.left(), bottom.top() + 18.0),
         vec2(bottom.width(), 20.0),
     );
-    let (buttons, stomp) = buttons_and_stomp(buttons);
+    let (buttons, stomp, _) = buttons_and_stomp(buttons, false);
     mute_solo_all(
         &mut strip,
         buttons,
@@ -401,10 +422,11 @@ fn master_strip(
         all_soloed,
         actions,
     );
-    if stomp_icon(
+    if strip_icon(
         &mut strip,
         stomp,
-        usize::MAX,
+        ("stomp", usize::MAX),
+        icons::Icon::StompBox,
         "Sound chain for the master",
         "Open the master's sound chain (after the tracks and buses)",
     ) {
@@ -509,7 +531,7 @@ fn bus_strip(
         pos2(bottom.left(), bottom.top() + 18.0),
         vec2(bottom.width(), 20.0),
     );
-    let (buttons, stomp) = buttons_and_stomp(buttons);
+    let (buttons, stomp, _) = buttons_and_stomp(buttons, false);
     let response = strip
         .put(buttons, style::mute_button(muted))
         .on_hover_text(if muted {
@@ -529,10 +551,11 @@ fn bus_strip(
     if response.clicked() {
         changes.push(BusChange::Mute(!muted));
     }
-    if stomp_icon(
+    if strip_icon(
         &mut strip,
         stomp,
-        id,
+        ("stomp", id),
+        icons::Icon::StompBox,
         &format!("Sound chain for the {} bus", name.to_lowercase()),
         edit_tip,
     ) {
@@ -880,12 +903,13 @@ fn part_strip(
         pos2(bottom.left(), bottom.top() + 18.0),
         vec2(bottom.width(), 20.0),
     );
-    let (buttons, stomp) = buttons_and_stomp(buttons);
+    let (buttons, stomp, _) = buttons_and_stomp(buttons, false);
     part_mute_solo(&mut strip, buttons, track, part, actions);
-    if stomp_icon(
+    if strip_icon(
         &mut strip,
         stomp,
-        id,
+        ("stomp", id),
+        icons::Icon::StompBox,
         &format!(
             "Sound chain for the {} part",
             part.part.label().to_lowercase()
@@ -1039,19 +1063,31 @@ fn layout(inner: Rect) -> (Rect, Rect, Rect) {
     (top, fader, bottom)
 }
 
-/// The mute/solo row, and the sound chain's stomp box at its right.
-fn buttons_and_stomp(row: Rect) -> (Rect, Rect) {
+/// The mute/solo row, the sound chain's stomp box at its right, and (when the track has a
+/// plugin) its editor's window icon beside the stomp box.
+fn buttons_and_stomp(row: Rect, plugin: bool) -> (Rect, Rect, Option<Rect>) {
     let stomp = Rect::from_min_size(pos2(row.right() - 20.0, row.top()), vec2(20.0, 20.0));
-    let buttons = Rect::from_min_max(
-        row.min,
-        pos2((stomp.left() - 4.0).max(row.left()), row.bottom()),
-    );
-    (buttons, stomp)
+    let (buttons_right, plugin_rect) = if plugin {
+        let editor = Rect::from_min_size(pos2(stomp.left() - 22.0, row.top()), vec2(20.0, 20.0));
+        (editor.left() - 4.0, Some(editor))
+    } else {
+        (stomp.left() - 4.0, None)
+    };
+    let buttons = Rect::from_min_max(row.min, pos2(buttons_right.max(row.left()), row.bottom()));
+    (buttons, stomp, plugin_rect)
 }
 
-/// The sound chain's stomp box, knob-sized and without text. True when clicked.
-fn stomp_icon(ui: &mut egui::Ui, rect: Rect, id: usize, label: &str, tip: &str) -> bool {
-    let response = ui.interact(rect, ui.scope_id().with(("stomp", id)), Sense::click());
+/// A small icon button in a strip (the stomp box, the plugin editor's window). True when
+/// clicked.
+fn strip_icon(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    id: (&'static str, usize),
+    icon: icons::Icon,
+    label: &str,
+    tip: &str,
+) -> bool {
+    let response = ui.interact(rect, ui.scope_id().with(id), Sense::click());
     ui.ctx().accesskit_node_builder(response.id, |node| {
         node.set_label(label);
         node.set_role(egui::Role::Button);
@@ -1064,7 +1100,7 @@ fn stomp_icon(ui: &mut egui::Ui, rect: Rect, id: usize, label: &str, tip: &str) 
         ui.painter(),
         rect.shrink(1.0),
         visuals.fg_stroke.color,
-        icons::Icon::StompBox,
+        icon,
     );
     response.on_hover_text(tip).clicked()
 }
@@ -1965,9 +2001,12 @@ fn meter_fraction(level: f32) -> f32 {
 
 #[cfg(test)]
 mod tests {
+    use egui::{Rect, pos2, vec2};
     use gscore_model::MASTER_UNITY;
 
-    use super::{Reading, TRACK_UNITY, fader_fraction, gain_fraction, volume_at_fraction};
+    use super::{
+        Reading, TRACK_UNITY, buttons_and_stomp, fader_fraction, gain_fraction, volume_at_fraction,
+    };
 
     #[test]
     fn an_estimate_is_split_by_the_pan_and_a_measurement_kept_as_it_is() {
@@ -1991,6 +2030,19 @@ mod tests {
         assert!(measured.measured);
         assert_eq!(measured.level, level);
         assert_eq!(measured.bar(), 0.4);
+    }
+
+    #[test]
+    fn a_track_with_a_plugin_reserves_an_editor_icon_beside_the_stomp_box() {
+        let row = Rect::from_min_size(pos2(0.0, 0.0), vec2(140.0, 20.0));
+        let (buttons, stomp, none) = buttons_and_stomp(row, false);
+        assert!(none.is_none());
+        let (buttons_with, stomp_with, editor) = buttons_and_stomp(row, true);
+        let editor = editor.expect("a plugin gets its icon");
+        assert_eq!(stomp, stomp_with, "the stomp box stays where it was");
+        assert!(editor.right() <= stomp.left());
+        assert!(buttons_with.right() <= editor.left());
+        assert!(buttons_with.width() < buttons.width());
     }
 
     #[test]

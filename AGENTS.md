@@ -28,7 +28,7 @@ A malformed file, a bad command parameter, a corrupt settings file, an odd keyst
 ### Rules for code
 1. **Non-test code never panics.** No `unwrap()`, `expect()`, `panic!`, `unreachable!`, `todo!`, or `unimplemented!`. Return the crate's error type and propagate with `?`; use `ok_or(..)?`, `let .. else { return Err(..) }`, `if let`, or `unwrap_or*` only where the fallback is truly correct (never one that silently corrupts a document). **Unfinished or unsupported features return an "unsupported" error.** The only exception is a provably infallible literal: `#[allow(clippy::expect_used)]` plus `.expect("why it cannot fail")`.
 2. **Enforced by tooling.** The workspace `Cargo.toml` defines `[workspace.lints]` (denying `clippy::unwrap_used`, `expect_used`, `panic`, `todo`, `unimplemented`, `unreachable`, `indexing_slicing`; enabling `arithmetic_side_effects` in parsing, layout, and sequencing code). **Every crate must contain `[lints] workspace = true`.** `clippy.toml` allows these in tests only (verify the option names for the pinned toolchain). CI and the definition of done run clippy with `-D warnings`.
-3. **No `unsafe`.** `unsafe_code = "forbid"` workspace-wide. Any exception needs a written design note, an isolated crate, and the owner's approval. The one exception: `gscore-plugin` loads native plugin libraries (owner, 2026-11-26; `docs/plugin-hosting.md`), allowed in `src/library.rs` and its test plugin only, checked by `cargo xtask layers`.
+3. **No `unsafe`.** `unsafe_code = "forbid"` workspace-wide. Any exception needs a written design note, an isolated crate, and the owner's approval. The one exception: `gscore-plugin` loads native plugin libraries and hosts VST3's COM interfaces (owner, 2026-11-26 and 2026-11-29; `docs/plugin-hosting.md`), allowed in `src/clap/library.rs`, `src/clap/editor.rs`, `src/vst3/` and the test plugins only, checked by `cargo xtask layers`.
 4. **Input-derived numbers are hostile.** This covers file contents, command parameters, selections, and arithmetic on them. Use `get()` instead of `[i]` or `[a..b]`; slice strings only at char boundaries; use `checked_*` and `saturating_*` for lengths, offsets, durations, and counts; guard division by zero and NaN/inf-to-integer casts; cap allocations that are sized by input.
 5. **Bound all recursion and loops** over input-derived structures with depth limits or seen-sets (files can be deep, cyclic, or enormous).
 6. **Do not cascade failures.** Handle lock poisoning (`lock().unwrap_or_else(PoisonError::into_inner)`) and treat thread joins as `Result`s.
@@ -120,7 +120,7 @@ guitarscore/
     gscore-layout/            # L2: model -> positioned draw ops (pages, systems, notation, tab), SVG and PDF. No GUI imports.
     gscore-play/              # L2: performance (engine-neutral notes), MIDI sequence derived from it, channel allocator, metronome, SMF export, Player trait. No device crates.
     gscore-guitar/            # L2: modelled strings (digital waveguides, M22); no dependencies, render never allocates.
-    gscore-plugin/            # L2: CLAP plugin hosting (native only, M24); the one crate allowed `unsafe` (docs/plugin-hosting.md).
+    gscore-plugin/            # L2: CLAP and VST3 plugin hosting (native only, M24); the one crate allowed `unsafe` (docs/plugin-hosting.md).
     gscore-edit/              # L3: cursor, selection, clipboard, commands, undo/redo, keymap
     gscore-audio/             # L3: output backends (midir, cpal, rustysynth) implementing Player; the tuner
     gscore-session/           # L4: open, safe save and export, recovery journal, autosave, settings files
@@ -291,7 +291,7 @@ commands. Details of every step are in `docs/devlog.md`; known shortfalls in
   source of a track (an instrument fed the track's notes, beside SoundFont, modelled
   strings and MIDI out) and as blocks of a sound chain (track, drum part, bus, master).
   Desktop only.
-  - Formats: CLAP first, then VST3 (its SDK is MIT since VST 3.8). VST3 through the `vst3`
+  - Formats: CLAP first, then VST3 (its SDK is MIT since VST 3.8; built 2026-11-29). VST3 through the `vst3`
     crate's bindings and our own host code in `gscore-plugin`, its unsafe confined to that
     module (owner, 2026-11-27). Not VST2 (its SDK cannot be licensed).
   - `unsafe` approved by the owner (2026-11-26) for this, in the isolated crate
@@ -319,9 +319,12 @@ commands. Details of every step are in `docs/devlog.md`; known shortfalls in
   - Steps: 1 a CLAP effect, headless (*done 2026-11-26*: `gscore-plugin`,
     `gscore-cli plugins --check`); 2 the plugin block in a sound chain (in process,
     experimental; *2a-2c done 2026-11-26*: track chains, parameter view, saved with the
-    tone; open: latency, export, master, buses, drum parts); 3 the host process, watchdog and scanning (*built 2026-11-27*: a process per plugin,
-    pipes, watchdog, Restart; blocklist open); 4 editors (*built 2026-11-27*: floating window of the plugin's own, settings kept); 5 a CLAP
-    instrument; 6 VST3.
+    tone; master, drum parts and buses *2026-11-29*); 3 the host process, watchdog and scanning (*built 2026-11-27*: a process per plugin,
+    pipes, watchdog, Restart; blocklist *2026-11-29*); 4 editors (*built 2026-11-27*: floating window of the plugin's own, settings kept); 5 a CLAP
+    instrument (*built 2026-11-29*, CLAP and VST3: a track's source, notes and bends
+    from the performance, latency made up, offline export, kept with the song); 6 VST3 (*built 2026-11-29*: scanning, effects, parameters and value texts,
+    component and controller state, latency, offline, the X11 editor, instruments; open:
+    Windows/macOS editors, a live restart on a latency change).
   - **Done when:** the owner plays a song through CLAP effects and an instrument of their
     choice, opens their editors, saves and reopens it with the same sound, and a crashing
     plugin only bypasses itself.

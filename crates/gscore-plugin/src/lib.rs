@@ -1,13 +1,16 @@
-//! Hosting CLAP audio plugins (M24, design note `docs/plugin-hosting.md`).
+//! Hosting audio plugins (M24, design note `docs/plugin-hosting.md`): CLAP and VST3.
 //!
-//! A plugin is native code in a library file (`.clap`) that the user installed: GuitarScore
-//! opens the library ([`Library`]), lists the plugins in it ([`PluginInfo`]), makes one an
-//! effect ([`Effect`]) and runs its sound through it ([`Processor`]).
+//! A plugin is native code in a library file (`.clap`, or a `.vst3` bundle) that the user
+//! installed: GuitarScore opens the library ([`Library`]), lists the plugins in it
+//! ([`PluginInfo`]), makes one an effect ([`Effect`]) and runs its sound through it
+//! ([`Processor`]).
 //!
 //! **This crate is the workspace's one exception to `unsafe_code = "forbid"`** (owner's
-//! approval, 2026-11-26): opening a native library cannot be written in safe Rust. The
-//! `unsafe` is confined to `src/library.rs` (and the test plugin,
-//! `examples/test_plugin.rs`); everything else goes through clack's safe wrappers.
+//! approval, 2026-11-26; VST3 added 2026-11-29): opening a native library cannot be
+//! written in safe Rust, and every VST3 call goes through a COM interface. The `unsafe` is
+//! confined to `src/clap/library.rs`, `src/clap/editor.rs`, `src/vst3/` and the test
+//! plugins; everything else goes through clack's safe wrappers or the VST3 module's own
+//! checked helpers.
 //!
 //! Native builds only: there are no plugins in the browser. A plugin's code can crash or
 //! hang in ways Rust cannot catch, so the app runs each plugin in a host process of its
@@ -20,19 +23,22 @@
 #[cfg(test)]
 use clack_plugin as _;
 
+mod clap;
 mod editor;
 mod effect;
 mod error;
-mod host;
 mod library;
+mod note;
 pub mod remote;
 mod scan;
 mod serve;
+mod vst3;
 mod wire;
 
-pub use effect::{AudioConfig, Effect, Param, Processor, Requests};
+pub use effect::{AudioConfig, Description, Effect, Param, Processor, Requests};
 pub use error::PluginError;
-pub use library::{Library, PluginInfo};
+pub use library::{Format, Library, PluginInfo};
+pub use note::{MAX_NOTES, Note, NoteKind};
 pub use scan::{bundles_in, default_dirs};
 pub use serve::serve;
 

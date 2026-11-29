@@ -1,5 +1,10 @@
 # Handover: plugin hosting (M24), 2026-11-29 (session 2)
 
+> **Current state (2026-11-29, after VST3 and the sound-chain work):** read
+> `docs/handoff-plugins-instruments.md` first. VST3, the host fix, the scan blocklist,
+> value texts, the mixer editor icon and plugin blocks on every chain place (track, drum
+> part, bus, master) are built; the next task is P4, a plugin as a track's instrument.
+
 Read first: `AGENTS.md` (section 2 rules, the M24 entry), `docs/plugin-hosting.md` (design
 and as-built notes), and `docs/handoff-plugins.md` (the owner's original package list, with
 status notes). The devlog has the day-by-day record (`docs/devlog.md`, entries for

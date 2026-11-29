@@ -14,6 +14,7 @@ use super::shape_editor::Outcome;
 use super::style;
 use crate::chain_settings::{BlockSetting, DrumPart};
 use crate::document::GridData;
+use crate::plugins::Owner;
 use crate::state::MeasureSelection;
 
 use rows::TrackRow;
@@ -117,6 +118,12 @@ pub(super) enum GridAction {
     OpenMasterChain,
     /// Open `track`'s sound chain window.
     OpenSoundChain { track: usize },
+    /// Open the editor of the plugin block at `place` of `track`'s chain.
+    OpenPluginEditor {
+        track: usize,
+        place: usize,
+        name: String,
+    },
     /// Open the sound chain of `part` of a drum track.
     OpenSoundChainPart { track: usize, part: DrumPart },
     /// A drum part's level, pan, room send, mute or solo, kept with the song.
@@ -162,6 +169,14 @@ pub(super) struct RenameTrack {
 impl GuitarScoreApp {
     /// The bottom panel: track headers and the measure matrix.
     pub(super) fn track_grid(&mut self, ui: &mut egui::Ui) {
+        // The first plugin of each track's chain, for the mixer strips' editor icons. Read
+        // before the active tab is borrowed mutably below; only the mixer needs it.
+        let plugin_editors: Vec<Option<(usize, String)>> = match self.tabs.get(self.active) {
+            Some(tab) if self.view.grid_mixer => (0..tab.document.song().track_count())
+                .map(|track| self.track_plugin_editor(track))
+                .collect(),
+            _ => Vec::new(),
+        };
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
         };
@@ -387,11 +402,18 @@ impl GuitarScoreApp {
             &comp_sends,
             &room_sends,
             &parts,
+            &plugin_editors,
             &mut tab.mixer,
             &mut actions,
         );
+        let ctx = ui.ctx().clone();
         for action in actions {
-            self.apply_grid_action(action);
+            if let GridAction::OpenPluginEditor { track, place, name } = action {
+                let where_ = self.track_name(track);
+                self.open_plugin_editor(Owner::track(track, place), &name, &where_, &ctx);
+            } else {
+                self.apply_grid_action(action);
+            }
         }
     }
 
@@ -507,6 +529,8 @@ impl GuitarScoreApp {
             GridAction::ChorusBus { bus } => self.set_song_chorus_bus(bus),
             GridAction::OpenMasterChain => self.open_master_chain_window(),
             GridAction::OpenSoundChain { track } => self.open_sound_chain(track),
+            // Opening a window needs the context; `show_grid` handles it there.
+            GridAction::OpenPluginEditor { .. } => {}
             GridAction::OpenSoundChainPart { track, part } => {
                 self.open_sound_chain_part(track, part);
             }
@@ -917,6 +941,7 @@ fn draw(
     comp_sends: &[u8],
     room_sends: &[u8],
     parts: &[Vec<strips::PartRow>],
+    plugin_editors: &[Option<(usize, String)>],
     mixer_state: &mut MixerState,
     actions: &mut Vec<GridAction>,
 ) {
@@ -931,6 +956,7 @@ fn draw(
             comp_sends,
             room_sends,
             parts,
+            plugin_editors,
             view,
             mixer_state,
             actions,

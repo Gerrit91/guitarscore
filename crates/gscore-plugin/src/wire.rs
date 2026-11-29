@@ -9,7 +9,7 @@
 use std::io::{self, Read, Write};
 use std::path::PathBuf;
 
-use crate::{AudioConfig, Param, PluginInfo};
+use crate::{AudioConfig, Description, Format, MAX_NOTES, Note, NoteKind, Param, PluginInfo};
 
 /// The largest message read (a scan of a big library, a large settings blob): 64 MiB.
 pub(crate) const MAX_MESSAGE: usize = 64 << 20;
@@ -21,18 +21,23 @@ const MAX_ITEMS: usize = 1 << 16;
 /// From the app to the host.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum ToHost {
-    /// Make plugin `id` of `library` an effect with the settings `state` and start it.
+    /// Make plugin `id` of `library` an effect (or, `instrument`, a sound source played
+    /// by notes) with the settings `state` and start it.
     Start {
         library: PathBuf,
         id: String,
         state: Vec<u8>,
         config: AudioConfig,
+        instrument: bool,
     },
-    /// One block of sound to run through it, with parameter changes before it.
+    /// One block of sound to run through it, with parameter changes before it, the notes
+    /// played in it (an instrument), and whether it renders offline (an export).
     Process {
         params: Vec<(u32, f64)>,
+        notes: Vec<Note>,
         left: Vec<f32>,
         right: Vec<f32>,
+        offline: bool,
     },
     /// Forget the sound so far.
     Reset,
@@ -65,8 +70,9 @@ pub(crate) enum FromHost {
     Started(Result<u32, String>),
     /// A block back (same length as sent), or why the plugin failed on it.
     Processed(Result<(Vec<f32>, Vec<f32>), String>),
-    /// The answer to `Describe`: the plugin, its parameters and their values, its latency.
-    Described(Result<(PluginInfo, Vec<Param>, Vec<f64>, u32), String>),
+    /// The answer to `Describe`: the plugin, its parameters, their values and the plugin's
+    /// own text for each, and its latency.
+    Described(Result<Description, String>),
     /// The answer to `Scan`.
     Scanned(Result<Vec<PluginInfo>, String>),
     /// The answer to `OpenEditor`.
@@ -115,6 +121,7 @@ impl ToHost {
                 id,
                 state,
                 config,
+                instrument,
             } => {
                 w.u8(0);
                 w.path(library);
@@ -122,11 +129,14 @@ impl ToHost {
                 w.bytes(state);
                 w.u32(config.sample_rate);
                 w.u32(config.max_frames);
+                w.u8(u8::from(*instrument));
             }
             ToHost::Process {
                 params,
+                notes,
                 left,
                 right,
+                offline,
             } => {
                 w.u8(1);
                 w.u32(len32(params.len()));
@@ -134,6 +144,11 @@ impl ToHost {
                     w.u32(id);
                     w.f64(value);
                 }
+                w.u32(len32(notes.len()));
+                for note in notes {
+                    w.note(note);
+                }
+                w.u8(u8::from(*offline));
                 w.samples(left);
                 w.samples(right);
             }
@@ -176,6 +191,7 @@ impl ToHost {
                     sample_rate: r.u32()?,
                     max_frames: r.u32()?,
                 },
+                instrument: r.u8()? != 0,
             },
             1 => {
                 let count = r.count()?;
@@ -183,8 +199,18 @@ impl ToHost {
                 for _ in 0..count {
                     params.push((r.u32()?, r.f64()?));
                 }
+                let count = r.count()?;
+                if count > MAX_NOTES {
+                    return Err("a block has too many notes".into());
+                }
+                let mut notes = Vec::with_capacity(count);
+                for _ in 0..count {
+                    notes.push(r.note()?);
+                }
                 ToHost::Process {
                     params,
+                    notes,
+                    offline: r.u8()? != 0,
                     left: r.samples()?,
                     right: r.samples()?,
                 }
@@ -227,7 +253,7 @@ impl FromHost {
             }
             FromHost::Described(result) => {
                 w.u8(2);
-                w.result(result, |w, (info, params, values, latency)| {
+                w.result(result, |w, (info, params, values, texts, latency)| {
                     w.info(info);
                     w.u32(len32(params.len()));
                     for param in params {
@@ -236,6 +262,10 @@ impl FromHost {
                     w.u32(len32(values.len()));
                     for value in values {
                         w.f64(*value);
+                    }
+                    w.u32(len32(texts.len()));
+                    for text in texts {
+                        w.text(text);
                     }
                     w.u32(*latency);
                 });
@@ -279,7 +309,12 @@ impl FromHost {
                 for _ in 0..count {
                     values.push(r.f64()?);
                 }
-                Ok((info, params, values, r.u32()?))
+                let count = r.count()?;
+                let mut texts = Vec::with_capacity(count.min(1024));
+                for _ in 0..count {
+                    texts.push(r.text()?);
+                }
+                Ok((info, params, values, texts, r.u32()?))
             })?),
             3 => FromHost::Scanned(r.result(|r| {
                 let count = r.count()?;
@@ -358,6 +393,10 @@ impl Writer {
     }
 
     fn info(&mut self, info: &PluginInfo) {
+        self.u8(match info.format {
+            Format::Clap => 0,
+            Format::Vst3 => 1,
+        });
         self.text(&info.id);
         self.text(&info.name);
         self.text(&info.vendor);
@@ -366,6 +405,19 @@ impl Writer {
         for feature in &info.features {
             self.text(feature);
         }
+    }
+
+    fn note(&mut self, note: &Note) {
+        self.u32(note.at);
+        self.u32(note.id);
+        self.u8(note.key);
+        let (kind, value) = match note.kind {
+            NoteKind::On { velocity } => (0, velocity),
+            NoteKind::Off => (1, 0.0),
+            NoteKind::Tuning { semitones } => (2, semitones),
+        };
+        self.u8(kind);
+        self.0.extend_from_slice(&value.to_le_bytes());
     }
 
     fn param(&mut self, param: &Param) {
@@ -479,6 +531,11 @@ impl Reader<'_> {
     }
 
     fn info(&mut self) -> Result<PluginInfo, String> {
+        let format = match self.u8()? {
+            0 => Format::Clap,
+            1 => Format::Vst3,
+            other => return Err(format!("unknown plugin format {other}")),
+        };
         let id = self.text()?;
         let name = self.text()?;
         let vendor = self.text()?;
@@ -489,12 +546,34 @@ impl Reader<'_> {
             features.push(self.text()?);
         }
         Ok(PluginInfo {
+            format,
             id,
             name,
             vendor,
             version,
             features,
         })
+    }
+
+    fn note(&mut self) -> Result<Note, String> {
+        let at = self.u32()?;
+        let id = self.u32()?;
+        let key = self.u8()?.min(127);
+        let kind = self.u8()?;
+        let bytes: [u8; 4] = self.take(4)?.try_into().map_err(|_| "bad number")?;
+        let value = f32::from_le_bytes(bytes);
+        let value = if value.is_finite() { value } else { 0.0 };
+        let kind = match kind {
+            0 => NoteKind::On {
+                velocity: value.clamp(0.0, 1.0),
+            },
+            1 => NoteKind::Off,
+            2 => NoteKind::Tuning {
+                semitones: value.clamp(-120.0, 120.0),
+            },
+            other => return Err(format!("unknown note event {other}")),
+        };
+        Ok(Note { at, id, key, kind })
     }
 
     fn param(&mut self) -> Result<Param, String> {
@@ -532,6 +611,7 @@ mod tests {
     #[test]
     fn every_message_reads_back_as_written() {
         let info = PluginInfo {
+            format: Format::Clap,
             id: "a.b".into(),
             name: "Näme".into(),
             vendor: "V".into(),
@@ -558,11 +638,33 @@ mod tests {
                     sample_rate: 48_000,
                     max_frames: 64,
                 },
+                instrument: true,
             },
             ToHost::Process {
                 params: vec![(1, 0.25)],
+                notes: vec![
+                    Note {
+                        at: 3,
+                        id: 9,
+                        key: 64,
+                        kind: NoteKind::On { velocity: 0.5 },
+                    },
+                    Note {
+                        at: 5,
+                        id: 9,
+                        key: 64,
+                        kind: NoteKind::Tuning { semitones: 1.5 },
+                    },
+                    Note {
+                        at: 63,
+                        id: 9,
+                        key: 64,
+                        kind: NoteKind::Off,
+                    },
+                ],
                 left: vec![0.5, -0.5],
                 right: vec![0.0, 1.0],
+                offline: true,
             },
             ToHost::Reset,
             ToHost::Describe {
@@ -593,7 +695,13 @@ mod tests {
             FromHost::Started(Ok(64)),
             FromHost::Started(Err("no".into())),
             FromHost::Processed(Ok((vec![0.1], vec![0.2]))),
-            FromHost::Described(Ok((info.clone(), vec![param], vec![0.5], 3))),
+            FromHost::Described(Ok((
+                info.clone(),
+                vec![param],
+                vec![0.5],
+                vec!["half".into()],
+                3,
+            ))),
             FromHost::Scanned(Ok(vec![info])),
             FromHost::Scanned(Err("crash".into())),
             FromHost::EditorOpened(Ok(())),
@@ -611,6 +719,7 @@ mod tests {
         // Every prefix of a real message, and junk, and lengths that lie.
         let message = FromHost::Described(Ok((
             PluginInfo {
+                format: Format::Vst3,
                 id: "a".into(),
                 name: "b".into(),
                 vendor: String::new(),
@@ -619,6 +728,7 @@ mod tests {
             },
             Vec::new(),
             vec![1.0],
+            vec![String::new()],
             0,
         )))
         .encode();

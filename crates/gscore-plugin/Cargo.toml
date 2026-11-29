@@ -5,17 +5,28 @@ edition.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Hosting CLAP audio plugins (native builds only; the workspace's one unsafe exception)"
+description = "Hosting CLAP and VST3 audio plugins (native builds only; the workspace's one unsafe exception)"
 
 [dependencies]
 clack-host = "0.2.0"
 thiserror = "2.0.18"
 clack-extensions = { version = "0.2.0", features = ["clack-host", "audio-ports", "gui", "latency", "log", "params", "posix-fd", "state", "timer"] }
+# VST3 (M24 step 6): the interface bindings only; the hosting code is ours (docs/plugin-hosting.md).
+vst3 = "0.3.0"
+# Opening the VST3 library (CLAP's clack does this for CLAP).
+libloading = "0.8"
+
+# VST3 editors are X11 windows on Linux (through XWayland): x11rb creates and owns the
+# host's top-level window. Pure Rust, already in the lock file through winit.
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+x11rb = { version = "0.13.2", default-features = false, features = ["res"] }
+# Only to wait for the plugin's X11 connection in IRunLoop (std has no poll). MIT/Apache-2.0.
+libc = "0.2"
 
 [dev-dependencies]
 # The test plugin (`examples/test_plugin.rs`), built as a CLAP library for the tests.
 clack-plugin = "0.2.0"
-clack-extensions = { version = "0.2.0", features = ["clack-plugin", "params", "state", "latency", "audio-ports"] }
+clack-extensions = { version = "0.2.0", features = ["clack-plugin", "params", "state", "latency", "audio-ports", "note-ports"] }
 
 [[example]]
 name = "test_plugin"
@@ -49,3 +60,17 @@ unreachable = "deny"
 indexing_slicing = "deny"
 # Every unsafe block says why it is sound.
 undocumented_unsafe_blocks = "deny"
+
+# A sine synthesizer, the test instrument (M24 step 5).
+[[example]]
+name = "test_synth"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "test_vst3"
+crate-type = ["cdylib"]
+
+# A library that crashes while scanned, for the blocklist test (never shipped).
+[[example]]
+name = "test_crash_plugin"
+crate-type = ["cdylib"]

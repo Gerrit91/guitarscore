@@ -11,7 +11,20 @@ use std::path::Path;
 /// The crate with the exception.
 pub(crate) const UNSAFE_CRATE: &str = "gscore-plugin";
 /// The only files (relative to the crate) that may allow `unsafe_code`.
-const UNSAFE_FILES: &[&str] = &["src/library.rs", "src/editor.rs", "examples/test_plugin.rs"];
+const UNSAFE_FILES: &[&str] = &[
+    "src/clap/library.rs",
+    "src/clap/editor.rs",
+    "src/vst3/mod.rs",
+    "src/vst3/effect.rs",
+    "src/vst3/host.rs",
+    "src/vst3/module.rs",
+    "src/vst3/stream.rs",
+    "src/vst3/x11.rs",
+    "examples/test_plugin.rs",
+    "examples/test_crash_plugin.rs",
+    "examples/test_vst3.rs",
+    "examples/test_synth.rs",
+];
 
 /// The exception crate's lints match the workspace's, `unsafe_code` = "deny" aside.
 pub(crate) fn check_lints(root: &Path) -> Vec<String> {

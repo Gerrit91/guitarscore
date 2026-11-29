@@ -95,13 +95,17 @@ fn read_input(
                             Some(queue) => match message {
                                 ToHost::Process {
                                     params,
+                                    notes,
                                     left,
                                     right,
+                                    offline,
                                 } => {
                                     let _ = queue.send(Work::Block {
                                         params,
+                                        notes,
                                         left,
                                         right,
+                                        offline,
                                     });
                                     None
                                 }
@@ -135,8 +139,10 @@ fn read_input(
 enum Work {
     Block {
         params: Vec<(u32, f64)>,
+        notes: Vec<crate::Note>,
         left: Vec<f32>,
         right: Vec<f32>,
+        offline: bool,
     },
     Reset,
 }
@@ -174,20 +180,25 @@ impl Host {
                 id,
                 state,
                 config,
+                instrument,
             } => Some(FromHost::Started(
-                self.start(&library, &id, &state, config, output)
+                self.start(&library, &id, &state, config, instrument, output)
                     .map_err(|e| e.to_string()),
             )),
             ToHost::Process {
                 params,
+                notes,
                 left,
                 right,
+                offline,
             } => match &self.running {
                 Some(running) => {
                     let _ = running.work.send(Work::Block {
                         params,
+                        notes,
                         left,
                         right,
+                        offline,
                     });
                     None
                 }
@@ -238,15 +249,21 @@ impl Host {
         id: &str,
         state: &[u8],
         config: crate::AudioConfig,
+        instrument: bool,
         output: &Output,
     ) -> Result<u32, PluginError> {
         let library = Library::open(library)?;
-        let mut effect = Effect::new(&library, id)?;
+        let mut effect = if instrument {
+            Effect::new_instrument(&library, id)?
+        } else {
+            Effect::new(&library, id)?
+        };
         if !state.is_empty() {
             effect.load_state(state)?;
         }
-        let latency = effect.latency();
+        // After activation: a VST3 plugin reports its latency once it is set up.
         let processor = effect.activate(config)?;
+        let latency = effect.latency();
         let (work, jobs) = mpsc::channel();
         let output = Arc::clone(output);
         let audio = std::thread::Builder::new()
@@ -316,14 +333,20 @@ fn run_audio(mut processor: Processor, jobs: &Receiver<Work>, output: &Output) -
             Work::Reset => processor.reset(),
             Work::Block {
                 params,
+                mut notes,
                 mut left,
                 mut right,
+                offline,
             } => {
+                processor.set_offline(offline);
                 for (id, value) in params {
                     processor.set_param(id, value);
                 }
+                // In time order, ends before starts at the same frame (the app sends them
+                // so; a host never trusts it).
+                notes.sort_unstable_by_key(crate::Note::order);
                 let result = processor
-                    .process(&mut left, &mut right)
+                    .process_notes(&mut left, &mut right, &notes)
                     .map(|()| (left, right))
                     .map_err(|e| e.to_string());
                 if !send(output, &FromHost::Processed(result)) {
@@ -335,7 +358,16 @@ fn run_audio(mut processor: Processor, jobs: &Receiver<Work>, output: &Output) -
     processor
 }
 
-type Described = Result<(crate::PluginInfo, Vec<crate::Param>, Vec<f64>, u32), String>;
+type Described = Result<
+    (
+        crate::PluginInfo,
+        Vec<crate::Param>,
+        Vec<f64>,
+        Vec<String>,
+        u32,
+    ),
+    String,
+>;
 
 fn describe(library: &std::path::Path, id: &str, state: &[u8]) -> Described {
     let described = (|| {
@@ -345,16 +377,27 @@ fn describe(library: &std::path::Path, id: &str, state: &[u8]) -> Described {
             .into_iter()
             .find(|info| info.id == id)
             .ok_or_else(|| PluginError::NotFound(id.to_owned()))?;
-        let mut effect = Effect::new(&library, id)?;
+        // An instrument without an audio input is not an effect, but is described alike.
+        let mut effect = match Effect::new(&library, id) {
+            Ok(effect) => effect,
+            Err(PluginError::Unsupported { .. }) => Effect::new_instrument(&library, id)?,
+            Err(error) => return Err(error),
+        };
         if !state.is_empty() {
             effect.load_state(state)?;
         }
         let params = effect.params();
-        let values = params
+        let values: Vec<f64> = params
             .iter()
             .map(|param| effect.value(param.id).unwrap_or(param.default))
             .collect();
-        Ok::<_, PluginError>((info, params, values, effect.latency()))
+        // The plugin's own text for each value ("250 Hz", "-6.0 dB"), when it has one.
+        let texts = params
+            .iter()
+            .zip(values.iter())
+            .map(|(param, value)| effect.value_text(param.id, *value).unwrap_or_default())
+            .collect();
+        Ok::<_, PluginError>((info, params, values, texts, effect.latency()))
     })();
     described.map_err(|e| e.to_string())
 }

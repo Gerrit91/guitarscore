@@ -21,6 +21,8 @@ pub const MAX_FILE_POSITIONS: usize = 64;
 pub(crate) const MAX_PLUGIN_FOLDERS: usize = 64;
 /// Most hidden plugins the settings keep.
 pub(crate) const MAX_HIDDEN_PLUGINS: usize = 4096;
+/// Most plugin libraries the settings keep blocklisted after a crash while scanning.
+pub(crate) const MAX_BLOCKED_PLUGINS: usize = 512;
 /// Most changed actions accepted from the settings file, and keys per action.
 const MAX_SHORTCUT_OVERRIDES: usize = 1024;
 const MAX_KEYS_PER_ACTION: usize = 32;
@@ -466,6 +468,7 @@ pub(crate) fn engine_id(engine: gscore_play::TrackEngine) -> &'static str {
         gscore_play::TrackEngine::SoundFont => "soundfont",
         gscore_play::TrackEngine::Modelled(kind) => kind_id(kind),
         gscore_play::TrackEngine::MidiOut => "midi_out",
+        gscore_play::TrackEngine::Plugin => "plugin",
     }
 }
 
@@ -474,6 +477,7 @@ pub(crate) fn engine_from_id(id: &str) -> Option<gscore_play::TrackEngine> {
     match id {
         "soundfont" => Some(gscore_play::TrackEngine::SoundFont),
         "midi_out" => Some(gscore_play::TrackEngine::MidiOut),
+        "plugin" => Some(gscore_play::TrackEngine::Plugin),
         "nylon" => Some(gscore_play::TrackEngine::Modelled(
             gscore_play::StringKind::Nylon,
         )),
@@ -606,6 +610,7 @@ impl ReverbBus {
             crate::chain_settings::BlockChoice::Empty
                 | crate::chain_settings::BlockChoice::Room
                 | crate::chain_settings::BlockChoice::Reverb
+                | crate::chain_settings::BlockChoice::Plugin
         ) {
             self.block =
                 crate::chain_settings::BlockSetting::of(crate::chain_settings::BlockChoice::Reverb);
@@ -662,6 +667,7 @@ impl CompressorBus {
             self.block.choice,
             crate::chain_settings::BlockChoice::Empty
                 | crate::chain_settings::BlockChoice::Compressor
+                | crate::chain_settings::BlockChoice::Plugin
         ) {
             self.block = crate::chain_settings::BlockSetting::of(
                 crate::chain_settings::BlockChoice::Compressor,
@@ -709,7 +715,9 @@ impl ChorusBus {
         self.level = self.level.min(127);
         if !matches!(
             self.block.choice,
-            crate::chain_settings::BlockChoice::Empty | crate::chain_settings::BlockChoice::Chorus
+            crate::chain_settings::BlockChoice::Empty
+                | crate::chain_settings::BlockChoice::Chorus
+                | crate::chain_settings::BlockChoice::Plugin
         ) {
             self.block =
                 crate::chain_settings::BlockSetting::of(crate::chain_settings::BlockChoice::Chorus);
@@ -948,6 +956,9 @@ pub struct Settings {
     /// Plugins the user hid from the plugin chooser, as `library#id` (they stay installed
     /// and a block that already holds one keeps playing it).
     pub hidden_plugins: Vec<String>,
+    /// Plugin libraries not opened again after they crashed or stopped answering while
+    /// being scanned (the Found plugins window can allow one again).
+    pub blocked_plugin_libraries: Vec<PathBuf>,
     /// The folder the last file or folder dialog ended in, so the next one starts there.
     pub last_dialog_dir: Option<PathBuf>,
     /// The sample rate the built-in synthesizer asks the device for (and WAV export uses);
@@ -1062,6 +1073,7 @@ impl Default for Settings {
             auto_loudness: true,
             plugin_folders: Vec::new(),
             hidden_plugins: Vec::new(),
+            blocked_plugin_libraries: Vec::new(),
             last_dialog_dir: None,
             sample_rate: None,
             output_device: None,
@@ -1323,6 +1335,15 @@ impl Settings {
         }
         hidden.truncate(MAX_HIDDEN_PLUGINS);
         self.hidden_plugins = hidden;
+        // Blocked libraries: the same cleaning as the folders.
+        let mut blocked: Vec<PathBuf> = Vec::new();
+        for library in std::mem::take(&mut self.blocked_plugin_libraries) {
+            if !library.as_os_str().is_empty() && !blocked.contains(&library) {
+                blocked.push(library);
+            }
+        }
+        blocked.truncate(MAX_BLOCKED_PLUGINS);
+        self.blocked_plugin_libraries = blocked;
         // A hostile or broken file cannot make the keymap huge.
         self.shortcut_overrides.truncate(MAX_SHORTCUT_OVERRIDES);
         self.shortcut_overrides
@@ -1693,6 +1714,39 @@ mod tests {
     }
 
     #[test]
+    fn blocked_libraries_round_trip_and_are_cleaned() {
+        // A settings file from before the blocklist has none.
+        let old: Settings = serde_json::from_str(r#"{"plugins":true}"#).expect("deserialize");
+        assert!(old.blocked_plugin_libraries.is_empty());
+        let mut settings = Settings {
+            blocked_plugin_libraries: vec![
+                PathBuf::from("/plugins/crashy.clap"),
+                PathBuf::from(""),
+                PathBuf::from("/plugins/crashy.clap"),
+                PathBuf::from("/plugins/crashy.vst3"),
+            ],
+            ..Settings::default()
+        };
+        settings.sanitize();
+        assert_eq!(
+            settings.blocked_plugin_libraries,
+            vec![
+                PathBuf::from("/plugins/crashy.clap"),
+                PathBuf::from("/plugins/crashy.vst3")
+            ]
+        );
+        let text = serde_json::to_string(&settings).expect("serialize");
+        assert!(text.contains("blocked_plugin_libraries"), "{text}");
+        let back: Settings = serde_json::from_str(&text).expect("read back");
+        assert_eq!(back, settings);
+        settings.blocked_plugin_libraries = (0..MAX_BLOCKED_PLUGINS + 3)
+            .map(|index| PathBuf::from(format!("/plugins/{index}.clap")))
+            .collect();
+        settings.sanitize();
+        assert_eq!(settings.blocked_plugin_libraries.len(), MAX_BLOCKED_PLUGINS);
+    }
+
+    #[test]
     fn a_saved_tone_from_before_the_newer_string_knobs_gets_its_kinds_values() {
         use gscore_play::StringKind;
         let mut settings: Settings = serde_json::from_value(serde_json::json!({
@@ -1924,6 +1978,7 @@ mod tests {
         settings.open_files = vec![PathBuf::from("/tabs/a.gp"), PathBuf::from("/tabs/b.gp")];
         settings.active_file = Some(PathBuf::from("/tabs/b.gp"));
         settings.hidden_plugins = vec!["/plugins/one.clap#com.example.reverb".to_owned()];
+        settings.blocked_plugin_libraries = vec![PathBuf::from("/plugins/crashy.clap")];
         settings.last_dialog_dir = Some(PathBuf::from("/tabs"));
         settings.file_positions = vec![FilePosition {
             path: PathBuf::from("/tabs/b.gp"),

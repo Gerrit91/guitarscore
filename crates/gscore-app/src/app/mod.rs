@@ -455,6 +455,9 @@ impl GuitarScoreApp {
         app.playback
             .plugins()
             .set_folders(app.settings.plugin_folders.clone());
+        app.playback
+            .plugins()
+            .set_blocked(app.settings.blocked_plugin_libraries.clone());
         app.playback.plugins().set_enabled(app.settings.plugins);
         app.tasks.set_last_dir(app.settings.last_dialog_dir.clone());
         app.playback.set_sample_rate(app.settings.sample_rate);
@@ -506,9 +509,9 @@ impl GuitarScoreApp {
                     // last needs no entry.
                     let kind = match player.engine {
                         gscore_play::TrackEngine::Modelled(kind) => Some(kind),
-                        gscore_play::TrackEngine::SoundFont | gscore_play::TrackEngine::MidiOut => {
-                            player.preset_kind
-                        }
+                        gscore_play::TrackEngine::SoundFont
+                        | gscore_play::TrackEngine::MidiOut
+                        | gscore_play::TrackEngine::Plugin => player.preset_kind,
                     };
                     if sound.tone.is_none()
                         && let Some(kind) = kind
@@ -1128,6 +1131,8 @@ impl eframe::App for GuitarScoreApp {
         self.update_song_loudness(&ctx);
         // Settings changed in a plugin's own editor go into its track's tone.
         self.take_plugin_states();
+        // A library that crashed while scanning is not opened again.
+        self.collect_blocked_plugins();
         // Keep a loop of the selected measures going; a new selection turns it on.
         self.auto_loop();
         self.poll_loop();

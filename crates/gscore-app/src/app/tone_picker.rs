@@ -574,12 +574,21 @@ pub(super) fn source_switch(
     const PM_DISABLED_TIP: &str = "Physical modelling: the strings are synthesized and played \
          through the chain\nOnly string instruments that are not drum kits can be played by \
          modelled strings";
+    const PLUGIN_TIP: &str =
+        "A plugin instrument (CLAP or VST3) plays the track, through its chain";
     const MIDI_OUT_TIP: &str = "A hardware synthesizer on a MIDI output port plays the track; its sound does not come \
          back through the mixer";
     // The short names are visible; the accessible names say what each source is.
     // The browser has no MIDI ports: no MIDI out there.
     let midi_out =
         cfg!(not(target_arch = "wasm32")).then_some(("MIDI out", "MIDI out", MIDI_OUT_TIP, true));
+    // Nor plugins.
+    let plugin = cfg!(not(target_arch = "wasm32")).then_some((
+        "Plugin",
+        "Plugin instrument",
+        PLUGIN_TIP,
+        true,
+    ));
     let items: Vec<_> = [
         ("MIDI", "MIDI synth", MIDI_TIP, true),
         (
@@ -591,20 +600,24 @@ pub(super) fn source_switch(
     ]
     .into_iter()
     .chain(midi_out)
+    .chain(plugin)
     .collect();
     let chosen = match engine {
         TrackEngine::SoundFont => 0,
         TrackEngine::Modelled(_) => 1,
         #[cfg(not(target_arch = "wasm32"))]
         TrackEngine::MidiOut => 2,
+        #[cfg(not(target_arch = "wasm32"))]
+        TrackEngine::Plugin => 3,
         #[cfg(target_arch = "wasm32")]
-        TrackEngine::MidiOut => 0,
+        TrackEngine::MidiOut | TrackEngine::Plugin => 0,
     };
     let clicked = super::tiles::segments_with_tips_enabled(ui, &items, chosen)?;
     Some(match clicked {
         0 => TrackEngine::SoundFont,
         1 => pm,
-        _ => TrackEngine::MidiOut,
+        2 => TrackEngine::MidiOut,
+        _ => TrackEngine::Plugin,
     })
 }
 

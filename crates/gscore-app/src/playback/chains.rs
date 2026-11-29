@@ -13,7 +13,27 @@ use gscore_play::{Sequence, StringKind, TrackEngine};
 
 use super::Playback;
 use crate::chain_settings::{BlockChoice, BlockSetting, ChainSetting, StringChains, Tone};
+use crate::plugins::Owner;
 use crate::settings::StringSound;
+
+/// Which chain `chain_spec` prepares, beyond a track's own: its plugin controls are keyed
+/// by [`Owner`], so a bus, a drum part and the master each keep their own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ChainOwner {
+    Track(usize),
+    DrumPart(usize, usize),
+    Master,
+}
+
+impl ChainOwner {
+    fn owner(self, place: usize) -> Owner {
+        match self {
+            ChainOwner::Track(track) => Owner::track(track, place),
+            ChainOwner::DrumPart(track, part) => Owner::drum_part(track, part, place),
+            ChainOwner::Master => Owner::master(place),
+        }
+    }
+}
 
 /// A modelled track of the loaded sequence: the song's track it plays (as the
 /// synthesizer knows its tone), its preset and its kind of string.
@@ -56,7 +76,7 @@ fn targets(sequence: &Sequence) -> Vec<ToneTarget> {
             kind: match track.engine {
                 TrackEngine::Modelled(kind) => Some(kind),
                 // A MIDI-out track's sound is made by the device, not the mixer.
-                TrackEngine::SoundFont | TrackEngine::MidiOut => None,
+                TrackEngine::SoundFont | TrackEngine::MidiOut | TrackEngine::Plugin => None,
             },
             program: track.sound.program,
             drums: track.sound.percussion,
@@ -399,14 +419,14 @@ impl Playback {
     /// The engine's chain for `setting`: its blocks (an impulse response that cannot be
     /// read leaves its place empty, and says why once). `track`: the track it plays on,
     /// whose plugins the parameter view then reaches while they play.
-    fn chain_spec(&mut self, track: Option<usize>, setting: &ChainSetting) -> ChainSpec {
+    fn chain_spec(&mut self, owner: Option<ChainOwner>, setting: &ChainSetting) -> ChainSpec {
         let mut spec = ChainSpec::default();
         for (index, (place, block)) in spec.blocks.iter_mut().zip(&setting.blocks).enumerate() {
             *place = match (block.choice, &block.file) {
                 (BlockChoice::Empty, _) => None,
                 (BlockChoice::Plugin, _) => block.plugin.as_ref().and_then(|plugin| {
                     self.plugins
-                        .block_kind(plugin, track.map(|track| (track, index)))
+                        .block_kind(plugin, owner.map(|owner| owner.owner(index)))
                 }),
                 (BlockChoice::Reverb, _) => Some(BlockKind::Reverb),
                 (BlockChoice::Amp, _) => Some(BlockKind::Amp),
@@ -459,6 +479,64 @@ impl Playback {
         self.send_tones();
         self.send_drum_parts();
         self.send_drum_rooms();
+        self.send_instruments();
+    }
+
+    /// The plugin instrument of each track a plugin plays (by song track); a change is
+    /// heard from the track's next note on. A track left out goes back to the SoundFont.
+    pub fn set_track_instruments(
+        &mut self,
+        instruments: std::collections::BTreeMap<usize, crate::chain_settings::PluginBlock>,
+    ) {
+        if self.instruments == instruments {
+            return;
+        }
+        self.instruments = instruments;
+        self.send_instruments();
+    }
+
+    /// The instrument of `track` changed its settings in its own editor: the engine
+    /// already plays them, so they are noted as sent (no restart when the song keeps them).
+    pub(crate) fn accept_instrument_state(&mut self, track: usize, state: &str) {
+        if let Some(plugin) = self.instruments.get_mut(&track) {
+            plugin.state = state.to_owned();
+            plugin.values.clear();
+        }
+    }
+
+    /// Gives the synthesizer each track's plugin instrument (it keeps one it already has),
+    /// and takes it from the tracks that no longer have one.
+    fn send_instruments(&mut self) {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            if !self.synth_running() {
+                return;
+            }
+            let mut sources = Vec::new();
+            for (&track, block) in &self.instruments.clone() {
+                let source = self
+                    .plugins
+                    .instrument_source(block, Some(Owner::instrument(track)));
+                sources.push((track, source));
+            }
+            let gone: Vec<usize> = self
+                .instruments_sent
+                .iter()
+                .copied()
+                .filter(|track| !self.instruments.contains_key(track))
+                .collect();
+            if let Some(player) = sound_player!(self) {
+                for (track, source) in sources {
+                    if let Err(error) = player.set_instrument(track, source) {
+                        chain_failed(&mut self.chain_notices, &error);
+                    }
+                }
+                for track in gone {
+                    let _ = player.set_instrument(track, None);
+                }
+            }
+            self.instruments_sent = self.instruments.keys().copied().collect();
+        }
     }
 
     /// Sends each drum track of the loaded sequence what differs between its parts'
@@ -495,7 +573,10 @@ impl Playback {
                         knobs.push((key, chain.chain_knobs()));
                     }
                     _ => {
-                        let spec = self.chain_spec(None, &chain);
+                        let spec = self.chain_spec(
+                            Some(ChainOwner::DrumPart(target.track, part.index())),
+                            &chain,
+                        );
                         prepare.push((key, spec, chain.chain_knobs()));
                     }
                 }
@@ -545,11 +626,61 @@ impl Playback {
         self.plugins.set_enabled(enabled);
         self.sent_tones.clear();
         self.send_tones();
+        self.send_instruments();
+    }
+
+    /// Starts the plugin instrument of `track` again (it crashed, or asked to restart).
+    pub(crate) fn rebuild_instrument(&mut self, track: usize) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(player) = sound_player!(self) {
+            let _ = player.set_instrument(track, None);
+        }
+        self.send_instruments();
     }
 
     /// The plugin at `place` of `track`'s chain changed its settings in its own editor:
     /// the engine already plays them, so the chain sent is noted with them (the track's
     /// tone, set next, then needs no new chain, which would restart the plugin).
+    /// Keeps the master's running chain in step with a plugin's settings changed in its
+    /// own editor, so saving them does not make the chain again (which would close it).
+    /// Keeps a drum part's running chain in step with a plugin's settings changed in its
+    /// own editor (as `accept_plugin_state` does for a track).
+    pub(crate) fn accept_drum_part_plugin_state(
+        &mut self,
+        track: usize,
+        part: usize,
+        place: usize,
+        state: &str,
+    ) {
+        if let Some(plugin) = self
+            .sent_parts
+            .get_mut(&(track, part))
+            .and_then(|(chain, _)| chain.blocks.get_mut(place))
+            .and_then(|block| block.plugin.as_mut())
+        {
+            plugin.state = state.to_owned();
+            plugin.values.clear();
+        }
+    }
+
+    /// Makes a drum part's chain again (a plugin that crashed, or asked to restart).
+    pub(crate) fn rebuild_drum_part(&mut self, track: usize, part: usize) {
+        self.sent_parts.remove(&(track, part));
+        self.send_drum_parts();
+    }
+
+    pub(crate) fn accept_master_plugin_state(&mut self, place: usize, state: &str) {
+        if let Some(plugin) = self
+            .master_sent
+            .as_mut()
+            .and_then(|sent| sent.blocks.get_mut(place))
+            .and_then(|block| block.plugin.as_mut())
+        {
+            plugin.state = state.to_owned();
+            plugin.values.clear();
+        }
+    }
+
     pub(crate) fn accept_plugin_state(&mut self, track: usize, place: usize, state: &str) {
         if let Some(plugin) = self
             .sent_tones
@@ -746,7 +877,7 @@ impl Playback {
 
     /// Sends the chain `setting` for `track`, to be prepared on the synthesizer's thread.
     fn send_chain(&mut self, track: usize, setting: &ChainSetting) {
-        let spec = self.chain_spec(Some(track), setting);
+        let spec = self.chain_spec(Some(ChainOwner::Track(track)), setting);
         let knobs = setting.chain_knobs();
         if let Some(player) = sound_player!(self)
             && let Err(error) = player.set_chain(track, spec, knobs)
@@ -760,7 +891,8 @@ impl Playback {
         // A plugin's parameters go to it directly (they are not knobs of the engine).
         for (place, block) in setting.blocks.iter().enumerate() {
             if let Some(plugin) = &block.plugin {
-                self.plugins.set_values((track, place), &plugin.values);
+                self.plugins
+                    .set_values(Owner::track(track, place), &plugin.values);
             }
         }
         let knobs = setting.chain_knobs();
@@ -934,7 +1066,11 @@ impl Playback {
 
     /// The chain a bus runs, as the engine takes it, and its knob values. A bus runs one
     /// block: a reverb or a room, a compressor, or nothing.
-    fn bus_parts(&mut self, block: &BlockSetting) -> (ChainSpec, [BlockSettings; BLOCKS]) {
+    fn bus_parts(
+        &mut self,
+        block: &BlockSetting,
+        owner: Option<Owner>,
+    ) -> (ChainSpec, [BlockSettings; BLOCKS]) {
         let mut settings = [BlockSettings::default(); BLOCKS];
         if let Some(slot) = settings.first_mut() {
             *slot = block.knobs();
@@ -974,9 +1110,11 @@ impl Playback {
             | BlockChoice::Drive
             | BlockChoice::Eq
             | BlockChoice::Chorus
-            | BlockChoice::Delay
-            // Plugins on buses come later (M24).
-            | BlockChoice::Plugin => None,
+            | BlockChoice::Delay => None,
+            BlockChoice::Plugin => block
+                .plugin
+                .as_ref()
+                .and_then(|plugin| self.plugins.block_kind(plugin, owner)),
         };
         if let Some(slot) = spec.blocks.first_mut() {
             *slot = prepared;
@@ -991,7 +1129,7 @@ impl Playback {
             return;
         }
         let structure = (block.choice, block.file.clone());
-        let (spec, settings) = self.bus_parts(block);
+        let (spec, settings) = self.bus_parts(block, Some(Owner::bus(which, 0)));
         let knobs = gscore_audio::ChainKnobs {
             settings,
             output_db: 0.0,
@@ -1036,6 +1174,26 @@ impl Playback {
         self.send_bus(gscore_audio::Bus::Chorus, &bus.block, bus.level, bus.muted);
     }
 
+    /// Makes the master's chain again (a plugin that crashed, or asked to restart).
+    /// Makes a bus's chain again (a plugin that crashed, or asked to restart).
+    pub(crate) fn restart_bus(&mut self, which: gscore_audio::Bus) {
+        match which {
+            gscore_audio::Bus::Reverb => self.reverb_sent.sent = false,
+            gscore_audio::Bus::Compressor => self.compressor_sent.sent = false,
+            gscore_audio::Bus::Chorus => self.chorus_sent.sent = false,
+        }
+        match which {
+            gscore_audio::Bus::Reverb => self.send_reverb_bus(),
+            gscore_audio::Bus::Compressor => self.send_compressor_bus(),
+            gscore_audio::Bus::Chorus => self.send_chorus_bus(),
+        }
+    }
+
+    pub(crate) fn restart_master_chain(&mut self) {
+        self.master_sent = None;
+        self.send_master_chain();
+    }
+
     /// Prepares the master's chain on the synthesizer's thread, or sends only its knob
     /// values when it still holds the same blocks. An empty chain removes it.
     pub(super) fn send_master_chain(&mut self) {
@@ -1046,7 +1204,7 @@ impl Playback {
         if self.master_sent.as_ref() == Some(&chain) {
             return;
         }
-        let spec = self.chain_spec(None, &chain);
+        let spec = self.chain_spec(Some(ChainOwner::Master), &chain);
         if let Some(player) = sound_player!(self) {
             match &self.master_sent {
                 Some(sent) if sent.same_structure(&chain) => {
@@ -1208,46 +1366,28 @@ impl Playback {
         let compressor = self.compressor_bus.clone();
         let chorus = self.chorus_bus.clone();
         let master = self.master_chain.clone();
-        let (reverb_spec, reverb_settings) = self.bus_parts(&reverb.block);
-        let (comp_spec, comp_settings) = self.bus_parts(&compressor.block);
-        let (chorus_spec, chorus_settings) = self.bus_parts(&chorus.block);
-        let (master_spec, master_settings) = {
+        let (reverb_spec, reverb_settings) = self.bus_parts(&reverb.block, None);
+        let (comp_spec, comp_settings) = self.bus_parts(&compressor.block, None);
+        let (chorus_spec, chorus_settings) = self.bus_parts(&chorus.block, None);
+        let master_spec = self.chain_spec(None, &master);
+        // Each plugin instrument with a host of its own, rendered offline.
+        let instruments = self
+            .instruments
+            .clone()
+            .into_iter()
+            .filter_map(|(track, block)| {
+                Some(gscore_audio::InstrumentChoice {
+                    track,
+                    source: self.plugins.instrument_source(&block, None)?,
+                })
+            })
+            .collect();
+        let master_settings = {
             let mut settings = [BlockSettings::default(); BLOCKS];
             for (slot, block) in settings.iter_mut().zip(&master.blocks) {
                 *slot = block.knobs();
             }
-            let mut spec = ChainSpec::default();
-            for (slot, block) in spec.blocks.iter_mut().zip(&master.blocks) {
-                *slot = match (block.choice, &block.file) {
-                    // Plugins on the master come later (M24).
-                    (BlockChoice::Empty | BlockChoice::Plugin, _) => None,
-                    (BlockChoice::Chorus, _) => Some(BlockKind::Chorus),
-                    (BlockChoice::Delay, _) => Some(BlockKind::Delay),
-                    (BlockChoice::Spectrum, _) => Some(BlockKind::Spectrum),
-                    (BlockChoice::Compressor, _) => Some(BlockKind::Compressor),
-                    (BlockChoice::Eq, _) => Some(BlockKind::Eq),
-                    (BlockChoice::Amp, _) => Some(BlockKind::Amp),
-                    (BlockChoice::Drive, _) => Some(BlockKind::Drive),
-                    (BlockChoice::Reverb, _) => Some(BlockKind::Reverb),
-                    // A cabinet without a file of its own plays the built-in one.
-                    (BlockChoice::Cabinet, None) => {
-                        block.built_in_cabinet().map(BlockKind::Impulse)
-                    }
-                    // A room without a file plays the built-in one.
-                    (BlockChoice::Room, None) => block.built_in_room(),
-                    (choice, Some(file)) => match self.impulse(file) {
-                        Ok(response) if choice == BlockChoice::Room => {
-                            Some(BlockKind::room(response, block.room_length()))
-                        }
-                        Ok(response) => Some(BlockKind::Impulse(response)),
-                        Err(error) => {
-                            self.chain_notices.push(error);
-                            None
-                        }
-                    },
-                };
-            }
-            (spec, settings)
+            settings
         };
         gscore_audio::BusChoices {
             reverb: Some(gscore_audio::BusChoice {
@@ -1290,6 +1430,7 @@ impl Playback {
             // Each track's Comp send, once the mixer has them (step 5).
             comp_sends: Vec::new(),
             loudness_db: self.loudness_db,
+            instruments,
         }
     }
 
@@ -1376,6 +1517,61 @@ mod tests {
             &gscore_play::PlayError::Device("no room".to_owned()),
         );
         assert_eq!(notices.len(), 1);
+    }
+
+    #[test]
+    fn a_tracks_plugin_instrument_is_exported_only_while_plugins_are_on() {
+        use crate::chain_settings::PluginBlock;
+        let mut playback = Playback::default();
+        let synth = PluginBlock {
+            library: std::path::PathBuf::from("/plugins/synth.clap"),
+            id: "com.example.synth".into(),
+            ..PluginBlock::default()
+        };
+        playback.set_track_instruments([(2, synth)].into_iter().collect());
+        assert!(
+            playback.export_buses().instruments.is_empty(),
+            "plugins are off"
+        );
+        playback.plugins().set_enabled(true);
+        let instruments = playback.export_buses().instruments;
+        assert_eq!(instruments.len(), 1);
+        assert_eq!(instruments[0].track, 2);
+        assert!(instruments[0].source.key().starts_with("instrument#"));
+        playback.set_track_instruments(std::collections::BTreeMap::new());
+        assert!(playback.export_buses().instruments.is_empty());
+    }
+
+    #[test]
+    fn a_master_or_part_chain_runs_its_plugin_block() {
+        use crate::chain_settings::PluginBlock;
+        let mut playback = Playback::default();
+        playback.plugins().set_enabled(true);
+        let mut chain = ChainSetting::default();
+        if let Some(slot) = chain.blocks.first_mut() {
+            *slot = BlockSetting::of(BlockChoice::Plugin);
+            slot.plugin = Some(Box::new(PluginBlock {
+                library: std::path::PathBuf::from("/plugins/reverb.clap"),
+                id: "com.example.reverb".into(),
+                ..PluginBlock::default()
+            }));
+        }
+        for owner in [ChainOwner::Master, ChainOwner::DrumPart(2, 1)] {
+            let spec = playback.chain_spec(Some(owner), &chain);
+            assert!(
+                matches!(spec.blocks.first(), Some(Some(BlockKind::External(_)))),
+                "{owner:?}"
+            );
+        }
+        // A mixer bus holds one block, prepared apart from a track's chain.
+        let Some(block) = chain.blocks.first() else {
+            return;
+        };
+        let (spec, _) = playback.bus_parts(block, Some(Owner::bus(gscore_audio::Bus::Reverb, 0)));
+        assert!(matches!(
+            spec.blocks.first(),
+            Some(Some(BlockKind::External(_)))
+        ));
     }
 
     #[test]

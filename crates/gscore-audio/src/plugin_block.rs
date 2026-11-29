@@ -3,6 +3,9 @@
 //! in ([`gscore_plugin::remote`]); [`PluginControl`] is what the app keeps to change the
 //! plugin's parameters while it plays and to hear back how it is doing.
 //!
+//! The same source plays a plugin instrument ([`PluginSource::instrument`]): a track's
+//! sound source, fed its notes ([`crate::InstrumentSource`]).
+//!
 //! A plugin that crashes or hangs takes only its host process down: its place then passes
 //! the sound unchanged, and the control says why. Making the chain again restarts it.
 
@@ -140,10 +143,31 @@ impl PluginSource {
     /// Plugin `id` of the library at `library`, started with the settings `state` (empty:
     /// its defaults), playing with the parameter values `control` holds.
     pub fn new(library: &Path, id: &str, state: Vec<u8>, control: Arc<PluginControl>) -> Self {
+        Self::made(library, id, state, control, "")
+    }
+
+    /// Plugin `id` of `library` as a track's instrument (see [`crate::InstrumentSource`]),
+    /// started with the settings `state`, playing with the values `control` holds.
+    pub fn instrument(
+        library: &Path,
+        id: &str,
+        state: Vec<u8>,
+        control: Arc<PluginControl>,
+    ) -> Arc<dyn crate::InstrumentSource> {
+        Arc::new(Self::made(library, id, state, control, "instrument#"))
+    }
+
+    fn made(
+        library: &Path,
+        id: &str,
+        state: Vec<u8>,
+        control: Arc<PluginControl>,
+        prefix: &str,
+    ) -> Self {
         // The same plugin with the same settings is the same block: no new chain for it.
         let mut hash = std::collections::hash_map::DefaultHasher::new();
         hash.write(&state);
-        let key = format!("{}#{id}#{:016x}", library.display(), hash.finish());
+        let key = format!("{prefix}{}#{id}#{:016x}", library.display(), hash.finish());
         Self {
             key,
             library: library.to_owned(),
@@ -160,12 +184,44 @@ impl ExternalSource for PluginSource {
     }
 
     fn instance(&self, sample_rate: u32) -> Option<Box<dyn ExternalBlock>> {
+        let remote = self.start(sample_rate, false)?;
+        Some(Box::new(PluginBlock {
+            remote,
+            control: Arc::clone(&self.control),
+            seen: u64::MAX,
+        }))
+    }
+}
+
+impl crate::InstrumentSource for PluginSource {
+    fn key(&self) -> &str {
+        &self.key
+    }
+
+    fn instance(&self, sample_rate: u32) -> Option<Box<dyn crate::Instrument>> {
+        let remote = self.start(sample_rate, true)?;
+        Some(Box::new(PluginBlock {
+            remote,
+            control: Arc::clone(&self.control),
+            seen: u64::MAX,
+        }))
+    }
+}
+
+impl PluginSource {
+    /// Starts a host for the plugin (as an instrument or an effect), noting its latency,
+    /// host or failure in the control. Off the audio thread: starting may take a while.
+    fn start(&self, sample_rate: u32, instrument: bool) -> Option<RemoteEffect> {
         let config = AudioConfig {
             sample_rate,
             max_frames: gscore_plugin::remote::BLOCK as u32,
         };
-        // Made off the audio thread: starting a host may take a while.
-        match RemoteEffect::start(&self.library, &self.id, &self.state, config) {
+        let started = if instrument {
+            RemoteEffect::start_instrument(&self.library, &self.id, &self.state, config)
+        } else {
+            RemoteEffect::start(&self.library, &self.id, &self.state, config)
+        };
+        match started {
             Ok(remote) => {
                 self.control
                     .latency
@@ -184,11 +240,7 @@ impl ExternalSource for PluginSource {
                 hosts.retain(Status::alive);
                 hosts.push(remote.status());
                 drop(hosts);
-                Some(Box::new(PluginBlock {
-                    remote,
-                    control: Arc::clone(&self.control),
-                    seen: u64::MAX,
-                }))
+                Some(remote)
             }
             Err(error) => {
                 *self
@@ -210,8 +262,9 @@ struct PluginBlock {
     seen: u64,
 }
 
-impl ExternalBlock for PluginBlock {
-    fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
+impl PluginBlock {
+    /// Takes the parameter values changed since the last block.
+    fn follow_values(&mut self) {
         let version = self.control.version.load(Ordering::Acquire);
         // Never wait for the lock here: a change missed now is taken on the next block.
         if version != self.seen
@@ -222,6 +275,56 @@ impl ExternalBlock for PluginBlock {
             }
             self.seen = version;
         }
+    }
+}
+
+impl crate::Instrument for PluginBlock {
+    fn note(&mut self, at: usize, note: crate::InstrumentNote) {
+        use crate::InstrumentEvent;
+        use gscore_plugin::NoteKind;
+        let kind = match note.event {
+            InstrumentEvent::On { velocity } => NoteKind::On { velocity },
+            InstrumentEvent::Off => NoteKind::Off,
+            InstrumentEvent::Tuning { semitones } => NoteKind::Tuning { semitones },
+        };
+        self.remote.note(
+            at,
+            gscore_plugin::Note {
+                at: 0,
+                id: note.id,
+                key: note.key,
+                kind,
+            },
+        );
+    }
+
+    fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
+        self.follow_values();
+        // An instrument's sound is its own: a stopped one is silent (not the input).
+        if self.remote.failed() {
+            left.fill(0.0);
+            right.fill(0.0);
+            return;
+        }
+        self.remote.process(left, right);
+    }
+
+    fn latency(&self) -> u32 {
+        if self.remote.failed() {
+            0
+        } else {
+            self.remote.latency()
+        }
+    }
+
+    fn set_offline(&mut self, offline: bool) {
+        self.remote.set_offline(offline);
+    }
+}
+
+impl ExternalBlock for PluginBlock {
+    fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
+        self.follow_values();
         self.remote.process(left, right);
     }
 

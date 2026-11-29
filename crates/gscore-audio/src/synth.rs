@@ -21,6 +21,7 @@ use rustysynth::{SoundFont, Synthesizer, SynthesizerSettings};
 use crate::chains::ChainKnobs;
 use crate::click::ClickVoice;
 use crate::guitars::Guitars;
+use crate::instruments::{Instruments, Player};
 use crate::limiter::Limiter;
 use crate::mixer::{CHANNELS as MIXER_CHANNELS, Mixer};
 use crate::transport::{Command, Sink, Transport};
@@ -34,6 +35,8 @@ pub(crate) enum Retired {
     Chain(Box<Chain>),
     #[allow(dead_code)]
     Bus(Box<Chain>),
+    #[allow(dead_code)]
+    Instrument(Box<Player>),
 }
 
 /// Frames rendered between two looks at the schedule.
@@ -134,6 +137,8 @@ pub struct SynthEngine {
     click_delay: crate::compensation::Delay,
     /// The modelled strings, for tracks the sequence gives to them.
     guitars: Guitars,
+    /// The plugin instruments, for tracks the app gave one.
+    instruments: Instruments,
     /// Every track's strip: chain, fader, pan, sends; the buses and the meters.
     mixer: Mixer,
     /// Keeps the finished mix below full scale (instead of the device clipping it).
@@ -177,6 +182,7 @@ impl SynthEngine {
             click: ClickVoice::new(sample_rate),
             click_delay: crate::compensation::Delay::default(),
             guitars: Guitars::new(sample_rate),
+            instruments: Instruments::new(),
             mixer: Mixer::new(sample_rate),
             limiter: Limiter::new(sample_rate),
             drums_for: 0,
@@ -321,6 +327,18 @@ impl SynthEngine {
     /// its kind's again), heard at once.
     pub fn set_track_model(&mut self, track: usize, model: Option<StringModel>) {
         self.guitars.set_track_model(track, model);
+    }
+
+    /// Gives the song's track `track` a plugin instrument (`None`: none; the SoundFont plays
+    /// it), heard from its next note on. Returns the one it replaces, to be freed elsewhere
+    /// when this runs in an audio callback.
+    pub fn set_instrument(
+        &mut self,
+        track: usize,
+        player: Option<Box<Player>>,
+    ) -> Option<Box<Player>> {
+        // The SoundFont's notes of the track still end (note-offs go through).
+        self.instruments.set(track, player)
     }
 
     /// Gives `track` the effect chain `chain` (`None`: none, see
@@ -576,6 +594,13 @@ impl SynthEngine {
                 self.guitars.live(note);
                 return None;
             }
+            Command::Live(note) if self.instruments.plays(note.track) => {
+                self.instruments.live(note);
+                return None;
+            }
+            Command::Instrument(track, player) => {
+                return self.set_instrument(track, player).map(Retired::Instrument);
+            }
             _ => {}
         }
         let now = self.now();
@@ -587,6 +612,7 @@ impl SynthEngine {
                     &mut self.synth,
                     &mut self.click,
                     &mut self.guitars,
+                    &mut self.instruments,
                     &mut self.mixer,
                 ),
             )
@@ -600,6 +626,7 @@ impl SynthEngine {
             &mut self.synth,
             &mut self.click,
             &mut self.guitars,
+            &mut self.instruments,
             &mut self.mixer,
         ));
     }
@@ -616,6 +643,7 @@ impl SynthEngine {
         let now = self.now();
         if let Some(sequence) = self.transport.sequence() {
             self.guitars.follow(sequence);
+            self.instruments.follow(sequence);
             self.mixer.follow(sequence);
             // Each drum track plays on a channel of its own: those channels play drums.
             let address = Arc::as_ptr(sequence) as usize;
@@ -632,6 +660,7 @@ impl SynthEngine {
                 &mut self.synth,
                 &mut self.click,
                 &mut self.guitars,
+                &mut self.instruments,
                 &mut self.mixer,
             ),
         );
@@ -662,7 +691,17 @@ impl SynthEngine {
                 self.transport.state() == PlayState::Playing,
                 frames,
             );
-            self.mixer.mix(frames, &self.guitars, &self.synth, l, r);
+            self.instruments.render(
+                self.transport.sequence(),
+                self.transport.position(),
+                self.transport.state() == PlayState::Playing,
+                frames,
+            );
+            let sources = Sources {
+                guitars: &self.guitars,
+                instruments: &self.instruments,
+            };
+            self.mixer.mix(frames, &sources, &self.synth, l, r);
             // The click, as late as the mix (a plugin's latency holds every track back).
             let latency = self.mixer.latency();
             if latency == 0 && !self.click_delay.holds(BLOCK) {
@@ -699,8 +738,34 @@ struct SynthSink<'a>(
     &'a mut Synthesizer,
     &'a mut ClickVoice,
     &'a mut Guitars,
+    &'a mut Instruments,
     &'a mut Mixer,
 );
+
+/// What plays a track besides the SoundFont: the modelled strings and the plugin
+/// instruments, as the mixer sees them.
+struct Sources<'a> {
+    guitars: &'a Guitars,
+    instruments: &'a Instruments,
+}
+
+impl crate::mixer::Strings for Sources<'_> {
+    fn slot_of(&self, position: usize) -> Option<usize> {
+        self.guitars.slot_of(position)
+    }
+
+    fn output(&self, slot: usize) -> &[f32] {
+        self.guitars.output(slot)
+    }
+
+    fn stereo(&self, position: usize) -> Option<(&[f32], &[f32])> {
+        self.instruments.output(position)
+    }
+
+    fn latency(&self, track: usize) -> u32 {
+        self.instruments.latency(track)
+    }
+}
 
 /// Every channel of `synth` at full volume and centred: the mixer applies the tracks'.
 fn neutral_channels(synth: &mut Synthesizer) {
@@ -718,6 +783,7 @@ impl Sink for SynthSink<'_> {
         // the track's own sound keeps the wrong pan.
         self.2.follow(sequence);
         self.3.follow(sequence);
+        self.4.follow(sequence);
     }
 
     fn send_timed(&mut self, event: &TimedEvent) {
@@ -727,22 +793,23 @@ impl Sink for SynthSink<'_> {
             event.event,
             MidiEvent::NoteOn { .. } | MidiEvent::PitchBend { .. }
         );
-        if note && self.2.plays(event.track) {
+        if note && (self.2.plays(event.track) || self.3.plays(event.track)) {
             return;
         }
-        if self.3.take(&event.event, Some(event.track)) {
+        if self.4.take(&event.event, Some(event.track)) {
             self.forward(event.event);
         }
     }
 
     fn send(&mut self, event: MidiEvent) {
-        if self.3.take(&event, None) {
+        if self.4.take(&event, None) {
             self.forward(event);
         }
     }
 
     fn silence(&mut self, _: &Sequence) {
         self.2.silence();
+        self.3.silence();
         // Notes fade out with their release instead of clicking off. Every channel: this
         // allocates nothing, unlike collecting the sequence's channels.
         self.0.note_off_all(false);

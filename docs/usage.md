@@ -115,6 +115,18 @@ size, decay, damping and tone. The kit's own strip is the drum bus. The buses ha
 own windows; the master strip has a chain too. There is no limiter yet: a mix that is too
 loud clips.
 
+### Plugins (desktop)
+
+Settings › Audio I/O › "Plugins (CLAP, VST3)" lets GuitarScore use the CLAP and VST3
+plugins installed on this computer (and in the folders added there; "Found plugins…" lists
+them). An effect goes into any chain as a Plugin block (a track, a drum part, a bus, the
+master); an instrument plays a track: choose "Plugin" under "Played by" in the Sound chain
+window, then the instrument. Both show their parameters in the window, open their own
+editor ("Open editor"), are kept with the song, and are rendered in a WAV export. Each
+plugin runs in a process of its own: one that crashes or hangs is stopped and bypassed,
+and "Restart" starts it again. Plugins add a little latency (about 11 ms), which the mixer
+makes up. `gscore-cli plugins --check` lists and tries every installed plugin.
+
 ```bash
 gscore-cli play testdata/basic/note_lengths.gp                        # built-in synthesizer
 gscore-cli play testdata/basic/note_lengths.gp --soundfont my.sf2    # with this SoundFont

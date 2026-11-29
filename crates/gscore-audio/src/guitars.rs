@@ -284,8 +284,9 @@ impl Guitars {
                         tone: entry.track.get(),
                         kind,
                     }),
-                    // A hardware synthesizer plays a MIDI-out track; the strings do not.
-                    TrackEngine::SoundFont | TrackEngine::MidiOut => None,
+                    // A hardware synthesizer plays a MIDI-out track, a plugin a plugin
+                    // track; the strings do not.
+                    TrackEngine::SoundFont | TrackEngine::MidiOut | TrackEngine::Plugin => None,
                 });
         for (place, slot) in slots.iter_mut().zip(modelled) {
             *place = Some(slot);

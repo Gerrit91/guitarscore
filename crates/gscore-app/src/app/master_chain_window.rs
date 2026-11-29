@@ -8,7 +8,9 @@ use egui::{Margin, Pos2, RichText, vec2};
 use super::GuitarScoreApp;
 use super::sound_chain::{MASTER_BOARD, SoundClip, board, editor, move_block};
 use super::style;
-use crate::chain_settings::BlockSetting;
+use crate::chain_settings::{BlockChoice, BlockSetting};
+use crate::plugins::Owner;
+use gscore_guitar::BLOCKS;
 
 /// Width of the window's content (the same as the Sound chain window, whose board it
 /// shows).
@@ -22,6 +24,9 @@ pub(super) struct MasterChainWindow {
     /// The selected box: 0 the master, 1 to 5 the places after it.
     selected: usize,
     pos: Option<Pos2>,
+    /// The plugin chooser's filter and whether a plugin is being chosen.
+    plugin_filter: String,
+    plugin_choosing: bool,
 }
 
 impl GuitarScoreApp {
@@ -31,6 +36,8 @@ impl GuitarScoreApp {
             self.master_chain_window = Some(MasterChainWindow {
                 selected: 0,
                 pos: None,
+                plugin_filter: String::new(),
+                plugin_choosing: false,
             });
         }
     }
@@ -63,6 +70,37 @@ impl GuitarScoreApp {
         let mut changed = false;
         let mut load = None;
         let mut close = false;
+        // The plugin block of the selected place, if it holds one (the same panel the
+        // Sound chain window shows for a track).
+        let mut editors_open = [false; BLOCKS];
+        for (place, block) in chain.blocks.iter().enumerate() {
+            if block.choice == BlockChoice::Plugin
+                && let Some(open) = editors_open.get_mut(place)
+            {
+                *open = self
+                    .playback
+                    .plugins()
+                    .editor(Owner::master(place))
+                    .unwrap_or(false);
+            }
+        }
+        let plugin_offer = self.plugin_offer();
+        let plugin_panel = window.selected.checked_sub(1).and_then(|place| {
+            self.plugin_panel(Owner::master(place), &chain, place, window.plugin_choosing)
+        });
+        if plugin_panel.is_none() {
+            window.plugin_choosing = false;
+        }
+        if plugin_panel
+            .as_ref()
+            .is_some_and(super::plugin_view::PluginPanel::waiting)
+        {
+            ctx.request_repaint_after(std::time::Duration::from_millis(100));
+        }
+        let mut plugin_restart = false;
+        let mut plugin_rescan = false;
+        let mut plugin_manage = false;
+        let mut plugin_editor: Option<(usize, bool)> = None;
         let clipboard = self.sound_clipboard.clone();
         let mut copied: Option<SoundClip> = None;
         egui::Window::new(title)
@@ -97,9 +135,13 @@ impl GuitarScoreApp {
                             window.selected,
                             MASTER_BOARD,
                             clipboard.as_ref(),
-                            // No trim or output boxes; plugins on the master come later
-                            // (M24).
-                            super::sound_chain::BoardExtras::default(),
+                            // No trim or output boxes; a plugin block is offered like on
+                            // a track's board.
+                            super::sound_chain::BoardExtras {
+                                ends: None,
+                                plugins: Some(plugin_offer.clone()),
+                                editors_open,
+                            },
                         );
                         if let Some(index) = shown.select {
                             window.selected = index;
@@ -168,6 +210,31 @@ impl GuitarScoreApp {
                                     .weak(),
                                 );
                             }
+                            Some(place)
+                                if plugin_panel
+                                    .as_ref()
+                                    .is_some_and(|panel| panel.place == place) =>
+                            {
+                                if let Some(panel) = &plugin_panel {
+                                    let edit = super::plugin_view::show(
+                                        ui,
+                                        &chain,
+                                        panel,
+                                        &mut window.plugin_filter,
+                                    );
+                                    if let Some(changed_chain) = edit.chain {
+                                        chain = changed_chain;
+                                        changed = true;
+                                    }
+                                    plugin_rescan |= edit.rescan;
+                                    plugin_manage |= edit.manage;
+                                    plugin_restart |= edit.restart;
+                                    plugin_editor = edit.editor.map(|open| (place, open));
+                                    if let Some(choosing) = edit.choosing {
+                                        window.plugin_choosing = choosing;
+                                    }
+                                }
+                            }
                             Some(place) => {
                                 let edited = editor(ui, &chain, place, 0.0, None);
                                 if let Some(edited_chain) = edited.chain {
@@ -204,7 +271,28 @@ impl GuitarScoreApp {
             self.sound_clipboard = Some(clip);
         }
         if changed {
-            self.set_song_master_chain(chain);
+            self.set_song_master_chain(chain.clone());
+        }
+        if let Some((place, open)) = plugin_editor {
+            if open {
+                let name = chain
+                    .blocks
+                    .get(place)
+                    .and_then(|block| block.plugin.as_ref())
+                    .map_or_else(|| "Plugin".to_owned(), |plugin| plugin.name.clone());
+                self.open_plugin_editor(Owner::master(place), &name, "Master", ctx);
+            } else {
+                self.playback.plugins().close_editor(Owner::master(place));
+            }
+        }
+        if plugin_restart {
+            self.playback.restart_master_chain();
+        }
+        if plugin_rescan {
+            self.playback.plugins().rescan();
+        }
+        if plugin_manage {
+            self.plugin_list = true;
         }
         if let Some(place) = load
             && let Err(error) = self.tasks.pick_master_impulse(place, ctx)

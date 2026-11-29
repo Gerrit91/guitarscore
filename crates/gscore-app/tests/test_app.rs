@@ -1079,6 +1079,22 @@ fn the_track_dialogs_match_their_snapshots() {
     harness.run();
     harness.get_by_label("Block 0: MIDI out");
     harness.snapshot("sound_chain_midi_out");
+    // A plugin instrument (M24): none chosen yet, so the box offers the installed
+    // instruments (none in a test).
+    harness
+        .query_all_by_label("Plugin instrument")
+        .find(|node| node.rect().center().x < 700.0)
+        .expect("the Sound chain window's source switch")
+        .click();
+    harness.run();
+    harness.get_by_label("Block 0: Plugin");
+    harness.snapshot("sound_chain_plugin_instrument");
+    assert!(
+        harness
+            .query_all_by_label_contains("Choose an instrument")
+            .next()
+            .is_some()
+    );
 }
 
 #[test]

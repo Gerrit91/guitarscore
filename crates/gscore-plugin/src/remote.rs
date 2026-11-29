@@ -25,7 +25,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use crate::wire::{FromHost, ToHost, read_frame, write_frame};
-use crate::{AudioConfig, Param, PluginError, PluginInfo};
+use crate::{AudioConfig, Description, MAX_NOTES, Note, NoteKind, PluginError, PluginInfo};
 
 /// Frames in one block sent to a host.
 pub const BLOCK: usize = 64;
@@ -39,6 +39,8 @@ pub const WATCHDOG: Duration = Duration::from_secs(2);
 pub const START_WAIT: Duration = Duration::from_secs(20);
 /// Parameter changes carried with one block.
 const MAX_PARAMS: usize = 256;
+/// Notes waiting for their block (an instrument's): a few blocks' worth.
+const MAX_WAITING_NOTES: usize = MAX_NOTES * 4;
 /// The host program's name.
 const HOST: &str = "guitarscore-plugin-host";
 /// Started with this argument, the GuitarScore app serves as a plugin host itself (see
@@ -47,6 +49,10 @@ pub const HOST_FLAG: &str = "--plugin-host";
 
 /// The dedicated host program, if there is one: `GSCORE_PLUGIN_HOST` if set, else next to
 /// the running program (or a few folders up, where `cargo test` runs from).
+///
+/// The app and `gscore-cli` do not use it: they serve plugin requests themselves (see
+/// [`host_command`]), so a host binary from another build (whose wire format differs) can
+/// never be used by them.
 pub fn host_program() -> Option<PathBuf> {
     if let Some(path) = std::env::var_os("GSCORE_PLUGIN_HOST") {
         return Some(PathBuf::from(path));
@@ -60,14 +66,35 @@ pub fn host_program() -> Option<PathBuf> {
         .find(|path| path.is_file())
 }
 
-/// How a host is started: the dedicated program, or else the running program (the app)
-/// with [`HOST_FLAG`].
+/// Whether `exe` is a program that serves plugin requests itself when started with
+/// [`HOST_FLAG`]: the app and `gscore-cli`. A test binary has a dedicated host instead.
+fn self_serves(exe: &Path) -> bool {
+    exe.file_stem()
+        .map(|stem| stem.to_string_lossy().into_owned())
+        .is_some_and(|stem| stem == "guitarscore" || stem == "gscore-cli")
+}
+
+/// How a host is started.
+///
+/// `GSCORE_PLUGIN_HOST` wins (tests and a deliberate choice). Otherwise the app and
+/// `gscore-cli` serve the request themselves: a `guitarscore-plugin-host` next to them may
+/// be from an older build, and an old host cannot read a new wire message (it would look
+/// like "the plugin did not answer in time"). Tests and other tools use the dedicated host
+/// beside them, or the current program with [`HOST_FLAG`].
 fn host_command() -> Result<Command, String> {
-    if let Some(program) = host_program() {
+    if let Some(program) = std::env::var_os("GSCORE_PLUGIN_HOST") {
         return Ok(Command::new(program));
     }
     let exe = std::env::current_exe()
         .map_err(|e| format!("cannot find the program to host plugins: {e}"))?;
+    if self_serves(&exe) {
+        let mut command = Command::new(exe);
+        command.arg(HOST_FLAG);
+        return Ok(command);
+    }
+    if let Some(program) = host_program() {
+        return Ok(Command::new(program));
+    }
     let mut command = Command::new(exe);
     command.arg(HOST_FLAG);
     Ok(command)
@@ -80,8 +107,12 @@ struct Packet {
     left: Vec<f32>,
     right: Vec<f32>,
     params: Vec<(u32, f64)>,
+    /// The notes played in it (an instrument's), their frames counted from its start.
+    notes: Vec<Note>,
     /// The plugin forgets its sound before this block.
     reset: bool,
+    /// The block is rendered offline (an export).
+    offline: bool,
 }
 
 impl Packet {
@@ -91,7 +122,9 @@ impl Packet {
             left: Vec::with_capacity(BLOCK),
             right: Vec::with_capacity(BLOCK),
             params: Vec::with_capacity(MAX_PARAMS),
+            notes: Vec::with_capacity(MAX_NOTES),
             reset: false,
+            offline: false,
         }
     }
 }
@@ -234,6 +267,10 @@ pub struct RemoteEffect {
     early: Option<Packet>,
     /// Rendering offline: each block is waited for instead of played as silence.
     offline: bool,
+    /// Frames handed to [`Self::process`] so far: where the notes waiting are due.
+    frames_in: u64,
+    /// Notes not sent yet, each with the frame (of `frames_in`) it is due at.
+    notes: Vec<(u64, Note)>,
 }
 
 impl RemoteEffect {
@@ -244,6 +281,27 @@ impl RemoteEffect {
         id: &str,
         state: &[u8],
         config: AudioConfig,
+    ) -> Result<Self, PluginError> {
+        Self::start_as(library, id, state, config, false)
+    }
+
+    /// As [`Self::start`], with the plugin played as an instrument: notes given with
+    /// [`Self::note`] come back as its sound, [`Self::latency`] late.
+    pub fn start_instrument(
+        library: &Path,
+        id: &str,
+        state: &[u8],
+        config: AudioConfig,
+    ) -> Result<Self, PluginError> {
+        Self::start_as(library, id, state, config, true)
+    }
+
+    fn start_as(
+        library: &Path,
+        id: &str,
+        state: &[u8],
+        config: AudioConfig,
+        instrument: bool,
     ) -> Result<Self, PluginError> {
         let config = AudioConfig {
             sample_rate: config.sample_rate,
@@ -259,6 +317,7 @@ impl RemoteEffect {
             id: id.to_owned(),
             state: state.to_owned(),
             config,
+            instrument,
         };
         // The first answer comes on a thread of its own, so it can be waited for with a
         // time limit.
@@ -334,7 +393,19 @@ impl RemoteEffect {
             reset: false,
             early: None,
             offline: false,
+            frames_in: 0,
+            notes: Vec::with_capacity(MAX_WAITING_NOTES),
         })
+    }
+
+    /// Plays `note` (an instrument's) `at` frames after the start of the sound the next
+    /// [`Self::process`] is given; its `at` field is set when its block is sent. Never
+    /// waits or allocates: past [`MAX_WAITING_NOTES`] waiting, notes are dropped.
+    pub fn note(&mut self, at: usize, note: Note) {
+        if self.notes.len() < MAX_WAITING_NOTES {
+            let due = self.frames_in.saturating_add(at as u64);
+            self.notes.push((due, note));
+        }
     }
 
     /// The frames its sound comes back late: the plugin's own latency and the pipeline's.
@@ -385,6 +456,7 @@ impl RemoteEffect {
         for (l, r) in left.iter_mut().zip(right.iter_mut()) {
             self.gather.left.push(*l);
             self.gather.right.push(*r);
+            self.frames_in = self.frames_in.wrapping_add(1);
             if self.gather.left.len() >= BLOCK {
                 self.send_gathered();
             }
@@ -402,13 +474,29 @@ impl RemoteEffect {
     }
 
     fn send_gathered(&mut self) {
+        // The block covers the frames up to `frames_in`.
+        let end = self.frames_in;
+        let start = end.saturating_sub(self.gather.left.len() as u64);
         let Ok(mut packet) = self.free.try_recv() else {
-            // No packet free (the host is far behind): this block is lost.
+            // No packet free (the host is far behind): this block is lost. Its notes'
+            // ends wait for the next block, so nothing hangs.
+            self.notes
+                .retain(|(due, note)| *due >= end || note.kind == NoteKind::Off);
             self.gather.left.clear();
             self.gather.right.clear();
             self.next_seq = self.next_seq.wrapping_add(1);
             return;
         };
+        packet.notes.clear();
+        let notes = &mut packet.notes;
+        self.notes.retain(|(due, note)| {
+            if *due >= end || notes.len() >= MAX_NOTES {
+                return true;
+            }
+            let at = u32::try_from(due.saturating_sub(start)).unwrap_or(0);
+            notes.push(Note { at, ..*note });
+            false
+        });
         packet.seq = self.next_seq;
         self.next_seq = self.next_seq.wrapping_add(1);
         packet.left.clear();
@@ -418,6 +506,7 @@ impl RemoteEffect {
         packet.params.clear();
         packet.params.append(&mut self.pending);
         packet.reset = std::mem::take(&mut self.reset);
+        packet.offline = self.offline;
         self.gather.left.clear();
         self.gather.right.clear();
         if let Err(
@@ -599,8 +688,10 @@ fn write_blocks(
         }
         let message = ToHost::Process {
             params: std::mem::take(&mut packet.params),
+            notes: std::mem::take(&mut packet.notes),
             left: std::mem::take(&mut packet.left),
             right: std::mem::take(&mut packet.right),
+            offline: packet.offline,
         };
         // The reader labels the answers in the order the blocks went out.
         let _ = sent_seqs.send(packet.seq);
@@ -680,7 +771,9 @@ fn read_blocks(
             left,
             right,
             params: Vec::with_capacity(MAX_PARAMS),
+            notes: Vec::with_capacity(MAX_NOTES),
             reset: false,
+            offline: false,
         };
         if let Err(mpsc::TrySendError::Full(packet) | mpsc::TrySendError::Disconnected(packet)) =
             to_audio.try_send(packet)
@@ -749,14 +842,30 @@ fn request(
     answer
 }
 
+/// Why a short-lived host gave no answer.
+struct ShotError {
+    reason: String,
+    /// The host crashed or stopped answering (as opposed to failing to start).
+    crashed: bool,
+}
+
 /// Runs one request in a host of its own and returns its answer.
-fn one_shot(message: &ToHost) -> Result<FromHost, String> {
-    let (mut child, mut stdin, stdout) = spawn()?;
+fn one_shot(message: &ToHost) -> Result<FromHost, ShotError> {
+    let (mut child, mut stdin, stdout) = spawn().map_err(|reason| ShotError {
+        reason,
+        crashed: false,
+    })?;
     let answer = request(&mut stdin, stdout, message);
     let result = match answer.recv_timeout(START_WAIT) {
         Ok((Ok(answer), _)) => Ok(answer),
-        Ok((Err(_), _)) => Err(died_or_late(&mut child)),
-        Err(_) => Err(died_or_late(&mut child)),
+        Ok((Err(_), _)) => Err(ShotError {
+            reason: died_or_late(&mut child),
+            crashed: true,
+        }),
+        Err(_) => Err(ShotError {
+            reason: died_or_late(&mut child),
+            crashed: true,
+        }),
     };
     let _ = write_frame(&mut stdin, &ToHost::Quit.encode());
     drop(stdin);
@@ -767,11 +876,7 @@ fn one_shot(message: &ToHost) -> Result<FromHost, String> {
 
 /// The plugin `id` of `library` with the settings `state` loaded: its description, its
 /// parameters, their values and its latency (in a host of its own).
-pub fn describe(
-    library: &Path,
-    id: &str,
-    state: &[u8],
-) -> Result<(PluginInfo, Vec<Param>, Vec<f64>, u32), PluginError> {
+pub fn describe(library: &Path, id: &str, state: &[u8]) -> Result<Description, PluginError> {
     let message = ToHost::Describe {
         library: library.to_owned(),
         id: id.to_owned(),
@@ -781,7 +886,7 @@ pub fn describe(
         id: id.to_owned(),
         reason,
     };
-    match one_shot(&message).map_err(fail)? {
+    match one_shot(&message).map_err(|error| fail(error.reason))? {
         FromHost::Described(Ok(description)) => Ok(description),
         FromHost::Described(Err(why)) => Err(fail(why)),
         _ => Err(fail("the plugin host answered nonsense".into())),
@@ -798,8 +903,16 @@ pub fn scan(library: &Path) -> Result<Vec<PluginInfo>, PluginError> {
     match one_shot(&ToHost::Scan {
         library: library.to_owned(),
     })
-    .map_err(fail)?
-    {
+    .map_err(|error| {
+        if error.crashed {
+            PluginError::Crashed {
+                path: library.to_owned(),
+                reason: error.reason,
+            }
+        } else {
+            fail(error.reason)
+        }
+    })? {
         FromHost::Scanned(Ok(plugins)) => Ok(plugins),
         FromHost::Scanned(Err(why)) => Err(fail(why)),
         _ => Err(fail("the plugin host answered nonsense".into())),
@@ -829,6 +942,14 @@ fn stop(child: &mut Child) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_app_and_cli_serve_their_own_plugin_requests() {
+        assert!(self_serves(Path::new("/opt/guitarscore")));
+        assert!(self_serves(Path::new("/opt/gscore-cli")));
+        assert!(!self_serves(Path::new("/opt/guitarscore-plugin-host")));
+        assert!(!self_serves(Path::new("/tmp/test_remote-abc")));
+    }
 
     #[test]
     fn a_block_far_ahead_jumps_instead_of_waiting_for_good() {

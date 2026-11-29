@@ -110,6 +110,9 @@ struct ChainRequest {
     knobs: ChainKnobs,
 }
 
+/// A track's plugin instrument to make on the synth's thread (`None`: none).
+type InstrumentRequest = (usize, Option<Arc<dyn crate::InstrumentSource>>);
+
 /// The reverb bus to prepare on the synth's thread.
 #[derive(Debug)]
 struct BusRequest {
@@ -129,6 +132,10 @@ pub struct SynthPlayer {
     chains: SyncSender<ChainRequest>,
     /// The reverb bus to prepare off the audio thread.
     bus: SyncSender<BusRequest>,
+    /// Plugin instruments to start off the audio thread.
+    instruments: SyncSender<InstrumentRequest>,
+    /// The key of each song track's instrument asked for last (an equal one is kept).
+    instrument_keys: Mutex<Vec<Option<String>>>,
     shared: Arc<Shared>,
     /// How many play, pause, stop and load commands were sent, and the state the last one
     /// asks for: until the callback has carried them out, that is the state.
@@ -169,6 +176,7 @@ impl SynthPlayer {
         let (commands, receiver) = mpsc::sync_channel(QUEUE);
         let (chains, chain_requests) = mpsc::sync_channel(QUEUE);
         let (bus, bus_requests) = mpsc::sync_channel(QUEUE);
+        let (instruments, instrument_requests) = mpsc::sync_channel(QUEUE);
         let (quit, quit_receiver) = mpsc::sync_channel(1);
         let chain_commands = commands.clone();
         let shared = Arc::new(Shared::default());
@@ -191,6 +199,7 @@ impl SynthPlayer {
                             quit: quit_receiver,
                             chains: chain_requests,
                             bus: bus_requests,
+                            instruments: instrument_requests,
                             commands: chain_commands,
                         },
                         &thread_shared,
@@ -203,6 +212,8 @@ impl SynthPlayer {
             commands,
             chains,
             bus,
+            instruments,
+            instrument_keys: Mutex::new(Vec::new()),
             shared,
             transports: AtomicU64::new(0),
             requested: AtomicU8::new(encode(PlayState::Stopped)),
@@ -350,6 +361,35 @@ impl SynthPlayer {
                 spec,
                 knobs,
             })
+            .map_err(|_| PlayError::Device("the synthesizer is not keeping up".to_owned()))
+    }
+
+    /// Gives the song's track `track` the plugin instrument `source` (`None`: none, the
+    /// SoundFont plays it), started on the synth's own thread, then heard from the track's
+    /// next note on. The same instrument (by key) as before is kept as it is.
+    pub fn set_instrument(
+        &self,
+        track: usize,
+        source: Option<Arc<dyn crate::InstrumentSource>>,
+    ) -> Result<(), PlayError> {
+        if let Some(error) = self.error() {
+            return Err(PlayError::Device(error));
+        }
+        let key = source.as_ref().map(|source| source.key().to_owned());
+        {
+            let mut keys = lock(&self.instrument_keys);
+            if keys.len() <= track {
+                keys.resize(track.saturating_add(1), None);
+            }
+            if keys.get(track) == Some(&key) {
+                return Ok(());
+            }
+            if let Some(slot) = keys.get_mut(track) {
+                *slot = key;
+            }
+        }
+        self.instruments
+            .try_send((track, source))
             .map_err(|_| PlayError::Device("the synthesizer is not keeping up".to_owned()))
     }
 
@@ -560,6 +600,7 @@ struct Housekeeping {
     quit: Receiver<()>,
     chains: Receiver<ChainRequest>,
     bus: Receiver<BusRequest>,
+    instruments: Receiver<InstrumentRequest>,
     commands: SyncSender<Command>,
 }
 
@@ -767,6 +808,19 @@ fn run(
                 .is_err()
             {
                 break;
+            }
+        }
+        // Plugin instruments: starting one may take a while (a host process).
+        while let Ok((track, source)) = house.instruments.try_recv() {
+            let player = source
+                .and_then(|source| source.instance(rate))
+                .map(crate::Player::new);
+            if house
+                .commands
+                .send(Command::Instrument(track, player))
+                .is_err()
+            {
+                return;
             }
         }
         while retired.try_recv().is_ok() {}

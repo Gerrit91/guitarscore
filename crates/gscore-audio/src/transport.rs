@@ -41,6 +41,9 @@ pub(crate) enum Command {
     StringModel(StringKind, StringModel),
     /// Gives one track (by index) its own string model (`None`: its kind's again).
     TrackModel(usize, Option<StringModel>),
+    /// Gives the song's track a plugin instrument (`None`: none); the synth engine
+    /// carries it out.
+    Instrument(usize, Option<Box<crate::instruments::Player>>),
     /// Gives one track a prepared effect chain (`None`: none) with its knob values; the
     /// synth engine carries it out.
     Chain(usize, Option<Box<gscore_guitar::Chain>>, Box<ChainKnobs>),
@@ -230,6 +233,7 @@ impl Transport {
             Command::Quit
             | Command::StringModel(..)
             | Command::TrackModel(..)
+            | Command::Instrument(..)
             | Command::Chain(..)
             | Command::ChainSettings(..)
             | Command::PartChain(..)
