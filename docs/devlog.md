@@ -7694,6 +7694,17 @@ saved sounds get their kind's style.
   passes; the `mixer_selected_track` snapshot was regenerated for the cursor's rest bar being
   visible.
 
+## 2026-11-29 — CI's gscore-plugin lib-test lint fixed
+
+- `cargo clippy --workspace --all-targets -D warnings` failed on main with
+  `unused_crate_dependencies` for `clack_plugin` in `gscore-plugin (lib test)`. The pinned
+  1.99.1 checks dev dependencies on the lib test target; `clack-plugin` is only used by
+  `examples/test_plugin.rs`. The bin target got the same workaround in the TuxGuitar commit;
+  `src/lib.rs` now has `#[cfg(test)] use clack_plugin as _;`.
+- A local Rust 1.100 build does not fire the lint there (behavior changed after 1.99.1), so
+  the failure only shows in CI. The `use ... as _;` form was verified in a scratch crate not
+  to introduce an `unused_imports` warning.
+
 ## 2026-11-29 — Mix balance: built-in tones, dynamics and drum bus levelled for 0 dB
 
 - Owner: with every track at 0 dB, gain guitars were far too loud, the drums too quiet, the
