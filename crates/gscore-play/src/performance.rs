@@ -24,6 +24,10 @@ pub enum TrackEngine {
     /// A hardware synthesizer on a MIDI output port. Its notes are the sequence's MIDI,
     /// played by the device; the audio never returns to the mixer.
     MidiOut,
+    /// A plugin instrument (M24, desktop only), fed the track's notes. Which plugin is the
+    /// app's choice, given to the engine apart; while the engine has none for the track
+    /// (plugins off, the plugin missing, the browser), the SoundFont plays it.
+    Plugin,
 }
 
 /// The kinds of modelled string instrument.

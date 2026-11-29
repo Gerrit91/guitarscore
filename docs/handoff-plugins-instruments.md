@@ -1,5 +1,9 @@
 # Handover: plugin instruments (M24 step 5 / P4)
 
+> **Status 2026-11-29: built** (CLAP and VST3; Surge XT checked in both formats). See the
+> devlog entry "Plugin instruments" and `docs/plugin-hosting.md` ("Step 5 as built").
+> The "Other open items" below and the devlog's open list remain.
+
 For the next model. Read first: `AGENTS.md` (section 2 rules, the M24 entry),
 `docs/plugin-hosting.md` (design and as-built notes), `docs/handoff-vst3.md` (VST3, now
 built), and `docs/handoff-plugins-next.md` (the earlier session log). The devlog has the
@@ -134,7 +138,7 @@ instrument of their choice". Design note step 5 in `docs/plugin-hosting.md`; P4 
   is read but the host does not remake the plugin around the audio thread).
 - The owner's **ear** on the plugin blocks, the Mix knob, the value texts and the earlier
   inaudible-playback/repeated-stop cases.
-- The **Found plugins** table's sort/filter/resizable columns/"Copy location" (session 5
+- *Done 2026-11-29:* the **Found plugins** table's sort/filter/resizable columns/"Copy location" (session 5
   owner list), and the effect chooser as that table.
 - P6 (scaling/release) needs real Windows/macOS machines.
 

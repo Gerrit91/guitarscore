@@ -92,3 +92,20 @@ pub(crate) fn crash_library_path() -> PathBuf {
         .find(|path| path.exists())
         .unwrap_or_else(|| exe.with_file_name(&name))
 }
+
+/// The library `cargo test` built from the example `name` (a cdylib).
+#[allow(dead_code)] // used by test_instrument only.
+pub(crate) fn example_path(name: &str) -> PathBuf {
+    let name = format!(
+        "{}{name}{}",
+        std::env::consts::DLL_PREFIX,
+        std::env::consts::DLL_SUFFIX
+    );
+    let exe = std::env::current_exe().unwrap();
+    exe.ancestors()
+        .skip(1)
+        .take(6)
+        .map(|dir| dir.join("examples").join(&name))
+        .find(|path| path.exists())
+        .unwrap_or_else(|| exe.with_file_name(&name))
+}

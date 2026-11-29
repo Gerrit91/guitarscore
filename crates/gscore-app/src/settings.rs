@@ -468,6 +468,7 @@ pub(crate) fn engine_id(engine: gscore_play::TrackEngine) -> &'static str {
         gscore_play::TrackEngine::SoundFont => "soundfont",
         gscore_play::TrackEngine::Modelled(kind) => kind_id(kind),
         gscore_play::TrackEngine::MidiOut => "midi_out",
+        gscore_play::TrackEngine::Plugin => "plugin",
     }
 }
 
@@ -476,6 +477,7 @@ pub(crate) fn engine_from_id(id: &str) -> Option<gscore_play::TrackEngine> {
     match id {
         "soundfont" => Some(gscore_play::TrackEngine::SoundFont),
         "midi_out" => Some(gscore_play::TrackEngine::MidiOut),
+        "plugin" => Some(gscore_play::TrackEngine::Plugin),
         "nylon" => Some(gscore_play::TrackEngine::Modelled(
             gscore_play::StringKind::Nylon,
         )),

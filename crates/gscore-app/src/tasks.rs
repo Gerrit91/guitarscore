@@ -1556,6 +1556,8 @@ fn export_stems(
             // The song's loudness gain too, so the stems add up to the mix.
             &gscore_audio::BusChoices {
                 loudness_db: audio.buses.loudness_db,
+                // A track a plugin instrument plays is played by it in its stem too.
+                instruments: audio.buses.instruments.clone(),
                 ..gscore_audio::BusChoices::default()
             },
             gscore_audio::StemPart::Tracks,
@@ -1585,6 +1587,7 @@ fn export_stems(
             master: None,
             comp_sends: audio.buses.comp_sends.clone(),
             loudness_db: audio.buses.loudness_db,
+            instruments: audio.buses.instruments.clone(),
         };
         if label == reverb {
             buses.reverb = Some(choice.clone());

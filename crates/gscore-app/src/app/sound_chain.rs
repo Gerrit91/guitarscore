@@ -119,6 +119,8 @@ pub(super) struct SoundChainWindow {
     plugin_filter: String,
     /// A Plugin block that holds a plugin shows the list to choose another.
     plugin_choosing: bool,
+    /// The first box of a track a plugin instrument plays shows the list of instruments.
+    instrument_choosing: bool,
     /// A saved tone waiting for its delete confirmation: its kind and name.
     deleting_preset: Option<(String, String)>,
     /// A saved tone being renamed: its kind and old name, with the new name typed.
@@ -181,6 +183,14 @@ struct Actions {
     program: Option<u8>,
     /// A MIDI-out track's port or channel changed in the first box.
     midi_out: Option<MidiOutRoute>,
+    /// The plugin instrument chosen or turned in the first box (M24).
+    instrument: Option<crate::chain_settings::PluginBlock>,
+    /// Show the list of instruments (true) or the chosen one's parameters (false).
+    instrument_choosing: Option<bool>,
+    /// Open (true) or close (false) the instrument's own editor.
+    instrument_editor: Option<bool>,
+    /// Start the instrument again.
+    instrument_restart: bool,
     /// The strings' sound changed (in the first box's editor).
     sound: Option<StringSound>,
     /// A saved tone was chosen for the track's preset: its string sound, its chain and
@@ -450,6 +460,19 @@ pub(super) fn midi_out_controls(
     }
 }
 
+/// A plugin instrument as the one Plugin block of a chain, so the Plugin block's view
+/// (its chooser, parameters and editor) shows it as well.
+pub(super) fn instrument_chain(
+    plugin: Option<&crate::chain_settings::PluginBlock>,
+) -> ChainSetting {
+    let mut chain = ChainSetting::default();
+    if let Some(slot) = chain.blocks.first_mut() {
+        *slot = BlockSetting::of(BlockChoice::Plugin);
+        slot.plugin = plugin.cloned().map(Box::new);
+    }
+    chain
+}
+
 /// The first box: what plays the track (the internal synth, physical modelling or a MIDI
 /// output) and then, for a synth, the instrument it plays (its General MIDI program) or,
 /// for modelled strings, the kind of string and their sound, all in this window.
@@ -461,13 +484,14 @@ fn strings_editor(
     ports: &[String],
     tab: &mut super::string_sound::StringsTab,
     programs: &mut super::tone_picker::TonePickerState,
+    instrument: Option<(&ChainSetting, &super::plugin_view::PluginPanel, &mut String)>,
     actions: &mut Actions,
 ) -> bool {
     let mut changed = false;
     // PM keeps the kind it had (or the one the track's preset stands for).
     let modelled_kind = match player.engine {
         TrackEngine::Modelled(kind) => Some(kind),
-        TrackEngine::SoundFont | TrackEngine::MidiOut => player.preset_kind,
+        TrackEngine::SoundFont | TrackEngine::MidiOut | TrackEngine::Plugin => player.preset_kind,
     };
     let pm = TrackEngine::Modelled(modelled_kind.unwrap_or(StringKind::Steel));
     let source = |ui: &mut egui::Ui, actions: &mut Actions| {
@@ -480,7 +504,7 @@ fn strings_editor(
     };
     let Some(kind) = (match player.engine {
         TrackEngine::Modelled(kind) => Some(kind),
-        TrackEngine::SoundFont | TrackEngine::MidiOut => None,
+        TrackEngine::SoundFont | TrackEngine::MidiOut | TrackEngine::Plugin => None,
     }) else {
         // A synth (the SoundFont or a hardware one): what plays it on the left, the
         // instrument it plays on the right (below it on a narrow screen), the same list as
@@ -496,6 +520,16 @@ fn strings_editor(
                     if let Some(route) = midi_out_controls(ui, player, ports) {
                         actions.midi_out = Some(route);
                     }
+                } else if player.engine == TrackEngine::Plugin {
+                    ui.add_space(6.0);
+                    ui.label(
+                        RichText::new(
+                            "A plugin instrument plays the track's notes, bends included. Its sound goes \
+                             through the blocks to the right. Without one (or with plugins \
+                             off) the MIDI synth plays it.",
+                        )
+                        .weak(),
+                    );
                 } else {
                     ui.add_space(6.0);
                     ui.label(
@@ -510,6 +544,31 @@ fn strings_editor(
                 }
             });
             ui.separator();
+            if player.engine == TrackEngine::Plugin {
+                ui.vertical(|ui| {
+                    if !narrow {
+                        ui.set_width(340.0);
+                    }
+                    let Some((chain, panel, filter)) = instrument else {
+                        return;
+                    };
+                    let edit = super::plugin_view::show(ui, chain, panel, filter);
+                    if let Some(changed) = edit.chain
+                        && let Some(plugin) = changed
+                            .blocks
+                            .first()
+                            .and_then(|block| block.plugin.as_deref())
+                    {
+                        actions.instrument = Some(plugin.clone());
+                    }
+                    actions.plugin_rescan |= edit.rescan;
+                    actions.plugin_manage |= edit.manage;
+                    actions.instrument_restart |= edit.restart;
+                    actions.instrument_editor = edit.editor;
+                    actions.instrument_choosing = edit.choosing;
+                });
+                return;
+            }
             ui.vertical(|ui| {
                 ui.label(
                     RichText::new(if player.drums {
@@ -2697,6 +2756,7 @@ impl GuitarScoreApp {
                     imported: None,
                     plugin_filter: String::new(),
                     plugin_choosing: false,
+                    instrument_choosing: false,
                     deleting_preset: None,
                     renaming_preset: None,
                     rename_text: String::new(),
@@ -3016,7 +3076,7 @@ impl GuitarScoreApp {
         if let Some(preset) = window.imported.take() {
             let kind = match player.engine {
                 TrackEngine::Modelled(kind) => kind,
-                TrackEngine::SoundFont | TrackEngine::MidiOut => {
+                TrackEngine::SoundFont | TrackEngine::MidiOut | TrackEngine::Plugin => {
                     player.preset_kind.unwrap_or(StringKind::Steel)
                 }
             };
@@ -3028,7 +3088,7 @@ impl GuitarScoreApp {
         // stands for (the mixer runs a SoundFont track's chain too).
         let (kind, modelled) = match player.engine {
             TrackEngine::Modelled(kind) => (kind, true),
-            TrackEngine::SoundFont | TrackEngine::MidiOut => {
+            TrackEngine::SoundFont | TrackEngine::MidiOut | TrackEngine::Plugin => {
                 (player.preset_kind.unwrap_or(StringKind::Steel), false)
             }
         };
@@ -3182,6 +3242,28 @@ impl GuitarScoreApp {
         if plugin_panel.is_none() {
             window.plugin_choosing = false;
         }
+        // The plugin instrument in the first box (a track a plugin plays).
+        let instrument_panel = if window.part.is_none()
+            && window.selected == 0
+            && player.engine == TrackEngine::Plugin
+        {
+            let chain = instrument_chain(player.instrument.as_ref());
+            self.plugin_panel(
+                Owner::instrument(window.track),
+                &chain,
+                0,
+                window.instrument_choosing,
+            )
+            .map(|panel| (chain, panel))
+        } else {
+            None
+        };
+        if instrument_panel
+            .as_ref()
+            .is_some_and(|(_, panel)| panel.waiting())
+        {
+            ctx.request_repaint_after(std::time::Duration::from_millis(100));
+        }
         if plugin_panel
             .as_ref()
             .is_some_and(super::plugin_view::PluginPanel::waiting)
@@ -3317,6 +3399,13 @@ impl GuitarScoreApp {
                                     TrackEngine::MidiOut => {
                                         ("MIDI out".to_owned(), player.midi_out.label())
                                     }
+                                    TrackEngine::Plugin => (
+                                        "Plugin".to_owned(),
+                                        player.instrument.as_ref().map_or_else(
+                                            || "none chosen".to_owned(),
+                                            |plugin| plugin.name.clone(),
+                                        ),
+                                    ),
                                 };
                                 // Which plugins already have their own window open (the
                                 // board's menu then brings it to the front).
@@ -3594,6 +3683,11 @@ impl GuitarScoreApp {
                                         match window.selected.checked_sub(1) {
                                             None => {
                                                 let mut sound = sound;
+                                                let instrument = instrument_panel.as_ref().map(
+                                                    |(chain, panel)| {
+                                                        (chain, panel, &mut window.plugin_filter)
+                                                    },
+                                                );
                                                 if strings_editor(
                                                     ui,
                                                     &player,
@@ -3601,6 +3695,7 @@ impl GuitarScoreApp {
                                                     &ports,
                                                     &mut window.strings_tab,
                                                     &mut window.programs,
+                                                    instrument,
                                                     &mut actions,
                                                 ) {
                                                     actions.sound = Some(sound);
@@ -3785,12 +3880,36 @@ impl GuitarScoreApp {
         if let Some(route) = actions.midi_out {
             self.set_midi_out(track, route);
         }
+        if let Some(choosing) = actions.instrument_choosing {
+            window.instrument_choosing = choosing;
+        }
+        if let Some(plugin) = actions.instrument {
+            self.set_track_instrument(track, Some(plugin));
+        }
+        if actions.instrument_restart {
+            self.playback.rebuild_instrument(track);
+        }
+        if let Some(open) = actions.instrument_editor {
+            let owner = Owner::instrument(track);
+            if open {
+                let name = self
+                    .track_player(track)
+                    .and_then(|player| player.instrument)
+                    .map_or_else(|| "Plugin".to_owned(), |plugin| plugin.name);
+                let where_ = self.track_name(track);
+                self.open_plugin_editor(owner, &name, &where_, ctx);
+            } else {
+                self.playback.plugins().close_editor(owner);
+            }
+        }
         // The kind that plays the track now, after any source or tone change above.
         let active_kind = self
             .track_player(track)
             .map_or(kind, |player| match player.engine {
                 TrackEngine::Modelled(kind) => kind,
-                TrackEngine::SoundFont | TrackEngine::MidiOut => player.preset_kind.unwrap_or(kind),
+                TrackEngine::SoundFont | TrackEngine::MidiOut | TrackEngine::Plugin => {
+                    player.preset_kind.unwrap_or(kind)
+                }
             });
         if actions.sound.is_some() || actions.chain.is_some() {
             let mut tone = self.track_tone(track, active_kind);

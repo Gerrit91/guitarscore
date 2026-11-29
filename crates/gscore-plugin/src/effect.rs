@@ -9,7 +9,7 @@
 
 use std::fmt;
 
-use crate::{Library, PluginError, PluginInfo, clap, vst3};
+use crate::{Library, Note, PluginError, PluginInfo, clap, vst3};
 
 /// The sound a plugin is activated for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -88,6 +88,21 @@ impl Effect {
         let kind = match library.format() {
             crate::Format::Clap => Kind::Clap(clap::Effect::new(library.clap()?, id)?),
             crate::Format::Vst3 => Kind::Vst3(vst3::Effect::new(library.vst3()?, id)?),
+        };
+        Ok(Self {
+            id: id.to_owned(),
+            kind,
+            editor_open: false,
+        })
+    }
+
+    /// Makes the plugin `id` of `library` an instrument: a sound source played by notes
+    /// ([`Processor::process_notes`]). Its audio input, if it has one, gets silence. Fails
+    /// for a plugin without an audio output.
+    pub fn new_instrument(library: &Library, id: &str) -> Result<Self, PluginError> {
+        let kind = match library.format() {
+            crate::Format::Clap => Kind::Clap(clap::Effect::new_instrument(library.clap()?, id)?),
+            crate::Format::Vst3 => Kind::Vst3(vst3::Effect::new_instrument(library.vst3()?, id)?),
         };
         Ok(Self {
             id: id.to_owned(),
@@ -238,9 +253,21 @@ impl Processor {
     /// plugin gets their mix and its sound goes to both. After a failure the sound passes
     /// unchanged.
     pub fn process(&mut self, left: &mut [f32], right: &mut [f32]) -> Result<(), PluginError> {
+        self.process_notes(left, right, &[])
+    }
+
+    /// As [`Self::process`], with `notes` played in the block (their `at` frames count from
+    /// the start of `left`; sorted by frame, as [`Note`]s come from the host's wire). An
+    /// instrument's sound replaces what `left` and `right` held.
+    pub fn process_notes(
+        &mut self,
+        left: &mut [f32],
+        right: &mut [f32],
+        notes: &[Note],
+    ) -> Result<(), PluginError> {
         match &mut self.inner {
-            Inner::Clap(processor) => processor.process(left, right),
-            Inner::Vst3(processor) => processor.process(left, right),
+            Inner::Clap(processor) => processor.process(left, right, notes),
+            Inner::Vst3(processor) => processor.process(left, right, notes),
         }
     }
 }

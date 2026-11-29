@@ -45,8 +45,15 @@ pub(crate) fn run(paths: &[PathBuf], check: bool) -> Result<String, CliError> {
         for info in &plugins {
             count = count.saturating_add(1);
             let _ = writeln!(out, "  {}", describe(info));
-            if check && info.is_effect() {
-                match check_effect(&library, &info.id) {
+            let checked = if info.is_effect() {
+                Some(check_effect(&library, &info.id))
+            } else if info.is_instrument() {
+                Some(check_instrument(&library, &info.id))
+            } else {
+                None
+            };
+            if check && let Some(result) = checked {
+                match result {
                     Ok(summary) => {
                         let _ = writeln!(out, "    ok: {summary}");
                     }
@@ -74,7 +81,7 @@ pub(crate) fn run(paths: &[PathBuf], check: bool) -> Result<String, CliError> {
 fn describe(info: &PluginInfo) -> String {
     let kind = match (info.is_effect(), info.is_instrument()) {
         (true, _) => "effect",
-        (false, true) => "instrument (not usable yet)",
+        (false, true) => "instrument",
         (false, false) => "other",
     };
     format!(
@@ -86,6 +93,55 @@ fn describe(info: &PluginInfo) -> String {
         info.features.join(", "),
         info.format.label()
     )
+}
+
+/// Starts the instrument, plays A3 for half a second and lets it ring for another half,
+/// saves and loads its settings. Returns a short summary.
+fn check_instrument(library: &Library, id: &str) -> Result<String, String> {
+    use gscore_plugin::{Note, NoteKind};
+    let mut instrument = Effect::new_instrument(library, id).map_err(|e| e.to_string())?;
+    let params = instrument.params().len();
+    let mut processor = instrument.activate(CONFIG).map_err(|e| e.to_string())?;
+    let latency = instrument.latency();
+    let half = CONFIG.sample_rate as usize / 2;
+    let mut peak = 0.0_f32;
+    let mut finite = true;
+    let mut result = Ok(());
+    for (part, kind) in [(0, NoteKind::On { velocity: 0.8 }), (1, NoteKind::Off)] {
+        let note = Note {
+            at: 0,
+            id: 1,
+            key: 57,
+            kind,
+        };
+        let (mut left, mut right) = (vec![0.0_f32; half], vec![0.0_f32; half]);
+        result = processor.process_notes(&mut left, &mut right, &[note]);
+        if result.is_err() {
+            break;
+        }
+        finite &= left.iter().chain(&right).all(|s| s.is_finite());
+        if part == 0 {
+            peak = left
+                .iter()
+                .chain(&right)
+                .fold(0.0_f32, |peak, s| peak.max(s.abs()));
+        }
+    }
+    instrument.deactivate(processor);
+    result.map_err(|e| e.to_string())?;
+    if !finite {
+        return Err("its sound is not a number (NaN or infinite)".into());
+    }
+    let state = match instrument.save_state() {
+        Ok(blob) => {
+            instrument.load_state(&blob).map_err(|e| e.to_string())?;
+            format!("{} bytes of settings", blob.len())
+        }
+        Err(_) => "no settings".to_owned(),
+    };
+    Ok(format!(
+        "{params} parameters, latency {latency} frames, a note's peak {peak:.2}, {state}"
+    ))
 }
 
 /// Starts the effect, runs one second of a decaying tone through it, saves and loads its

@@ -509,9 +509,9 @@ impl GuitarScoreApp {
                     // last needs no entry.
                     let kind = match player.engine {
                         gscore_play::TrackEngine::Modelled(kind) => Some(kind),
-                        gscore_play::TrackEngine::SoundFont | gscore_play::TrackEngine::MidiOut => {
-                            player.preset_kind
-                        }
+                        gscore_play::TrackEngine::SoundFont
+                        | gscore_play::TrackEngine::MidiOut
+                        | gscore_play::TrackEngine::Plugin => player.preset_kind,
                     };
                     if sound.tone.is_none()
                         && let Some(kind) = kind

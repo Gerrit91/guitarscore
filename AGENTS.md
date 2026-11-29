@@ -321,9 +321,10 @@ commands. Details of every step are in `docs/devlog.md`; known shortfalls in
     experimental; *2a-2c done 2026-11-26*: track chains, parameter view, saved with the
     tone; master, drum parts and buses *2026-11-29*); 3 the host process, watchdog and scanning (*built 2026-11-27*: a process per plugin,
     pipes, watchdog, Restart; blocklist *2026-11-29*); 4 editors (*built 2026-11-27*: floating window of the plugin's own, settings kept); 5 a CLAP
-    instrument; 6 VST3 (*built 2026-11-29*: scanning, effects, parameters and value texts,
-    component and controller state, latency, offline, the X11 editor; open: Windows/macOS
-    editors, instruments, a live restart on a latency change).
+    instrument (*built 2026-11-29*, CLAP and VST3: a track's source, notes and bends
+    from the performance, latency made up, offline export, kept with the song); 6 VST3 (*built 2026-11-29*: scanning, effects, parameters and value texts,
+    component and controller state, latency, offline, the X11 editor, instruments; open:
+    Windows/macOS editors, a live restart on a latency change).
   - **Done when:** the owner plays a song through CLAP effects and an instrument of their
     choice, opens their editors, saves and reopens it with the same sound, and a crashing
     plugin only bypasses itself.

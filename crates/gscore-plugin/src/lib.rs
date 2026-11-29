@@ -28,6 +28,7 @@ mod editor;
 mod effect;
 mod error;
 mod library;
+mod note;
 pub mod remote;
 mod scan;
 mod serve;
@@ -37,6 +38,7 @@ mod wire;
 pub use effect::{AudioConfig, Description, Effect, Param, Processor, Requests};
 pub use error::PluginError;
 pub use library::{Format, Library, PluginInfo};
+pub use note::{MAX_NOTES, Note, NoteKind};
 pub use scan::{bundles_in, default_dirs};
 pub use serve::serve;
 

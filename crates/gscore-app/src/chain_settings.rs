@@ -1265,7 +1265,9 @@ pub const MODELLED_TRIM_DB: f32 = -6.0;
 pub fn default_trim_db(engine: gscore_play::TrackEngine) -> f32 {
     match engine {
         gscore_play::TrackEngine::Modelled(_) => MODELLED_TRIM_DB,
-        gscore_play::TrackEngine::SoundFont | gscore_play::TrackEngine::MidiOut => 0.0,
+        gscore_play::TrackEngine::SoundFont
+        | gscore_play::TrackEngine::MidiOut
+        | gscore_play::TrackEngine::Plugin => 0.0,
     }
 }
 

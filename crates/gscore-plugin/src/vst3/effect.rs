@@ -17,9 +17,10 @@ use vst3::Steinberg::Vst::{
     AudioBusBuffers, AudioBusBuffers__type0,
     BusDirections_::{kInput, kOutput},
     BusInfo, IAudioProcessor, IAudioProcessorTrait, IComponent, IComponentHandler, IComponentTrait,
-    IConnectionPoint, IConnectionPointTrait, IEditController, IEditControllerTrait,
-    IParamValueQueue, IParamValueQueueTrait, IParameterChanges, IParameterChangesTrait,
-    MediaTypes_::kAudio,
+    IConnectionPoint, IConnectionPointTrait, IEditController, IEditControllerTrait, IEventList,
+    IEventListTrait, IParamValueQueue, IParamValueQueueTrait, IParameterChanges,
+    IParameterChangesTrait,
+    MediaTypes_::{kAudio, kEvent},
     ParamID, ParamValue, ParameterInfo,
     ParameterInfo_::ParameterFlags_::{kIsHidden, kIsReadOnly},
     ProcessContext,
@@ -39,6 +40,7 @@ unsafe impl Send for Processor {}
 
 use crate::PluginError;
 use crate::effect::{AudioConfig, Param, Requests};
+use crate::{MAX_NOTES, Note, NoteKind};
 
 use super::host::{Handler, HostApp, Shared, host_context};
 use super::module::{Class as ModuleClass, Module};
@@ -67,6 +69,8 @@ pub(crate) struct Effect {
     /// The controller is an object of its own (terminate it apart from the component).
     separate: bool,
     buses: Buses,
+    /// Played by notes: no audio input needed, the event input bus is used.
+    instrument: bool,
     pub(super) sample_rate: f64,
     pub(super) max_frames: u32,
     #[cfg(all(unix, not(target_os = "macos")))]
@@ -93,9 +97,18 @@ struct Buses {
 }
 
 impl Buses {
-    fn usable(&self) -> bool {
-        self.inputs.first().is_some_and(|&channels| channels > 0)
+    fn usable(&self, instrument: bool) -> bool {
+        (instrument || self.inputs.first().is_some_and(|&channels| channels > 0))
             && self.outputs.first().is_some_and(|&channels| channels > 0)
+    }
+}
+
+/// Why a plugin's buses do not fit.
+fn unusable(instrument: bool) -> String {
+    if instrument {
+        "it has no audio output to play a track with".into()
+    } else {
+        "it has no audio input and output to put in a sound chain".into()
     }
 }
 
@@ -103,6 +116,16 @@ impl Effect {
     /// Makes the plugin `id` of `module`. Fails for a plugin without an audio input and
     /// output (an instrument, an analyzer).
     pub(crate) fn new(module: &Module, id: &str) -> Result<Self, PluginError> {
+        Self::make(module, id, false)
+    }
+
+    /// Makes the plugin `id` of `module` an instrument: notes in through its event bus,
+    /// sound out. Fails for a plugin without an audio output.
+    pub(crate) fn new_instrument(module: &Module, id: &str) -> Result<Self, PluginError> {
+        Self::make(module, id, true)
+    }
+
+    fn make(module: &Module, id: &str, instrument: bool) -> Result<Self, PluginError> {
         let start = |reason: String| PluginError::Start {
             id: id.to_owned(),
             reason,
@@ -169,10 +192,10 @@ impl Effect {
             });
         };
         let buses = read_buses(&component);
-        if !buses.usable() {
+        if !buses.usable(instrument) {
             return Err(PluginError::Unsupported {
                 id: id.to_owned(),
-                reason: "it has no audio input and output to put in a sound chain".into(),
+                reason: unusable(instrument),
             });
         }
         Ok(Self {
@@ -185,6 +208,7 @@ impl Effect {
             shared,
             separate,
             buses,
+            instrument,
             sample_rate: 48_000.0,
             max_frames: 64,
             #[cfg(all(unix, not(target_os = "macos")))]
@@ -209,18 +233,23 @@ impl Effect {
         let stereo = SpeakerArr::kStereo;
         let mut inputs = [stereo];
         let mut outputs = [stereo];
-        // SAFETY: the arrays have the length passed, and the component is live.
+        // An instrument without an audio input is set up with none.
+        let input_count = i32::from(!self.buses.inputs.is_empty());
+        // SAFETY: the arrays have at least the length passed, and the component is live.
         let _ = unsafe {
-            processor.setBusArrangements(inputs.as_mut_ptr(), 1, outputs.as_mut_ptr(), 1)
+            processor.setBusArrangements(inputs.as_mut_ptr(), input_count, outputs.as_mut_ptr(), 1)
         };
         self.buses = read_buses(&self.component);
-        if !self.buses.usable() {
+        if !self.buses.usable(self.instrument) {
             return Err(PluginError::Unsupported {
                 id: self.id.clone(),
-                reason: "it has no audio input and output to put in a sound chain".into(),
+                reason: unusable(self.instrument),
             });
         }
         activate_main(&self.component, &self.buses).map_err(fail)?;
+        if self.instrument {
+            activate_event_input(&self.component);
+        }
         let mut setup = ProcessSetup {
             processMode: kRealtime as i32,
             symbolicSampleSize: kSample32 as i32,
@@ -570,6 +599,16 @@ fn activate_main(component: &ComPtr<IComponent>, buses: &Buses) -> Result<(), St
     Ok(())
 }
 
+/// Activates the first event input bus (where an instrument takes its notes), if it has one.
+fn activate_event_input(component: &ComPtr<IComponent>) {
+    // SAFETY: the component is live; `getBusCount` only reads.
+    let count = unsafe { component.getBusCount(kEvent as i32, kInput as i32) };
+    if count > 0 {
+        // SAFETY: the component is live; bus 0 is one it reported.
+        let _ = unsafe { component.activateBus(kEvent as i32, kInput as i32, 0, 1) };
+    }
+}
+
 /// Deactivates the component (idempotent).
 fn deactivate(component: &ComPtr<IComponent>) {
     // SAFETY: the component is live; deactivating an inactive component is allowed.
@@ -593,6 +632,8 @@ pub(crate) struct Processor {
     changes: ComWrapper<ParamChanges>,
     /// The queue the plugin writes its own changes into (buffer size, latency, ...).
     output_changes: ComWrapper<ParamChanges>,
+    /// The notes of the block being processed (an instrument's).
+    events: ComWrapper<EventList>,
     context: ProcessContext,
     frames: usize,
     sample_time: i64,
@@ -649,6 +690,7 @@ impl Processor {
             output_buffers,
             changes: ComWrapper::new(ParamChanges::with_capacity(MAX_PENDING)),
             output_changes: ComWrapper::new(ParamChanges::with_capacity(MAX_PENDING)),
+            events: ComWrapper::new(EventList::default()),
             context,
             frames,
             sample_time: 0,
@@ -695,11 +737,13 @@ impl Processor {
         self.offline = offline;
     }
 
-    /// Runs `left` and `right` through the plugin, in place, in blocks of `frames`.
+    /// Runs `left` and `right` through the plugin, in place, in blocks of `frames`, with
+    /// `notes` (sorted by frame, counted from the start of `left`) played in them.
     pub(crate) fn process(
         &mut self,
         left: &mut [f32],
         right: &mut [f32],
+        notes: &[Note],
     ) -> Result<(), PluginError> {
         if self.failed {
             return Ok(());
@@ -713,6 +757,15 @@ impl Processor {
             else {
                 break;
             };
+            let last = end >= frames;
+            self.events.set(
+                notes.iter().filter(|note| {
+                    let at = note.at as usize;
+                    at >= done && (at < end || last)
+                }),
+                done,
+                n,
+            );
             if let Err(error) = self.block(left, right) {
                 self.failed = true;
                 return Err(error);
@@ -771,6 +824,14 @@ impl Processor {
             .as_com_ref::<IParameterChanges>()
             .map(|reference| reference.as_ptr())
             .unwrap_or(std::ptr::null_mut());
+        let events = if self.events.is_empty() {
+            std::ptr::null_mut()
+        } else {
+            self.events
+                .as_com_ref::<IEventList>()
+                .map(|reference| reference.as_ptr())
+                .unwrap_or(std::ptr::null_mut())
+        };
         let context = std::ptr::addr_of_mut!(self.context);
         let mut data = ProcessData {
             processMode: if self.offline {
@@ -786,7 +847,7 @@ impl Processor {
             outputs,
             inputParameterChanges: parameters,
             outputParameterChanges: output_parameters,
-            inputEvents: std::ptr::null_mut(),
+            inputEvents: events,
             outputEvents: std::ptr::null_mut(),
             processContext: context,
         };
@@ -848,6 +909,140 @@ fn bus_buffers(pointers: &[Vec<*mut f32>]) -> Vec<AudioBusBuffers> {
             },
         })
         .collect()
+}
+
+/// The host's `IEventList` for one block: an instrument's notes, preallocated.
+struct EventList {
+    events: Mutex<Vec<vst3::Steinberg::Vst::Event>>,
+    count: AtomicUsize,
+}
+
+impl Default for EventList {
+    fn default() -> Self {
+        Self {
+            events: Mutex::new(Vec::with_capacity(MAX_NOTES)),
+            count: AtomicUsize::new(0),
+        }
+    }
+}
+
+/// VST3's tuning note expression: normalized, 0.5 the note's own pitch, 0 and 1 120
+/// semitones down and up.
+fn tuning_value(semitones: f32) -> f64 {
+    (0.5 + f64::from(semitones) / 240.0).clamp(0.0, 1.0)
+}
+
+impl EventList {
+    fn is_empty(&self) -> bool {
+        self.count.load(Ordering::Acquire) == 0
+    }
+
+    /// Fills the list with `notes`, their frames moved by `offset` into a block of `frames`.
+    /// Allocates nothing (the list's room is made once).
+    #[allow(clippy::unnecessary_cast)] // The bindings' enum types differ between platforms.
+    fn set<'n>(&self, notes: impl Iterator<Item = &'n Note>, offset: usize, frames: usize) {
+        use vst3::Steinberg::Vst::Event_::EventTypes_::{
+            kNoteExpressionValueEvent, kNoteOffEvent, kNoteOnEvent,
+        };
+        use vst3::Steinberg::Vst::NoteExpressionTypeIDs_::kTuningTypeID;
+        use vst3::Steinberg::Vst::{
+            Event, Event__type0, NoteExpressionValueEvent, NoteOffEvent, NoteOnEvent,
+        };
+        let Ok(mut events) = self.events.try_lock() else {
+            self.count.store(0, Ordering::Release);
+            return;
+        };
+        events.clear();
+        let last = frames.saturating_sub(1);
+        for note in notes {
+            if events.len() >= MAX_NOTES {
+                break;
+            }
+            let at = (note.at as usize).saturating_sub(offset).min(last);
+            // VST3 note ids are `i32`s; -1 means none.
+            let id = i32::try_from(note.id & 0x7FFF_FFFF).unwrap_or(0);
+            let pitch = i16::from(note.key.min(127));
+            let (kind, body) = match note.kind {
+                NoteKind::On { velocity } => (
+                    kNoteOnEvent,
+                    Event__type0 {
+                        noteOn: NoteOnEvent {
+                            channel: 0,
+                            pitch,
+                            tuning: 0.0,
+                            velocity: velocity.clamp(0.0, 1.0),
+                            length: 0,
+                            noteId: id,
+                        },
+                    },
+                ),
+                NoteKind::Off => (
+                    kNoteOffEvent,
+                    Event__type0 {
+                        noteOff: NoteOffEvent {
+                            channel: 0,
+                            pitch,
+                            velocity: 0.0,
+                            noteId: id,
+                            tuning: 0.0,
+                        },
+                    },
+                ),
+                NoteKind::Tuning { semitones } => (
+                    kNoteExpressionValueEvent,
+                    Event__type0 {
+                        noteExpressionValue: NoteExpressionValueEvent {
+                            typeId: kTuningTypeID as u32,
+                            noteId: id,
+                            value: tuning_value(semitones),
+                        },
+                    },
+                ),
+            };
+            events.push(Event {
+                busIndex: 0,
+                sampleOffset: i32::try_from(at).unwrap_or(0),
+                ppqPosition: 0.0,
+                flags: 0,
+                r#type: kind as u16,
+                __field0: body,
+            });
+        }
+        self.count.store(events.len(), Ordering::Release);
+    }
+}
+
+impl Class for EventList {
+    type Interfaces = (IEventList,);
+}
+
+impl IEventListTrait for EventList {
+    unsafe fn getEventCount(&self) -> i32 {
+        i32::try_from(self.count.load(Ordering::Acquire)).unwrap_or(i32::MAX)
+    }
+
+    unsafe fn getEvent(&self, index: i32, event: *mut vst3::Steinberg::Vst::Event) -> tresult {
+        if event.is_null() {
+            return kResultFalse;
+        }
+        let Ok(events) = self.events.lock() else {
+            return kResultFalse;
+        };
+        let Some(found) = usize::try_from(index)
+            .ok()
+            .and_then(|index| events.get(index))
+        else {
+            return kResultFalse;
+        };
+        // SAFETY: the interface gives a writable event when the pointer is not null.
+        unsafe { *event = *found };
+        kResultOk
+    }
+
+    unsafe fn addEvent(&self, _event: *mut vst3::Steinberg::Vst::Event) -> tresult {
+        // The host's input list is not written to by the plugin.
+        kResultFalse
+    }
 }
 
 /// The host's `IParameterChanges` for one block: preallocated queues the plugin reads.

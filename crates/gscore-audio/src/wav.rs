@@ -79,6 +79,22 @@ pub struct BusChoice {
     pub muted: bool,
 }
 
+/// A plugin instrument playing the song's track, rendered offline in an export.
+#[derive(Clone)]
+pub struct InstrumentChoice {
+    pub track: usize,
+    pub source: std::sync::Arc<dyn crate::InstrumentSource>,
+}
+
+impl std::fmt::Debug for InstrumentChoice {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("InstrumentChoice")
+            .field("track", &self.track)
+            .field("key", &self.source.key())
+            .finish()
+    }
+}
+
 /// The mixer's buses, and each track's send into the compressor bus, to render with.
 #[derive(Debug, Clone, Default)]
 pub struct BusChoices {
@@ -97,6 +113,8 @@ pub struct BusChoices {
     /// The song's loudness gain (dB, 0: none), before the master's chain: what playback
     /// applies so every song plays about as loud (Settings › Audio I/O).
     pub loudness_db: f32,
+    /// The tracks a plugin instrument plays (M24; the others keep their engine).
+    pub instruments: Vec<InstrumentChoice>,
 }
 
 /// What a stem leaves in its file: the tracks' own sound, or only the mixer's buses.
@@ -225,14 +243,32 @@ pub(crate) fn render_part_with(
     // by as much. The file starts that much after the song does, so the frames the mix
     // was held back are dropped at the front (and rendered at the end instead).
     let mut held_back = 0u32;
+    let mut chain_latency: Vec<(usize, u32)> = Vec::new();
     for (track, spec, knobs) in chains {
         if let Some(mut chain) = prepare_chain(spec, knobs, sample_rate) {
             held_back = held_back.max(chain.latency());
+            chain_latency.push((*track, chain.latency()));
             // Rendered faster than real time: a plugin in a host process waits for its
             // sound instead of keeping a device's pace.
             chain.set_offline(true);
             let _ = engine.set_chain(*track, Some(chain), *knobs);
         }
+    }
+    // A plugin instrument's sound is late as well (its host's pipeline and its own), on
+    // top of its track's chain.
+    for choice in &buses.instruments {
+        let Some(instrument) = choice.source.instance(sample_rate) else {
+            continue;
+        };
+        let mut player = crate::Player::new(instrument);
+        player.set_offline(true);
+        let chain = chain_latency
+            .iter()
+            .find(|(track, _)| *track == choice.track)
+            .map_or(0, |(_, latency)| *latency);
+        let late = chain.saturating_add(player.latency());
+        held_back = held_back.max(late);
+        let _ = engine.set_instrument(choice.track, Some(player));
     }
     for &(track, db) in trims {
         engine.set_trim(track, db);

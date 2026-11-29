@@ -173,6 +173,10 @@ pub(crate) struct TrackSound {
     /// The hardware synthesizer's port and channel, for a track played by MIDI out.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub midi_out: Option<MidiOutRoute>,
+    /// The plugin instrument that plays it (M24): kept while another engine plays it, so
+    /// switching back finds it again. Its settings blob is the plugin's own.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub instrument: Option<Box<crate::chain_settings::PluginBlock>>,
     /// Its send into the mixer's compressor bus (0-127).
     #[serde(skip_serializing_if = "is_zero")]
     pub comp_send: u8,
@@ -310,6 +314,8 @@ pub(crate) enum SoundEngine {
     Bass,
     /// A hardware synthesizer on a MIDI output port.
     MidiOut,
+    /// A plugin instrument (M24, desktop): [`TrackSound::instrument`].
+    Plugin,
 }
 
 impl SoundEngine {
@@ -318,6 +324,7 @@ impl SoundEngine {
         match engine {
             TrackEngine::SoundFont => SoundEngine::SoundFont,
             TrackEngine::MidiOut => SoundEngine::MidiOut,
+            TrackEngine::Plugin => SoundEngine::Plugin,
             TrackEngine::Modelled(StringKind::Nylon) => SoundEngine::Nylon,
             TrackEngine::Modelled(StringKind::Steel) => SoundEngine::Steel,
             TrackEngine::Modelled(StringKind::Electric) => SoundEngine::Electric,
@@ -330,6 +337,7 @@ impl SoundEngine {
         match self {
             SoundEngine::SoundFont => TrackEngine::SoundFont,
             SoundEngine::MidiOut => TrackEngine::MidiOut,
+            SoundEngine::Plugin => TrackEngine::Plugin,
             SoundEngine::Nylon => TrackEngine::Modelled(StringKind::Nylon),
             SoundEngine::Steel => TrackEngine::Modelled(StringKind::Steel),
             SoundEngine::Electric => TrackEngine::Modelled(StringKind::Electric),
@@ -691,6 +699,31 @@ mod tests {
     };
     use crate::settings::StringSound;
     use gscore_play::StringKind;
+
+    #[test]
+    fn a_plugin_instrument_is_kept_with_the_track_and_old_tracks_load_without_one() {
+        let sound = TrackSound {
+            engine: Some(SoundEngine::Plugin),
+            instrument: Some(Box::new(crate::chain_settings::PluginBlock {
+                library: std::path::PathBuf::from("/plugins/Synth.clap"),
+                id: "com.example.synth".into(),
+                name: "Synth".into(),
+                vendor: "Example".into(),
+                state: "AAEC".into(),
+                values: vec![(3, 0.25)],
+            })),
+            ..TrackSound::default()
+        };
+        let json = serde_json::to_string(&sound).unwrap();
+        assert!(json.contains("\"engine\":\"plugin\""), "{json}");
+        let back: TrackSound = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, sound);
+        assert_eq!(SoundEngine::Plugin.engine(), TrackEngine::Plugin);
+        assert_eq!(SoundEngine::of(TrackEngine::Plugin), SoundEngine::Plugin);
+        // A track saved before plugin instruments has none.
+        let old: TrackSound = serde_json::from_str(r#"{"engine":"sound_font"}"#).unwrap();
+        assert_eq!(old.instrument, None);
+    }
 
     /// The state of `tracks`, with no song-wide buses (most tests).
     fn state_of(tracks: Vec<TrackState>) -> Option<SongState> {

@@ -76,7 +76,7 @@ fn targets(sequence: &Sequence) -> Vec<ToneTarget> {
             kind: match track.engine {
                 TrackEngine::Modelled(kind) => Some(kind),
                 // A MIDI-out track's sound is made by the device, not the mixer.
-                TrackEngine::SoundFont | TrackEngine::MidiOut => None,
+                TrackEngine::SoundFont | TrackEngine::MidiOut | TrackEngine::Plugin => None,
             },
             program: track.sound.program,
             drums: track.sound.percussion,
@@ -479,6 +479,64 @@ impl Playback {
         self.send_tones();
         self.send_drum_parts();
         self.send_drum_rooms();
+        self.send_instruments();
+    }
+
+    /// The plugin instrument of each track a plugin plays (by song track); a change is
+    /// heard from the track's next note on. A track left out goes back to the SoundFont.
+    pub fn set_track_instruments(
+        &mut self,
+        instruments: std::collections::BTreeMap<usize, crate::chain_settings::PluginBlock>,
+    ) {
+        if self.instruments == instruments {
+            return;
+        }
+        self.instruments = instruments;
+        self.send_instruments();
+    }
+
+    /// The instrument of `track` changed its settings in its own editor: the engine
+    /// already plays them, so they are noted as sent (no restart when the song keeps them).
+    pub(crate) fn accept_instrument_state(&mut self, track: usize, state: &str) {
+        if let Some(plugin) = self.instruments.get_mut(&track) {
+            plugin.state = state.to_owned();
+            plugin.values.clear();
+        }
+    }
+
+    /// Gives the synthesizer each track's plugin instrument (it keeps one it already has),
+    /// and takes it from the tracks that no longer have one.
+    fn send_instruments(&mut self) {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            if !self.synth_running() {
+                return;
+            }
+            let mut sources = Vec::new();
+            for (&track, block) in &self.instruments.clone() {
+                let source = self
+                    .plugins
+                    .instrument_source(block, Some(Owner::instrument(track)));
+                sources.push((track, source));
+            }
+            let gone: Vec<usize> = self
+                .instruments_sent
+                .iter()
+                .copied()
+                .filter(|track| !self.instruments.contains_key(track))
+                .collect();
+            if let Some(player) = sound_player!(self) {
+                for (track, source) in sources {
+                    if let Err(error) = player.set_instrument(track, source) {
+                        chain_failed(&mut self.chain_notices, &error);
+                    }
+                }
+                for track in gone {
+                    let _ = player.set_instrument(track, None);
+                }
+            }
+            self.instruments_sent = self.instruments.keys().copied().collect();
+        }
     }
 
     /// Sends each drum track of the loaded sequence what differs between its parts'
@@ -568,6 +626,16 @@ impl Playback {
         self.plugins.set_enabled(enabled);
         self.sent_tones.clear();
         self.send_tones();
+        self.send_instruments();
+    }
+
+    /// Starts the plugin instrument of `track` again (it crashed, or asked to restart).
+    pub(crate) fn rebuild_instrument(&mut self, track: usize) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(player) = sound_player!(self) {
+            let _ = player.set_instrument(track, None);
+        }
+        self.send_instruments();
     }
 
     /// The plugin at `place` of `track`'s chain changed its settings in its own editor:
@@ -1302,6 +1370,18 @@ impl Playback {
         let (comp_spec, comp_settings) = self.bus_parts(&compressor.block, None);
         let (chorus_spec, chorus_settings) = self.bus_parts(&chorus.block, None);
         let master_spec = self.chain_spec(None, &master);
+        // Each plugin instrument with a host of its own, rendered offline.
+        let instruments = self
+            .instruments
+            .clone()
+            .into_iter()
+            .filter_map(|(track, block)| {
+                Some(gscore_audio::InstrumentChoice {
+                    track,
+                    source: self.plugins.instrument_source(&block, None)?,
+                })
+            })
+            .collect();
         let master_settings = {
             let mut settings = [BlockSettings::default(); BLOCKS];
             for (slot, block) in settings.iter_mut().zip(&master.blocks) {
@@ -1350,6 +1430,7 @@ impl Playback {
             // Each track's Comp send, once the mixer has them (step 5).
             comp_sends: Vec::new(),
             loudness_db: self.loudness_db,
+            instruments,
         }
     }
 
@@ -1436,6 +1517,29 @@ mod tests {
             &gscore_play::PlayError::Device("no room".to_owned()),
         );
         assert_eq!(notices.len(), 1);
+    }
+
+    #[test]
+    fn a_tracks_plugin_instrument_is_exported_only_while_plugins_are_on() {
+        use crate::chain_settings::PluginBlock;
+        let mut playback = Playback::default();
+        let synth = PluginBlock {
+            library: std::path::PathBuf::from("/plugins/synth.clap"),
+            id: "com.example.synth".into(),
+            ..PluginBlock::default()
+        };
+        playback.set_track_instruments([(2, synth)].into_iter().collect());
+        assert!(
+            playback.export_buses().instruments.is_empty(),
+            "plugins are off"
+        );
+        playback.plugins().set_enabled(true);
+        let instruments = playback.export_buses().instruments;
+        assert_eq!(instruments.len(), 1);
+        assert_eq!(instruments[0].track, 2);
+        assert!(instruments[0].source.key().starts_with("instrument#"));
+        playback.set_track_instruments(std::collections::BTreeMap::new());
+        assert!(playback.export_buses().instruments.is_empty());
     }
 
     #[test]

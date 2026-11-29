@@ -95,12 +95,14 @@ fn read_input(
                             Some(queue) => match message {
                                 ToHost::Process {
                                     params,
+                                    notes,
                                     left,
                                     right,
                                     offline,
                                 } => {
                                     let _ = queue.send(Work::Block {
                                         params,
+                                        notes,
                                         left,
                                         right,
                                         offline,
@@ -137,6 +139,7 @@ fn read_input(
 enum Work {
     Block {
         params: Vec<(u32, f64)>,
+        notes: Vec<crate::Note>,
         left: Vec<f32>,
         right: Vec<f32>,
         offline: bool,
@@ -177,12 +180,14 @@ impl Host {
                 id,
                 state,
                 config,
+                instrument,
             } => Some(FromHost::Started(
-                self.start(&library, &id, &state, config, output)
+                self.start(&library, &id, &state, config, instrument, output)
                     .map_err(|e| e.to_string()),
             )),
             ToHost::Process {
                 params,
+                notes,
                 left,
                 right,
                 offline,
@@ -190,6 +195,7 @@ impl Host {
                 Some(running) => {
                     let _ = running.work.send(Work::Block {
                         params,
+                        notes,
                         left,
                         right,
                         offline,
@@ -243,10 +249,15 @@ impl Host {
         id: &str,
         state: &[u8],
         config: crate::AudioConfig,
+        instrument: bool,
         output: &Output,
     ) -> Result<u32, PluginError> {
         let library = Library::open(library)?;
-        let mut effect = Effect::new(&library, id)?;
+        let mut effect = if instrument {
+            Effect::new_instrument(&library, id)?
+        } else {
+            Effect::new(&library, id)?
+        };
         if !state.is_empty() {
             effect.load_state(state)?;
         }
@@ -322,6 +333,7 @@ fn run_audio(mut processor: Processor, jobs: &Receiver<Work>, output: &Output) -
             Work::Reset => processor.reset(),
             Work::Block {
                 params,
+                mut notes,
                 mut left,
                 mut right,
                 offline,
@@ -330,8 +342,11 @@ fn run_audio(mut processor: Processor, jobs: &Receiver<Work>, output: &Output) -
                 for (id, value) in params {
                     processor.set_param(id, value);
                 }
+                // In time order, ends before starts at the same frame (the app sends them
+                // so; a host never trusts it).
+                notes.sort_unstable_by_key(crate::Note::order);
                 let result = processor
-                    .process(&mut left, &mut right)
+                    .process_notes(&mut left, &mut right, &notes)
                     .map(|()| (left, right))
                     .map_err(|e| e.to_string());
                 if !send(output, &FromHost::Processed(result)) {
@@ -362,7 +377,12 @@ fn describe(library: &std::path::Path, id: &str, state: &[u8]) -> Described {
             .into_iter()
             .find(|info| info.id == id)
             .ok_or_else(|| PluginError::NotFound(id.to_owned()))?;
-        let mut effect = Effect::new(&library, id)?;
+        // An instrument without an audio input is not an effect, but is described alike.
+        let mut effect = match Effect::new(&library, id) {
+            Ok(effect) => effect,
+            Err(PluginError::Unsupported { .. }) => Effect::new_instrument(&library, id)?,
+            Err(error) => return Err(error),
+        };
         if !state.is_empty() {
             effect.load_state(state)?;
         }

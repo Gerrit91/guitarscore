@@ -215,12 +215,27 @@ amp model, an impulse response, a sample library).
 2. The plugin block in a sound chain (in process, "experimental" in Settings): the chain
    trait, the plugin thread, choosing a plugin, the egui parameter view, saving the blob
    with the tone, latency made up, WAV export and `gscore-cli wav` rendering offline.
-   *2a-2c done 2026-11-26* (see below); open: latency, export, the master and buses,
-   drum parts. Settings' plugin section also has "Found
+   *2a-2c done 2026-11-26* (see below); the master, buses and drum parts *2026-11-29*. Settings' plugin section also has "Found
   plugins…": a window with every plugin found (maker, version, kind, where), a folder
   rescan and an eye that hides one from the chooser (kept in the settings). Saved tones
   are managed in the Sound chain window's Tone menu (rename, delete) and by the trash can
   on their rows in the track panel's tone table, not in Settings.
+
+## Step 5 as built: instruments (2026-11-29)
+
+- The engine choice `TrackEngine::Plugin`; the plugin is the app's (`TrackSound::instrument`,
+  a `PluginBlock`). `Owner::Instrument { track }` keys its control and editor.
+- Notes come from the `Performance` (as the modelled strings take them), not from the MIDI
+  events: start and end at their tick (block-exact, 64 frames), each with an id, its pitch
+  shape sent as tuning moves of at least half a cent. CLAP: note on/off with key and note
+  id, `NoteExpressionType::Tuning`; VST3: `NoteOnEvent`/`NoteOffEvent` with `noteId`, and
+  `NoteExpressionValueEvent` `kTuningTypeID` (normalized: 0.5 + semitones / 240).
+  Instruments without note expressions play the bends unbent (no MIDI pitch bend yet).
+- The instrument runs in a host process like an effect (watchdog, Restart, editor); its
+  sound is late by the pipeline (512 frames) plus its own latency, made up by the mixer like
+  a chain's.
+- An instrument that fails is silent (not the dry input, there is none); the SoundFont does
+  not take over while the song plays, Restart starts it again.
 
 ## Step 2 as built
 
@@ -286,6 +301,9 @@ return is late, the dry tracks are not).
 ## Test plugins
 
 - `examples/test_plugin.rs`: our gain effect, used by every automated test.
+- `examples/test_synth.rs`: our sine instrument (no audio input, note on/off, tuning
+  expression), for the instrument tests; like the other test plugins its only unsafe is
+  the exported `clap_entry`.
 - `examples/test_vst3.rs`: our VST3 gain (single component, one parameter, settings,
   64 frames of latency, no editor), bundled into a temporary `.vst3` by the tests. It
   covers scanning, the host process, parameters, state and offline rendering without any

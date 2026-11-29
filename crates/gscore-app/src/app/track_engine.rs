@@ -48,6 +48,8 @@ pub(super) struct TrackPlayer {
     pub(super) program: u8,
     /// The port and channel its hardware synthesizer plays, when it is a MIDI-out track.
     pub(super) midi_out: MidiOutRoute,
+    /// The plugin instrument chosen for it (played when the engine is `Plugin`).
+    pub(super) instrument: Option<crate::chain_settings::PluginBlock>,
 }
 
 /// What the track panel's Sound section shows: what plays the track, the chain its sound
@@ -97,8 +99,9 @@ impl GuitarScoreApp {
             .filter(|engine| match engine {
                 TrackEngine::Modelled(_) => strings,
                 TrackEngine::SoundFont => true,
-                // A browser has no MIDI ports; such a track falls back to the SoundFont.
-                TrackEngine::MidiOut => !cfg!(target_arch = "wasm32"),
+                // A browser has no MIDI ports and no plugins; such a track falls back to
+                // the SoundFont.
+                TrackEngine::MidiOut | TrackEngine::Plugin => !cfg!(target_arch = "wasm32"),
             })
             .unwrap_or(default);
         Some(TrackPlayer {
@@ -109,6 +112,7 @@ impl GuitarScoreApp {
             preset_kind,
             program: sound.program,
             midi_out: own.midi_out.unwrap_or_default(),
+            instrument: own.instrument.as_deref().cloned(),
         })
     }
 
@@ -117,7 +121,7 @@ impl GuitarScoreApp {
         let player = self.track_player(track)?;
         let kind = match player.engine {
             TrackEngine::Modelled(kind) => kind,
-            TrackEngine::SoundFont | TrackEngine::MidiOut => {
+            TrackEngine::SoundFont | TrackEngine::MidiOut | TrackEngine::Plugin => {
                 player.preset_kind.unwrap_or(StringKind::Steel)
             }
         };
@@ -242,6 +246,43 @@ impl GuitarScoreApp {
     }
 
     /// Gives the hardware synthesizer of `track` a port and channel, heard at once.
+    /// Gives `track` the plugin instrument `plugin` (`None`: none), one undo step. It plays
+    /// while the track's engine is `Plugin`.
+    pub(super) fn set_track_instrument(
+        &mut self,
+        track: usize,
+        plugin: Option<crate::chain_settings::PluginBlock>,
+    ) {
+        let Some(mut sound) = self.open_track_sound(track) else {
+            return;
+        };
+        let plugin = plugin.map(Box::new);
+        if sound.instrument == plugin {
+            return;
+        }
+        sound.instrument = plugin;
+        self.set_track_sound(track, sound, false);
+    }
+
+    /// Hands the open document's plugin instruments to playback: each track the engine
+    /// `Plugin` plays with an instrument chosen.
+    pub(super) fn sync_track_instruments(&mut self) {
+        let Some(tab) = self.tabs.get(self.active) else {
+            return;
+        };
+        let song = tab.document.song();
+        let instruments = (0..song.track_count())
+            .filter_map(|track| {
+                let player = self.track_player_in(tab, track)?;
+                (player.engine == TrackEngine::Plugin)
+                    .then_some(player.instrument)
+                    .flatten()
+                    .map(|plugin| (track, plugin))
+            })
+            .collect();
+        self.playback.set_track_instruments(instruments);
+    }
+
     pub(super) fn set_midi_out(&mut self, track: usize, route: MidiOutRoute) {
         let Some(mut sound) = self.open_track_sound(track) else {
             return;
@@ -404,7 +445,7 @@ impl GuitarScoreApp {
         }
         let kind = match player.engine {
             TrackEngine::Modelled(kind) => kind,
-            TrackEngine::SoundFont | TrackEngine::MidiOut => {
+            TrackEngine::SoundFont | TrackEngine::MidiOut | TrackEngine::Plugin => {
                 player.preset_kind.unwrap_or(StringKind::Steel)
             }
         };
@@ -682,6 +723,7 @@ impl GuitarScoreApp {
     pub(super) fn sync_song_sound(&mut self) {
         self.sync_track_engines();
         self.sync_midi_routes();
+        self.sync_track_instruments();
         self.sync_track_tones();
         self.sync_comp_sends();
         self.sync_trims();

@@ -183,6 +183,15 @@ pub(crate) trait Strings {
     fn slot_of(&self, position: usize) -> Option<usize>;
     /// The strings' output of `slot` this block.
     fn output(&self, slot: usize) -> &[f32];
+    /// A stereo source playing the sequence's track `position` (a plugin instrument):
+    /// its left and right this block. It comes before the strings.
+    fn stereo(&self, _position: usize) -> Option<(&[f32], &[f32])> {
+        None
+    }
+    /// The frames the source of the song's track `track` is late (a plugin instrument's).
+    fn latency(&self, _track: usize) -> u32 {
+        0
+    }
 }
 
 /// What the fork gives the mixer: each drum channel's parts of the block just rendered.
@@ -789,7 +798,11 @@ impl Mixer {
             .strips
             .iter()
             .take(self.count)
-            .map(|strip| self.tones.latency(strip.song_track))
+            .map(|strip| {
+                self.tones
+                    .latency(strip.song_track)
+                    .saturating_add(strings.latency(strip.song_track))
+            })
             .max()
             .unwrap_or(0);
         self.latency = usize::try_from(latency)
@@ -1086,6 +1099,20 @@ impl Mixer {
                 input.fill([0.0; BLOCK]);
             }
             true
+        } else if let Some((from_left, from_right)) = strings.stereo(position) {
+            for (work, sample) in work_left
+                .iter_mut()
+                .zip(from_left.iter().chain(std::iter::repeat(&0.0)))
+            {
+                *work = *sample;
+            }
+            for (work, sample) in work_right
+                .iter_mut()
+                .zip(from_right.iter().chain(std::iter::repeat(&0.0)))
+            {
+                *work = *sample;
+            }
+            true
         } else {
             match strings.slot_of(position) {
                 Some(slot) => {
@@ -1144,7 +1171,12 @@ impl Mixer {
         }
         let sounding = peak_of(work_left) > 0.0 || (stereo && peak_of(work_right) > 0.0);
         // This strip waits for the latest plugin's track: the rest of the latency.
-        let own = usize::try_from(self.tones.latency(strip.song_track)).unwrap_or(usize::MAX);
+        let own = usize::try_from(
+            self.tones
+                .latency(strip.song_track)
+                .saturating_add(strings.latency(strip.song_track)),
+        )
+        .unwrap_or(usize::MAX);
         let wait = self.latency.saturating_sub(own);
         let held = self
             .compensation

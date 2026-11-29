@@ -27,6 +27,8 @@ pub(crate) enum Owner {
     },
     /// The master chain, after every track and bus.
     Master { place: usize },
+    /// A track's sound source: the plugin instrument that plays it.
+    Instrument { track: usize },
 }
 
 impl Owner {
@@ -44,6 +46,10 @@ impl Owner {
 
     pub(crate) fn master(place: usize) -> Self {
         Owner::Master { place }
+    }
+
+    pub(crate) fn instrument(track: usize) -> Self {
+        Owner::Instrument { track }
     }
 }
 
@@ -270,6 +276,30 @@ mod native {
             control.set_values(&block.values);
             let source = PluginSource::new(&block.library, &block.id, block.state_bytes(), control);
             Some(BlockKind::External(External(Arc::new(source))))
+        }
+
+        /// The engine's instrument for `block` playing a track, or `None` while plugins
+        /// are off. Playing at `owner` it keeps one control (the parameter view reaches it);
+        /// an export gets one of its own.
+        pub(crate) fn instrument_source(
+            &mut self,
+            block: &PluginBlock,
+            owner: Option<Owner>,
+        ) -> Option<Arc<dyn gscore_audio::InstrumentSource>> {
+            if !self.enabled {
+                return None;
+            }
+            let control = match owner {
+                Some(owner) => Arc::clone(self.controls.entry(owner).or_default()),
+                None => Arc::new(PluginControl::default()),
+            };
+            control.set_values(&block.values);
+            Some(PluginSource::instrument(
+                &block.library,
+                &block.id,
+                block.state_bytes(),
+                control,
+            ))
         }
 
         /// Plays the block at `owner` with `values` from now on.
@@ -621,6 +651,14 @@ mod web {
             _block: &PluginBlock,
             _owner: Option<Owner>,
         ) -> Option<BlockKind> {
+            None
+        }
+
+        pub(crate) fn instrument_source(
+            &mut self,
+            _block: &PluginBlock,
+            _owner: Option<Owner>,
+        ) -> Option<std::sync::Arc<dyn gscore_audio::InstrumentSource>> {
             None
         }
 

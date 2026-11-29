@@ -34,6 +34,8 @@ pub(super) struct PluginPanel {
     off: bool,
     /// Whether the plugin's own editor is open, or why it could not open.
     editor: Result<bool, String>,
+    /// A track's instrument (the chooser lists instruments, and there is no Mix knob).
+    instrument: bool,
 }
 
 impl PluginPanel {
@@ -110,6 +112,20 @@ impl GuitarScoreApp {
                 self.playback
                     .accept_drum_part_plugin_state(track, part.index(), place, &encoded);
                 self.set_track_drum_part(track, part, Some(own), true);
+                continue;
+            }
+            if let Owner::Instrument { track } = owner {
+                let Some(mut plugin) = self.track_player(track).and_then(|p| p.instrument) else {
+                    continue;
+                };
+                let encoded = crate::base64::encode(&state);
+                if plugin.state == encoded {
+                    continue;
+                }
+                plugin.state.clone_from(&encoded);
+                plugin.values.clear();
+                self.playback.accept_instrument_state(track, &encoded);
+                self.set_track_instrument(track, Some(plugin));
                 continue;
             }
             let Owner::Track { track, place } = owner else {
@@ -196,6 +212,7 @@ impl GuitarScoreApp {
             hidden,
             off,
             editor,
+            instrument: matches!(owner, Owner::Instrument { .. }),
         })
     }
 }
@@ -231,17 +248,27 @@ pub(super) fn show(
     if panel.off {
         ui.label(RichText::new(block.plugin.as_ref().map_or("Plugin", |p| &p.name)).strong());
         ui.label(
-            RichText::new(
-                "Plugins are off: this place passes the sound unchanged. Switch on \"CLAP \
-                 plugins (experimental)\" in Settings › Audio I/O to hear it.",
-            )
+            RichText::new(if panel.instrument {
+                "Plugins are off: the MIDI synth plays this track. Switch on \"Plugins (CLAP, \
+                 VST3)\" in Settings › Audio I/O to hear the plugin."
+            } else {
+                "Plugins are off: this place passes the sound unchanged. Switch on \"Plugins \
+                 (CLAP, VST3)\" in Settings › Audio I/O to hear it."
+            })
             .weak(),
         );
         return edit;
     }
     if let Some(installed) = &panel.installed {
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Choose a plugin").strong());
+            ui.label(
+                RichText::new(if panel.instrument {
+                    "Choose an instrument"
+                } else {
+                    "Choose a plugin"
+                })
+                .strong(),
+            );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if block.plugin.is_some() && ui.button("Back").clicked() {
                     edit.choosing = Some(false);
@@ -276,7 +303,9 @@ pub(super) fn show(
                 ui.label(RichText::new(error).color(tokens.mute));
             }
             Found::Ready(installed) => {
-                if let Some(listed) = plugin_list(ui, installed, filter, &panel.hidden) {
+                if let Some(listed) =
+                    plugin_list(ui, installed, filter, &panel.hidden, panel.instrument)
+                {
                     let mut new_chain = chain.clone();
                     if let Some(slot) = new_chain.blocks.get_mut(panel.place) {
                         slot.plugin = Some(Box::new(listed.block()));
@@ -335,7 +364,9 @@ pub(super) fn show(
             }
         });
     });
-    if let Some(changed) = mix_knob(ui, chain, panel.place) {
+    if !panel.instrument
+        && let Some(changed) = mix_knob(ui, chain, panel.place)
+    {
         edit.chain = Some(changed);
     }
     if let Err(why) = &panel.editor {
@@ -450,19 +481,22 @@ fn matches(filter: &str, text: &str) -> bool {
 }
 
 /// The installed effects as a list; the one clicked.
-fn plugin_list<'a>(
+fn plugin_list(
     ui: &mut egui::Ui,
-    installed: &'a Installed,
+    installed: &Installed,
     filter: &str,
     hidden: &[String],
-) -> Option<&'a crate::plugins::Listed> {
-    let mut chosen = None;
-    let shown: Vec<&crate::plugins::Listed> = installed
-        .plugins
-        .iter()
-        .filter(|listed| listed.is_effect() && !hidden.contains(&listed.key()))
-        .collect();
-    if shown.is_empty() {
+    instruments: bool,
+) -> Option<crate::plugins::Listed> {
+    let mode = super::plugin_list::TableMode::Choose { instruments };
+    let any = installed.plugins.iter().any(|listed| {
+        (if instruments {
+            listed.is_instrument()
+        } else {
+            listed.is_effect()
+        }) && !hidden.contains(&listed.key())
+    });
+    if !any {
         let blocked = if installed.blocked.is_empty() {
             String::new()
         } else {
@@ -476,48 +510,24 @@ fn plugin_list<'a>(
                 },
             )
         };
+        let kind = if instruments {
+            "instruments"
+        } else {
+            "effects"
+        };
         ui.label(
             RichText::new(format!(
-                "No effects are installed (or all are hidden): put .clap or .vst3 plugins \
+                "No {kind} are installed (or all are hidden): put .clap or .vst3 plugins \
                  in a plugin folder from Settings › Audio I/O, then Look again.{blocked}"
             ))
             .weak(),
         );
     }
-    egui::ScrollArea::vertical()
-        .id_salt("plugin list")
-        .max_height(LIST_HEIGHT)
-        .auto_shrink([false, true])
-        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
-        .show(ui, |ui| {
-            for listed in shown {
-                let text = format!(
-                    "{} {} {}",
-                    listed.name,
-                    listed.vendor,
-                    listed.features.join(" ")
-                );
-                if !matches(filter, &text) {
-                    continue;
-                }
-                let row = ui
-                    .add(
-                        egui::Button::new(RichText::new(&listed.name).strong())
-                            .right_text(RichText::new(&listed.vendor).weak())
-                            .min_size(vec2(ui.available_width(), 0.0))
-                            .frame(false),
-                    )
-                    .on_hover_text(format!(
-                        "{}\n{}\n{}",
-                        listed.id,
-                        listed.features.join(", "),
-                        listed.library.display()
-                    ));
-                if row.clicked() {
-                    chosen = Some(listed);
-                }
-            }
-        });
+    let chosen = if any {
+        super::plugin_list::plugin_table(ui, installed, hidden, filter, mode).chosen
+    } else {
+        None
+    };
     for problem in &installed.problems {
         ui.label(RichText::new(problem).small().weak());
     }
@@ -634,6 +644,7 @@ mod tests {
             hidden: Vec::new(),
             off: false,
             editor: Ok(false),
+            instrument: false,
         };
         let mut harness = egui_kittest::Harness::builder()
             .with_size(vec2(700.0, 300.0))

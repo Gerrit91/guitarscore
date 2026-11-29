@@ -9,13 +9,15 @@ use std::sync::atomic::Ordering;
 
 use clack_extensions::audio_ports::AudioPortInfoBuffer;
 use clack_extensions::params::{ParamInfoBuffer, ParamInfoFlags};
-use clack_host::events::event_types::ParamValueEvent;
+use clack_host::events::event_types::{
+    NoteExpressionEvent, NoteExpressionType, NoteOffEvent, NoteOnEvent, ParamValueEvent,
+};
 use clack_host::prelude::*;
 
 use crate::clap::Library;
 use crate::clap::host::{GsHost, MainThread, Shared};
 use crate::effect::Requests;
-use crate::{AudioConfig, Param};
+use crate::{AudioConfig, MAX_NOTES, Note, NoteKind, Param};
 use crate::{HOST_NAME, PluginError};
 
 /// A plugin's ports are capped at this many (a hostile plugin must not make us allocate
@@ -56,6 +58,16 @@ impl Effect {
     /// Makes the plugin `id` of `library`. Fails for a plugin without a stereo or mono
     /// input and output (an instrument, an analyzer).
     pub(crate) fn new(library: &Library, id: &str) -> Result<Self, PluginError> {
+        Self::make(library, id, false)
+    }
+
+    /// Makes the plugin `id` of `library` an instrument: notes in, sound out (an audio
+    /// input, if it has one, gets silence). Fails for a plugin without an audio output.
+    pub(crate) fn new_instrument(library: &Library, id: &str) -> Result<Self, PluginError> {
+        Self::make(library, id, true)
+    }
+
+    fn make(library: &Library, id: &str, instrument: bool) -> Result<Self, PluginError> {
         let start = |reason: String| PluginError::Start {
             id: id.to_owned(),
             reason,
@@ -81,7 +93,13 @@ impl Effect {
         .map_err(|e| start(e.to_string()))?;
         let ports = ports(&mut instance);
         let usable = |channels: &[u32]| channels.first().is_some_and(|&c| c > 0);
-        if !usable(&ports.inputs) || !usable(&ports.outputs) {
+        if instrument && !usable(&ports.outputs) {
+            return Err(PluginError::Unsupported {
+                id: id.to_owned(),
+                reason: "it has no audio output to play a track with".into(),
+            });
+        }
+        if !instrument && (!usable(&ports.inputs) || !usable(&ports.outputs)) {
             return Err(PluginError::Unsupported {
                 id: id.to_owned(),
                 reason: "it has no audio input and output to put in a sound chain".into(),
@@ -139,7 +157,7 @@ impl Effect {
                 total(&self.ports.outputs),
                 self.ports.outputs.len(),
             ),
-            events: EventBuffer::with_capacity(MAX_PENDING),
+            events: EventBuffer::with_capacity(MAX_PENDING + MAX_NOTES),
             output_events: EventBuffer::with_capacity(MAX_PENDING),
             pending: Vec::with_capacity(MAX_PENDING),
             max_frames: frames,
@@ -341,10 +359,12 @@ impl Processor {
     /// Runs `left` and `right` through the plugin, in place. Equally long slices; a mono
     /// plugin gets their mix and its sound goes to both. After a failure the sound passes
     /// unchanged.
+    /// `notes` (sorted by frame, counted from the start of `left`) are played in it.
     pub(crate) fn process(
         &mut self,
         left: &mut [f32],
         right: &mut [f32],
+        notes: &[Note],
     ) -> Result<(), PluginError> {
         if self.failed {
             return Ok(());
@@ -357,7 +377,13 @@ impl Processor {
             let (Some(l), Some(r)) = (left.get_mut(done..end), right.get_mut(done..end)) else {
                 break;
             };
-            if let Err(error) = self.block(l, r) {
+            // The notes of this part; those past the end of the sound go in its last part.
+            let last = end >= frames;
+            let part = notes.iter().filter(|note| {
+                let at = note.at as usize;
+                at >= done && (at < end || last)
+            });
+            if let Err(error) = self.block(l, r, part, done) {
                 self.failed = true;
                 return Err(error);
             }
@@ -366,7 +392,13 @@ impl Processor {
         Ok(())
     }
 
-    fn block(&mut self, left: &mut [f32], right: &mut [f32]) -> Result<(), PluginError> {
+    fn block<'n>(
+        &mut self,
+        left: &mut [f32],
+        right: &mut [f32],
+        notes: impl Iterator<Item = &'n Note>,
+        offset: usize,
+    ) -> Result<(), PluginError> {
         let n = left.len();
         // The main input gets the sound (a mono one both sides' mix); further channels
         // and side-chain ports get silence.
@@ -394,6 +426,27 @@ impl Processor {
                 Pckn::match_all(),
                 value,
             ));
+        }
+        let last = u32::try_from(n.saturating_sub(1)).unwrap_or(u32::MAX);
+        for note in notes {
+            let time = u32::try_from((note.at as usize).saturating_sub(offset))
+                .unwrap_or(last)
+                .min(last);
+            // CLAP note ids are non-negative `i32`s.
+            let pckn = Pckn::new(0u16, 0u16, u16::from(note.key), note.id & 0x7FFF_FFFF);
+            match note.kind {
+                NoteKind::On { velocity } => {
+                    self.events
+                        .push(&NoteOnEvent::new(time, pckn, f64::from(velocity)));
+                }
+                NoteKind::Off => self.events.push(&NoteOffEvent::new(time, pckn, 0.0)),
+                NoteKind::Tuning { semitones } => self.events.push(&NoteExpressionEvent::new(
+                    time,
+                    pckn,
+                    NoteExpressionType::Tuning,
+                    f64::from(semitones),
+                )),
+            }
         }
         self.output_events.clear();
         let input = self

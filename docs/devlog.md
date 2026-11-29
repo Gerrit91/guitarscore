@@ -8175,3 +8175,61 @@ saved sounds get their kind's style.
   `a_master_or_part_chain_runs_its_plugin_block` also prepares a bus block.
 - Open from step 2: a bus or master plugin's latency in the export offset (the master's is
   added; a bus's is not), plugins on a drum part in the export offset, and the owner's ear.
+
+## 2026-11-29 — Plugin instruments (M24 step 5, P4)
+
+- A plugin can now play a track: the Sound chain window's source switch has **Plugin**
+  beside MIDI, PM and MIDI out; its first box lists the installed instruments (CLAP and
+  VST3), then shows the same parameter view, editor and Restart as a Plugin block. The
+  instrument is kept with the song (`TrackSound::instrument`, the plugin's own blob, never
+  in the GP file); the track panel names it. Without one, with plugins off, or in the
+  browser, the SoundFont plays the track.
+- `gscore-plugin`: `Note`/`NoteKind` (on, off, tuning in semitones), `Effect::new_instrument`
+  (output only; an audio input gets silence) and `Processor::process_notes`. CLAP gets
+  `NoteOnEvent`/`NoteOffEvent` with note ids and the tuning note expression; VST3 an
+  `IEventList` of note-on/off and `kTuningTypeID` note expressions, its event input bus
+  activated and no audio input bus set up when it has none. The wire carries the notes
+  with each block (`ToHost::Process`, at most `MAX_NOTES`) and `Start { instrument }`;
+  `RemoteEffect::start_instrument` and `RemoteEffect::note` queue notes at their frame
+  (preallocated; a lost block keeps its note-offs for the next one).
+- `gscore-audio`: `Instrument`/`InstrumentSource` (wasm-clean traits; `PluginSource`
+  implements both) and `Instruments` in the synth engine, beside the modelled strings:
+  notes from the `Performance` start and end at their tick, bends, slides and vibrato go
+  as tuning moves, stop/seek ends every note, live MIDI-input notes reach it. Its stereo
+  sound feeds the track's strip (`Strings::stereo`) and its latency joins the strip's
+  for the compensation (`Strings::latency`). `SynthPlayer::set_instrument` starts it on the
+  synth thread (an equal key keeps it); the WAV export renders it offline and adds its
+  latency to the held-back frames (`BusChoices::instruments`, stems too).
+- `gscore-play`: `TrackEngine::Plugin` (unit variant; the plugin is the app's data).
+- `gscore-cli plugins --check` plays a note on every instrument. Surge XT 1.3.4 passed as
+  CLAP (775 parameters) and VST3 (it lists 0 parameters through its controller: open).
+- Tests: a test CLAP synthesizer (`examples/test_synth.rs`: a sine per note, no audio
+  input, tuning expression); `test_instrument` (pitch, frame, tuning, note-off, in process
+  and in a host process; `GSCORE_TEST_INSTRUMENT=<library>` for an installed one);
+  `test_instruments` in `gscore-audio` (notes from the song, bends, stop, latency made up,
+  the SoundFont without an instrument, the test synth offline in tune); the song state
+  round trip; the export only while plugins are on; the `sound_chain_plugin_instrument`
+  snapshot.
+- Snapshots changed by the fourth source segment: `sound_chain_window`, `_amp`, `_drive`,
+  `_reverb`, `_compressor`, `_midi_out` (the owner's look).
+- Open: Surge XT's VST3 parameter list, a VST3 test instrument of our own, tempo and
+  transport for plugins (VST3 still says 120 BPM), MIDI pitch bend for instruments without
+  note expressions, Windows/macOS editors, the owner's ear.
+
+## 2026-11-29 — The plugin table: sort, filter, resize, copy; the chooser is the table
+
+- Items 3 and 4 of the owner's 2026-11-29 list. `plugin_list::plugin_table` serves the
+  Found plugins window (`TableMode::Manage`, with the eye) and the plugin chooser of an
+  effect block and of a track's instrument (`TableMode::Choose`, effects or instruments
+  only, hidden ones left out, a click chooses).
+- A click on a column header sorts the rows by it (an arrow shows the way), again the
+  other way, a third time back to the category groups. Dragging the edge between two
+  headers resizes those two columns (kept while the app runs). The Found plugins window
+  has a filter field (every word, in any column, the file's path and the feature words
+  too); the chooser keeps its own. A right-click on a row copies the plugin's location or
+  its id.
+- Tests: ordering both ways, the filter, resizing, the chooser's kind, hiding and click;
+  snapshots `plugin_list_table` (unchanged look), `plugin_chooser_table`,
+  `plugin_chooser_sorted` (new, for the owner's look).
+- Still open from that list: CLAP editors kept on top on Wayland (VST3's X11 window keeps
+  itself above already).

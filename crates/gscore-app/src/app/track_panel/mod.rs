@@ -267,7 +267,9 @@ impl GuitarScoreApp {
             .map_or(gscore_play::StringKind::Steel, |player| {
                 match player.engine {
                     gscore_play::TrackEngine::Modelled(kind) => kind,
-                    gscore_play::TrackEngine::SoundFont | gscore_play::TrackEngine::MidiOut => {
+                    gscore_play::TrackEngine::SoundFont
+                    | gscore_play::TrackEngine::MidiOut
+                    | gscore_play::TrackEngine::Plugin => {
                         player.preset_kind.unwrap_or(gscore_play::StringKind::Steel)
                     }
                 }
@@ -680,11 +682,11 @@ fn sound(
     ui.horizontal(|ui| {
         let pm = match player.engine {
             gscore_play::TrackEngine::Modelled(kind) => gscore_play::TrackEngine::Modelled(kind),
-            gscore_play::TrackEngine::SoundFont | gscore_play::TrackEngine::MidiOut => {
-                gscore_play::TrackEngine::Modelled(
-                    player.preset_kind.unwrap_or(gscore_play::StringKind::Steel),
-                )
-            }
+            gscore_play::TrackEngine::SoundFont
+            | gscore_play::TrackEngine::MidiOut
+            | gscore_play::TrackEngine::Plugin => gscore_play::TrackEngine::Modelled(
+                player.preset_kind.unwrap_or(gscore_play::StringKind::Steel),
+            ),
         };
         if let Some(engine) =
             super::tone_picker::source_switch(ui, player.engine, pm, player.strings)
@@ -714,7 +716,9 @@ fn sound(
                 actions.midi_out = Some(route);
             }
         }
-        gscore_play::TrackEngine::Modelled(_) | gscore_play::TrackEngine::SoundFont => {
+        gscore_play::TrackEngine::Modelled(_)
+        | gscore_play::TrackEngine::SoundFont
+        | gscore_play::TrackEngine::Plugin => {
             if matches!(player.engine, gscore_play::TrackEngine::Modelled(_)) && !player.strings {
                 ui.label(
                     RichText::new("Only string instruments can be played by modelled strings.")
@@ -729,10 +733,29 @@ fn sound(
                 if matches!(player.engine, gscore_play::TrackEngine::Modelled(_)) {
                     tone_name_row(ui, &panel.tone_name);
                 }
+                if player.engine == gscore_play::TrackEngine::Plugin {
+                    instrument_row(ui, player.instrument.as_ref());
+                }
                 chain_rows(ui, &panel.chain, plugins, actions);
             }
         }
     }
+}
+
+/// The plugin instrument that plays the track (chosen in the Sound chain window).
+fn instrument_row(ui: &mut egui::Ui, plugin: Option<&crate::chain_settings::PluginBlock>) {
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("Instrument").color(style::tokens(ui).text_weak));
+        match plugin {
+            Some(plugin) => {
+                ui.add(egui::Label::new(RichText::new(&plugin.name).strong()).truncate())
+                    .on_hover_text(format!("{}\n{}", plugin.vendor, plugin.library.display()));
+            }
+            None => {
+                ui.label(RichText::new("none chosen yet: open the Sound chain").weak());
+            }
+        }
+    });
 }
 
 /// The tone's name, as the Sound chain window's dropdown shows it ("Lead (changed)").
@@ -930,7 +953,9 @@ fn tone_presets_section(
                 actions.tone = Some((choice, tone));
             }
         }
-        gscore_play::TrackEngine::SoundFont | gscore_play::TrackEngine::MidiOut => {
+        gscore_play::TrackEngine::SoundFont
+        | gscore_play::TrackEngine::MidiOut
+        | gscore_play::TrackEngine::Plugin => {
             let rows = super::tone_picker::general_midi_rows(player.program, player.drums);
             let picked =
                 super::tone_picker::picker(ui, "track_program_picker", "programs", &rows, picker);

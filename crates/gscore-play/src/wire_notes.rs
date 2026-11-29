@@ -142,7 +142,7 @@ pub(crate) fn decode_performance(
     Ok(performance)
 }
 
-const ENGINES: [TrackEngine; 6] = [
+const ENGINES: [TrackEngine; 7] = [
     TrackEngine::SoundFont,
     TrackEngine::Modelled(StringKind::Nylon),
     TrackEngine::Modelled(StringKind::Steel),
@@ -150,6 +150,8 @@ const ENGINES: [TrackEngine; 6] = [
     TrackEngine::Modelled(StringKind::Bass),
     // A browser has no MIDI ports; it plays such a track with the SoundFont synth.
     TrackEngine::MidiOut,
+    // A browser has no plugins either: the SoundFont synth plays it.
+    TrackEngine::Plugin,
 ];
 
 fn engine_code(engine: TrackEngine) -> u8 {

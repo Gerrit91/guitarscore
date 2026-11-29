@@ -23,6 +23,7 @@ const UNSAFE_FILES: &[&str] = &[
     "examples/test_plugin.rs",
     "examples/test_crash_plugin.rs",
     "examples/test_vst3.rs",
+    "examples/test_synth.rs",
 ];
 
 /// The exception crate's lints match the workspace's, `unsafe_code` = "deny" aside.

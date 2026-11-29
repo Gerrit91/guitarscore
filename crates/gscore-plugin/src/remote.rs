@@ -25,7 +25,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use crate::wire::{FromHost, ToHost, read_frame, write_frame};
-use crate::{AudioConfig, Description, PluginError, PluginInfo};
+use crate::{AudioConfig, Description, MAX_NOTES, Note, NoteKind, PluginError, PluginInfo};
 
 /// Frames in one block sent to a host.
 pub const BLOCK: usize = 64;
@@ -39,6 +39,8 @@ pub const WATCHDOG: Duration = Duration::from_secs(2);
 pub const START_WAIT: Duration = Duration::from_secs(20);
 /// Parameter changes carried with one block.
 const MAX_PARAMS: usize = 256;
+/// Notes waiting for their block (an instrument's): a few blocks' worth.
+const MAX_WAITING_NOTES: usize = MAX_NOTES * 4;
 /// The host program's name.
 const HOST: &str = "guitarscore-plugin-host";
 /// Started with this argument, the GuitarScore app serves as a plugin host itself (see
@@ -105,6 +107,8 @@ struct Packet {
     left: Vec<f32>,
     right: Vec<f32>,
     params: Vec<(u32, f64)>,
+    /// The notes played in it (an instrument's), their frames counted from its start.
+    notes: Vec<Note>,
     /// The plugin forgets its sound before this block.
     reset: bool,
     /// The block is rendered offline (an export).
@@ -118,6 +122,7 @@ impl Packet {
             left: Vec::with_capacity(BLOCK),
             right: Vec::with_capacity(BLOCK),
             params: Vec::with_capacity(MAX_PARAMS),
+            notes: Vec::with_capacity(MAX_NOTES),
             reset: false,
             offline: false,
         }
@@ -262,6 +267,10 @@ pub struct RemoteEffect {
     early: Option<Packet>,
     /// Rendering offline: each block is waited for instead of played as silence.
     offline: bool,
+    /// Frames handed to [`Self::process`] so far: where the notes waiting are due.
+    frames_in: u64,
+    /// Notes not sent yet, each with the frame (of `frames_in`) it is due at.
+    notes: Vec<(u64, Note)>,
 }
 
 impl RemoteEffect {
@@ -272,6 +281,27 @@ impl RemoteEffect {
         id: &str,
         state: &[u8],
         config: AudioConfig,
+    ) -> Result<Self, PluginError> {
+        Self::start_as(library, id, state, config, false)
+    }
+
+    /// As [`Self::start`], with the plugin played as an instrument: notes given with
+    /// [`Self::note`] come back as its sound, [`Self::latency`] late.
+    pub fn start_instrument(
+        library: &Path,
+        id: &str,
+        state: &[u8],
+        config: AudioConfig,
+    ) -> Result<Self, PluginError> {
+        Self::start_as(library, id, state, config, true)
+    }
+
+    fn start_as(
+        library: &Path,
+        id: &str,
+        state: &[u8],
+        config: AudioConfig,
+        instrument: bool,
     ) -> Result<Self, PluginError> {
         let config = AudioConfig {
             sample_rate: config.sample_rate,
@@ -287,6 +317,7 @@ impl RemoteEffect {
             id: id.to_owned(),
             state: state.to_owned(),
             config,
+            instrument,
         };
         // The first answer comes on a thread of its own, so it can be waited for with a
         // time limit.
@@ -362,7 +393,19 @@ impl RemoteEffect {
             reset: false,
             early: None,
             offline: false,
+            frames_in: 0,
+            notes: Vec::with_capacity(MAX_WAITING_NOTES),
         })
+    }
+
+    /// Plays `note` (an instrument's) `at` frames after the start of the sound the next
+    /// [`Self::process`] is given; its `at` field is set when its block is sent. Never
+    /// waits or allocates: past [`MAX_WAITING_NOTES`] waiting, notes are dropped.
+    pub fn note(&mut self, at: usize, note: Note) {
+        if self.notes.len() < MAX_WAITING_NOTES {
+            let due = self.frames_in.saturating_add(at as u64);
+            self.notes.push((due, note));
+        }
     }
 
     /// The frames its sound comes back late: the plugin's own latency and the pipeline's.
@@ -413,6 +456,7 @@ impl RemoteEffect {
         for (l, r) in left.iter_mut().zip(right.iter_mut()) {
             self.gather.left.push(*l);
             self.gather.right.push(*r);
+            self.frames_in = self.frames_in.wrapping_add(1);
             if self.gather.left.len() >= BLOCK {
                 self.send_gathered();
             }
@@ -430,13 +474,29 @@ impl RemoteEffect {
     }
 
     fn send_gathered(&mut self) {
+        // The block covers the frames up to `frames_in`.
+        let end = self.frames_in;
+        let start = end.saturating_sub(self.gather.left.len() as u64);
         let Ok(mut packet) = self.free.try_recv() else {
-            // No packet free (the host is far behind): this block is lost.
+            // No packet free (the host is far behind): this block is lost. Its notes'
+            // ends wait for the next block, so nothing hangs.
+            self.notes
+                .retain(|(due, note)| *due >= end || note.kind == NoteKind::Off);
             self.gather.left.clear();
             self.gather.right.clear();
             self.next_seq = self.next_seq.wrapping_add(1);
             return;
         };
+        packet.notes.clear();
+        let notes = &mut packet.notes;
+        self.notes.retain(|(due, note)| {
+            if *due >= end || notes.len() >= MAX_NOTES {
+                return true;
+            }
+            let at = u32::try_from(due.saturating_sub(start)).unwrap_or(0);
+            notes.push(Note { at, ..*note });
+            false
+        });
         packet.seq = self.next_seq;
         self.next_seq = self.next_seq.wrapping_add(1);
         packet.left.clear();
@@ -628,6 +688,7 @@ fn write_blocks(
         }
         let message = ToHost::Process {
             params: std::mem::take(&mut packet.params),
+            notes: std::mem::take(&mut packet.notes),
             left: std::mem::take(&mut packet.left),
             right: std::mem::take(&mut packet.right),
             offline: packet.offline,
@@ -710,6 +771,7 @@ fn read_blocks(
             left,
             right,
             params: Vec::with_capacity(MAX_PARAMS),
+            notes: Vec::with_capacity(MAX_NOTES),
             reset: false,
             offline: false,
         };

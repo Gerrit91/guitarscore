@@ -359,6 +359,10 @@ pub struct Playback {
     /// What each drum track's parts were given (by song track and part), so a part's
     /// chain is prepared again only when its blocks change.
     sent_parts: std::collections::BTreeMap<(usize, usize), SentPart>,
+    /// The plugin instrument of each track a plugin plays (M24, by song track), and the
+    /// tracks the synthesizer was given one for.
+    instruments: std::collections::BTreeMap<usize, crate::chain_settings::PluginBlock>,
+    instruments_sent: std::collections::BTreeSet<usize>,
     /// The mixer's reverb bus (a computed reverb or a room, all wet), its compressor bus
     /// (parallel compression) and its chorus bus, and what the synthesizer was last given
     /// for each.
@@ -450,6 +454,8 @@ impl Default for Playback {
             tone_targets: Vec::new(),
             sent_tones: std::collections::BTreeMap::new(),
             sent_parts: std::collections::BTreeMap::new(),
+            instruments: std::collections::BTreeMap::new(),
+            instruments_sent: std::collections::BTreeSet::new(),
             reverb_bus: crate::settings::ReverbBus::default(),
             compressor_bus: crate::settings::CompressorBus::default(),
             chorus_bus: crate::settings::ChorusBus::default(),

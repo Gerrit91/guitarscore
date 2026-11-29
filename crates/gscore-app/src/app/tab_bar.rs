@@ -69,7 +69,7 @@ impl GuitarScoreApp {
                     new_workspace = true;
                 }
                 empty.on_hover_text(
-                    "Double-click here to open a new empty workspace (a song, a recent file                      or a dropped file)",
+                    "Double-click here to open a new empty workspace (a song, a recent file or a dropped file)",
                 );
             }
         });
