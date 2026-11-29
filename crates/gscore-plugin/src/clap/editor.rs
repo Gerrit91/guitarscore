@@ -15,6 +15,11 @@ use crate::PluginError;
 use crate::clap::Effect;
 
 /// The window system a floating editor uses here.
+/// How long the host looks for a parentless editor's window to keep it above the app (a
+/// plugin may map its window a moment after `show`), and how often.
+const KEEP_ABOVE_FOR: std::time::Duration = std::time::Duration::from_secs(2);
+const KEEP_ABOVE_EVERY: std::time::Duration = std::time::Duration::from_millis(200);
+
 fn api() -> GuiApiType<'static> {
     if cfg!(windows) {
         GuiApiType::WIN32
@@ -130,6 +135,13 @@ impl Effect {
             gui.destroy(&handle);
             return Err(fail("its editor could not be shown"));
         }
+        // Without a parent (a Wayland app) its window is kept above the others instead,
+        // once it is there (see `tick`).
+        if parent.is_none() {
+            let now = Instant::now();
+            let first = now.checked_sub(KEEP_ABOVE_EVERY).unwrap_or(now);
+            self.keep_above = Some((now + KEEP_ABOVE_FOR, first));
+        }
         Ok(())
     }
 
@@ -147,6 +159,15 @@ impl Effect {
     /// true once when the user closed the editor's window (`open`: whether it was open).
     pub(crate) fn tick(&mut self, open: bool) -> bool {
         let now = Instant::now();
+        if let Some((until, last)) = self.keep_above
+            && now.duration_since(last) >= KEEP_ABOVE_EVERY
+        {
+            #[cfg(all(unix, not(target_os = "macos")))]
+            let found = crate::above::keep_own_windows_above() > 0;
+            #[cfg(not(all(unix, not(target_os = "macos"))))]
+            let found = true;
+            self.keep_above = (!found && now < until).then_some((until, now));
+        }
         let due: Vec<u32> = self.instance.access_handler(|main| {
             let mut timers = main.timers.borrow_mut();
             timers

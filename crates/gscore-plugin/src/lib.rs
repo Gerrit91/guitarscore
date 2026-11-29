@@ -23,6 +23,8 @@
 #[cfg(test)]
 use clack_plugin as _;
 
+#[cfg(all(unix, not(target_os = "macos")))]
+mod above;
 mod clap;
 mod editor;
 mod effect;

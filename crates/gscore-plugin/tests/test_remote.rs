@@ -274,11 +274,19 @@ fn a_real_plugins_editor_does_not_stop_its_sound() {
             .iter()
             .any(|s| s.abs() > 1e-4)
     );
+    let above_before = windows_kept_above();
     effect
         .status()
         .open_editor("GuitarScore editor check", 1.0, None);
     std::thread::sleep(Duration::from_millis(800));
     assert_eq!(effect.status().editor(), Ok(true), "the editor opened");
+    // Without a parent window (the app on Wayland) the editor is kept above the others.
+    if let (Some(before), Some(after)) = (above_before, windows_kept_above()) {
+        assert!(
+            after > before,
+            "the editor is kept above: {before} -> {after}"
+        );
+    }
     assert_eq!(effect.failure(), None);
     // The tail still comes through after the editor opened.
     let after = play(&mut effect, 40);
@@ -289,6 +297,47 @@ fn a_real_plugins_editor_does_not_stop_its_sound() {
         effect.failure()
     );
     effect.status().close_editor();
+}
+
+/// How many of the window manager's client windows are kept above (`None` without a
+/// display).
+#[cfg(all(unix, not(target_os = "macos")))]
+fn windows_kept_above() -> Option<usize> {
+    use x11rb::connection::Connection;
+    use x11rb::protocol::xproto::{AtomEnum, ConnectionExt as _};
+    let (connection, screen) = x11rb::rust_connection::RustConnection::connect(None).ok()?;
+    let root = connection.setup().roots.get(screen)?.root;
+    let atom = |name: &[u8]| Some(connection.intern_atom(false, name).ok()?.reply().ok()?.atom);
+    let (list, state, above) = (
+        atom(b"_NET_CLIENT_LIST")?,
+        atom(b"_NET_WM_STATE")?,
+        atom(b"_NET_WM_STATE_ABOVE")?,
+    );
+    let windows: Vec<u32> = connection
+        .get_property(false, root, list, AtomEnum::WINDOW, 0, 4096)
+        .ok()?
+        .reply()
+        .ok()?
+        .value32()?
+        .collect();
+    Some(
+        windows
+            .into_iter()
+            .filter(|&window| {
+                connection
+                    .get_property(false, window, state, AtomEnum::ATOM, 0, 64)
+                    .ok()
+                    .and_then(|cookie| cookie.reply().ok())
+                    .and_then(|reply| reply.value32().map(|mut atoms| atoms.any(|a| a == above)))
+                    .unwrap_or(false)
+            })
+            .count(),
+    )
+}
+
+#[cfg(not(all(unix, not(target_os = "macos"))))]
+fn windows_kept_above() -> Option<usize> {
+    None
 }
 
 /// A real VST3 plugin's editor in the host process: the window opens there and the sound

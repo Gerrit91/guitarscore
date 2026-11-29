@@ -49,6 +49,9 @@ pub(crate) struct Effect {
     ports: Ports,
     /// An instrument that takes only MIDI: its notes go as MIDI, bends as pitch bend.
     midi: bool,
+    /// While its editor's window is looked for to be kept above the app (no parent window:
+    /// Wayland), until when, and the last look.
+    pub(crate) keep_above: Option<(std::time::Instant, std::time::Instant)>,
 }
 
 impl fmt::Debug for Effect {
@@ -117,6 +120,7 @@ impl Effect {
             instance,
             ports,
             midi,
+            keep_above: None,
         })
     }
 

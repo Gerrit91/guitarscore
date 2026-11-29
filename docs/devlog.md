@@ -8309,3 +8309,16 @@ saved sounds get their kind's style.
   `a_plugin_that_changes_its_latency_is_restarted_and_its_new_latency_made_up`.
 - Note for tests: `cargo test --test <one>` does not rebuild the test plugins (examples);
   `cargo build -p gscore-plugin --examples` first, or run the whole package.
+
+## 2026-11-29 — CLAP editors kept above the app on Wayland
+
+- A CLAP editor floats in a window the plugin makes; the app hands its window as the
+  parent, but a native Wayland app has none, and the editor (X11 through XWayland) fell
+  behind the app. Without a parent, the host process now looks for its own top-level
+  windows (`_NET_CLIENT_LIST`; `_NET_WM_PID`, else the X-Resource extension's client pid)
+  every 200 ms for 2 s after `show` and asks the window manager to keep them above
+  (`_NET_WM_STATE_ABOVE`), as the VST3 editor's own window is kept (`src/above.rs`, plain
+  x11rb, no unsafe). Checked with Dragonfly Hall Reverb on GNOME/Wayland (no window above
+  before, one after). Test: the gated `a_real_plugins_editor_does_not_stop_its_sound`
+  counts windows kept above when a display is there.
+- Still open: VST3 editors on Windows and macOS (need those machines).
