@@ -8386,3 +8386,5 @@ saved sounds get their kind's style.
   one after the other. A browser file that cannot be read is reported, the others still open.
 - The toolbar's metronome and count-in switches are kept in the settings and are on again at
   the next start if they were left on.
+- The note tools (fretboard, keyboard, drum map) open again at the next start where they were
+  left (kept in the settings; a place off the now smaller window is pulled back on screen).
