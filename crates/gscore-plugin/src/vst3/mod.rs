@@ -16,6 +16,8 @@
 mod effect;
 mod host;
 mod module;
+#[cfg(not(all(unix, not(target_os = "macos"))))]
+mod no_editor;
 mod stream;
 #[cfg(all(unix, not(target_os = "macos")))]
 mod x11;
