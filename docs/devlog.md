@@ -8322,3 +8322,17 @@ saved sounds get their kind's style.
   before, one after). Test: the gated `a_real_plugins_editor_does_not_stop_its_sound`
   counts windows kept above when a display is there.
 - Still open: VST3 editors on Windows and macOS (need those machines).
+
+## 2026-11-30 — Windows and macOS build again; plugin tests know an old host
+
+- The release builds for Windows and macOS failed: the format-neutral `Effect` called
+  the VST3 editor's methods, which exist only with the X11 editor (Linux). Elsewhere a
+  VST3 plugin now has no editor (`vst3/no_editor.rs`): `has_editor` is false, so the app
+  offers the parameter view, and opening one is refused as unsupported. Checked by
+  building with the editor's platform switched off (no Windows or macOS toolchain here).
+- `cargo test -p gscore-audio --release` failed in `the_test_synth_plays_a_song_offline_in_tune_and_on_time`:
+  the plugin tests there play through `guitarscore-plugin-host`, which only a build of
+  `gscore-plugin` makes, and an older host left in `target/release` could not read
+  today's messages (the synth seemed to crash). The host now answers `--wire-id` with a
+  fingerprint of the message code (`remote::wire_id`); the tests needing it skip with
+  "run `cargo test --workspace`" when it is missing or from another build.
