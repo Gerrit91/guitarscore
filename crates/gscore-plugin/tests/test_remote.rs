@@ -59,6 +59,8 @@ fn a_plugin_that_changes_its_latency_is_restarted_and_its_new_latency_made_up() 
 fn the_host_program_is_found() {
     let found = remote::host_program().unwrap();
     assert!(found.is_file(), "{}", found.display());
+    // Built with this package's tests, so from this very code.
+    assert_eq!(remote::current_host_program(), Ok(found));
 }
 
 #[test]

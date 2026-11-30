@@ -8340,3 +8340,17 @@ saved sounds get their kind's style.
   version 1, is now version 3 like the others).
 - Tests: `sample_code` round trips (silence, full scale, sine, noise), damaged codes
   refused; the pluck and air tests read the new files.
+
+## 2026-11-30 — Windows and macOS build again; plugin tests know an old host
+
+- The release builds for Windows and macOS failed: the format-neutral `Effect` called
+  the VST3 editor's methods, which exist only with the X11 editor (Linux). Elsewhere a
+  VST3 plugin now has no editor (`vst3/no_editor.rs`): `has_editor` is false, so the app
+  offers the parameter view, and opening one is refused as unsupported. Checked by
+  building with the editor's platform switched off (no Windows or macOS toolchain here).
+- `cargo test -p gscore-audio --release` failed in `the_test_synth_plays_a_song_offline_in_tune_and_on_time`:
+  the plugin tests there play through `guitarscore-plugin-host`, which only a build of
+  `gscore-plugin` makes, and an older host left in `target/release` could not read
+  today's messages (the synth seemed to crash). The host now answers `--wire-id` with a
+  fingerprint of the message code (`remote::wire_id`); the tests needing it skip with
+  "run `cargo test --workspace`" when it is missing or from another build.
