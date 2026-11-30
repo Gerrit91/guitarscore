@@ -14,6 +14,9 @@
 // interface implementation, not application code. Every other `unsafe` file keeps its
 // SAFETY comments (docs/plugin-hosting.md).
 #![allow(clippy::undocumented_unsafe_blocks, unsafe_op_in_unsafe_fn)]
+// The bindings' enum constants are `u32` on Linux and macOS but `i32` on Windows, so the
+// casts to the fields' `int32` are needed on two platforms and redundant on the third.
+#![allow(clippy::unnecessary_cast)]
 
 // An example sees all of its package's dependencies; the plugin uses only some of them.
 use clack_extensions as _;

@@ -174,7 +174,9 @@ pub(crate) struct MainThread<'a> {
     pub(crate) shared: &'a Shared,
     pub(crate) timers: RefCell<Vec<Timer>>,
     next_timer: Cell<u32>,
-    /// File descriptors the plugin's editor wants watched (its X11 connection).
+    /// File descriptors the plugin's editor wants watched (its X11 connection). Kept
+    /// everywhere, offered to the plugin on Unix only (where they exist).
+    #[cfg_attr(not(unix), allow(dead_code))]
     pub(crate) fds: RefCell<Vec<i32>>,
 }
 

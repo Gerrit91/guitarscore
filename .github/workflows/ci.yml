@@ -46,3 +46,65 @@ jobs:
       
     - name: Run layer check
       run: cargo xtask layers
+
+  # The release builds Windows and macOS binaries (release.yml); these jobs run the same
+  # builds on every push and pull request, so a platform-only break (code behind
+  # `cfg(windows)` or `cfg(target_os = "macos")`, which the Linux job never compiles) shows
+  # here and never first in a release. Clippy lints every target of the workspace for the
+  # platform; the tests run on Linux only.
+  windows:
+    name: Windows (clippy, release build)
+    runs-on: windows-latest
+    steps:
+    - uses: actions/checkout@v7
+
+    - name: Install Rust
+      uses: dtolnay/rust-toolchain@stable
+      with:
+        toolchain: "1.100.1"  # keep in sync with rust-toolchain.toml (the latest stable)
+        components: clippy
+
+    - name: Setup cargo cache
+      uses: swatinem/rust-cache@v2
+      with:
+        key: ci-windows
+
+    - name: Run clippy
+      shell: bash
+      run: cargo clippy --workspace --all-targets -- -D warnings
+
+    # The release workflow's build step, word for word.
+    - name: Build as the release does
+      shell: bash
+      run: |
+        cargo build --release --package gscore-app --bin guitarscore
+        cargo build --release --package gscore-cli
+
+  macos:
+    name: macOS (clippy, release build for both architectures)
+    runs-on: macos-26
+    steps:
+    - uses: actions/checkout@v7
+
+    - name: Install Rust
+      uses: dtolnay/rust-toolchain@stable
+      with:
+        toolchain: "1.100.1"  # keep in sync with rust-toolchain.toml (the latest stable)
+        components: clippy
+        targets: aarch64-apple-darwin, x86_64-apple-darwin
+
+    - name: Setup cargo cache
+      uses: swatinem/rust-cache@v2
+      with:
+        key: ci-macos
+
+    - name: Run clippy
+      run: cargo clippy --workspace --all-targets -- -D warnings
+
+    # The release workflow's build step (without the universal binary `lipo` makes).
+    - name: Build as the release does
+      run: |
+        for target in aarch64-apple-darwin x86_64-apple-darwin; do
+          cargo build --release --target "$target" --package gscore-app --bin guitarscore
+          cargo build --release --target "$target" --package gscore-cli
+        done
