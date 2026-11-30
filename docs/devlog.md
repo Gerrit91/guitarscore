@@ -8382,3 +8382,7 @@ saved sounds get their kind's style.
 - Not tried on those machines yet (none here): only compiled and linted. To try: open a
   VST3 effect's editor and a CLAP one, resize, minimize and restore, close with the window's
   button, and reopen.
+- File › Open picks several files at once (native and browser); each opens in its own tab,
+  one after the other. A browser file that cannot be read is reported, the others still open.
+- The toolbar's metronome and count-in switches are kept in the settings and are on again at
+  the next start if they were left on.

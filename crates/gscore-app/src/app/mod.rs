@@ -478,6 +478,8 @@ impl GuitarScoreApp {
             .store_chorus_bus(app.settings.chorus_bus.clone());
         app.playback
             .store_master_chain(app.settings.master_chain.clone());
+        app.playback
+            .store_switches(app.settings.metronome, app.settings.count_in);
         app.playback.set_count_in_bars(app.settings.count_in_bars);
         app.playback.set_count_in_loops(app.settings.count_in_loops);
         let _ = app.playback.set_speed(app.settings.playback_speed);
@@ -557,6 +559,8 @@ impl GuitarScoreApp {
         settings.window = self.last_window;
         settings.metronome_volume = self.playback.metronome_volume();
         settings.click_sound = self.playback.click_sound().id().to_owned();
+        settings.metronome = self.playback.metronome();
+        settings.count_in = self.playback.count_in();
         settings.count_in_bars = self.playback.count_in_bars();
         settings.count_in_loops = self.playback.count_in_loops();
         settings.playback_speed = self.playback.speed();

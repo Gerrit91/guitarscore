@@ -20,8 +20,12 @@ use gscore_session::{
 /// A finished background job.
 #[derive(Debug)]
 pub(crate) enum Event {
-    /// The open dialog closed; `None` if it was cancelled.
-    Picked(Option<Picked>),
+    /// The open dialog closed: the files chosen (none if it was cancelled), and why some
+    /// of them could not be read (browser).
+    Picked {
+        files: Vec<Picked>,
+        problem: Option<String>,
+    },
     /// The SoundFont dialog closed; `None` if it was cancelled.
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     PickedSoundFont(Option<Picked>),
@@ -115,7 +119,7 @@ impl Event {
     fn answers_dialog(&self) -> bool {
         matches!(
             self,
-            Event::Picked(_)
+            Event::Picked { .. }
                 | Event::PickedSoundFont(_)
                 | Event::PickedSave(_)
                 | Event::PickedImpulse { .. }
@@ -671,13 +675,21 @@ impl Tasks {
     pub(crate) fn pick_file(&mut self, ctx: &egui::Context) -> Result<(), String> {
         let (base, last) = (self.dialog_base.clone(), Arc::clone(&self.last_dir));
         self.spawn_dialog("file dialog", ctx, move || {
-            let dialog = file_dialog(&base, &last, "Open a Guitar Pro file")
+            let dialog = file_dialog(&base, &last, "Open Guitar Pro files")
                 .add_filter("Guitar Pro", EXTENSIONS);
-            let picked = dialog.pick_file().map(Picked::from_path);
-            if let Some(picked) = &picked {
+            let files: Vec<Picked> = dialog
+                .pick_files()
+                .unwrap_or_default()
+                .into_iter()
+                .map(Picked::from_path)
+                .collect();
+            if let Some(picked) = files.first() {
                 remember_path(&last, &picked.path);
             }
-            Event::Picked(picked)
+            Event::Picked {
+                files,
+                problem: None,
+            }
         })
     }
 
@@ -921,25 +933,26 @@ impl Tasks {
         let sender = self.sender.clone();
         let repaint = ctx.clone();
         wasm_bindgen_futures::spawn_local(async move {
-            let handle = rfd::AsyncFileDialog::new()
-                .set_title("Open a Guitar Pro file")
+            let handles = rfd::AsyncFileDialog::new()
+                .set_title("Open Guitar Pro files")
                 .add_filter("Guitar Pro", EXTENSIONS)
-                .pick_file()
-                .await;
-            let event = match handle {
-                Some(handle) => {
-                    let name = handle.file_name();
-                    match read_web_file(&handle).await {
-                        Ok(bytes) => Event::Picked(Some(Picked {
-                            path: PathBuf::from(name),
-                            bytes,
-                        })),
-                        Err(error) => Event::Failed(format!("cannot read {name}: {error}")),
-                    }
+                .pick_files()
+                .await
+                .unwrap_or_default();
+            let mut files = Vec::new();
+            let mut problems = Vec::new();
+            for handle in handles {
+                let name = handle.file_name();
+                match read_web_file(&handle).await {
+                    Ok(bytes) => files.push(Picked {
+                        path: PathBuf::from(name),
+                        bytes,
+                    }),
+                    Err(error) => problems.push(format!("cannot read {name}: {error}")),
                 }
-                None => Event::Picked(None),
-            };
-            let _ = sender.send(event);
+            }
+            let problem = (!problems.is_empty()).then(|| problems.join("; "));
+            let _ = sender.send(Event::Picked { files, problem });
             repaint.request_repaint();
         });
         self.running = self.running.saturating_add(1);

@@ -923,6 +923,10 @@ pub struct Settings {
     pub metronome_volume: f32,
     /// The built-in synthesizer's click sound (`wood`, `beep` or `cowbell`).
     pub click_sound: String,
+    /// Whether the metronome switch was on (kept for the next start).
+    pub metronome: bool,
+    /// Whether the count-in switch was on (kept for the next start).
+    pub count_in: bool,
     /// How many bars the count-in clicks (1 to 4).
     pub count_in_bars: u8,
     /// Whether a looped selection is counted in again each time it starts over.
@@ -1059,6 +1063,8 @@ impl Default for Settings {
             autosave_seconds: DEFAULT_AUTOSAVE_SECONDS,
             metronome_volume: 1.0,
             click_sound: gscore_play::ClickSound::default().id().to_owned(),
+            metronome: false,
+            count_in: false,
             count_in_bars: 1,
             count_in_loops: false,
             playback_speed: 1.0,

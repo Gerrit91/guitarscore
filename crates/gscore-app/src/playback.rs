@@ -897,6 +897,13 @@ impl Playback {
         self.count_in
     }
 
+    /// Sets the metronome and count-in switches before a song plays (at startup, from the
+    /// settings); nothing is rebuilt.
+    pub fn store_switches(&mut self, metronome: bool, count_in: bool) {
+        self.metronome = metronome;
+        self.count_in = count_in;
+    }
+
     /// Whether the count-in is playing right now.
     pub fn count_in_pending(&self) -> bool {
         self.lead.as_ref().is_some_and(|lead| !lead.passed)
