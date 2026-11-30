@@ -8388,3 +8388,17 @@ saved sounds get their kind's style.
   the next start if they were left on.
 - The note tools (fretboard, keyboard, drum map) open again at the next start where they were
   left (kept in the settings; a place off the now smaller window is pulled back on screen).
+
+## 2026-11-30 — Low strings fretted high stay in tune
+
+- Owner: the bass in Belarus bar 6 (a drop A at its 12th fret, under a guitar's open A)
+  sounded out of tune. The pitch was right; the overtones were not: a fretted note's
+  stiffness grows with the square of how much shorter the string is, and on a string below
+  the E that stretched the 4th partial 22 cents and the 8th 70 cents sharp (the E string
+  fretted to the same A: 4 and 16), beating against the guitar and roughened by the drive.
+- A fretted note is now no stiffer than a bass's low E at its 12th fret, the stiffest
+  fretted note fitted on recordings (`FRETTED_INHARMONICITY_CAP`, in multiples of the
+  Inharmonicity knob). The drop A's 12th fret now measures 12 and 38 cents, as the E's
+  12th fret and the owner's bass do. Open strings and every note up to that point keep
+  their stiffness; a guitar's low E reaches the cap near its 20th fret.
+- Test: `a_drop_a_fretted_high_is_no_stiffer_than_the_low_e_at_its_12th_fret`.

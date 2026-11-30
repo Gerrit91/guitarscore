@@ -311,6 +311,15 @@ const TREBLE_CORNER: f32 = 1_120.0;
 /// How the inharmonicity of an open string follows its pitch: `(110 / f) ^ this` (a
 /// lower string is a heavier gauge). Measured: low E 1.5e-4, high E 0.2e-4 (2026-11-21).
 const INHARMONICITY_EXPONENT: f32 = 1.4;
+/// The stiffest a fretted note gets, as a multiple of [`StringModel::inharmonicity`]: a
+/// bass's low E (41.2 Hz) at its 12th fret, the stiffest fretted note measured and fitted
+/// (`(110 / 41.2) ^ 1.4 * 2²`). The strings below it (a five-string's low B, a drop A)
+/// fretted high up would stretch their overtones further: a drop A at its 12th fret had
+/// its 4th partial 22 cents and its 8th 70 cents sharp, sour against a guitar's open A
+/// in the same bar (owner, 2026-11-30: "really out of tune", Belarus bar 6). Physical, but
+/// not what a part should sound like; such a note now sounds no stiffer than the E's 12th
+/// fret. A guitar's low E reaches it near its 20th fret.
+pub(crate) const FRETTED_INHARMONICITY_CAP: f32 = 15.8;
 
 /// The range of every knob, for user interfaces and for [`StringModel::sanitized`]:
 /// `(lowest, highest)`.
@@ -360,12 +369,16 @@ impl StringModel {
 
     /// The inharmonicity coefficient `B` of a note at `frequency` on a string whose open
     /// pitch is `open` (both Hz): the open string's, from its pitch, times the square of how
-    /// much shorter the fretting makes it.
+    /// much shorter the fretting makes it, but a fretted note no stiffer than
+    /// a bass's low E at its 12th fret (the stiffest fretted note fitted on recordings;
+    /// an open string keeps its own).
     pub fn inharmonicity_at(&self, open: f32, frequency: f32) -> f32 {
         let open = open.clamp(8.0, 5_000.0);
         let frequency = frequency.clamp(open, 20_000.0);
         let string = self.inharmonicity * (110.0 / open).powf(INHARMONICITY_EXPONENT);
-        (string * (frequency / open).powi(2)).clamp(0.0, 0.05)
+        let fretted = string * (frequency / open).powi(2);
+        let cap = (self.inharmonicity * FRETTED_INHARMONICITY_CAP).max(string);
+        fretted.min(cap).clamp(0.0, 0.05)
     }
 
     /// This model with every value in its usable range (a broken parameter must not break
