@@ -8322,3 +8322,21 @@ saved sounds get their kind's style.
   before, one after). Test: the gated `a_real_plugins_editor_does_not_stop_its_sound`
   counts windows kept above when a display is there.
 - Still open: VST3 editors on Windows and macOS (need those machines).
+
+## 2026-11-30 — Recorded plucks and air coded losslessly
+
+- The embedded pluck sets and the acoustic's air kept their snippets as plain 16-bit
+  samples, which gzip hardly shrinks: the browser worklet had grown from 0.63 to 3.77 MB
+  since the plucks came (3.07 MB gzip). Now each snippet is coded as FLAC's fixed
+  predictors do (`gscore-guitar` `sample_code`): every sample predicted from up to four
+  before it (the order that codes the snippet smallest), the difference Rice coded with
+  a parameter per 256 samples. Lossless: the values come back exactly.
+- Plucks 2.23 -> 1.33 MB (-40 %), air 0.81 -> 0.64 MB (-21 %: it is noise-like). The
+  worklet: 2.70 MB raw, 2.22 MB gzip, 2.15 MB brotli. Decoding the five sets takes about
+  10 ms (0.3 ms before), beside about 350 ms to load them.
+- Pluck files are version 3, air version 2; older versions still read. The
+  `recode_samples` example rewrites the files in the current format without the
+  recordings and checks that every sample reads back unchanged (the electric set, still
+  version 1, is now version 3 like the others).
+- Tests: `sample_code` round trips (silence, full scale, sine, noise), damaged codes
+  refused; the pluck and air tests read the new files.
