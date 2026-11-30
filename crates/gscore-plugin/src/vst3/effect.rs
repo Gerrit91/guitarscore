@@ -8,6 +8,9 @@
 //! [`Processor`] goes to the audio thread and comes back to [`Effect::deactivate`].
 
 #![allow(unsafe_code)]
+// The bindings' enum constants are `u32` on Linux and macOS but `i32` on Windows, so the
+// casts to the fields' `int32` are needed on two platforms and redundant on the third.
+#![allow(clippy::unnecessary_cast)]
 
 use std::fmt;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -82,8 +85,8 @@ pub(crate) struct Effect {
     bend_param: Option<ParamID>,
     pub(super) sample_rate: f64,
     pub(super) max_frames: u32,
-    #[cfg(all(unix, not(target_os = "macos")))]
-    pub(super) editor: Option<super::x11::Editor>,
+    #[cfg(any(unix, windows))]
+    pub(super) editor: Option<super::Editor>,
     /// Keeps the library loaded while this plugin exists. Last: the library is unloaded
     /// only after every object made from it is gone.
     _module: Module,
@@ -226,7 +229,7 @@ impl Effect {
             bend_param,
             sample_rate: 48_000.0,
             max_frames: 64,
-            #[cfg(all(unix, not(target_os = "macos")))]
+            #[cfg(any(unix, windows))]
             editor: None,
             _module: module.clone(),
         })
@@ -475,7 +478,7 @@ impl Effect {
 
     /// Closes the editor if it is open (called on drop and by the host).
     fn close_editor_if_open(&mut self) {
-        #[cfg(all(unix, not(target_os = "macos")))]
+        #[cfg(any(unix, windows))]
         if let Some(editor) = self.editor.take() {
             editor.close();
         }

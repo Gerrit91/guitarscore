@@ -324,7 +324,8 @@ commands. Details of every step are in `docs/devlog.md`; known shortfalls in
     instrument (*built 2026-11-29*, CLAP and VST3: a track's source, notes and bends
     from the performance, latency made up, offline export, kept with the song); 6 VST3 (*built 2026-11-29*: scanning, effects, parameters and value texts,
     component and controller state, latency, offline, the X11 editor, instruments, a live
-    restart on a latency change; open: Windows/macOS editors). Also built 2026-11-29: the
+    restart on a latency change; Windows (Win32) and macOS (Cocoa) editors *2026-11-30*,
+    not yet tried on those machines). Also built 2026-11-29: the
     song's transport for every plugin, bends without note expressions (MIDI dialect, the
     pitch wheel), latency made up on buses and drum parts, CLAP editors kept above on
     Wayland.

@@ -8354,3 +8354,31 @@ saved sounds get their kind's style.
   today's messages (the synth seemed to crash). The host now answers `--wire-id` with a
   fingerprint of the message code (`remote::wire_id`); the tests needing it skip with
   "run `cargo test --workspace`" when it is missing or from another build.
+
+## 2026-11-30 — Plugin editors on Windows and macOS; CI builds both
+
+- v0.4.0's Windows and macOS builds failed because its tag is on a commit before the morning's
+  fix, and that fix had been checked only on Linux, with the editor's platform switched off.
+  Now checked for real: the workspace is linted with clippy for `x86_64-pc-windows-msvc`,
+  `aarch64-apple-darwin` and `x86_64-apple-darwin` (`docs/development.md`, "Windows and
+  macOS"). That also found older platform-only lint failures, fixed: redundant casts of the
+  VST3 bindings' enums on Windows, needless `return`s on macOS, entry-point types and a file
+  descriptor list unused outside Linux, the file association's methods unused on macOS, and
+  a test that makes a folder read-only through Unix permissions (now Unix only).
+- CI gained `windows` and `macos` jobs: clippy on every target, then the release's own build
+  commands (both macOS architectures). A release is published only from a commit where they
+  are green.
+- VST3 editors on Windows and macOS (M24 step 6, the last open part): the view is embedded
+  in a window the host process owns, as on Linux. Windows: a Win32 window owned by the app's
+  `HWND` (kept above it), the view told the display's scale, the process per-monitor DPI
+  aware, the view resized live while the frame is dragged. macOS: a Cocoa window at the
+  floating level (no window of another process can own it), sizes in points.
+  `vst3/native.rs` is the editor both share (plug frame, sizes, close button);
+  `vst3/win32.rs` and `vst3/cocoa.rs` the windows.
+- The host process had no event loop on Windows and macOS, so any editor there, CLAP's
+  floating ones too, would have frozen: `src/pump.rs` now takes the Win32 messages, or makes
+  the process an `NSApplication` (no Dock icon) and sends its events on, each time the host
+  looks after an open editor (every 10 ms), inside an autorelease pool on macOS.
+- Not tried on those machines yet (none here): only compiled and linted. To try: open a
+  VST3 effect's editor and a CLAP one, resize, minimize and restore, close with the window's
+  button, and reopen.

@@ -18,7 +18,7 @@ impl Effect {
     /// Opens the plugin's editor in a window titled `title`, at `scale` (the display's
     /// scale, 1 for none; a plugin may ignore it). With `parent`, the app's native window
     /// (an X11 window id on Linux, an `HWND` on Windows), the editor is kept above it
-    /// where the window system allows. Already open: brings it to the front.
+    /// where the window system allows (macOS: it floats above every window). Already open: brings it to the front.
     pub fn open_editor(
         &mut self,
         title: &str,
@@ -26,16 +26,19 @@ impl Effect {
         parent: Option<u64>,
     ) -> Result<(), PluginError> {
         if self.editor_open {
-            match &mut self.kind {
+            let kind = &mut self.kind;
+            crate::pump::pool(|| match kind {
                 Kind::Clap(effect) => effect.show_editor(),
                 Kind::Vst3(effect) => effect.show_editor(),
-            }
+            });
             return Ok(());
         }
-        match &mut self.kind {
-            Kind::Clap(effect) => effect.open_editor(title, scale, parent)?,
-            Kind::Vst3(effect) => effect.open_editor(title, scale, parent)?,
-        }
+        crate::pump::prepare()?;
+        let kind = &mut self.kind;
+        crate::pump::pool(|| match kind {
+            Kind::Clap(effect) => effect.open_editor(title, scale, parent),
+            Kind::Vst3(effect) => effect.open_editor(title, scale, parent),
+        })?;
         self.editor_open = true;
         Ok(())
     }
@@ -45,10 +48,11 @@ impl Effect {
         if !self.editor_open {
             return;
         }
-        match &mut self.kind {
+        let kind = &mut self.kind;
+        crate::pump::pool(|| match kind {
             Kind::Clap(effect) => effect.close_editor(),
             Kind::Vst3(effect) => effect.close_editor(),
-        }
+        });
         self.editor_open = false;
     }
 
@@ -62,10 +66,18 @@ impl Effect {
     /// true once when the user closed the editor's window.
     pub fn tick(&mut self) -> bool {
         let open = self.editor_open;
-        let closed = match &mut self.kind {
-            Kind::Clap(effect) => effect.tick(open),
-            Kind::Vst3(effect) => effect.tick(open),
-        };
+        let kind = &mut self.kind;
+        let closed = crate::pump::pool(|| {
+            if open {
+                // Windows and macOS: the editor's window events (Linux: each editor's own
+                // connection, read in its run loop below).
+                crate::pump::run();
+            }
+            match kind {
+                Kind::Clap(effect) => effect.tick(open),
+                Kind::Vst3(effect) => effect.tick(open),
+            }
+        });
         if closed {
             self.editor_open = false;
         }

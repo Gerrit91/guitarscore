@@ -36,15 +36,20 @@ approval. This section is the note.
   `gui.set_transient`: unsafe only because clack cannot check the window stays valid. Both
   are numbers the window system checks on every use, never memory of ours. The app is a
   native Wayland window on most Linux desktops, which has no such id: the editor then
-  floats on its own as before. VST3 editors are X11 windows owned by the host process
-  (`src/vst3/x11.rs`), kept above through EWMH.
+  floats on its own as before. VST3 editors are windows owned by the host process: X11 on
+  Linux (`src/vst3/x11.rs`, kept above through EWMH), Win32 on Windows (`src/vst3/win32.rs`,
+  owned by the app's `HWND`), Cocoa on macOS (`src/vst3/cocoa.rs`, a floating window
+  level); `src/vst3/native.rs` is the editor the last two share. `src/pump.rs` hands the
+  window system's events on in the host process on Windows and macOS (Win32 messages, the
+  `NSApplication` event queue), which every editor there needs, CLAP's floating ones too
+  (2026-11-30).
 - **Isolated crate:** `gscore-plugin` (layer 2, no workspace dependencies). It is the only
   crate that may use `clack-*` and `libloading`, and the only one that does not take
   `[workspace.lints]` as they are: a `forbid` cannot be allowed locally, so it copies the
   table with `unsafe_code = "deny"`, plus `clippy::undocumented_unsafe_blocks = "deny"`.
 - **Enforced:** `cargo xtask layers` (`xtask/src/unsafe_check.rs`) fails if the copied
-  lints differ from the workspace's in any other entry, or if any file other than the two
-  above allows `unsafe_code`. Every other crate keeps `forbid`.
+  lints differ from the workspace's in any other entry, or if any file other than those
+  named here (the list is `UNSAFE_FILES`) allows `unsafe_code`. Every other crate keeps `forbid`.
 - **What it does not protect against:** a plugin that crashes (a segfault) or hangs.
   Rust cannot catch that inside the process. The separate host process (step 3) is what
   keeps such a plugin away from the app and the user's work.
