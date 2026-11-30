@@ -62,7 +62,7 @@ fn set_transient(
     #[cfg(target_os = "macos")]
     {
         let _ = (gui, handle, parent);
-        return Ok(());
+        Ok(())
     }
     #[cfg(not(target_os = "macos"))]
     {

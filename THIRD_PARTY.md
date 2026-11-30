@@ -43,6 +43,10 @@ This file documents all third-party assets used in the GuitarScore project.
 | cpal's `pulseaudio` feature: pulseaudio (with futures, mio, enum-primitive-derive) | 0.3.2 | MIT | Linux only: lists the real audio outputs (PulseAudio, or PipeWire's PulseAudio server) for Settings › Audio I/O and plays through the chosen one; a pure-Rust protocol client, no C library (only `gscore-audio`; owner approval 2026-11-26) |
 | lewton (with ogg, byteorder, tinyvec) | 0.10.2 | MIT OR Apache-2.0 | Decoding the Ogg Vorbis samples of SF3 SoundFonts, the browser build's compressed font (pure Rust; only `gscore-audio`) |
 | clack-host, clack-extensions (with clack-common, clap-sys, libloading) | 0.2.0 (libloading 0.8) | MIT OR Apache-2.0 (libloading: ISC) | Hosting CLAP plugins: safe wrappers around the CLAP C API, loading `.clap` libraries (desktop builds; only `gscore-plugin`, the one crate allowed `unsafe`; owner approval 2026-11-26, `docs/plugin-hosting.md`) |
+| vst3 (with com-scrape-types) | 0.3.0 | MIT OR Apache-2.0 | The VST3 interface bindings; the hosting code is GuitarScore's (only `gscore-plugin`) |
+| x11rb | 0.13.2 | MIT OR Apache-2.0 | Linux only: the X11 windows VST3 editors are embedded in, and keeping plugin editors above the app (only `gscore-plugin`; already used through winit) |
+| windows-sys | 0.61.2 | MIT OR Apache-2.0 | Windows only: the Win32 windows VST3 editors are embedded in, and the plugin host process's message loop (only `gscore-plugin`; already used through winit) |
+| objc2, objc2-foundation, objc2-app-kit | 0.6.5, 0.3.2 | MIT (objc2); Zlib OR Apache-2.0 OR MIT (the frameworks) | macOS only: the Cocoa windows VST3 editors are embedded in, and the plugin host process's event loop (only `gscore-plugin`; already used through winit) |
 | clack-plugin (dev) | 0.2.0 | MIT OR Apache-2.0 | Building GuitarScore's test plugin for the plugin tests (never shipped) |
 
 > Add new entries when adding third-party assets or dependencies to the project.

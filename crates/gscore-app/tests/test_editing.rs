@@ -1714,6 +1714,8 @@ fn request_window_close(harness: &mut Harness<'static, GuitarScoreApp>) {
     harness.run();
 }
 
+// The failing save comes from a read-only folder, made with Unix permissions.
+#[cfg(unix)]
 #[test]
 fn a_save_that_fails_while_closing_the_window_asks_again_on_the_next_close() {
     let (dir, file) = scratch_copy("note_lengths.gp", "close-fail");

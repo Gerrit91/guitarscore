@@ -2,7 +2,7 @@
 
 > **Status 2026-11-29: built** on branch `vst3-hosting` (from `main` after the handover).
 > Built: scanning, effects, parameters and value texts, state, latency, offline, host
-> messages, the X11 editor and a test VST3. Open: Windows/macOS editors, instruments, a
+> messages, the X11 editor and a test VST3. Windows/macOS editors built 2026-11-30. Open: instruments, a
 > live restart on a latency change. The work continued on `plugins-next`; **the next task
 > is in `docs/handoff-plugins-instruments.md`**. See `docs/plugin-hosting.md` and the
 > devlog entry.

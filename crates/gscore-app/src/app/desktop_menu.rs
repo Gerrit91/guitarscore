@@ -95,6 +95,9 @@ impl GuitarScoreApp {
 
     /// [`GuitarScoreApp::enable_file_association`] with the association given (tests
     /// write into a folder of their own).
+    // Used on Linux and Windows (and by the tests): macOS has no association written by
+    // the app.
+    #[cfg_attr(not(any(target_os = "linux", windows)), allow(dead_code))]
     pub(super) fn use_file_types(&mut self, types: FileTypes) {
         // The program moved: quietly rewritten, while the setting is on.
         if self.settings.file_association

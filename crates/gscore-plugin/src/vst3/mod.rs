@@ -13,27 +13,54 @@
 
 #![allow(unsafe_code)]
 
+#[cfg(target_os = "macos")]
+mod cocoa;
 mod effect;
 mod host;
 mod module;
-#[cfg(not(all(unix, not(target_os = "macos"))))]
+#[cfg(any(windows, target_os = "macos"))]
+mod native;
+#[cfg(not(any(unix, windows)))]
 mod no_editor;
 mod stream;
+#[cfg(windows)]
+mod win32;
 #[cfg(all(unix, not(target_os = "macos")))]
 mod x11;
+
+/// The editor's window on this platform.
+#[cfg(any(windows, target_os = "macos"))]
+use native::Editor;
+#[cfg(all(unix, not(target_os = "macos")))]
+use x11::Editor;
 
 pub(crate) use effect::{Effect, Processor};
 pub(crate) use module::Module;
 
 use std::ffi::c_void;
 
-use vst3::Steinberg::Vst::{ParamValue, String128};
+use vst3::ComPtr;
+use vst3::Steinberg::IPlugView;
+use vst3::Steinberg::Vst::{IEditController, IEditControllerTrait, ParamValue, String128};
 use vst3::Steinberg::{char8, int64, kResultOk, tresult};
 
 /// The longest state blob a plugin may write or read (64 MiB, as for CLAP).
 const MAX_STATE: usize = 64 << 20;
 /// A plugin's parameter changes carried with one block; more are dropped.
 const MAX_PENDING: usize = 256;
+
+/// The plugin's editor as the host makes it.
+#[cfg(any(unix, windows))]
+const VIEW_NAME: &[u8] = b"editor\0";
+
+/// The plugin's view, made by its controller ("editor").
+#[cfg(any(unix, windows))]
+fn create_view(controller: &ComPtr<IEditController>) -> Option<ComPtr<IPlugView>> {
+    // SAFETY: the controller is live; `VIEW_NAME` is a zero-terminated id string.
+    let raw = unsafe { controller.createView(VIEW_NAME.as_ptr() as *const i8) };
+    // SAFETY: a non-null answer is a view with one reference for us.
+    unsafe { ComPtr::from_raw(raw) }
+}
 
 /// Whether a VST3 call succeeded (`kResultOk` is 0; some plugins answer `kResultTrue`).
 fn ok(result: tresult) -> bool {

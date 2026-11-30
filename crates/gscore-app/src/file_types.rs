@@ -124,6 +124,9 @@ impl FileTypes {
 
     /// Brings an association of ours up to date with this program (it moved, or the app
     /// was updated); without one nothing is written.
+    // Used on Linux and Windows (and by the tests): macOS has no association written by
+    // the app.
+    #[cfg_attr(not(any(target_os = "linux", windows)), allow(dead_code))]
     pub(crate) fn refresh(&self) -> io::Result<()> {
         match self {
             FileTypes::Linux(entry) => {

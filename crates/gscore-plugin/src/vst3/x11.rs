@@ -16,7 +16,6 @@ use vst3::Steinberg::Linux::{
     FileDescriptor, IEventHandler, IEventHandlerTrait, IRunLoop, IRunLoopTrait, ITimerHandler,
     ITimerHandlerTrait, TimerInterval,
 };
-use vst3::Steinberg::Vst::{IEditController, IEditControllerTrait};
 use vst3::Steinberg::{
     IPlugFrame, IPlugFrameTrait, IPlugView, IPlugViewContentScaleSupport,
     IPlugViewContentScaleSupportTrait, IPlugViewTrait, ViewRect,
@@ -35,10 +34,8 @@ use x11rb::wrapper::ConnectionExt as _;
 use crate::PluginError;
 
 use super::Effect;
-use super::{ok, zeroed};
+use super::{create_view, ok, zeroed};
 
-/// The plugin's editor as the host makes it.
-const VIEW_NAME: &[u8] = b"editor\0";
 /// Editor windows stay within what a screen can show.
 const MAX_SIZE: i32 = 8192;
 /// The most handlers a plugin may register on the run loop.
@@ -414,14 +411,6 @@ fn keep_above(
 /// An X11 window id from the app (a `u64` in the wire message).
 fn window_of(id: u64) -> u32 {
     u32::try_from(id).unwrap_or(0)
-}
-
-/// The plugin's view, made by its controller ("editor").
-fn create_view(controller: &ComPtr<IEditController>) -> Option<ComPtr<IPlugView>> {
-    // SAFETY: the controller is live; `VIEW_NAME` is a zero-terminated id string.
-    let raw = unsafe { controller.createView(VIEW_NAME.as_ptr() as *const i8) };
-    // SAFETY: a non-null answer is a view with one reference for us.
-    unsafe { ComPtr::from_raw(raw) }
 }
 
 /// The host's plug frame: resizes the window, and is also the run loop the plugin asks for.

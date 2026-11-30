@@ -29,7 +29,9 @@ const AUDIO_MODULE_CLASS: &str = "Audio Module Class";
 const MAX_CLASSES: i32 = 10_000;
 /// The entry points a VST3 library may export.
 type GetPluginFactory = unsafe extern "C" fn() -> *mut IPluginFactory;
+#[cfg(any(target_os = "linux", target_os = "android"))]
 type ModuleEntry = unsafe extern "C" fn(*mut c_void) -> bool;
+#[cfg(any(target_os = "linux", target_os = "android"))]
 type ModuleExit = unsafe extern "C" fn() -> bool;
 
 /// An opened VST3 library. Cheap to clone; the library stays loaded while a clone or an
@@ -329,7 +331,7 @@ fn binary_in(path: &Path) -> Result<PathBuf, String> {
         if binary.is_file() {
             return Ok(binary);
         }
-        return Err(format!("{} has no Contents/MacOS/{stem}", path.display()));
+        Err(format!("{} has no Contents/MacOS/{stem}", path.display()))
     }
     #[cfg(windows)]
     {
@@ -343,10 +345,10 @@ fn binary_in(path: &Path) -> Result<PathBuf, String> {
         if binary.is_file() {
             return Ok(binary);
         }
-        return Err(format!(
+        Err(format!(
             "{} has no Contents/{arch}/{stem}.vst3",
             path.display()
-        ));
+        ))
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {

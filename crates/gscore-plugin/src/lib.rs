@@ -31,6 +31,7 @@ mod effect;
 mod error;
 mod library;
 mod note;
+mod pump;
 pub mod remote;
 mod scan;
 mod serve;

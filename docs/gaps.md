@@ -59,8 +59,9 @@ in AGENTS.md section 9.
    meter shows the overs, nothing shows how far the limiter works, and there is no limiter
    block to put in a chain yet. The kit's built-in part tones are empty until the owner
    designs them (2026-11-07).
-- **Plugins (M24, 2026-11-29).** Desktop only. VST3 editors exist on Linux (X11) only
-  (Windows and macOS need those machines). Instruments without per-note tuning bend
+- **Plugins (M24, 2026-11-29).** Desktop only. VST3 editors open on Linux (X11), Windows
+  (Win32) and macOS (Cocoa); the Windows and macOS windows are built and compile-checked
+  but were not tried on those machines yet (2026-11-30). Instruments without per-note tuning bend
   through the pitch wheel, which moves every note sounding on the track and assumes the
   plugin's range is MIDI's ±2 semitones. Notes start on 64-frame blocks. Drum-part plugin
   latency is made up for up to four kits.

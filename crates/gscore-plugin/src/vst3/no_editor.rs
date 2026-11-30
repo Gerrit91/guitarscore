@@ -1,6 +1,6 @@
-//! VST3 editors where no window system is hosted for them yet (Windows and macOS: their
-//! views need a Win32 or Cocoa window, `docs/gaps.md`): the plugin has no editor here, and
-//! its parameters are edited in GuitarScore's own view.
+//! VST3 editors where no window system is hosted for them (a platform that is neither
+//! Unix nor Windows): the plugin has no editor here, and its parameters are edited in
+//! GuitarScore's own view.
 
 use super::Effect;
 use crate::PluginError;
@@ -20,7 +20,7 @@ impl Effect {
     ) -> Result<(), PluginError> {
         Err(PluginError::Unsupported {
             id: self.id.clone(),
-            reason: "VST3 editors open on Linux (X11) only so far".to_owned(),
+            reason: "VST3 editors open on Linux, Windows and macOS only".to_owned(),
         })
     }
 

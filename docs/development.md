@@ -68,6 +68,24 @@ All changes must pass `cargo xtask ci`, which runs:
 
 Additionally, specific tests apply based on what's modified.
 
+### Windows and macOS
+
+The release also builds for Windows and macOS (`.github/workflows/release.yml`), where code
+behind `cfg(windows)` or `cfg(target_os = "macos")` compiles that Linux never sees. CI's
+`windows` and `macos` jobs run clippy (`-D warnings`, every target) and the release's own
+build commands on those systems for every push: **publish a release only from a commit
+where all three CI jobs are green.**
+
+A change to platform code is linted locally for those targets before it is handed over:
+`rustup target add x86_64-pc-windows-msvc aarch64-apple-darwin x86_64-apple-darwin`, then
+`cargo clippy --target <target> --workspace --all-targets -- -D warnings`. It needs no
+linker, but the C code of two dependencies (`ring`, `zstd-sys`) wants the target's C
+headers: point `ZSTD_SYS_USE_PKG_CONFIG=1 PKG_CONFIG_ALLOW_CROSS=1` at the system zstd,
+and give clang (`CC=clang CFLAGS="--target=<target> -ffreestanding -I<stubs>"`, with
+`AR=llvm-lib` for Windows, `llvm-ar` for macOS) a folder of empty stand-ins for the few
+headers `ring` includes (`assert.h`, `string.h`, `stdlib.h`, `TargetConditionals.h`). Only
+the Rust is checked that way; the CI jobs are the real build.
+
 Changes to the model, editing, layout or the app's frame loop also run `cargo xtask bench`
 (release build) on large files, before and after; it fails when a budget is missed: from a
 key press to the new layout within 16 ms, opening within 2 s. Point it at the owner's files
