@@ -4637,6 +4637,25 @@ fn the_arrow_beside_the_count_in_switch_sets_its_length_and_loops() {
 }
 
 #[test]
+fn the_metronome_and_count_in_switches_are_kept_for_the_next_start() {
+    let mut harness = app_with(Some(testdata("basic/note_lengths.gp")));
+    harness.get_by_label("Metronome").click();
+    harness.get_by_label("Count-in").click();
+    settle(&mut harness);
+    let settings = harness.state().settings();
+    assert!(settings.metronome);
+    assert!(settings.count_in);
+    // The next start has them on again, before any song is opened.
+    let harness = app_with_settings(settings);
+    assert!(harness.state().playback().metronome());
+    assert!(harness.state().playback().count_in());
+    // Off by default.
+    let harness = app_with_settings(Settings::default());
+    assert!(!harness.state().playback().metronome());
+    assert!(!harness.state().playback().count_in());
+}
+
+#[test]
 fn file_keys_work_in_the_empty_workspace() {
     let mut harness = app_with(None);
     harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::N);

@@ -20,7 +20,7 @@ has the overview.
 | Space | Play / pause |
 | Ctrl+S | Save |
 | Ctrl+Shift+S | Save As |
-| Ctrl+N / Ctrl+O | New song / open a file |
+| Ctrl+N / Ctrl+O | New song / open files (several at once, each in its own tab) |
 | Ctrl+, | Settings |
 | Ctrl+Q | Quit (asks about unsaved changes) |
 | Shift+H | History |
@@ -146,7 +146,8 @@ gscore-cli play testdata/basic/note_lengths.gp --port FLUID
 Bends and slides use a borrowed MIDI channel per note, so a bend does not move the rest of
 the chord. What playback does not do yet is in `docs/gaps.md`.
 
-The metronome and the count-in are switched in the toolbar; Settings › Metronome sets the
+The metronome and the count-in are switched in the toolbar (the switches stay as they were
+left for the next start); Settings › Metronome sets the
 click's volume and sound, the count-in's length (1 to 4 bars) and whether a loop is counted
 in again each time it starts over. The built-in synthesizer plays its own click; a MIDI
 output gets General MIDI's metronome notes. Play with a selection plays it; with Loop on,

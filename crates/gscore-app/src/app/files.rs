@@ -471,11 +471,16 @@ impl GuitarScoreApp {
         let was_opening = self.tasks.open_progress().is_some();
         for event in self.tasks.poll() {
             match event {
-                Event::Picked(Some(picked)) => {
-                    let path = self.tasks.remember_picked(&picked);
-                    self.open(path, ctx);
+                Event::Picked { files, problem } => {
+                    // Each in its own tab, one after the other (`open` queues them).
+                    for picked in &files {
+                        let path = self.tasks.remember_picked(picked);
+                        self.open(path, ctx);
+                    }
+                    if let Some(problem) = problem {
+                        self.notice = Some(problem);
+                    }
                 }
-                Event::Picked(None) => {}
                 Event::Opened { path, result } => match result {
                     Ok(opened) => {
                         let recent = path.clone();
