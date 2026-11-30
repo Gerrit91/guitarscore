@@ -16,17 +16,19 @@
 //! embedded in the program; the format is little endian:
 //!
 //! ```text
-//! "GSPK" u16 version (2) u32 direct rate u32 loop rate f32 loop top Hz
+//! "GSPK" u16 version (3) u32 direct rate u32 loop rate f32 loop top Hz
 //! u8 strings, each: f32 open Hz, u8 entries, each:
-//!   u8 fret, f32 velocity (0-1), f32 loop scale, u32 loop length, i16 * length,
-//!   f32 direct scale, u32 direct length, i16 * length
+//!   u8 fret, f32 velocity (0-1), loop snippet, direct snippet
 //! ```
 //!
-//! Version 1 has no loop top: its sets were cut at [`LOOP_TOP`].
+//! A snippet is coded losslessly (`sample_code`). Version 2 kept each as f32 scale,
+//! u32 length, i16 * length; version 1 also has no loop top: its sets were cut at
+//! [`LOOP_TOP`].
 
 use std::sync::{Arc, Mutex};
 
 use crate::filters::Biquad;
+use crate::sample_code;
 
 /// How long before the note a recorded pluck starts, in seconds.
 pub const PRE_SECONDS: f32 = 0.04;
@@ -48,7 +50,7 @@ pub const NEUTRAL_TONE: f32 = 12_000.0;
 pub const NEUTRAL_RESONANCE: f32 = 0.5;
 
 const MAGIC: &[u8; 4] = b"GSPK";
-const VERSION: u16 = 2;
+const VERSION: u16 = 3;
 
 /// The recorded pluck sets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -209,8 +211,8 @@ impl PluckFile {
             for _ in 0..entry_count {
                 let fret = reader.u8()?;
                 let velocity = reader.f32()?;
-                let excitation = reader.samples()?;
-                let direct = reader.samples()?;
+                let excitation = reader.snippet(version >= 3)?;
+                let direct = reader.snippet(version >= 3)?;
                 entries.push(PluckEntry {
                     fret,
                     velocity,
@@ -231,31 +233,10 @@ impl PluckFile {
     }
 }
 
-/// Samples as a scale and 16-bit values (the loudest at full scale).
+/// Appends `samples`, coded losslessly as 16-bit values and a scale.
 pub(crate) fn encode_samples(out: &mut Vec<u8>, samples: &[f32]) {
-    let peak = samples
-        .iter()
-        .filter(|x| x.is_finite())
-        .fold(0.0_f32, |peak, x| peak.max(x.abs()));
-    let scale = if peak > 0.0 {
-        peak / f32::from(i16::MAX)
-    } else {
-        1.0
-    };
-    out.extend_from_slice(&scale.to_le_bytes());
-    out.extend_from_slice(&u32::try_from(samples.len()).unwrap_or(0).to_le_bytes());
-    for sample in samples.iter().take(u32::MAX as usize) {
-        let value = if sample.is_finite() {
-            (sample / scale)
-                .round()
-                .clamp(f32::from(i16::MIN), f32::from(i16::MAX))
-        } else {
-            0.0
-        };
-        // In range by the clamp above.
-        #[allow(clippy::cast_possible_truncation)]
-        out.extend_from_slice(&(value as i16).to_le_bytes());
-    }
+    let (scale, values) = sample_code::quantize(samples);
+    sample_code::encode(out, scale, &values);
 }
 
 pub(crate) struct Reader<'a> {
@@ -286,6 +267,18 @@ impl<'a> Reader<'a> {
     pub(crate) fn f32(&mut self) -> Option<f32> {
         let value = f32::from_le_bytes(self.take(4)?.try_into().ok()?);
         value.is_finite().then_some(value)
+    }
+
+    /// A snippet: coded losslessly, or (`coded` false: older files) as 16-bit values.
+    pub(crate) fn snippet(&mut self, coded: bool) -> Option<Vec<f32>> {
+        if !coded {
+            return self.samples();
+        }
+        let scale = self.f32()?;
+        let count = usize::try_from(self.u32()?).ok()?;
+        let length = usize::try_from(self.u32()?).ok()?;
+        let values = sample_code::decode(self.take(length)?, count)?;
+        Some(values.iter().map(|&x| f32::from(x) * scale).collect())
     }
 
     pub(crate) fn samples(&mut self) -> Option<Vec<f32>> {

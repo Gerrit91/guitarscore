@@ -36,6 +36,7 @@ mod pick;
 mod pickup;
 mod plucks;
 mod reverb;
+mod sample_code;
 mod string;
 mod string_loop;
 mod tail;

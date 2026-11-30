@@ -21,17 +21,20 @@
 //! `docs/guitar-modelling.md`):
 //!
 //! ```text
-//! "GSAR" u16 version (1) u32 rate u8 clips, each:
+//! "GSAR" u16 version (2) u32 rate u8 clips, each:
 //!   u8 kind (0 a down stroke, 1 an up stroke, 2 a single note), f32 open string Hz (a
-//!   single note's; 0 for a stroke), f32 velocity (0-1), f32 scale, u32 length, i16 * length
+//!   single note's; 0 for a stroke), f32 velocity (0-1), snippet
 //! ```
+//!
+//! The snippet is coded losslessly (`sample_code`); version 1 kept it as f32 scale,
+//! u32 length, i16 * length.
 
 use std::sync::{Arc, LazyLock, Mutex};
 
 use crate::plucks::{Reader, encode_samples};
 
 const MAGIC: &[u8; 4] = b"GSAR";
-const VERSION: u16 = 1;
+const VERSION: u16 = 2;
 
 /// What a clip of air was recorded on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -86,7 +89,11 @@ impl AirFile {
     /// Reads a file; `None` if it is not one.
     pub fn decode(bytes: &[u8]) -> Option<AirFile> {
         let mut reader = Reader { bytes, at: 0 };
-        if reader.take(4)? != MAGIC || reader.u16()? != VERSION {
+        if reader.take(4)? != MAGIC {
+            return None;
+        }
+        let version = reader.u16()?;
+        if !(1..=VERSION).contains(&version) {
             return None;
         }
         let rate = reader.u32()?;
@@ -101,7 +108,7 @@ impl AirFile {
             };
             let open = reader.f32()?;
             let velocity = reader.f32()?;
-            let samples = reader.samples()?;
+            let samples = reader.snippet(version >= 2)?;
             clips.push(AirClip {
                 kind,
                 open,
