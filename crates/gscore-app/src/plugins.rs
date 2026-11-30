@@ -276,10 +276,11 @@ mod native {
         }
 
         /// Every folder searched for plugins: the user's first, then the standard ones.
+        /// A test binary searches only the folders it was given: what the machine running
+        /// it has installed must not change what a test sees (the bus windows' Plugin
+        /// choice was enabled on a machine with plugins, greyed on CI's, 2026-11-30).
         pub(crate) fn search_dirs(&self) -> Vec<PathBuf> {
-            let mut dirs = self.folders.clone();
-            dirs.extend(gscore_plugin::default_dirs());
-            dirs
+            search_dirs(&self.folders, !gscore_audio::in_test_binary())
         }
 
         /// The engine's block for `block`, or `None` while plugins are off. A block
@@ -525,21 +526,34 @@ mod native {
         installed
     }
 
+    /// `folders` (the user's), then the standard plugin folders when `standard`.
+    fn search_dirs(folders: &[PathBuf], standard: bool) -> Vec<PathBuf> {
+        let mut dirs = folders.to_vec();
+        if standard {
+            dirs.extend(gscore_plugin::default_dirs());
+        }
+        dirs
+    }
+
     #[cfg(test)]
     mod tests {
         use super::*;
 
         #[test]
         fn the_users_folders_come_before_the_standard_ones() {
-            let mut plugins = Plugins::default();
-            plugins.set_folders(vec![PathBuf::from("/my/plugins")]);
-            let dirs = plugins.search_dirs();
+            let mine = vec![PathBuf::from("/my/plugins")];
+            let dirs = search_dirs(&mine, true);
             assert_eq!(dirs.first(), Some(&PathBuf::from("/my/plugins")));
             assert!(
                 dirs.len() > 1,
                 "the standard folders follow: {}",
                 dirs.len()
             );
+            // A test searches only the folders it was given (what this machine has
+            // installed must not change what a test sees).
+            let mut plugins = Plugins::default();
+            plugins.set_folders(mine);
+            assert_eq!(plugins.search_dirs(), vec![PathBuf::from("/my/plugins")]);
             // The same list twice is no change; another one looks again.
             plugins.installed = Some(Asked::Done(Found::Ready(Installed::default())));
             plugins.set_folders(vec![PathBuf::from("/my/plugins")]);
