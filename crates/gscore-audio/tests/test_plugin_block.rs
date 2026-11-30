@@ -34,6 +34,12 @@ fn test_plugin() -> Option<PathBuf> {
         .find(|path| path.exists());
     if found.is_none() {
         eprintln!("the test plugin is not built: run `cargo test --workspace`");
+        return None;
+    }
+    // It plays in the dedicated host, which only a build of `gscore-plugin` makes.
+    if let Err(reason) = gscore_plugin::remote::current_host_program() {
+        eprintln!("{reason}: run `cargo test --workspace`");
+        return None;
     }
     found
 }

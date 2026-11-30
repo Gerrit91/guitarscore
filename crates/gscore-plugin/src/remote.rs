@@ -68,6 +68,39 @@ pub fn host_program() -> Option<PathBuf> {
         .find(|path| path.is_file())
 }
 
+/// Started with this argument, the dedicated host prints [`wire_id`] and exits.
+pub const WIRE_ID_FLAG: &str = "--wire-id";
+
+/// A fingerprint of the messages between the app and a host (their code): a host built
+/// from other code answers [`WIRE_ID_FLAG`] with another (or, older, not at all).
+pub fn wire_id() -> u64 {
+    let code: [&[u8]; 2] = [include_bytes!("wire.rs"), include_bytes!("serve.rs")];
+    // FNV-1a.
+    code.iter()
+        .flat_map(|part| part.iter())
+        .fold(0xcbf2_9ce4_8422_2325, |hash: u64, &byte| {
+            (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+        })
+}
+
+/// The dedicated host program ([`host_program`]), if it is built from this code; else why
+/// not. `cargo test -p` of a package other than `gscore-plugin` does not build the host:
+/// one left from an earlier build may not read today's messages (and seems to crash).
+pub fn current_host_program() -> Result<PathBuf, String> {
+    let program = host_program().ok_or_else(|| format!("the plugin host ({HOST}) is not built"))?;
+    let output = Command::new(&program)
+        .arg(WIRE_ID_FLAG)
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .map_err(|e| format!("cannot start {}: {e}", program.display()))?;
+    if String::from_utf8_lossy(&output.stdout).trim() == wire_id().to_string() {
+        Ok(program)
+    } else {
+        Err(format!("{} is from an older build", program.display()))
+    }
+}
+
 /// Whether `exe` is a program that serves plugin requests itself when started with
 /// [`HOST_FLAG`]: the app and `gscore-cli`. A test binary has a dedicated host instead.
 fn self_serves(exe: &Path) -> bool {
