@@ -61,8 +61,21 @@ const LAMBDA: f64 = 1e-6;
 /// The overtone the local hold (see [`local_hold`]) starts from; it is full at twice it.
 const HOLD_FROM: f64 = 16.0;
 
-/// And above [`LOOP_TOP`], a share of the response's power averaged over one overtone's
-/// spacing around each frequency.
+/// Whether `set`'s takes are tuned to their nominal pitches. A take keeps the instrument's
+/// own intonation otherwise, and its recorded attack plays that far off the string it
+/// starts (owner, 2026-12-01: the steel's soft low E at fret 12, 01 bar 15, a little sharp;
+/// that take's fundamental lay 4 cents flat, others up to 13 off). The acoustics only: the
+/// electric's and the bass's takes lie as far off (up to 18 cents, one picked bass note
+/// 27), but their loop part ends at 1.2 kHz, so the string in tune carries their attack;
+/// measured, a re-cut moved their attack's overtones by at most 3 cents and made the clean
+/// electric tones 2.4 dB quieter, so their approved sets were kept.
+fn retunes(set: PluckSet) -> bool {
+    matches!(
+        set,
+        PluckSet::SteelFinger | PluckSet::SteelPick | PluckSet::NylonFinger | PluckSet::NylonPick
+    )
+}
+
 /// How far the division is held above [`LOOP_TOP`] for `set` (from the [`HOLD_FROM`]th
 /// overtone, fully from twice it): a share of the response's power averaged over one
 /// overtone's spacing around each frequency. Only the acoustics' loop parts reach that
@@ -72,18 +85,6 @@ const HOLD_FROM: f64 = 16.0;
 /// 12-17 dB between its overtones at 3-6 kHz. Held so, the steel's low E is within about
 /// 5 dB of its pickup and keeps its A string's ringing at 1-3 kHz; the nylon's noise is
 /// down 6-12 dB (its A string's faint overtones above 3 kHz go with it).
-/// Whether `set`'s takes are tuned to their nominal pitches. A take keeps the guitar's own
-/// intonation otherwise, and its recorded attack plays that far off the string it starts
-/// (owner, 2026-12-01: the steel's soft low E at fret 12, 01 bar 15, out of tune: that
-/// take was 16 cents sharp, the A string's fret 12 takes 11-13). The acoustics' sets only;
-/// the electric's and the bass's were made before and keep their takes' pitches.
-fn retunes(set: PluckSet) -> bool {
-    matches!(
-        set,
-        PluckSet::SteelFinger | PluckSet::SteelPick | PluckSet::NylonFinger | PluckSet::NylonPick
-    )
-}
-
 fn local_hold(set: PluckSet) -> f64 {
     match set {
         PluckSet::SteelFinger

@@ -8506,3 +8506,8 @@ saved sounds get their kind's style.
 - Left: the model's ringing itself, its stretch (overtones 6-8 of the steel's low E at
   fret 12: +27, +35, +43 cents against the real +23, +29, +35 from its fundamental), and
   the owner's guitar tuned about 5 cents flat against the model's exact pitch.
+- The electric's and the bass's takes checked the same way (owner: fix them too if they have
+  it): they lie up to 18 cents off (one picked bass note 27), but their loop part ends at
+  1.2 kHz and the string in tune carries their attack: the attack's overtones already
+  within about 5 cents of the ringing, a re-cut moved them by at most 3 and made the clean
+  electric tones 2.4 dB quieter. Their sets were kept; the doc of `retunes` says why.
