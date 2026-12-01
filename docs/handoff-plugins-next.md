@@ -134,6 +134,14 @@ place to look is `RemoteEffect`'s `expected/next_seq` accounting against the act
 - **P4 — a plugin as a track's instrument** (large). Not started. Needs CLAP note ports,
   note expressions for bends/slides, tempo/transport, the engine's fourth `TrackEngine`,
   saved tone state, SoundFont fallback. Builds on the host process.
+- **P7 — plugin settings as DAWs take them** (owner agreed 2026-12-02, next after the open
+  plugin branches). Now the host asks an open editor's plugin for its whole state every
+  second (`serve.rs`, `STATE_CHECK`) and each change goes into the song; Padshop changed
+  its state every second by itself (since then one undo step per plugin, `c57d1a01`).
+  DAWs instead: take the state when saving, autosaving and when the editor closes; one
+  undo step per gesture (VST3 `beginEdit`/`endEdit` on `IComponentHandler`, CLAP param
+  gesture events); a change that is no parameter only marks the song changed (VST3
+  `IComponentHandler2::setDirty`, CLAP `state.mark_dirty`).
 - **P6 — Windows/Linux scaling and release packages** (investigation). Not done: editor
   `gui.set_scale` behavior, GDK_SCALE/Xft.dpi on XWayland, per-monitor DPI on Windows,
   starting the host from the AppImage/Windows package. Needs real machines.
