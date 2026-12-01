@@ -11,8 +11,8 @@ use std::sync::Arc;
 use gscore_guitar::{
     AmpKnobs, AmpVoice, BANDS, BLOCKS, BandShape, BlockKind, BlockSettings, BusAttack, BusRatio,
     BusRelease, ChainSpec, ChorusKnobs, CompModel, CompRatio, CompressorKnobs, DelayKnobs,
-    DelayNote, DriveKnobs, EqKnobs, ImpulseKnobs, ImpulseResponse, Pickup, PluckStyle, ReverbKnobs,
-    RoomKnobs, StringModel,
+    DelayNote, DriveKind, DriveKnobs, EqKnobs, ImpulseKnobs, ImpulseResponse, Pickup, PluckStyle,
+    ReverbKnobs, RoomKnobs, StringModel,
 };
 use gscore_play::StringKind;
 
@@ -342,12 +342,8 @@ fn bus_of(code: u8) -> Result<Bus, String> {
 /// The choices of an enum, in the order their codes count.
 const PICKUPS: [Pickup; 3] = [Pickup::None, Pickup::SingleCoil, Pickup::Humbucker];
 const PLUCKS: [PluckStyle; 3] = [PluckStyle::Computed, PluckStyle::Finger, PluckStyle::Pick];
-const VOICES: [AmpVoice; 4] = [
-    AmpVoice::Clean,
-    AmpVoice::Crunch,
-    AmpVoice::Lead,
-    AmpVoice::Bass,
-];
+const VOICES: [AmpVoice; 7] = AmpVoice::ALL;
+const DRIVES: [DriveKind; 3] = DriveKind::ALL;
 const RATIOS: [CompRatio; 5] = [
     CompRatio::Four,
     CompRatio::Eight,
@@ -591,12 +587,15 @@ impl Writer {
             self.f32(value);
         }
         let DriveKnobs {
+            kind,
             drive,
             tone,
             level_db,
             tight,
+            blend,
         } = drive;
-        for value in [drive, tone, level_db, tight] {
+        self.u8(code_of(&DRIVES, &kind));
+        for value in [drive, tone, level_db, tight, blend] {
             self.f32(value);
         }
         let CompressorKnobs {
@@ -891,12 +890,15 @@ impl<'a> Reader<'a> {
             treble,
             level_db,
         };
-        let [drive, tone, level_db, tight] = self.floats()?;
+        let kind = choice_of(&DRIVES, self.u8()?, "drive kind")?;
+        let [drive, tone, level_db, tight, blend] = self.floats()?;
         let drive = DriveKnobs {
+            kind,
             drive,
             tone,
             level_db,
             tight,
+            blend,
         };
         let [
             input_db,
@@ -991,7 +993,9 @@ mod tests {
             ..ChainKnobs::default()
         };
         knobs.settings[0].drive.tight = 0.8;
-        knobs.settings[1].amp.voice = AmpVoice::Lead;
+        knobs.settings[0].drive.kind = DriveKind::BassDrive;
+        knobs.settings[0].drive.blend = 0.3;
+        knobs.settings[1].amp.voice = AmpVoice::TubeBass;
         knobs.settings[1].amp.gain = 0.77;
         knobs.settings[2].impulse.high_cut = 12_000.0;
         knobs.settings[3].bypass = true;
@@ -1095,7 +1099,20 @@ mod tests {
                 ratio
             );
         }
-        assert!(choice_of(&VOICES, 4, "amp voice").is_err());
+        for voice in VOICES {
+            assert_eq!(
+                choice_of(&VOICES, code_of(&VOICES, &voice), "amp voice").unwrap(),
+                voice
+            );
+        }
+        for kind in DRIVES {
+            assert_eq!(
+                choice_of(&DRIVES, code_of(&DRIVES, &kind), "drive kind").unwrap(),
+                kind
+            );
+        }
+        assert!(choice_of(&VOICES, 7, "amp voice").is_err());
+        assert!(choice_of(&DRIVES, 3, "drive kind").is_err());
     }
 
     #[test]

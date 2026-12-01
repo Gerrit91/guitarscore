@@ -228,6 +228,7 @@ fn a_drive_in_front_keeps_the_chug_unless_tight() {
             tone: 0.6,
             level_db: 6.0,
             tight,
+            ..DriveKnobs::default()
         };
         both[1].amp = lead;
         let out = run(&spec, &both);

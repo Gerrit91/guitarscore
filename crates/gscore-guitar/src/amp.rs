@@ -1,4 +1,5 @@
-//! A guitar or bass amp, computed: a preamp of up to three clipping stages and a tone stack. It
+//! A guitar or bass amp, computed: a preamp of up to three clipping stages and a tone stack
+//! (the amp kinds and their channels are [`AmpKind`] and [`AmpVoice`]). It
 //! plays direct, as an amp's line out would: a Cab block after it is its speaker. Nothing is captured from a real amp; the stages are what makes a tube preamp
 //! sound the way it does, simplified:
 //!
@@ -32,38 +33,121 @@ const STAGES: usize = 3;
 /// clean, and the lead had 10 dB less gain than now.
 pub(crate) const INPUT_PAD: f32 = 0.5;
 
-/// The character of the amp: how many stages clip, how hard, and how tight.
+/// The amp kinds: a guitar amp with one to three channels, or a bass amp with one.
+/// None is a capture of a real amp; each is a type of amp, made of the stages below.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum AmpKind {
+    /// A modern three-channel high-gain head: a clean channel, a crunch and a tight,
+    /// saturated lead.
+    #[default]
+    ModernHighGain,
+    /// A classic British head with one channel: open, mid-forward, from edge of breakup
+    /// to a rock lead.
+    BritishClassic,
+    /// An American clean combo with one channel: bright, scooped and clean far up.
+    AmericanClean,
+    /// A solid-state bass head: the whole low end, clean at low gain, a growl turned up.
+    SolidStateBass,
+    /// A tube bass head: warmer and rounder, it breaks up earlier into a thick growl.
+    TubeBass,
+}
+
+impl AmpKind {
+    /// The guitar amps, in the order a user interface shows them.
+    pub const GUITAR: [AmpKind; 3] = [
+        AmpKind::ModernHighGain,
+        AmpKind::BritishClassic,
+        AmpKind::AmericanClean,
+    ];
+    /// The bass amps, in the order a user interface shows them.
+    pub const BASS: [AmpKind; 2] = [AmpKind::SolidStateBass, AmpKind::TubeBass];
+
+    /// Its name.
+    pub fn label(self) -> &'static str {
+        match self {
+            AmpKind::ModernHighGain => "Modern High Gain",
+            AmpKind::BritishClassic => "British Classic",
+            AmpKind::AmericanClean => "American Clean",
+            AmpKind::SolidStateBass => "Solid-State Bass",
+            AmpKind::TubeBass => "Tube Bass",
+        }
+    }
+
+    /// Whether it is a bass amp.
+    pub fn is_bass(self) -> bool {
+        matches!(self, AmpKind::SolidStateBass | AmpKind::TubeBass)
+    }
+
+    /// Its channels (one for most amps), the first the one it starts on.
+    pub fn channels(self) -> &'static [AmpVoice] {
+        match self {
+            AmpKind::ModernHighGain => &[AmpVoice::Clean, AmpVoice::Crunch, AmpVoice::Lead],
+            AmpKind::BritishClassic => &[AmpVoice::British],
+            AmpKind::AmericanClean => &[AmpVoice::American],
+            AmpKind::SolidStateBass => &[AmpVoice::Bass],
+            AmpKind::TubeBass => &[AmpVoice::TubeBass],
+        }
+    }
+}
+
+/// One channel of an amp kind (see [`AmpKind`]): how many stages clip, how hard, how
+/// tight, and how its tone stack is voiced.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum AmpVoice {
-    /// One stage, little gain: clean until picked hard, then it breaks up a bit.
+    /// The high-gain head's clean channel. One stage, little gain: clean until picked
+    /// hard, then it breaks up a bit.
     Clean,
-    /// Two stages: the crunch of a pushed British amp.
+    /// The high-gain head's crunch channel. Two stages: a pushed, crunchy rhythm.
     #[default]
     Crunch,
-    /// Three stages, a mid push before them and a tight low end: high-gain lead and
-    /// rhythm.
+    /// The high-gain head's lead channel. Three stages, a mid push before them and a
+    /// tight low end: high-gain lead and rhythm.
     Lead,
-    /// A bass amp's preamp: one stage that keeps the whole low end (no tight cut to speak
-    /// of), a little push at the low punch, and a wide gain range from clean to growl.
+    /// The solid-state bass head: one stage that keeps the whole low end (no tight cut to
+    /// speak of), a little push at the low punch, and a wide gain range from clean to
+    /// growl.
     Bass,
+    /// The British head: two stages, an upper-mid push, a looser low end than the lead.
+    British,
+    /// The American combo: one stage that stays clean long, bright, its mids scooped.
+    American,
+    /// The tube bass head: two warm, lopsided stages that keep the lows and growl early,
+    /// its treble softer.
+    TubeBass,
 }
 
 impl AmpVoice {
-    /// Every voice, in the order a user interface shows them.
-    pub const ALL: [AmpVoice; 4] = [
+    /// Every channel of every amp kind.
+    pub const ALL: [AmpVoice; 7] = [
         AmpVoice::Clean,
         AmpVoice::Crunch,
         AmpVoice::Lead,
         AmpVoice::Bass,
+        AmpVoice::British,
+        AmpVoice::American,
+        AmpVoice::TubeBass,
     ];
 
-    /// Its name.
+    /// The amp kind it is a channel of.
+    pub fn kind(self) -> AmpKind {
+        match self {
+            AmpVoice::Clean | AmpVoice::Crunch | AmpVoice::Lead => AmpKind::ModernHighGain,
+            AmpVoice::Bass => AmpKind::SolidStateBass,
+            AmpVoice::British => AmpKind::BritishClassic,
+            AmpVoice::American => AmpKind::AmericanClean,
+            AmpVoice::TubeBass => AmpKind::TubeBass,
+        }
+    }
+
+    /// Its name: the channel's on an amp with several, else the amp's.
     pub fn label(self) -> &'static str {
         match self {
             AmpVoice::Clean => "Clean",
             AmpVoice::Crunch => "Crunch",
             AmpVoice::Lead => "Lead",
-            AmpVoice::Bass => "Bass",
+            AmpVoice::Bass | AmpVoice::British | AmpVoice::American | AmpVoice::TubeBass => {
+                self.kind().label()
+            }
         }
     }
 
@@ -81,6 +165,7 @@ impl AmpVoice {
                 // gain rises (it clips by then).
                 trim_db: 6.0,
                 trim_follow: 0.7,
+                stack: NEUTRAL_STACK,
             },
             AmpVoice::Crunch => VoiceShape {
                 tight: 90.0,
@@ -92,6 +177,7 @@ impl AmpVoice {
                 plate: 7_000.0,
                 trim_db: -8.4,
                 trim_follow: 0.0,
+                stack: NEUTRAL_STACK,
             },
             AmpVoice::Lead => VoiceShape {
                 // 160 Hz until 2026-11-22: it left a palm-muted low E (most of it its 82 Hz
@@ -107,6 +193,7 @@ impl AmpVoice {
                 plate: 6_000.0,
                 trim_db: -3.6,
                 trim_follow: 0.0,
+                stack: NEUTRAL_STACK,
             },
             // Calibrated on the owner's Quad Cortex bass preset (G800K, 2026-11-28): its
             // preamp stays clean up to about -20 dBFS peak in and then holds its output,
@@ -125,6 +212,56 @@ impl AmpVoice {
                 // bass amp turned up is fuller and growls, not much louder).
                 trim_db: 6.0,
                 trim_follow: 0.8,
+                stack: NEUTRAL_STACK,
+            },
+            AmpVoice::British => VoiceShape {
+                tight: 70.0,
+                push: (1_300.0, 5.0),
+                drive_db: (4.0, 38.0),
+                stage_gain: [1.0, 4.0, 1.0],
+                stages: 2,
+                bias: 0.12,
+                plate: 6_500.0,
+                trim_db: BRITISH_TRIM_DB,
+                trim_follow: 0.0,
+                stack: Stack {
+                    mid_hz: 900.0,
+                    mid_db: 2.0,
+                    bright_db: 0.0,
+                },
+            },
+            AmpVoice::American => VoiceShape {
+                tight: 50.0,
+                push: (2_500.0, 2.0),
+                drive_db: (0.0, 24.0),
+                stage_gain: [1.0, 1.0, 1.0],
+                stages: 1,
+                bias: 0.03,
+                plate: 11_000.0,
+                // The pad given back, and the scoop's loss on a string (about 2 dB).
+                trim_db: 8.0,
+                trim_follow: 0.75,
+                stack: Stack {
+                    mid_hz: 450.0,
+                    mid_db: -5.0,
+                    bright_db: 2.0,
+                },
+            },
+            AmpVoice::TubeBass => VoiceShape {
+                tight: 25.0,
+                push: (50.0, 3.0),
+                drive_db: (0.0, 28.0),
+                stage_gain: [1.0, 2.5, 1.0],
+                stages: 2,
+                bias: 0.2,
+                plate: 6_000.0,
+                trim_db: TUBE_BASS_TRIM_DB,
+                trim_follow: 0.7,
+                stack: Stack {
+                    mid_hz: 500.0,
+                    mid_db: 1.5,
+                    bright_db: -2.0,
+                },
             },
         }
     }
@@ -153,7 +290,32 @@ struct VoiceShape {
     trim_db: f32,
     /// ...less this share of the drive (dB for dB), for a voice that stays clean long.
     trim_follow: f32,
+    /// How the tone stack is voiced with its knobs flat.
+    stack: Stack,
 }
+
+/// The tone stack's voicing: where its Mid knob works, and what the stack does with every
+/// knob at noon (a scooped American stack, a British one with its mids forward).
+#[derive(Debug, Clone, Copy)]
+struct Stack {
+    /// The Mid knob's bell, Hz.
+    mid_hz: f32,
+    /// The bell's gain with the knob at noon, dB.
+    mid_db: f32,
+    /// The treble shelf's gain with the knob at noon, dB.
+    bright_db: f32,
+}
+
+/// A flat stack with its Mid at 700 Hz: the high-gain head's and the solid-state bass's.
+const NEUTRAL_STACK: Stack = Stack {
+    mid_hz: 700.0,
+    mid_db: 0.0,
+    bright_db: 0.0,
+};
+/// The British head at half gain about as loud as the crunch channel; the tube bass at no
+/// gain about unity, as the solid-state one (its second stage's gain taken back).
+const BRITISH_TRIM_DB: f32 = -8.0;
+const TUBE_BASS_TRIM_DB: f32 = -2.0;
 
 /// The knobs of an amp block.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -267,15 +429,29 @@ impl Amp {
         self.push = self
             .push
             .retuned(Biquad::peaking(rate, shape.push.0, 0.7, shape.push.1));
+        // The coupling between stages: 30 Hz, or for a voice that keeps the lows (a bass
+        // amp's) 10 Hz, so a low B passes its second stage.
+        let couple = if shape.tight < 30.0 { 10.0 } else { 30.0 };
         for stage in &mut self.stages {
-            stage.couple = stage.couple.retuned(Biquad::highpass(fast, 30.0, 0.5));
+            stage.couple = stage.couple.retuned(Biquad::highpass(fast, couple, 0.5));
             stage.plate = stage.plate.retuned(Biquad::lowpass(fast, shape.plate, 0.6));
         }
         let [bass, mid, treble] = &mut self.tone;
         let tone_db = |knob: f32| (knob.clamp(0.0, 1.0) - 0.5) * 24.0;
         *bass = bass.retuned(Biquad::shelf(rate, 120.0, tone_db(knobs.bass), false));
-        *mid = mid.retuned(Biquad::peaking(rate, 700.0, 0.7, tone_db(knobs.mid)));
-        *treble = treble.retuned(Biquad::shelf(rate, 3_000.0, tone_db(knobs.treble), true));
+        let stack = shape.stack;
+        *mid = mid.retuned(Biquad::peaking(
+            rate,
+            stack.mid_hz,
+            0.7,
+            tone_db(knobs.mid) + stack.mid_db,
+        ));
+        *treble = treble.retuned(Biquad::shelf(
+            rate,
+            3_000.0,
+            tone_db(knobs.treble) + stack.bright_db,
+            true,
+        ));
         self.shape = shape;
         self.knobs = knobs;
     }
@@ -418,12 +594,22 @@ mod tests {
             )[12_000..])
         });
         let db = |level: f32| 20.0 * (level / rms(&input[12_000..])).log10();
-        let [clean, crunch, lead, bass] = levels.map(db);
-        assert!(
-            bass.abs() < 3.0,
-            "a bass amp at no gain is unity: {bass:.1} dB"
-        );
+        let [clean, crunch, lead, bass, british, american, tube_bass] = levels.map(db);
+        for (name, level) in [("solid-state", bass), ("tube", tube_bass)] {
+            assert!(
+                level.abs() < 3.0,
+                "a {name} bass amp at no gain is unity: {level:.1} dB"
+            );
+        }
         assert!(clean.abs() < 3.0, "clean is unity: {clean:.1} dB");
+        assert!(
+            american.abs() < 3.0,
+            "the American is unity: {american:.1} dB"
+        );
+        assert!(
+            american < british && british < lead,
+            "{american:.1} {british:.1} {lead:.1} dB"
+        );
         assert!(
             clean < crunch && crunch < lead && lead < 36.0,
             "{clean:.1} {crunch:.1} {lead:.1} dB"
@@ -448,13 +634,17 @@ mod tests {
             );
             20.0 * (tone(&out[48_000..], frequency) / 0.01).log10()
         };
-        let mids = gain_at(500.0, AmpVoice::Bass);
+        for voice in [AmpVoice::Bass, AmpVoice::TubeBass] {
+            let mids = gain_at(500.0, voice);
+            for low in [31.0, 41.0] {
+                let bass = gain_at(low, voice);
+                assert!(
+                    (bass - mids).abs() < 2.5,
+                    "{voice:?} {low} Hz: {bass:.1} against {mids:.1} dB"
+                );
+            }
+        }
         for low in [31.0, 41.0] {
-            let bass = gain_at(low, AmpVoice::Bass);
-            assert!(
-                (bass - mids).abs() < 2.5,
-                "{low} Hz: {bass:.1} against {mids:.1} dB"
-            );
             let lead = gain_at(low, AmpVoice::Lead) - gain_at(500.0, AmpVoice::Lead);
             assert!(lead < -10.0, "the lead voice cuts {low} Hz: {lead:.1} dB");
         }
@@ -475,6 +665,55 @@ mod tests {
         };
         assert!(distortion(0.05) < 0.02, "soft: {}", distortion(0.05));
         assert!(distortion(0.5) > 0.1, "hard: {}", distortion(0.5));
+    }
+
+    #[test]
+    fn every_channel_belongs_to_one_amp_and_bass_amps_have_one() {
+        let mut channels: Vec<AmpVoice> = AmpKind::GUITAR
+            .iter()
+            .chain(&AmpKind::BASS)
+            .flat_map(|kind| kind.channels().iter().copied())
+            .collect();
+        for voice in AmpVoice::ALL {
+            assert_eq!(
+                voice
+                    .kind()
+                    .channels()
+                    .iter()
+                    .filter(|v| **v == voice)
+                    .count(),
+                1
+            );
+        }
+        channels.sort_by_key(|voice| AmpVoice::ALL.iter().position(|v| v == voice));
+        assert_eq!(channels, AmpVoice::ALL);
+        for kind in AmpKind::GUITAR {
+            assert!(!kind.is_bass() && (1..=3).contains(&kind.channels().len()));
+        }
+        for kind in AmpKind::BASS {
+            assert!(kind.is_bass() && kind.channels().len() == 1, "{kind:?}");
+        }
+        assert_eq!(AmpKind::ModernHighGain.channels().len(), 3);
+    }
+
+    #[test]
+    fn the_american_stays_clean_longer_than_the_british() {
+        let input = sine(220.0, 0.06, 24_000);
+        let at = |voice| {
+            let out = run(
+                AmpKnobs {
+                    voice,
+                    ..AmpKnobs::default()
+                },
+                &input,
+            );
+            let tail = &out[12_000..];
+            let harmonics: f32 = (2..8).map(|h| tone(tail, 220.0 * h as f32)).sum();
+            harmonics / tone(tail, 220.0).max(1e-9)
+        };
+        let (american, british) = (at(AmpVoice::American), at(AmpVoice::British));
+        assert!(american < 0.1, "American at half gain: {american}");
+        assert!(british > 3.0 * american, "{british} against {american}");
     }
 
     #[test]

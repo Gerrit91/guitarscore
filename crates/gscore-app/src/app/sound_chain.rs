@@ -1109,7 +1109,7 @@ fn side_by_side<R>(ui: &mut egui::Ui, narrow: bool, add: impl FnOnce(&mut egui::
 /// What a Copy in a chain's menu put on the app's clipboard: one block or the whole chain.
 #[derive(Debug, Clone)]
 pub(super) enum SoundClip {
-    Block(BlockSetting),
+    Block(Box<BlockSetting>),
     Chain(Box<ChainSetting>),
 }
 
@@ -1958,7 +1958,7 @@ pub(super) fn board(
                         )
                         .clicked()
                     {
-                        actions.copy = Some(SoundClip::Block(block.clone()));
+                        actions.copy = Some(SoundClip::Block(Box::new(block.clone())));
                         ui.close();
                     }
                     if menu_row(
@@ -3485,7 +3485,7 @@ impl GuitarScoreApp {
                                         .and_then(|place| chain.blocks.get(place))
                                         .filter(|block| block.choice != BlockChoice::Empty)
                                 {
-                                    actions.copy = Some(SoundClip::Block(block.clone()));
+                                    actions.copy = Some(SoundClip::Block(Box::new(block.clone())));
                                 }
                                 if actions.copy_chain {
                                     actions.copy = Some(SoundClip::Chain(Box::new(chain.clone())));
@@ -3502,7 +3502,7 @@ impl GuitarScoreApp {
                                             {
                                                 let mut changed = chain.clone();
                                                 if let Some(slot) = changed.blocks.get_mut(place) {
-                                                    *slot = block.clone();
+                                                    *slot = (**block).clone();
                                                 }
                                                 actions.chain = Some(changed);
                                                 window.selected = place.saturating_add(1);
@@ -3516,7 +3516,7 @@ impl GuitarScoreApp {
                                 {
                                     let mut changed = chain.clone();
                                     if let Some(slot) = changed.blocks.get_mut(place) {
-                                        *slot = block.clone();
+                                        *slot = (**block).clone();
                                     }
                                     actions.chain = Some(changed);
                                     window.selected = place.saturating_add(1);

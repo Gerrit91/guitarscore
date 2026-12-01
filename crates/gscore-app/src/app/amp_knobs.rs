@@ -1,51 +1,134 @@
-//! The knobs of an amp block in the Sound chain window (its voice, chosen by clicking its
-//! name, then Gain, the tone stack and the output level as round knobs), of a
-//! drive pedal, and of a compressor (its type, then that type's switches and knobs, and
+//! The knobs of an amp block in the Sound chain window (its kind, guitar amps above bass
+//! amps, and the channel of an amp with several, chosen by clicking their names, then Gain,
+//! the tone stack and the output level as round knobs), of a drive pedal (its kind, grouped
+//! the same way, then its knobs), and of a compressor (its type, then that type's switches and knobs, and
 //! its gain-reduction meter). The EQ's own editor is in [`super::eq_editor`].
 
 use egui::{Align2, FontId, Rect, RichText, Sense, Stroke, pos2, vec2};
 use gscore_audio::{SPECTRUM_BANDS, SPECTRUM_FLOOR_DB, SPECTRUM_TOP_DB};
-use gscore_guitar::knob_ranges;
+use gscore_guitar::{AmpKind, DriveKind, knob_ranges};
 
 use crate::app::string_sound::round_knob;
 use crate::app::style;
 use crate::chain_settings::{
     AmpVoiceSetting, BlockSetting, BusAttackSetting, BusRatioSetting, BusReleaseSetting,
-    CompModelSetting, CompRatioSetting,
+    CompModelSetting, CompRatioSetting, DriveKindSetting,
 };
 
-/// What each voice is, for its tooltip.
-fn voice_tip(voice: AmpVoiceSetting) -> &'static str {
-    match voice {
-        AmpVoiceSetting::Clean => "One stage, little gain: clean until picked hard.",
-        AmpVoiceSetting::Crunch => "Two stages: the crunch of a pushed British amp.",
-        AmpVoiceSetting::Lead => {
-            "Three stages, pushed mids and a tight low end: high-gain lead and rhythm."
+/// What each amp kind is, for its tooltip.
+fn amp_tip(kind: AmpKind) -> &'static str {
+    match kind {
+        AmpKind::ModernHighGain => {
+            "A modern three-channel high-gain head: Clean, a pushed Crunch, and a tight, \
+             saturated Lead for heavy rhythm and solos."
         }
-        AmpVoiceSetting::Bass => {
-            "A bass amp: the whole low end, clean at low gain, a growl when turned up."
+        AmpKind::BritishClassic => {
+            "A classic British head with one channel: open and mid-forward, from the edge of \
+             breakup to a rock lead as the gain goes up."
+        }
+        AmpKind::AmericanClean => {
+            "An American clean combo with one channel: bright and scooped, clean far up; it \
+             breaks up only when turned up and picked hard."
+        }
+        AmpKind::SolidStateBass => {
+            "A solid-state bass head: the whole low end, clean at low gain, a growl when \
+             turned up."
+        }
+        AmpKind::TubeBass => {
+            "A tube bass head: warmer and rounder, softer treble; it breaks up earlier into a \
+             thick growl."
         }
     }
 }
 
-/// The amp's voice and knobs; whether anything changed.
-pub(super) fn amp_knobs(ui: &mut egui::Ui, block: &mut BlockSetting) -> bool {
-    let mut changed = false;
-    // The voices as one segment row, above the knobs.
-    let items: Vec<(&str, &str, &str, bool)> = AmpVoiceSetting::ALL
+/// What each channel of the high-gain head is, for its tooltip.
+fn channel_tip(voice: AmpVoiceSetting) -> &'static str {
+    match voice {
+        AmpVoiceSetting::Clean => "One stage, little gain: clean until picked hard.",
+        AmpVoiceSetting::Crunch => "Two stages: a pushed, crunchy rhythm.",
+        AmpVoiceSetting::Lead => {
+            "Three stages, pushed mids and a tight low end: high-gain lead and rhythm."
+        }
+        other => amp_tip(other.kind()),
+    }
+}
+
+/// The kinds of one group (guitar or bass) as a segment column under a small heading; the
+/// kind clicked, if any. `chosen` is highlighted when it is in the group.
+fn kind_column<T: Copy + PartialEq>(
+    ui: &mut egui::Ui,
+    heading: &str,
+    kinds: &[T],
+    chosen: T,
+    describe: impl Fn(T) -> (&'static str, &'static str),
+) -> Option<T> {
+    ui.label(RichText::new(heading).small().weak());
+    let items: Vec<(&str, &str, &str, bool)> = kinds
         .iter()
-        .map(|voice| (voice.label(), voice.label(), voice_tip(*voice), true))
+        .map(|kind| {
+            let (label, tip) = describe(*kind);
+            (label, label, tip, true)
+        })
         .collect();
-    let chosen = AmpVoiceSetting::ALL
+    let at = kinds
         .iter()
-        .position(|voice| *voice == block.voice)
-        .unwrap_or(0);
-    if let Some(index) = super::tiles::segments_with_tips_vertical(ui, &items, chosen)
-        && let Some(voice) = AmpVoiceSetting::ALL.get(index)
+        .position(|kind| *kind == chosen)
+        .unwrap_or(usize::MAX);
+    super::tiles::segments_with_tips_vertical(ui, &items, at)
+        .and_then(|index| kinds.get(index).copied())
+}
+
+/// The amp kinds, guitar amps above bass amps, and the chosen amp's channels when it has
+/// several; whether the voice changed.
+fn amp_choice(ui: &mut egui::Ui, block: &mut BlockSetting) -> bool {
+    let kind = block.voice.kind();
+    let mut picked = None;
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = 2.0;
+        let describe = |kind: AmpKind| (kind.label(), amp_tip(kind));
+        picked = kind_column(ui, "Guitar amps", &AmpKind::GUITAR, kind, describe);
+        ui.add_space(4.0);
+        picked = kind_column(ui, "Bass amps", &AmpKind::BASS, kind, describe).or(picked);
+    });
+    let mut changed = false;
+    if let Some(new) = picked
+        && new != kind
+        && let Some(first) = new.channels().first()
     {
-        block.voice = *voice;
+        block.voice = AmpVoiceSetting::of(*first);
         changed = true;
     }
+    let channels = block.voice.kind().channels();
+    if channels.len() > 1 {
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 2.0;
+            ui.label(RichText::new("Channel").small().weak());
+            let items: Vec<(&str, &str, &str, bool)> = channels
+                .iter()
+                .map(|voice| {
+                    let setting = AmpVoiceSetting::of(*voice);
+                    (voice.label(), voice.label(), channel_tip(setting), true)
+                })
+                .collect();
+            let at = channels
+                .iter()
+                .position(|voice| *voice == block.voice.voice())
+                .unwrap_or(0);
+            if let Some(index) = super::tiles::segments_with_tips_vertical(ui, &items, at)
+                && let Some(voice) = channels.get(index)
+            {
+                let voice = AmpVoiceSetting::of(*voice);
+                changed |= voice != block.voice;
+                block.voice = voice;
+            }
+        });
+    }
+    changed
+}
+
+/// The amp's kind, channel and knobs; whether anything changed.
+pub(super) fn amp_knobs(ui: &mut egui::Ui, block: &mut BlockSetting) -> bool {
+    let mut changed = amp_choice(ui, block);
     ui.add_space(4.0);
     let knobs: [(&mut f32, &str, &str); 4] = [
         (
@@ -86,9 +169,54 @@ pub(super) fn amp_knobs(ui: &mut egui::Ui, block: &mut BlockSetting) -> bool {
     changed
 }
 
-/// A drive pedal's knobs; whether anything changed.
+/// What each drive pedal is, for its tooltip.
+fn drive_tip(kind: DriveKindSetting) -> &'static str {
+    match kind {
+        DriveKindSetting::Overdrive => {
+            "A mid-hump overdrive: warm and mild on its own, the clean lows beside it; in front \
+             of a high-gain amp, Drive low and Level up tightens it."
+        }
+        DriveKindSetting::Distortion => {
+            "A hard-clipping distortion: thick and compressed, nothing clean past it. Tone is a \
+             lowpass after the clipping."
+        }
+        DriveKindSetting::BassDrive => {
+            "A modern bass drive: the bass's low end stays clean, blended with a bright, hard \
+             growl of what lies above Tight (the low mids and the strings' clank)."
+        }
+    }
+}
+
+/// A drive pedal's kind and knobs; whether anything changed.
 pub(super) fn drive_knobs(ui: &mut egui::Ui, block: &mut BlockSetting) -> bool {
-    let mut changed = round_knob(
+    let current = block.drive_kind.kind();
+    let mut picked = None;
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = 2.0;
+        let describe = |kind: DriveKind| (kind.label(), drive_tip(DriveKindSetting::of(kind)));
+        picked = kind_column(ui, "Guitar pedals", &DriveKind::GUITAR, current, describe);
+        ui.add_space(4.0);
+        picked = kind_column(ui, "Bass pedals", &DriveKind::BASS, current, describe).or(picked);
+    });
+    let mut changed = false;
+    if let Some(kind) = picked
+        && kind != current
+    {
+        block.drive_kind = DriveKindSetting::of(kind);
+        changed = true;
+    }
+    let kind = block.drive_kind.kind();
+    let drive_tip = match kind {
+        DriveKind::Overdrive => {
+            "How hard the pedal clips what lies above Tight's low cut (the lows below it pass \
+             clean). In front of a lead amp keep it low and raise Level."
+        }
+        DriveKind::Distortion => "How hard the pedal clips: from a gritty edge to a thick fuzz.",
+        DriveKind::BassDrive => {
+            "How hard the growl clips: what lies above Tight, made brighter first (the clank)."
+        }
+    };
+    changed |= round_knob(
         ui,
         &mut block.drive,
         knob_ranges::AMP,
@@ -96,10 +224,38 @@ pub(super) fn drive_knobs(ui: &mut egui::Ui, block: &mut BlockSetting) -> bool {
         "",
         0.3,
         false,
-        "How hard the pedal clips what lies above Tight's low cut (the lows below it pass \
-         clean). In front of a lead amp keep it low and raise Level.",
+        drive_tip,
     )
     .changed;
+    if kind.has_blend() {
+        changed |= round_knob(
+            ui,
+            &mut block.drive_blend,
+            knob_ranges::AMP,
+            "Blend",
+            "",
+            0.5,
+            false,
+            "The clean bass against the growl: 0 the clean bass alone, 1 the growl alone. \
+             The low end of the clean half stays whole.",
+        )
+        .changed;
+    }
+    let tight_tip = match kind {
+        DriveKind::Overdrive => {
+            "How much of the low end stays out of the clipping: 1 tight, the classic pedal \
+             (only the mids and highs are driven: a tight but thin chug); 0 loose, the low \
+             mids and the chug's body are driven too."
+        }
+        DriveKind::Distortion => {
+            "How much of the low end is cut before the clipping: 1 tight and focused, 0 loose \
+             and woolly."
+        }
+        DriveKind::BassDrive => {
+            "Where the growl starts: up, only the upper mids and the clank growl; down, the low \
+             mids growl too."
+        }
+    };
     changed |= round_knob(
         ui,
         &mut block.drive_tight,
@@ -108,9 +264,7 @@ pub(super) fn drive_knobs(ui: &mut egui::Ui, block: &mut BlockSetting) -> bool {
         "",
         0.5,
         false,
-        "How much of the low end stays out of the clipping: 1 tight, the classic pedal (only \
-         the mids and highs are driven: a tight but thin chug); 0 loose, the low mids and the \
-         chug's body are driven too.",
+        tight_tip,
     )
     .changed;
     changed |= round_knob(
@@ -121,7 +275,11 @@ pub(super) fn drive_knobs(ui: &mut egui::Ui, block: &mut BlockSetting) -> bool {
         "",
         0.5,
         false,
-        "The pedal's tone: 0 dark, 1 bright.",
+        if kind.has_blend() {
+            "The growl's tone: 0 dark, 1 bright (the clean bass is not touched)."
+        } else {
+            "The pedal's tone: 0 dark, 1 bright."
+        },
     )
     .changed;
     changed |= round_knob(

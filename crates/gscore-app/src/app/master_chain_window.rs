@@ -153,7 +153,7 @@ impl GuitarScoreApp {
                             && let Some(SoundClip::Block(block)) = &clipboard
                             && let Some(slot) = chain.blocks.get_mut(place)
                         {
-                            *slot = block.clone();
+                            *slot = (**block).clone();
                             changed = true;
                             window.selected = place.saturating_add(1);
                         }

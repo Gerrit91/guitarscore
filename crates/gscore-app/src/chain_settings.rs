@@ -5,9 +5,9 @@
 use std::path::PathBuf;
 
 use gscore_guitar::{
-    AmpKnobs, AmpVoice, BANDS, BLOCKS, BandShape, BlockSettings, BusAttack, BusRatio, BusRelease,
-    CompModel, CompRatio, CompressorKnobs, DelayKnobs, DelayNote, DriveKnobs, EqKnobs,
-    ImpulseKnobs, LENGTH_RANGE, ReverbKnobs, RoomKnobs,
+    AmpKind, AmpKnobs, AmpVoice, BANDS, BLOCKS, BandShape, BlockSettings, BusAttack, BusRatio,
+    BusRelease, CompModel, CompRatio, CompressorKnobs, DelayKnobs, DelayNote, DriveKind,
+    DriveKnobs, EqKnobs, ImpulseKnobs, LENGTH_RANGE, ReverbKnobs, RoomKnobs,
 };
 use gscore_play::StringKind;
 use serde::{Deserialize, Serialize};
@@ -188,7 +188,9 @@ impl From<DelayNote> for DelayNoteSetting {
     }
 }
 
-/// An amp's voice as the settings file keeps it.
+/// An amp's voice as the settings file keeps it: one channel of one amp kind. The names
+/// written before the amp kinds existed (`clean`, `crunch`, `lead`: the high-gain head's
+/// channels; `bass`: the solid-state bass head) still mean the same.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum AmpVoiceSetting {
@@ -197,15 +199,21 @@ pub enum AmpVoiceSetting {
     Crunch,
     Lead,
     Bass,
+    British,
+    American,
+    TubeBass,
 }
 
 impl AmpVoiceSetting {
-    /// Every voice, in the order the chain window shows them.
-    pub const ALL: [AmpVoiceSetting; 4] = [
+    /// Every voice.
+    pub const ALL: [AmpVoiceSetting; 7] = [
         AmpVoiceSetting::Clean,
         AmpVoiceSetting::Crunch,
         AmpVoiceSetting::Lead,
         AmpVoiceSetting::Bass,
+        AmpVoiceSetting::British,
+        AmpVoiceSetting::American,
+        AmpVoiceSetting::TubeBass,
     ];
 
     /// The engine's voice.
@@ -215,12 +223,70 @@ impl AmpVoiceSetting {
             AmpVoiceSetting::Crunch => AmpVoice::Crunch,
             AmpVoiceSetting::Lead => AmpVoice::Lead,
             AmpVoiceSetting::Bass => AmpVoice::Bass,
+            AmpVoiceSetting::British => AmpVoice::British,
+            AmpVoiceSetting::American => AmpVoice::American,
+            AmpVoiceSetting::TubeBass => AmpVoice::TubeBass,
         }
+    }
+
+    /// The setting of an engine's voice.
+    pub fn of(voice: AmpVoice) -> Self {
+        Self::ALL
+            .into_iter()
+            .find(|setting| setting.voice() == voice)
+            .unwrap_or_default()
     }
 
     /// Its name.
     pub fn label(self) -> &'static str {
         self.voice().label()
+    }
+
+    /// The amp it is a channel of.
+    pub fn kind(self) -> AmpKind {
+        self.voice().kind()
+    }
+}
+
+/// A drive pedal's kind as the settings file keeps it (a setting saved before the kinds
+/// existed is the overdrive).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum DriveKindSetting {
+    #[default]
+    Overdrive,
+    Distortion,
+    BassDrive,
+}
+
+impl DriveKindSetting {
+    /// Every kind.
+    pub const ALL: [DriveKindSetting; 3] = [
+        DriveKindSetting::Overdrive,
+        DriveKindSetting::Distortion,
+        DriveKindSetting::BassDrive,
+    ];
+
+    /// The engine's kind.
+    pub fn kind(self) -> DriveKind {
+        match self {
+            DriveKindSetting::Overdrive => DriveKind::Overdrive,
+            DriveKindSetting::Distortion => DriveKind::Distortion,
+            DriveKindSetting::BassDrive => DriveKind::BassDrive,
+        }
+    }
+
+    /// The setting of an engine's kind.
+    pub fn of(kind: DriveKind) -> Self {
+        Self::ALL
+            .into_iter()
+            .find(|setting| setting.kind() == kind)
+            .unwrap_or_default()
+    }
+
+    /// Its name.
+    pub fn label(self) -> &'static str {
+        self.kind().label()
     }
 }
 
@@ -488,6 +554,10 @@ pub struct BlockSetting {
     /// setting saved before Tight existed gets its default (the struct's default).
     pub tone: f32,
     pub drive_tight: f32,
+    /// A drive pedal's kind, and the bass drive's Blend (a setting saved before them: the
+    /// overdrive, the Blend at noon).
+    pub drive_kind: DriveKindSetting,
+    pub drive_blend: f32,
     /// A compressor's input drive and its attack and release times (ms); its output level
     /// is `gain_db`, its dry/compressed blend `mix`.
     pub input_db: f32,
@@ -674,6 +744,8 @@ impl BlockSetting {
             treble: amp.treble,
             tone: DriveKnobs::default().tone,
             drive_tight: DriveKnobs::default().tight,
+            drive_kind: DriveKindSetting::default(),
+            drive_blend: DriveKnobs::default().blend,
             input_db: CompressorKnobs::default().input_db,
             attack_ms: CompressorKnobs::default().attack_ms,
             release_ms: CompressorKnobs::default().release_ms,
@@ -750,6 +822,8 @@ impl BlockSetting {
                 tone: self.tone,
                 level_db: self.gain_db,
                 tight: self.drive_tight,
+                kind: self.drive_kind.kind(),
+                blend: self.drive_blend,
             },
             compressor: CompressorKnobs {
                 input_db: self.input_db,
@@ -991,6 +1065,49 @@ mod tests {
         assert!(text.contains("\"voice\":\"lead\""), "{text}");
         let back: StringChains = serde_json::from_str(&text).unwrap();
         assert_eq!(back, chains);
+    }
+
+    #[test]
+    fn amp_voices_saved_before_the_kinds_mean_the_same_and_new_ones_come_back() {
+        let voice = |name: &str| -> AmpVoiceSetting {
+            serde_json::from_value(serde_json::json!(name)).unwrap()
+        };
+        for (name, kind) in [
+            ("clean", AmpKind::ModernHighGain),
+            ("crunch", AmpKind::ModernHighGain),
+            ("lead", AmpKind::ModernHighGain),
+            ("bass", AmpKind::SolidStateBass),
+        ] {
+            assert_eq!(voice(name).kind(), kind, "{name}");
+        }
+        for setting in AmpVoiceSetting::ALL {
+            assert_eq!(AmpVoiceSetting::of(setting.voice()), setting);
+            let text = serde_json::to_value(setting).unwrap();
+            assert_eq!(
+                serde_json::from_value::<AmpVoiceSetting>(text).unwrap(),
+                setting
+            );
+        }
+        assert_eq!(voice("tube_bass").voice(), AmpVoice::TubeBass);
+    }
+
+    #[test]
+    fn a_drive_saved_before_the_kinds_is_the_overdrive_and_a_bass_drive_keeps_its_blend() {
+        let mut drive = BlockSetting::of(BlockChoice::Drive);
+        drive.drive_kind = DriveKindSetting::BassDrive;
+        drive.drive_blend = 0.7;
+        let mut value = serde_json::to_value(&drive).unwrap();
+        assert_eq!(value["drive_kind"], serde_json::json!("bass_drive"));
+        let back: BlockSetting = serde_json::from_value(value.clone()).unwrap();
+        let knobs = back.knobs().drive;
+        assert_eq!((knobs.kind, knobs.blend), (DriveKind::BassDrive, 0.7));
+        let object = value.as_object_mut().unwrap();
+        let _ = object.remove("drive_kind");
+        let _ = object.remove("drive_blend");
+        let older: BlockSetting = serde_json::from_value(value).unwrap();
+        let knobs = older.knobs().drive;
+        assert_eq!(knobs.kind, DriveKind::Overdrive);
+        assert_eq!(knobs.blend, DriveKnobs::default().blend);
     }
 
     #[test]
