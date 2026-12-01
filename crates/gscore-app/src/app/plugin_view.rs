@@ -43,6 +43,15 @@ impl PluginPanel {
     }
 }
 
+/// The undo step a plugin's last settings report made or continued: in tab `tab`, the
+/// step `id`, from the block at `owner`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct PluginStateStep {
+    tab: usize,
+    owner: Owner,
+    id: u64,
+}
+
 /// What the view changed.
 #[derive(Debug, Default)]
 pub(super) struct PluginEdit {
@@ -61,96 +70,137 @@ pub(super) struct PluginEdit {
 }
 
 impl GuitarScoreApp {
-    /// Settings changed in the plugins' own editors: each goes into its track's tone (one
-    /// undo step), the running plugin kept as it is.
+    /// Settings changed in the plugins' own editors: each goes into its track's tone, the
+    /// running plugin kept as it is. One undo step per plugin while nothing else is
+    /// edited: a report that follows the same plugin's last one continues its step
+    /// (2026-12-01: Padshop reported new settings every second its editor was open, each
+    /// its own step, and flooded the history).
     pub(super) fn take_plugin_states(&mut self) {
-        for (owner, state) in self.playback.plugins().take_states() {
-            if let Owner::Master { place } = owner {
-                let mut chain = self.song_master_chain();
-                let Some(plugin) = chain
-                    .blocks
-                    .get_mut(place)
-                    .and_then(|block| block.plugin.as_mut())
-                else {
-                    continue;
-                };
-                let encoded = crate::base64::encode(&state);
-                if plugin.state == encoded {
-                    continue;
-                }
-                plugin.state.clone_from(&encoded);
-                plugin.values.clear();
-                self.playback.accept_master_plugin_state(place, &encoded);
-                self.set_song_master_chain(chain);
-                continue;
+        let states = self.playback.plugins().take_states();
+        self.apply_plugin_states(states);
+    }
+
+    /// [`Self::take_plugin_states`] for the reports `states` (block, its settings).
+    fn apply_plugin_states(&mut self, states: Vec<(Owner, Vec<u8>)>) {
+        for (owner, state) in states {
+            let newest = self.newest_undo_id();
+            self.plugin_state_merge = newest.is_some_and(|id| {
+                self.plugin_state_step
+                    == Some(PluginStateStep {
+                        tab: self.active,
+                        owner,
+                        id,
+                    })
+            });
+            let merging = self.plugin_state_merge;
+            self.take_plugin_state(owner, &state);
+            self.plugin_state_merge = false;
+            let after = self.newest_undo_id();
+            // A new step, or the one continued: the next report of this plugin joins it.
+            if merging || after != newest {
+                self.plugin_state_step = after.map(|id| PluginStateStep {
+                    tab: self.active,
+                    owner,
+                    id,
+                });
             }
-            if let Owner::DrumPart { track, part, place } = owner {
-                let Some(part) = DrumPart::at(part) else {
-                    continue;
-                };
-                let mut own = self.track_drum_part(track, part);
-                let Some(plugin) = own
-                    .chain
-                    .blocks
-                    .get_mut(place)
-                    .and_then(|block| block.plugin.as_mut())
-                else {
-                    continue;
-                };
-                let encoded = crate::base64::encode(&state);
-                if plugin.state == encoded {
-                    continue;
-                }
-                plugin.state.clone_from(&encoded);
-                plugin.values.clear();
-                self.playback
-                    .accept_drum_part_plugin_state(track, part.index(), place, &encoded);
-                self.set_track_drum_part(track, part, Some(own), true);
-                continue;
+        }
+    }
+
+    /// The id of the open document's newest undo step.
+    fn newest_undo_id(&self) -> Option<u64> {
+        self.tabs
+            .get(self.active)
+            .and_then(|tab| tab.document.editor().undo_ids().last())
+    }
+
+    /// One plugin's changed settings `state` into its block.
+    fn take_plugin_state(&mut self, owner: Owner, state: &[u8]) {
+        if let Owner::Master { place } = owner {
+            let mut chain = self.song_master_chain();
+            let Some(plugin) = chain
+                .blocks
+                .get_mut(place)
+                .and_then(|block| block.plugin.as_mut())
+            else {
+                return;
+            };
+            let encoded = crate::base64::encode(state);
+            if plugin.state == encoded {
+                return;
             }
-            if let Owner::Instrument { track } = owner {
-                let Some(mut plugin) = self.track_player(track).and_then(|p| p.instrument) else {
-                    continue;
-                };
-                let encoded = crate::base64::encode(&state);
-                if plugin.state == encoded {
-                    continue;
-                }
-                plugin.state.clone_from(&encoded);
-                plugin.values.clear();
-                self.playback.accept_instrument_state(track, &encoded);
-                self.set_track_instrument(track, Some(plugin));
-                continue;
-            }
-            let Owner::Track { track, place } = owner else {
-                continue;
+            plugin.state.clone_from(&encoded);
+            plugin.values.clear();
+            self.playback.accept_master_plugin_state(place, &encoded);
+            self.set_song_master_chain(chain);
+            return;
+        }
+        if let Owner::DrumPart { track, part, place } = owner {
+            let Some(part) = DrumPart::at(part) else {
+                return;
             };
-            let Some(player) = self.track_player(track) else {
-                continue;
-            };
-            let kind = match player.engine {
-                gscore_play::TrackEngine::Modelled(kind) => kind,
-                _ => player.preset_kind.unwrap_or(gscore_play::StringKind::Steel),
-            };
-            let mut tone = self.track_chain_tone(track, &player, kind);
-            let Some(plugin) = tone
+            let mut own = self.track_drum_part(track, part);
+            let Some(plugin) = own
                 .chain
                 .blocks
                 .get_mut(place)
                 .and_then(|block| block.plugin.as_mut())
             else {
-                continue;
+                return;
             };
-            let encoded = crate::base64::encode(&state);
+            let encoded = crate::base64::encode(state);
             if plugin.state == encoded {
-                continue;
+                return;
             }
-            // The settings hold every parameter: none is set apart any more.
             plugin.state.clone_from(&encoded);
             plugin.values.clear();
-            self.playback.accept_plugin_state(track, place, &encoded);
-            self.set_track_tone(track, tone);
+            self.playback
+                .accept_drum_part_plugin_state(track, part.index(), place, &encoded);
+            self.set_track_drum_part(track, part, Some(own), true);
+            return;
         }
+        if let Owner::Instrument { track } = owner {
+            let Some(mut plugin) = self.track_player(track).and_then(|p| p.instrument) else {
+                return;
+            };
+            let encoded = crate::base64::encode(state);
+            if plugin.state == encoded {
+                return;
+            }
+            plugin.state.clone_from(&encoded);
+            plugin.values.clear();
+            self.playback.accept_instrument_state(track, &encoded);
+            self.set_track_instrument(track, Some(plugin));
+            return;
+        }
+        let Owner::Track { track, place } = owner else {
+            return;
+        };
+        let Some(player) = self.track_player(track) else {
+            return;
+        };
+        let kind = match player.engine {
+            gscore_play::TrackEngine::Modelled(kind) => kind,
+            _ => player.preset_kind.unwrap_or(gscore_play::StringKind::Steel),
+        };
+        let mut tone = self.track_chain_tone(track, &player, kind);
+        let Some(plugin) = tone
+            .chain
+            .blocks
+            .get_mut(place)
+            .and_then(|block| block.plugin.as_mut())
+        else {
+            return;
+        };
+        let encoded = crate::base64::encode(state);
+        if plugin.state == encoded {
+            return;
+        }
+        // The settings hold every parameter: none is set apart any more.
+        plugin.state.clone_from(&encoded);
+        plugin.values.clear();
+        self.playback.accept_plugin_state(track, place, &encoded);
+        self.set_track_tone(track, tone);
     }
 
     /// Libraries that crashed while they were scanned go on the settings' blocklist
@@ -496,6 +546,72 @@ fn plugin_list(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_plugins_stream_of_settings_is_one_undo_step() {
+        use crate::chain_settings::PluginBlock;
+        let ctx = egui::Context::default();
+        let mut app = GuitarScoreApp::with_settings(
+            &ctx,
+            None,
+            crate::Keymap::default(),
+            None,
+            crate::Settings::default(),
+            None,
+        );
+        let song = gscore_model::testing::song(&[gscore_model::testing::GUITAR_6], 2).unwrap();
+        app.push_tab(crate::document::Document::new(
+            std::path::PathBuf::from("/tmp/pad.gp"),
+            song,
+            gscore_session::FileFormat::Gp,
+        ));
+        let steps =
+            |app: &GuitarScoreApp| app.tabs[app.active].document.editor().undo_ids().count();
+        let instrument = Owner::instrument(0);
+        app.set_track_instrument(
+            0,
+            Some(PluginBlock {
+                name: "Pad".into(),
+                ..PluginBlock::default()
+            }),
+        );
+        assert_eq!(steps(&app), 1, "the instrument chosen");
+        // A plugin reporting new settings every second (Padshop with its editor open).
+        for second in 1..=5_u8 {
+            app.apply_plugin_states(vec![(instrument, vec![second])]);
+        }
+        assert_eq!(steps(&app), 2, "its reports are one step");
+        let kept = |app: &GuitarScoreApp| {
+            app.track_player(0)
+                .and_then(|player| player.instrument)
+                .map(|plugin| plugin.state)
+        };
+        assert_eq!(
+            kept(&app),
+            Some(crate::base64::encode(&[5])),
+            "the latest kept"
+        );
+        // Another edit in between: the next report is a step of its own.
+        app.set_track_instrument(
+            0,
+            Some(PluginBlock {
+                name: "Pad 2".into(),
+                state: crate::base64::encode(&[5]),
+                ..PluginBlock::default()
+            }),
+        );
+        app.apply_plugin_states(vec![(instrument, vec![6])]);
+        assert_eq!(steps(&app), 4);
+        // Undo takes the whole stream back at once.
+        app.apply_command(gscore_edit::Command::Undo, false);
+        app.apply_command(gscore_edit::Command::Undo, false);
+        app.apply_command(gscore_edit::Command::Undo, false);
+        assert_eq!(
+            kept(&app),
+            Some(String::new()),
+            "back to before the reports"
+        );
+    }
 
     #[test]
     fn a_chosen_plugin_offers_its_editor_not_its_parameters() {

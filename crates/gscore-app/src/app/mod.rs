@@ -128,6 +128,10 @@ pub struct GuitarScoreApp {
     native_window: Option<u64>,
     /// A plugin editor asked for before its plugin ran: opened once it runs.
     pending_editor: Option<sound_chain::PendingEditor>,
+    /// The undo step the last plugin settings report went into, and whether the one being
+    /// taken now continues it (see [`Self::take_plugin_states`]).
+    plugin_state_step: Option<plugin_view::PluginStateStep>,
+    plugin_state_merge: bool,
     /// A message for the user (an error), shown in the notice bar and the status bar and
     /// dismissed by itself after a while (or at once with its button).
     notice: Option<String>,
@@ -381,6 +385,8 @@ impl GuitarScoreApp {
             tasks: Tasks::default(),
             native_window: None,
             pending_editor: None,
+            plugin_state_step: None,
+            plugin_state_merge: false,
             notice: None,
             page_scroll: None,
             notice_shown: None,

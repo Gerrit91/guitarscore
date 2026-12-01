@@ -201,9 +201,10 @@ impl GuitarScoreApp {
     }
 
     /// Whether a sound change asked to `merge` may continue the undo step before it: only
-    /// within one drag, never across two drags or a typed value.
+    /// within one drag, never across two drags or a typed value; and a plugin's settings
+    /// report that follows its last one (see [`Self::take_plugin_states`]).
     fn sound_merge(&self, merge: bool) -> bool {
-        merge && self.pointer_held
+        (merge && self.pointer_held) || self.plugin_state_merge
     }
 
     /// The sound state of `track` of the open document (`None` without one).
