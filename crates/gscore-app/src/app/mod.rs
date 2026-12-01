@@ -126,6 +126,8 @@ pub struct GuitarScoreApp {
     /// The app window's native id (an X11 window or a Win32 `HWND`), which plugin editors
     /// are kept above; `None` where there is none to give (a Wayland window, tests).
     native_window: Option<u64>,
+    /// A plugin editor asked for before its plugin ran: opened once it runs.
+    pending_editor: Option<sound_chain::PendingEditor>,
     /// A message for the user (an error), shown in the notice bar and the status bar and
     /// dismissed by itself after a while (or at once with its button).
     notice: Option<String>,
@@ -378,6 +380,7 @@ impl GuitarScoreApp {
             active: 0,
             tasks: Tasks::default(),
             native_window: None,
+            pending_editor: None,
             notice: None,
             page_scroll: None,
             notice_shown: None,
@@ -1136,6 +1139,8 @@ impl eframe::App for GuitarScoreApp {
         self.update_song_loudness(&ctx);
         // Settings changed in a plugin's own editor go into its track's tone.
         self.take_plugin_states();
+        // An editor asked for before its plugin ran opens once it runs.
+        self.open_pending_editor(&ctx);
         // A library that crashed while scanning is not opened again.
         self.collect_blocked_plugins();
         // Keep a loop of the selected measures going; a new selection turns it on.

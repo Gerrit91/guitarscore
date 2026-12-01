@@ -357,6 +357,17 @@ mod native {
             }
         }
 
+        /// Whether the block at `owner` may still start: plugins are on, no host plays it
+        /// yet and none failed (its chain has not been given to the synthesizer).
+        pub(crate) fn starting(&self, owner: Owner) -> bool {
+            self.enabled
+                && self.problem(owner).is_none()
+                && !self
+                    .controls
+                    .get(&owner)
+                    .is_some_and(|control| control.running())
+        }
+
         /// Closes it.
         pub(crate) fn close_editor(&self, owner: Owner) {
             if let Some(control) = self.controls.get(&owner) {
@@ -555,6 +566,24 @@ mod native {
         use super::*;
 
         #[test]
+        fn a_block_not_given_to_the_synthesizer_yet_is_still_starting() {
+            let mut plugins = Plugins::default();
+            let owner = Owner::track(0, 1);
+            // Plugins off: nothing starts, the editor says so.
+            assert!(!plugins.starting(owner));
+            plugins.set_enabled(true);
+            // No chain holds it yet, or one does but its host has not started.
+            assert!(plugins.starting(owner));
+            let block = PluginBlock {
+                library: PathBuf::from("/plugins/reverb.clap"),
+                id: "com.example.reverb".into(),
+                ..PluginBlock::default()
+            };
+            assert!(plugins.block_kind(&block, Some(owner)).is_some());
+            assert!(plugins.starting(owner));
+        }
+
+        #[test]
         fn the_editor_says_why_the_plugin_is_not_running() {
             assert!(not_running(false, None).contains("plugins are off"));
             assert_eq!(
@@ -743,6 +772,10 @@ mod web {
             _parent: Option<u64>,
         ) -> Result<(), String> {
             Err("plugins are not available in the browser".into())
+        }
+
+        pub(crate) fn starting(&self, _owner: Owner) -> bool {
+            false
         }
 
         pub(crate) fn close_editor(&self, _owner: Owner) {}

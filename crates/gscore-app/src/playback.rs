@@ -1452,6 +1452,29 @@ impl Playback {
         self.transport_all(|player| player.play())
     }
 
+    /// Gives the synthesizer the song's chains now, without playing, so the plugins in
+    /// them start: a plugin's editor asked for before the first play needs it running.
+    /// The sequence is loaded stopped at its start, as after Stop. Nothing happens with
+    /// plugins off, for MIDI output, or while something is loaded, playing or previewed.
+    pub fn start_plugins(&mut self, song: &Song) -> Result<(), String> {
+        if !self.plugins_enabled() || !matches!(self.output, Output::Synth(_)) {
+            return Ok(());
+        }
+        self.connect()?;
+        if self.sequence.is_some()
+            || self.preview.is_some()
+            || self.lead.is_some()
+            || self.state() != PlayState::Stopped
+        {
+            return Ok(());
+        }
+        let sequence = self.build_sequence(song)?;
+        let (primary, midi) = self.loading_sequences();
+        self.load_sequences(primary, &midi)?;
+        self.sequence = Some(sequence);
+        Ok(())
+    }
+
     /// Plays one bar of clicks, then the song from `from` (its start without), as one
     /// sequence so the song follows the last click exactly.
     fn start_count_in(&mut self, song: &Song, from: Option<BeatPosition>) -> Result<(), String> {
@@ -2263,6 +2286,19 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use super::*;
+
+    #[test]
+    fn plugins_off_nothing_is_started_for_an_editor() {
+        let song = gscore_model::testing::song_with_notes(&[(
+            1,
+            &[gscore_model::testing::TestNote::new(3, 2)],
+        )])
+        .unwrap();
+        let mut playback = Playback::default();
+        playback.start_plugins(&song).unwrap();
+        assert!(!playback.is_connected(), "no synthesizer started");
+        assert!(playback.sequence.is_none());
+    }
 
     #[test]
     fn a_track_can_be_played_by_another_kind_of_string_or_the_soundfont() {
