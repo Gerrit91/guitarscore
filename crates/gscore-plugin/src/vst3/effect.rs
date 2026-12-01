@@ -38,7 +38,7 @@ use vst3::Steinberg::Vst::{
     ProcessSetup, SpeakerArr, String128,
     SymbolicSampleSizes_::kSample32,
 };
-use vst3::Steinberg::{IPluginBaseTrait, TUID, kResultFalse, kResultOk, tresult};
+use vst3::Steinberg::{IPluginBaseTrait, TUID, kInvalidArgument, kResultFalse, kResultOk, tresult};
 use vst3::{Class, ComPtr, ComWrapper, Interface};
 
 // SAFETY: the processor is used by one thread at a time: the host moves it to the audio
@@ -253,6 +253,12 @@ impl Effect {
         // microphone). Only the main ones were given: EZdrummer 3, with many outputs,
         // crashed starting (2026-12-01, an access violation: it read past them).
         let buses = read_buses(&self.component);
+        // The buses switched on first, then their arrangements asked for, as established
+        // hosts do (the plugin is not active yet, as JUCE plugins need).
+        activate_main(&self.component, &buses).map_err(fail)?;
+        if self.instrument {
+            activate_event_buses(&self.component);
+        }
         let mut inputs = arrangements(processor, kInput as i32, buses.inputs.len());
         let mut outputs = arrangements(processor, kOutput as i32, buses.outputs.len());
         // SAFETY: the arrays have exactly the length passed (an empty one is not read), and
@@ -271,10 +277,6 @@ impl Effect {
                 id: self.id.clone(),
                 reason: unusable(self.instrument),
             });
-        }
-        activate_main(&self.component, &self.buses).map_err(fail)?;
-        if self.instrument {
-            activate_event_input(&self.component);
         }
         let mut setup = ProcessSetup {
             processMode: kRealtime as i32,
@@ -675,13 +677,16 @@ fn activate_main(component: &ComPtr<IComponent>, buses: &Buses) -> Result<(), St
     Ok(())
 }
 
-/// Activates the first event input bus (where an instrument takes its notes), if it has one.
-fn activate_event_input(component: &ComPtr<IComponent>) {
-    // SAFETY: the component is live; `getBusCount` only reads.
-    let count = unsafe { component.getBusCount(kEvent as i32, kInput as i32) };
-    if count > 0 {
-        // SAFETY: the component is live; bus 0 is one it reported.
-        let _ = unsafe { component.activateBus(kEvent as i32, kInput as i32, 0, 1) };
+/// Activates every event bus, in and out (an instrument takes its notes on the first input;
+/// a drum sampler may send MIDI out), as established hosts do.
+fn activate_event_buses(component: &ComPtr<IComponent>) {
+    for direction in [kInput as i32, kOutput as i32] {
+        // SAFETY: the component is live; `getBusCount` only reads.
+        let count = unsafe { component.getBusCount(kEvent as i32, direction) }.clamp(0, MAX_BUSES);
+        for index in 0..count {
+            // SAFETY: the component is live; the bus index is one it reported.
+            let _ = unsafe { component.activateBus(kEvent as i32, direction, index, 1) };
+        }
     }
 }
 
@@ -710,6 +715,10 @@ pub(crate) struct Processor {
     output_changes: ComWrapper<ParamChanges>,
     /// The notes of the block being processed (an instrument's).
     events: ComWrapper<EventList>,
+    /// What the plugin sends out in a block (a drum sampler's MIDI); not used, but there
+    /// to write into: established hosts hand both lists always, and a plugin with an
+    /// event output may write without looking (EZdrummer 3 crashed, 2026-12-01).
+    output_events: ComWrapper<EventList>,
     context: ProcessContext,
     frames: usize,
     sample_time: i64,
@@ -769,6 +778,7 @@ impl Processor {
             changes: ComWrapper::new(ParamChanges::with_capacity(MAX_PENDING)),
             output_changes: ComWrapper::new(ParamChanges::with_capacity(MAX_PENDING)),
             events: ComWrapper::new(EventList::default()),
+            output_events: ComWrapper::new(EventList::default()),
             context,
             frames,
             sample_time: 0,
@@ -940,14 +950,18 @@ impl Processor {
             .as_com_ref::<IParameterChanges>()
             .map(|reference| reference.as_ptr())
             .unwrap_or(std::ptr::null_mut());
-        let events = if self.events.is_empty() {
-            std::ptr::null_mut()
-        } else {
-            self.events
-                .as_com_ref::<IEventList>()
-                .map(|reference| reference.as_ptr())
-                .unwrap_or(std::ptr::null_mut())
-        };
+        // Both lists every block, an empty one too (as established hosts do).
+        let events = self
+            .events
+            .as_com_ref::<IEventList>()
+            .map(|reference| reference.as_ptr())
+            .unwrap_or(std::ptr::null_mut());
+        self.output_events.clear();
+        let output_events = self
+            .output_events
+            .as_com_ref::<IEventList>()
+            .map(|reference| reference.as_ptr())
+            .unwrap_or(std::ptr::null_mut());
         let context = std::ptr::addr_of_mut!(self.context);
         let mut data = ProcessData {
             processMode: if self.offline {
@@ -964,7 +978,7 @@ impl Processor {
             inputParameterChanges: parameters,
             outputParameterChanges: output_parameters,
             inputEvents: events,
-            outputEvents: std::ptr::null_mut(),
+            outputEvents: output_events,
             processContext: context,
         };
         // SAFETY: all buffers and the process data live for the call; the pointers were
@@ -1082,10 +1096,6 @@ fn tuning_value(semitones: f32) -> f64 {
 }
 
 impl EventList {
-    fn is_empty(&self) -> bool {
-        self.count.load(Ordering::Acquire) == 0
-    }
-
     /// Fills the list with `notes`, their frames moved by `offset` into a block of `frames`.
     /// Allocates nothing (the list's room is made once).
     #[allow(clippy::unnecessary_cast)] // The bindings' enum types differ between platforms.
@@ -1160,6 +1170,16 @@ impl EventList {
     }
 }
 
+impl EventList {
+    /// Empties the list (the output list, before each block). Allocates nothing.
+    fn clear(&self) {
+        if let Ok(mut events) = self.events.try_lock() {
+            events.clear();
+        }
+        self.count.store(0, Ordering::Release);
+    }
+}
+
 impl Class for EventList {
     type Interfaces = (IEventList,);
 }
@@ -1187,9 +1207,22 @@ impl IEventListTrait for EventList {
         kResultOk
     }
 
-    unsafe fn addEvent(&self, _event: *mut vst3::Steinberg::Vst::Event) -> tresult {
-        // The host's input list is not written to by the plugin.
-        kResultFalse
+    unsafe fn addEvent(&self, event: *mut vst3::Steinberg::Vst::Event) -> tresult {
+        // The plugin's output: kept within the room made once (nothing is allocated on
+        // the audio thread), dropped beyond it.
+        if event.is_null() {
+            return kInvalidArgument;
+        }
+        let Ok(mut events) = self.events.try_lock() else {
+            return kResultFalse;
+        };
+        if events.len() >= MAX_NOTES {
+            return kResultFalse;
+        }
+        // SAFETY: the interface gives a readable event when the pointer is not null.
+        events.push(unsafe { *event });
+        self.count.store(events.len(), Ordering::Release);
+        kResultOk
     }
 }
 

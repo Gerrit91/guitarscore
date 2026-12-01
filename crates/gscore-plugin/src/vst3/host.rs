@@ -71,7 +71,19 @@ impl IHostApplicationTrait for HostApp {
         }
         // SAFETY: the interface gives a 16-byte class id pointer.
         let cid = unsafe { std::slice::from_raw_parts(cid as *const u8, 16) };
+        // Attribute lists too: a plugin may build one for itself.
+        if cid == IAttributeList::IID.as_slice() {
+            let list = ComWrapper::new(AttributeList::default());
+            let Some(pointer) = list.to_com_ptr::<IAttributeList>() else {
+                return kResultFalse;
+            };
+            // SAFETY: the interface gives a writable out pointer; the reference is ours.
+            unsafe { *object = pointer.into_raw() as *mut c_void };
+            return kResultOk;
+        }
         if cid != IMessage::IID.as_slice() {
+            // SAFETY: the interface gives a writable out pointer: nothing made.
+            unsafe { *object = std::ptr::null_mut() };
             return kResultFalse;
         }
         let message = ComWrapper::new(HostMessage::new());
