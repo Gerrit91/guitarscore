@@ -53,10 +53,6 @@ pub(super) struct Editor {
     /// Keeps the plug frame (which the view may hold) alive while the editor is open.
     _frame: ComPtr<IPlugFrame>,
     shared: Arc<Shared>,
-    /// Windows scales an editor that cannot scale itself, for as long as it is open (its
-    /// windows and the plugin's own are made, sized and drawn in that setting).
-    #[cfg(windows)]
-    _scaled: Option<platform::ScaledByWindows>,
 }
 
 impl std::fmt::Debug for Editor {
@@ -110,9 +106,6 @@ impl Effect {
         if !ok(unsafe { view.getSize(&mut rect) }) {
             return Err(fail("its editor has no size".into()));
         }
-        // Before the window is made: it is made, and later sized, in that setting.
-        #[cfg(windows)]
-        let scaled = platform::ScaledByWindows::for_view(&view, scale);
         let width = rect.right.saturating_sub(rect.left).clamp(1, MAX_SIZE);
         let height = rect.bottom.saturating_sub(rect.top).clamp(1, MAX_SIZE);
         // SAFETY: the view is live; the call only asks whether it can be resized.
@@ -150,8 +143,6 @@ impl Effect {
             view,
             _frame: frame,
             shared,
-            #[cfg(windows)]
-            _scaled: scaled,
         });
         Ok(())
     }
