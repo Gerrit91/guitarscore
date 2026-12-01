@@ -287,3 +287,66 @@ fn the_test_synth_plays_a_song_offline_in_tune_and_on_time() {
         "A3, in tune"
     );
 }
+
+/// Makes [`Recorder`]s under `key`, counting them.
+struct Counting {
+    key: String,
+    made: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl gscore_audio::InstrumentSource for Counting {
+    fn key(&self) -> &str {
+        &self.key
+    }
+
+    fn instance(&self, _sample_rate: u32) -> Option<Box<dyn Instrument>> {
+        self.made.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Some(Box::new(Recorder::default()))
+    }
+}
+
+#[test]
+fn an_instrument_that_changed_its_own_settings_is_not_started_again() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::{Duration, Instant};
+    let dir = std::env::temp_dir().join(format!("gscore-keep-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("sine.sf2");
+    std::fs::write(&path, sine_soundfont("Test Sine")).unwrap();
+    let player = gscore_audio::SynthPlayer::start(&path).unwrap();
+    let made = Arc::new(AtomicUsize::new(0));
+    let source = |key: &str| -> Arc<dyn gscore_audio::InstrumentSource> {
+        Arc::new(Counting {
+            key: key.to_owned(),
+            made: Arc::clone(&made),
+        })
+    };
+    // Instances are made on the synthesizer's own thread: wait for `count`, at most
+    // `seconds`, and a little more for one too many.
+    let settle = |count: usize, seconds: f32| {
+        let start = Instant::now();
+        while made.load(Ordering::SeqCst) < count
+            && start.elapsed() < Duration::from_secs_f32(seconds)
+        {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        std::thread::sleep(Duration::from_millis(100));
+        made.load(Ordering::SeqCst)
+    };
+    player
+        .set_instrument(0, Some(source("pad#settings-1")))
+        .unwrap();
+    assert_eq!(settle(1, 10.0), 1, "started once");
+    // Its editor changed its settings: the running one plays them already.
+    player.keep_instrument(0, source("pad#settings-2").as_ref());
+    player
+        .set_instrument(0, Some(source("pad#settings-2")))
+        .unwrap();
+    assert_eq!(settle(2, 0.4), 1, "kept, not started again");
+    // Other settings than it plays (another tone chosen) start it anew.
+    player
+        .set_instrument(0, Some(source("pad#settings-3")))
+        .unwrap();
+    assert_eq!(settle(2, 10.0), 2, "a real change starts it");
+    let _ = std::fs::remove_dir_all(&dir);
+}

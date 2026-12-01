@@ -795,7 +795,11 @@ fn read_blocks(
         let frame = match read_frame(&mut stdout) {
             Ok(Some(frame)) => frame,
             Ok(None) | Err(_) => {
-                if !health.failed.load(Ordering::Acquire) {
+                // A host stopped on purpose (its block was replaced or dropped) ends its
+                // output too: that is no crash (2026-12-02: every replaced instrument
+                // showed "crashed" beside the new one that played).
+                if !health.failed.load(Ordering::Acquire) && !health.closing.load(Ordering::Acquire)
+                {
                     health.fail("the plugin crashed and is bypassed".into());
                 }
                 return;

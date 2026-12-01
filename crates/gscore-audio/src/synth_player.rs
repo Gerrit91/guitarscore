@@ -393,6 +393,18 @@ impl SynthPlayer {
             .map_err(|_| PlayError::Device("the synthesizer is not keeping up".to_owned()))
     }
 
+    /// The instrument of `track` plays as `source` now without being started again: its
+    /// plugin changed its own settings (in its editor), so the one running already plays
+    /// them. A later [`Self::set_instrument`] with that source keeps it (2026-12-02: the
+    /// key it was started with no longer matched, and the next handover, any sequence
+    /// made again, restarted it: Padshop went silent reloading its library).
+    pub fn keep_instrument(&self, track: usize, source: &dyn crate::InstrumentSource) {
+        let mut keys = lock(&self.instrument_keys);
+        if let Some(Some(key)) = keys.get_mut(track) {
+            source.key().clone_into(key);
+        }
+    }
+
     /// Gives the master the chain `spec` with `settings`, prepared on the synth's own
     /// thread, then heard. It runs after the tracks and buses, before the metronome's
     /// click. An empty chain removes it.

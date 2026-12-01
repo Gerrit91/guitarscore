@@ -380,3 +380,18 @@ fn a_real_vst3_editor_does_not_stop_its_sound() {
     );
     effect.status().close_editor();
 }
+
+#[test]
+fn a_host_stopped_on_purpose_is_no_crash() {
+    let mut effect = RemoteEffect::start(&library_path(), ID, &[], CONFIG).unwrap();
+    let _ = play(&mut effect, 20);
+    let status = effect.status();
+    // Its block was replaced or dropped: the host is asked to quit and its output ends.
+    drop(effect);
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_millis(500) && status.failure().is_none() {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(status.failure(), None, "not reported as crashed");
+    assert!(!status.alive(), "and no longer plays");
+}
