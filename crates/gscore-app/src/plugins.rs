@@ -61,31 +61,6 @@ pub(crate) enum Found<T> {
     Failed(String),
 }
 
-/// One parameter, as the parameter view shows it.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct ParamView {
-    pub(crate) id: u32,
-    pub(crate) name: String,
-    /// The plugin's group for it ("Filter"), empty for none.
-    pub(crate) module: String,
-    pub(crate) min: f64,
-    pub(crate) max: f64,
-    pub(crate) default: f64,
-    pub(crate) stepped: bool,
-    /// Its value with the block's saved settings loaded.
-    pub(crate) value: f64,
-    /// The plugin's own text for that value ("250 Hz", "-6.0 dB"), empty if it has none.
-    pub(crate) text: String,
-}
-
-/// What the parameter view needs of a plugin.
-#[derive(Debug, Clone, PartialEq, Default)]
-pub(crate) struct PluginView {
-    /// The parameters a user may turn (hidden and read-only ones left out).
-    pub(crate) params: Vec<ParamView>,
-    pub(crate) latency: u32,
-}
-
 /// A plugin's format (CLAP or VST3).
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use gscore_plugin::Format as PluginFormat;
@@ -190,10 +165,8 @@ mod native {
     use gscore_guitar::{BlockKind, External};
     use gscore_plugin::{PluginError, PluginInfo, remote};
 
-    use super::{Found, Installed, Listed, Owner, ParamView, PluginBlock, PluginView};
+    use super::{Found, Installed, Listed, Owner, PluginBlock};
 
-    /// What `remote::describe` answers.
-    type Described = Result<gscore_plugin::Description, PluginError>;
     /// One library's plugins, or why it could not be opened.
     type Scanned = Vec<(PathBuf, Result<Vec<PluginInfo>, PluginError>)>;
 
@@ -217,7 +190,6 @@ mod native {
         /// Crashes found in a scan, not written to the settings yet.
         pending_blocked: Vec<PathBuf>,
         controls: HashMap<Owner, Arc<PluginControl>>,
-        views: HashMap<String, Asked<PluginView, Described>>,
         installed: Option<Asked<Installed, Scanned>>,
     }
 
@@ -357,6 +329,14 @@ mod native {
             }
         }
 
+        /// Frames the block at `owner` comes out late (the plugin's latency and its
+        /// host's), 0 until it runs.
+        pub(crate) fn latency(&self, owner: Owner) -> u32 {
+            self.controls
+                .get(&owner)
+                .map_or(0, |control| control.latency())
+        }
+
         /// Whether the block at `owner` may still start: plugins are on, no host plays it
         /// yet and none failed (its chain has not been given to the synthesizer).
         pub(crate) fn starting(&self, owner: Owner) -> bool {
@@ -391,31 +371,6 @@ mod native {
         }
 
         /// The parameters of `block`'s plugin with its saved settings loaded.
-        pub(crate) fn view(&mut self, block: &PluginBlock) -> Found<&PluginView> {
-            let key = format!("{}#{}#{}", block.library.display(), block.id, block.state);
-            if !self.views.contains_key(&key) {
-                let (library, id, state) =
-                    (block.library.clone(), block.id.clone(), block.state_bytes());
-                let answer = background(
-                    move || remote::describe(&library, &id, &state),
-                    |error| Err(PluginError::Process(error)),
-                );
-                self.views.insert(key.clone(), Asked::Waiting(answer));
-            }
-            let Some(asked) = self.views.get_mut(&key) else {
-                return Found::Waiting;
-            };
-            poll(asked, |answer| match answer {
-                Ok(description) => Found::Ready(view_of(description)),
-                Err(error) => Found::Failed(error.to_string()),
-            });
-            match asked {
-                Asked::Waiting(_) | Asked::Done(Found::Waiting) => Found::Waiting,
-                Asked::Done(Found::Ready(view)) => Found::Ready(view),
-                Asked::Done(Found::Failed(error)) => Found::Failed(error.clone()),
-            }
-        }
-
         /// The installed effects: scanned once (in the background, each library in a host
         /// of its own) on the first call, again after [`Self::rescan`].
         pub(crate) fn installed(&mut self) -> Found<&Installed> {
@@ -483,33 +438,6 @@ mod native {
                 }
             }
         }
-    }
-
-    fn view_of((_, params, values, texts, latency): gscore_plugin::Description) -> PluginView {
-        let params = params
-            .iter()
-            .zip(values.iter().copied())
-            .zip(texts.iter())
-            .filter(|((param, _), _)| !param.hidden && !param.read_only)
-            .filter(|((param, _), _)| param.min.is_finite() && param.max.is_finite())
-            .filter(|((param, _), _)| param.max > param.min)
-            .map(|((param, value), text)| ParamView {
-                id: param.id,
-                name: param.name.clone(),
-                module: param.module.clone(),
-                min: param.min,
-                max: param.max,
-                default: param.default,
-                stepped: param.stepped,
-                value: if value.is_finite() {
-                    value.clamp(param.min, param.max)
-                } else {
-                    param.default
-                },
-                text: text.clone(),
-            })
-            .collect();
-        PluginView { params, latency }
     }
 
     fn installed_of(scanned: Scanned, blocked: &[PathBuf]) -> Installed {
@@ -717,7 +645,7 @@ mod web {
 
     use gscore_guitar::BlockKind;
 
-    use super::{Found, Installed, Owner, PluginBlock, PluginView};
+    use super::{Found, Installed, Owner, PluginBlock};
 
     /// The browser has no plugins: plugins stay off.
     #[derive(Debug, Default)]
@@ -774,6 +702,10 @@ mod web {
             Err("plugins are not available in the browser".into())
         }
 
+        pub(crate) fn latency(&self, _owner: Owner) -> u32 {
+            0
+        }
+
         pub(crate) fn starting(&self, _owner: Owner) -> bool {
             false
         }
@@ -786,10 +718,6 @@ mod web {
 
         pub(crate) fn take_states(&self) -> Vec<(Owner, Vec<u8>)> {
             Vec::new()
-        }
-
-        pub(crate) fn view(&mut self, _block: &PluginBlock) -> Found<&PluginView> {
-            Found::Failed("plugins are not available in the browser".into())
         }
 
         pub(crate) fn installed(&mut self) -> Found<&Installed> {
