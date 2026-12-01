@@ -134,9 +134,25 @@ place to look is `RemoteEffect`'s `expected/next_seq` accounting against the act
 - **P4 — a plugin as a track's instrument** (large). Not started. Needs CLAP note ports,
   note expressions for bends/slides, tempo/transport, the engine's fourth `TrackEngine`,
   saved tone state, SoundFont fallback. Builds on the host process.
+- **P7 — plugin settings as DAWs take them** (owner agreed 2026-12-02, next after the open
+  plugin branches). Now the host asks an open editor's plugin for its whole state every
+  second (`serve.rs`, `STATE_CHECK`) and each change goes into the song; Padshop changed
+  its state every second by itself (since then one undo step per plugin, `c57d1a01`).
+  DAWs instead: take the state when saving, autosaving and when the editor closes; one
+  undo step per gesture (VST3 `beginEdit`/`endEdit` on `IComponentHandler`, CLAP param
+  gesture events); a change that is no parameter only marks the song changed (VST3
+  `IComponentHandler2::setDirty`, CLAP `state.mark_dirty`).
 - **P6 — Windows/Linux scaling and release packages** (investigation). Not done: editor
   `gui.set_scale` behavior, GDK_SCALE/Xft.dpi on XWayland, per-monitor DPI on Windows,
   starting the host from the AppImage/Windows package. Needs real machines.
+  Windows, checked 2026-12-01 on a 175 % screen: the host package starts and plays (Surge
+  XT, Waves); the host is DPI-aware from its start (before a plugin loads). A VST3 editor
+  without `IPlugViewContentScaleSupport` (an old Waves TrueVerb) gets its window at the
+  size it reports, as JUCE's host does: sharp, at 100 %. Stretching it by Windows does not
+  work: in the GDI-scaled and the unaware thread setting alike the window grew and
+  TrueVerb's OpenGL/DirectX picture stayed at 100 % in a corner, black around it (and once
+  the app crashed in the AMD driver). Cubase shows it at 175 %, by means not known; newer
+  Waves plugins scale themselves.
 - **P5 remainder**: mixer stomp box editor entry.
 - **P2 remainder**: plugins for drum parts, buses and the master (also the design note's
   open step-2 items), plus their chain knobs/latency.

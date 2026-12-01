@@ -1,22 +1,17 @@
-//! The Sound chain window's Plugin block (M24, experimental): choosing one of the CLAP
-//! effects installed on this computer, then its parameters as sliders in GuitarScore's
-//! own style (with a filter for plugins with many). What the plugin thread knows is read
-//! before the window is drawn ([`PluginPanel`]), so drawing never waits for it.
+//! The Sound chain window's Plugin block (M24): choosing one of the plugins installed on
+//! this computer, then its own editor, its Mix and why it does not play. Its settings are
+//! set in its own editor only (2026-12-01: the parameters as sliders here were read in a
+//! host process of their own after every change in the editor, and the editor is what
+//! people use). What the plugin thread knows is read before the window is drawn
+//! ([`PluginPanel`]), so drawing never waits for it.
 
-use egui::{RichText, vec2};
+use egui::RichText;
 
 use crate::chain_settings::{BlockChoice, ChainSetting, DrumPart};
-use crate::plugins::{Found, Installed, Owner, PluginView};
+use crate::plugins::{Found, Installed, Owner};
 
 use super::GuitarScoreApp;
 use super::style;
-
-/// Above this many parameters, the view offers a filter.
-const FILTER_FROM: usize = 8;
-/// The height of the plugin list and of the parameters, scrolled beyond.
-const LIST_HEIGHT: f32 = 260.0;
-/// A parameter slider's width.
-const SLIDER_WIDTH: f32 = 260.0;
 
 /// What the window shows of the Plugin block in its selected place.
 #[derive(Debug, Clone, PartialEq)]
@@ -24,8 +19,8 @@ pub(super) struct PluginPanel {
     pub(super) place: usize,
     /// Why it does not play, if it does not.
     problem: Option<String>,
-    /// Its parameters (when a plugin is chosen and the list is not asked for).
-    view: Option<Found<PluginView>>,
+    /// Frames its sound comes out late, once it runs (0 before).
+    latency: u32,
     /// The installed effects (while choosing).
     installed: Option<Found<Installed>>,
     /// The plugins the user hid from the chooser (their `library#id` keys).
@@ -42,11 +37,19 @@ impl PluginPanel {
     /// Whether an answer of the plugin thread is still to come (the window redraws until
     /// it is there).
     pub(super) fn waiting(&self) -> bool {
-        matches!(self.view, Some(Found::Waiting))
-            || matches!(self.installed, Some(Found::Waiting))
+        matches!(self.installed, Some(Found::Waiting))
             // An editor asked for: its answer comes from the host.
             || self.editor == Ok(true)
     }
+}
+
+/// The undo step a plugin's last settings report made or continued: in tab `tab`, the
+/// step `id`, from the block at `owner`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct PluginStateStep {
+    tab: usize,
+    owner: Owner,
+    id: u64,
 }
 
 /// What the view changed.
@@ -67,96 +70,137 @@ pub(super) struct PluginEdit {
 }
 
 impl GuitarScoreApp {
-    /// Settings changed in the plugins' own editors: each goes into its track's tone (one
-    /// undo step), the running plugin kept as it is.
+    /// Settings changed in the plugins' own editors: each goes into its track's tone, the
+    /// running plugin kept as it is. One undo step per plugin while nothing else is
+    /// edited: a report that follows the same plugin's last one continues its step
+    /// (2026-12-01: Padshop reported new settings every second its editor was open, each
+    /// its own step, and flooded the history).
     pub(super) fn take_plugin_states(&mut self) {
-        for (owner, state) in self.playback.plugins().take_states() {
-            if let Owner::Master { place } = owner {
-                let mut chain = self.song_master_chain();
-                let Some(plugin) = chain
-                    .blocks
-                    .get_mut(place)
-                    .and_then(|block| block.plugin.as_mut())
-                else {
-                    continue;
-                };
-                let encoded = crate::base64::encode(&state);
-                if plugin.state == encoded {
-                    continue;
-                }
-                plugin.state.clone_from(&encoded);
-                plugin.values.clear();
-                self.playback.accept_master_plugin_state(place, &encoded);
-                self.set_song_master_chain(chain);
-                continue;
+        let states = self.playback.plugins().take_states();
+        self.apply_plugin_states(states);
+    }
+
+    /// [`Self::take_plugin_states`] for the reports `states` (block, its settings).
+    fn apply_plugin_states(&mut self, states: Vec<(Owner, Vec<u8>)>) {
+        for (owner, state) in states {
+            let newest = self.newest_undo_id();
+            self.plugin_state_merge = newest.is_some_and(|id| {
+                self.plugin_state_step
+                    == Some(PluginStateStep {
+                        tab: self.active,
+                        owner,
+                        id,
+                    })
+            });
+            let merging = self.plugin_state_merge;
+            self.take_plugin_state(owner, &state);
+            self.plugin_state_merge = false;
+            let after = self.newest_undo_id();
+            // A new step, or the one continued: the next report of this plugin joins it.
+            if merging || after != newest {
+                self.plugin_state_step = after.map(|id| PluginStateStep {
+                    tab: self.active,
+                    owner,
+                    id,
+                });
             }
-            if let Owner::DrumPart { track, part, place } = owner {
-                let Some(part) = DrumPart::at(part) else {
-                    continue;
-                };
-                let mut own = self.track_drum_part(track, part);
-                let Some(plugin) = own
-                    .chain
-                    .blocks
-                    .get_mut(place)
-                    .and_then(|block| block.plugin.as_mut())
-                else {
-                    continue;
-                };
-                let encoded = crate::base64::encode(&state);
-                if plugin.state == encoded {
-                    continue;
-                }
-                plugin.state.clone_from(&encoded);
-                plugin.values.clear();
-                self.playback
-                    .accept_drum_part_plugin_state(track, part.index(), place, &encoded);
-                self.set_track_drum_part(track, part, Some(own), true);
-                continue;
+        }
+    }
+
+    /// The id of the open document's newest undo step.
+    fn newest_undo_id(&self) -> Option<u64> {
+        self.tabs
+            .get(self.active)
+            .and_then(|tab| tab.document.editor().undo_ids().last())
+    }
+
+    /// One plugin's changed settings `state` into its block.
+    fn take_plugin_state(&mut self, owner: Owner, state: &[u8]) {
+        if let Owner::Master { place } = owner {
+            let mut chain = self.song_master_chain();
+            let Some(plugin) = chain
+                .blocks
+                .get_mut(place)
+                .and_then(|block| block.plugin.as_mut())
+            else {
+                return;
+            };
+            let encoded = crate::base64::encode(state);
+            if plugin.state == encoded {
+                return;
             }
-            if let Owner::Instrument { track } = owner {
-                let Some(mut plugin) = self.track_player(track).and_then(|p| p.instrument) else {
-                    continue;
-                };
-                let encoded = crate::base64::encode(&state);
-                if plugin.state == encoded {
-                    continue;
-                }
-                plugin.state.clone_from(&encoded);
-                plugin.values.clear();
-                self.playback.accept_instrument_state(track, &encoded);
-                self.set_track_instrument(track, Some(plugin));
-                continue;
-            }
-            let Owner::Track { track, place } = owner else {
-                continue;
+            plugin.state.clone_from(&encoded);
+            plugin.values.clear();
+            self.playback.accept_master_plugin_state(place, &encoded);
+            self.set_song_master_chain(chain);
+            return;
+        }
+        if let Owner::DrumPart { track, part, place } = owner {
+            let Some(part) = DrumPart::at(part) else {
+                return;
             };
-            let Some(player) = self.track_player(track) else {
-                continue;
-            };
-            let kind = match player.engine {
-                gscore_play::TrackEngine::Modelled(kind) => kind,
-                _ => player.preset_kind.unwrap_or(gscore_play::StringKind::Steel),
-            };
-            let mut tone = self.track_chain_tone(track, &player, kind);
-            let Some(plugin) = tone
+            let mut own = self.track_drum_part(track, part);
+            let Some(plugin) = own
                 .chain
                 .blocks
                 .get_mut(place)
                 .and_then(|block| block.plugin.as_mut())
             else {
-                continue;
+                return;
             };
-            let encoded = crate::base64::encode(&state);
+            let encoded = crate::base64::encode(state);
             if plugin.state == encoded {
-                continue;
+                return;
             }
-            // The settings hold every parameter: none is set apart any more.
             plugin.state.clone_from(&encoded);
             plugin.values.clear();
-            self.playback.accept_plugin_state(track, place, &encoded);
-            self.set_track_tone(track, tone);
+            self.playback
+                .accept_drum_part_plugin_state(track, part.index(), place, &encoded);
+            self.set_track_drum_part(track, part, Some(own), true);
+            return;
         }
+        if let Owner::Instrument { track } = owner {
+            let Some(mut plugin) = self.track_player(track).and_then(|p| p.instrument) else {
+                return;
+            };
+            let encoded = crate::base64::encode(state);
+            if plugin.state == encoded {
+                return;
+            }
+            plugin.state.clone_from(&encoded);
+            plugin.values.clear();
+            self.playback.accept_instrument_state(track, &encoded);
+            self.set_track_instrument(track, Some(plugin));
+            return;
+        }
+        let Owner::Track { track, place } = owner else {
+            return;
+        };
+        let Some(player) = self.track_player(track) else {
+            return;
+        };
+        let kind = match player.engine {
+            gscore_play::TrackEngine::Modelled(kind) => kind,
+            _ => player.preset_kind.unwrap_or(gscore_play::StringKind::Steel),
+        };
+        let mut tone = self.track_chain_tone(track, &player, kind);
+        let Some(plugin) = tone
+            .chain
+            .blocks
+            .get_mut(place)
+            .and_then(|block| block.plugin.as_mut())
+        else {
+            return;
+        };
+        let encoded = crate::base64::encode(state);
+        if plugin.state == encoded {
+            return;
+        }
+        // The settings hold every parameter: none is set apart any more.
+        plugin.state.clone_from(&encoded);
+        plugin.values.clear();
+        self.playback.accept_plugin_state(track, place, &encoded);
+        self.set_track_tone(track, tone);
     }
 
     /// Libraries that crashed while they were scanned go on the settings' blocklist
@@ -197,17 +241,14 @@ impl GuitarScoreApp {
         let plugins = self.playback.plugins();
         let choosing = choosing || block.plugin.is_none();
         let installed = (choosing && !off).then(|| plugins.installed().cloned_found());
-        let view = match (&block.plugin, choosing || off) {
-            (Some(plugin), false) => Some(plugins.view(plugin).cloned_found()),
-            _ => None,
-        };
+        let latency = if off { 0 } else { plugins.latency(owner) };
         let problem = (!off).then(|| plugins.problem(owner)).flatten();
         let editor = plugins.editor(owner);
         let hidden = self.settings.hidden_plugins.clone();
         Some(PluginPanel {
             place,
             problem,
-            view,
+            latency,
             installed,
             hidden,
             off,
@@ -232,7 +273,8 @@ impl<T: Clone> ClonedFound<T> for Found<&T> {
     }
 }
 
-/// The Plugin block's view: the list to choose from, or the chosen plugin's parameters.
+/// The Plugin block's view: the list to choose from, or the chosen plugin with its editor
+/// button, its Mix and its state.
 /// `filter` is the text typed into the filter (kept by the window).
 pub(super) fn show(
     ui: &mut egui::Ui,
@@ -351,7 +393,10 @@ pub(super) fn show(
             if !plugin.values.is_empty()
                 && ui
                     .button("Reset")
-                    .on_hover_text("Every parameter back to the plugin's saved settings")
+                    .on_hover_text(
+                        "Parameters set with this block's sliders (in an earlier version) \
+                         back to the plugin's own settings",
+                    )
                     .clicked()
             {
                 let mut new_chain = chain.clone();
@@ -384,40 +429,12 @@ pub(super) fn show(
             }
         });
     }
-    match &panel.view {
-        None | Some(Found::Waiting) => {
-            ui.horizontal(|ui| {
-                ui.spinner();
-                ui.label(RichText::new("Asking the plugin for its parameters…").weak());
-            });
-        }
-        Some(Found::Failed(error)) => {
-            ui.label(RichText::new(error).color(tokens.mute));
-        }
-        Some(Found::Ready(view)) => {
-            if view.latency > 0 {
-                ui.label(
-                    RichText::new(format!("Latency {} samples", view.latency))
-                        .small()
-                        .weak(),
-                );
-            }
-            if view.params.is_empty() {
-                ui.label(RichText::new("This plugin has no parameters to set here.").weak());
-                return edit;
-            }
-            if view.params.len() > FILTER_FROM {
-                filter_field(ui, filter, "Filter parameters");
-            }
-            let mut values = plugin.clone();
-            if params(ui, view, &mut values, filter) {
-                let mut new_chain = chain.clone();
-                if let Some(slot) = new_chain.blocks.get_mut(panel.place) {
-                    slot.plugin = Some(values);
-                }
-                edit.chain = Some(new_chain);
-            }
-        }
+    if panel.latency > 0 {
+        ui.label(
+            RichText::new(format!("Latency {} samples", panel.latency))
+                .small()
+                .weak(),
+        );
     }
     edit
 }
@@ -470,14 +487,6 @@ fn filter_field(ui: &mut egui::Ui, filter: &mut String, label: &str) {
             filter.clear();
         }
     });
-}
-
-/// Whether `text` matches what was typed into the filter (every word, any case).
-fn matches(filter: &str, text: &str) -> bool {
-    let text = text.to_lowercase();
-    filter
-        .split_whitespace()
-        .all(|word| text.contains(&word.to_lowercase()))
 }
 
 /// The installed effects as a list; the one clicked.
@@ -534,85 +543,123 @@ fn plugin_list(
     chosen
 }
 
-/// The parameters as sliders, each over its own range. True if one moved.
-fn params(
-    ui: &mut egui::Ui,
-    view: &PluginView,
-    plugin: &mut crate::chain_settings::PluginBlock,
-    filter: &str,
-) -> bool {
-    let mut moved = false;
-    egui::ScrollArea::vertical()
-        .id_salt("plugin parameters")
-        .max_height(LIST_HEIGHT)
-        .auto_shrink([false, true])
-        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
-        .show(ui, |ui| {
-            egui::Grid::new("plugin parameter grid")
-                .num_columns(2)
-                .spacing(vec2(12.0, 4.0))
-                .show(ui, |ui| {
-                    ui.spacing_mut().slider_width = SLIDER_WIDTH;
-                    for param in &view.params {
-                        // Plugins use the module (a group, "Filter/Low") inconsistently,
-                        // some for an internal name: it is in the tooltip and the filter.
-                        if !matches(filter, &format!("{} {}", param.name, param.module)) {
-                            continue;
-                        }
-                        let label = ui.label(&param.name);
-                        if !param.module.is_empty() {
-                            label.on_hover_text(&param.module);
-                        }
-                        let mut value = plugin.value(param.id).unwrap_or(param.value);
-                        // The plugin's own text for the value it was described at ("250
-                        // Hz"); while a slider is moved it shows the number instead, until
-                        // the view is described again (a changed saved state).
-                        let text = param.text.clone();
-                        let described = param.value;
-                        let stepped = param.stepped;
-                        let tolerance = (param.max - param.min).abs().max(1.0) * 1e-6;
-                        let slider = egui::Slider::new(&mut value, param.min..=param.max)
-                            .clamping(egui::SliderClamping::Always)
-                            .custom_formatter(move |shown, _| {
-                                shown_value(shown, described, tolerance, stepped, &text)
-                            });
-                        let slider = if param.stepped {
-                            slider.step_by(1.0).fixed_decimals(0)
-                        } else {
-                            slider
-                        };
-                        let response = ui
-                            .add(slider)
-                            .on_hover_text("Double-click: back to the plugin's default");
-                        if response.double_clicked() {
-                            plugin.set_value(param.id, param.default);
-                            moved = true;
-                        } else if response.changed() {
-                            plugin.set_value(param.id, value);
-                            moved = true;
-                        }
-                        ui.end_row();
-                    }
-                });
-        });
-    moved
-}
-
-/// What a parameter slider shows: the plugin's own text while the value is the one it was
-/// described at, and the number once it is moved.
-fn shown_value(shown: f64, described: f64, tolerance: f64, stepped: bool, text: &str) -> String {
-    if !text.is_empty() && (shown - described).abs() <= tolerance {
-        text.to_owned()
-    } else if stepped {
-        format!("{shown:.0}")
-    } else {
-        format!("{shown:.2}")
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_plugins_stream_of_settings_is_one_undo_step() {
+        use crate::chain_settings::PluginBlock;
+        let ctx = egui::Context::default();
+        let mut app = GuitarScoreApp::with_settings(
+            &ctx,
+            None,
+            crate::Keymap::default(),
+            None,
+            crate::Settings::default(),
+            None,
+        );
+        let song = gscore_model::testing::song(&[gscore_model::testing::GUITAR_6], 2).unwrap();
+        app.push_tab(crate::document::Document::new(
+            std::path::PathBuf::from("/tmp/pad.gp"),
+            song,
+            gscore_session::FileFormat::Gp,
+        ));
+        let steps =
+            |app: &GuitarScoreApp| app.tabs[app.active].document.editor().undo_ids().count();
+        let instrument = Owner::instrument(0);
+        app.set_track_instrument(
+            0,
+            Some(PluginBlock {
+                name: "Pad".into(),
+                ..PluginBlock::default()
+            }),
+        );
+        assert_eq!(steps(&app), 1, "the instrument chosen");
+        // A plugin reporting new settings every second (Padshop with its editor open).
+        for second in 1..=5_u8 {
+            app.apply_plugin_states(vec![(instrument, vec![second])]);
+        }
+        assert_eq!(steps(&app), 2, "its reports are one step");
+        let kept = |app: &GuitarScoreApp| {
+            app.track_player(0)
+                .and_then(|player| player.instrument)
+                .map(|plugin| plugin.state)
+        };
+        assert_eq!(
+            kept(&app),
+            Some(crate::base64::encode(&[5])),
+            "the latest kept"
+        );
+        // Another edit in between: the next report is a step of its own.
+        app.set_track_instrument(
+            0,
+            Some(PluginBlock {
+                name: "Pad 2".into(),
+                state: crate::base64::encode(&[5]),
+                ..PluginBlock::default()
+            }),
+        );
+        app.apply_plugin_states(vec![(instrument, vec![6])]);
+        assert_eq!(steps(&app), 4);
+        // Undo takes the whole stream back at once.
+        app.apply_command(gscore_edit::Command::Undo, false);
+        app.apply_command(gscore_edit::Command::Undo, false);
+        app.apply_command(gscore_edit::Command::Undo, false);
+        assert_eq!(
+            kept(&app),
+            Some(String::new()),
+            "back to before the reports"
+        );
+    }
+
+    #[test]
+    fn a_chosen_plugin_offers_its_editor_not_its_parameters() {
+        use crate::chain_settings::{BlockSetting, PluginBlock};
+        use egui_kittest::kittest::Queryable as _;
+
+        let mut chain = ChainSetting::default();
+        let mut block = BlockSetting::of(BlockChoice::Plugin);
+        block.plugin = Some(Box::new(PluginBlock {
+            name: "Hall".into(),
+            ..PluginBlock::default()
+        }));
+        if let Some(slot) = chain.blocks.get_mut(1) {
+            *slot = block;
+        }
+        let panel = PluginPanel {
+            place: 1,
+            problem: None,
+            latency: 0,
+            installed: None,
+            hidden: Vec::new(),
+            off: false,
+            editor: Ok(false),
+            instrument: false,
+        };
+        // Nothing to wait for: the settings are the plugin's own editor's.
+        assert!(!panel.waiting());
+        let mut harness = egui_kittest::Harness::builder()
+            .with_size(egui::vec2(700.0, 300.0))
+            .build_ui_state(
+                move |ui, edited: &mut Option<bool>| {
+                    let mut filter = String::new();
+                    if let Some(open) = show(ui, &chain, &panel, &mut filter).editor {
+                        *edited = Some(open);
+                    }
+                },
+                None,
+            );
+        harness.run();
+        assert!(
+            harness
+                .query_by_label_contains("Asking the plugin")
+                .is_none()
+        );
+        harness.get_by_label("Open editor").click();
+        harness.run();
+        assert_eq!(*harness.state(), Some(true), "the editor is asked to open");
+    }
 
     #[test]
     fn the_mix_knob_blends_a_plugin_with_the_dry_sound() {
@@ -638,8 +685,7 @@ mod tests {
         let panel = PluginPanel {
             place: 1,
             problem: None,
-            // Not waiting (a spinner would keep the test drawing).
-            view: Some(Found::Failed("no host in this test".into())),
+            latency: 0,
             installed: None,
             hidden: Vec::new(),
             off: false,
@@ -647,7 +693,7 @@ mod tests {
             instrument: false,
         };
         let mut harness = egui_kittest::Harness::builder()
-            .with_size(vec2(700.0, 300.0))
+            .with_size(egui::vec2(700.0, 300.0))
             .build_ui_state(
                 move |ui, edited: &mut Option<ChainSetting>| {
                     let base = edited.clone().unwrap_or_else(|| chain.clone());
@@ -672,20 +718,5 @@ mod tests {
             .and_then(|chain| chain.blocks.get(1))
             .map(|block| block.mix);
         assert!(mix.is_some_and(|mix| (mix - 0.4).abs() < 1e-6), "{mix:?}");
-    }
-
-    #[test]
-    fn a_slider_shows_the_plugins_text_until_it_is_moved() {
-        assert_eq!(shown_value(0.5, 0.5, 1e-6, false, "-6.0 dB"), "-6.0 dB");
-        assert_eq!(shown_value(0.4, 0.5, 1e-6, false, "-6.0 dB"), "0.40");
-        assert_eq!(shown_value(2.0, 0.5, 1e-6, true, ""), "2");
-        assert_eq!(shown_value(0.5, 0.5, 1e-6, true, ""), "0");
-    }
-
-    #[test]
-    fn the_filter_matches_every_word_in_any_case() {
-        assert!(matches("", "Room Reverb"));
-        assert!(matches("room rev", "Dragonfly Room Reverb"));
-        assert!(!matches("hall", "Dragonfly Room Reverb"));
     }
 }

@@ -78,6 +78,21 @@ pub(super) const SELECT_OUTPUT: usize = BLOCKS + 2;
 /// The window's [`egui::Area`] id: stable even when the track named in its title changes.
 const WINDOW_ID: &str = "gscore_sound_chain";
 
+/// A plugin editor asked for before its plugin ran (see
+/// [`GuitarScoreApp::open_pending_editor`]).
+#[derive(Debug)]
+pub(super) struct PendingEditor {
+    owner: Owner,
+    title: String,
+    asked: crate::Instant,
+}
+
+/// How long an editor waits for its plugin to start: the SoundFont may load first, then
+/// the plugin's host (which may take up to its own limit).
+const PENDING_EDITOR_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
+/// How often it looks whether the plugin runs.
+const PENDING_EDITOR_TICK: std::time::Duration = std::time::Duration::from_millis(100);
+
 /// The window while it is open.
 #[derive(Debug)]
 pub(super) struct SoundChainWindow {
@@ -2642,10 +2657,58 @@ impl GuitarScoreApp {
     ) {
         let title = format!("{name} — {where_}");
         let scale = f64::from(ctx.pixels_per_point());
+        let refused = self
+            .playback
+            .plugins()
+            .open_editor(owner, &title, scale, self.native_window);
+        let Err(why) = refused else {
+            self.pending_editor = None;
+            return;
+        };
+        // Not started yet (nothing played since the song opened): the synthesizer gets
+        // the song's chains now, and the editor opens once the plugin runs.
+        if self.playback.plugins().starting(owner)
+            && let Some(tab) = self.tabs.get(self.active)
+        {
+            match self.playback.start_plugins(tab.document.song()) {
+                Ok(()) => {
+                    self.pending_editor = Some(PendingEditor {
+                        owner,
+                        title,
+                        asked: crate::Instant::now(),
+                    });
+                    ctx.request_repaint_after(PENDING_EDITOR_TICK);
+                }
+                Err(error) => self.notice = Some(error),
+            }
+            return;
+        }
+        self.notice = Some(why);
+    }
+
+    /// Opens the editor asked for before its plugin ran, once it runs; says why when it
+    /// failed to start or did not start in time.
+    pub(super) fn open_pending_editor(&mut self, ctx: &egui::Context) {
+        let Some(pending) = self.pending_editor.take() else {
+            return;
+        };
+        let plugins = self.playback.plugins();
+        if plugins.starting(pending.owner) {
+            if pending.asked.elapsed() < PENDING_EDITOR_WAIT {
+                self.pending_editor = Some(pending);
+                ctx.request_repaint_after(PENDING_EDITOR_TICK);
+            } else {
+                self.notice = Some(
+                    "the plugin did not start in time: play the song once, then open its \
+                     editor again"
+                        .to_owned(),
+                );
+            }
+            return;
+        }
+        let scale = f64::from(ctx.pixels_per_point());
         if let Err(why) =
-            self.playback
-                .plugins()
-                .open_editor(owner, &title, scale, self.native_window)
+            plugins.open_editor(pending.owner, &pending.title, scale, self.native_window)
         {
             self.notice = Some(why);
         }

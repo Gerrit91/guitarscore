@@ -86,6 +86,11 @@ impl PluginControl {
             .cloned()
     }
 
+    /// Whether a host plays the plugin now (its editor can open).
+    pub fn running(&self) -> bool {
+        self.live().is_some()
+    }
+
     /// Opens the plugin's own editor in a floating window, above the app's native window
     /// `parent` when given. False while no host plays it (plugins off, not started yet, or
     /// stopped).

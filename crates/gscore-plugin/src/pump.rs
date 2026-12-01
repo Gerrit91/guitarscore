@@ -21,6 +21,15 @@ pub(crate) fn prepare() -> Result<(), PluginError> {
     platform::prepare()
 }
 
+/// Windows: tells the system this process draws at the screen's real resolution itself.
+/// The host does this first, before a plugin library loads: a plugin reads the setting
+/// when it starts (Waves did), and one started before it draws at 100 % on a scaled
+/// screen, or is stretched blurry. Elsewhere nothing.
+pub(crate) fn scale_aware() {
+    #[cfg(windows)]
+    platform::scale_aware();
+}
+
 /// Hands the window system's waiting events to their windows, without waiting for more.
 pub(crate) fn run() {
     platform::run();
@@ -50,6 +59,11 @@ mod platform {
     const MAX_MESSAGES: usize = 512;
 
     pub(super) fn prepare() -> Result<(), PluginError> {
+        scale_aware();
+        Ok(())
+    }
+
+    pub(super) fn scale_aware() {
         static AWARE: Once = Once::new();
         AWARE.call_once(|| {
             // Editors draw at the screen's real resolution and are told its scale (as on
@@ -60,7 +74,6 @@ mod platform {
                 SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)
             };
         });
-        Ok(())
     }
 
     pub(super) fn pool<T>(work: impl FnOnce() -> T) -> T {

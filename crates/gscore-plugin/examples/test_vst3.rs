@@ -523,7 +523,14 @@ struct SynthState {
 struct TestSynth {
     state: Mutex<SynthState>,
     active: AtomicBool,
+    /// Whether the host gave an arrangement for each of its output buses (it will not
+    /// start without: a drum sampler with outputs per microphone read past the host's one,
+    /// EZdrummer 3, 2026-12-01).
+    arranged: AtomicBool,
 }
+
+/// The synth's output buses: the main one and two per-microphone ones (off by default).
+const SYNTH_OUTPUTS: i32 = 3;
 
 impl TestSynth {
     fn new() -> Self {
@@ -534,6 +541,7 @@ impl TestSynth {
                 level: 0.5,
             }),
             active: AtomicBool::new(false),
+            arranged: AtomicBool::new(false),
         }
     }
 }
@@ -634,9 +642,10 @@ impl IComponentTrait for TestSynth {
     }
 
     unsafe fn getBusCount(&self, media_type: i32, direction: i32) -> i32 {
-        // One stereo output and one event input; no audio input.
+        // Three stereo outputs and one event input; no audio input.
         match (media_type == kAudio as i32, direction == kInput as i32) {
-            (true, false) | (false, true) => 1,
+            (true, false) => SYNTH_OUTPUTS,
+            (false, true) => 1,
             _ => 0,
         }
     }
@@ -648,10 +657,11 @@ impl IComponentTrait for TestSynth {
         index: i32,
         bus: *mut BusInfo,
     ) -> tresult {
-        if index != 0 || bus.is_null() {
+        let audio = media_type == kAudio as i32;
+        let buses = if audio { SYNTH_OUTPUTS } else { 1 };
+        if !(0..buses).contains(&index) || bus.is_null() {
             return kInvalidArgument;
         }
-        let audio = media_type == kAudio as i32;
         let input = direction == kInput as i32;
         if audio == input {
             return kInvalidArgument;
@@ -661,8 +671,9 @@ impl IComponentTrait for TestSynth {
         bus.direction = direction;
         bus.channelCount = if audio { 2 } else { 16 };
         write_utf16(&mut bus.name, if audio { "Output" } else { "Notes" });
-        bus.busType = kMain as i32;
-        bus.flags = 1; // kDefaultActive
+        // The main bus is on by default; the per-microphone ones are auxiliary and off.
+        bus.busType = if index == 0 { kMain as i32 } else { 1 }; // 1: kAux
+        bus.flags = u32::from(index == 0); // kDefaultActive
         kResultOk
     }
 
@@ -685,6 +696,9 @@ impl IComponentTrait for TestSynth {
     }
 
     unsafe fn setActive(&self, state: TBool) -> tresult {
+        if state != 0 && !self.arranged.load(Ordering::Acquire) {
+            return kResultFalse;
+        }
         self.active.store(state != 0, Ordering::Release);
         kResultOk
     }
@@ -706,14 +720,14 @@ impl IAudioProcessorTrait for TestSynth {
         outputs: *mut u64,
         num_outputs: i32,
     ) -> tresult {
-        if num_inputs != 0 || num_outputs != 1 || outputs.is_null() {
-            return kResultFalse;
-        }
-        if unsafe { *outputs } == SpeakerArr::kStereo {
-            kResultOk
-        } else {
-            kResultFalse
-        }
+        // One arrangement per output bus, as VST3 asks (a real plugin reads them all).
+        let arranged = num_inputs == 0
+            && num_outputs == SYNTH_OUTPUTS
+            && !outputs.is_null()
+            && (0..SYNTH_OUTPUTS as usize)
+                .all(|bus| unsafe { *outputs.add(bus) } == SpeakerArr::kStereo);
+        self.arranged.store(arranged, Ordering::Release);
+        if arranged { kResultOk } else { kResultFalse }
     }
 
     unsafe fn getBusArrangement(

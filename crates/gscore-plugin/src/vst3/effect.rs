@@ -248,14 +248,22 @@ impl Effect {
         let Some(processor) = self.processor.as_ref() else {
             return Err(fail("its audio processing is gone".into()));
         };
-        let stereo = SpeakerArr::kStereo;
-        let mut inputs = [stereo];
-        let mut outputs = [stereo];
-        // An instrument without an audio input is set up with none.
-        let input_count = i32::from(!self.buses.inputs.is_empty());
-        // SAFETY: the arrays have at least the length passed, and the component is live.
+        // One arrangement for every bus the plugin has, as VST3 asks: stereo on the main
+        // one, the plugin's own on the others (side chains, a drum sampler's outputs per
+        // microphone). Only the main ones were given: EZdrummer 3, with many outputs,
+        // crashed starting (2026-12-01, an access violation: it read past them).
+        let buses = read_buses(&self.component);
+        let mut inputs = arrangements(processor, kInput as i32, buses.inputs.len());
+        let mut outputs = arrangements(processor, kOutput as i32, buses.outputs.len());
+        // SAFETY: the arrays have exactly the length passed (an empty one is not read), and
+        // the processor is live.
         let _ = unsafe {
-            processor.setBusArrangements(inputs.as_mut_ptr(), input_count, outputs.as_mut_ptr(), 1)
+            processor.setBusArrangements(
+                inputs.as_mut_ptr(),
+                i32::try_from(inputs.len()).unwrap_or(0),
+                outputs.as_mut_ptr(),
+                i32::try_from(outputs.len()).unwrap_or(0),
+            )
         };
         self.buses = read_buses(&self.component);
         if !self.buses.usable(self.instrument) {
@@ -593,6 +601,27 @@ fn controller_state(controller: &ComPtr<IEditController>) -> Result<Vec<u8>, Str
         return Ok(Vec::new());
     }
     Ok(stream.bytes())
+}
+
+/// The arrangement to ask for on each of `count` buses of `direction`: stereo on the
+/// first (the main bus), the plugin's current one on the others (stereo if it says none).
+fn arrangements(processor: &ComPtr<IAudioProcessor>, direction: i32, count: usize) -> Vec<u64> {
+    (0..count)
+        .map(|index| {
+            if index == 0 {
+                return SpeakerArr::kStereo;
+            }
+            let mut arrangement: u64 = 0;
+            let index = i32::try_from(index).unwrap_or(i32::MAX);
+            // SAFETY: `arrangement` is writable, and the processor is live.
+            let result = unsafe { processor.getBusArrangement(direction, index, &mut arrangement) };
+            if ok(result) {
+                arrangement
+            } else {
+                SpeakerArr::kStereo
+            }
+        })
+        .collect()
 }
 
 /// Reads the channel counts of both bus sides.
