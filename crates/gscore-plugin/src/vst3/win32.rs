@@ -19,7 +19,7 @@ use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{BLACK_BRUSH, GetStockObject};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::HiDpi::{
-    DPI_AWARENESS_CONTEXT, DPI_AWARENESS_CONTEXT_UNAWARE_GDISCALED, SetThreadDpiAwarenessContext,
+    DPI_AWARENESS_CONTEXT, DPI_AWARENESS_CONTEXT_UNAWARE, SetThreadDpiAwarenessContext,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AdjustWindowRectEx, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW,
@@ -73,8 +73,10 @@ fn hwnd(id: usize) -> HWND {
     id as HWND
 }
 
-/// The windows made on this thread while it lives are scaled by Windows (as 96-dpi ones,
-/// GDI text drawn sharp): for an editor that cannot scale itself. Dropping it gives the
+/// The windows made on this thread while it lives are scaled by Windows (drawn as 96-dpi
+/// ones, then stretched as a picture): for an editor that cannot scale itself. Not the
+/// GDI-scaled setting: it scales only GDI's drawing, and TrueVerb's (OpenGL or DirectX)
+/// stayed at 100 % in a corner of its 175 % window (2026-12-01). Dropping it gives the
 /// thread back its own setting.
 #[derive(Debug)]
 pub(super) struct ScaledByWindows(DPI_AWARENESS_CONTEXT);
@@ -88,8 +90,7 @@ impl ScaledByWindows {
             return None;
         }
         // SAFETY: a plain call with a predefined context; it touches no memory of ours.
-        let previous =
-            unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_UNAWARE_GDISCALED) };
+        let previous = unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_UNAWARE) };
         // Null: the system refused (an older Windows); nothing to give back.
         (!previous.is_null()).then_some(Self(previous))
     }
