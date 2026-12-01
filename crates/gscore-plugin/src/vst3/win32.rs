@@ -18,6 +18,9 @@ use vst3::Steinberg::{
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{BLACK_BRUSH, GetStockObject};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::UI::HiDpi::{
+    DPI_AWARENESS_CONTEXT, DPI_AWARENESS_CONTEXT_UNAWARE_GDISCALED, SetThreadDpiAwarenessContext,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AdjustWindowRectEx, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW,
     DestroyWindow, GWL_EXSTYLE, GWL_STYLE, GetClientRect, GetWindowLongW, IDC_ARROW, IsIconic,
@@ -68,6 +71,35 @@ pub(super) struct Window {
 
 fn hwnd(id: usize) -> HWND {
     id as HWND
+}
+
+/// The windows made on this thread while it lives are scaled by Windows (as 96-dpi ones,
+/// GDI text drawn sharp): for an editor that cannot scale itself. Dropping it gives the
+/// thread back its own setting.
+#[derive(Debug)]
+pub(super) struct ScaledByWindows(DPI_AWARENESS_CONTEXT);
+
+impl ScaledByWindows {
+    /// For the editor `view` on a screen of `scale`: `None` when the view scales itself
+    /// (it is told the scale) or the screen is not scaled. Such an editor (TrueVerb, a
+    /// Waves plugin) drew at 100 % on a 175 % screen; Cubase has Windows scale it too.
+    pub(super) fn for_view(view: &ComPtr<IPlugView>, scale: f64) -> Option<Self> {
+        if scale.is_nan() || scale <= 1.0 || view.cast::<IPlugViewContentScaleSupport>().is_some() {
+            return None;
+        }
+        // SAFETY: a plain call with a predefined context; it touches no memory of ours.
+        let previous =
+            unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_UNAWARE_GDISCALED) };
+        // Null: the system refused (an older Windows); nothing to give back.
+        (!previous.is_null()).then_some(Self(previous))
+    }
+}
+
+impl Drop for ScaledByWindows {
+    fn drop(&mut self) {
+        // SAFETY: gives the thread back the context it had (one the system returned).
+        let _ = unsafe { SetThreadDpiAwarenessContext(self.0) };
+    }
 }
 
 /// Tells the view the screen's scale (Windows is the platform this call is for).
