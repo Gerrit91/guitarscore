@@ -8478,3 +8478,17 @@ saved sounds get their kind's style.
   modelled A3 "loud enough" floor 0.008 (0.0097 now, the excess ringing gone).
 - The 12th fret on the low strings, measured: within about 10 cents of the real guitars'
   overtones up to the 12th; nothing changed there (see `docs/guitar-modelling.md`).
+
+## 2026-12-01 — The acoustics' plucks tuned to their notes
+
+- Owner: on the steel sound, 01-single-notes bar 15 (the soft low E at fret 12) is out of
+  tune. That note plays its own recorded take, which was 16 cents sharp (the hard one 15,
+  the A string's fret 12 takes 11-13: the guitar's own intonation). A pluck is played as if
+  at its string's nominal pitch, so its recorded attack sounded that far off the string it
+  starts. The `plucks` example now tunes every take of the acoustics' sets to its nominal
+  pitch (`retunes`: both parts resampled by the measured over the nominal pitch, after the
+  division by a string at the take's own pitch). The electric's and the bass's sets are
+  unchanged (their takes lie within about ±15 cents too).
+- The four acoustic sets made again; Nylon Classical levelled again (output +1.2 -> +0.1
+  dB: the nylon was recorded about 10 cents flat, so its reference take moved); Steel
+  Fingerpicked 0.2 dB off, left as the owner set it.

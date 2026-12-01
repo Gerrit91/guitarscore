@@ -72,6 +72,18 @@ const HOLD_FROM: f64 = 16.0;
 /// 12-17 dB between its overtones at 3-6 kHz. Held so, the steel's low E is within about
 /// 5 dB of its pickup and keeps its A string's ringing at 1-3 kHz; the nylon's noise is
 /// down 6-12 dB (its A string's faint overtones above 3 kHz go with it).
+/// Whether `set`'s takes are tuned to their nominal pitches. A take keeps the guitar's own
+/// intonation otherwise, and its recorded attack plays that far off the string it starts
+/// (owner, 2026-12-01: the steel's soft low E at fret 12, 01 bar 15, out of tune: that
+/// take was 16 cents sharp, the A string's fret 12 takes 11-13). The acoustics' sets only;
+/// the electric's and the bass's were made before and keep their takes' pitches.
+fn retunes(set: PluckSet) -> bool {
+    matches!(
+        set,
+        PluckSet::SteelFinger | PluckSet::SteelPick | PluckSet::NylonFinger | PluckSet::NylonPick
+    )
+}
+
 fn local_hold(set: PluckSet) -> f64 {
     match set {
         PluckSet::SteelFinger
@@ -509,6 +521,21 @@ fn main() {
             let f = pitch(&segment[pre..], nominal);
             let open = f / (f32::from(note.fret) / 12.0).exp2();
             let (e, d) = extract(model, open, f, segment, loop_top(set), local_hold(set));
+            let measured = f;
+            // Played back, a pluck is taken to be at its string's nominal pitch: a take
+            // played sharp or flat is tuned to it here (its loop part was divided by a
+            // string at the take's own pitch, so it stays matched to the string it plays).
+            let (e, d, open, f) = if retunes(set) {
+                let from = (f64::from(RATE) * f64::from(nominal) / f64::from(f)).round() as u32;
+                (
+                    resample(&e, from, RATE),
+                    resample(&d, from, RATE),
+                    note.open,
+                    nominal,
+                )
+            } else {
+                (e, d, open, f)
+            };
             // How loud the computed pluck is at this strength, against this one played back.
             let mut computed = voice(model, open);
             computed.pluck(Pluck {
@@ -530,8 +557,8 @@ fn main() {
                 note.fret,
                 note.velocity,
                 onset as f32 / RATE_F,
-                f,
-                1200.0 * (f / nominal).log2(),
+                measured,
+                1200.0 * (measured / nominal).log2(),
                 20.0 * ratio.log10()
             );
             let entry = PluckEntry {
