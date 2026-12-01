@@ -22,6 +22,7 @@ use crate::PluginError;
 
 use super::Effect;
 use super::{create_view, ok, zeroed};
+use crate::log::plog;
 
 #[cfg(target_os = "macos")]
 use super::cocoa as platform;
@@ -90,9 +91,18 @@ impl Effect {
             id: self.id.clone(),
             reason,
         };
-        let view = create_view(&self.controller).ok_or_else(|| fail("it has no editor".into()))?;
+        plog!("vst3 editor '{title}': scale {scale}, parent {parent:?}");
+        let view = create_view(&self.controller).ok_or_else(|| {
+            plog!("vst3 editor: the controller made no view");
+            fail("it has no editor".into())
+        })?;
         // SAFETY: the view is live; the call only asks about a platform type.
-        if !ok(unsafe { view.isPlatformTypeSupported(platform_type()) }) {
+        let supported = unsafe { view.isPlatformTypeSupported(platform_type()) };
+        plog!(
+            "vst3 editor: isPlatformTypeSupported({}) -> {supported}",
+            platform::NAME
+        );
+        if !ok(supported) {
             return Err(fail(format!(
                 "its editor cannot be embedded in a {} window",
                 platform::NAME
@@ -103,7 +113,15 @@ impl Effect {
         platform::set_scale(&view, scale);
         let mut rect: ViewRect = zeroed();
         // SAFETY: `rect` is writable and the view is live.
-        if !ok(unsafe { view.getSize(&mut rect) }) {
+        let sized = unsafe { view.getSize(&mut rect) };
+        plog!(
+            "vst3 editor: getSize -> {sized}: {}x{} at {},{}",
+            rect.right - rect.left,
+            rect.bottom - rect.top,
+            rect.left,
+            rect.top
+        );
+        if !ok(sized) {
             return Err(fail("its editor has no size".into()));
         }
         let width = rect.right.saturating_sub(rect.left).clamp(1, MAX_SIZE);
@@ -119,16 +137,23 @@ impl Effect {
         })
         .to_com_ptr::<IPlugFrame>()
         .ok_or_else(|| fail("the host's plug frame could not be made".into()))?;
-        let window = Window::open(title, width, height, resizable, parent).map_err(fail)?;
+        let window = Window::open(title, width, height, resizable, parent).map_err(|why| {
+            plog!("vst3 editor: window not made: {why}");
+            fail(why)
+        })?;
         *shared.window.lock().unwrap_or_else(PoisonError::into_inner) = Some(window.reference());
         // SAFETY: the frame is live and outlives the view; the view may keep a reference.
-        if !ok(unsafe { view.setFrame(frame.as_ptr()) }) {
+        let framed = unsafe { view.setFrame(frame.as_ptr()) };
+        plog!("vst3 editor: setFrame -> {framed}");
+        if !ok(framed) {
             window.destroy();
             return Err(fail("it refused the host's plug frame".into()));
         }
         // SAFETY: the view is live and the window exists until the editor closes (the view
         // is removed first); the handle is the window's own (an `HWND` or an `NSView`).
-        if !ok(unsafe { view.attached(window.handle(), platform_type()) }) {
+        let attached = unsafe { view.attached(window.handle(), platform_type()) };
+        plog!("vst3 editor: attached -> {attached}");
+        if !ok(attached) {
             // SAFETY: the view is live; it lets go of the frame it was given.
             let _ = unsafe { view.setFrame(std::ptr::null_mut()) };
             window.destroy();
@@ -136,6 +161,10 @@ impl Effect {
         }
         window.follow(&view);
         window.show();
+        plog!(
+            "vst3 editor: shown, {width}x{height}, resizable {resizable}, inside {:?}",
+            window.client_size()
+        );
         // SAFETY: the view is live; the editor now has the focus.
         let _ = unsafe { view.onFocus(1) };
         self.editor = Some(Editor {

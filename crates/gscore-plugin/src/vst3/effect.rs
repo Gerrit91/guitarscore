@@ -41,6 +41,8 @@ use vst3::Steinberg::Vst::{
 use vst3::Steinberg::{IPluginBaseTrait, TUID, kInvalidArgument, kResultFalse, kResultOk, tresult};
 use vst3::{Class, ComPtr, ComWrapper, Interface};
 
+use crate::log::plog;
+
 // SAFETY: the processor is used by one thread at a time: the host moves it to the audio
 // thread and takes it back for deactivation. Its raw channel pointers point into its own
 // buffers, which move with it; nothing else ever touches them.
@@ -204,6 +206,8 @@ impl Effect {
             });
         };
         let buses = read_buses(&component);
+        plog!("vst3 made '{id}': instrument {instrument}, separate controller {separate}");
+        log_buses(&component, "made");
         if !buses.usable(instrument) {
             return Err(PluginError::Unsupported {
                 id: id.to_owned(),
@@ -261,9 +265,16 @@ impl Effect {
         }
         let mut inputs = arrangements(processor, kInput as i32, buses.inputs.len());
         let mut outputs = arrangements(processor, kOutput as i32, buses.outputs.len());
+        plog!(
+            "vst3 activate '{}': {} Hz, {} frames; arrangements asked: in {inputs:x?}, out \
+             {outputs:x?}",
+            self.id,
+            config.sample_rate,
+            self.max_frames
+        );
         // SAFETY: the arrays have exactly the length passed (an empty one is not read), and
         // the processor is live.
-        let _ = unsafe {
+        let arranged = unsafe {
             processor.setBusArrangements(
                 inputs.as_mut_ptr(),
                 i32::try_from(inputs.len()).unwrap_or(0),
@@ -271,7 +282,24 @@ impl Effect {
                 i32::try_from(outputs.len()).unwrap_or(0),
             )
         };
+        plog!("vst3 setBusArrangements -> {arranged}");
+        if crate::log::enabled() {
+            for (direction, side, count) in [
+                (kInput as i32, "in", buses.inputs.len()),
+                (kOutput as i32, "out", buses.outputs.len()),
+            ] {
+                for index in 0..count {
+                    let mut arrangement: u64 = 0;
+                    let index = i32::try_from(index).unwrap_or(i32::MAX);
+                    // SAFETY: `arrangement` is writable, and the processor is live.
+                    let result =
+                        unsafe { processor.getBusArrangement(direction, index, &mut arrangement) };
+                    plog!("vst3 {side} bus {index} arrangement now {arrangement:#x} ({result})");
+                }
+            }
+        }
         self.buses = read_buses(&self.component);
+        log_buses(&self.component, "arranged");
         if !self.buses.usable(self.instrument) {
             return Err(PluginError::Unsupported {
                 id: self.id.clone(),
@@ -285,16 +313,21 @@ impl Effect {
             sampleRate: self.sample_rate,
         };
         // SAFETY: `setup` is a valid setup struct and the processor is live.
-        if !ok(unsafe { processor.setupProcessing(&mut setup) }) {
+        let set_up = unsafe { processor.setupProcessing(&mut setup) };
+        plog!("vst3 setupProcessing -> {set_up}");
+        if !ok(set_up) {
             deactivate(&self.component);
             return Err(fail("it refused the sound setup".into()));
         }
         // SAFETY: activation follows a successful setup.
-        if !ok(unsafe { self.component.setActive(1) }) {
+        let activated = unsafe { self.component.setActive(1) };
+        plog!("vst3 setActive(1) -> {activated}");
+        if !ok(activated) {
             return Err(fail("it refused to become active".into()));
         }
         // SAFETY: the processor is active; processing may start.
-        let _ = unsafe { processor.setProcessing(1) };
+        let processing = unsafe { processor.setProcessing(1) };
+        plog!("vst3 setProcessing(1) -> {processing}");
         self.shared.restart.store(false, Ordering::Release);
         self.shared.latency_changed.store(false, Ordering::Release);
         Ok(self.make_processor(ComPtr::clone(processor)))
@@ -626,6 +659,35 @@ fn arrangements(processor: &ComPtr<IAudioProcessor>, direction: i32, count: usiz
         .collect()
 }
 
+/// Writes every bus of the plugin to the host log: audio and event, both sides.
+fn log_buses(component: &ComPtr<IComponent>, when: &str) {
+    if !crate::log::enabled() {
+        return;
+    }
+    for (media, media_name) in [(kAudio as i32, "audio"), (kEvent as i32, "event")] {
+        for (direction, side) in [(kInput as i32, "in"), (kOutput as i32, "out")] {
+            // SAFETY: the component is live; `getBusCount` only reads.
+            let count = unsafe { component.getBusCount(media, direction) };
+            for index in 0..count.clamp(0, MAX_BUSES) {
+                let mut info: BusInfo = zeroed();
+                // SAFETY: `info` is a writable `BusInfo`.
+                let result = unsafe { component.getBusInfo(media, direction, index, &mut info) };
+                plog!(
+                    "vst3 {when}: {media_name} {side} bus {index}/{count}: result {result}, \
+                     {} channels, type {}, flags {:#x}, '{}'",
+                    info.channelCount,
+                    info.busType,
+                    info.flags,
+                    w_string(&info.name)
+                );
+            }
+            if count == 0 {
+                plog!("vst3 {when}: no {media_name} {side} bus");
+            }
+        }
+    }
+}
+
 /// Reads the channel counts of both bus sides.
 fn read_buses(component: &ComPtr<IComponent>) -> Buses {
     let side = |direction: i32| -> Vec<u32> {
@@ -722,6 +784,10 @@ pub(crate) struct Processor {
     context: ProcessContext,
     frames: usize,
     sample_time: i64,
+    /// Blocks processed, for the host log (the first ones and every thousandth), and those
+    /// with notes logged.
+    blocks: u64,
+    note_blocks: u64,
     pending: Vec<Pending>,
     offline: bool,
     failed: bool,
@@ -782,6 +848,8 @@ impl Processor {
             context,
             frames,
             sample_time: 0,
+            blocks: 0,
+            note_blocks: 0,
             pending: Vec::with_capacity(MAX_PENDING),
             offline: false,
             failed: false,
@@ -831,6 +899,48 @@ impl Processor {
     /// Renders faster than real time (an export): VST3's process mode says `kOffline`.
     pub(crate) fn set_offline(&mut self, offline: bool) {
         self.offline = offline;
+    }
+
+    /// The host log's line for a block: the first ten, the first fifty with notes, then
+    /// every thousandth.
+    fn log_block(&mut self, result: tresult, frames: usize) {
+        self.blocks = self.blocks.saturating_add(1);
+        let notes = self.events.count.load(Ordering::Acquire) > 0;
+        if notes {
+            self.note_blocks = self.note_blocks.saturating_add(1);
+        }
+        let wanted = self.blocks <= 10
+            || self.blocks.is_multiple_of(1000)
+            || (notes && self.note_blocks <= 50);
+        if !wanted {
+            return;
+        }
+        let peaks: Vec<String> = self
+            .outputs
+            .iter()
+            .zip(&self.output_buffers)
+            .map(|(bus, buffers)| {
+                let peak = bus
+                    .iter()
+                    .flat_map(|channel| channel.iter().take(frames))
+                    .fold(0.0_f32, |peak, sample| peak.max(sample.abs()));
+                format!(
+                    "{}ch peak {peak:.4} silence {:#x}",
+                    buffers.numChannels, buffers.silenceFlags
+                )
+            })
+            .collect();
+        // The lists are the host's own: their counts only read.
+        let (events_in, events_out) = (
+            self.events.count.load(Ordering::Acquire),
+            self.output_events.count.load(Ordering::Acquire),
+        );
+        plog!(
+            "vst3 block {}: process -> {result}, {frames} frames, events in {events_in} out \
+             {events_out}, outputs [{}]",
+            self.blocks,
+            peaks.join("; ")
+        );
     }
 
     /// Runs `left` and `right` through the plugin, in place, in blocks of `frames`, with
@@ -984,6 +1094,9 @@ impl Processor {
         // SAFETY: all buffers and the process data live for the call; the pointers were
         // made from them when the processor was activated; the audio processor is live.
         let result = unsafe { self.audio.process(&mut data) };
+        if crate::log::enabled() {
+            self.log_block(result, n);
+        }
         self.sample_time = self
             .sample_time
             .saturating_add(i64::try_from(n).unwrap_or(0));

@@ -14,6 +14,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
+use crate::log::plog;
 use crate::wire::{FromHost, ToHost, read_frame, write_frame};
 use crate::{Effect, Library, PluginError, Processor};
 
@@ -72,7 +73,9 @@ pub fn serve(input: impl Read + Send + 'static, output: impl Write + Send + 'sta
         }
         host.look_after(&output);
     };
+    plog!("host ends ({code})");
     host.finish();
+    plog!("host ended");
     code
 }
 
@@ -186,10 +189,19 @@ impl Host {
                 state,
                 config,
                 instrument,
-            } => Some(FromHost::Started(
-                self.start(&library, &id, &state, config, instrument, output)
-                    .map_err(|e| e.to_string()),
-            )),
+            } => {
+                plog!(
+                    "host {} start '{id}' of {}: instrument {instrument}, {} bytes of settings",
+                    crate::HOST_NAME,
+                    library.display(),
+                    state.len()
+                );
+                let started = self
+                    .start(&library, &id, &state, config, instrument, output)
+                    .map_err(|e| e.to_string());
+                plog!("host started: {started:?}");
+                Some(FromHost::Started(started))
+            }
             ToHost::Process {
                 params,
                 notes,
@@ -224,6 +236,7 @@ impl Host {
             } => Some(FromHost::EditorOpened(match &mut self.running {
                 Some(running) => {
                     let opened = running.effect.open_editor(&title, scale, parent);
+                    plog!("host editor opened: {opened:?}");
                     opened.map_err(|e| e.to_string())
                 }
                 None => Err("no plugin is running".into()),
@@ -248,7 +261,9 @@ impl Host {
             ToHost::GetState => {
                 // Even unchanged: the app waits for the answer before it saves.
                 let running = self.running.as_mut()?;
-                let state = running.effect.save_state().ok()?;
+                let saved = running.effect.save_state();
+                plog!("host settings asked: {:?}", saved.as_ref().map(Vec::len));
+                let state = saved.ok()?;
                 running.sent_state = Some(state.clone());
                 Some(FromHost::State(state))
             }
@@ -422,6 +437,9 @@ fn run_audio(mut processor: Processor, jobs: &Receiver<Work>, output: &Output) -
                     .process_notes(&mut left, &mut right, &notes)
                     .map(|()| (left, right))
                     .map_err(|e| e.to_string());
+                if let Err(why) = &result {
+                    plog!("host block failed: {why}");
+                }
                 if !send(output, &FromHost::Processed(result)) {
                     break;
                 }
