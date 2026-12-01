@@ -720,6 +720,29 @@ pick), as the recording guide asks for a nylon guitar.
   pickup's ff highs die faster than its mf ones; one loop serves every strength). No air
   of its own (the steel's stroke air is for pick strums).
 
+### The acoustics' plucks held above their 16th overtone (2026-12-01)
+
+The owner heard a rough, almost distorted high noise on the acoustics' low strings (the low
+E above all), as the note begins to ring and gone after that, whatever the string knobs. It
+came from the plucks: the loop part is the recording divided by the model's response up to
+6 kHz, regularised only at 1e-6 of the response's peak power. High up on a low string
+(above about the 16th overtone, where the four stiffness allpasses stop following the real
+stretch) a real overtone lies a little off the model's, in a valley of its response, and
+the division raised it by up to 60 dB; cut to 115 ms, that burst rang on in the string
+once the direct part ended. Measured through the engine against the pickup, 0.06-0.5 s
+after the pluck: the steel's low E 10-17 dB too strong at 3-12 kHz, the nylon's 12-17 dB
+between its overtones at 3-6 kHz. Now the division of the acoustics' sets is also held to
+the response's power averaged over one overtone's spacing, from the 16th overtone on and
+fully from the 32nd (above 1.2 kHz only: the electric's and the bass's sets are unchanged).
+The steel's low E now within about 5 dB of its pickup in every band, its A string's ringing
+at 1-3 kHz kept; the nylon's noise 6-12 dB lower (its A string's faint overtones above 3
+kHz with it). The higher strings, whose 16th overtone lies near the loop top, barely change.
+
+The 12th fret on the low strings was measured too: the model's overtones there lie within
+about 10 cents of the owner's guitars' up to the 12th (the steel's low E at fret 12: real
++14, +23, +34 cents at the 4th, 6th and 8th, model +12, +27, +43); the real string
+stretches further above. The fretted-stiffness cap (bass) is not reached on a guitar.
+
 ## The effect chain (2026-11-06)
 
 - **The board** (owner's design): per kind of string, six boxes in a fixed row joined by

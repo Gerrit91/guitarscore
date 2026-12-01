@@ -58,6 +58,46 @@ const LOOP_KEEP: f32 = 0.075;
 const DIRECT_KEEP: f32 = 0.06;
 /// The regularisation of the division (a share of the response's peak power).
 const LAMBDA: f64 = 1e-6;
+/// The overtone the local hold (see [`local_hold`]) starts from; it is full at twice it.
+const HOLD_FROM: f64 = 16.0;
+
+/// And above [`LOOP_TOP`], a share of the response's power averaged over one overtone's
+/// spacing around each frequency.
+/// How far the division is held above [`LOOP_TOP`] for `set` (from the [`HOLD_FROM`]th
+/// overtone, fully from twice it): a share of the response's power averaged over one
+/// overtone's spacing around each frequency. Only the acoustics' loop parts reach that
+/// high. Their low strings' plucks rang a rough, noisy burst for about 0.1-0.5 s after the
+/// direct part (owner, 2026-12-01: "almost distorted, like an unpleasant fret noise", on a
+/// low E above all): the steel's low E 10-17 dB over its pickup at 3-12 kHz, the nylon's
+/// 12-17 dB between its overtones at 3-6 kHz. Held so, the steel's low E is within about
+/// 5 dB of its pickup and keeps its A string's ringing at 1-3 kHz; the nylon's noise is
+/// down 6-12 dB (its A string's faint overtones above 3 kHz go with it).
+fn local_hold(set: PluckSet) -> f64 {
+    match set {
+        PluckSet::SteelFinger
+        | PluckSet::SteelPick
+        | PluckSet::NylonFinger
+        | PluckSet::NylonPick => 1.0,
+        PluckSet::BassFinger | PluckSet::BassPick | PluckSet::ElectricPick => 0.0,
+    }
+}
+
+/// The response's power averaged over `width` bins around each bin (of the first half).
+fn local_power(hs: &[Complex], width: f64) -> Vec<f64> {
+    let half = hs.len() / 2 + 1;
+    let mut sum = vec![0.0; half + 1];
+    for k in 0..half {
+        let (r, i) = hs[k];
+        sum[k + 1] = sum[k] + r * r + i * i;
+    }
+    let reach = ((width / 2.0) as usize).max(1);
+    (0..half)
+        .map(|k| {
+            let (a, b) = (k.saturating_sub(reach), (k + reach + 1).min(half));
+            (sum[b] - sum[a]) / (b - a) as f64
+        })
+        .collect()
+}
 
 struct Note {
     set: PluckSet,
@@ -258,13 +298,22 @@ fn pitch(x: &[f32], nominal: f32) -> f32 {
 }
 
 /// The loop part and the direct part of `note` (from the pre-roll on).
-fn extract(model: StringModel, open: f32, f: f32, note: &[f32], top: f32) -> (Vec<f32>, Vec<f32>) {
+fn extract(
+    model: StringModel,
+    open: f32,
+    f: f32,
+    note: &[f32],
+    top: f32,
+    hold: f64,
+) -> (Vec<f32>, Vec<f32>) {
     let pre = (PRE_SECONDS * RATE_F) as usize;
     let hs = response(model, open, f);
     let os = spectrum(note);
     let bin = f64::from(RATE) / N as f64;
     let top = f64::from(top);
     let peak = hs.iter().map(|(r, i)| r * r + i * i).fold(0.0, f64::max);
+    let local = local_power(&hs, f64::from(f) / bin);
+    let share = hold;
     let mut e: Vec<Complex> = hs
         .iter()
         .zip(&os)
@@ -280,7 +329,20 @@ fn extract(model: StringModel, open: f32, f: f32, note: &[f32], top: f32) -> (Ve
                     .cos()
                     .powi(2)
             };
-            let d = h.0 * h.0 + h.1 * h.1 + LAMBDA * peak;
+            // Above the electric's loop top the division is also held to the response's
+            // local level, from the 16th overtone on (where the stiffness allpasses stop
+            // following the real stretch) and fully from the 32nd: between the model's
+            // overtones, where a real one lies a little off them (high up on a low string),
+            // it would raise the recording up to 60 dB into a burst that rings on in the
+            // string after the direct part ends.
+            let overtone = frequency / f64::from(f);
+            let ramp = ((overtone - HOLD_FROM) / HOLD_FROM).clamp(0.0, 1.0);
+            let held = if frequency > f64::from(LOOP_TOP) {
+                share * ramp * local[k.min(N - k)]
+            } else {
+                0.0
+            };
+            let d = h.0 * h.0 + h.1 * h.1 + LAMBDA * peak + held;
             (
                 taper * (o.0 * h.0 + o.1 * h.1) / d,
                 taper * (o.1 * h.0 - o.0 * h.1) / d,
@@ -446,7 +508,7 @@ fn main() {
             let nominal = note.open * (f32::from(note.fret) / 12.0).exp2();
             let f = pitch(&segment[pre..], nominal);
             let open = f / (f32::from(note.fret) / 12.0).exp2();
-            let (e, d) = extract(model, open, f, segment, loop_top(set));
+            let (e, d) = extract(model, open, f, segment, loop_top(set), local_hold(set));
             // How loud the computed pluck is at this strength, against this one played back.
             let mut computed = voice(model, open);
             computed.pluck(Pluck {

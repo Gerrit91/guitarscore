@@ -8458,3 +8458,23 @@ saved sounds get their kind's style.
   the saved "Classical Guitar 1".
 - Open: hard notes' top rings 7-13 dB long after 0.3 s; no stroke air for nylon. Details in
   `docs/guitar-modelling.md`.
+
+## 2026-12-01 — The acoustics' low strings without the rough noise at the start of the ring
+
+- Owner: on the steel acoustic (and maybe the nylon) a high, almost distorted noise like a
+  fret noise when a low note begins to ring, not changed by any string knob. Measured
+  through the engine against the pickup, 0.06-0.5 s after the pluck: the steel's low E
+  10-17 dB too strong at 3-12 kHz, the nylon's 12-17 dB between its overtones at 3-6 kHz.
+  Cause: the loop part's division by the model's response (up to 6 kHz on the acoustics)
+  raised the recording by up to 60 dB in the response's valleys, high up on a low string
+  where a real overtone lies off the model's; the cut burst rang on after the direct part.
+- The `plucks` example holds the acoustics' division to the response's local power from
+  the 16th overtone on, fully from the 32nd (`local_hold`, `HOLD_FROM`; above 1.2 kHz
+  only). steel-pick, steel-finger, nylon-finger and nylon-pick made again (the electric's
+  and the bass's sets untouched). The steel's low E now within about 5 dB of the pickup,
+  its A string's 1-3 kHz ringing kept; the nylon's noise 6-12 dB lower.
+- The tones' levels moved by 0.4 dB (steel) and 0.1 dB (nylon): not levelled again.
+- Tests: the strum's clean-take check is per string and fret, as the strum chooses; the
+  modelled A3 "loud enough" floor 0.008 (0.0097 now, the excess ringing gone).
+- The 12th fret on the low strings, measured: within about 10 cents of the real guitars'
+  overtones up to the 12th; nothing changed there (see `docs/guitar-modelling.md`).

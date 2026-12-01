@@ -865,10 +865,24 @@ mod tests {
             for fret in [0_u8, 2, 3] {
                 for turn in 0..4 {
                     let (pluck, ..) = bank.choose_strong(open, fret, 0.62, turn).unwrap();
-                    let clean =
-                        bank.strings.iter().flat_map(|string| &string.entries).any(
-                            |(_, _, other)| other.attack_top <= bank.median_top + NOISY_TOP_DB,
-                        );
+                    // A clean take of the same string and fret, as the strum chooses from
+                    // (when every one of them is bright, all of them are played).
+                    let (string, take_fret) = bank
+                        .strings
+                        .iter()
+                        .find_map(|string| {
+                            string
+                                .entries
+                                .iter()
+                                .find(|(_, _, other)| std::ptr::eq(other, pluck))
+                                .map(|(fret, ..)| (string, *fret))
+                        })
+                        .unwrap();
+                    let clean = string.entries.iter().any(|(other_fret, recorded, other)| {
+                        *other_fret == take_fret
+                            && *recorded >= 0.62 - STRONG_MARGIN
+                            && other.attack_top <= bank.median_top + NOISY_TOP_DB
+                    });
                     assert!(
                         pluck.attack_top <= bank.median_top + NOISY_TOP_DB || !clean,
                         "{open} Hz fret {fret} turn {turn}: {:.1} dB over the middle",
