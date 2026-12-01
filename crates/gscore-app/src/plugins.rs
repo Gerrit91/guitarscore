@@ -350,7 +350,10 @@ mod native {
         ) -> Result<(), String> {
             match self.controls.get(&owner) {
                 Some(control) if control.open_editor(title, scale, parent) => Ok(()),
-                _ => Err("the plugin is not running (switch plugins on, or play once)".into()),
+                control => Err(not_running(
+                    self.enabled,
+                    control.and_then(|control| control.problem()),
+                )),
             }
         }
 
@@ -535,9 +538,35 @@ mod native {
         dirs
     }
 
+    /// Why a block's editor cannot open: plugins are off, the plugin could not start (or
+    /// crashed or hung; `problem` says why), or no chain has started it yet.
+    fn not_running(enabled: bool, problem: Option<String>) -> String {
+        if !enabled {
+            return "plugins are off: switch them on in Settings › Audio I/O".into();
+        }
+        match problem {
+            Some(why) => format!("the plugin is not running: {why}"),
+            None => "the plugin has not started yet (play once)".into(),
+        }
+    }
+
     #[cfg(test)]
     mod tests {
         use super::*;
+
+        #[test]
+        fn the_editor_says_why_the_plugin_is_not_running() {
+            assert!(not_running(false, None).contains("plugins are off"));
+            assert_eq!(
+                not_running(true, Some("cannot start the plugin host: denied".into())),
+                "the plugin is not running: cannot start the plugin host: denied"
+            );
+            assert!(not_running(true, None).contains("play once"));
+            // A block never placed in a playing chain has no control yet.
+            let plugins = Plugins::default();
+            let refused = plugins.open_editor(Owner::track(0, 0), "Reverb", 1.0, None);
+            assert!(refused.unwrap_err().contains("plugins are off"));
+        }
 
         #[test]
         fn the_users_folders_come_before_the_standard_ones() {
