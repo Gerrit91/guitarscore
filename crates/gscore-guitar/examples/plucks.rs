@@ -289,24 +289,44 @@ fn response(model: StringModel, open: f32, f: f32) -> Vec<Complex> {
     spectrum(&h)
 }
 
-/// The pitch of `x` near `nominal` (autocorrelation over 0.2-1.2 s).
+/// The note's fundamental (Hz), from 0.2 s to 1.2 s after its onset: the peak of its
+/// spectrum near `nominal` (±4 %), found to a tenth of a cent. Not the period of the whole
+/// wave: the stretched, bright upper overtones pulled that short, and a take read up to 20
+/// cents sharp (2026-12-01: the steel's soft low E at fret 12 read +16 cents, its
+/// fundamental lay at -4).
 fn pitch(x: &[f32], nominal: f32) -> f32 {
     let s = &x[9_600..57_600];
-    let ac = |lag: usize| -> f64 {
-        s[..s.len() - lag]
-            .iter()
-            .zip(&s[lag..])
-            .map(|(a, b)| f64::from(a * b))
-            .sum()
+    let n = s.len() as f64;
+    let level = |frequency: f64| -> f64 {
+        let w = std::f64::consts::TAU * frequency / f64::from(RATE);
+        let (mut re, mut im) = (0.0_f64, 0.0_f64);
+        for (i, v) in s.iter().enumerate() {
+            let hann = 0.5 - 0.5 * (std::f64::consts::TAU * i as f64 / n).cos();
+            let value = f64::from(*v) * hann;
+            re += value * (w * i as f64).cos();
+            im += value * (w * i as f64).sin();
+        }
+        re * re + im * im
     };
-    let (lo, hi) = (
-        (RATE_F / nominal / 1.04) as usize,
-        (RATE_F / nominal / 0.96) as usize + 1,
-    );
-    let best = (lo..=hi).max_by(|a, b| ac(*a).total_cmp(&ac(*b))).unwrap();
-    let (y0, y1, y2) = (ac(best - 1), ac(best), ac(best + 1));
-    let shift = 0.5 * (y0 - y2) / (y0 - 2.0 * y1 + y2);
-    RATE_F / (best as f64 + shift) as f32
+    let nominal = f64::from(nominal);
+    let at = |cents: f64| nominal * (cents / 1200.0).exp2();
+    // A coarse scan over ±4 % in 2-cent steps, then a golden search to a tenth of a cent.
+    let coarse = (-68..=68)
+        .map(|step| f64::from(step) * 2.0)
+        .max_by(|a, b| level(at(*a)).total_cmp(&level(at(*b))))
+        .unwrap_or(0.0);
+    let (mut lo, mut hi) = (coarse - 2.0, coarse + 2.0);
+    let ratio = 0.5 * (5.0_f64.sqrt() - 1.0);
+    while hi - lo > 0.1 {
+        let a = hi - ratio * (hi - lo);
+        let c = lo + ratio * (hi - lo);
+        if level(at(a)) > level(at(c)) {
+            hi = c;
+        } else {
+            lo = a;
+        }
+    }
+    at(0.5 * (lo + hi)) as f32
 }
 
 /// The loop part and the direct part of `note` (from the pre-roll on).

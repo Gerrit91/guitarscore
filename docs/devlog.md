@@ -8492,3 +8492,17 @@ saved sounds get their kind's style.
 - The four acoustic sets made again; Nylon Classical levelled again (output +1.2 -> +0.1
   dB: the nylon was recorded about 10 cents flat, so its reference take moved); Steel
   Fingerpicked 0.2 dB off, left as the owner set it.
+
+## 2026-12-01 — The plucks' pitch read from the fundamental
+
+- Owner: bar 15 still a little sharp after the retune. Measured through the app: the
+  retune had moved the take the wrong way. The `plucks` example read a take's pitch from
+  the period of the whole wave (autocorrelation), which the stretched, bright upper
+  overtones pull short: the steel's low E at fret 12 read +16, +4 and +15 cents, its
+  fundamental lies at -4, -5 and -5. `pitch` now takes the fundamental's spectral peak
+  (0.2-1.2 s, to a tenth of a cent). The division and the retune use it; the acoustics' four
+  sets made again. Bar 15 through the steel tone: its attack's overtones now where the
+  ringing's are (they lay 6-10 cents below). Tones' levels within 0.1 dB.
+- Left: the model's ringing itself, its stretch (overtones 6-8 of the steel's low E at
+  fret 12: +27, +35, +43 cents against the real +23, +29, +35 from its fundamental), and
+  the owner's guitar tuned about 5 cents flat against the model's exact pitch.
