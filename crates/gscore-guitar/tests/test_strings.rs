@@ -1016,6 +1016,31 @@ fn a_low_b_gets_its_whole_inharmonicity() {
 }
 
 #[test]
+fn a_drop_a_fretted_high_is_no_stiffer_than_the_low_e_at_its_12th_fret() {
+    // 2026-11-30 (owner, Belarus bar 6): a drop A at its 12th fret sounded out of tune
+    // against a guitar's open A; its overtones were stretched twice as far as the E
+    // string's 12th fret. The fretted stiffness stops at the E's 12th fret; open strings
+    // and the notes below that keep theirs.
+    let model = GuitarModel::Bass.strings();
+    let (low_a, low_e) = (frequency(21, 0.0), frequency(28, 0.0));
+    let e_12th = model.inharmonicity_at(low_e, 2.0 * low_e);
+    let a_12th = model.inharmonicity_at(low_a, 2.0 * low_a);
+    assert!(
+        (a_12th / e_12th - 1.0).abs() < 0.02,
+        "{a_12th:.2e} {e_12th:.2e}"
+    );
+    let a_open = model.inharmonicity_at(low_a, low_a);
+    let a_3rd = model.inharmonicity_at(low_a, frequency(24, 0.0));
+    assert!(a_open < a_3rd && a_3rd < e_12th, "{a_open:.2e} {a_3rd:.2e}");
+    // On the string, too: the drop A's octave sounds as stiff as the E's.
+    let measured = measured_inharmonicity(low_a, 2.0 * low_a, model);
+    assert!(
+        (measured / f64::from(e_12th) - 1.0).abs() < 0.4,
+        "drop A 12th fret: {measured:.2e} against {e_12th:.2e}"
+    );
+}
+
+#[test]
 fn the_pick_positions_node_holds_on_a_stiff_low_string() {
     // Plucked a fifth of the way along, the fifth overtone has a node at the pick. The
     // strike is one whole period of the loop: on a stiff low string the stiffness

@@ -417,7 +417,7 @@ impl GuitarScoreApp {
             settings_window: None,
             about: None,
             tuner: None,
-            note_tools: note_tools::NoteTools::default(),
+            note_tools: note_tools::NoteTools::from_settings(&settings.note_tools),
             transpose: None,
             kit_room: None,
             sound_chain: None,
@@ -559,6 +559,7 @@ impl GuitarScoreApp {
         settings.window = self.last_window;
         settings.metronome_volume = self.playback.metronome_volume();
         settings.click_sound = self.playback.click_sound().id().to_owned();
+        settings.note_tools = self.note_tools.to_settings();
         settings.metronome = self.playback.metronome();
         settings.count_in = self.playback.count_in();
         settings.count_in_bars = self.playback.count_in_bars();

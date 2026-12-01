@@ -29,6 +29,21 @@ const MAX_KEYS_PER_ACTION: usize = 32;
 /// Default interval between recovery snapshots, in seconds.
 pub const DEFAULT_AUTOSAVE_SECONDS: u64 = 60;
 
+/// A note tool's window as it was left: open or not, and where it sat.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NoteToolState {
+    /// Which tool: `fretboard`, `keyboard` or `drums` (anything else is ignored).
+    pub tool: String,
+    /// Whether its window was open.
+    pub open: bool,
+    /// Its window's top-left corner in the app's window (points); `None`: the default place.
+    #[serde(default)]
+    pub x: Option<f32>,
+    /// See `x`.
+    #[serde(default)]
+    pub y: Option<f32>,
+}
+
 /// The window's size, position and mode, so it opens the way it was closed.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct WindowState {
@@ -890,6 +905,8 @@ pub struct Settings {
     pub active_file: Option<PathBuf>,
     /// Where the cursor and selection were in files opened before, newest first.
     pub file_positions: Vec<FilePosition>,
+    /// The note tools (fretboard, keyboard, drum map) open when the app closed, and where.
+    pub note_tools: Vec<NoteToolState>,
     /// The file to reopen at startup (written for older versions; see `open_files`).
     pub last_file: Option<PathBuf>,
     /// The keymap file, if the user chose one.
@@ -1049,6 +1066,7 @@ impl Default for Settings {
             open_files: Vec::new(),
             active_file: None,
             file_positions: Vec::new(),
+            note_tools: Vec::new(),
             last_file: None,
             keymap_path: None,
             shortcut_overrides: Vec::new(),

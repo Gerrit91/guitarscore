@@ -10,6 +10,7 @@ use gscore_model::{BeatPosition, Fret, NoteValue, StringNumber};
 use super::GuitarScoreApp;
 use super::style;
 use crate::chain_settings::DrumPart;
+use crate::settings::NoteToolState;
 
 /// One of the note tools.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,6 +50,15 @@ impl NoteTool {
         }
     }
 
+    /// The tool's name in the settings.
+    fn id(self) -> &'static str {
+        match self {
+            NoteTool::Fretboard => "fretboard",
+            NoteTool::Keyboard => "keyboard",
+            NoteTool::Drums => "drums",
+        }
+    }
+
     fn index(self) -> usize {
         match self {
             NoteTool::Fretboard => 0,
@@ -74,6 +84,46 @@ impl NoteTools {
     /// Whether `tool`'s window is open.
     pub(super) fn is_open(&self, tool: NoteTool) -> bool {
         self.open.get(tool.index()).copied().unwrap_or(false)
+    }
+
+    /// The tools as they were left last time (unknown names are skipped).
+    pub(super) fn from_settings(saved: &[NoteToolState]) -> Self {
+        let mut tools = Self::default();
+        for state in saved {
+            let Some(tool) = NoteTool::ALL
+                .into_iter()
+                .find(|tool| tool.id() == state.tool)
+            else {
+                continue;
+            };
+            let index = tool.index();
+            if let Some(open) = tools.open.get_mut(index) {
+                *open = state.open;
+            }
+            if let Some(pos) = tools.pos.get_mut(index) {
+                *pos = match (state.x, state.y) {
+                    (Some(x), Some(y)) if x.is_finite() && y.is_finite() => Some(pos2(x, y)),
+                    _ => None,
+                };
+            }
+        }
+        tools
+    }
+
+    /// The tools as they are now, for the settings.
+    pub(super) fn to_settings(&self) -> Vec<NoteToolState> {
+        NoteTool::ALL
+            .into_iter()
+            .map(|tool| {
+                let pos = self.pos.get(tool.index()).copied().flatten();
+                NoteToolState {
+                    tool: tool.id().to_owned(),
+                    open: self.is_open(tool),
+                    x: pos.map(|pos| pos.x),
+                    y: pos.map(|pos| pos.y),
+                }
+            })
+            .collect()
     }
 }
 
@@ -394,11 +444,17 @@ impl GuitarScoreApp {
                 NoteTool::Keyboard => vec2(820.0, 150.0),
                 NoteTool::Drums => vec2(380.0, 440.0),
             };
-            let mut pos = self.note_tools.pos.get(index).copied().flatten();
+            let screen = ctx.content_rect();
+            // A place kept from last time stays on screen if the window is smaller now.
+            let mut pos = self.note_tools.pos.get(index).copied().flatten().map(|at| {
+                pos2(
+                    at.x.min(screen.right() - 80.0).max(screen.left()),
+                    at.y.min(screen.bottom() - 40.0).max(screen.top()),
+                )
+            });
             let at = *pos.get_or_insert_with(|| {
                 // The fretboard along the bottom, the keyboard above it and the drum map
                 // at the right, so the three do not cover each other or the page's top.
-                let screen = ctx.content_rect();
                 let centered = (screen.center().x - size.x / 2.0).max(screen.left() + 8.0);
                 let bottom = screen.bottom() - 130.0;
                 let (x, y) = match tool {

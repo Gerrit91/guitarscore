@@ -8386,3 +8386,53 @@ saved sounds get their kind's style.
   one after the other. A browser file that cannot be read is reported, the others still open.
 - The toolbar's metronome and count-in switches are kept in the settings and are on again at
   the next start if they were left on.
+- The note tools (fretboard, keyboard, drum map) open again at the next start where they were
+  left (kept in the settings; a place off the now smaller window is pulled back on screen).
+
+## 2026-11-30 — Low strings fretted high stay in tune
+
+- Owner: the bass in Belarus bar 6 (a drop A at its 12th fret, under a guitar's open A)
+  sounded out of tune. The pitch was right; the overtones were not: a fretted note's
+  stiffness grows with the square of how much shorter the string is, and on a string below
+  the E that stretched the 4th partial 22 cents and the 8th 70 cents sharp (the E string
+  fretted to the same A: 4 and 16), beating against the guitar and roughened by the drive.
+- A fretted note is now no stiffer than a bass's low E at its 12th fret, the stiffest
+  fretted note fitted on recordings (`FRETTED_INHARMONICITY_CAP`, in multiples of the
+  Inharmonicity knob). The drop A's 12th fret now measures 12 and 38 cents, as the E's
+  12th fret and the owner's bass do. Open strings and every note up to that point keep
+  their stiffness; a guitar's low E reaches the cap near its 20th fret.
+- Test: `a_drop_a_fretted_high_is_no_stiffer_than_the_low_e_at_its_12th_fret`.
+
+## 2026-12-01 — Amp kinds with their channels; drive pedal kinds, a modern bass drive
+
+- Owner: an amp kind to choose instead of Clean / Crunch / Lead / Bass, guitar amps with up
+  to three channels kept apart from bass amps (one channel each), drive pedals grouped the
+  same way, and a modern bass drive. No real names.
+- `AmpKind` (gscore-guitar): guitar amps Modern High Gain (the amp so far, channels Clean,
+  Crunch and Lead), British Classic and American Clean (one channel each); bass amps
+  Solid-State Bass (the Bass voice so far) and Tube Bass. `AmpVoice` is a channel; the new
+  voices are British, American and TubeBass. A voice's tone stack is voiced now (where Mid
+  works, and its mids and treble at noon: the American scooped at 450 Hz and bright, the
+  British forward at 900 Hz, the tube bass softer on top). A voice that keeps the lows
+  couples its stages at 10 Hz instead of 30 Hz, so a low B passes the tube bass's second
+  stage. The saved names `clean`, `crunch`, `lead` and `bass` mean what they did.
+- `DriveKind`: guitar pedals Overdrive (the pedal so far, unchanged) and Distortion (hard
+  clipping, nothing clean past it, Tone a lowpass after it); the bass pedal Modern Bass
+  Drive: the clean bass blended (equal power, the new Blend knob) with a hard, lopsided
+  clip of what lies above Tight, made brighter first at 1.8 kHz. Its Tight is a low shelf,
+  not a highpass: the highpass turned a low note's fundamental round and the blend
+  cancelled it (9 dB on a low A at full Drive). Every kind at its default knobs is about
+  as loud as without it. Settings keep `drive_kind` and `drive_blend` (older ones: the
+  overdrive, Blend at noon); the sound wire carries both.
+- The Sound chain window: an amp block lists Guitar amps above Bass amps, then the chosen
+  amp's channels when it has several; a drive block Guitar pedals above Bass pedals, Blend
+  only on the bass drive, the tips per kind. Snapshots `sound_chain_amp`,
+  `sound_chain_drive` and `sound_chain_dragging` updated.
+- The copied block on the clipboard (`SoundClip::Block`) is boxed: the settings grew past
+  clippy's variant-size limit on Windows.
+- Tests: `every_channel_belongs_to_one_amp_and_bass_amps_have_one`,
+  `the_american_stays_clean_longer_than_the_british`, the tube bass in the low-end and
+  level tests, `every_kind_about_as_loud_as_without_it_and_silent_in_silence`,
+  `the_distortion_clips_harder_than_the_overdrive`,
+  `the_bass_drive_blends_a_growl_with_the_clean_low_end`, the settings' old names and
+  defaults, the new codes on the sound wire.

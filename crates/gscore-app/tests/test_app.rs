@@ -4656,6 +4656,42 @@ fn the_metronome_and_count_in_switches_are_kept_for_the_next_start() {
 }
 
 #[test]
+fn the_note_tools_open_again_where_they_were_left() {
+    let settings = Settings {
+        note_tools: vec![gscore_app::NoteToolState {
+            tool: "drums".to_owned(),
+            open: true,
+            x: Some(300.0),
+            y: Some(200.0),
+        }],
+        ..Settings::default()
+    };
+    let mut harness = app_with_settings(settings);
+    harness.run();
+    // The drum map is open (no song: it says what it needs), the others are not.
+    assert!(harness.query_by_label("Open a song to use this.").is_some());
+    let kept = harness.state().settings().note_tools;
+    let drums = kept.iter().find(|state| state.tool == "drums").unwrap();
+    assert!(drums.open);
+    assert_eq!((drums.x, drums.y), (Some(300.0), Some(200.0)));
+    assert!(
+        kept.iter()
+            .filter(|state| state.tool != "drums")
+            .all(|state| !state.open)
+    );
+    // Closed by default.
+    let harness = app_with_settings(Settings::default());
+    assert!(
+        harness
+            .state()
+            .settings()
+            .note_tools
+            .iter()
+            .all(|state| !state.open)
+    );
+}
+
+#[test]
 fn file_keys_work_in_the_empty_workspace() {
     let mut harness = app_with(None);
     harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::N);

@@ -42,13 +42,13 @@ mod string_loop;
 mod tail;
 
 pub use air::{AirClip, AirFile, AirKind, StrokeAir};
-pub use amp::{AmpKnobs, AmpVoice};
+pub use amp::{AmpKind, AmpKnobs, AmpVoice};
 pub use body::{Body, BodyKind, body_response};
 pub use cabinet::built_in_cabinet;
 pub use chain::{BLOCKS, BlockKind, Chain, ChainSpec, PreparedChain};
 pub use chorus::{CENTRE_MS, ChorusKnobs};
 pub use compressor::{BusAttack, BusRatio, BusRelease, CompModel, CompRatio, CompressorKnobs};
-pub use drive::DriveKnobs;
+pub use drive::{DriveKind, DriveKnobs};
 pub use echo::{DelayKnobs, DelayNote, MAX_DELAY_SECONDS};
 pub use eq::{BANDS, BandShape, EqKnobs, EqResponse};
 pub use external::{External, ExternalBlock, ExternalSource, Transport};
