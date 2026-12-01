@@ -217,6 +217,7 @@ impl Default for Health {
 
 impl Health {
     fn fail(&self, why: String) {
+        crate::log::plog!("app: a plugin host failed: {why}");
         let mut held = self.why.lock().unwrap_or_else(PoisonError::into_inner);
         if held.is_none() {
             *held = Some(why);
@@ -381,10 +382,18 @@ impl RemoteEffect {
             sample_rate: config.sample_rate,
             max_frames: BLOCK as u32,
         };
-        let fail = |reason: String| PluginError::Start {
-            id: id.to_owned(),
-            reason,
+        let fail = |reason: String| {
+            crate::log::plog!("app: '{id}' could not be started: {reason}");
+            PluginError::Start {
+                id: id.to_owned(),
+                reason,
+            }
         };
+        crate::log::plog!(
+            "app: starts '{id}' of {} (instrument {instrument}, {} Hz)",
+            library.display(),
+            config.sample_rate
+        );
         let (mut child, mut stdin, stdout) = spawn().map_err(fail)?;
         let start = ToHost::Start {
             library: library.to_owned(),

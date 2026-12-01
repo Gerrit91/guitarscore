@@ -279,6 +279,7 @@ impl IPlugFrameTrait for PlugFrame {
             .bottom
             .saturating_sub(new_size.top)
             .clamp(1, MAX_SIZE);
+        plog!("vst3 editor: the plugin asks for {width}x{height}");
         let window = *self
             .shared
             .window

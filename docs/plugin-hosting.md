@@ -223,8 +223,15 @@ any other value is the file. Set it before starting the app (PowerShell:
 its process id. VST3: every bus (audio and event, type, channels, flags) as made and
 after its arrangement, each set-up call's result, the first ten blocks, the first fifty
 with notes and every thousandth (result, event counts, each output bus's level), and
-each step of opening the editor; the host: start, editor, settings asked for, its end,
-and any block that failed. Off, nothing is formatted.
+each step of opening the editor and each size it asks for. What the plugin says of
+itself: its maker, version and features, which optional VST3 interfaces its component and
+controller offer, 32/64-bit processing, latency, tail, the process context it needs, its
+parameter, unit and program list counts. What it asks of the host: the objects it wants
+made, `restartComponent` (with its flags; the host's restart follows in the log),
+`setDirty`, its first knob edits, `requestOpenEditor`. The host: start, editor, settings
+asked for, its end, any block that failed; the app's side: each start, why one could not
+start and why a host failed. One run should tell what a plugin needs. Off, nothing is
+formatted.
 
 ## Steps
 

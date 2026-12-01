@@ -321,6 +321,11 @@ impl Host {
         };
         let requests = running.effect.idle();
         if requests.restart || requests.latency_changed {
+            plog!(
+                "host restarts the plugin: restart asked {}, latency changed {}",
+                requests.restart,
+                requests.latency_changed
+            );
             self.restart(output);
         }
         let Some(running) = &mut self.running else {

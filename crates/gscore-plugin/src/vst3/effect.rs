@@ -206,8 +206,16 @@ impl Effect {
             });
         };
         let buses = read_buses(&component);
-        plog!("vst3 made '{id}': instrument {instrument}, separate controller {separate}");
+        plog!(
+            "vst3 made '{id}': '{}' by '{}', version '{}', features {:?}; instrument \
+             {instrument}, separate controller {separate}",
+            class.info.name,
+            class.info.vendor,
+            class.info.version,
+            class.info.features
+        );
         log_buses(&component, "made");
+        log_interfaces(&component, &controller);
         if !buses.usable(instrument) {
             return Err(PluginError::Unsupported {
                 id: id.to_owned(),
@@ -657,6 +665,110 @@ fn arrangements(processor: &ComPtr<IAudioProcessor>, direction: i32, count: usiz
             }
         })
         .collect()
+}
+
+/// Writes to the host log which of VST3's optional interfaces the plugin offers, what its
+/// processor says of itself and how many parameters, units and program lists it has: what
+/// a plugin that misbehaves on another machine needs (one log, not many rounds).
+fn log_interfaces(component: &ComPtr<IComponent>, controller: &ComPtr<IEditController>) {
+    use vst3::Steinberg::Vst::{
+        IAudioPresentationLatency, IAutomationState, IEditController2, IKeyswitchController,
+        IMidiLearn, IPrefetchableSupport, IProcessContextRequirements,
+        IProcessContextRequirementsTrait, IProgramListData, IUnitInfo, IUnitInfoTrait,
+        IXmlRepresentationController,
+    };
+    if !crate::log::enabled() {
+        return;
+    }
+    let component_has = [
+        (
+            "IConnectionPoint",
+            component.cast::<IConnectionPoint>().is_some(),
+        ),
+        (
+            "IAudioPresentationLatency",
+            component.cast::<IAudioPresentationLatency>().is_some(),
+        ),
+        (
+            "IProcessContextRequirements",
+            component.cast::<IProcessContextRequirements>().is_some(),
+        ),
+        (
+            "IPrefetchableSupport",
+            component.cast::<IPrefetchableSupport>().is_some(),
+        ),
+        (
+            "IProgramListData",
+            component.cast::<IProgramListData>().is_some(),
+        ),
+        (
+            "IEditController (same object)",
+            component.cast::<IEditController>().is_some(),
+        ),
+    ];
+    let controller_has = [
+        (
+            "IConnectionPoint",
+            controller.cast::<IConnectionPoint>().is_some(),
+        ),
+        (
+            "IEditController2",
+            controller.cast::<IEditController2>().is_some(),
+        ),
+        ("IMidiMapping", controller.cast::<IMidiMapping>().is_some()),
+        ("IMidiLearn", controller.cast::<IMidiLearn>().is_some()),
+        (
+            "INoteExpressionController",
+            controller.cast::<INoteExpressionController>().is_some(),
+        ),
+        (
+            "IKeyswitchController",
+            controller.cast::<IKeyswitchController>().is_some(),
+        ),
+        ("IUnitInfo", controller.cast::<IUnitInfo>().is_some()),
+        (
+            "IAutomationState",
+            controller.cast::<IAutomationState>().is_some(),
+        ),
+        (
+            "IXmlRepresentationController",
+            controller.cast::<IXmlRepresentationController>().is_some(),
+        ),
+    ];
+    let names = |list: &[(&str, bool)]| {
+        list.iter()
+            .filter(|(_, has)| *has)
+            .map(|(name, _)| *name)
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    plog!("vst3 component offers: {}", names(&component_has));
+    plog!("vst3 controller offers: {}", names(&controller_has));
+    if let Some(processor) = component.cast::<IAudioProcessor>() {
+        use vst3::Steinberg::Vst::SymbolicSampleSizes_::kSample64;
+        // SAFETY: the processor is live; these calls only ask.
+        let (f32_ok, f64_ok, latency, tail) = unsafe {
+            (
+                processor.canProcessSampleSize(kSample32 as i32),
+                processor.canProcessSampleSize(kSample64 as i32),
+                processor.getLatencySamples(),
+                processor.getTailSamples(),
+            )
+        };
+        plog!("vst3 processor: 32-bit {f32_ok}, 64-bit {f64_ok}, latency {latency}, tail {tail}");
+    }
+    if let Some(requirements) = component.cast::<IProcessContextRequirements>() {
+        // SAFETY: the component is live; the call only asks.
+        let flags = unsafe { requirements.getProcessContextRequirements() };
+        plog!("vst3 process context needed: {flags:#x}");
+    }
+    // SAFETY: the controller is live; these calls only count.
+    let params = unsafe { controller.getParameterCount() };
+    let (units, lists) = controller.cast::<IUnitInfo>().map_or((0, 0), |units| {
+        // SAFETY: the controller is live; these calls only count.
+        unsafe { (units.getUnitCount(), units.getProgramListCount()) }
+    });
+    plog!("vst3 controller: {params} parameters, {units} units, {lists} program lists");
 }
 
 /// Writes every bus of the plugin to the host log: audio and event, both sides.
