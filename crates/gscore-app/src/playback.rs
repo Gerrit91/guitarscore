@@ -2242,6 +2242,16 @@ pub(crate) fn with_engines(
             Some(gscore_play::TrackEngine::SoundFont) => {
                 track.engine = gscore_play::TrackEngine::SoundFont;
             }
+            // Any track can be played by a plugin instrument. The synthesizer keeps it on
+            // the SoundFont until the instrument runs (plugins off, missing, still
+            // starting); a browser has no plugins.
+            Some(gscore_play::TrackEngine::Plugin) => {
+                track.engine = if cfg!(target_arch = "wasm32") {
+                    gscore_play::TrackEngine::SoundFont
+                } else {
+                    gscore_play::TrackEngine::Plugin
+                };
+            }
             _ => {}
         }
     }
@@ -2280,6 +2290,12 @@ mod tests {
             .set_track_engines(&song, vec![(0, TrackEngine::SoundFont)])
             .unwrap();
         assert_eq!(engine(&mut playback), TrackEngine::SoundFont);
+        // A plugin instrument (the synthesizer plays it once it runs); before, the track
+        // kept its modelled strings and the instrument was never heard.
+        playback
+            .set_track_engines(&song, vec![(0, TrackEngine::Plugin)])
+            .unwrap();
+        assert_eq!(engine(&mut playback), TrackEngine::Plugin);
         playback.set_track_engines(&song, Vec::new()).unwrap();
         assert_eq!(
             engine(&mut playback),
