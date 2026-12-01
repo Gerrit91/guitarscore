@@ -1523,10 +1523,10 @@ mod tests {
         let older: StringSound = serde_json::from_value(value).unwrap_or_default();
         // Without a kind: the computed strike, as it played.
         assert_eq!(older.model().pluck, PluckStyle::Computed);
-        // For a kind, its preset's: the bass, the electric and the steel-string acoustic
-        // pluck with recorded plucks.
+        // For a kind, its preset's: every kind plucks with recorded plucks (the nylon
+        // with the fingers since its fit, 2026-12-01).
         for (kind, style) in [
-            (StringKind::Nylon, PluckStyle::Computed),
+            (StringKind::Nylon, PluckStyle::Finger),
             (StringKind::Steel, PluckStyle::Pick),
             (StringKind::Electric, PluckStyle::Pick),
             (StringKind::Bass, PluckStyle::Finger),

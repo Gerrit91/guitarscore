@@ -58,6 +58,59 @@ const LOOP_KEEP: f32 = 0.075;
 const DIRECT_KEEP: f32 = 0.06;
 /// The regularisation of the division (a share of the response's peak power).
 const LAMBDA: f64 = 1e-6;
+/// The overtone the local hold (see [`local_hold`]) starts from; it is full at twice it.
+const HOLD_FROM: f64 = 16.0;
+
+/// Whether `set`'s takes are tuned to their nominal pitches. A take keeps the instrument's
+/// own intonation otherwise, and its recorded attack plays that far off the string it
+/// starts (owner, 2026-12-01: the steel's soft low E at fret 12, 01 bar 15, a little sharp;
+/// that take's fundamental lay 4 cents flat, others up to 13 off). The acoustics only: the
+/// electric's and the bass's takes lie as far off (up to 18 cents, one picked bass note
+/// 27), but their loop part ends at 1.2 kHz, so the string in tune carries their attack;
+/// measured, a re-cut moved their attack's overtones by at most 3 cents and made the clean
+/// electric tones 2.4 dB quieter, so their approved sets were kept.
+fn retunes(set: PluckSet) -> bool {
+    matches!(
+        set,
+        PluckSet::SteelFinger | PluckSet::SteelPick | PluckSet::NylonFinger | PluckSet::NylonPick
+    )
+}
+
+/// How far the division is held above [`LOOP_TOP`] for `set` (from the [`HOLD_FROM`]th
+/// overtone, fully from twice it): a share of the response's power averaged over one
+/// overtone's spacing around each frequency. Only the acoustics' loop parts reach that
+/// high. Their low strings' plucks rang a rough, noisy burst for about 0.1-0.5 s after the
+/// direct part (owner, 2026-12-01: "almost distorted, like an unpleasant fret noise", on a
+/// low E above all): the steel's low E 10-17 dB over its pickup at 3-12 kHz, the nylon's
+/// 12-17 dB between its overtones at 3-6 kHz. Held so, the steel's low E is within about
+/// 5 dB of its pickup and keeps its A string's ringing at 1-3 kHz; the nylon's noise is
+/// down 6-12 dB (its A string's faint overtones above 3 kHz go with it).
+fn local_hold(set: PluckSet) -> f64 {
+    match set {
+        PluckSet::SteelFinger
+        | PluckSet::SteelPick
+        | PluckSet::NylonFinger
+        | PluckSet::NylonPick => 1.0,
+        PluckSet::BassFinger | PluckSet::BassPick | PluckSet::ElectricPick => 0.0,
+    }
+}
+
+/// The response's power averaged over `width` bins around each bin (of the first half).
+fn local_power(hs: &[Complex], width: f64) -> Vec<f64> {
+    let half = hs.len() / 2 + 1;
+    let mut sum = vec![0.0; half + 1];
+    for k in 0..half {
+        let (r, i) = hs[k];
+        sum[k + 1] = sum[k] + r * r + i * i;
+    }
+    let reach = ((width / 2.0) as usize).max(1);
+    (0..half)
+        .map(|k| {
+            let (a, b) = (k.saturating_sub(reach), (k + reach + 1).min(half));
+            (sum[b] - sum[a]) / (b - a) as f64
+        })
+        .collect()
+}
 
 struct Note {
     set: PluckSet,
@@ -237,34 +290,63 @@ fn response(model: StringModel, open: f32, f: f32) -> Vec<Complex> {
     spectrum(&h)
 }
 
-/// The pitch of `x` near `nominal` (autocorrelation over 0.2-1.2 s).
+/// The note's fundamental (Hz), from 0.2 s to 1.2 s after its onset: the peak of its
+/// spectrum near `nominal` (±4 %), found to a tenth of a cent. Not the period of the whole
+/// wave: the stretched, bright upper overtones pulled that short, and a take read up to 20
+/// cents sharp (2026-12-01: the steel's soft low E at fret 12 read +16 cents, its
+/// fundamental lay at -4).
 fn pitch(x: &[f32], nominal: f32) -> f32 {
     let s = &x[9_600..57_600];
-    let ac = |lag: usize| -> f64 {
-        s[..s.len() - lag]
-            .iter()
-            .zip(&s[lag..])
-            .map(|(a, b)| f64::from(a * b))
-            .sum()
+    let n = s.len() as f64;
+    let level = |frequency: f64| -> f64 {
+        let w = std::f64::consts::TAU * frequency / f64::from(RATE);
+        let (mut re, mut im) = (0.0_f64, 0.0_f64);
+        for (i, v) in s.iter().enumerate() {
+            let hann = 0.5 - 0.5 * (std::f64::consts::TAU * i as f64 / n).cos();
+            let value = f64::from(*v) * hann;
+            re += value * (w * i as f64).cos();
+            im += value * (w * i as f64).sin();
+        }
+        re * re + im * im
     };
-    let (lo, hi) = (
-        (RATE_F / nominal / 1.04) as usize,
-        (RATE_F / nominal / 0.96) as usize + 1,
-    );
-    let best = (lo..=hi).max_by(|a, b| ac(*a).total_cmp(&ac(*b))).unwrap();
-    let (y0, y1, y2) = (ac(best - 1), ac(best), ac(best + 1));
-    let shift = 0.5 * (y0 - y2) / (y0 - 2.0 * y1 + y2);
-    RATE_F / (best as f64 + shift) as f32
+    let nominal = f64::from(nominal);
+    let at = |cents: f64| nominal * (cents / 1200.0).exp2();
+    // A coarse scan over ±4 % in 2-cent steps, then a golden search to a tenth of a cent.
+    let coarse = (-68..=68)
+        .map(|step| f64::from(step) * 2.0)
+        .max_by(|a, b| level(at(*a)).total_cmp(&level(at(*b))))
+        .unwrap_or(0.0);
+    let (mut lo, mut hi) = (coarse - 2.0, coarse + 2.0);
+    let ratio = 0.5 * (5.0_f64.sqrt() - 1.0);
+    while hi - lo > 0.1 {
+        let a = hi - ratio * (hi - lo);
+        let c = lo + ratio * (hi - lo);
+        if level(at(a)) > level(at(c)) {
+            hi = c;
+        } else {
+            lo = a;
+        }
+    }
+    at(0.5 * (lo + hi)) as f32
 }
 
 /// The loop part and the direct part of `note` (from the pre-roll on).
-fn extract(model: StringModel, open: f32, f: f32, note: &[f32], top: f32) -> (Vec<f32>, Vec<f32>) {
+fn extract(
+    model: StringModel,
+    open: f32,
+    f: f32,
+    note: &[f32],
+    top: f32,
+    hold: f64,
+) -> (Vec<f32>, Vec<f32>) {
     let pre = (PRE_SECONDS * RATE_F) as usize;
     let hs = response(model, open, f);
     let os = spectrum(note);
     let bin = f64::from(RATE) / N as f64;
     let top = f64::from(top);
     let peak = hs.iter().map(|(r, i)| r * r + i * i).fold(0.0, f64::max);
+    let local = local_power(&hs, f64::from(f) / bin);
+    let share = hold;
     let mut e: Vec<Complex> = hs
         .iter()
         .zip(&os)
@@ -280,7 +362,20 @@ fn extract(model: StringModel, open: f32, f: f32, note: &[f32], top: f32) -> (Ve
                     .cos()
                     .powi(2)
             };
-            let d = h.0 * h.0 + h.1 * h.1 + LAMBDA * peak;
+            // Above the electric's loop top the division is also held to the response's
+            // local level, from the 16th overtone on (where the stiffness allpasses stop
+            // following the real stretch) and fully from the 32nd: between the model's
+            // overtones, where a real one lies a little off them (high up on a low string),
+            // it would raise the recording up to 60 dB into a burst that rings on in the
+            // string after the direct part ends.
+            let overtone = frequency / f64::from(f);
+            let ramp = ((overtone - HOLD_FROM) / HOLD_FROM).clamp(0.0, 1.0);
+            let held = if frequency > f64::from(LOOP_TOP) {
+                share * ramp * local[k.min(N - k)]
+            } else {
+                0.0
+            };
+            let d = h.0 * h.0 + h.1 * h.1 + LAMBDA * peak + held;
             (
                 taper * (o.0 * h.0 + o.1 * h.1) / d,
                 taper * (o.1 * h.0 - o.0 * h.1) / d,
@@ -329,14 +424,20 @@ fn extract(model: StringModel, open: f32, f: f32, note: &[f32], top: f32) -> (Ve
 /// second and a half (2026-11-28).
 fn loop_top(set: PluckSet) -> f32 {
     match set {
-        PluckSet::SteelFinger | PluckSet::SteelPick => 6_000.0,
+        PluckSet::SteelFinger
+        | PluckSet::SteelPick
+        | PluckSet::NylonFinger
+        | PluckSet::NylonPick => 6_000.0,
         PluckSet::BassFinger | PluckSet::BassPick | PluckSet::ElectricPick => LOOP_TOP,
     }
 }
 
 fn loop_rate(set: PluckSet) -> u32 {
     match set {
-        PluckSet::SteelFinger | PluckSet::SteelPick => 24_000,
+        PluckSet::SteelFinger
+        | PluckSet::SteelPick
+        | PluckSet::NylonFinger
+        | PluckSet::NylonPick => 24_000,
         PluckSet::BassFinger | PluckSet::BassPick | PluckSet::ElectricPick => 12_000,
     }
 }
@@ -399,6 +500,7 @@ fn preset(set: PluckSet) -> StringModel {
         PluckSet::BassFinger | PluckSet::BassPick => GuitarModel::Bass.strings(),
         PluckSet::ElectricPick => GuitarModel::Electric.strings(),
         PluckSet::SteelFinger | PluckSet::SteelPick => GuitarModel::Steel.strings(),
+        PluckSet::NylonFinger | PluckSet::NylonPick => GuitarModel::Nylon.strings(),
     }
 }
 
@@ -439,7 +541,22 @@ fn main() {
             let nominal = note.open * (f32::from(note.fret) / 12.0).exp2();
             let f = pitch(&segment[pre..], nominal);
             let open = f / (f32::from(note.fret) / 12.0).exp2();
-            let (e, d) = extract(model, open, f, segment, loop_top(set));
+            let (e, d) = extract(model, open, f, segment, loop_top(set), local_hold(set));
+            let measured = f;
+            // Played back, a pluck is taken to be at its string's nominal pitch: a take
+            // played sharp or flat is tuned to it here (its loop part was divided by a
+            // string at the take's own pitch, so it stays matched to the string it plays).
+            let (e, d, open, f) = if retunes(set) {
+                let from = (f64::from(RATE) * f64::from(nominal) / f64::from(f)).round() as u32;
+                (
+                    resample(&e, from, RATE),
+                    resample(&d, from, RATE),
+                    note.open,
+                    nominal,
+                )
+            } else {
+                (e, d, open, f)
+            };
             // How loud the computed pluck is at this strength, against this one played back.
             let mut computed = voice(model, open);
             computed.pluck(Pluck {
@@ -461,8 +578,8 @@ fn main() {
                 note.fret,
                 note.velocity,
                 onset as f32 / RATE_F,
-                f,
-                1200.0 * (f / nominal).log2(),
+                measured,
+                1200.0 * (measured / nominal).log2(),
                 20.0 * ratio.log10()
             );
             let entry = PluckEntry {

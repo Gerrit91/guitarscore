@@ -1018,8 +1018,12 @@ fn the_sound_section_opens_the_sound_chain_and_the_strings_sound() {
     );
     harness.get_by_label("Nylon guitar").click();
     harness.run();
-    assert!(shown(&harness, "Computed"));
+    // The nylon plays its recorded finger plucks (fitted 2026-12-01); the computed strike
+    // is chosen to reach the Strike tab's knobs.
+    assert!(shown(&harness, "Nylon guitar \u{b7} fingers") && shown(&harness, "Computed"));
     assert!(!shown(&harness, "Bass \u{b7} pick"));
+    harness.get_by_label("Computed").click();
+    harness.run();
     // Clicking a knob's value lets one type a number.
     // The picking hand's knobs are on the Strike tab.
     harness.get_by_label("Strike").click();

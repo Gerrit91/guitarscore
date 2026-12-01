@@ -8436,3 +8436,78 @@ saved sounds get their kind's style.
   `the_distortion_clips_harder_than_the_overdrive`,
   `the_bass_drive_blends_a_growl_with_the_clean_low_end`, the settings' old names and
   defaults, the new codes on the sound wire.
+
+## 2026-12-01 — M22: the nylon-string classical guitar fitted to the owner's recordings
+
+- Recordings `nylon1` (outside the repo) checked: all eight tabs, pickup and microphone
+  together, no clipping or gate, pickup floor about -80 dBFS, all 54 single notes there;
+  `01` played with the fingers (its attacks measure as `05`'s finger notes, not its pick
+  ones), the guitar 5-17 cents flat throughout.
+- Nylon preset loop refitted on each overtone's level in three windows, struck with its own
+  recorded plucks: sustain 8.26 s (exponent 0.266), brilliance 2.4 s, no treble corner,
+  fretted sustain 0.68, second 0.47 (detune 0.39), inharmonicity 1.5e-5; plays the
+  recorded finger plucks. Medium and soft notes within about 2-5 dB of the pickup per
+  octave (the old preset died two to ten times too fast).
+- Pluck sets `nylon-finger` (54) and `nylon-pick` (6), `PluckSet::NylonFinger` /
+  `NylonPick`, loop top 6 kHz.
+- Cab built-in "Miked classical" (`CabinetSetting::MikedClassical`,
+  `gscore_guitar::measured_nylon_body_response`): the body measured as microphone over
+  pickup; through it the pickup within about 3 dB of the microphone from 80 Hz to 8 kHz.
+- Tone "Nylon Classical" (program 24): the fitted strings and finger plucks through
+  "Miked classical" (low cut 60 Hz), levelled (output -2.1 -> +1.2 dB); no longer tied to
+  the saved "Classical Guitar 1".
+- Open: hard notes' top rings 7-13 dB long after 0.3 s; no stroke air for nylon. Details in
+  `docs/guitar-modelling.md`.
+
+## 2026-12-01 — The acoustics' low strings without the rough noise at the start of the ring
+
+- Owner: on the steel acoustic (and maybe the nylon) a high, almost distorted noise like a
+  fret noise when a low note begins to ring, not changed by any string knob. Measured
+  through the engine against the pickup, 0.06-0.5 s after the pluck: the steel's low E
+  10-17 dB too strong at 3-12 kHz, the nylon's 12-17 dB between its overtones at 3-6 kHz.
+  Cause: the loop part's division by the model's response (up to 6 kHz on the acoustics)
+  raised the recording by up to 60 dB in the response's valleys, high up on a low string
+  where a real overtone lies off the model's; the cut burst rang on after the direct part.
+- The `plucks` example holds the acoustics' division to the response's local power from
+  the 16th overtone on, fully from the 32nd (`local_hold`, `HOLD_FROM`; above 1.2 kHz
+  only). steel-pick, steel-finger, nylon-finger and nylon-pick made again (the electric's
+  and the bass's sets untouched). The steel's low E now within about 5 dB of the pickup,
+  its A string's 1-3 kHz ringing kept; the nylon's noise 6-12 dB lower.
+- The tones' levels moved by 0.4 dB (steel) and 0.1 dB (nylon): not levelled again.
+- Tests: the strum's clean-take check is per string and fret, as the strum chooses; the
+  modelled A3 "loud enough" floor 0.008 (0.0097 now, the excess ringing gone).
+- The 12th fret on the low strings, measured: within about 10 cents of the real guitars'
+  overtones up to the 12th; nothing changed there (see `docs/guitar-modelling.md`).
+
+## 2026-12-01 — The acoustics' plucks tuned to their notes
+
+- Owner: on the steel sound, 01-single-notes bar 15 (the soft low E at fret 12) is out of
+  tune. That note plays its own recorded take, which was 16 cents sharp (the hard one 15,
+  the A string's fret 12 takes 11-13: the guitar's own intonation). A pluck is played as if
+  at its string's nominal pitch, so its recorded attack sounded that far off the string it
+  starts. The `plucks` example now tunes every take of the acoustics' sets to its nominal
+  pitch (`retunes`: both parts resampled by the measured over the nominal pitch, after the
+  division by a string at the take's own pitch). The electric's and the bass's sets are
+  unchanged (their takes lie within about ±15 cents too).
+- The four acoustic sets made again; Nylon Classical levelled again (output +1.2 -> +0.1
+  dB: the nylon was recorded about 10 cents flat, so its reference take moved); Steel
+  Fingerpicked 0.2 dB off, left as the owner set it.
+
+## 2026-12-01 — The plucks' pitch read from the fundamental
+
+- Owner: bar 15 still a little sharp after the retune. Measured through the app: the
+  retune had moved the take the wrong way. The `plucks` example read a take's pitch from
+  the period of the whole wave (autocorrelation), which the stretched, bright upper
+  overtones pull short: the steel's low E at fret 12 read +16, +4 and +15 cents, its
+  fundamental lies at -4, -5 and -5. `pitch` now takes the fundamental's spectral peak
+  (0.2-1.2 s, to a tenth of a cent). The division and the retune use it; the acoustics' four
+  sets made again. Bar 15 through the steel tone: its attack's overtones now where the
+  ringing's are (they lay 6-10 cents below). Tones' levels within 0.1 dB.
+- Left: the model's ringing itself, its stretch (overtones 6-8 of the steel's low E at
+  fret 12: +27, +35, +43 cents against the real +23, +29, +35 from its fundamental), and
+  the owner's guitar tuned about 5 cents flat against the model's exact pitch.
+- The electric's and the bass's takes checked the same way (owner: fix them too if they have
+  it): they lie up to 18 cents off (one picked bass note 27), but their loop part ends at
+  1.2 kHz and the string in tune carries their attack: the attack's overtones already
+  within about 5 cents of the ringing, a re-cut moved them by at most 3 and made the clean
+  electric tones 2.4 dB quieter. Their sets were kept; the doc of `retunes` says why.

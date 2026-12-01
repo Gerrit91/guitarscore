@@ -83,15 +83,19 @@ pub enum CabinetSetting {
     /// A steel-string acoustic's body as a microphone hears it, measured
     /// (`gscore_guitar::measured_body_response`).
     Miked,
+    /// A nylon-string classical guitar's body as a microphone hears it, measured
+    /// (`gscore_guitar::measured_nylon_body_response`).
+    MikedClassical,
 }
 
 impl CabinetSetting {
     /// Every built-in one, in the order the window offers them.
-    pub const ALL: [CabinetSetting; 4] = [
+    pub const ALL: [CabinetSetting; 5] = [
         CabinetSetting::Rock,
         CabinetSetting::Acoustic,
         CabinetSetting::Miked,
         CabinetSetting::Classical,
+        CabinetSetting::MikedClassical,
     ];
 
     /// Its name.
@@ -101,6 +105,7 @@ impl CabinetSetting {
             CabinetSetting::Acoustic => "Acoustic",
             CabinetSetting::Classical => "Classical",
             CabinetSetting::Miked => "Miked acoustic",
+            CabinetSetting::MikedClassical => "Miked classical",
         }
     }
 
@@ -119,6 +124,10 @@ impl CabinetSetting {
                 "A steel-string acoustic's body as a microphone in front of it hears it, \
                  measured on a real guitar against its pickup: after acoustic strings"
             }
+            CabinetSetting::MikedClassical => {
+                "A nylon-string classical guitar's body as a microphone in front of it hears \
+                 it, measured on a real guitar against its pickup: after nylon strings"
+            }
         }
     }
 
@@ -132,6 +141,7 @@ impl CabinetSetting {
             CabinetSetting::Acoustic => body(gscore_guitar::BodyKind::Dreadnought),
             CabinetSetting::Classical => body(gscore_guitar::BodyKind::Classical),
             CabinetSetting::Miked => gscore_guitar::measured_body_response(),
+            CabinetSetting::MikedClassical => gscore_guitar::measured_nylon_body_response(),
         }
     }
 }

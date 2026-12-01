@@ -65,16 +65,22 @@ pub enum PluckSet {
     SteelFinger,
     /// The steel-string acoustic played with a pick.
     SteelPick,
+    /// The nylon-string classical guitar played with the fingers.
+    NylonFinger,
+    /// The nylon-string classical guitar played with a pick.
+    NylonPick,
 }
 
 impl PluckSet {
     /// Every set.
-    pub const ALL: [PluckSet; 5] = [
+    pub const ALL: [PluckSet; 7] = [
         PluckSet::BassFinger,
         PluckSet::BassPick,
         PluckSet::ElectricPick,
         PluckSet::SteelFinger,
         PluckSet::SteelPick,
+        PluckSet::NylonFinger,
+        PluckSet::NylonPick,
     ];
 
     /// The file it is made into and embedded from (in `data/plucks`).
@@ -85,6 +91,8 @@ impl PluckSet {
             PluckSet::ElectricPick => "electric-pick.gspk",
             PluckSet::SteelFinger => "steel-finger.gspk",
             PluckSet::SteelPick => "steel-pick.gspk",
+            PluckSet::NylonFinger => "nylon-finger.gspk",
+            PluckSet::NylonPick => "nylon-pick.gspk",
         }
     }
 
@@ -94,6 +102,7 @@ impl PluckSet {
             PluckSet::BassFinger | PluckSet::BassPick => crate::GuitarModel::Bass,
             PluckSet::ElectricPick => crate::GuitarModel::Electric,
             PluckSet::SteelFinger | PluckSet::SteelPick => crate::GuitarModel::Steel,
+            PluckSet::NylonFinger | PluckSet::NylonPick => crate::GuitarModel::Nylon,
         }
     }
 
@@ -104,6 +113,8 @@ impl PluckSet {
             PluckSet::ElectricPick => include_bytes!("../data/plucks/electric-pick.gspk"),
             PluckSet::SteelFinger => include_bytes!("../data/plucks/steel-finger.gspk"),
             PluckSet::SteelPick => include_bytes!("../data/plucks/steel-pick.gspk"),
+            PluckSet::NylonFinger => include_bytes!("../data/plucks/nylon-finger.gspk"),
+            PluckSet::NylonPick => include_bytes!("../data/plucks/nylon-pick.gspk"),
         }
     }
 }
@@ -854,10 +865,24 @@ mod tests {
             for fret in [0_u8, 2, 3] {
                 for turn in 0..4 {
                     let (pluck, ..) = bank.choose_strong(open, fret, 0.62, turn).unwrap();
-                    let clean =
-                        bank.strings.iter().flat_map(|string| &string.entries).any(
-                            |(_, _, other)| other.attack_top <= bank.median_top + NOISY_TOP_DB,
-                        );
+                    // A clean take of the same string and fret, as the strum chooses from
+                    // (when every one of them is bright, all of them are played).
+                    let (string, take_fret) = bank
+                        .strings
+                        .iter()
+                        .find_map(|string| {
+                            string
+                                .entries
+                                .iter()
+                                .find(|(_, _, other)| std::ptr::eq(other, pluck))
+                                .map(|(fret, ..)| (string, *fret))
+                        })
+                        .unwrap();
+                    let clean = string.entries.iter().any(|(other_fret, recorded, other)| {
+                        *other_fret == take_fret
+                            && *recorded >= 0.62 - STRONG_MARGIN
+                            && other.attack_top <= bank.median_top + NOISY_TOP_DB
+                    });
                     assert!(
                         pluck.attack_top <= bank.median_top + NOISY_TOP_DB || !clean,
                         "{open} Hz fret {fret} turn {turn}: {:.1} dB over the middle",

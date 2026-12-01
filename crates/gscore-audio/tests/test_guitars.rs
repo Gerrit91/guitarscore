@@ -116,7 +116,9 @@ fn a_modelled_track_is_played_by_the_strings_not_the_soundfont() {
     // In tune: the fundamental beats its neighbours a few cents away.
     let near = |cents: f32| power(&strings, a * (cents / 1200.0).exp2());
     assert!(near(0.0) > near(8.0) && near(0.0) > near(-8.0));
-    assert!(rms(&strings) > 0.01, "loud enough: {}", rms(&strings));
+    // (0.0097 since the acoustic plucks' high overtones were held back, 2026-12-01: their
+    // excess ringing above 3 kHz had made the note louder; the level reference is an A2.)
+    assert!(rms(&strings) > 0.008, "loud enough: {}", rms(&strings));
 }
 
 #[test]

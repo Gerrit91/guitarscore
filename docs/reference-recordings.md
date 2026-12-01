@@ -135,7 +135,8 @@ the same interface, so they stay sample-aligned.
 - **Body taps** (`07-body-taps`): damp all strings with the fretting hand, then tap the
   bridge lightly with a fingertip or a pencil's eraser, once a bar. That is close to the
   body's impulse response itself.
-- **A nylon-string guitar,** if you have one: the same files, with the fingers only.
+- **A nylon-string guitar,** if you have one: the same files, with the fingers only
+  (recorded 2026-12-01 as `nylon1`; `05` plays its pick notes too).
 
 ## Bass
 
