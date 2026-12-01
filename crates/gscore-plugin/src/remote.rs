@@ -386,9 +386,14 @@ impl RemoteEffect {
                 stop(&mut child);
                 return Err(fail(why));
             }
-            Ok((Ok(_), _)) | Ok((Err(_), _)) => {
+            Ok((Ok(_), _)) => {
                 stop(&mut child);
-                return Err(fail("the plugin host answered nonsense".into()));
+                return Err(fail("the plugin host answered out of turn".into()));
+            }
+            Ok((Err(why), _)) => {
+                let reason = unreadable(&mut child, &why);
+                stop(&mut child);
+                return Err(fail(reason));
             }
             Err(_) => {
                 stop(&mut child);
@@ -1004,6 +1009,24 @@ fn died_or_late(child: &mut Child) -> String {
     }
 }
 
+/// Why a host's first answer could not be read (`why`): it ended while starting the
+/// plugin (a crash, with its exit status), or it wrote something that is not a message of
+/// ours; a plugin printing to the host's output does that (2026-12-01: EZdrummer 3 on
+/// Windows was "answered nonsense", which said neither).
+fn unreadable(child: &mut Child, why: &str) -> String {
+    // The read ends as the process does; its exit status follows a moment later.
+    for _ in 0..20 {
+        if let Ok(Some(status)) = child.try_wait() {
+            return format!("the plugin crashed while starting ({status})");
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    format!(
+        "the plugin host's answer could not be read ({why}): the plugin may write to the \
+         host's output"
+    )
+}
+
 fn died(child: &Mutex<Child>) -> String {
     died_or_late(&mut child.lock().unwrap_or_else(PoisonError::into_inner))
 }
@@ -1019,6 +1042,20 @@ fn stop(child: &mut Child) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_host_that_ended_while_starting_is_a_crash_not_nonsense() {
+        // This test binary itself, asked for a test that does not exist: it ends at once.
+        let mut child = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "no such test"])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let _ = child.wait();
+        let reason = unreadable(&mut child, "the plugin host ended");
+        assert!(reason.contains("crashed while starting"), "{reason}");
+    }
 
     #[test]
     fn the_app_and_cli_serve_their_own_plugin_requests() {
