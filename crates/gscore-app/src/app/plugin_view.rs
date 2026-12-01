@@ -17,6 +17,8 @@ const FILTER_FROM: usize = 8;
 const LIST_HEIGHT: f32 = 260.0;
 /// A parameter slider's width.
 const SLIDER_WIDTH: f32 = 260.0;
+/// The space between two parameters' rows.
+const ROW_GAP: f32 = 4.0;
 
 /// What the window shows of the Plugin block in its selected place.
 #[derive(Debug, Clone, PartialEq)]
@@ -542,59 +544,83 @@ fn params(
     filter: &str,
 ) -> bool {
     let mut moved = false;
-    egui::ScrollArea::vertical()
-        .id_salt("plugin parameters")
-        .max_height(LIST_HEIGHT)
-        .auto_shrink([false, true])
-        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
-        .show(ui, |ui| {
-            egui::Grid::new("plugin parameter grid")
-                .num_columns(2)
-                .spacing(vec2(12.0, 4.0))
-                .show(ui, |ui| {
-                    ui.spacing_mut().slider_width = SLIDER_WIDTH;
-                    for param in &view.params {
-                        // Plugins use the module (a group, "Filter/Low") inconsistently,
-                        // some for an internal name: it is in the tooltip and the filter.
-                        if !matches(filter, &format!("{} {}", param.name, param.module)) {
-                            continue;
+    // Plugins use the module (a group, "Filter/Low") inconsistently, some for an internal
+    // name: it is in the tooltip and the filter.
+    let shown: Vec<&crate::plugins::ParamView> = view
+        .params
+        .iter()
+        .filter(|param| matches(filter, &format!("{} {}", param.name, param.module)))
+        .collect();
+    // Only the rows in sight are laid out: a synthesizer has hundreds of parameters
+    // (Surge XT 775), all of them every frame made the whole app slow. The names' column
+    // is as wide as the widest of all, so it does not change while scrolling.
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    let color = ui.visuals().text_color();
+    let name_width = ui.fonts_mut(|fonts| {
+        shown
+            .iter()
+            .map(|param| {
+                fonts
+                    .layout_no_wrap(param.name.clone(), font.clone(), color)
+                    .size()
+                    .x
+            })
+            .fold(0.0_f32, f32::max)
+    });
+    let row_height = ui.spacing().interact_size.y;
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing.y = ROW_GAP;
+        egui::ScrollArea::vertical()
+            .id_salt("plugin parameters")
+            .max_height(LIST_HEIGHT)
+            .auto_shrink([false, true])
+            .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
+            .show_rows(ui, row_height, shown.len(), |ui, rows| {
+                egui::Grid::new("plugin parameter grid")
+                    .num_columns(2)
+                    .spacing(vec2(12.0, ROW_GAP))
+                    .min_col_width(name_width)
+                    .min_row_height(row_height)
+                    .show(ui, |ui| {
+                        ui.spacing_mut().slider_width = SLIDER_WIDTH;
+                        for param in shown.get(rows).unwrap_or_default() {
+                            let label = ui.label(&param.name);
+                            if !param.module.is_empty() {
+                                label.on_hover_text(&param.module);
+                            }
+                            let mut value = plugin.value(param.id).unwrap_or(param.value);
+                            // The plugin's own text for the value it was described at ("250
+                            // Hz"); while a slider is moved it shows the number instead, until
+                            // the view is described again (a changed saved state).
+                            let text = param.text.clone();
+                            let described = param.value;
+                            let stepped = param.stepped;
+                            let tolerance = (param.max - param.min).abs().max(1.0) * 1e-6;
+                            let slider = egui::Slider::new(&mut value, param.min..=param.max)
+                                .clamping(egui::SliderClamping::Always)
+                                .custom_formatter(move |shown, _| {
+                                    shown_value(shown, described, tolerance, stepped, &text)
+                                });
+                            let slider = if param.stepped {
+                                slider.step_by(1.0).fixed_decimals(0)
+                            } else {
+                                slider
+                            };
+                            let response = ui
+                                .add(slider)
+                                .on_hover_text("Double-click: back to the plugin's default");
+                            if response.double_clicked() {
+                                plugin.set_value(param.id, param.default);
+                                moved = true;
+                            } else if response.changed() {
+                                plugin.set_value(param.id, value);
+                                moved = true;
+                            }
+                            ui.end_row();
                         }
-                        let label = ui.label(&param.name);
-                        if !param.module.is_empty() {
-                            label.on_hover_text(&param.module);
-                        }
-                        let mut value = plugin.value(param.id).unwrap_or(param.value);
-                        // The plugin's own text for the value it was described at ("250
-                        // Hz"); while a slider is moved it shows the number instead, until
-                        // the view is described again (a changed saved state).
-                        let text = param.text.clone();
-                        let described = param.value;
-                        let stepped = param.stepped;
-                        let tolerance = (param.max - param.min).abs().max(1.0) * 1e-6;
-                        let slider = egui::Slider::new(&mut value, param.min..=param.max)
-                            .clamping(egui::SliderClamping::Always)
-                            .custom_formatter(move |shown, _| {
-                                shown_value(shown, described, tolerance, stepped, &text)
-                            });
-                        let slider = if param.stepped {
-                            slider.step_by(1.0).fixed_decimals(0)
-                        } else {
-                            slider
-                        };
-                        let response = ui
-                            .add(slider)
-                            .on_hover_text("Double-click: back to the plugin's default");
-                        if response.double_clicked() {
-                            plugin.set_value(param.id, param.default);
-                            moved = true;
-                        } else if response.changed() {
-                            plugin.set_value(param.id, value);
-                            moved = true;
-                        }
-                        ui.end_row();
-                    }
-                });
-        });
+                    });
+            });
+    });
     moved
 }
 
