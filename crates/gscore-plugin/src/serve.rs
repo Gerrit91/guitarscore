@@ -12,7 +12,7 @@ use std::io::{Read, Write};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use crate::wire::{FromHost, ToHost, read_frame, write_frame};
 use crate::{Effect, Library, PluginError, Processor};
@@ -21,8 +21,6 @@ use crate::{Effect, Library, PluginError, Processor};
 const EDITOR_TICK: Duration = Duration::from_millis(10);
 /// ...and after the plugin otherwise.
 const IDLE_TICK: Duration = Duration::from_millis(50);
-/// How often the settings are compared while the editor is open.
-const STATE_CHECK: Duration = Duration::from_secs(1);
 
 /// The answers' way out, shared by the main and the audio thread.
 type Output = Arc<Mutex<Box<dyn Write + Send>>>;
@@ -162,7 +160,6 @@ struct Running {
     latency: u32,
     /// The settings last sent to the app.
     sent_state: Option<Vec<u8>>,
-    checked: Instant,
 }
 
 #[derive(Default)]
@@ -227,7 +224,6 @@ impl Host {
             } => Some(FromHost::EditorOpened(match &mut self.running {
                 Some(running) => {
                     let opened = running.effect.open_editor(&title, scale, parent);
-                    running.checked = Instant::now();
                     opened.map_err(|e| e.to_string())
                 }
                 None => Err("no plugin is running".into()),
@@ -249,6 +245,13 @@ impl Host {
                     .map(|library| library.plugins())
                     .map_err(|e| e.to_string()),
             )),
+            ToHost::GetState => {
+                // Even unchanged: the app waits for the answer before it saves.
+                let running = self.running.as_mut()?;
+                let state = running.effect.save_state().ok()?;
+                running.sent_state = Some(state.clone());
+                Some(FromHost::State(state))
+            }
             ToHost::Quit => None,
         }
     }
@@ -290,13 +293,13 @@ impl Host {
             config,
             latency,
             sent_state: Some(state.to_vec()),
-            checked: Instant::now(),
         });
         Ok(latency)
     }
 
     /// The plugin's main-thread requests, its editor's timers and window events, and its
-    /// settings sent back when the editor changed them.
+    /// settings sent back when its editor closes. Not while it is open: the app asks for
+    /// them (`GetState`) before it saves, as DAWs take a plugin's state.
     fn look_after(&mut self, output: &Output) {
         let Some(running) = &mut self.running else {
             return;
@@ -315,11 +318,6 @@ impl Host {
             // The user closed the window.
             send_state(running, output);
             let _ = send(output, &FromHost::EditorClosed);
-            return;
-        }
-        if running.checked.elapsed() >= STATE_CHECK {
-            running.checked = Instant::now();
-            send_state(running, output);
         }
     }
 

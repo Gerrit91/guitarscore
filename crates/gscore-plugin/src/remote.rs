@@ -180,8 +180,10 @@ struct Health {
     /// The plugin's editor: open, and why it could not open.
     editor_open: AtomicBool,
     editor_error: Mutex<Option<String>>,
-    /// Settings the plugin's editor changed, not taken by the app yet.
+    /// Settings the plugin sent, not taken by the app yet.
     state: Mutex<Option<Vec<u8>>>,
+    /// How many settings answers came (for [`Status::state_answered`]).
+    states: AtomicU64,
     /// The plugin's own latency after a restart in its host (`u32::MAX`: as it started).
     latency: std::sync::atomic::AtomicU32,
 }
@@ -207,6 +209,7 @@ impl Default for Health {
             editor_open: AtomicBool::new(false),
             editor_error: Mutex::new(None),
             state: Mutex::new(None),
+            states: AtomicU64::new(0),
             latency: std::sync::atomic::AtomicU32::new(u32::MAX),
         }
     }
@@ -247,6 +250,19 @@ impl Status {
     /// Asks the host to close the editor.
     pub fn close_editor(&self) {
         let _ = self.1.try_send(Outgoing::Command(ToHost::CloseEditor));
+    }
+
+    /// Asks the host for the plugin's settings now (they come in [`Self::take_state`]).
+    /// Returns the ticket [`Self::state_answered`] tells the answer by.
+    pub fn request_state(&self) -> u64 {
+        let ticket = self.0.states.load(Ordering::Acquire);
+        let _ = self.1.try_send(Outgoing::Command(ToHost::GetState));
+        ticket
+    }
+
+    /// Whether the settings asked for with `ticket` came (or will not: the host stopped).
+    pub fn state_answered(&self, ticket: u64) -> bool {
+        self.0.states.load(Ordering::Acquire) > ticket || !self.alive()
     }
 
     /// Whether the editor is open, or why it could not open.
@@ -824,6 +840,7 @@ fn read_blocks(
             }
             Ok(FromHost::State(state)) => {
                 *health.state.lock().unwrap_or_else(PoisonError::into_inner) = Some(state);
+                health.states.fetch_add(1, Ordering::Release);
                 continue;
             }
             Ok(FromHost::Latency(latency)) => {

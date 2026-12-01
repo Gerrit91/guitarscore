@@ -395,3 +395,22 @@ fn a_host_stopped_on_purpose_is_no_crash() {
     assert_eq!(status.failure(), None, "not reported as crashed");
     assert!(!status.alive(), "and no longer plays");
 }
+
+#[test]
+fn the_settings_come_when_asked_for_and_not_by_themselves() {
+    let mut effect = RemoteEffect::start(&library_path(), ID, &[], CONFIG).unwrap();
+    let _ = play(&mut effect, 20);
+    let status = effect.status();
+    // Nothing comes while nobody asks (no polling of the plugin's state).
+    std::thread::sleep(Duration::from_millis(1_200));
+    let _ = play(&mut effect, 5);
+    assert_eq!(status.take_state(), None, "not sent by itself");
+    // Asked for, they come even unchanged: the app waits for them before it saves.
+    let ticket = status.request_state();
+    let start = Instant::now();
+    while !status.state_answered(ticket) && start.elapsed() < Duration::from_secs(5) {
+        let _ = play(&mut effect, 1);
+    }
+    assert!(status.state_answered(ticket), "answered");
+    assert!(status.take_state().is_some(), "its settings");
+}

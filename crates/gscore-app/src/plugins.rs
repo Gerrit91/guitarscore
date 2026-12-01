@@ -370,7 +370,31 @@ mod native {
                 .collect()
         }
 
-        /// The parameters of `block`'s plugin with its saved settings loaded.
+        /// Asks every plugin whose editor is open for its settings and waits for them, at
+        /// most `wait` (they come in [`Self::take_states`]). The app calls this before it
+        /// saves: only the editor changes a plugin's settings, and its closing sends them
+        /// anyway.
+        pub(crate) fn request_states(&self, wait: std::time::Duration) {
+            let requests = self.ask_states();
+            let start = crate::Instant::now();
+            while !requests.iter().all(gscore_audio::StateRequest::answered)
+                && start.elapsed() < wait
+            {
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+        }
+
+        /// Asks every plugin whose editor is open for its settings, without waiting (the
+        /// autosave: they come in [`Self::take_states`] over the next frames): the
+        /// requests made.
+        pub(crate) fn ask_states(&self) -> Vec<gscore_audio::StateRequest> {
+            self.controls
+                .values()
+                .filter(|control| control.editor() == Ok(true))
+                .filter_map(|control| control.request_state())
+                .collect()
+        }
+
         /// The installed effects: scanned once (in the background, each library in a host
         /// of its own) on the first call, again after [`Self::rescan`].
         pub(crate) fn installed(&mut self) -> Found<&Installed> {
@@ -717,6 +741,12 @@ mod web {
         }
 
         pub(crate) fn take_states(&self) -> Vec<(Owner, Vec<u8>)> {
+            Vec::new()
+        }
+
+        pub(crate) fn request_states(&self, _wait: std::time::Duration) {}
+
+        pub(crate) fn ask_states(&self) -> Vec<()> {
             Vec::new()
         }
 
