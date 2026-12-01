@@ -682,6 +682,44 @@ and the air make of it.
   regenerating any set gave near silence. The click now comes after the pre-roll. The sets
   made before were not affected (regenerated, they match within 0.4 % of their level).
 
+## The nylon-string classical guitar fitted, with recorded plucks and a measured body (2026-12-01)
+
+The owner's nylon recordings (`nylon1`, outside the repo: a classical guitar with an
+under-saddle pickup, strings about a year old; the pickup through an RNDI and a
+large-diaphragm microphone recorded together, all eight tabs of the acoustic set). The
+notes name a pick, but `01` was played with the fingers: its attacks measure like `05`'s
+finger notes (above 2 kHz about -32 dB of the attack at mf, against about -15 with the
+pick), as the recording guide asks for a nylon guitar.
+
+- **The recordings.** Complete: all 54 single notes on the grid (01 from 3.9 s; 05 starts
+  one note pair later than its tab, from 15.0 s), no clipping, no gate; the pickup's floor
+  about -80 dBFS. The guitar is tuned 5-17 cents flat throughout (measured against each
+  note's own pitch, it does not matter). Dynamics p to ff about 10-13 dB.
+- **The loop** (the Nylon preset), fitted to the 18 medium notes of `01` struck with their
+  own recorded plucks: each overtone's level 0.03-0.2 s, 0.3-1.5 s and 1.5-4 s after the
+  pluck, against the pickup's, relative to the note's first overtones; where the pickup's
+  overtone lies within 10 dB of its noise the model need only stay under it. Sustain 8.26 s
+  (exponent 0.266), brilliance 2.4 s, no treble corner (with one the top above 2.5 kHz rang
+  about 20 dB long in its first second: the nylon's highs keep losing faster as they rise),
+  fretted sustain 0.68, second vibration 0.47 (detune 0.39 cents), inharmonicity 1.5e-5
+  (measured about 2e-5 on every open string: the thick nylon trebles do not follow the
+  pitch rule's fall). The old preset died two to ten times too fast. Medium and soft notes
+  now within about 2-5 dB of the pickup per octave in every window.
+- **Recorded plucks:** `nylon-finger` (54: six strings, open, 5 and 12, p, mf, ff, from
+  `01`) and `nylon-pick` (6: low E, D and B, open and fret 5, from `05`), loop top 6 kHz
+  as the steel's. The preset plays the finger set.
+- **The measured body** (Cab block, built-in "Miked classical",
+  `gscore_guitar::measured_nylon_body_response`): microphone over pickup over `01`-`07`,
+  kept as the steel's table is. The air resonance near 95 Hz about 12 dB over its
+  surroundings, 200 Hz to 2 kHz 15-25 dB under it. Through it the pickup's recordings come
+  within about 3 dB of the microphone's from 80 Hz to 8 kHz in every third octave.
+- **The tone** "Nylon Classical" (program 24) plays the fitted strings with the finger
+  plucks through "Miked classical" (its low cut at 60 Hz, below the air resonance),
+  levelled with the others.
+- **Known.** Hard notes keep their top above 1.3 kHz 7-13 dB too long after 0.3 s (the
+  pickup's ff highs die faster than its mf ones; one loop serves every strength). No air
+  of its own (the steel's stroke air is for pick strums).
+
 ## The effect chain (2026-11-06)
 
 - **The board** (owner's design): per kind of string, six boxes in a fixed row joined by

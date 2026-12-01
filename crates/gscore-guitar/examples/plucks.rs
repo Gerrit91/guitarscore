@@ -329,14 +329,20 @@ fn extract(model: StringModel, open: f32, f: f32, note: &[f32], top: f32) -> (Ve
 /// second and a half (2026-11-28).
 fn loop_top(set: PluckSet) -> f32 {
     match set {
-        PluckSet::SteelFinger | PluckSet::SteelPick => 6_000.0,
+        PluckSet::SteelFinger
+        | PluckSet::SteelPick
+        | PluckSet::NylonFinger
+        | PluckSet::NylonPick => 6_000.0,
         PluckSet::BassFinger | PluckSet::BassPick | PluckSet::ElectricPick => LOOP_TOP,
     }
 }
 
 fn loop_rate(set: PluckSet) -> u32 {
     match set {
-        PluckSet::SteelFinger | PluckSet::SteelPick => 24_000,
+        PluckSet::SteelFinger
+        | PluckSet::SteelPick
+        | PluckSet::NylonFinger
+        | PluckSet::NylonPick => 24_000,
         PluckSet::BassFinger | PluckSet::BassPick | PluckSet::ElectricPick => 12_000,
     }
 }
@@ -399,6 +405,7 @@ fn preset(set: PluckSet) -> StringModel {
         PluckSet::BassFinger | PluckSet::BassPick => GuitarModel::Bass.strings(),
         PluckSet::ElectricPick => GuitarModel::Electric.strings(),
         PluckSet::SteelFinger | PluckSet::SteelPick => GuitarModel::Steel.strings(),
+        PluckSet::NylonFinger | PluckSet::NylonPick => GuitarModel::Nylon.strings(),
     }
 }
 

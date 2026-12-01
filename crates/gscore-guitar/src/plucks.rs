@@ -65,16 +65,22 @@ pub enum PluckSet {
     SteelFinger,
     /// The steel-string acoustic played with a pick.
     SteelPick,
+    /// The nylon-string classical guitar played with the fingers.
+    NylonFinger,
+    /// The nylon-string classical guitar played with a pick.
+    NylonPick,
 }
 
 impl PluckSet {
     /// Every set.
-    pub const ALL: [PluckSet; 5] = [
+    pub const ALL: [PluckSet; 7] = [
         PluckSet::BassFinger,
         PluckSet::BassPick,
         PluckSet::ElectricPick,
         PluckSet::SteelFinger,
         PluckSet::SteelPick,
+        PluckSet::NylonFinger,
+        PluckSet::NylonPick,
     ];
 
     /// The file it is made into and embedded from (in `data/plucks`).
@@ -85,6 +91,8 @@ impl PluckSet {
             PluckSet::ElectricPick => "electric-pick.gspk",
             PluckSet::SteelFinger => "steel-finger.gspk",
             PluckSet::SteelPick => "steel-pick.gspk",
+            PluckSet::NylonFinger => "nylon-finger.gspk",
+            PluckSet::NylonPick => "nylon-pick.gspk",
         }
     }
 
@@ -94,6 +102,7 @@ impl PluckSet {
             PluckSet::BassFinger | PluckSet::BassPick => crate::GuitarModel::Bass,
             PluckSet::ElectricPick => crate::GuitarModel::Electric,
             PluckSet::SteelFinger | PluckSet::SteelPick => crate::GuitarModel::Steel,
+            PluckSet::NylonFinger | PluckSet::NylonPick => crate::GuitarModel::Nylon,
         }
     }
 
@@ -104,6 +113,8 @@ impl PluckSet {
             PluckSet::ElectricPick => include_bytes!("../data/plucks/electric-pick.gspk"),
             PluckSet::SteelFinger => include_bytes!("../data/plucks/steel-finger.gspk"),
             PluckSet::SteelPick => include_bytes!("../data/plucks/steel-pick.gspk"),
+            PluckSet::NylonFinger => include_bytes!("../data/plucks/nylon-finger.gspk"),
+            PluckSet::NylonPick => include_bytes!("../data/plucks/nylon-pick.gspk"),
         }
     }
 }

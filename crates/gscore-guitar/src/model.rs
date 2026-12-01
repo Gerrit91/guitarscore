@@ -39,6 +39,8 @@ impl PluckStyle {
             (GuitarModel::Electric, PluckStyle::Pick) => Some(crate::PluckSet::ElectricPick),
             (GuitarModel::Steel, PluckStyle::Finger) => Some(crate::PluckSet::SteelFinger),
             (GuitarModel::Steel, PluckStyle::Pick) => Some(crate::PluckSet::SteelPick),
+            (GuitarModel::Nylon, PluckStyle::Finger) => Some(crate::PluckSet::NylonFinger),
+            (GuitarModel::Nylon, PluckStyle::Pick) => Some(crate::PluckSet::NylonPick),
             _ => None,
         }
     }
@@ -138,10 +140,18 @@ impl GuitarModel {
     /// The string model of this guitar.
     pub fn strings(self) -> StringModel {
         match self {
+            // The loop fitted to the owner's nylon-string classical guitar (2026-12-01: its
+            // under-saddle pickup against these strings, the 18 medium notes played with the
+            // fingers, open, fret 5 and fret 12, struck with their own recorded plucks: each
+            // overtone's level 0.03-0.2 s, 0.3-1.5 s and 1.5-4 s after the pluck, and the
+            // inharmonicity). No treble corner: the nylon's highs keep losing faster as
+            // they rise (with one, its top above 2.5 kHz rang 20 dB long in the first
+            // second). The strike's knobs are the computed pluck's, as before; the preset
+            // plays the recorded finger plucks.
             GuitarModel::Nylon => StringModel {
-                sustain: 3.0,
-                sustain_exponent: 0.6,
-                brilliance: 0.3,
+                sustain: 8.26,
+                sustain_exponent: 0.266,
+                brilliance: 2.4,
                 stiffness: -0.03,
                 stiffness_stages: 1,
                 pick_position: 0.18,
@@ -153,19 +163,21 @@ impl GuitarModel {
                 bridge: 0.5,
                 palm_bridge: 0.5,
                 low_cut: 70.0,
-                second: 0.4,
-                detune: 1.0,
+                second: 0.474,
+                detune: 0.39,
                 pickup: crate::Pickup::None,
                 pickup_position: crate::pickup_positions::BRIDGE,
                 second_pickup: crate::pickup_positions::NECK,
                 pickup_blend: 0.0,
                 fixed_spots: false,
-                pluck: PluckStyle::Computed,
+                pluck: PluckStyle::Finger,
                 palm_mute: PALM_MUTE,
                 pick_noise: PICK_NOISE,
                 attack_pitch: ATTACK_PITCH,
-                inharmonicity: 0.3e-4,
-                fretted_sustain: 0.7,
+                // Measured on the open strings: about 2e-5 on every string (the nylon
+                // trebles are thick, so they do not follow the pitch rule's fall).
+                inharmonicity: 1.5e-5,
+                fretted_sustain: 0.678,
                 treble_corner: 0.0,
             },
             // The loop fitted to the owner's steel-string acoustic (2026-11-28: its under-saddle

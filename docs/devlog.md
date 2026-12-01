@@ -8436,3 +8436,25 @@ saved sounds get their kind's style.
   `the_distortion_clips_harder_than_the_overdrive`,
   `the_bass_drive_blends_a_growl_with_the_clean_low_end`, the settings' old names and
   defaults, the new codes on the sound wire.
+
+## 2026-12-01 — M22: the nylon-string classical guitar fitted to the owner's recordings
+
+- Recordings `nylon1` (outside the repo) checked: all eight tabs, pickup and microphone
+  together, no clipping or gate, pickup floor about -80 dBFS, all 54 single notes there;
+  `01` played with the fingers (its attacks measure as `05`'s finger notes, not its pick
+  ones), the guitar 5-17 cents flat throughout.
+- Nylon preset loop refitted on each overtone's level in three windows, struck with its own
+  recorded plucks: sustain 8.26 s (exponent 0.266), brilliance 2.4 s, no treble corner,
+  fretted sustain 0.68, second 0.47 (detune 0.39), inharmonicity 1.5e-5; plays the
+  recorded finger plucks. Medium and soft notes within about 2-5 dB of the pickup per
+  octave (the old preset died two to ten times too fast).
+- Pluck sets `nylon-finger` (54) and `nylon-pick` (6), `PluckSet::NylonFinger` /
+  `NylonPick`, loop top 6 kHz.
+- Cab built-in "Miked classical" (`CabinetSetting::MikedClassical`,
+  `gscore_guitar::measured_nylon_body_response`): the body measured as microphone over
+  pickup; through it the pickup within about 3 dB of the microphone from 80 Hz to 8 kHz.
+- Tone "Nylon Classical" (program 24): the fitted strings and finger plucks through
+  "Miked classical" (low cut 60 Hz), levelled (output -2.1 -> +1.2 dB); no longer tied to
+  the saved "Classical Guitar 1".
+- Open: hard notes' top rings 7-13 dB long after 0.3 s; no stroke air for nylon. Details in
+  `docs/guitar-modelling.md`.
