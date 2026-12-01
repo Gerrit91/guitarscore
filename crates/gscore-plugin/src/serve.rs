@@ -41,6 +41,8 @@ enum Inbox {
 /// Answers requests from `input` on `output` until `Quit` or the end of `input`. Returns the
 /// process's exit code: 0, or 1 when the app's side sent something unreadable.
 pub fn serve(input: impl Read + Send + 'static, output: impl Write + Send + 'static) -> i32 {
+    // Before any plugin library loads (see `pump::scale_aware`).
+    crate::pump::scale_aware();
     let output: Output = Arc::new(Mutex::new(Box::new(output)));
     let (to_main, inbox) = mpsc::channel();
     let mut host = Host::default();
