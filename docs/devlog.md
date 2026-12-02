@@ -8762,3 +8762,33 @@ its 12th fret, 2.6 times the guitar's); hard takes slowed down (open notes below
 lowest string) start up to 15 cents sharp, their pick's pitch glide stretched in time; a few
 bass takes lie 10-20 cents off at borrowed frets. A constant retune of each take measured at
 its own fret changed nothing (the takes are in tune there) and was dropped.
+
+## 2026-12-02 — Every note in tune: stiffness cap per instrument, stretch tuning, tuning test
+
+- The fretted stiffness cap was the bass's low E at its 12th fret on every instrument, 2.6
+  times the guitar's own. `StringModel::lowest_string` (the instrument's lowest standard
+  string: E2 on the guitars, E1 on the bass; not a knob, a saved sound takes its kind's)
+  sets it now. The electric's drop strings: heard pitch at most 28 to 8.5 cents sharp.
+- Stretch tuning: a stiff note is tuned down by its partials' stretch at the 3rd partial
+  (`StringModel::stretch_tuning`), so its strong partials, which the ear follows, lie on
+  the note, the way a piano is stretch-tuned. A stiff note's fundamental lies up to about 4
+  cents flat. Every note of every set (standard and drop strings, frets 0-15, soft and
+  hard) rings within 4 cents of its note, heard by partials 1-6 by power.
+- `gscore_guitar::tuning` measures a note (attack against its ringing string, ringing
+  fundamental, heard pitch); the attack over at least 6 periods (a low bass note's partials
+  lie 27-55 Hz apart: in 120 ms the computed bass read 5 cents off, now 2.4).
+  `tests/test_tuning.rs` holds every note: heard within 5 cents, fundamental within 6,
+  attack within 20 (computed strike within 4). It fails with 22 notes without the stretch
+  tuning.
+- The takes' brightness is measured at every whole semitone of speed (it was every second
+  one): between -3 and -1 the straight line missed a steel take by 10 dB, and its fret 10
+  rang that much brighter than its neighbours once the stretch tuning moved the note 2
+  cents. Load time unchanged (3.7 s for all sets).
+- Two palm-mute brightness windows widened a little (the 1-cent retune moved the highs
+  above 3 kHz by under 1 dB): light against heavy 7 to 8 dB, the high E's highs to -62 dB.
+
+Attacks stay up to 13-18 cents sharp on low and drop strings (bass, steel pick, electric's
+drop A open): a hard-plucked low string starts sharp and settles as its swing dies, in the
+recordings too (a bass take at its own fret, not sped up, 10 cents). Retuning the takes by a
+measured table was tried and dropped: shifting a take's speed moved its attack by a quarter
+of the shift on the guitars and not at all on the bass.

@@ -248,6 +248,10 @@ pub struct StringSound {
     /// the knob.
     #[serde(default)]
     pub treble_corner: Option<f32>,
+    /// The open pitch of the instrument's lowest standard string (Hz, not a knob: the
+    /// kind's); a sound saved before it takes its kind's.
+    #[serde(default)]
+    pub lowest_string: Option<f32>,
     /// The bridge mix of a palm-muted or dead note; a sound saved before the knob keeps
     /// its own `bridge` for them, as it played then.
     #[serde(default)]
@@ -332,6 +336,7 @@ impl From<gscore_guitar::StringModel> for StringSound {
             inharmonicity: Some(model.inharmonicity),
             fretted_sustain: Some(model.fretted_sustain),
             treble_corner: Some(model.treble_corner),
+            lowest_string: Some(model.lowest_string),
             palm_bridge: Some(model.palm_bridge),
             second_pickup: Some(model.second_pickup),
             pickup_blend: Some(model.pickup_blend),
@@ -368,6 +373,7 @@ impl StringSound {
             inharmonicity: self.inharmonicity.unwrap_or(0.0),
             fretted_sustain: self.fretted_sustain.unwrap_or(1.0),
             treble_corner: self.treble_corner.unwrap_or(0.0),
+            lowest_string: self.lowest_string.unwrap_or(gscore_guitar::GUITAR_LOW_E),
             palm_bridge: self.palm_bridge.unwrap_or(self.bridge),
             second_pickup: self
                 .second_pickup
@@ -399,6 +405,9 @@ impl StringSound {
         if self.treble_corner.is_none() {
             self.treble_corner = Some(preset.treble_corner);
         }
+        // Never the saved one: it is the kind's (a bass sound saved before 2026-12-02 kept a
+        // guitar's).
+        self.lowest_string = Some(preset.lowest_string);
         // Not the kind's: a sound from before the knob plays its palm mutes as it did.
         if self.palm_bridge.is_none() {
             self.palm_bridge = Some(self.bridge);

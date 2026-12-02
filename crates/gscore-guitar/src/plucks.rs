@@ -639,10 +639,13 @@ impl PluckBank {
                 pluck.brightness = brightness_of(&own);
                 let window = |seconds: f32| attack.saturating_add((seconds * rate) as usize);
                 let (from, to) = rough_window(frequency);
+                // Where the partials ring: the stretch tuning puts the note a little flat.
+                let b = model.inharmonicity_at(open, frequency);
+                let ringing = frequency * (model.stretch_tuning(b) / 1200.0).exp2();
                 pluck.roughness = roughness(
                     own.get(window(from)..window(to)).unwrap_or_default(),
-                    frequency,
-                    model.inharmonicity_at(open, frequency),
+                    ringing,
+                    b,
                     rate,
                 );
                 let own = pluck.brightness;
@@ -1063,8 +1066,12 @@ fn band_energy(samples: &[f32], rate: f32, low: f32, high: f32) -> f32 {
 const TONE_WINDOW: (f32, f32) = (0.03, 0.10);
 /// How far a take is sped up (or, below 0, slowed down) to measure how its brightness moves
 /// (semitones): a take one semitone off its own speed already rang up to 10 dB apart from
-/// it, so the near shifts are measured, not only a slope.
-pub(crate) const TONE_SHIFTS: [f32; 6] = [-5.0, -3.0, -1.0, 1.0, 3.0, 5.0];
+/// it, so the near shifts are measured, not only a slope. Every whole semitone (a borrowed
+/// fret is one): measured every second one, a straight line between -3 and -1 missed the
+/// steel's A-string fret-12 take at -2 by about 10 dB, and its fret 10 rang that much
+/// brighter than frets 9 and 11 (2026-12-02, after the stretch tuning moved the note 2
+/// cents).
+pub(crate) const TONE_SHIFTS: [f32; 10] = [-5.0, -4.0, -3.0, -2.0, -1.0, 1.0, 2.0, 3.0, 4.0, 5.0];
 
 /// How much brighter than at its own speed a take rings `shifted` semitones faster, from
 /// its measured `brightening` (0 at its own speed, straight between the shifts measured,

@@ -220,6 +220,7 @@ fn a_high_note_keeps_the_sustain_its_model_asks_for() {
         pickup_blend: 0.0,
         fixed_spots: false,
         pluck: PluckStyle::Computed,
+        lowest_string: gscore_guitar::GUITAR_LOW_E,
     };
     for hz in [988.0_f32, 1_175.0, 1_318.5] {
         let mut voice = StringVoice::new(RATE, 20.0, model);
@@ -393,6 +394,7 @@ fn no_parameters_make_nan_or_runaway_output() {
             pickup_blend: random.wild(),
             fixed_spots: round % 2 == 0,
             pluck: PluckStyle::Computed,
+            lowest_string: random.wild(),
         };
         let rate = [8_000.0, 44_100.0, 192_000.0, random.wild()][round % 4];
         let mut voice = StringVoice::new(rate, random.wild(), model);
@@ -600,9 +602,10 @@ fn a_palm_muted_note_keeps_its_strength_pitch_and_low_end() {
             / power_above(seconds(&open, 0.03, 0.15), 3_000.0));
         // (Measured against the open notes: +9 to -46 dB, most between -20 and -40. The
         // palm and its dark strike fitted to the low E's chugs take a high E's further,
-        // about -57: a known gap, the palm is not fitted per pitch yet.)
+        // about -57: a known gap, the palm is not fitted per pitch yet; -60.0 since the
+        // stretch tuning, 2026-12-02, which moved the note a cent.)
         assert!(
-            (-60.0..-3.0).contains(&highs),
+            (-62.0..-3.0).contains(&highs),
             "{case}: highs {highs:.1} dB against open"
         );
         // The same pitch: the damping does not detune it.
@@ -645,11 +648,12 @@ fn the_palm_mute_knob_goes_from_light_to_heavy() {
     // About as bright (measured: a heavy mute is shorter than a light one, its highs no
     // darker; within a few dB along the knob). 7 dB since the stiffness is fitted on the
     // low partials (2026-12-02): the partials above 3 kHz sit elsewhere against the pick's
-    // and the pickup's combs, light 1.7 dB darker and heavy 2.7 dB brighter than before.
+    // and the pickup's combs, light 1.7 dB darker and heavy 2.7 dB brighter than before;
+    // 8 dB since the stretch tuning moved the note a cent (light another 0.6 dB darker).
     assert!(
         [light.1, middle.1, heavy.1]
             .iter()
-            .all(|highs| (highs - light.1).abs() < 7.0),
+            .all(|highs| (highs - light.1).abs() < 8.0),
         "and is darker: {light:?} {middle:?} {heavy:?}"
     );
     assert!(light.0 > 1.0, "even light is a mute: {light:?}");

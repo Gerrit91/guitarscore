@@ -342,6 +342,9 @@ pub struct StringVoice {
     /// the stiffness allpasses' coefficient made for the note (see `dispersion`).
     open: f32,
     dispersion: f32,
+    /// How far (cents, 0 or below) the note is tuned below its pitch so that its strong
+    /// partials, stretched by the stiffness, lie on the note (see [`STRETCH_CENTRE`]).
+    stretch_tuning: f32,
     /// A recorded pluck's direct sound (heard once, never through the loop: the pick's
     /// noise and the attack's transient), and how far it has played.
     direct: Vec<f32>,
@@ -413,6 +416,7 @@ impl StringVoice {
             sounding: false,
             open: 0.0,
             dispersion: 0.0,
+            stretch_tuning: 0.0,
             direct: crate::convolver::touched(direct, 0.0, 1.0),
             carried: crate::convolver::touched(strike, 0.0, 1.0),
             pending_direct: crate::convolver::touched(direct, 0.0, 1.0),
@@ -476,6 +480,7 @@ impl StringVoice {
             .model
             .inharmonicity_at(self.open_for(self.frequency), self.frequency);
         self.dispersion = dispersion(self.sample_rate, self.frequency, b);
+        self.stretch_tuning = self.model.stretch_tuning(b);
     }
 
     /// Changes the string model (the vibration goes on).
@@ -1266,7 +1271,8 @@ impl StringVoice {
     /// Retunes both loops for the current pitch and damping; their delays glide to the new
     /// values over `glide` samples (at once if 0).
     fn update(&mut self, glide: usize) {
-        let frequency = (self.frequency * (self.cents() / 1200.0).exp2()).max(8.0);
+        let cents = self.cents() + self.stretch_tuning;
+        let frequency = (self.frequency * (cents / 1200.0).exp2()).max(8.0);
         let first = Tuning {
             frequency,
             decay: self.decay,

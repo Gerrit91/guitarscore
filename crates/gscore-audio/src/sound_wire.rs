@@ -441,6 +441,7 @@ impl Writer {
             pickup_blend,
             fixed_spots,
             pluck,
+            lowest_string,
         } = *model;
         for value in [sustain, sustain_exponent, brilliance, stiffness] {
             self.f32(value);
@@ -477,6 +478,7 @@ impl Writer {
         }
         self.bool(fixed_spots);
         self.u8(code_of(&PLUCKS, &pluck));
+        self.f32(lowest_string);
     }
 
     fn response(&mut self, response: &ImpulseResponse) {
@@ -751,6 +753,7 @@ impl<'a> Reader<'a> {
         ] = self.floats()?;
         let fixed_spots = self.bool()?;
         let pluck = choice_of(&PLUCKS, self.u8()?, "pluck")?;
+        let [lowest_string] = self.floats()?;
         Ok(StringModel {
             sustain,
             sustain_exponent,
@@ -780,6 +783,7 @@ impl<'a> Reader<'a> {
             pickup_blend,
             fixed_spots,
             pluck,
+            lowest_string,
         })
     }
 
