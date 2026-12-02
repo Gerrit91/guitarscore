@@ -8890,3 +8890,15 @@ ringing; a faster fretted top is being tried on its own branch.
 - Tests: pitch and level at 50/75/125 %, seek, fade, resampling, mute; the engine plays
   pulses where the synchronized piece puts them at 100 % and 75 %; the app decodes a linked
   file once and drops a stale result.
+
+## 2026-12-03 — M27: the sync strip
+
+- `app/media_strip.rs`: while a song links a recording, a strip above the song grid shows
+  its waveform, the score's bars where they play now, the sync points as flags and the
+  playhead, with Play along, mute, volume, tap-along, Clear Sync Points and zoom. Flags
+  drag (one undo step, between their neighbours); click seeks; right-click pins the
+  cursor's bar or removes a point. Tap pins the next bar after the last point heard.
+- `gscore_play::resolve_point` shares the tick resolution of `MediaSync::new`.
+- No count-in while a recording plays along, with or without sync points.
+- Tests: point placement keeps the map valid, taps walk repeated passes, drag bounds,
+  nearest pass, labels; the strip in the app (Clear and its undo) and its snapshot.

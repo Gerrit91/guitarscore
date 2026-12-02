@@ -163,8 +163,15 @@ File › Link a Recording… plays a recording of the song (WAV, FLAC, MP3, Ogg,
 more) along with it through the built-in synthesizer; the song keeps the file's path, and
 File › Unlink the Recording takes it away (both can be undone). The recording follows the
 playback position and the practice speed, with its pitch kept. There is no count-in while a
-recording is linked. Placing the song's bars on the recording (sync points) comes with the
-sync editor; until then the recording starts with the song.
+recording is linked.
+
+While a recording is linked, a strip above the song grid shows its waveform with the score's
+bars on it, where they play now. To make the song follow the recording, pin bars to it:
+play, then press **Tap bar N** on the first beat of each bar as you hear it (the first tap
+pins bar 1, each further tap the next bar); or right-click the waveform to pin the cursor's
+bar there. Drag a marker to move it; right-click it to remove it. Between pinned bars the
+song speeds up or slows down to stay with the recording. Clicking the waveform plays from
+there. Every change can be undone and is saved with the song.
 
 File › Export › Audio renders the song with the chosen SoundFont as WAV (16-bit stereo,
 44.1 kHz), FLAC (lossless, 24-bit), MP3, Ogg Vorbis or M4A (AAC; the lossy formats at

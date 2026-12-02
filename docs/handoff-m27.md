@@ -86,8 +86,8 @@ then `crates/gscore-play/src/sync/mod.rs` and `crates/gscore-model/src/media.rs`
   meter and limiter, held back by the plugins' latency like the click. Practice speed: two
   grains, 30 ms hops, triangular crossfade, new grain lined up within 10 ms (WSOLA; without
   it a sine came out 13 Hz sharp at 50 %). At speed 1 sample for sample, no search.
-  Tests: `recording_voice_tests.rs`, `tests/test_recording.rs`. **Needs the maintainer's ear
-  at 75 %.**
+  Tests: `recording_voice_tests.rs`, `tests/test_recording.rs`. The maintainer listened at
+  75 % (2026-12-02): sounds fine.
 - Done (app, native): File › Link a Recording… / Unlink the Recording (one undo step each,
   `SetSongMedia`); `app/media_recording.rs` decodes the linked file on a worker
   (`tasks/recording.rs`), cancels a decode no longer wanted and drops a stale result by path,
@@ -98,10 +98,18 @@ then `crates/gscore-play/src/sync/mod.rs` and `crates/gscore-model/src/media.rs`
 
 - Done in step 2: picked/decoded events (stale loads are dropped by path, which is all that
   matters: one recording per open song is decoded at a time).
-- Add source/link/mute/volume controls and the waveform/marker strip under the song grid.
-  Compute bounded peaks during decode. Marker drags become merged `SetSongMedia` commands;
-  tap-along pins the current score beat at current media time. Share the grid's horizontal
-  scrolling if practical.
+- Done, awaiting the maintainer's look (`tests/snapshots/media_strip.png`):
+  `app/media_strip.rs`, a band above the song grid while a recording is linked. Controls:
+  Play along, mute, volume, "Tap bar N", Clear Sync Points, zoom (−, Fit, +), time. The
+  waveform shows the score's bars where they play now (the strip builds its own synchronized
+  sequence per revision), the points as flags, and the playhead. Drag a flag (one undo step,
+  kept between its neighbours); click to seek (stopped: the cursor); right-click to pin the
+  cursor's bar there (its nearest pass) or remove a point. Tap pins the bar after the last
+  point heard before now, so tapping along on every downbeat walks the bars; a new point
+  drops those it would put out of order (`place_point`). Not shared with the grid's
+  horizontal scroll: the strip's axis is the recording's time, the grid's is bars.
+  `gscore_play::resolve_point` is the tick resolution `MediaSync::new` uses. The count-in is
+  also off while a recording plays along without points.
 - Poll media before loop/end handling and `follow_playback`. Linked position/display position
   use `MediaSync::tick_at(media_clock)`. Keep user seek (score + media) separate from sparse
   score-only drift correction; seeking silences notes, so never correct every frame.

@@ -1,0 +1,911 @@
+//! The sync strip (M27 step 3): a band above the song grid while the open song links a
+//! recording. A row of controls (play along, mute, volume, tap-along, zoom) above the
+//! recording's waveform, on which the score's bars are drawn where they play now, the sync
+//! points as markers, and the playhead.
+//!
+//! - Dragging a marker moves its time in the recording (one undo step per drag; it stays
+//!   between its neighbours, so the points keep their order).
+//! - Clicking the waveform moves playback there (stopped: the cursor).
+//! - Right-click: pin the cursor's bar at that place, or remove a marker.
+//! - Tap: while it plays, each tap pins the next bar at the moment of the tap (the first
+//!   tap bar 1, or the bar after the last point heard), for tapping along on every
+//!   downbeat.
+//!
+//! Every change is a `SetSongMedia` command, so it can be undone and is saved with the
+//! song; playback is retimed from the song's state (`sync_song_media`).
+
+use egui::{Align, Align2, Color32, FontId, Rect, Sense, Stroke, pos2, vec2};
+use gscore_edit::Command;
+use gscore_model::{BeatIndex, MeasureIndex, Song};
+use gscore_play::{PlayState, Sequence, SyncPoint, resolve_point};
+
+use std::sync::Arc;
+
+use super::GuitarScoreApp;
+use super::media::{MediaPoint, MediaState};
+use super::style;
+use super::tab::TabId;
+
+/// The strip's height: its controls and the waveform.
+pub(super) const STRIP_HEIGHT: f32 = 96.0;
+/// The waveform's height.
+const WAVE_HEIGHT: f32 = 56.0;
+/// How close (in points) the pointer must be to a marker to take it.
+const MARKER_GRAB: f32 = 5.0;
+/// The closest zoom, in points per second of the recording.
+const MAX_ZOOM: f32 = 400.0;
+/// One zoom step.
+const ZOOM_STEP: f32 = 1.6;
+/// A dragged marker keeps this far from its neighbours.
+const NEIGHBOUR_GAP_MICROS: u64 = 10_000;
+
+/// What the strip remembers between frames (not part of the song).
+#[derive(Debug, Default)]
+pub(super) struct StripView {
+    /// Points per second of the recording; 0 fits the whole recording into the strip.
+    zoom: f32,
+    /// The marker being dragged.
+    drag: Option<Drag>,
+    /// The volume while its slider is dragged (written to the song on release).
+    volume: Option<f32>,
+    /// Where the context menu was opened, in recording microseconds, and the marker there.
+    menu: Option<(u64, Option<usize>)>,
+    /// The song's sequence, synchronized to its points, for the song and revision it was
+    /// built for (playback has none before the song is first played).
+    sequence: Option<(SongRevision, Option<Arc<Sequence>>)>,
+}
+
+/// A song as it was at one edit: its tab and its editor's revision.
+type SongRevision = (TabId, u64);
+
+#[derive(Debug, Clone, Copy)]
+struct Drag {
+    /// Which point (in the song's list).
+    index: usize,
+    /// Where it is now, and how far it may go.
+    micros: u64,
+    low: u64,
+    high: u64,
+}
+
+/// A change the strip asks for, carried out after drawing.
+enum Action {
+    Write(MediaState),
+    Gain(f32),
+    Seek(u64),
+    Relink,
+}
+
+impl GuitarScoreApp {
+    /// Whether the strip shows: the open song links a local recording.
+    pub(super) fn shows_media_strip(&self) -> bool {
+        self.tabs
+            .get(self.active)
+            .and_then(|tab| MediaState::of_song(tab.document.song()))
+            .is_some_and(|state| state.source.is_some())
+    }
+
+    /// The strip's contents.
+    pub(super) fn media_strip(&mut self, ui: &mut egui::Ui) {
+        let Some(tab) = self.tabs.get(self.active) else {
+            return;
+        };
+        let song = tab.document.song();
+        let Some(state) = MediaState::of_song(song) else {
+            return;
+        };
+        let key = (tab.id, tab.document.editor().revision());
+        let sequence = match &self.recording.view.sequence {
+            Some((built, sequence)) if *built == key => sequence.clone(),
+            _ => {
+                let sequence = synchronized(song, &state);
+                self.recording.view.sequence = Some((key, sequence.clone()));
+                sequence
+            }
+        };
+        let playing = self.playback.state();
+        let now = sequence
+            .as_ref()
+            .map(|sequence| sequence.tempo.micros_at(self.playback.display_position()));
+        let cursor_measure = tab.document.editor().cursor().measure.get();
+        let ticks = sequence
+            .as_deref()
+            .map(|sequence| point_ticks(song, sequence, &state.points))
+            .unwrap_or_default();
+        let mut actions = Vec::new();
+        let tokens = style::tokens(ui);
+
+        // The controls.
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            let name = match &state.source {
+                Some(super::media::MediaSource::Local { path, name }) => {
+                    (if name.is_empty() { path } else { name }).clone()
+                }
+                Some(super::media::MediaSource::YouTube { video }) => format!("YouTube {video}"),
+                None => String::new(),
+            };
+            ui.label(egui::RichText::new(name).strong()).on_hover_text(
+                "The recording the song plays along with (File › Unlink the Recording takes \
+                 it away)",
+            );
+            let mut enabled = state.enabled;
+            if ui
+                .checkbox(&mut enabled, "Play along")
+                .on_hover_text("Off: the song plays at its own tempo, without the recording")
+                .changed()
+            {
+                actions.push(Action::Write(MediaState {
+                    enabled,
+                    ..state.clone()
+                }));
+            }
+            if ui
+                .add(style::mute_button(state.muted))
+                .on_hover_text("Mute the recording")
+                .clicked()
+            {
+                actions.push(Action::Write(MediaState {
+                    muted: !state.muted,
+                    ..state.clone()
+                }));
+            }
+            let mut volume = self.recording.view.volume.unwrap_or(state.volume) * 100.0;
+            let slider = ui
+                .add_sized(
+                    vec2(110.0, 18.0),
+                    egui::Slider::new(&mut volume, 0.0..=100.0)
+                        .suffix(" %")
+                        .fixed_decimals(0),
+                )
+                .on_hover_text("The recording's volume");
+            if slider.changed() {
+                self.recording.view.volume = Some(volume / 100.0);
+                if !state.muted {
+                    actions.push(Action::Gain(volume / 100.0));
+                }
+            }
+            if (slider.drag_stopped() || (slider.changed() && !slider.dragged()))
+                && let Some(volume) = self.recording.view.volume.take()
+            {
+                actions.push(Action::Write(MediaState {
+                    volume,
+                    ..state.clone()
+                }));
+            }
+            ui.separator();
+            let next = sequence
+                .as_deref()
+                .zip(now)
+                .and_then(|(sequence, now)| next_tap(sequence, &ticks, &state.points, now));
+            let tap_label = next.map_or_else(
+                || "Tap".to_owned(),
+                |(index, _)| {
+                    let measure = sequence
+                        .as_deref()
+                        .and_then(|s| s.measures.get(index))
+                        .map_or(0, |span| span.measure.get());
+                    format!("Tap bar {}", measure + 1)
+                },
+            );
+            let tap = ui
+                .add_enabled(
+                    playing == PlayState::Playing && next.is_some(),
+                    egui::Button::new(tap_label),
+                )
+                .on_hover_text(
+                    "While it plays, tap on the first beat of each bar as you hear it in the \
+                     recording: the first tap places bar 1, each further tap the next bar",
+                )
+                .on_disabled_hover_text("Play the song, then tap along on every bar");
+            if tap.clicked()
+                && let (Some(sequence), Some(now), Some((index, tick))) =
+                    (sequence.as_deref(), now, next)
+                && let Some(span) = sequence.measures.get(index)
+            {
+                let point = MediaPoint {
+                    measure: span.measure.get(),
+                    beat: 0,
+                    occurrence: occurrence(sequence, index),
+                    media_micros: now,
+                };
+                let mut points = state.points.clone();
+                place_point(&mut points, &ticks, point, tick);
+                actions.push(Action::Write(MediaState {
+                    points,
+                    ..state.clone()
+                }));
+            }
+            if ui
+                .add_enabled(
+                    !state.points.is_empty(),
+                    egui::Button::new("Clear Sync Points"),
+                )
+                .on_hover_text("The song plays at its own tempo from the recording's start")
+                .clicked()
+            {
+                actions.push(Action::Write(MediaState {
+                    points: Vec::new(),
+                    ..state.clone()
+                }));
+            }
+            ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                let length = self.loaded_recording().map(|r| r.duration_micros());
+                if let (Some(now), Some(length)) = (now, length) {
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "{} / {}",
+                            clock(now.min(length)),
+                            clock(length)
+                        ))
+                        .color(tokens.text_weak)
+                        .monospace(),
+                    );
+                }
+                let zoom = &mut self.recording.view.zoom;
+                if ui
+                    .add_enabled(*zoom < MAX_ZOOM, egui::Button::new("+"))
+                    .on_hover_text("Zoom in")
+                    .clicked()
+                {
+                    // From fitting, the first step is relative to the fitting zoom (drawn
+                    // below); a mark of -1 says so.
+                    *zoom = if *zoom == 0.0 {
+                        -1.0
+                    } else {
+                        (*zoom * ZOOM_STEP).min(MAX_ZOOM)
+                    };
+                }
+                if ui
+                    .add_enabled(*zoom != 0.0, egui::Button::new("Fit"))
+                    .on_hover_text("Show the whole recording")
+                    .clicked()
+                {
+                    *zoom = 0.0;
+                }
+                if ui
+                    .add_enabled(*zoom != 0.0, egui::Button::new("−"))
+                    .on_hover_text("Zoom out")
+                    .clicked()
+                {
+                    *zoom = -(*zoom / ZOOM_STEP);
+                }
+            });
+        });
+
+        // The waveform.
+        match self.loaded_recording().cloned() {
+            None => {
+                let (rect, _) =
+                    ui.allocate_exact_size(vec2(ui.available_width(), WAVE_HEIGHT), Sense::hover());
+                ui.painter().rect_filled(rect, 2.0, tokens.grid_line);
+                let (text, relink) = match &self.recording.error {
+                    Some(error) => (error.clone(), true),
+                    None if state.enabled => ("Reading the recording…".to_owned(), false),
+                    None => ("Play along is off.".to_owned(), false),
+                };
+                ui.painter().text(
+                    rect.left_center() + vec2(10.0, 0.0),
+                    Align2::LEFT_CENTER,
+                    text,
+                    FontId::proportional(13.0),
+                    tokens.text_weak,
+                );
+                if relink {
+                    let button = Rect::from_min_size(
+                        pos2(rect.right() - 130.0, rect.center().y - 11.0),
+                        vec2(120.0, 22.0),
+                    );
+                    if ui
+                        .put(button, egui::Button::new("Find the File…"))
+                        .clicked()
+                    {
+                        actions.push(Action::Relink);
+                    }
+                }
+            }
+            Some(recording) => {
+                let length = recording.duration_micros().max(1);
+                let seconds = length as f32 / 1e6;
+                let fit = (ui.available_width() / seconds).max(0.001);
+                let zoom = &mut self.recording.view.zoom;
+                // A negative zoom is relative to fitting (set by the buttons above).
+                if *zoom < 0.0 {
+                    *zoom = if *zoom == -1.0 {
+                        (fit * ZOOM_STEP).min(MAX_ZOOM)
+                    } else if -*zoom <= fit * 1.01 {
+                        0.0
+                    } else {
+                        -*zoom
+                    };
+                }
+                let scale = if *zoom == 0.0 { fit } else { zoom.max(fit) };
+                let width = (seconds * scale).max(ui.available_width());
+                let view = &mut self.recording.view;
+                egui::ScrollArea::horizontal()
+                    .id_salt("media_strip")
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
+                        let (rect, response) = ui
+                            .allocate_exact_size(vec2(width, WAVE_HEIGHT), Sense::click_and_drag());
+                        let x_of = |micros: u64| rect.left() + micros as f32 / 1e6 * scale;
+                        let micros_of = |x: f32| {
+                            (((x - rect.left()) / scale).max(0.0) * 1e6).min(length as f32) as u64
+                        };
+                        let painter = ui.painter_at(rect);
+                        painter.rect_filled(rect, 2.0, tokens.grid_line);
+                        draw_peaks(&painter, rect, ui.clip_rect(), &recording, scale, tokens);
+                        if let Some(sequence) = sequence.as_deref() {
+                            draw_bars(&painter, rect, sequence, &x_of, tokens);
+                        }
+                        // The markers (the dragged one where it is being dragged).
+                        let markers: Vec<(usize, f32)> = state
+                            .points
+                            .iter()
+                            .enumerate()
+                            .map(|(index, point)| {
+                                let micros = match view.drag {
+                                    Some(drag) if drag.index == index => drag.micros,
+                                    _ => point.media_micros,
+                                };
+                                (index, x_of(micros))
+                            })
+                            .collect();
+                        let near = |x: f32| {
+                            markers
+                                .iter()
+                                .filter(|(_, at)| (at - x).abs() <= MARKER_GRAB)
+                                .min_by(|a, b| (a.1 - x).abs().total_cmp(&(b.1 - x).abs()))
+                                .map(|(index, _)| *index)
+                        };
+                        for (index, x) in &markers {
+                            let Some(&point) = state.points.get(*index) else {
+                                continue;
+                            };
+                            let resolved = ticks.get(*index).copied().flatten().is_some();
+                            let color = if resolved { tokens.accent } else { tokens.mute };
+                            painter.line_segment(
+                                [pos2(*x, rect.top()), pos2(*x, rect.bottom())],
+                                Stroke::new(1.5, color),
+                            );
+                            let label = marker_label(point);
+                            let galley = painter.layout_no_wrap(
+                                label,
+                                FontId::proportional(11.0),
+                                tokens.on_accent,
+                            );
+                            let flag = Rect::from_min_size(
+                                pos2(*x, rect.top()),
+                                galley.size() + vec2(6.0, 2.0),
+                            );
+                            painter.rect_filled(flag, 2.0, color);
+                            painter.galley(flag.min + vec2(3.0, 1.0), galley, tokens.on_accent);
+                        }
+                        // The playhead.
+                        if let Some(now) = now {
+                            let x = x_of(now);
+                            painter.line_segment(
+                                [pos2(x, rect.top()), pos2(x, rect.bottom())],
+                                Stroke::new(2.0, tokens.text),
+                            );
+                            if playing == PlayState::Playing && width > ui.clip_rect().width() {
+                                let visible = ui.clip_rect();
+                                if x < visible.left() || x > visible.right() - 20.0 {
+                                    ui.scroll_to_rect(
+                                        Rect::from_center_size(
+                                            pos2(x + visible.width() * 0.4, rect.center().y),
+                                            vec2(1.0, 1.0),
+                                        ),
+                                        None,
+                                    );
+                                }
+                            }
+                        }
+
+                        let pointer = response.interact_pointer_pos();
+                        if let Some(at) = response.hover_pos()
+                            && (near(at.x).is_some() || view.drag.is_some())
+                        {
+                            ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+                        }
+                        if response.drag_started()
+                            && let Some(at) = pointer
+                            && let Some(index) = near(at.x)
+                            && let Some(point) = state.points.get(index)
+                        {
+                            let (low, high) = drag_bounds(&state.points, index, length);
+                            view.drag = Some(Drag {
+                                index,
+                                micros: point.media_micros,
+                                low,
+                                high,
+                            });
+                        }
+                        if let (Some(drag), Some(at)) = (view.drag.as_mut(), pointer) {
+                            drag.micros = micros_of(at.x).clamp(drag.low, drag.high);
+                        }
+                        if response.drag_stopped()
+                            && let Some(drag) = view.drag.take()
+                        {
+                            let mut points = state.points.clone();
+                            if let Some(point) = points.get_mut(drag.index)
+                                && point.media_micros != drag.micros
+                            {
+                                point.media_micros = drag.micros;
+                                actions.push(Action::Write(MediaState {
+                                    points,
+                                    ..state.clone()
+                                }));
+                            }
+                        }
+                        if response.clicked()
+                            && let Some(at) = pointer
+                            && let Some(sequence) = sequence.as_deref()
+                        {
+                            actions.push(Action::Seek(sequence.tempo.tick_at(micros_of(at.x))));
+                        }
+                        if response.secondary_clicked()
+                            && let Some(at) = pointer
+                        {
+                            view.menu = Some((micros_of(at.x), near(at.x)));
+                        }
+                        let menu = view.menu;
+                        response.context_menu(|ui| {
+                            let Some((micros, marker)) = menu else {
+                                return;
+                            };
+                            let pin = sequence.as_deref().and_then(|sequence| {
+                                closest_pass(sequence, cursor_measure, micros)
+                            });
+                            if ui
+                                .add_enabled(
+                                    pin.is_some(),
+                                    egui::Button::new(format!(
+                                        "Pin Bar {} Here",
+                                        cursor_measure + 1
+                                    )),
+                                )
+                                .on_hover_text(
+                                    "The first beat of the cursor's bar plays at this place \
+                                     of the recording",
+                                )
+                                .clicked()
+                                && let (Some((index, tick)), Some(sequence)) =
+                                    (pin, sequence.as_deref())
+                            {
+                                let point = MediaPoint {
+                                    measure: cursor_measure,
+                                    beat: 0,
+                                    occurrence: occurrence(sequence, index),
+                                    media_micros: micros,
+                                };
+                                let mut points = state.points.clone();
+                                place_point(&mut points, &ticks, point, tick);
+                                actions.push(Action::Write(MediaState {
+                                    points,
+                                    ..state.clone()
+                                }));
+                                ui.close();
+                            }
+                            if let Some(index) = marker
+                                && ui.button("Remove This Sync Point").clicked()
+                            {
+                                let mut points = state.points.clone();
+                                if index < points.len() {
+                                    points.remove(index);
+                                }
+                                actions.push(Action::Write(MediaState {
+                                    points,
+                                    ..state.clone()
+                                }));
+                                ui.close();
+                            }
+                        });
+                    });
+            }
+        }
+
+        for action in actions {
+            match action {
+                Action::Write(state) => self.apply_command(
+                    Command::SetSongMedia {
+                        state: Some(state.to_json()),
+                    },
+                    false,
+                ),
+                Action::Gain(gain) => self.playback.set_media_gain(gain),
+                Action::Seek(tick) => self.seek_from_strip(tick),
+                Action::Relink => self.link_recording(ui.ctx()),
+            }
+        }
+    }
+
+    /// A click on the waveform: playback goes on from there; stopped, the cursor moves
+    /// there, so playing starts there.
+    fn seek_from_strip(&mut self, tick: u64) {
+        if self.playback.state() != PlayState::Stopped {
+            if let Err(error) = self.playback.seek_tick(tick) {
+                self.notice = Some(error);
+            }
+            return;
+        }
+        let Some(sequence) = self.playback.sequence().cloned() else {
+            return;
+        };
+        let Some(tab) = self.tabs.get_mut(self.active) else {
+            return;
+        };
+        let cursor = tab.document.editor().cursor();
+        let Some(at) = sequence.beat_at(tab.document.song(), cursor.position(), tick) else {
+            return;
+        };
+        tab.document.editor_mut().set_cursor(gscore_edit::Cursor {
+            measure: at.measure,
+            voice: at.voice,
+            beat: at.beat,
+            ..cursor
+        });
+        tab.turn_to_cursor = true;
+        self.move_play_origin_to_cursor();
+    }
+}
+
+/// The song's sequence on the recording's time: synchronized to its points when they fit,
+/// at the score's own tempo otherwise (as playback does).
+fn synchronized(song: &Song, state: &MediaState) -> Option<Arc<Sequence>> {
+    let sequence = Sequence::new(song, None).ok()?;
+    let points = state.sync_points();
+    let sequence = match gscore_play::MediaSync::new(song, &sequence, &points) {
+        Ok(sync) if !points.is_empty() => sync.synchronize(&sequence),
+        _ => sequence,
+    };
+    Some(Arc::new(sequence))
+}
+
+/// Each point's played tick, `None` for one that does not fit the score.
+fn point_ticks(song: &Song, sequence: &Sequence, points: &[MediaPoint]) -> Vec<Option<u64>> {
+    points
+        .iter()
+        .map(|point| {
+            resolve_point(
+                song,
+                sequence,
+                &SyncPoint {
+                    measure: MeasureIndex::new(point.measure),
+                    beat: BeatIndex::new(point.beat),
+                    occurrence: point.occurrence,
+                    media_micros: point.media_micros,
+                },
+            )
+            .ok()
+        })
+        .collect()
+}
+
+/// Puts `new` (whose beat plays at `tick`) among `points` (played at `ticks`): it replaces
+/// the point of the same beat and pass, and those that would no longer be in order with it
+/// (earlier in the score but later in the recording, or the other way round) go. The
+/// points stay sorted by their time in the recording.
+fn place_point(points: &mut Vec<MediaPoint>, ticks: &[Option<u64>], new: MediaPoint, tick: u64) {
+    let kept: Vec<MediaPoint> = points
+        .iter()
+        .zip(ticks.iter().copied().chain(std::iter::repeat(None)))
+        .filter(|(point, at)| {
+            let same = point.measure == new.measure
+                && point.beat == new.beat
+                && point.occurrence == new.occurrence;
+            let in_order = match at {
+                Some(at) => {
+                    (*at < tick && point.media_micros < new.media_micros)
+                        || (*at > tick && point.media_micros > new.media_micros)
+                }
+                // A point that fits nowhere is left for its owner to see.
+                None => true,
+            };
+            !same && in_order
+        })
+        .map(|(point, _)| *point)
+        .collect();
+    *points = kept;
+    points.push(new);
+    points.sort_by_key(|point| point.media_micros);
+}
+
+/// The played bar the next tap pins, and its tick: the one after the last point heard
+/// before `now`, or the first played bar.
+fn next_tap(
+    sequence: &Sequence,
+    ticks: &[Option<u64>],
+    points: &[MediaPoint],
+    now: u64,
+) -> Option<(usize, u64)> {
+    let last = points
+        .iter()
+        .zip(ticks)
+        .filter(|(point, _)| point.media_micros < now)
+        .filter_map(|(_, tick)| *tick)
+        .max();
+    let index = match last {
+        Some(last) => sequence
+            .measures
+            .iter()
+            .position(|span| span.start > last)?,
+        None => 0,
+    };
+    sequence.measures.get(index).map(|span| (index, span.start))
+}
+
+/// Which pass of its measure the played bar `index` is (0: its first).
+fn occurrence(sequence: &Sequence, index: usize) -> usize {
+    let Some(span) = sequence.measures.get(index) else {
+        return 0;
+    };
+    sequence
+        .measures
+        .iter()
+        .take(index)
+        .filter(|other| other.measure == span.measure)
+        .count()
+}
+
+/// The played pass of `measure` that plays nearest to `micros` now, and its start tick.
+fn closest_pass(sequence: &Sequence, measure: usize, micros: u64) -> Option<(usize, u64)> {
+    sequence
+        .measures
+        .iter()
+        .enumerate()
+        .filter(|(_, span)| span.measure.get() == measure)
+        .min_by_key(|(_, span)| sequence.tempo.micros_at(span.start).abs_diff(micros))
+        .map(|(index, span)| (index, span.start))
+}
+
+/// The times point `index` may be dragged to: between its neighbours in the recording.
+fn drag_bounds(points: &[MediaPoint], index: usize, length: u64) -> (u64, u64) {
+    let Some(this) = points.get(index) else {
+        return (0, length);
+    };
+    let others = points
+        .iter()
+        .enumerate()
+        .filter(|(other, _)| *other != index);
+    let low = others
+        .clone()
+        .filter(|(_, point)| point.media_micros < this.media_micros)
+        .map(|(_, point)| point.media_micros.saturating_add(NEIGHBOUR_GAP_MICROS))
+        .max()
+        .unwrap_or(0);
+    let high = others
+        .filter(|(_, point)| point.media_micros > this.media_micros)
+        .map(|(_, point)| point.media_micros.saturating_sub(NEIGHBOUR_GAP_MICROS))
+        .min()
+        .unwrap_or(length);
+    (low.min(this.media_micros), high.max(this.media_micros))
+}
+
+/// A marker's flag: its bar (and beat), and which time the bar is played when repeated.
+fn marker_label(point: MediaPoint) -> String {
+    let mut label = (point.measure + 1).to_string();
+    if point.beat > 0 {
+        label.push_str(&format!(".{}", point.beat + 1));
+    }
+    if point.occurrence > 0 {
+        label.push_str(&format!(" ({}×)", point.occurrence + 1));
+    }
+    label
+}
+
+/// `m:ss.d`.
+fn clock(micros: u64) -> String {
+    let tenths = micros / 100_000;
+    format!("{}:{:02}.{}", tenths / 600, tenths / 10 % 60, tenths % 10)
+}
+
+/// The recording's overview, one line per column that shows.
+fn draw_peaks(
+    painter: &egui::Painter,
+    rect: Rect,
+    visible: Rect,
+    recording: &gscore_audio::Recording,
+    scale: f32,
+    tokens: &style::Tokens,
+) {
+    let peaks = recording.peaks();
+    let peak_seconds = gscore_audio::PEAK_FRAMES as f32 / recording.sample_rate().max(1) as f32;
+    let middle = rect.center().y;
+    let half = rect.height() * 0.45;
+    let color = Color32::from_rgb(0x9C, 0xA3, 0xAE);
+    let left = visible.left().max(rect.left()).floor();
+    let right = visible.right().min(rect.right()).ceil();
+    let mut x = left;
+    while x < right {
+        let from = ((x - rect.left()) / scale / peak_seconds) as usize;
+        let to = (((x + 1.0 - rect.left()) / scale / peak_seconds).ceil() as usize).max(from + 1);
+        let (low, high) = peaks
+            .get(from.min(peaks.len())..to.min(peaks.len()))
+            .unwrap_or_default()
+            .iter()
+            .fold((0_i16, 0_i16), |(low, high), &(l, h)| {
+                (low.min(l), high.max(h))
+            });
+        if high > low {
+            let top = middle - f32::from(high) / 32768.0 * half;
+            let bottom = middle - f32::from(low) / 32768.0 * half;
+            painter.line_segment(
+                [pos2(x + 0.5, top), pos2(x + 0.5, bottom.max(top + 1.0))],
+                Stroke::new(1.0, color),
+            );
+        }
+        x += 1.0;
+    }
+    let _ = tokens;
+}
+
+/// The score's bars where they play in the recording now: a faint line each, numbered
+/// where there is room.
+fn draw_bars(
+    painter: &egui::Painter,
+    rect: Rect,
+    sequence: &Sequence,
+    x_of: &dyn Fn(u64) -> f32,
+    tokens: &style::Tokens,
+) {
+    let line = Color32::from_white_alpha(40);
+    let mut labelled = f32::NEG_INFINITY;
+    for span in &sequence.measures {
+        let x = x_of(sequence.tempo.micros_at(span.start));
+        if x > rect.right() {
+            break;
+        }
+        painter.line_segment(
+            [pos2(x, rect.bottom() - 10.0), pos2(x, rect.bottom())],
+            Stroke::new(1.0, line),
+        );
+        if x - labelled >= 28.0 {
+            painter.text(
+                pos2(x + 2.0, rect.bottom() - 1.0),
+                Align2::LEFT_BOTTOM,
+                (span.measure.get() + 1).to_string(),
+                FontId::proportional(9.0),
+                tokens.text_weak,
+            );
+            labelled = x;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn point(measure: usize, occurrence: usize, media_micros: u64) -> MediaPoint {
+        MediaPoint {
+            measure,
+            beat: 0,
+            occurrence,
+            media_micros,
+        }
+    }
+
+    fn sequence(bars: usize, repeat: Option<(usize, usize)>) -> (Song, Sequence) {
+        let mut song =
+            gscore_model::testing::song(&[gscore_model::testing::GUITAR_6], bars).expect("song");
+        if let Some((start, end)) = repeat {
+            let _ = song
+                .set_repeat(
+                    MeasureIndex::new(start),
+                    gscore_model::Repeat {
+                        start: true,
+                        end_repeats: None,
+                        endings: 0,
+                    },
+                )
+                .expect("start");
+            let _ = song
+                .set_repeat(
+                    MeasureIndex::new(end),
+                    gscore_model::Repeat {
+                        start: false,
+                        end_repeats: Some(1),
+                        endings: 0,
+                    },
+                )
+                .expect("end");
+        }
+        let sequence = Sequence::new(&song, None).expect("sequence");
+        (song, sequence)
+    }
+
+    #[test]
+    fn placing_a_point_replaces_its_pass_and_drops_what_it_puts_out_of_order() {
+        let (song, sequence) = sequence(6, None);
+        let mut points = vec![point(0, 0, 1_000_000), point(2, 0, 5_000_000)];
+        let ticks = point_ticks(&song, &sequence, &points);
+        // Bar 3 again, earlier: the old one goes.
+        let bar3 = sequence.measures[2].start;
+        place_point(&mut points, &ticks, point(2, 0, 4_000_000), bar3);
+        assert_eq!(points, vec![point(0, 0, 1_000_000), point(2, 0, 4_000_000)]);
+        // Bar 2 after bar 3 in the recording: bar 3 is out of order and goes.
+        let ticks = point_ticks(&song, &sequence, &points);
+        let bar2 = sequence.measures[1].start;
+        place_point(&mut points, &ticks, point(1, 0, 4_500_000), bar2);
+        assert_eq!(points, vec![point(0, 0, 1_000_000), point(1, 0, 4_500_000)]);
+        // The result always makes a media time map.
+        let sync: Vec<SyncPoint> = points
+            .iter()
+            .map(|p| SyncPoint {
+                measure: MeasureIndex::new(p.measure),
+                beat: BeatIndex::new(p.beat),
+                occurrence: p.occurrence,
+                media_micros: p.media_micros,
+            })
+            .collect();
+        assert!(gscore_play::MediaSync::new(&song, &sequence, &sync).is_ok());
+    }
+
+    #[test]
+    fn taps_pin_bar_after_bar_and_repeats_count_their_pass() {
+        // Bars 2–3 repeated: 1 2 3 2 3 4.
+        let (song, sequence) = sequence(4, Some((1, 2)));
+        let played: Vec<usize> = sequence.measures.iter().map(|m| m.measure.get()).collect();
+        assert_eq!(played, vec![0, 1, 2, 1, 2, 3]);
+        let mut points = Vec::new();
+        for (tap, now) in [1_000_000_u64, 3_000_000, 5_000_000, 7_000_000, 9_000_000]
+            .into_iter()
+            .enumerate()
+        {
+            let ticks = point_ticks(&song, &sequence, &points);
+            let (index, tick) = next_tap(&sequence, &ticks, &points, now).expect("a bar");
+            assert_eq!(index, tap);
+            let span = sequence.measures[index];
+            place_point(
+                &mut points,
+                &ticks,
+                point(span.measure.get(), occurrence(&sequence, index), now),
+                tick,
+            );
+        }
+        assert_eq!(points[3], point(1, 1, 7_000_000), "bar 2's second time");
+        assert_eq!(points[4], point(2, 1, 9_000_000));
+        // Tapping again from the start (after a restart) begins with bar 1 again.
+        let ticks = point_ticks(&song, &sequence, &points);
+        assert_eq!(next_tap(&sequence, &ticks, &points, 500_000), Some((0, 0)));
+    }
+
+    #[test]
+    fn a_marker_stays_between_its_neighbours() {
+        let points = [
+            point(0, 0, 1_000_000),
+            point(2, 0, 3_000_000),
+            point(4, 0, 6_000_000),
+        ];
+        assert_eq!(drag_bounds(&points, 1, 9_000_000), (1_010_000, 5_990_000));
+        assert_eq!(drag_bounds(&points, 0, 9_000_000), (0, 2_990_000));
+        assert_eq!(drag_bounds(&points, 2, 9_000_000), (3_010_000, 9_000_000));
+    }
+
+    #[test]
+    fn the_cursor_bar_pins_its_nearest_pass() {
+        let (_, sequence) = sequence(4, Some((1, 2)));
+        let second = sequence.measures[3];
+        let micros = sequence.tempo.micros_at(second.start);
+        assert_eq!(
+            closest_pass(&sequence, 1, micros + 1),
+            Some((3, second.start))
+        );
+        assert_eq!(occurrence(&sequence, 3), 1);
+        assert_eq!(closest_pass(&sequence, 9, micros), None);
+    }
+
+    #[test]
+    fn labels_and_clock() {
+        assert_eq!(marker_label(point(4, 0, 0)), "5");
+        assert_eq!(
+            marker_label(MediaPoint {
+                beat: 2,
+                ..point(4, 1, 0)
+            }),
+            "5.3 (2×)"
+        );
+        assert_eq!(clock(83_450_000), "1:23.4");
+    }
+}

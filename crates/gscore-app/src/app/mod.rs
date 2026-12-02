@@ -44,6 +44,8 @@ mod master_chain_window;
 mod media;
 #[cfg(not(target_arch = "wasm32"))]
 mod media_recording;
+#[cfg(not(target_arch = "wasm32"))]
+mod media_strip;
 mod metronome;
 #[cfg(not(target_arch = "wasm32"))]
 mod midi_input;
@@ -1003,6 +1005,19 @@ impl GuitarScoreApp {
                     self.panel_sizes.grid = Some(height);
                 }
             }
+        }
+        // The sync strip, above the grid, while the song links a recording (M27).
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.shows_media_strip() {
+            egui::Panel::bottom("media_strip")
+                .resizable(false)
+                .exact_size(media_strip::STRIP_HEIGHT)
+                .frame(style::panel_frame(&ctx))
+                .show(ui, |ui| {
+                    egui::Frame::new()
+                        .inner_margin(egui::Margin::symmetric(8, 4))
+                        .show(ui, |ui| self.media_strip(ui));
+                });
         }
         if self.notice.is_some() {
             egui::Panel::top("notice").show(ui, |ui| self.notice_bar(ui));

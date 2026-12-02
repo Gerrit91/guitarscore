@@ -28,6 +28,10 @@ pub(super) struct RecordingLink {
     loaded: Option<Arc<Recording>>,
     /// The running decode's cancel switch.
     decoding: Option<Arc<AtomicBool>>,
+    /// Why the wanted file could not be read (shown in the sync strip).
+    pub(super) error: Option<String>,
+    /// The sync strip's own state.
+    pub(super) view: super::media_strip::StripView,
 }
 
 impl GuitarScoreApp {
@@ -115,6 +119,7 @@ impl GuitarScoreApp {
         }
         self.recording.path = wanted.clone();
         self.recording.loaded = None;
+        self.recording.error = None;
         self.playback.set_media_recording(None);
         if let Some(path) = wanted {
             let cancel = Arc::new(AtomicBool::new(false));
@@ -150,15 +155,12 @@ impl GuitarScoreApp {
             }
             Err(error) => {
                 self.notice = Some(format!("{}: {error}", file_name(&path)));
+                self.recording.error = Some(error);
             }
         }
     }
 
     /// The open song's decoded recording, once read (for the sync strip's waveform).
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the sync strip (M27 step 3) shows it")
-    )]
     pub(super) fn loaded_recording(&self) -> Option<&Arc<Recording>> {
         self.recording.loaded.as_ref()
     }

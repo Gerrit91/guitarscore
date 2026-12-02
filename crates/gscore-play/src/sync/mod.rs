@@ -81,62 +81,8 @@ impl MediaSync {
         }
         let mut anchors = Vec::with_capacity(points.len());
         for point in points {
-            if song.track_count() == 0 || point.measure.get() >= song.measure_count() {
-                return Err(SyncError::new(format!(
-                    "measure {} does not exist",
-                    point.measure.get().saturating_add(1)
-                )));
-            }
-            let at = BeatPosition {
-                track: TrackIndex::new(0),
-                staff: StaffIndex::new(0),
-                measure: point.measure,
-                voice: VoiceIndex::new(0),
-                beat: point.beat,
-            };
-            let valid_beat = song.beat(at).is_some()
-                || (point.beat.get() == 0
-                    && song
-                        .measure_at(at)
-                        .is_some_and(|measure| measure.voices().len() == 0));
-            if !valid_beat {
-                return Err(SyncError::new(format!(
-                    "beat {} of measure {} does not exist",
-                    point.beat.get().saturating_add(1),
-                    point.measure.get().saturating_add(1)
-                )));
-            }
-            let not_played = || {
-                SyncError::new(format!(
-                    "measure {} is not in the playback order",
-                    point.measure.get().saturating_add(1)
-                ))
-            };
-            let first = sequence.tick_of(song, at).ok_or_else(not_played)?;
-            let mut passes = sequence
-                .measures
-                .iter()
-                .filter(|span| span.measure == point.measure);
-            let first_pass = passes.next().ok_or_else(not_played)?;
-            let tick = if point.occurrence == 0 {
-                first
-            } else {
-                let pass = passes
-                    .nth(point.occurrence.saturating_sub(1))
-                    .ok_or_else(|| {
-                        SyncError::new(format!(
-                            "measure {} is not played {} times",
-                            point.measure.get().saturating_add(1),
-                            point.occurrence.saturating_add(1)
-                        ))
-                    })?;
-                // The beat lies as far into every pass (a pass of a measure has its length).
-                pass.start
-                    .saturating_add(first.saturating_sub(first_pass.start))
-                    .min(pass.end)
-            };
             anchors.push(TickAnchor {
-                tick,
+                tick: resolve_point(song, sequence, point)?,
                 media_micros: point.media_micros,
             });
         }
@@ -267,6 +213,70 @@ impl MediaSync {
         Arc::make_mut(&mut synchronized.performance).tempo = self.tempo.clone();
         synchronized
     }
+}
+
+/// The played tick of `point`'s beat in `sequence` (its pass of a repeated measure), or why
+/// it has none. Ticks do not change when a sequence is synchronized, so either serves.
+pub fn resolve_point(
+    song: &Song,
+    sequence: &Sequence,
+    point: &SyncPoint,
+) -> Result<u64, SyncError> {
+    if song.track_count() == 0 || point.measure.get() >= song.measure_count() {
+        return Err(SyncError::new(format!(
+            "measure {} does not exist",
+            point.measure.get().saturating_add(1)
+        )));
+    }
+    let at = BeatPosition {
+        track: TrackIndex::new(0),
+        staff: StaffIndex::new(0),
+        measure: point.measure,
+        voice: VoiceIndex::new(0),
+        beat: point.beat,
+    };
+    let valid_beat = song.beat(at).is_some()
+        || (point.beat.get() == 0
+            && song
+                .measure_at(at)
+                .is_some_and(|measure| measure.voices().len() == 0));
+    if !valid_beat {
+        return Err(SyncError::new(format!(
+            "beat {} of measure {} does not exist",
+            point.beat.get().saturating_add(1),
+            point.measure.get().saturating_add(1)
+        )));
+    }
+    let not_played = || {
+        SyncError::new(format!(
+            "measure {} is not in the playback order",
+            point.measure.get().saturating_add(1)
+        ))
+    };
+    let first = sequence.tick_of(song, at).ok_or_else(not_played)?;
+    let mut passes = sequence
+        .measures
+        .iter()
+        .filter(|span| span.measure == point.measure);
+    let first_pass = passes.next().ok_or_else(not_played)?;
+    let tick = if point.occurrence == 0 {
+        first
+    } else {
+        let pass = passes
+            .nth(point.occurrence.saturating_sub(1))
+            .ok_or_else(|| {
+                SyncError::new(format!(
+                    "measure {} is not played {} times",
+                    point.measure.get().saturating_add(1),
+                    point.occurrence.saturating_add(1)
+                ))
+            })?;
+        // The beat lies as far into every pass (a pass of a measure has its length).
+        pass.start
+            .saturating_add(first.saturating_sub(first_pass.start))
+            .min(pass.end)
+    };
+    Ok(tick)
 }
 
 /// Builds the piecewise-scaled tempo map. Each finite segment gets a tiny correction hold at

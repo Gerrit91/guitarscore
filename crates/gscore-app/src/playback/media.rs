@@ -131,10 +131,11 @@ impl Playback {
         }
     }
 
-    /// Whether a fresh start is counted in: not while following media, whose time is the
-    /// recording's (clicks before it would put the two apart).
+    /// Whether a fresh start is counted in: not while following media or playing a
+    /// recording along, whose time is the recording's (clicks before it would put the two
+    /// apart).
     pub(super) fn counts_in(&self) -> bool {
-        self.count_in && !self.media_linked()
+        self.count_in && !self.media_linked() && self.media.clip.is_none()
     }
 
     /// `sequence` on the linked media's time, or as it is without media or when the map
