@@ -8817,3 +8817,14 @@ open-E take again): heard +6.8 cents. Against the electric's DI, the model's ove
 above about 800 Hz decay 3-5 times too slowly in the first second, fretted notes most
 (the two-stage decay noted on 2026-11-22), so a stiff note's sharp upper partials keep
 ringing; a faster fretted top is being tried on its own branch.
+
+## 2026-12-02 — A vibrato on a bend waits for the bend to arrive
+
+- The owner heard bent notes with vibrato (a solo's first note of a bar) shake while still
+  bending: "sounds really funny"; a guitarist bends, then shakes the held note. The vibrato's
+  sine was added from the note's first tick. Now `PitchShape` leaves it out while a bend or
+  slide ramp, a bend curve or a whammy curve moves the pitch; from where the pitch comes to
+  rest the swing starts from the middle and grows to its depth over half a period
+  (`VIBRATO_SWELL`). The modelled strings (`cents_at`) and the MIDI pitch bends
+  (`sampled_events`) share it. A vibrato on a note that does not move swings from its start,
+  as before.

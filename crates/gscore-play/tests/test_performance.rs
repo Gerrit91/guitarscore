@@ -195,6 +195,41 @@ fn a_vibrato_swings_around_the_pitch() {
     assert!(high <= 50.0 && low >= -50.0, "{low}..{high}");
 }
 
+/// A vibrato on a bent note starts once the bend has arrived: on the way up the pitch only
+/// rises (owner, 2026-12-02: bending and shaking at once "sounds really funny"), then it
+/// swings around the bent pitch.
+#[test]
+fn a_vibrato_on_a_bend_waits_for_the_bend_to_arrive() {
+    let mut song = testing::song_with_notes(&[(2, &[TestNote::new(3, 7).with_bend(4)])]).unwrap();
+    let plain = notes(&song)[0].pitch.unwrap();
+    let _ = song
+        .set_note_effect(at(0), string(3), NoteEffect::Vibrato(Some(Vibrato::Wide)))
+        .unwrap();
+    let shape = notes(&song)[0].pitch.unwrap();
+    let rising: Vec<f64> = (0..u64::from(PPQ)).map(|t| shape.cents_at(t)).collect();
+    assert!(
+        rising.windows(2).all(|pair| pair[1] >= pair[0] - 1e-9),
+        "only rising while bending"
+    );
+    for t in (0..u64::from(PPQ)).step_by(7) {
+        assert!(
+            (shape.cents_at(t) - plain.cents_at(t)).abs() < 1e-9,
+            "no swing at {t}"
+        );
+    }
+    let held: Vec<f64> = (u64::from(PPQ)..2 * u64::from(PPQ))
+        .map(|t| shape.cents_at(t))
+        .collect();
+    let high = held.iter().copied().fold(f64::MIN, f64::max);
+    let low = held.iter().copied().fold(f64::MAX, f64::min);
+    assert!(
+        high > 240.0 && low < 160.0,
+        "swings around the bend: {low}..{high}"
+    );
+    // It grows in from the bent pitch: no jump where the bend arrives.
+    assert!((held[0] - 200.0).abs() < 1.0, "{}", held[0]);
+}
+
 /// Every note of the performance is one note-on of the MIDI sequence, at the same time and
 /// pitch: both engines play the same notes (a palm mute softer on the SoundFont, which has
 /// no palm-muted samples).
