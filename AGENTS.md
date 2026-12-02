@@ -511,8 +511,9 @@ commands. Details of every step are in `docs/devlog.md`; known shortfalls in
     to approve) or opening the browser build. Check YouTube's terms for an embedded
     player in a desktop app first.
   - *Headless groundwork 2026-12-02* (branch `m27-play-along`): `MediaSync`, GP8 sync-data
-    exposure and undoable persisted media state; no media playback, sync editor or browser
-    integration yet. Maintainer decisions: no new decoder dependency (WAV/Ogg first), YouTube is
+    exposure and undoable persisted media state; then typed `MediaState` and sync points
+    (with repeat pass) retiming playback, no count-in while linked. No media playback, sync
+    editor or browser integration yet. Maintainer decisions: no new decoder dependency (WAV/Ogg first), YouTube is
     media-only. Continuation and acceptance checks: `docs/handoff-m27.md`.
   - **Done when:** the maintainer opens a band song with its recording, places a few markers,
     and the cursor and the tab's playback stay with the recording from start to end, also

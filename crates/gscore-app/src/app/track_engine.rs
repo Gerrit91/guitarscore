@@ -731,7 +731,23 @@ impl GuitarScoreApp {
         self.sync_track_drum_parts();
         self.sync_drum_rooms();
         self.sync_song_buses();
+        self.sync_song_media();
         self.sound_synced = self.sound_key();
+    }
+
+    /// Hands the open song's media sync points to playback (none when it links no media or
+    /// the link is off); a change retimes the sequence in place.
+    pub(super) fn sync_song_media(&mut self) {
+        let Some(tab) = self.tabs.get(self.active) else {
+            return;
+        };
+        let song = tab.document.song();
+        let points = super::media::MediaState::of_song(song)
+            .map(|state| state.sync_points())
+            .unwrap_or_default();
+        if let Err(error) = self.playback.set_media_points(song, points) {
+            self.notice = Some(error);
+        }
     }
 
     /// Hands the open song's sound to playback when it is another song or the song changed

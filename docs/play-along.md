@@ -17,8 +17,11 @@ segment's scale continues. With no anchor at tick zero, an implicit `(0, 0)` anc
 an anchor at tick zero may instead give the recording a leading offset.
 
 The warped map is used for notes as well as the cursor. Merely moving the cursor would let the
-sound drift away from the recording. The ordinary score sequence, including MIDI-out routing,
-is built first and then receives this map.
+sound drift away from the recording. The ordinary score sequence is built first and receives
+this map; only then is it split between the main output and the MIDI-out ports, which so
+share it. Points that no longer fit the score (a bar deleted)
+leave it at its own tempo and are reported once. While media is linked there is no count-in:
+the recording's own time is the start.
 
 The app's serializable media state is separate from the mixer's sound state. It is an opaque
 JSON payload on `gscore_model::Song`, edited transactionally with `Command::SetSongMedia`, and

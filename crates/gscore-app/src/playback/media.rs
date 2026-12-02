@@ -1,0 +1,166 @@
+//! Playing along with linked media (M27): the song's sync points turn its sequence's tempo
+//! map into the recording's, for the notes as well as the cursor, before the sequence is
+//! split between the main output and the MIDI-out ports (so every output keeps the same
+//! time). A map that cannot be built (a point on a bar that no longer exists, points out
+//! of order) leaves the score at its own tempo and is reported once; it never stops the
+//! song from playing.
+
+use gscore_model::Song;
+use gscore_play::{MediaSync, Sequence, SyncPoint};
+
+use super::Playback;
+
+/// The linked media as playback sees it.
+#[derive(Debug, Default)]
+pub(super) struct MediaLink {
+    /// The sync points; empty when no media is linked or the link is off.
+    points: Vec<SyncPoint>,
+    /// The map of the sequence built last, when the points made one.
+    sync: Option<MediaSync>,
+    /// Why the points made no map, not yet reported.
+    problem: Option<String>,
+    /// The problem last reported, so the same one is reported once.
+    reported: Option<String>,
+}
+
+impl Playback {
+    /// Sets the linked media's sync points (none: the score plays at its own tempo). A
+    /// change rebuilds the sequence in place, so playing goes on at the same tick.
+    pub fn set_media_points(&mut self, song: &Song, points: Vec<SyncPoint>) -> Result<(), String> {
+        if self.media.points == points {
+            return Ok(());
+        }
+        self.media.points = points;
+        self.media.reported = None;
+        if self.media.points.is_empty() {
+            self.media.sync = None;
+            self.media.problem = None;
+        }
+        self.rebuild_sequence(song)
+    }
+
+    /// Whether playback follows linked media (it then has sync points).
+    pub fn media_linked(&self) -> bool {
+        !self.media.points.is_empty()
+    }
+
+    /// The map from score ticks to media time of the sequence playing, if it follows media.
+    pub fn media_sync(&self) -> Option<&MediaSync> {
+        self.media.sync.as_ref()
+    }
+
+    /// Why the sync points made no map, once per problem (the score then plays at its own
+    /// tempo).
+    pub fn take_media_problem(&mut self) -> Option<String> {
+        let problem = self.media.problem.take()?;
+        if self.media.reported.as_ref() == Some(&problem) {
+            return None;
+        }
+        self.media.reported = Some(problem.clone());
+        Some(problem)
+    }
+
+    /// Whether a fresh start is counted in: not while following media, whose time is the
+    /// recording's (clicks before it would put the two apart).
+    pub(super) fn counts_in(&self) -> bool {
+        self.count_in && !self.media_linked()
+    }
+
+    /// `sequence` on the linked media's time, or as it is without media or when the map
+    /// cannot be built.
+    pub(super) fn synchronized(&mut self, song: &Song, sequence: Sequence) -> Sequence {
+        if self.media.points.is_empty() {
+            self.media.sync = None;
+            return sequence;
+        }
+        match MediaSync::new(song, &sequence, &self.media.points) {
+            Ok(sync) => {
+                let synchronized = sync.synchronize(&sequence);
+                self.media.sync = Some(sync);
+                self.media.problem = None;
+                self.media.reported = None;
+                synchronized
+            }
+            Err(error) => {
+                self.media.sync = None;
+                self.media.problem = Some(format!(
+                    "The score plays at its own tempo: its sync points do not fit ({error})."
+                ));
+                sequence
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gscore_model::{BeatIndex, MeasureIndex};
+    use gscore_play::PPQ;
+
+    use super::*;
+
+    fn point(measure: usize, media_micros: u64) -> SyncPoint {
+        SyncPoint {
+            measure: MeasureIndex::new(measure),
+            beat: BeatIndex::new(0),
+            occurrence: 0,
+            media_micros,
+        }
+    }
+
+    #[test]
+    fn sync_points_retime_the_built_sequence_and_turn_the_count_in_off() {
+        let song = gscore_model::testing::song(&[gscore_model::testing::GUITAR_6], 3)
+            .expect("a three-bar song");
+        let mut playback = Playback::default();
+        playback.store_switches(false, true);
+        let plain = playback.build_sequence(&song).expect("a sequence");
+        assert!(playback.counts_in());
+        assert!(playback.media_sync().is_none());
+
+        playback
+            .set_media_points(&song, vec![point(0, 1_000_000), point(2, 9_000_000)])
+            .expect("set");
+        assert!(playback.media_linked());
+        assert!(!playback.counts_in());
+        let warped = playback.build_sequence(&song).expect("a sequence");
+        let bar = 4 * u64::from(PPQ);
+        assert_eq!(warped.tempo.micros_at(0), 1_000_000);
+        assert_eq!(warped.tempo.micros_at(2 * bar), 9_000_000);
+        assert_eq!(warped.events.len(), plain.events.len());
+        let primary = playback.primary_sequence().expect("the main output's");
+        assert_eq!(primary.tempo, warped.tempo);
+        assert_eq!(
+            playback
+                .media_sync()
+                .map(|sync| sync.media_micros_at(2 * bar)),
+            Some(9_000_000)
+        );
+        assert_eq!(playback.take_media_problem(), None);
+
+        playback
+            .set_media_points(&song, Vec::new())
+            .expect("unlinked");
+        assert_eq!(playback.build_sequence(&song).expect("plain"), plain);
+        assert!(playback.counts_in());
+    }
+
+    #[test]
+    fn points_that_do_not_fit_play_the_score_and_are_reported_once() {
+        let song = gscore_model::testing::song(&[gscore_model::testing::GUITAR_6], 2)
+            .expect("a two-bar song");
+        let mut playback = Playback::default();
+        let plain = playback.build_sequence(&song).expect("a sequence");
+        // Bar 8 does not exist.
+        playback
+            .set_media_points(&song, vec![point(7, 1_000_000)])
+            .expect("set");
+        assert_eq!(playback.build_sequence(&song).expect("plain"), plain);
+        assert!(playback.media_sync().is_none());
+        let problem = playback.take_media_problem().expect("reported");
+        assert!(problem.contains("measure 8"), "{problem}");
+        // Building again finds the same problem: it is not reported again.
+        let _ = playback.build_sequence(&song).expect("plain");
+        assert_eq!(playback.take_media_problem(), None);
+    }
+}

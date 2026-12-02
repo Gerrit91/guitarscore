@@ -1,0 +1,342 @@
+//! The song's linked recording or video (M27): its typed state, read from and written to
+//! the opaque media payload the model keeps (`Song::media_state`), and handed to playback
+//! as sync points.
+//!
+//! The payload is JSON. Reading it is tolerant: unknown fields are ignored, missing ones
+//! take their defaults, and out-of-range values are clamped or dropped, so a hand-edited
+//! or newer block never stops a song from opening. A payload that does not parse at all
+//! means no linked media.
+
+use gscore_model::{BeatIndex, MeasureIndex, Song};
+use gscore_play::{MAX_MEDIA_MICROS, MAX_SYNC_POINTS, SyncPoint};
+use serde::{Deserialize, Serialize};
+
+/// Longest path or file name kept for a local recording.
+const MAX_PATH_BYTES: usize = 4096;
+/// A YouTube video id's length.
+const YOUTUBE_ID_LENGTH: usize = 11;
+
+/// Where the linked media comes from. A local source keeps its path and name, never the
+/// recording's bytes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub(crate) enum MediaSource {
+    /// An audio file on this machine (or picked in the browser: then only its name).
+    Local {
+        /// The file's path, as picked (empty in the browser).
+        #[serde(default)]
+        path: String,
+        /// The file's name, shown and used to ask for the file again.
+        #[serde(default)]
+        name: String,
+    },
+    /// A YouTube video, played by the official embedded player (media only: the tab's own
+    /// tracks are muted while it plays).
+    #[serde(rename = "youtube")]
+    YouTube {
+        /// The video's id (11 characters of `A-Z a-z 0-9 - _`).
+        video: String,
+    },
+}
+
+impl MediaSource {
+    /// The source with an over-long path or name cut, or `None` if it cannot be used (a
+    /// malformed video id, a local file without path and name).
+    fn sanitized(self) -> Option<Self> {
+        match self {
+            MediaSource::Local { path, name } => {
+                let path = truncated(path, MAX_PATH_BYTES);
+                let name = truncated(name, MAX_PATH_BYTES);
+                (!path.is_empty() || !name.is_empty()).then_some(MediaSource::Local { path, name })
+            }
+            MediaSource::YouTube { video } => {
+                youtube_id(&video).then_some(MediaSource::YouTube { video })
+            }
+        }
+    }
+}
+
+/// One sync point: a beat of the score pinned to a time in the media.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct MediaPoint {
+    /// The measure, zero-based (shown one-based).
+    pub measure: usize,
+    /// The beat in voice 1 of the first track, zero-based.
+    #[serde(default)]
+    pub beat: usize,
+    /// Which played pass of the measure, zero for its first.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub occurrence: usize,
+    /// The time in the media, in microseconds.
+    pub media_micros: u64,
+}
+
+impl MediaPoint {
+    fn sync_point(self) -> SyncPoint {
+        SyncPoint {
+            measure: MeasureIndex::new(self.measure),
+            beat: BeatIndex::new(self.beat),
+            occurrence: self.occurrence,
+            media_micros: self.media_micros,
+        }
+    }
+}
+
+/// The song's linked media: where it comes from, how it is heard and how the score follows.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct MediaState {
+    /// The recording or video, if one is linked.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<MediaSource>,
+    /// Playback follows the media; off, the score plays at its own tempo.
+    pub enabled: bool,
+    /// The recording is not heard (the score still follows it).
+    pub muted: bool,
+    /// The recording's level, 0 to 1.
+    pub volume: f32,
+    /// The sync points, in score order.
+    pub points: Vec<MediaPoint>,
+}
+
+impl Default for MediaState {
+    fn default() -> Self {
+        MediaState {
+            source: None,
+            enabled: true,
+            muted: false,
+            volume: 1.0,
+            points: Vec::new(),
+        }
+    }
+}
+
+impl MediaState {
+    /// The media state `song` carries, or `None` when it has none (or one that does not
+    /// read).
+    pub(crate) fn of_song(song: &Song) -> Option<Self> {
+        Self::from_json(song.media_state()?)
+    }
+
+    /// Reads and sanitizes a payload; `None` if it is not a media state at all.
+    pub(crate) fn from_json(json: &str) -> Option<Self> {
+        serde_json::from_str::<MediaState>(json)
+            .ok()
+            .map(MediaState::sanitized)
+    }
+
+    /// The payload saved for this state.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the sync editor (M27 step 3) writes the state")
+    )]
+    pub(crate) fn to_json(&self) -> String {
+        // Serializing plain data cannot fail; an empty object reads back as the default.
+        serde_json::to_string(self).unwrap_or_else(|_| "{}".to_owned())
+    }
+
+    /// The state with every value inside its bounds: the volume clamped, a broken source
+    /// dropped, points past the media limit dropped, the points sorted and at most
+    /// [`MAX_SYNC_POINTS`] of them.
+    fn sanitized(mut self) -> Self {
+        self.source = self.source.and_then(MediaSource::sanitized);
+        self.volume = if self.volume.is_finite() {
+            self.volume.clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        self.points
+            .retain(|point| point.media_micros <= MAX_MEDIA_MICROS);
+        self.points.truncate(MAX_SYNC_POINTS);
+        self.points
+            .sort_by_key(|point| (point.measure, point.occurrence, point.beat));
+        self
+    }
+
+    /// The sync points playback follows: none while the link is off or no point is set.
+    pub(crate) fn sync_points(&self) -> Vec<SyncPoint> {
+        if !self.enabled {
+            return Vec::new();
+        }
+        self.points.iter().map(|point| point.sync_point()).collect()
+    }
+}
+
+/// `text` cut to at most `max` bytes, at a character boundary.
+fn truncated(mut text: String, max: usize) -> String {
+    if text.len() > max {
+        let mut end = max;
+        while !text.is_char_boundary(end) {
+            end = end.saturating_sub(1);
+        }
+        text.truncate(end);
+    }
+    text
+}
+
+/// Whether `id` has the form of a YouTube video id.
+fn youtube_id(id: &str) -> bool {
+    id.len() == YOUTUBE_ID_LENGTH
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+}
+
+fn is_zero(value: &usize) -> bool {
+    *value == 0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn point(measure: usize, beat: usize, media_micros: u64) -> MediaPoint {
+        MediaPoint {
+            measure,
+            beat,
+            occurrence: 0,
+            media_micros,
+        }
+    }
+
+    #[test]
+    fn a_state_round_trips_through_its_payload() {
+        let state = MediaState {
+            source: Some(MediaSource::Local {
+                path: "/music/take 1.ogg".to_owned(),
+                name: "take 1.ogg".to_owned(),
+            }),
+            enabled: true,
+            muted: true,
+            volume: 0.5,
+            points: vec![
+                point(0, 0, 1_500_000),
+                MediaPoint {
+                    occurrence: 1,
+                    ..point(3, 2, 9_000_000)
+                },
+            ],
+        };
+        assert_eq!(MediaState::from_json(&state.to_json()), Some(state));
+
+        let video = MediaState {
+            source: Some(MediaSource::YouTube {
+                video: "dQw4w9WgXcQ".to_owned(),
+            }),
+            ..MediaState::default()
+        };
+        let json = video.to_json();
+        assert!(json.contains(r#""kind":"youtube""#), "{json}");
+        assert_eq!(MediaState::from_json(&json), Some(video));
+    }
+
+    #[test]
+    fn missing_and_unknown_fields_are_tolerated() {
+        let state =
+            MediaState::from_json(r#"{"future":[1,2],"points":[{"measure":2,"media_micros":5}]}"#)
+                .expect("a state");
+        assert!(state.enabled);
+        assert_eq!(state.volume, 1.0);
+        assert_eq!(state.points, vec![point(2, 0, 5)]);
+        assert_eq!(MediaState::from_json("not json"), None);
+        assert_eq!(MediaState::from_json(r#"{"source":"recording.wav"}"#), None);
+    }
+
+    #[test]
+    fn out_of_range_values_are_clamped_or_dropped() {
+        let json = format!(
+            r#"{{"source":{{"kind":"youtube","video":"no<script>"}},"volume":7.5,
+                "points":[{{"measure":4,"media_micros":2}},{{"measure":1,"media_micros":{}}},
+                          {{"measure":0,"beat":3,"media_micros":1}}]}}"#,
+            MAX_MEDIA_MICROS + 1
+        );
+        let state = MediaState::from_json(&json).expect("a state");
+        assert_eq!(state.source, None);
+        assert_eq!(state.volume, 1.0);
+        assert_eq!(state.points, vec![point(0, 3, 1), point(4, 0, 2)]);
+
+        let long = "é".repeat(MAX_PATH_BYTES);
+        let local = MediaState {
+            source: Some(MediaSource::Local {
+                path: long.clone(),
+                name: String::new(),
+            }),
+            ..MediaState::default()
+        };
+        let back = MediaState::from_json(&local.to_json()).expect("a state");
+        let Some(MediaSource::Local { path, .. }) = back.source else {
+            panic!("a local source");
+        };
+        assert!(path.len() <= MAX_PATH_BYTES && long.starts_with(&path));
+    }
+
+    #[test]
+    fn playback_follows_only_an_enabled_link() {
+        let mut state = MediaState {
+            points: vec![point(1, 0, 2_000_000)],
+            ..MediaState::default()
+        };
+        assert_eq!(
+            state.sync_points(),
+            vec![SyncPoint {
+                measure: MeasureIndex::new(1),
+                beat: BeatIndex::new(0),
+                occurrence: 0,
+                media_micros: 2_000_000,
+            }]
+        );
+        state.enabled = false;
+        assert!(state.sync_points().is_empty());
+    }
+
+    #[test]
+    fn a_media_edit_and_its_undo_reach_playback() {
+        use std::path::PathBuf;
+
+        use crate::document::Document;
+        use crate::settings::Settings;
+        use gscore_edit::Keymap;
+
+        let ctx = egui::Context::default();
+        let mut app = super::super::GuitarScoreApp::with_settings(
+            &ctx,
+            None,
+            Keymap::default(),
+            None,
+            Settings::default(),
+            None,
+        );
+        let song =
+            gscore_model::testing::song(&[gscore_model::testing::GUITAR_6], 2).expect("a song");
+        app.push_tab(Document::new(
+            PathBuf::from("song.gp"),
+            song,
+            gscore_session::FileFormat::Gp,
+        ));
+        assert!(!app.playback.media_linked());
+        let state = MediaState {
+            source: Some(MediaSource::Local {
+                path: "/music/take.wav".to_owned(),
+                name: "take.wav".to_owned(),
+            }),
+            points: vec![point(0, 0, 500_000), point(1, 0, 2_500_000)],
+            ..MediaState::default()
+        };
+        app.apply_command(
+            gscore_edit::Command::SetSongMedia {
+                state: Some(state.to_json()),
+            },
+            false,
+        );
+        assert!(app.playback.media_linked());
+        let read = app
+            .tabs
+            .first()
+            .and_then(|tab| MediaState::of_song(tab.document.song()));
+        assert_eq!(read, Some(state));
+        app.apply_command(gscore_edit::Command::Undo, false);
+        assert!(!app.playback.media_linked());
+        app.apply_command(gscore_edit::Command::Redo, false);
+        assert!(app.playback.media_linked());
+    }
+}

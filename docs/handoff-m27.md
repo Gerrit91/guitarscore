@@ -34,6 +34,14 @@ then `crates/gscore-play/src/sync/mod.rs` and `crates/gscore-model/src/media.rs`
 1. **No new decoder dependency now.** Desktop supports only the existing WAV/Ogg route; do
    not add Symphonia. The maintainer expects the future craft-libs evaluation (M26) may help with
    MP3/FLAC/M4A/AIFF. Unsupported codecs must produce an actionable error, not fail the song.
+   *Open question (2026-12-02):* M26 is merged, but `docs/craft-libs.md` judged `craft-audio`
+   from a summary only. Its README (crate at `crates/audio` in craft-libs) says it decodes
+   WAV/AIFF, MP3, AAC/M4A, ALAC, Opus and AC-3 natively and Ogg Vorbis and FLAC through
+   symphonia 0.6 (MPL-2.0, optional `decode` feature); it has a `peaks` feature (min/max
+   pyramid, per-column RMS: the sync strip's waveform), no resampler and no time-stretch,
+   and builds for wasm32 (a symphonia panic aborts there). Git-only, Rust 1.95+. Adopting it
+   would bring symphonia in after all: the maintainer decides; WAV/Ogg via our own code
+   stays the plan until then.
 2. **YouTube is media-only.** Use the official visible IFrame player, never download/extract
    media or a waveform, and mute synthesized tab tracks during YouTube-linked playback. Local
    recordings are intended to mix recording + tab. Query actual available playback rates;
@@ -41,20 +49,24 @@ then `crates/gscore-play/src/sync/mod.rs` and `crates/gscore-model/src/media.rs`
 
 ## Next implementation steps
 
-### 1. Typed app state and sequence integration
+### 1. Typed app state and sequence integration (done 2026-12-02, second session)
 
-- Add an app-owned serializable `MediaState` (source, enabled/muted, volume, points) with
-  sanitization and version-tolerant defaults. The model deliberately stores only opaque JSON.
-- Consider adding repeat `occurrence` to the user `SyncPoint` before freezing its JSON; GP8
-  conversion already supports occurrences, user points currently select the first occurrence.
-- In `Playback::build_sequence` (`crates/gscore-app/src/playback.rs`), build the ordinary full
-  sequence, apply `MediaSync::synchronize`, then route main/MIDI-out sequences so all inherit
-  the same tempo map. Rebuild on score or marker changes.
-- Add a dedicated `EditEffect::MediaState` in `app/editing.rs`. Today the new command falls
-  through `Other`/`song_changed`, which would stop playback. Media edits must rebuild/reanchor
-  without an avoidable stop; undo/redo must resynchronize the backend too.
-- Disable count-in for linked media or start recording exactly at `Lead::passed`; do not let
-  previews/monitor excerpts advance recording transport.
+- `app/media.rs`: `MediaState` (source `local {path, name}` or `youtube {video}`, enabled,
+  muted, volume, points) read tolerantly from the model's payload: unknown fields ignored,
+  defaults for missing ones, volume clamped, malformed video ids and points past
+  `MAX_MEDIA_MICROS` dropped, at most `MAX_SYNC_POINTS`, sorted. Unparsable JSON is no media.
+- User `SyncPoint` and the JSON's `MediaPoint` carry the repeat `occurrence` (0 = first pass,
+  omitted from the JSON when 0); `MediaSync::new` places the beat at the same offset in that pass.
+- `playback/media.rs`: `Playback::set_media_points` (rebuilds in place on change);
+  `build_sequence` applies `MediaSync::synchronize` before `route_sequences`, so the main
+  output and the MIDI-out ports share the map. Points that no longer fit leave the score at
+  its own tempo, reported once as a notice (`take_media_problem`). `media_sync()` gives the
+  map for step 2's recording seeks.
+- `EditEffect::MediaState`: a media edit (and its undo/redo) no longer stops playback;
+  `sync_song_sound` hands the points over after every edit and on tab switches.
+- The count-in is off while media is linked (`Playback::counts_in`): fresh starts, jumps and
+  loop restarts start straight away. Previews and monitoring do not yet touch any recording
+  transport (none exists); keep it that way in step 2.
 
 ### 2. Native local recording (WAV/Ogg)
 

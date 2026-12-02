@@ -8841,3 +8841,20 @@ ringing; a faster fretted top is being tried on its own branch.
   and 0 known losses. No media decoder, playback backend,
   sync strip, browser bridge or YouTube player yet; continuation and maintainer decisions are in
   `docs/handoff-m27.md`.
+
+## 2026-12-02 — M27: the linked media's sync points drive playback
+
+- Rebased `m27-play-along` onto main (M26 is merged there).
+- `app/media.rs`: typed `MediaState` (local file or YouTube video, enabled, muted, volume,
+  sync points), read tolerantly from the song's media payload and sanitized. Sync points
+  carry the measure's played pass (`occurrence`), so a point can sit in a repeat's second
+  pass.
+- `playback/media.rs`: the points retime the sequence before it is split between the main
+  output and MIDI-out ports; points that no longer fit play the score at its own tempo and
+  are reported once. No count-in while media is linked. A media edit, undo or redo
+  retimes in place instead of stopping playback (`EditEffect::MediaState`).
+- Tests: repeat-pass resolution, payload round trip/tolerance/clamping, retimed main
+  sequence and count-in, misfit points reported once, a media edit with undo/redo reaching
+  playback.
+- craft-audio's README read for the decoder question (`docs/handoff-m27.md`, maintainer
+  decisions); no dependency added.

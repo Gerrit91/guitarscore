@@ -26,6 +26,9 @@ enum EditEffect {
     /// The song's own sound state changed (what plays a track, its route, tone or send):
     /// playback takes the document's state.
     SoundState,
+    /// The linked recording or video, or its sync points, changed: playback is retimed in
+    /// place (see `sync_song_media`), without a stop.
+    MediaState,
     /// Tracks were added, removed, duplicated or moved: per-track layouts are stale.
     Tracks,
     /// Anything else: measure stamps invalidate the layouts; playback stops.
@@ -40,6 +43,8 @@ impl EditEffect {
             Command::SetTrackSound { .. } | Command::SetSongSound { .. }
         ) {
             EditEffect::SoundState
+        } else if matches!(command, Command::SetSongMedia { .. }) {
+            EditEffect::MediaState
         } else if command.changes_master() {
             EditEffect::Master
         } else if let Some(track) = command.mix_track() {
@@ -709,6 +714,8 @@ impl GuitarScoreApp {
             // The song's sound settings already live in the document; hand them to the
             // player below, after the document borrow ends.
             EditEffect::SoundState => Ok(()),
+            // So is the linked media: `sync_song_sound` hands its points over below.
+            EditEffect::MediaState => Ok(()),
             // Anything else changes the score: stop and rebuild on the next play.
             EditEffect::Tracks | EditEffect::Other => {
                 self.playback.song_changed();

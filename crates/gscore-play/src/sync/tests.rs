@@ -221,11 +221,13 @@ fn beat_points_resolve_and_synchronization_retimes_the_sequence() {
             SyncPoint {
                 measure: MeasureIndex::new(0),
                 beat: BeatIndex::new(0),
+                occurrence: 0,
                 media_micros: 500_000,
             },
             SyncPoint {
                 measure: MeasureIndex::new(1),
                 beat: BeatIndex::new(2),
+                occurrence: 0,
                 media_micros: 4_000_000,
             },
         ],
@@ -249,6 +251,7 @@ fn missing_beats_and_frames_return_errors() {
             &[SyncPoint {
                 measure: MeasureIndex::new(0),
                 beat: BeatIndex::new(99),
+                occurrence: 0,
                 media_micros: 0,
             }],
         )
@@ -264,4 +267,36 @@ fn missing_beats_and_frames_return_errors() {
         frame_offset: None,
     };
     assert!(MediaSync::from_gp8(&sequence, &[point], 0).is_err());
+}
+
+#[test]
+fn a_point_on_a_repeated_pass_lands_in_that_pass() {
+    let mut song =
+        gscore_model::testing::song(&[gscore_model::testing::GUITAR_6], 2).expect("a two-bar song");
+    let _ = song
+        .set_repeat(
+            MeasureIndex::new(0),
+            gscore_model::Repeat {
+                start: true,
+                end_repeats: Some(1),
+                endings: 0,
+            },
+        )
+        .expect("bar 1 repeats");
+    let sequence = Sequence::new(&song, None).expect("a sequence");
+    let bar = 4 * u64::from(PPQ);
+    // Played: bar 1, bar 1 again, bar 2.
+    assert_eq!(sequence.measures.len(), 3);
+    let point = |occurrence, media_micros| SyncPoint {
+        measure: MeasureIndex::new(0),
+        beat: BeatIndex::new(1),
+        occurrence,
+        media_micros,
+    };
+    let sync = MediaSync::new(&song, &sequence, &[point(0, 500_000), point(1, 3_000_000)])
+        .expect("both passes exist");
+    let ticks: Vec<u64> = sync.anchors().iter().map(|anchor| anchor.tick).collect();
+    assert_eq!(ticks, vec![0, bar / 4, bar + bar / 4]);
+    // A third pass is not played.
+    assert!(MediaSync::new(&song, &sequence, &[point(2, 500_000)]).is_err());
 }

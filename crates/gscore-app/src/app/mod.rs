@@ -41,8 +41,9 @@ mod instrument;
 mod kit_room;
 mod lyrics_editor;
 mod master_chain_window;
-mod metronome;
 #[cfg(not(target_arch = "wasm32"))]
+mod media;
+mod metronome;
 mod midi_input;
 mod music_font_picker;
 mod new_song;
@@ -1156,6 +1157,10 @@ impl eframe::App for GuitarScoreApp {
         // ports and channels, other tones and other sends into the compressor bus, and
         // other mixer buses: hand them over when the open song is another or changed.
         self.sync_song_sound_if_changed();
+        // Sync points that no longer fit the score (a bar deleted) are said once.
+        if let Some(problem) = self.playback.take_media_problem() {
+            self.notice = Some(problem);
+        }
         // Every song about as loud: measured in the background, the gain to playback.
         #[cfg(not(target_arch = "wasm32"))]
         self.update_song_loudness(&ctx);

@@ -36,6 +36,7 @@ mod chains;
 
 pub(crate) use chains::ExportTones;
 mod demo;
+mod media;
 mod monitor;
 mod preview;
 
@@ -314,6 +315,9 @@ pub struct Playback {
     modelled_guitars: bool,
     /// What plays the tracks the user chose for (by track index), over the default.
     track_engines: Vec<(usize, gscore_play::TrackEngine)>,
+    /// The linked media's sync points, its map once built and why it could not be (M27;
+    /// see `playback/media.rs`).
+    media: media::MediaLink,
     /// Each track's MIDI-out port and channel, by the song's track index.
     midi_routes: Vec<(usize, MidiOutRoute)>,
     /// What the main output plays: the song's sequence without its MIDI-out tracks.
@@ -438,6 +442,7 @@ impl Default for Playback {
             metronome: false,
             modelled_guitars: true,
             track_engines: Vec::new(),
+            media: media::MediaLink::default(),
             midi_routes: Vec::new(),
             primary_sequence: None,
             midi_sequences: Vec::new(),
@@ -1207,7 +1212,7 @@ impl Playback {
         }
         let position = self.position();
         match self.state() {
-            PlayState::Playing if position >= end && self.count_in && self.count_in_loops => {
+            PlayState::Playing if position >= end && self.counts_in() && self.count_in_loops => {
                 let _ = self.trainer_pass()?;
                 self.start_count_in(song, Some(first))
             }
@@ -1437,7 +1442,7 @@ impl Playback {
         }
         // A fresh start with the count-in on: one bar of clicks, then the song, played as
         // one sequence so the song follows the last click exactly.
-        if !resume && self.count_in {
+        if !resume && self.counts_in() {
             return self.start_count_in(song, from);
         }
         let sequence = match &self.sequence {
@@ -1538,6 +1543,7 @@ impl Playback {
     fn build_sequence(&mut self, song: &Song) -> Result<Arc<Sequence>, String> {
         let sequence = Sequence::with_click(song, None, self.metronome.then(|| self.click()))
             .map(|sequence| self.engines(sequence))
+            .map(|sequence| self.synchronized(song, sequence))
             .map(Arc::new)
             .map_err(|e| e.to_string())?;
         #[cfg(not(target_arch = "wasm32"))]
@@ -1898,7 +1904,7 @@ impl Playback {
             return Ok(());
         }
         // With the count-in on, a new place is counted in again.
-        if self.count_in {
+        if self.counts_in() {
             self.paused_at = None;
             return self.start_count_in(song, Some(at));
         }

@@ -27,6 +27,9 @@ pub struct SyncPoint {
     pub measure: MeasureIndex,
     /// The beat in voice 1 of the first track (zero-based).
     pub beat: BeatIndex,
+    /// Which played pass of the measure (zero for its first; repeats and jumps play a
+    /// measure more than once).
+    pub occurrence: usize,
     /// Absolute time in the recording.
     pub media_micros: u64,
 }
@@ -66,7 +69,7 @@ pub struct MediaSync {
 }
 
 impl MediaSync {
-    /// Resolves user `points` against the first occurrence of their measures in `sequence`.
+    /// Resolves user `points` against the played passes of their measures in `sequence`.
     pub fn new(song: &Song, sequence: &Sequence, points: &[SyncPoint]) -> Result<Self, SyncError> {
         if points.is_empty() {
             return Err(SyncError::new("place at least one sync point"));
@@ -103,12 +106,35 @@ impl MediaSync {
                     point.measure.get().saturating_add(1)
                 )));
             }
-            let tick = sequence.tick_of(song, at).ok_or_else(|| {
+            let not_played = || {
                 SyncError::new(format!(
                     "measure {} is not in the playback order",
                     point.measure.get().saturating_add(1)
                 ))
-            })?;
+            };
+            let first = sequence.tick_of(song, at).ok_or_else(not_played)?;
+            let mut passes = sequence
+                .measures
+                .iter()
+                .filter(|span| span.measure == point.measure);
+            let first_pass = passes.next().ok_or_else(not_played)?;
+            let tick = if point.occurrence == 0 {
+                first
+            } else {
+                let pass = passes
+                    .nth(point.occurrence.saturating_sub(1))
+                    .ok_or_else(|| {
+                        SyncError::new(format!(
+                            "measure {} is not played {} times",
+                            point.measure.get().saturating_add(1),
+                            point.occurrence.saturating_add(1)
+                        ))
+                    })?;
+                // The beat lies as far into every pass (a pass of a measure has its length).
+                pass.start
+                    .saturating_add(first.saturating_sub(first_pass.start))
+                    .min(pass.end)
+            };
             anchors.push(TickAnchor {
                 tick,
                 media_micros: point.media_micros,
