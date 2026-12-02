@@ -134,6 +134,10 @@ pub struct StringModel {
     /// 1.2 kHz on an electric guitar, 2026-11-22). 0 for losses that keep growing (the
     /// treble dies much sooner than the highs).
     pub treble_corner: f32,
+    /// The open pitch of the instrument's lowest standard string, Hz (a guitar's low E, a
+    /// bass's E): no fretted note is stiffer than this string at its 12th fret (see
+    /// [`StringModel::inharmonicity_at`]).
+    pub lowest_string: f32,
 }
 
 impl GuitarModel {
@@ -179,6 +183,7 @@ impl GuitarModel {
                 inharmonicity: 1.5e-5,
                 fretted_sustain: 0.678,
                 treble_corner: 0.0,
+                lowest_string: GUITAR_LOW_E,
             },
             // The loop fitted to the owner's steel-string acoustic (2026-11-28: its under-saddle
             // pickup against these strings, note by note: the decay of each partial, open,
@@ -213,6 +218,7 @@ impl GuitarModel {
                 inharmonicity: 1.0e-4,
                 fretted_sustain: 0.67,
                 treble_corner: 1_440.0,
+                lowest_string: GUITAR_LOW_E,
             },
             // Fitted to the owner's reference recordings (2026-11-21: a Schecter with a
             // high-output bridge humbucker, its DI against these strings note by note:
@@ -262,6 +268,7 @@ impl GuitarModel {
                 inharmonicity: INHARMONICITY,
                 fretted_sustain: FRETTED_SUSTAIN,
                 treble_corner: TREBLE_CORNER,
+                lowest_string: GUITAR_LOW_E,
             },
             // Fitted to the owner's five-string bass (2026-11-28: a five-string bass with two
             // active humbuckers, both on, played with the fingers 17 cm from the saddle; its DI
@@ -302,6 +309,7 @@ impl GuitarModel {
                 inharmonicity: 3.4e-5,
                 fretted_sustain: 0.56,
                 treble_corner: 1_780.0,
+                lowest_string: BASS_LOW_E,
             },
         }
     }
@@ -323,16 +331,32 @@ const TREBLE_CORNER: f32 = 1_120.0;
 /// How the inharmonicity of an open string follows its pitch: `(110 / f) ^ this` (a
 /// lower string is a heavier gauge). Measured: low E 1.5e-4, high E 0.2e-4 (2026-11-21).
 const INHARMONICITY_EXPONENT: f32 = 1.4;
-/// The stiffest a fretted note gets, as a multiple of [`StringModel::inharmonicity`]: a
-/// bass's low E (41.2 Hz) at its 12th fret, the stiffest fretted note measured and fitted
-/// (`(110 / 41.2) ^ 1.4 * 2²`). The strings below it (a five-string's low B, a drop A)
+/// The open pitch of a guitar's and a bass's lowest standard string (E2, E1), Hz: the
+/// strings whose 12th fret is the stiffest a fretted note gets
+/// ([`StringModel::lowest_string`]). The strings below it (a five-string's low B, a drop A)
 /// fretted high up would stretch their overtones further: a drop A at its 12th fret had
 /// its 4th partial 22 cents and its 8th 70 cents sharp, sour against a guitar's open A
 /// in the same bar (owner, 2026-11-30: "really out of tune", Belarus bar 6). Physical, but
-/// not what a part should sound like; such a note now sounds no stiffer than the E's 12th
-/// fret. A guitar's low E reaches it near its 20th fret.
-pub(crate) const FRETTED_INHARMONICITY_CAP: f32 = 15.8;
+/// not what a part should sound like; such a note sounds no stiffer than the E's 12th
+/// fret. Until 2026-12-02 that was the bass's E on every instrument, 2.6 times the
+/// guitar's own: the electric's drop strings rang more than 5 cents sharp on 49 of 73
+/// notes, up to 28 at fret 15 (the tuning audit; farewell bar 10 under distortion).
+pub const GUITAR_LOW_E: f32 = 82.406_89;
+pub const BASS_LOW_E: f32 = 41.203_45;
 
+/// Where a note's partials are tuned to lie on its pitch, as a partial number: a stiff
+/// string's partials lie ever sharper of its harmonics, and its fundamental, which the
+/// tuning used to keep exact, is not what the ear follows. A drop A at its 8th fret rang
+/// 8 cents above its note where an open A rang 1.5 above its own (2026-12-02, the tuning
+/// audit: partials 1-6 by power; owner, farewell bar 10 out of tune under distortion). The
+/// recorded electric takes centre about on the 4th partial, the computed strike and the
+/// darker bass and acoustic takes nearer the 2nd and 3rd; tuned down by the stretch at the
+/// 3rd, every note of every set rings within 4 cents of its own (the way a piano is
+/// stretch-tuned; `tests/test_tuning.rs`). A stiff note's fundamental lies up to about 4
+/// cents flat.
+pub(crate) const STRETCH_CENTRE: f32 = 3.0;
+/// The most a note is tuned down for its stretch, cents.
+pub(crate) const MAX_STRETCH_TUNING: f32 = 15.0;
 /// The range of every knob, for user interfaces and for [`StringModel::sanitized`]:
 /// `(lowest, highest)`.
 pub mod ranges {
@@ -370,6 +394,8 @@ pub mod ranges {
     /// Share of the open string's sustain.
     pub const FRETTED_SUSTAIN: (f32, f32) = (0.2, 1.0);
     pub const TREBLE_CORNER: (f32, f32) = (0.0, 1_900.0);
+    /// Hz.
+    pub const LOWEST_STRING: (f32, f32) = (20.0, 400.0);
 }
 
 impl StringModel {
@@ -381,16 +407,34 @@ impl StringModel {
 
     /// The inharmonicity coefficient `B` of a note at `frequency` on a string whose open
     /// pitch is `open` (both Hz): the open string's, from its pitch, times the square of how
-    /// much shorter the fretting makes it, but a fretted note no stiffer than
-    /// a bass's low E at its 12th fret (the stiffest fretted note fitted on recordings;
-    /// an open string keeps its own).
+    /// much shorter the fretting makes it, but a fretted note no stiffer than the
+    /// instrument's lowest standard string at its 12th fret ([`Self::lowest_string`]; an
+    /// open string keeps its own).
     pub fn inharmonicity_at(&self, open: f32, frequency: f32) -> f32 {
         let open = open.clamp(8.0, 5_000.0);
         let frequency = frequency.clamp(open, 20_000.0);
-        let string = self.inharmonicity * (110.0 / open).powf(INHARMONICITY_EXPONENT);
+        let of_string =
+            |open: f32| self.inharmonicity * (110.0 / open).powf(INHARMONICITY_EXPONENT);
+        let string = of_string(open);
         let fretted = string * (frequency / open).powi(2);
-        let cap = (self.inharmonicity * FRETTED_INHARMONICITY_CAP).max(string);
+        let lowest = self.lowest_string.clamp(8.0, 5_000.0);
+        let cap = (of_string(lowest) * 4.0).max(string);
         fretted.min(cap).clamp(0.0, 0.05)
+    }
+
+    /// How far (cents, 0 or below) a note of inharmonicity `b` (see
+    /// [`Self::inharmonicity_at`]) is tuned below its pitch, so that its strong partials
+    /// lie on it ([`STRETCH_CENTRE`]): partial `n` lies `600 log2((1 + b n²) / (1 + b))`
+    /// cents above `n` times the fundamental. None without inharmonicity (the plain
+    /// stiffness knobs keep their old tuning).
+    pub fn stretch_tuning(&self, b: f32) -> f32 {
+        let n2 = STRETCH_CENTRE * STRETCH_CENTRE;
+        let stretch = 600.0 * ((1.0 + b * n2) / (1.0 + b)).log2();
+        if stretch.is_finite() && self.inharmonicity > 0.0 {
+            -stretch.clamp(0.0, MAX_STRETCH_TUNING)
+        } else {
+            0.0
+        }
     }
 
     /// This model with every value in its usable range (a broken parameter must not break
@@ -440,6 +484,7 @@ impl StringModel {
             inharmonicity: fit(self.inharmonicity, ranges::INHARMONICITY, 0.0),
             fretted_sustain: fit(self.fretted_sustain, ranges::FRETTED_SUSTAIN, 1.0),
             treble_corner: fit(self.treble_corner, ranges::TREBLE_CORNER, 0.0),
+            lowest_string: fit(self.lowest_string, ranges::LOWEST_STRING, GUITAR_LOW_E),
         }
     }
 }

@@ -220,6 +220,7 @@ fn a_high_note_keeps_the_sustain_its_model_asks_for() {
         pickup_blend: 0.0,
         fixed_spots: false,
         pluck: PluckStyle::Computed,
+        lowest_string: gscore_guitar::GUITAR_LOW_E,
     };
     for hz in [988.0_f32, 1_175.0, 1_318.5] {
         let mut voice = StringVoice::new(RATE, 20.0, model);
@@ -393,6 +394,7 @@ fn no_parameters_make_nan_or_runaway_output() {
             pickup_blend: random.wild(),
             fixed_spots: round % 2 == 0,
             pluck: PluckStyle::Computed,
+            lowest_string: random.wild(),
         };
         let rate = [8_000.0, 44_100.0, 192_000.0, random.wild()][round % 4];
         let mut voice = StringVoice::new(rate, random.wild(), model);
@@ -600,9 +602,10 @@ fn a_palm_muted_note_keeps_its_strength_pitch_and_low_end() {
             / power_above(seconds(&open, 0.03, 0.15), 3_000.0));
         // (Measured against the open notes: +9 to -46 dB, most between -20 and -40. The
         // palm and its dark strike fitted to the low E's chugs take a high E's further,
-        // about -57: a known gap, the palm is not fitted per pitch yet.)
+        // about -57: a known gap, the palm is not fitted per pitch yet; -60.0 since the
+        // stretch tuning, 2026-12-02, which moved the note a cent.)
         assert!(
-            (-60.0..-3.0).contains(&highs),
+            (-62.0..-3.0).contains(&highs),
             "{case}: highs {highs:.1} dB against open"
         );
         // The same pitch: the damping does not detune it.
@@ -643,11 +646,14 @@ fn the_palm_mute_knob_goes_from_light_to_heavy() {
         "heavier falls faster: {light:?} {middle:?} {heavy:?}"
     );
     // About as bright (measured: a heavy mute is shorter than a light one, its highs no
-    // darker; within a few dB along the knob).
+    // darker; within a few dB along the knob). 7 dB since the stiffness is fitted on the
+    // low partials (2026-12-02): the partials above 3 kHz sit elsewhere against the pick's
+    // and the pickup's combs, light 1.7 dB darker and heavy 2.7 dB brighter than before;
+    // 8 dB since the stretch tuning moved the note a cent (light another 0.6 dB darker).
     assert!(
         [light.1, middle.1, heavy.1]
             .iter()
-            .all(|highs| (highs - light.1).abs() < 6.0),
+            .all(|highs| (highs - light.1).abs() < 8.0),
         "and is darker: {light:?} {middle:?} {heavy:?}"
     );
     assert!(light.0 > 1.0, "even light is a mute: {light:?}");
@@ -1099,4 +1105,53 @@ fn fixed_spots_pick_a_fretted_note_further_along_its_string() {
         fixed < 0.02 * moving,
         "fixed {fixed:.2e}, moving {moving:.2e}"
     );
+}
+
+/// How far partials 2 to 8 of a note at `hz` (on a string open at `open`) are from where
+/// the model's inharmonicity puts them, in cents (positive: sharper than asked).
+fn stretch_errors(open: f32, hz: f32, model: StringModel) -> Vec<f64> {
+    let mut voice = StringVoice::new(RATE, 20.0, model);
+    voice.set_open(open);
+    voice.pluck(pick(hz));
+    let out = render(&mut voice, 1.3, |_| {});
+    let window = seconds(&out, 0.3, 1.3);
+    let fundamental = cents_off(window, hz);
+    let b = f64::from(model.inharmonicity_at(open, hz));
+    (2..=8)
+        .map(|n| {
+            let n = f64::from(n);
+            let asked = 600.0 * ((1.0 + b * n * n) / (1.0 + b)).log2();
+            let partial = cents_off(window, hz * n as f32);
+            (partial - fundamental) - asked
+        })
+        .collect()
+}
+
+#[test]
+fn the_low_partials_are_stretched_as_far_as_asked() {
+    // 2026-12-02 (owner, farewell bar 10, drop A): a drop A at its 8th fret, the E at its
+    // 8th and the open A under distortion sounded out of tune against each other. The
+    // stiffness allpasses were fitted on 16 partials, and the low ones, which the ear
+    // follows, came out up to twice as stretched as asked (the drop A's 4th partial +15
+    // cents for +9).
+    let model = GuitarModel::Electric.strings();
+    let (low_a, low_e, a) = (frequency(33, 0.0), frequency(40, 0.0), frequency(45, 0.0));
+    for (open, fret) in [
+        (low_a, 8_u8),
+        (low_a, 0),
+        (low_e, 8),
+        (low_e, 0),
+        (a, 0),
+        (a, 8),
+    ] {
+        let hz = open * (f32::from(fret) / 12.0).exp2();
+        let errors = stretch_errors(open, hz, model);
+        eprintln!("{open:.1} Hz fret {fret}: {errors:.1?}");
+        for (n, error) in (2..).zip(&errors) {
+            assert!(
+                error.abs() < 2.0,
+                "{open:.1} Hz fret {fret}, partial {n}: {error:.1} cents off"
+            );
+        }
+    }
 }

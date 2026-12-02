@@ -40,6 +40,7 @@ mod sample_code;
 mod string;
 mod string_loop;
 mod tail;
+pub mod tuning;
 
 pub use air::{AirClip, AirFile, AirKind, StrokeAir};
 pub use amp::{AmpKind, AmpKnobs, AmpVoice};
@@ -55,7 +56,7 @@ pub use external::{External, ExternalBlock, ExternalSource, Transport};
 pub use impulse::{ImpulseError, ImpulseResponse, MAX_SECONDS};
 pub use knobs::{BlockSettings, ImpulseKnobs, ReverbKnobs, RoomKnobs, knob_ranges};
 pub use measured_body::{measured_body_response, measured_nylon_body_response};
-pub use model::{GuitarModel, PluckStyle, StringModel, ranges};
+pub use model::{BASS_LOW_E, GUITAR_LOW_E, GuitarModel, PluckStyle, StringModel, ranges};
 pub use pickup::{Pickup, positions as pickup_positions};
 pub use plucks::{
     LOOP_TOP, NEUTRAL_LOW_CUT, NEUTRAL_RESONANCE, NEUTRAL_TONE, PRE_SECONDS, PluckBank, PluckEntry,

@@ -8727,3 +8727,93 @@ saved sounds get their kind's style.
   selection too; `Playback` remembers a Stop until the next start. Recorded from the
   speaker monitor, live playback and the offline render of bars 11-12 agree within
   3 cents.
+
+## 2026-12-02 — Low partials stretched as far as asked
+
+The owner heard farewell bar 10 (drop A: F on the 6th string's 8th fret, C on the 5th's, open
+A) out of tune with the modelled guitars under distortion; with MIDI guitars, or only the
+modelled bass, it was in tune. The fundamentals were exact; the overtones were stretched
+further than the inharmonicity asked: the stiffness allpasses' coefficient was fitted evenly
+over 16 partials, which one coefficient cannot follow, so partials 2-8 came out up to 1.5
+times as stretched (drop A fret 8: 4th partial +15 cents for +9, 8th +48 for +36). The fit
+now weights partial `n` by `1 / n⁴`: partials 2-8 lie within 2 cents of their target on the
+low A, E and A strings open and at fret 8 (new test); the high ones stretch less than asked.
+The palm mute's highs above 3 kHz moved by about 2 dB (its test's window 6 to 7 dB). Owner:
+"definitely better".
+
+## 2026-12-02 — Tuning audit; drop strings take the take nearest their pitch
+
+`cargo run --release -p gscore-guitar --example tuning_audit [-- SET ...]` renders every
+pluck set (and the computed strike) on its standard strings and the lower strings of drop
+tunings, frets 0-15, two strengths, struck as playback strikes it, and measures in cents the
+attack's first 120 ms against the same note ringing (partial by partial, by power) and the
+ringing note's fundamental and heard pitch (partials 1-6 by power against `n` times the
+nominal pitch); `AUDIT_ALL=1` lists every note. Every fundamental is within 0.4 cents.
+
+A note on a string the set does not have (a drop A or B, a bass's low A) took the take at
+its fret number on the nearest string: a drop A's 10th fret (G2) took the low E's 12th-fret
+take (E3) slowed down 9 semitones. It now takes the fret of the same pitch on that string;
+the attacks on the drop strings against their string: steel pick mean 9.9 to 4.7 cents (max
+28 to 17), nylon fingers 5.4 to 2.3, electric 3.9 to 2.8.
+
+Open, from the audit: the electric's drop strings ring with a heard pitch more than 5 cents
+sharp on 49 of 73 notes (up to 28 at fret 15; the fretted stiffness cap is the bass's E at
+its 12th fret, 2.6 times the guitar's); hard takes slowed down (open notes below the set's
+lowest string) start up to 15 cents sharp, their pick's pitch glide stretched in time; a few
+bass takes lie 10-20 cents off at borrowed frets. A constant retune of each take measured at
+its own fret changed nothing (the takes are in tune there) and was dropped.
+
+## 2026-12-02 — Every note in tune: stiffness cap per instrument, stretch tuning, tuning test
+
+- The fretted stiffness cap was the bass's low E at its 12th fret on every instrument, 2.6
+  times the guitar's own. `StringModel::lowest_string` (the instrument's lowest standard
+  string: E2 on the guitars, E1 on the bass; not a knob, a saved sound takes its kind's)
+  sets it now. The electric's drop strings: heard pitch at most 28 to 8.5 cents sharp.
+- Stretch tuning: a stiff note is tuned down by its partials' stretch at the 3rd partial
+  (`StringModel::stretch_tuning`), so its strong partials, which the ear follows, lie on
+  the note, the way a piano is stretch-tuned. A stiff note's fundamental lies up to about 4
+  cents flat. Every note of every set (standard and drop strings, frets 0-15, soft and
+  hard) rings within 4 cents of its note, heard by partials 1-6 by power.
+- `gscore_guitar::tuning` measures a note (attack against its ringing string, ringing
+  fundamental, heard pitch); the attack over at least 6 periods (a low bass note's partials
+  lie 27-55 Hz apart: in 120 ms the computed bass read 5 cents off, now 2.4).
+  `tests/test_tuning.rs` holds every note: heard within 5 cents, fundamental within 6,
+  attack within 20 (computed strike within 4). It fails with 22 notes without the stretch
+  tuning.
+- The takes' brightness is measured at every whole semitone of speed (it was every second
+  one): between -3 and -1 the straight line missed a steel take by 10 dB, and its fret 10
+  rang that much brighter than its neighbours once the stretch tuning moved the note 2
+  cents. Load time unchanged (3.7 s for all sets).
+- Two palm-mute brightness windows widened a little (the 1-cent retune moved the highs
+  above 3 kHz by under 1 dB): light against heavy 7 to 8 dB, the high E's highs to -62 dB.
+
+Attacks stay up to 13-18 cents sharp on low and drop strings (bass, steel pick, electric's
+drop A open): a hard-plucked low string starts sharp and settles as its swing dies, in the
+recordings too (a bass take at its own fret, not sped up, 10 cents). Retuning the takes by a
+measured table was tried and dropped: shifting a take's speed moved its attack by a quarter
+of the shift on the guitars and not at all on the bass.
+
+## 2026-12-02 — The rough check measures where the partials ring
+
+- Heard after the stretch fixes (farewell bar 14, the 8-8 power chord on the drop A and E
+  strings, and bar 16): an unfamiliar fifth, a chord with one high note too many. The rough
+  check looked for each partial at `n f sqrt(1 + B n^2)` up to 7 kHz, but the model's
+  stiffness is fitted up to the 16th partial: an open low E's 40th sat about three spacings
+  away, so on low notes the check measured at arbitrary places. The new stiffness fit
+  tipped the electric's and the steel pick's open low E takes (medium and hard) over its
+  limit, and a fret-5 take slowed down 5 semitones played the open E and the drop strings.
+  That take's overtones at 1-1.4 kHz came out 25 dB louder than in the DI and 40-60 cents
+  sharp; the tuning test, measuring partials 1-6 of single notes, passed.
+- Now each string and fret's partials are found on the computed pluck (clean, the same
+  loop), and a take is measured at those places (FFT, Hann window). The clean takes lie at
+  most 17 dB above their string's median, the three heard rough 23-47 dB: `ROUGH_DB` 20
+  (was 15). Only those three are passed over (on main also the electric's soft open E and
+  hard open B, and a nylon take); `only_the_takes_heard_rough_are_passed_over` holds the
+  list. The open E's spectrum is the DI's again (the pickup's dip at the 6th partial,
+  partials 12-14 at -16 to -29 dB).
+
+Open: `test_tuning` fails on one note, the electric's drop A at fret 8 played hard (its own
+open-E take again): heard +6.8 cents. Against the electric's DI, the model's overtones
+above about 800 Hz decay 3-5 times too slowly in the first second, fretted notes most
+(the two-stage decay noted on 2026-11-22), so a stiff note's sharp upper partials keep
+ringing; a faster fretted top is being tried on its own branch.

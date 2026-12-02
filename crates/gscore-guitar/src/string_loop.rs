@@ -31,7 +31,12 @@ const MAX_LOOP_GAIN: f32 = 0.999_95;
 /// `frequency` inharmonic by `b` (partial `n` at `n f sqrt((1 + b n²) / (1 + b))`, the
 /// fundamental kept exact by the tuning): the coefficient whose phase delay, falling with
 /// frequency, shortens the loop for each partial by what its target needs, fitted in the
-/// least squares over the first partials. 0 (no allpass) for no inharmonicity. A search,
+/// least squares over the first partials, each weighted by `1 / n⁴`: one coefficient cannot
+/// follow the stretch over 16 partials, and fitted evenly the low ones, which the ear
+/// follows, came out up to 1.5 times as stretched as asked (2026-12-02, owner: farewell bar
+/// 10 out of tune under distortion; a drop A's 4th partial +15 cents for +9). Now partials
+/// 2-8 lie within 2 cents of their target; the high ones stretch less than asked. 0 (no
+/// allpass) for no inharmonicity. A search,
 /// so made once per note (a bend keeps it). Allocates nothing.
 pub(crate) fn dispersion(sample_rate: f32, frequency: f32, b: f32) -> f32 {
     // Not a number counts as none too.
@@ -60,7 +65,7 @@ pub(crate) fn dispersion(sample_rate: f32, frequency: f32, b: f32) -> f32 {
             // allpasses make it.
             let wanted = period - TAU * n / wn;
             let made = stages * (at_fundamental - allpass_delay(c, wn));
-            sum += (made - wanted) * (made - wanted);
+            sum += (made - wanted) * (made - wanted) / (n * n * n * n);
         }
         sum
     };
