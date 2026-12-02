@@ -639,6 +639,14 @@ and the air make of it.
   dry; elsewhere the air would come out wrongly coloured). Through the engine, the
   strumming now matches the microphone within about 3 dB in every third octave (was 8-16
   dB short from 2.5 kHz up), compressed or not; chords within about 5 dB.
+- **Only a written brush brings air (2026-12-02).** A four-note chord with no brush was
+  also taken for a strum, so the owner's block chords each carried a recorded sweep. The
+  air clips' sparse one-sample synthesis spikes then clicked through the measured body and
+  the tone chain (a chord at 8.906 s of `08-riff.gp` jumped by 0.182 in one sample). The
+  air now keys on `PlayedNote::brushed` alone, as this section always said; the block
+  chords' jumps are 0.0045-0.0183 at the same peak. Strong recorded plucks and the strum
+  brightness are unchanged. The clips' own spikes for real brush strokes are still open
+  (`docs/handoff-acoustic-clicks.md`).
 - **Single-note air, evened strums, brighter (owner: "something wrong in the strumming,
   especially the D chord: high frequencies that should not be there"; "a bit brighter to
   match the mic").** Found: the D chord's strings were 7-12 dB strong from 630 Hz up

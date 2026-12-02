@@ -8530,3 +8530,18 @@ saved sounds get their kind's style.
   and the whole engine passes at 352.4 ms of 500; the computed-electric string benchmark
   misses its 250 ms budget at 264.0-266.6 ms, but the unmodified branch HEAD misses it too
   at 260.5 ms (a pre-existing machine-level miss, not from this change).
+
+## 2026-12-02 — Block chords without recorded sweep air
+
+- Owner: the palm mutes are fixed, but the chords of `08-riff.gp` still sound broken. In
+  the app's Steel Fingerpicked tone chain a chord attack jumped by 0.182 in one sample
+  (peak 0.334); without the measured acoustic body's air it jumped by 0.017.
+- Cause: a four-note chord with no brush written was treated as a strum for the stroke
+  air, although the modelling notes say only a written brush brings it. The air clips'
+  sparse one-sample synthesis spikes became clicks through the body and compressor.
+- Air now keys on `PlayedNote::brushed` alone; block chords keep their strong recorded
+  plucks and strum brightness but no sweep air. Through the tone chain the chord attacks
+  now peak at 0.328-0.347 with largest jumps 0.0045-0.0183 (were 0.061-0.182). Regression
+  test `repeated_four_note_chords_do_not_click` (0.094 with air, 0.017 without, before).
+- Still open: the air clips' own spikes for real written brush strokes; a load-time
+  de-click changed their low-band balance and was undone.

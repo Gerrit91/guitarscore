@@ -773,6 +773,55 @@ fn a_strum_through_the_miked_body_brings_its_air() {
     );
 }
 
+#[test]
+fn repeated_four_note_chords_do_not_click() {
+    use gscore_guitar::{BlockKind, ChainSpec, ImpulseResponse, measured_body_response};
+    // The riff's voicing: A10, D9, G0 and B12 struck together four times with no brush
+    // stroke written. Only a written brush brings stroke air; before 2026-12-02 these
+    // four-note chords were taken for strums, and their air clicked through the measured
+    // acoustic body. The lookalike body with one sample changed would play no air, as in
+    // `a_strum_through_the_miked_body_brings_its_air`.
+    let chord = [
+        TestNote::new(5, 10),
+        TestNote::new(4, 9),
+        TestNote::new(3, 0),
+        TestNote::new(2, 12),
+    ];
+    let song =
+        testing::song_with_notes(&[(4, &chord), (8, &chord), (8, &chord), (8, &chord), (2, &[])])
+            .unwrap();
+    let sequence = Arc::new(Sequence::new(&song, None).unwrap().with_modelled_guitars());
+    let measured = measured_body_response();
+    let mut samples = measured.channel(0).unwrap().to_vec();
+    if let Some(last) = samples.last_mut() {
+        *last += 1e-6;
+    }
+    let lookalike = Arc::new(ImpulseResponse::from_samples(&samples, RATE).unwrap());
+    let play = |response: Arc<ImpulseResponse>| {
+        let mut engine = SynthEngine::new(&bank(), RATE).unwrap();
+        let mut spec = ChainSpec::default();
+        spec.blocks[0] = Some(BlockKind::Impulse(response));
+        let settings = [BlockSettings::default(); BLOCKS];
+        let chain = gscore_audio::prepare_chain(&spec, &unity(settings), RATE);
+        assert!(engine.set_chain(0, chain, unity(settings)).is_none());
+        engine.load(Arc::clone(&sequence));
+        engine.play();
+        render(&mut engine, 1.6)
+    };
+    let jump = |out: &[f32]| {
+        out.windows(2)
+            .map(|pair| (pair[1] - pair[0]).abs())
+            .fold(0.0_f32, f32::max)
+    };
+    let with_air = play(Arc::clone(&measured));
+    let without_air = play(lookalike);
+    let (with_jump, without_jump) = (jump(&with_air), jump(&without_air));
+    assert!(
+        with_jump < 0.05 && without_jump < 0.05,
+        "largest jump: air {with_jump}, no air {without_jump}"
+    );
+}
+
 /// The response a spec's first block plays.
 fn spec_response(spec: &gscore_guitar::ChainSpec) -> Arc<gscore_guitar::ImpulseResponse> {
     match &spec.blocks[0] {

@@ -1,10 +1,12 @@
 # Handoff: high clicks on the steel-string acoustic (palm mutes, chords)
 
-Status 2026-12-02: the acoustic palm-mute clicks are fixed and measured on the owner's
-`08-riff.gp`. Reported by the owner: the first bars sounded good; from bar 7 the acoustic
-crackled and sounded broken. Bar 6 is a whole-bar rest, so bar 7 is exactly where the first
-palm-muted low-E notes play. The fixes to the recorded plucks (a3838a1a, 2f35c15f,
-401057c9) were already in the build that was heard.
+Status 2026-12-02: the acoustic palm-mute and block-chord clicks are fixed and measured on
+the owner's `08-riff.gp`. Reported by the owner: the first bars sounded good; from bar 7 the
+acoustic crackled and sounded broken, and after the palm fix the chords were still broken.
+Bar 6 is a whole-bar rest, so bar 7 is exactly where the first palm-muted low-E notes play.
+The fixes to the recorded plucks (a3838a1a, 2f35c15f, 401057c9) were already in the build
+that was heard. The next agent's branch state and open work are in
+`docs/handoff-acoustic-chords-next.md`.
 
 ## What played a palm mute on the acoustic
 
@@ -51,6 +53,25 @@ The regression test `an_acoustic_palm_mute_uses_a_recorded_pluck_without_a_spike
 before the fix with no recorded build-up, peak 0.938 and largest one-sample jump 0.813;
 it passes now.
 
+## The chord clicks
+
+A chord struck at once without a brush stroke was treated as a strum for the acoustic's
+stroke air. Every four-note chord therefore carried a recorded microphone sweep, and the
+air clips' sparse one-sample synthesis spikes became clicks through the measured body and
+the tone chain. The owner's chord at 8.906 s jumped by 0.182 in one sample (peak 0.334).
+
+Only a written brush stroke now brings stroke air (`PlayedNote::brushed`); a block chord
+does not. Strong recorded plucks and the strum brightness stay as they were. The regression
+test `repeated_four_note_chords_do_not_click` failed before with a largest jump of 0.094
+(against 0.017 without air) and passes now.
+
+Through the app's built-in Steel Fingerpicked tone chain, the owner's chord attacks:
+
+| | before | after |
+|---|---|---|
+| peak | 0.334-0.351 | 0.328-0.347 |
+| largest one-sample jump | 0.061-0.182 | 0.0045-0.0183 |
+
 ## The owner's riff, full offline render before / after
 
 `gscore-cli wav --modelled ~/Downloads/08-riff.gp`, mono mix of the stereo samples:
@@ -66,6 +87,10 @@ Every sample before bar 7 is unchanged, and so is every later bar without palm m
 ## Still open
 
 Whatever still uses the steel's computed strike (dead notes, harmonics, or an explicitly
-selected computed variant): its spike must not reach the limiter. Clicks in chords without
-palm mutes need the passage in which they are heard; this file's non-palm-muted bars were
-already clean and remain unchanged.
+selected computed variant): its spike must not reach the limiter.
+
+Written brush strokes still use the air clips as recorded. They contain sparse one-sample
+spikes (up to 0.61 between neighbours near zero); a simple load-time de-click removed them
+but changed the air's low-band balance, so it was undone. No brush stroke in this riff, so
+its chords no longer take that path. A proper fix belongs in the air generation or its
+analysis, not in a generic smoother.

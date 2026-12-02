@@ -468,12 +468,13 @@ impl Guitars {
         } else {
             voice.pluck_recorded_onset(frequency(note.key, 0.0), amplitude, speed, pluck, colour);
         }
-        // On an acoustic heard through its measured body: a strum's first string carries
-        // the stroke's recorded pick noise. A single note plays none: on a fingerpicked part
-        // at mp and p its clip was heard as a rattling "shh" on every note, most of the
-        // sound above 4 kHz (owner, 2026-11-29; the strings' own overtones are the air
-        // wanted).
-        if strummed
+        // On an acoustic heard through its measured body: a written brush stroke's first
+        // string carries the stroke's recorded pick noise. A chord struck at once without a
+        // brush is no sweep through the air; a single note plays none either (on a
+        // fingerpicked part at mp and p its clip was heard as a rattling "shh" on every
+        // note, most of the sound above 4 kHz; owner, 2026-11-29: the strings' own
+        // overtones are the air wanted).
+        if note.brushed
             && model_of(slot.kind) == GuitarModel::Steel
             && self.air_tracks.get(slot.tone).copied().unwrap_or(false)
             && let Some(last) = self.last_stroke.get_mut(slot_index)
