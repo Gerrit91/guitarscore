@@ -1,0 +1,202 @@
+#![allow(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss
+)]
+
+use gscore_play::{MediaSync, PPQ, TickAnchor, TimedEvent};
+
+use super::*;
+
+const RATE: u32 = 44_100;
+
+/// A twelve-bar score with a melody of quarter notes (a different pitch on most beats,
+/// from a fixed pseudo-random walk), at the song's own tempo (120 bpm).
+fn melody() -> Sequence {
+    let song = gscore_model::testing::song(&[gscore_model::testing::GUITAR_6], 12).unwrap();
+    let mut sequence = Sequence::new(&song, None).unwrap();
+    let channel = sequence.tracks[0].channel;
+    let quarter = u64::from(PPQ);
+    let mut state = 12_345_u32;
+    let mut events = Vec::new();
+    for span in sequence.measures.clone() {
+        for beat in 0..4 {
+            state = state.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            let key = 48 + ((state >> 16) % 25) as u8;
+            let tick = span.start + beat * quarter;
+            events.push(TimedEvent {
+                tick,
+                track: 0,
+                event: MidiEvent::NoteOn {
+                    channel,
+                    key,
+                    velocity: if beat == 0 { 110 } else { 80 },
+                },
+            });
+            events.push(TimedEvent {
+                tick: tick + quarter * 9 / 10,
+                track: 0,
+                event: MidiEvent::NoteOff { channel, key },
+            });
+        }
+    }
+    events.sort_by_key(|event| event.tick);
+    sequence.events = events;
+    sequence
+}
+
+/// The score played as `sequence` with the tempo map `tempo`: plucked tones (a fundamental
+/// and two overtones, decaying) over a little noise, mono at 44.1 kHz, `length` seconds.
+fn played(sequence: &Sequence, tempo: &gscore_play::TempoMap, length: f64) -> Vec<i16> {
+    let mut out = vec![0.0_f32; (length * f64::from(RATE)) as usize];
+    for timed in &sequence.events {
+        let MidiEvent::NoteOn { key, velocity, .. } = timed.event else {
+            continue;
+        };
+        let start = tempo.micros_at(timed.tick) as f64 / 1e6;
+        let hz = 440.0 * 2f64.powf((f64::from(key) - 69.0) / 12.0);
+        let level = f64::from(velocity) / 127.0 * 0.25;
+        let first = (start * f64::from(RATE)) as usize;
+        for (i, sample) in out.iter_mut().skip(first).take(RATE as usize).enumerate() {
+            let t = i as f64 / f64::from(RATE);
+            let phase = 2.0 * std::f64::consts::PI * hz * t;
+            let tone = phase.sin() + 0.4 * (2.0 * phase).sin() + 0.2 * (3.0 * phase).sin();
+            *sample += (level * (-t / 0.35).exp() * tone) as f32;
+        }
+    }
+    let mut noise = 1_u32;
+    out.iter()
+        .map(|sample| {
+            noise = noise.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let hiss = ((noise >> 8) as f32 / (1 << 24) as f32 - 0.5) * 0.004;
+            ((sample + hiss).clamp(-1.0, 1.0) * 32_000.0) as i16
+        })
+        .collect()
+}
+
+fn never() -> bool {
+    false
+}
+
+#[test]
+fn the_fft_finds_a_bins_sine() {
+    let fft = Fft::new(64);
+    let mut re: Vec<f32> = (0..64)
+        .map(|i| (2.0 * std::f32::consts::PI * 5.0 * i as f32 / 64.0).cos())
+        .collect();
+    let mut im = vec![0.0; 64];
+    fft.forward(&mut re, &mut im);
+    let magnitude = |k: usize| (re[k] * re[k] + im[k] * im[k]).sqrt();
+    assert!((magnitude(5) - 32.0).abs() < 1e-3, "{}", magnitude(5));
+    assert!(magnitude(4) < 1e-3 && magnitude(6) < 1e-3);
+}
+
+#[test]
+fn a_slower_recording_with_an_intro_is_found_bar_by_bar() {
+    let sequence = melody();
+    // The recording: 3 s before bar 1, the first half 15 % slower than written, the second
+    // 5 % faster.
+    let bars = &sequence.measures;
+    let two_bars = 4.0;
+    let middle = 3.0 + 6.0 * two_bars / 2.0 * 1.15;
+    let last = middle + 5.0 * two_bars / 2.0 * 0.95;
+    let anchors = [
+        TickAnchor {
+            tick: 0,
+            media_micros: 3_000_000,
+        },
+        TickAnchor {
+            tick: bars[6].start,
+            media_micros: (middle * 1e6) as u64,
+        },
+        TickAnchor {
+            tick: bars[11].start,
+            media_micros: (last * 1e6) as u64,
+        },
+    ];
+    let warped = MediaSync::from_ticks(&sequence, &anchors)
+        .unwrap()
+        .synchronize(&sequence);
+    let samples = played(&warped, &warped.tempo, last + 4.0);
+
+    let found = align_recording(&sequence, &samples, 1, RATE, &never).unwrap();
+    assert!(found.cost < 0.6, "cost {}", found.cost);
+    assert_eq!(found.bars.first().map(|b| b.0), Some(0));
+    assert!(found.bars.len() >= 11, "{:?}", found.bars);
+    for &(index, micros) in &found.bars {
+        let expected = warped.tempo.micros_at(bars[index].start);
+        let error = micros.abs_diff(expected);
+        assert!(
+            error < 15_000,
+            "bar {}: {micros} µs, expected {expected} µs",
+            index + 1
+        );
+    }
+}
+
+#[test]
+fn silence_does_not_match_and_cancelling_stops() {
+    let sequence = melody();
+    let silence = vec![0_i16; RATE as usize * 20];
+    assert!(align_recording(&sequence, &silence, 1, RATE, &never).is_err());
+    let samples = played(&sequence, &sequence.tempo, 26.0);
+    assert_eq!(
+        align_recording(&sequence, &samples, 1, RATE, &|| true),
+        Err(AlignError::Cancelled)
+    );
+    // A score without notes has nothing to sync with.
+    let song = gscore_model::testing::song(&[gscore_model::testing::GUITAR_6], 4).unwrap();
+    let empty = Sequence::new(&song, None).unwrap();
+    assert!(matches!(
+        align_recording(&empty, &samples, 1, RATE, &never),
+        Err(AlignError::Empty(_))
+    ));
+}
+
+#[test]
+fn a_long_recording_takes_the_coarse_and_fine_passes() {
+    // Forty-eight bars (the melody four times) against a recording 10 % faster: enough
+    // frames for the coarse pass to group them.
+    let mut sequence = melody();
+    let one = sequence.clone();
+    let length = one.end;
+    for copy in 1..4_u64 {
+        for event in &one.events {
+            sequence.events.push(TimedEvent {
+                tick: event.tick + copy * length,
+                ..*event
+            });
+        }
+        for span in &one.measures {
+            let mut span = *span;
+            span.start += copy * length;
+            span.end += copy * length;
+            sequence.measures.push(span);
+        }
+    }
+    sequence.events.sort_by_key(|event| event.tick);
+    sequence.end = length * 4;
+    let anchors = [
+        TickAnchor {
+            tick: 0,
+            media_micros: 1_000_000,
+        },
+        TickAnchor {
+            tick: sequence.measures[47].start,
+            media_micros: (1.0 + 47.0 * 2.0 / 1.1) as u64 * 1_000_000,
+        },
+    ];
+    let warped = MediaSync::from_ticks(&sequence, &anchors)
+        .unwrap()
+        .synchronize(&sequence);
+    let seconds = warped.micros() as f64 / 1e6 + 3.0;
+    let samples = played(&warped, &warped.tempo, seconds);
+    let found = align_recording(&sequence, &samples, 1, RATE, &never).unwrap();
+    for &(index, micros) in &found.bars {
+        let expected = warped.tempo.micros_at(sequence.measures[index].start);
+        assert!(micros.abs_diff(expected) < 25_000, "bar {}", index + 1);
+    }
+}

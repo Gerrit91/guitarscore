@@ -1,0 +1,857 @@
+//! Automatic sync (M27): where the score's bars lie in a recording of it, found by
+//! matching the two, so the song can follow the recording without placing a marker.
+//!
+//! Both are turned into a sequence of feature frames, every [`HOP_SECONDS`]:
+//!
+//! - **Chroma**: how strong each of the twelve pitch classes sounds. In the recording from a
+//!   short-time spectrum (65 Hz to 2 kHz, each bin to its nearest semitone); in the score
+//!   from its notes, each sounding with a decay and a little of its fifth and third
+//!   overtones, as a plucked string does. Drums are left out.
+//! - **Onsets**: how much starts in the frame. In the recording the spectral flux (the rise
+//!   in log magnitude); in the score the velocities of the notes that start there, drums
+//!   included.
+//!
+//! Frames are compared by the cosine distance of their chroma plus a part of their onset
+//! difference. Dynamic time warping then finds the cheapest path through the score's frames
+//! along the recording's: the whole score is matched, but the recording may start and end
+//! anywhere (an intro, applause), and the path may run between half and twice the score's
+//! speed. To stay fast and small for long recordings, the path is first found on frames
+//! averaged in groups, then refined at full resolution in a band around it.
+//!
+//! The path gives each played bar's time in the recording (between frames, linearly), kept
+//! in order. Every score frame pays for one cell, the one the step from two frames back
+//! passes too, or the path would start late and hurry to catch up (fewer cells would cost
+//! less).
+//!
+//! References: M. Müller, "Fundamentals of Music Processing" (Springer, 2015), chapters 3
+//! (chroma features, DTW and its step-size conditions) and 7 (subsequence DTW); S. Salvador
+//! and P. Chan, "FastDTW" (2007), for the coarse-to-fine band.
+
+use gscore_play::{Channel, MidiEvent, Sequence};
+
+/// The time between two feature frames, about. The exact hop is a whole number of samples.
+const HOP_SECONDS: f64 = 0.05;
+/// The rate the recording is analysed at, about (enough for the pitches that make chroma).
+const ANALYSIS_RATE: u32 = 11_025;
+/// The spectrum's window, in samples at the analysis rate (about 190 ms).
+const WINDOW: usize = 2048;
+/// The onset curve's step and window (about 46 ms).
+const FINE_HOP_SECONDS: f64 = 0.005;
+const ONSET_WINDOW: usize = 512;
+/// How far a bar may move when its onsets are lined up.
+const REFINE_SECONDS: f64 = 0.08;
+/// The score around a bar whose onsets are lined up: before it and after it.
+const REFINE_BEFORE: f64 = 0.5;
+const REFINE_AFTER: f64 = 1.5;
+/// How much earlier than a note the onset curve rises (its window sees the note coming).
+const ONSET_LEAD: f64 = 0.008;
+/// The pitches the recording's chroma is taken from, in Hz.
+const LOWEST_HZ: f32 = 65.0;
+const HIGHEST_HZ: f32 = 2000.0;
+/// How much the onset difference counts against the chroma distance.
+const ONSET_WEIGHT: f32 = 0.5;
+/// Most cells of the coarse matrix (frames are averaged in larger groups beyond).
+const COARSE_CELLS: usize = 2_000_000;
+/// The fine pass's band on each side of the coarse path, in fine frames.
+const BAND: usize = 12;
+/// A match worse than this (mean cost along the path, 0 perfect) is not used.
+const WORST_COST: f32 = 0.8;
+/// Bars this close together in the recording are pulled apart (sync points must increase).
+const MIN_BAR_MICROS: u64 = 20_000;
+
+/// Where the played bars lie in a recording.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AutoSync {
+    /// Each played bar of the sequence that lies in the recording: its index in
+    /// `Sequence::measures` and its time in the recording, in playing order.
+    pub bars: Vec<(usize, u64)>,
+    /// How well the two matched: the mean cost along the path, 0 (perfect) to about 1.5.
+    pub cost: f32,
+}
+
+/// Why no sync was found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AlignError {
+    /// The score or the recording has nothing to compare (no notes, silence, too short).
+    Empty(String),
+    /// They do not match well enough to trust.
+    NoMatch,
+    /// Asked to stop.
+    Cancelled,
+}
+
+impl std::fmt::Display for AlignError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            AlignError::Empty(what) => write!(f, "{what}"),
+            AlignError::NoMatch => write!(
+                f,
+                "the recording does not sound enough like the score to sync it; place the \
+                 bars by hand (right-click the waveform)"
+            ),
+            AlignError::Cancelled => write!(f, "the sync was cancelled"),
+        }
+    }
+}
+
+impl std::error::Error for AlignError {}
+
+/// Finds where `sequence`'s played bars lie in the recording `samples` (16-bit, `channels`
+/// interleaved, at `sample_rate`). `sequence` is the song at its own tempo. `cancel` is
+/// asked now and then; when it says yes, the search stops.
+pub fn align_recording(
+    sequence: &Sequence,
+    samples: &[i16],
+    channels: usize,
+    sample_rate: u32,
+    cancel: &dyn Fn() -> bool,
+) -> Result<AutoSync, AlignError> {
+    let analysis = Analysis::new(sample_rate);
+    let mono = analysis.mono(samples, channels.max(1));
+    let recording = analysis.recording_features(&mono, cancel)?;
+    if recording.len() < 4 {
+        return Err(AlignError::Empty(
+            "the recording is too short to sync".to_owned(),
+        ));
+    }
+    let score = score_features(sequence, analysis.hop_seconds);
+    if score.len() < 4 || score.chroma.iter().all(|c| c.iter().all(|v| *v == 0.0)) {
+        return Err(AlignError::Empty(
+            "the score has no notes to sync with".to_owned(),
+        ));
+    }
+    let path = warp(&score, &recording, cancel)?;
+    let cost = path_cost(&score, &recording, &path);
+    if !cost.is_finite() || cost > WORST_COST {
+        return Err(AlignError::NoMatch);
+    }
+    let along = recording_frame_of(&path, score.len());
+    let mut bars = bar_times(sequence, &along, analysis.hop_seconds, recording.len());
+    let onsets = analysis.onset_curve(&mono, cancel)?;
+    refine(sequence, &mut bars, &onsets, analysis.fine_seconds);
+    if bars.len() < 2 {
+        return Err(AlignError::NoMatch);
+    }
+    Ok(AutoSync { bars, cost })
+}
+
+/// Feature frames: twelve pitch classes and an onset strength each.
+#[derive(Debug, Default)]
+struct Features {
+    chroma: Vec<[f32; 12]>,
+    onset: Vec<f32>,
+}
+
+impl Features {
+    fn len(&self) -> usize {
+        self.chroma.len()
+    }
+
+    /// Log-compressed, unit-length chroma and onsets scaled to about 0–1.
+    fn normalize(&mut self) {
+        for frame in &mut self.chroma {
+            for value in frame.iter_mut() {
+                *value = (1.0 + 10.0 * *value).ln();
+            }
+            let length = frame.iter().map(|v| v * v).sum::<f32>().sqrt();
+            if length > 1e-6 {
+                for value in frame.iter_mut() {
+                    *value /= length;
+                }
+            } else {
+                *frame = [0.0; 12];
+            }
+        }
+        for value in &mut self.onset {
+            *value = (1.0 + *value).ln();
+        }
+        let mut sorted: Vec<f32> = self.onset.iter().copied().filter(|v| *v > 0.0).collect();
+        sorted.sort_by(f32::total_cmp);
+        let high = sorted
+            .get(sorted.len().saturating_mul(95) / 100)
+            .copied()
+            .unwrap_or(1.0)
+            .max(1e-6);
+        for value in &mut self.onset {
+            *value = (*value / high).min(1.0);
+        }
+    }
+
+    /// Frames averaged in groups of `group`.
+    fn coarse(&self, group: usize) -> Features {
+        let group = group.max(1);
+        let mut coarse = Features::default();
+        for (chroma, onset) in self.chroma.chunks(group).zip(self.onset.chunks(group)) {
+            let mut sum = [0.0_f32; 12];
+            for frame in chroma {
+                for (total, value) in sum.iter_mut().zip(frame) {
+                    *total += value;
+                }
+            }
+            let length = sum.iter().map(|v| v * v).sum::<f32>().sqrt();
+            if length > 1e-6 {
+                for value in &mut sum {
+                    *value /= length;
+                }
+            }
+            coarse.chroma.push(sum);
+            coarse.onset.push(onset.iter().copied().fold(0.0, f32::max));
+        }
+        coarse
+    }
+}
+
+/// The cost of matching score frame `a` with recording frame `b`.
+fn cost(score: &Features, recording: &Features, a: usize, b: usize) -> f32 {
+    let (Some(x), Some(y)) = (score.chroma.get(a), recording.chroma.get(b)) else {
+        return 2.0;
+    };
+    let silent_x = x.iter().all(|v| *v == 0.0);
+    let silent_y = y.iter().all(|v| *v == 0.0);
+    let chroma = match (silent_x, silent_y) {
+        (true, true) => 0.0,
+        // A rest (or only drums) in the score says little about the pitch heard then.
+        (true, false) => 0.5,
+        (false, true) => 1.0,
+        (false, false) => 1.0 - x.iter().zip(y).map(|(p, q)| p * q).sum::<f32>(),
+    };
+    let onset = (score.onset.get(a).copied().unwrap_or(0.0)
+        - recording.onset.get(b).copied().unwrap_or(0.0))
+    .abs();
+    chroma + ONSET_WEIGHT * onset
+}
+
+/// The analysis of one recording's rate.
+struct Analysis {
+    /// Samples averaged into one analysis sample.
+    decimate: usize,
+    rate: f32,
+    hop: usize,
+    hop_seconds: f64,
+    /// The onset curve's step.
+    fine_hop: usize,
+    fine_seconds: f64,
+}
+
+impl Analysis {
+    fn new(sample_rate: u32) -> Self {
+        let decimate = (sample_rate as usize)
+            .checked_div(ANALYSIS_RATE as usize)
+            .unwrap_or(1)
+            .max(1);
+        let rate = sample_rate as f32 / decimate as f32;
+        let hop = ((f64::from(rate) * HOP_SECONDS).round() as usize).max(1);
+        let fine_hop = ((f64::from(rate) * FINE_HOP_SECONDS).round() as usize).max(1);
+        Analysis {
+            decimate,
+            rate,
+            hop,
+            hop_seconds: hop as f64 / f64::from(rate),
+            fine_hop,
+            fine_seconds: fine_hop as f64 / f64::from(rate),
+        }
+    }
+
+    /// The recording's chroma and spectral flux.
+    /// The recording in mono at the analysis rate (an average over `decimate` samples is its
+    /// own low-pass filter, good enough for chroma and onsets).
+    fn mono(&self, samples: &[i16], channels: usize) -> Vec<f32> {
+        let step = channels.saturating_mul(self.decimate).max(1);
+        samples
+            .chunks(step)
+            .map(|chunk| {
+                chunk.iter().map(|&s| f32::from(s)).sum::<f32>() / (chunk.len() as f32 * 32768.0)
+            })
+            .collect()
+    }
+
+    /// How much starts in the recording every [`FINE_HOP_SECONDS`]: the spectral flux of a
+    /// short window, above its local average (so a steady noise floor counts nothing).
+    fn onset_curve(&self, mono: &[f32], cancel: &dyn Fn() -> bool) -> Result<Vec<f32>, AlignError> {
+        let fft = Fft::new(ONSET_WINDOW);
+        let window: Vec<f32> = (0..ONSET_WINDOW)
+            .map(|i| {
+                0.5 - 0.5 * (2.0 * std::f32::consts::PI * i as f32 / ONSET_WINDOW as f32).cos()
+            })
+            .collect();
+        let mut re = vec![0.0_f32; ONSET_WINDOW];
+        let mut im = vec![0.0_f32; ONSET_WINDOW];
+        let mut previous = vec![0.0_f32; ONSET_WINDOW / 2];
+        let frames = mono.len().div_ceil(self.fine_hop);
+        let mut flux = Vec::with_capacity(frames);
+        for frame in 0..frames {
+            if frame % 2048 == 0 && cancel() {
+                return Err(AlignError::Cancelled);
+            }
+            let centre = frame * self.fine_hop;
+            for (i, (r, w)) in re.iter_mut().zip(&window).enumerate() {
+                let at = (centre + i).checked_sub(ONSET_WINDOW / 2);
+                *r = at.and_then(|at| mono.get(at)).copied().unwrap_or(0.0) * w;
+            }
+            im.fill(0.0);
+            fft.forward(&mut re, &mut im);
+            let mut rise = 0.0_f32;
+            for (bin, before) in previous.iter_mut().enumerate().skip(1) {
+                let (Some(r), Some(i)) = (re.get(bin), im.get(bin)) else {
+                    continue;
+                };
+                let level = (1.0 + (r * r + i * i).sqrt()).ln();
+                rise += (level - *before).max(0.0);
+                *before = level;
+            }
+            flux.push(rise);
+        }
+        // Above the average of the half second around.
+        let reach = ((0.25 / self.fine_seconds) as usize).max(1);
+        let mut sums = Vec::with_capacity(flux.len() + 1);
+        sums.push(0.0_f64);
+        for value in &flux {
+            let last = sums.last().copied().unwrap_or(0.0);
+            sums.push(last + f64::from(*value));
+        }
+        Ok(flux
+            .iter()
+            .enumerate()
+            .map(|(i, value)| {
+                let low = i.saturating_sub(reach);
+                let high = (i + reach + 1).min(flux.len());
+                let mean = (sums.get(high).copied().unwrap_or(0.0)
+                    - sums.get(low).copied().unwrap_or(0.0))
+                    / (high - low).max(1) as f64;
+                (value - mean as f32).max(0.0)
+            })
+            .collect())
+    }
+
+    fn recording_features(
+        &self,
+        mono: &[f32],
+        cancel: &dyn Fn() -> bool,
+    ) -> Result<Features, AlignError> {
+        let fft = Fft::new(WINDOW);
+        let window: Vec<f32> = (0..WINDOW)
+            .map(|i| 0.5 - 0.5 * (2.0 * std::f32::consts::PI * i as f32 / WINDOW as f32).cos())
+            .collect();
+        // Each spectrum bin's pitch class, for the bins in range.
+        let bins: Vec<(usize, usize)> = (1..WINDOW / 2)
+            .filter_map(|bin| {
+                let hz = bin as f32 * self.rate / WINDOW as f32;
+                (LOWEST_HZ..=HIGHEST_HZ).contains(&hz).then(|| {
+                    let midi = 69.0 + 12.0 * (hz / 440.0).log2();
+                    (bin, (midi.round() as i64).rem_euclid(12) as usize)
+                })
+            })
+            .collect();
+        let mut features = Features::default();
+        let mut re = vec![0.0_f32; WINDOW];
+        let mut im = vec![0.0_f32; WINDOW];
+        let mut previous = vec![0.0_f32; WINDOW / 2];
+        let frames = mono.len().div_ceil(self.hop);
+        for frame in 0..frames {
+            if frame % 256 == 0 && cancel() {
+                return Err(AlignError::Cancelled);
+            }
+            // The window is centred on the frame's time.
+            let centre = frame * self.hop;
+            for (i, (r, w)) in re.iter_mut().zip(&window).enumerate() {
+                let at = (centre + i).checked_sub(WINDOW / 2);
+                *r = at.and_then(|at| mono.get(at)).copied().unwrap_or(0.0) * w;
+            }
+            im.fill(0.0);
+            fft.forward(&mut re, &mut im);
+            let mut chroma = [0.0_f32; 12];
+            let mut flux = 0.0_f32;
+            for &(bin, class) in &bins {
+                let (Some(r), Some(i)) = (re.get(bin), im.get(bin)) else {
+                    continue;
+                };
+                let magnitude = (r * r + i * i).sqrt();
+                if let Some(slot) = chroma.get_mut(class) {
+                    *slot += magnitude;
+                }
+                let level = (1.0 + magnitude).ln();
+                if let Some(before) = previous.get_mut(bin) {
+                    flux += (level - *before).max(0.0);
+                    *before = level;
+                }
+            }
+            // Silence (below about -60 dB) has no pitch.
+            let energy: f32 = chroma.iter().sum();
+            if energy < 1e-3 * WINDOW as f32 * 0.001 {
+                chroma = [0.0; 12];
+            }
+            features.chroma.push(chroma);
+            features.onset.push(flux);
+        }
+        features.normalize();
+        Ok(features)
+    }
+}
+
+/// The score's chroma and onsets, from its notes at its own tempo.
+fn score_features(sequence: &Sequence, hop_seconds: f64) -> Features {
+    let frames = ((sequence.micros() as f64 / 1e6 / hop_seconds).ceil() as usize).saturating_add(1);
+    let mut features = Features {
+        chroma: vec![[0.0; 12]; frames],
+        onset: vec![0.0; frames],
+    };
+    let drums = sequence.drum_channels();
+    let is_drum = |channel: Channel| {
+        drums
+            .get(usize::from(channel.get()))
+            .copied()
+            .unwrap_or(false)
+    };
+    // When each sounding note started: (channel, key) → (seconds, velocity).
+    let mut sounding: std::collections::HashMap<(u8, u8), (f64, f32)> =
+        std::collections::HashMap::new();
+    let mut notes: Vec<(f64, f64, u8, f32)> = Vec::new();
+    let seconds = |tick: u64| sequence.tempo.micros_at(tick) as f64 / 1e6;
+    for timed in &sequence.events {
+        match timed.event {
+            MidiEvent::NoteOn {
+                channel,
+                key,
+                velocity,
+            } if velocity > 0 => {
+                let at = seconds(timed.tick);
+                let strength = f32::from(velocity) / 127.0;
+                if let Some(slot) = features.onset.get_mut((at / hop_seconds) as usize) {
+                    *slot += strength;
+                }
+                if is_drum(channel) {
+                    continue;
+                }
+                if let Some((start, level)) = sounding.insert((channel.get(), key), (at, strength))
+                {
+                    notes.push((start, at, key, level));
+                }
+            }
+            MidiEvent::NoteOn { channel, key, .. } | MidiEvent::NoteOff { channel, key } => {
+                if let Some((start, level)) = sounding.remove(&(channel.get(), key)) {
+                    notes.push((start, seconds(timed.tick), key, level));
+                }
+            }
+            _ => {}
+        }
+    }
+    let end = sequence.micros() as f64 / 1e6;
+    notes.extend(
+        sounding
+            .into_iter()
+            .map(|((_, key), (start, level))| (start, end, key, level)),
+    );
+    // A plucked note: its pitch class, a little of its fifth and third overtones; decaying.
+    const OVERTONES: [(usize, f32); 3] = [(0, 1.0), (7, 0.3), (4, 0.15)];
+    for (start, stop, key, level) in notes {
+        let stop = stop.min(start + 2.0).max(start + hop_seconds);
+        let first = (start / hop_seconds) as usize;
+        let last = (stop / hop_seconds).ceil() as usize;
+        for frame in first..last.min(frames) {
+            let since = (frame as f64 * hop_seconds - start).max(0.0);
+            let strength = level * (-since / 0.6).exp() as f32;
+            if let Some(chroma) = features.chroma.get_mut(frame) {
+                for (interval, weight) in OVERTONES {
+                    if let Some(slot) = chroma.get_mut((usize::from(key) + interval) % 12) {
+                        *slot += strength * weight;
+                    }
+                }
+            }
+        }
+    }
+    features.normalize();
+    features
+}
+
+/// The warping path: (score frame, recording frame) pairs from the score's first frame to
+/// its last, the recording's frames increasing.
+fn warp(
+    score: &Features,
+    recording: &Features,
+    cancel: &dyn Fn() -> bool,
+) -> Result<Vec<(usize, usize)>, AlignError> {
+    let (rows, columns) = (score.len(), recording.len());
+    // Coarse: groups small enough for the matrix to stay within its budget.
+    let mut group = 1;
+    while (rows / group).saturating_mul(columns / group) > COARSE_CELLS {
+        group *= 2;
+    }
+    if group == 1 {
+        let windows = vec![(0, columns); rows];
+        return dtw(rows, &windows, &|a, b| cost(score, recording, a, b), cancel);
+    }
+    let coarse_score = score.coarse(group);
+    let coarse_recording = recording.coarse(group);
+    let coarse_rows = coarse_score.len();
+    let windows = vec![(0, coarse_recording.len()); coarse_rows];
+    let coarse = dtw(
+        coarse_rows,
+        &windows,
+        &|a, b| cost(&coarse_score, &coarse_recording, a, b),
+        cancel,
+    )?;
+    // Fine: each row within a band around where the coarse path has it.
+    let mut windows = vec![(usize::MAX, 0); rows];
+    for &(a, b) in &coarse {
+        let low = (b * group).saturating_sub(BAND);
+        let high = ((b + 1) * group + BAND).min(columns);
+        for row in (a * group)..((a + 1) * group).min(rows) {
+            if let Some(window) = windows.get_mut(row) {
+                window.0 = window.0.min(low);
+                window.1 = window.1.max(high);
+            }
+        }
+    }
+    // Rows the coarse path skipped (it may step two at a time) take their neighbours' band.
+    for row in 1..rows {
+        if windows.get(row).is_some_and(|w| w.0 == usize::MAX)
+            && let Some(&before) = windows.get(row - 1)
+            && let Some(window) = windows.get_mut(row)
+        {
+            *window = before;
+        }
+    }
+    for window in &mut windows {
+        if window.0 == usize::MAX {
+            *window = (0, columns);
+        }
+        // The band must reach the rows next to it (steps are at most two columns).
+        window.1 = window.1.max(window.0 + 1);
+    }
+    dtw(rows, &windows, &|a, b| cost(score, recording, a, b), cancel)
+}
+
+/// Subsequence dynamic time warping with steps (1, 1), (2, 1) and (1, 2), each score row
+/// paying its cell once (the (2, 1) step also the row it passes): every row is
+/// matched from the first to the last, the columns may start and end anywhere. Row `r` may
+/// use the columns `windows[r].0..windows[r].1`.
+fn dtw(
+    rows: usize,
+    windows: &[(usize, usize)],
+    cost: &dyn Fn(usize, usize) -> f32,
+    cancel: &dyn Fn() -> bool,
+) -> Result<Vec<(usize, usize)>, AlignError> {
+    // Accumulated cost and the step that reached each cell (0 diagonal, 1 two rows, 2 two
+    // columns, 3 a start), per row within its window.
+    let mut total: Vec<Vec<f32>> = Vec::with_capacity(rows);
+    let mut steps: Vec<Vec<u8>> = Vec::with_capacity(rows);
+    let at = |total: &Vec<Vec<f32>>, row: Option<usize>, column: Option<usize>| -> f32 {
+        let (Some(row), Some(column)) = (row, column) else {
+            return f32::INFINITY;
+        };
+        let (Some(values), Some(&(start, _))) = (total.get(row), windows.get(row)) else {
+            return f32::INFINITY;
+        };
+        column
+            .checked_sub(start)
+            .and_then(|index| values.get(index))
+            .copied()
+            .unwrap_or(f32::INFINITY)
+    };
+    for row in 0..rows {
+        if row % 64 == 0 && cancel() {
+            return Err(AlignError::Cancelled);
+        }
+        let (start, end) = windows.get(row).copied().unwrap_or((0, 0));
+        let mut values = Vec::with_capacity(end.saturating_sub(start));
+        let mut chosen = Vec::with_capacity(end.saturating_sub(start));
+        for column in start..end {
+            let here = cost(row, column);
+            if row == 0 {
+                values.push(here);
+                chosen.push(3);
+                continue;
+            }
+            let options = [
+                at(&total, row.checked_sub(1), column.checked_sub(1)) + here,
+                at(&total, row.checked_sub(2), column.checked_sub(1))
+                    + cost(row.saturating_sub(1), column)
+                    + here,
+                at(&total, row.checked_sub(1), column.checked_sub(2)) + here,
+            ];
+            let (step, best) = options
+                .iter()
+                .enumerate()
+                .min_by(|a, b| a.1.total_cmp(b.1))
+                .map_or((0, f32::INFINITY), |(step, value)| (step, *value));
+            values.push(best);
+            chosen.push(step as u8);
+        }
+        total.push(values);
+        steps.push(chosen);
+    }
+    // The cheapest end in the last row, then back along the steps.
+    let last = rows.checked_sub(1).ok_or(AlignError::NoMatch)?;
+    let (start, _) = windows.get(last).copied().unwrap_or((0, 0));
+    let (end_index, _) = total
+        .get(last)
+        .and_then(|values| {
+            values
+                .iter()
+                .enumerate()
+                .filter(|(_, v)| v.is_finite())
+                .min_by(|a, b| a.1.total_cmp(b.1))
+        })
+        .ok_or(AlignError::NoMatch)?;
+    let mut path = Vec::with_capacity(rows);
+    let (mut row, mut column) = (last, start + end_index);
+    loop {
+        path.push((row, column));
+        let (window_start, _) = windows.get(row).copied().unwrap_or((0, 0));
+        let step = steps
+            .get(row)
+            .and_then(|s| s.get(column.saturating_sub(window_start)))
+            .copied()
+            .unwrap_or(3);
+        let (back_row, back_column) = match step {
+            0 => (1, 1),
+            1 => (2, 1),
+            2 => (1, 2),
+            _ => break,
+        };
+        match (row.checked_sub(back_row), column.checked_sub(back_column)) {
+            (Some(r), Some(c)) => (row, column) = (r, c),
+            _ => break,
+        }
+    }
+    path.reverse();
+    Ok(path)
+}
+
+/// The mean cost along `path`.
+fn path_cost(score: &Features, recording: &Features, path: &[(usize, usize)]) -> f32 {
+    let sum: f32 = path
+        .iter()
+        .map(|&(a, b)| cost(score, recording, a, b))
+        .sum();
+    sum / path.len().max(1) as f32
+}
+
+/// For every score frame, the recording frame it plays at (between the path's points,
+/// linearly).
+fn recording_frame_of(path: &[(usize, usize)], rows: usize) -> Vec<f64> {
+    let mut along = vec![f64::NAN; rows];
+    for &(row, column) in path {
+        if let Some(slot) = along.get_mut(row) {
+            *slot = column as f64;
+        }
+    }
+    let mut last: Option<(usize, f64)> = None;
+    for row in 0..rows {
+        let Some(&value) = along.get(row) else {
+            continue;
+        };
+        if value.is_nan() {
+            continue;
+        }
+        if let Some((from, before)) = last {
+            for gap in (from + 1)..row {
+                let fraction = (gap - from) as f64 / (row - from) as f64;
+                if let Some(slot) = along.get_mut(gap) {
+                    *slot = before + (value - before) * fraction;
+                }
+            }
+        }
+        last = Some((row, value));
+    }
+    along
+}
+
+/// Each played bar's time in the recording, increasing.
+fn bar_times(
+    sequence: &Sequence,
+    along: &[f64],
+    hop_seconds: f64,
+    columns: usize,
+) -> Vec<(usize, u64)> {
+    let lookup = |frame: f64| -> Option<f64> {
+        let low = frame.floor().max(0.0) as usize;
+        let a = *along.get(low)?;
+        let b = along.get(low + 1).copied().unwrap_or(a);
+        let value = a + (b - a) * (frame - low as f64);
+        value.is_finite().then_some(value)
+    };
+    let raw: Vec<(usize, f64, f64)> = sequence
+        .measures
+        .iter()
+        .enumerate()
+        .filter_map(|(index, span)| {
+            let score_seconds = sequence.tempo.micros_at(span.start) as f64 / 1e6;
+            let column = lookup(score_seconds / hop_seconds)?;
+            (column < columns as f64).then_some((index, score_seconds, column * hop_seconds))
+        })
+        .collect();
+    // In order, and a little apart (a frame's error could put two bars together).
+    let mut bars = Vec::with_capacity(raw.len());
+    let mut previous: Option<u64> = None;
+    for (index, _, seconds) in raw {
+        let mut micros = (seconds.max(0.0) * 1e6) as u64;
+        if let Some(previous) = previous {
+            micros = micros.max(previous + MIN_BAR_MICROS);
+        }
+        previous = Some(micros);
+        bars.push((index, micros));
+    }
+    bars
+}
+
+/// Lines each bar's notes up with the recording's onsets: the score's note starts around the
+/// bar, at the local tempo the bars give, are slid over the onset curve up to
+/// [`REFINE_SECONDS`] either way, and the bar moves to where they fit best. The chroma path
+/// finds the right place; this finds the right moment.
+fn refine(sequence: &Sequence, bars: &mut [(usize, u64)], curve: &[f32], fine_seconds: f64) {
+    let seconds = |tick: u64| sequence.tempo.micros_at(tick) as f64 / 1e6;
+    let starts: Vec<(f64, f32)> = sequence
+        .events
+        .iter()
+        .filter_map(|timed| match timed.event {
+            MidiEvent::NoteOn { velocity, .. } if velocity > 0 => {
+                Some((seconds(timed.tick), f32::from(velocity) / 127.0))
+            }
+            _ => None,
+        })
+        .collect();
+    let score_at = |index: usize| sequence.measures.get(index).map(|span| seconds(span.start));
+    let curve_at = |time: f64| -> f32 {
+        let position = time / fine_seconds;
+        if position < 0.0 {
+            return 0.0;
+        }
+        let low = position.floor() as usize;
+        let a = curve.get(low).copied().unwrap_or(0.0);
+        let b = curve.get(low + 1).copied().unwrap_or(a);
+        a + (b - a) * (position - low as f64) as f32
+    };
+    let original: Vec<(usize, u64)> = bars.to_vec();
+    for (position, bar) in bars.iter_mut().enumerate() {
+        let Some(score) = score_at(bar.0) else {
+            continue;
+        };
+        let here = bar.1 as f64 / 1e6;
+        // The local tempo on each side, from the neighbouring bars as the path placed them
+        // (a tempo change at the bar is then right on both sides).
+        let rate_to = |other: Option<&(usize, u64)>| -> Option<f64> {
+            let (index, time) = *other?;
+            let span = score_at(index)? - score;
+            (span.abs() > 1e-6)
+                .then(|| (time as f64 / 1e6 - here) / span)
+                .filter(|rate| (0.4..=2.5).contains(rate))
+        };
+        let rate_before = rate_to(position.checked_sub(1).and_then(|p| original.get(p)));
+        let rate_after = rate_to(original.get(position + 1));
+        let rate_before = rate_before.or(rate_after).unwrap_or(1.0);
+        let rate_after = rate_after.unwrap_or(rate_before);
+        let near: Vec<(f64, f32)> = starts
+            .iter()
+            .filter(|(at, _)| (score - REFINE_BEFORE..=score + REFINE_AFTER).contains(at))
+            .copied()
+            .collect();
+        if near.len() < 2 {
+            continue;
+        }
+        let steps = (REFINE_SECONDS / fine_seconds).round() as i64;
+        let fit = |shift: f64| -> f32 {
+            near.iter()
+                .map(|(at, strength)| {
+                    let rate = if *at >= score {
+                        rate_after
+                    } else {
+                        rate_before
+                    };
+                    strength * curve_at(here + shift + (at - score) * rate - ONSET_LEAD)
+                })
+                .sum()
+        };
+        let (best, best_fit) = (-steps..=steps)
+            .map(|step| {
+                let shift = step as f64 * fine_seconds;
+                (shift, fit(shift))
+            })
+            .max_by(|a, b| {
+                a.1.total_cmp(&b.1)
+                    // A tie keeps the bar nearer where it was.
+                    .then(b.0.abs().total_cmp(&a.0.abs()))
+            })
+            .unwrap_or((0.0, 0.0));
+        if best_fit > 0.0 {
+            bar.1 = ((here + best).max(0.0) * 1e6) as u64;
+        }
+    }
+    let mut previous: Option<u64> = None;
+    for bar in bars.iter_mut() {
+        if let Some(previous) = previous {
+            bar.1 = bar.1.max(previous + MIN_BAR_MICROS);
+        }
+        previous = Some(bar.1);
+    }
+}
+
+/// A radix-2 complex FFT of one power-of-two size.
+struct Fft {
+    size: usize,
+    cos: Vec<f32>,
+    sin: Vec<f32>,
+}
+
+impl Fft {
+    fn new(size: usize) -> Self {
+        let size = size.next_power_of_two().max(2);
+        let angle = |k: usize| -2.0 * std::f64::consts::PI * k as f64 / size as f64;
+        Fft {
+            size,
+            cos: (0..size / 2).map(|k| angle(k).cos() as f32).collect(),
+            sin: (0..size / 2).map(|k| angle(k).sin() as f32).collect(),
+        }
+    }
+
+    /// The forward transform of `re` + i·`im` in place (both of the planned size).
+    fn forward(&self, re: &mut [f32], im: &mut [f32]) {
+        let n = self.size;
+        if re.len() != n || im.len() != n {
+            return;
+        }
+        let bits = n.trailing_zeros();
+        for i in 0..n {
+            let j = i.reverse_bits() >> (usize::BITS - bits);
+            if j > i {
+                re.swap(i, j);
+                im.swap(i, j);
+            }
+        }
+        let mut half = 1;
+        while half < n {
+            let stride = n / (half * 2);
+            for start in (0..n).step_by(half * 2) {
+                for k in 0..half {
+                    let (Some(&wr), Some(&wi)) =
+                        (self.cos.get(k * stride), self.sin.get(k * stride))
+                    else {
+                        continue;
+                    };
+                    let (a, b) = (start + k, start + k + half);
+                    let (Some(&br), Some(&bi)) = (re.get(b), im.get(b)) else {
+                        continue;
+                    };
+                    let (Some(&ar), Some(&ai)) = (re.get(a), im.get(a)) else {
+                        continue;
+                    };
+                    let tr = br * wr - bi * wi;
+                    let ti = br * wi + bi * wr;
+                    if let (Some(x), Some(y)) = (re.get_mut(b), im.get_mut(b)) {
+                        *x = ar - tr;
+                        *y = ai - ti;
+                    }
+                    if let (Some(x), Some(y)) = (re.get_mut(a), im.get_mut(a)) {
+                        *x = ar + tr;
+                        *y = ai + ti;
+                    }
+                }
+            }
+            half *= 2;
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "align_tests.rs"]
+mod tests;
