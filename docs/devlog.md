@@ -8717,3 +8717,13 @@ saved sounds get their kind's style.
 - `gscore-cli control`/`mcp` send a relative `path` as an absolute one (the app's working
   folder is not the caller's). The MCP screenshot tool returns the PNG as an image block.
 - The automation crate's server test ends with its client (10 s to 0.3 s).
+- Live check (debug build, `--control`, one of the owner's songs, through `gscore-cli mcp`):
+  open, play bars 11-12, state with meters, screenshot (2880x1747, 570 KB, also inline as
+  an MCP image), WAV of bars 11-12 (4.5 s) and stop all answered. It found two bugs:
+  `play` set only the grid's selection, so the page dropped it on the next frame and
+  playback ran on past bar 12; and Stop with the loop on could start the loop again
+  (the player acknowledges Stop on its own thread, and the stale position past the
+  loop's end read as "the song ended there"). `play` now sets the editor's measure
+  selection too; `Playback` remembers a Stop until the next start. Recorded from the
+  speaker monitor, live playback and the offline render of bars 11-12 agree within
+  3 cents.

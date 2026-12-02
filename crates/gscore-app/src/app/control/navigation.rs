@@ -165,6 +165,15 @@ impl GuitarScoreApp {
                 string: 1,
             };
             tab.document.editor_mut().set_cursor(cursor);
+            // The editor holds the same bars: the page drops a grid selection the editor
+            // does not have (and the loop with it) on the next frame.
+            tab.document
+                .editor_mut()
+                .set_selection(Some(gscore_edit::Selection::Measures {
+                    anchor: MeasureIndex::new(selection.start()),
+                    focus: MeasureIndex::new(selection.end()),
+                    track: selection.track.map(TrackIndex::new),
+                }));
             tab.track = track.saturating_sub(1);
         }
         self.play_pause();

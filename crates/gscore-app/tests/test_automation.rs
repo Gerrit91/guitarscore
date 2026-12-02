@@ -94,6 +94,13 @@ fn an_agent_can_open_move_play_and_stop_the_running_app() {
             if played["playback"]["loop"] != true {
                 return Err(format!("the loop was not turned on: {played}"));
             }
+            // The looped bars stay selected over the next frames (the page used to drop a
+            // grid selection the editor did not share, and playback ran on past them).
+            std::thread::sleep(Duration::from_millis(100));
+            let state = client.call("app.state", json!({}))?;
+            if state["selection"]["from_measure"] != 1 || state["selection"]["to_measure"] != 2 {
+                return Err(format!("the looped bars were not kept selected: {state}"));
+            }
             client.call("stop", json!({}))?;
             let deadline = Instant::now().checked_add(Duration::from_secs(10));
             loop {
