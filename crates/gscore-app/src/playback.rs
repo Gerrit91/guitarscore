@@ -1016,6 +1016,7 @@ impl Playback {
             self.send_comp_sends();
             self.send_trims();
             self.send_loudness_gain();
+            self.send_recording();
         }
         Ok(())
     }

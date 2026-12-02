@@ -127,8 +127,8 @@ impl MediaState {
 
     /// The payload saved for this state.
     #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the sync editor (M27 step 3) writes the state")
+        all(target_arch = "wasm32", not(test)),
+        expect(dead_code, reason = "the browser links no recording yet")
     )]
     pub(crate) fn to_json(&self) -> String {
         // Serializing plain data cannot fail; an empty object reads back as the default.

@@ -8873,3 +8873,20 @@ ringing; a faster fretted top is being tried on its own branch.
   render into memory and encode as a whole. Stems stay WAV.
 - Tests: decoder (WAV stereo/mono/5.1, Ogg, broken input, limits, cancel), every export
   format decoding back to the song, an MP3 export from the app's task, a FLAC from the CLI.
+
+## 2026-12-02 — M27: a linked recording plays along
+
+- `recording_voice.rs`: the recording is a voice of the synth engine. It reads the
+  scheduler's piece time every block (the recording's time once the sequence is
+  synchronized), so seeks, loops and holds need no seek of their own; more than 40 ms off
+  it jumps with a 5 ms fade, and it fades out on pause and stop. Mixed after the tracks,
+  before meter and limiter, held back by the plugins' latency. Practice speed keeps the
+  pitch with a two-grain overlap-add whose new grain is lined up within 10 ms (WSOLA);
+  plain overlap-add made a 440 Hz sine 453 Hz at half speed. Nothing allocates or frees on
+  the audio thread.
+- App: File › Link a Recording… / Unlink the Recording (undoable). The linked file is
+  decoded on a worker, a stale decode is dropped, and volume and mute reach the engine. A
+  MIDI output cannot play it: said once.
+- Tests: pitch and level at 50/75/125 %, seek, fade, resampling, mute; the engine plays
+  pulses where the synchronized piece puts them at 100 % and 75 %; the app decodes a linked
+  file once and drops a stale result.

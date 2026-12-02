@@ -4,8 +4,8 @@ Date: 2026-12-02. Branch/worktree: `m27-play-along` (created from `main` at `b6f
 
 ## Scope of this handoff
 
-Only the headless synchronization/persistence slice is implemented. There is **no media
-playback, decoder, sync editor, browser bridge, or YouTube player yet**. The tree is intended
+Steps 1 and 2 are implemented: synchronization, persistence, decoding and native playback of
+a linked local recording. There is **no sync editor, browser bridge, or YouTube player yet**. The tree is intended
 to be a clean starting commit, not a claim that M27 is done. Read `docs/play-along.md` first,
 then `crates/gscore-play/src/sync/mod.rs` and `crates/gscore-model/src/media.rs`.
 
@@ -77,21 +77,27 @@ then `crates/gscore-play/src/sync/mod.rs` and `crates/gscore-model/src/media.rs`
   (192 kHz) while decoding; `cancel` is asked per block. Debug builds optimize craft-audio and
   craft-media (a 7.8-minute MP3: 34 s unoptimized, 0.9 s now). Try a file with
   `cargo run -p gscore-audio --example decode_recording -- FILE`.
-- Add a recording voice to the existing `SynthPlayer`/`SynthEngine`, mixed before the final
-  meter/limiter and with the same latency compensation as the score. No allocation, locking,
-  I/O, decode, or large-buffer drop in the audio callback; use the existing retirement pattern.
-- The design note proposes a two-grain overlap-add stretcher: grain size two hops, triangular
-  crossfade, source hop = output hop × practice speed. At speed 1 both reads coincide. It can
-  run without allocation and preserve pitch approximately. It still needs implementation,
-  deterministic tests, NaN/clipping/allocation checks, and the maintainer's ear at 75%.
-- Share audio-clock anchors and speed between recording and the warped sequence. Seek recording
-  to `MediaSync::media_micros_at(score_tick)` for score seeks/loops. MIDI-only main output
-  cannot support linked recording; report that built-in audio is required.
+- Done: `recording_voice.rs`, a voice of `SynthEngine` (`set_recording`,
+  `set_recording_gain`; `Command::Recording`/`RecordingGain`, a replaced clip retired as
+  `Retired::Clip`). It needs no clock of its own: each block it reads the scheduler's piece
+  time (`Scheduler::piece_micros`, which is the recording's time once the sequence is
+  synchronized, so seeks, loops and holds follow without a separate seek), jumps with a 5 ms
+  fade when more than 40 ms off, and fades out on pause/stop. Mixed after the tracks, before
+  meter and limiter, held back by the plugins' latency like the click. Practice speed: two
+  grains, 30 ms hops, triangular crossfade, new grain lined up within 10 ms (WSOLA; without
+  it a sine came out 13 Hz sharp at 50 %). At speed 1 sample for sample, no search.
+  Tests: `recording_voice_tests.rs`, `tests/test_recording.rs`. **Needs the maintainer's ear
+  at 75 %.**
+- Done (app, native): File › Link a Recording… / Unlink the Recording (one undo step each,
+  `SetSongMedia`); `app/media_recording.rs` decodes the linked file on a worker
+  (`tasks/recording.rs`), cancels a decode no longer wanted and drops a stale result by path,
+  and hands the clip and its level (volume, mute) to playback, re-sent when the synthesizer
+  restarts. With MIDI output a linked recording is reported as not heard.
 
 ### 3. File loading and sync editor
 
-- Extend `tasks.rs` with picked/decoded media events; include `TabId` + generation to discard
-  stale loads, add the picker to `answers_dialog`, and never block the UI thread.
+- Done in step 2: picked/decoded events (stale loads are dropped by path, which is all that
+  matters: one recording per open song is decoded at a time).
 - Add source/link/mute/volume controls and the waveform/marker strip under the song grid.
   Compute bounded peaks during decode. Marker drags become merged `SetSongMedia` commands;
   tap-along pins the current score beat at current media time. Share the grid's horizontal

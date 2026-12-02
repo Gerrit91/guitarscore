@@ -538,6 +538,12 @@ impl GuitarScoreApp {
                     path: Some(path),
                 } => self.use_impulse(track, kind, place, part, path),
                 Event::PickedImpulse { path: None, .. } => {}
+                #[cfg(not(target_arch = "wasm32"))]
+                Event::PickedRecording(Some(path)) => self.use_picked_recording(path),
+                #[cfg(not(target_arch = "wasm32"))]
+                Event::PickedRecording(None) => {}
+                #[cfg(not(target_arch = "wasm32"))]
+                Event::DecodedRecording { path, result } => self.recording_decoded(path, result),
                 Event::PickedBusImpulse(Some(path)) => self.use_bus_impulse(path),
                 Event::PickedBusImpulse(None) => {}
                 Event::PickedMasterImpulse {

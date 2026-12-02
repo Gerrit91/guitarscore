@@ -159,6 +159,13 @@ the written tempo. The gauge button left of it is the speed trainer: with Loop o
 raises the speed by a chosen step every few passes, up to 100, 110 or 120 %.
 Previous and next bar during a count-in count in again at the new bar.
 
+File › Link a Recording… plays a recording of the song (WAV, FLAC, MP3, Ogg, M4A and
+more) along with it through the built-in synthesizer; the song keeps the file's path, and
+File › Unlink the Recording takes it away (both can be undone). The recording follows the
+playback position and the practice speed, with its pitch kept. There is no count-in while a
+recording is linked. Placing the song's bars on the recording (sync points) comes with the
+sync editor; until then the recording starts with the song.
+
 File › Export › Audio renders the song with the chosen SoundFont as WAV (16-bit stereo,
 44.1 kHz), FLAC (lossless, 24-bit), MP3, Ogg Vorbis or M4A (AAC; the lossy formats at
 256 kbit/s, 44.1 or 48 kHz); `gscore-cli wav song.gp -o song.mp3 --soundfont FluidR3_GM.sf2`

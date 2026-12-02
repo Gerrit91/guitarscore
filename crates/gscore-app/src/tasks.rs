@@ -2,6 +2,9 @@
 //! reading and importing a file, and saving one. Each job runs on its own thread and reports back through a
 //! channel that the UI polls once per frame.
 
+#[cfg(not(target_arch = "wasm32"))]
+mod recording;
+
 #[cfg(target_arch = "wasm32")]
 use std::collections::HashMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -49,6 +52,17 @@ pub(crate) enum Event {
     /// if cancelled.
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     PickedMasterImpulse { place: usize, path: Option<PathBuf> },
+    /// The dialog for a recording to play along with closed; `None` if cancelled.
+    #[cfg(not(target_arch = "wasm32"))]
+    PickedRecording(Option<PathBuf>),
+    /// A recording was decoded, or why it could not be.
+    #[cfg(not(target_arch = "wasm32"))]
+    DecodedRecording {
+        /// The file.
+        path: PathBuf,
+        /// The recording, or why it cannot be played.
+        result: Result<Arc<gscore_audio::Recording>, String>,
+    },
     /// The export dialog closed; `None` if it was cancelled.
     PickedExport {
         /// The chosen export format.
@@ -117,6 +131,10 @@ impl Event {
     /// Whether this is the answer of a file or folder dialog (so no dialog is open any
     /// more).
     fn answers_dialog(&self) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        if matches!(self, Event::PickedRecording(_)) {
+            return true;
+        }
         matches!(
             self,
             Event::Picked { .. }

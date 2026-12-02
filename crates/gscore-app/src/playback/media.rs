@@ -5,13 +5,15 @@
 //! of order) leaves the score at its own tempo and is reported once; it never stops the
 //! song from playing.
 
+use std::sync::Arc;
+
 use gscore_model::Song;
 use gscore_play::{MediaSync, Sequence, SyncPoint};
 
 use super::Playback;
 
 /// The linked media as playback sees it.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(super) struct MediaLink {
     /// The sync points; empty when no media is linked or the link is off.
     points: Vec<SyncPoint>,
@@ -21,6 +23,22 @@ pub(super) struct MediaLink {
     problem: Option<String>,
     /// The problem last reported, so the same one is reported once.
     reported: Option<String>,
+    /// The recording the synthesizer plays along (decoded), and its level (0: muted).
+    clip: Option<Arc<gscore_audio::Clip>>,
+    gain: f32,
+}
+
+impl Default for MediaLink {
+    fn default() -> Self {
+        MediaLink {
+            points: Vec::new(),
+            sync: None,
+            problem: None,
+            reported: None,
+            clip: None,
+            gain: 1.0,
+        }
+    }
 }
 
 impl Playback {
@@ -58,6 +76,59 @@ impl Playback {
         }
         self.media.reported = Some(problem.clone());
         Some(problem)
+    }
+
+    /// Plays `clip` along with the song (`None`: no recording); kept for a synthesizer
+    /// started later. With a MIDI output there is nothing to play it: that is reported.
+    pub fn set_media_recording(&mut self, clip: Option<Arc<gscore_audio::Clip>>) {
+        let same = match (&self.media.clip, &clip) {
+            (Some(old), Some(new)) => Arc::ptr_eq(old, new),
+            (None, None) => true,
+            _ => false,
+        };
+        if same {
+            return;
+        }
+        self.media.clip = clip;
+        self.send_recording();
+        if self.media.clip.is_some() && !self.plays_recordings() {
+            self.media.problem = Some(
+                "The recording is not heard: playing along with it needs the built-in \
+                 synthesizer (Settings › Audio I/O)."
+                    .to_owned(),
+            );
+        }
+    }
+
+    /// The recording's level, 0 to 1 (0: muted).
+    pub fn set_media_gain(&mut self, gain: f32) {
+        let gain = if gain.is_finite() {
+            gain.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        if (gain - self.media.gain).abs() < f32::EPSILON {
+            return;
+        }
+        self.media.gain = gain;
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(super::Active::Synth(player)) = &self.player {
+            let _ = player.set_recording_gain(gain);
+        }
+    }
+
+    /// Whether the output can play a recording (the built-in synthesizer).
+    fn plays_recordings(&self) -> bool {
+        matches!(self.output, super::Output::Synth(_))
+    }
+
+    /// Gives the synthesizer the recording and its level (after it started, or changed).
+    pub(super) fn send_recording(&self) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(super::Active::Synth(player)) = &self.player {
+            let _ = player.set_recording(self.media.clip.clone());
+            let _ = player.set_recording_gain(self.media.gain);
+        }
     }
 
     /// Whether a fresh start is counted in: not while following media, whose time is the

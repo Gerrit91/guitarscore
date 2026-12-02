@@ -1,0 +1,276 @@
+//! The open song's linked recording (M27): linking and unlinking a file, decoding it in
+//! the background, and handing it to playback with its level.
+//!
+//! Every frame the open song's media state is compared with what playback was given (by
+//! tab and editor revision, so an unchanged song costs nothing). A different file starts a
+//! decode and cancels the one running; a decode that finishes for a file no longer wanted
+//! is dropped. A recording that cannot be read is reported once and the song plays without
+//! it: editing and the score's own playback are never held up by it.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use gscore_audio::Recording;
+use gscore_edit::Command;
+
+use super::GuitarScoreApp;
+use super::media::{MediaSource, MediaState};
+use super::tab::TabId;
+
+/// What playback was given of the open song's recording.
+#[derive(Debug, Default)]
+pub(super) struct RecordingLink {
+    /// The tab and revision last looked at.
+    synced: Option<(TabId, u64)>,
+    /// The file wanted (`None`: no recording), and what is known of it.
+    path: Option<PathBuf>,
+    loaded: Option<Arc<Recording>>,
+    /// The running decode's cancel switch.
+    decoding: Option<Arc<AtomicBool>>,
+}
+
+impl GuitarScoreApp {
+    /// Asks for a recording to link to the open song.
+    pub(super) fn link_recording(&mut self, ctx: &egui::Context) {
+        if self.document().is_none() {
+            return;
+        }
+        if let Err(error) = self.tasks.pick_recording(ctx) {
+            self.notice = Some(error);
+        }
+    }
+
+    /// Links the picked recording to the open song (one undo step), keeping its sync
+    /// points.
+    pub(super) fn use_picked_recording(&mut self, path: PathBuf) {
+        let Some(tab) = self.tabs.get(self.active) else {
+            return;
+        };
+        let mut state = MediaState::of_song(tab.document.song()).unwrap_or_default();
+        let name = path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        state.source = Some(MediaSource::Local {
+            path: path.to_string_lossy().into_owned(),
+            name,
+        });
+        state.enabled = true;
+        self.apply_command(
+            Command::SetSongMedia {
+                state: Some(state.to_json()),
+            },
+            false,
+        );
+    }
+
+    /// Takes the recording and its sync points away from the open song (one undo step).
+    pub(super) fn unlink_recording(&mut self) {
+        let linked = self
+            .tabs
+            .get(self.active)
+            .is_some_and(|tab| tab.document.song().media_state().is_some());
+        if linked {
+            self.apply_command(Command::SetSongMedia { state: None }, false);
+        }
+    }
+
+    /// Whether the open song links media.
+    pub(super) fn links_recording(&self) -> bool {
+        self.tabs
+            .get(self.active)
+            .is_some_and(|tab| MediaState::of_song(tab.document.song()).is_some())
+    }
+
+    /// Hands the open song's recording and its level to playback when the song changed
+    /// since the last look, starting a decode for a file not read yet. Call every frame.
+    pub(super) fn sync_recording(&mut self, ctx: &egui::Context) {
+        let key = self
+            .tabs
+            .get(self.active)
+            .map(|tab| (tab.id, tab.document.editor().revision()));
+        if key == self.recording.synced {
+            return;
+        }
+        self.recording.synced = key;
+        let state = self
+            .tabs
+            .get(self.active)
+            .and_then(|tab| MediaState::of_song(tab.document.song()))
+            .filter(|state| state.enabled);
+        let wanted = state.as_ref().and_then(|state| match &state.source {
+            Some(MediaSource::Local { path, .. }) if !path.is_empty() => Some(PathBuf::from(path)),
+            _ => None,
+        });
+        let gain = state
+            .as_ref()
+            .map_or(1.0, |state| if state.muted { 0.0 } else { state.volume });
+        self.playback.set_media_gain(gain);
+        if wanted == self.recording.path {
+            return;
+        }
+        if let Some(cancel) = self.recording.decoding.take() {
+            cancel.store(true, Ordering::Relaxed);
+        }
+        self.recording.path = wanted.clone();
+        self.recording.loaded = None;
+        self.playback.set_media_recording(None);
+        if let Some(path) = wanted {
+            let cancel = Arc::new(AtomicBool::new(false));
+            self.recording.decoding = Some(Arc::clone(&cancel));
+            if let Err(error) = self.tasks.decode_recording(path, cancel, ctx) {
+                self.notice = Some(error);
+            }
+        }
+    }
+
+    /// A decode finished: its recording plays if its file is still the one wanted.
+    pub(super) fn recording_decoded(
+        &mut self,
+        path: PathBuf,
+        result: Result<Arc<Recording>, String>,
+    ) {
+        if self.recording.path.as_ref() != Some(&path) {
+            return;
+        }
+        self.recording.decoding = None;
+        match result {
+            Ok(recording) => {
+                self.playback
+                    .set_media_recording(recording.clip().map(Arc::new));
+                if recording.damaged() > 0 {
+                    self.notice = Some(format!(
+                        "{}: {} damaged part(s) of the recording play as silence.",
+                        file_name(&path),
+                        recording.damaged()
+                    ));
+                }
+                self.recording.loaded = Some(recording);
+            }
+            Err(error) => {
+                self.notice = Some(format!("{}: {error}", file_name(&path)));
+            }
+        }
+    }
+
+    /// The open song's decoded recording, once read (for the sync strip's waveform).
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the sync strip (M27 step 3) shows it")
+    )]
+    pub(super) fn loaded_recording(&self) -> Option<&Arc<Recording>> {
+        self.recording.loaded.as_ref()
+    }
+}
+
+fn file_name(path: &std::path::Path) -> String {
+    path.file_name().map_or_else(
+        || path.display().to_string(),
+        |name| name.to_string_lossy().into_owned(),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use gscore_edit::Keymap;
+
+    use super::*;
+    use crate::document::Document;
+    use crate::settings::Settings;
+
+    fn app() -> (egui::Context, GuitarScoreApp) {
+        let ctx = egui::Context::default();
+        let mut app = GuitarScoreApp::with_settings(
+            &ctx,
+            None,
+            Keymap::default(),
+            None,
+            Settings::default(),
+            None,
+        );
+        let song =
+            gscore_model::testing::song(&[gscore_model::testing::GUITAR_6], 2).expect("a song");
+        app.push_tab(Document::new(
+            PathBuf::from("song.gp"),
+            song,
+            gscore_session::FileFormat::Gp,
+        ));
+        (ctx, app)
+    }
+
+    /// A short mono 16-bit WAV file.
+    fn wav() -> Vec<u8> {
+        let data: Vec<u8> = (0..4_800_i16)
+            .flat_map(|s| (s % 100).to_le_bytes())
+            .collect();
+        let mut out = Vec::new();
+        out.extend(b"RIFF");
+        out.extend((36 + data.len() as u32).to_le_bytes());
+        out.extend(b"WAVEfmt ");
+        out.extend(16_u32.to_le_bytes());
+        out.extend(1_u16.to_le_bytes());
+        out.extend(1_u16.to_le_bytes());
+        out.extend(48_000_u32.to_le_bytes());
+        out.extend(96_000_u32.to_le_bytes());
+        out.extend(2_u16.to_le_bytes());
+        out.extend(16_u16.to_le_bytes());
+        out.extend(b"data");
+        out.extend((data.len() as u32).to_le_bytes());
+        out.extend(data);
+        out
+    }
+
+    #[test]
+    fn a_linked_recording_is_decoded_once_and_a_stale_one_dropped() {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "gscore-linked-recording-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(&dir).expect("a folder");
+        let file = dir.join("take.wav");
+        std::fs::write(&file, wav()).expect("written");
+        let (ctx, mut app) = app();
+        assert!(!app.links_recording());
+        app.use_picked_recording(file.clone());
+        assert!(app.links_recording());
+        app.sync_recording(&ctx);
+        assert_eq!(app.recording.path.as_ref(), Some(&file));
+        assert!(app.recording.decoding.is_some());
+        // Nothing changed: no second decode.
+        let first = app.recording.decoding.clone();
+        app.sync_recording(&ctx);
+        assert!(Arc::ptr_eq(
+            first.as_ref().expect("decoding"),
+            app.recording.decoding.as_ref().expect("still")
+        ));
+
+        // A decode of another file (a stale one) is dropped.
+        let other = gscore_audio::decode_recording(&file, &|| false).expect("decodes");
+        app.recording_decoded(dir.join("other.wav"), Ok(Arc::new(other.clone())));
+        assert!(app.loaded_recording().is_none());
+        app.recording_decoded(file.clone(), Ok(Arc::new(other)));
+        assert!(app.loaded_recording().is_some());
+
+        // Unlinking (one undo step) forgets it and cancels nothing that runs.
+        app.unlink_recording();
+        app.sync_recording(&ctx);
+        assert!(app.recording.path.is_none() && app.loaded_recording().is_none());
+        app.apply_command(Command::Undo, false);
+        app.sync_recording(&ctx);
+        assert_eq!(app.recording.path.as_ref(), Some(&file));
+
+        // A file that cannot be read is said, and the song plays without it.
+        app.recording_decoded(file.clone(), Err("not audio".to_owned()));
+        assert!(
+            app.notice
+                .as_deref()
+                .is_some_and(|n| n.contains("take.wav"))
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
