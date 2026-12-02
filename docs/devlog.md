@@ -8740,3 +8740,25 @@ now weights partial `n` by `1 / n⁴`: partials 2-8 lie within 2 cents of their 
 low A, E and A strings open and at fret 8 (new test); the high ones stretch less than asked.
 The palm mute's highs above 3 kHz moved by about 2 dB (its test's window 6 to 7 dB). Owner:
 "definitely better".
+
+## 2026-12-02 — Tuning audit; drop strings take the take nearest their pitch
+
+`cargo run --release -p gscore-guitar --example tuning_audit [-- SET ...]` renders every
+pluck set (and the computed strike) on its standard strings and the lower strings of drop
+tunings, frets 0-15, two strengths, struck as playback strikes it, and measures in cents the
+attack's first 120 ms against the same note ringing (partial by partial, by power) and the
+ringing note's fundamental and heard pitch (partials 1-6 by power against `n` times the
+nominal pitch); `AUDIT_ALL=1` lists every note. Every fundamental is within 0.4 cents.
+
+A note on a string the set does not have (a drop A or B, a bass's low A) took the take at
+its fret number on the nearest string: a drop A's 10th fret (G2) took the low E's 12th-fret
+take (E3) slowed down 9 semitones. It now takes the fret of the same pitch on that string;
+the attacks on the drop strings against their string: steel pick mean 9.9 to 4.7 cents (max
+28 to 17), nylon fingers 5.4 to 2.3, electric 3.9 to 2.8.
+
+Open, from the audit: the electric's drop strings ring with a heard pitch more than 5 cents
+sharp on 49 of 73 notes (up to 28 at fret 15; the fretted stiffness cap is the bass's E at
+its 12th fret, 2.6 times the guitar's); hard takes slowed down (open notes below the set's
+lowest string) start up to 15 cents sharp, their pick's pitch glide stretched in time; a few
+bass takes lie 10-20 cents off at borrowed frets. A constant retune of each take measured at
+its own fret changed nothing (the takes are in tune there) and was dropped.

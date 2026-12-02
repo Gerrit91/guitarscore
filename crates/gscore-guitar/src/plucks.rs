@@ -861,16 +861,14 @@ impl PluckBank {
         } else {
             return None;
         };
-        let string = self.strings.iter().min_by(|a, b| {
-            let distance = |s: &BankString| (s.open / open).ln().abs();
-            distance(a).total_cmp(&distance(b))
-        })?;
+        let string = self.nearest_string(open)?;
         let velocity = if velocity.is_finite() {
             velocity.clamp(0.0, 1.0)
         } else {
             0.0
         };
-        let (nearest_fret, recorded_velocity, pluck) = Self::take_for(string, fret, velocity)?;
+        let on_string = Self::fret_on(string, open, fret);
+        let (nearest_fret, recorded_velocity, pluck) = Self::take_for(string, on_string, velocity)?;
         let semitones = f32::from(fret) - f32::from(nearest_fret);
         let speed = open / string.open * (semitones / 12.0).exp2();
         Some((
@@ -878,6 +876,38 @@ impl PluckBank {
             self.amplitude(pluck, *recorded_velocity, velocity),
             speed,
         ))
+    }
+
+    /// The set's string nearest (by open pitch) to a string open at `open` Hz.
+    fn nearest_string(&self, open: f32) -> Option<&BankString> {
+        self.strings.iter().min_by(|a, b| {
+            let distance = |s: &BankString| (s.open / open).ln().abs();
+            distance(a).total_cmp(&distance(b))
+        })
+    }
+
+    /// The fret of `string` that plays the pitch of `fret` on a string open at `open` Hz:
+    /// the fret itself on one of the set's own strings, and on a string the set does not
+    /// have (a drop tuning's low A or B, a bass's low A) the fret of the same pitch, at
+    /// least the open string. Taken by its fret number, a drop A's 10th fret (G2) took the
+    /// low E's 12th-fret take (E3) slowed down 9 semitones, and its attack (the pick's
+    /// sound and the take's own pitch glide, stretched to 1.7 times its length) lay up to
+    /// 34 cents sharp of the note (2026-12-02, the tuning audit).
+    fn fret_on(string: &BankString, open: f32, fret: u8) -> u8 {
+        let shift = 12.0 * (open / string.open).log2();
+        let at = (f32::from(fret) + shift).round();
+        if at.is_finite() {
+            at.clamp(0.0, f32::from(u8::MAX)) as u8
+        } else {
+            fret
+        }
+    }
+
+    /// [`PluckBank::tone`]'s fret for a note at `fret` on a string open at `open` Hz: the
+    /// fret of the set's string whose takes [`PluckBank::choose`] chooses from.
+    pub fn fret_for(&self, open: f32, fret: u8) -> u8 {
+        self.nearest_string(open)
+            .map_or(fret, |string| Self::fret_on(string, open, fret))
     }
 
     /// The take of `string` for a note at `fret` played at `velocity`: of the nearest fret
@@ -1257,6 +1287,34 @@ mod tests {
         let mut truncated = file.encode();
         truncated.truncate(truncated.len() - 3);
         assert!(PluckFile::decode(&truncated).is_none());
+    }
+
+    #[test]
+    fn a_drop_string_takes_the_take_nearest_its_pitch() {
+        // 2026-12-02 (the tuning audit): a drop A's 10th fret (G2) took the low E's
+        // 12th-fret take (E3) slowed down 9 semitones, its attack 34 cents sharp of the
+        // string. Taken by pitch, every note of a drop A or B from the low E's pitch up
+        // is at most a few semitones from its take (the set's takes lie at frets 0, 5 and
+        // 12, and its open low E's are rough at this strength, so fret 5 stands in; the
+        // notes below the low E can only take one slowed down).
+        let bank = PluckBank::load(PluckSet::SteelPick, 48_000).unwrap();
+        let low_e = 440.0 * ((40.0 - 69.0) / 12.0_f32).exp2();
+        for key in [33_u8, 35] {
+            let open = 440.0 * ((f32::from(key) - 69.0) / 12.0_f32).exp2();
+            let below = 12.0 * (low_e / open).log2();
+            for fret in (below.round() as u8)..=15 {
+                let (_, _, speed) = bank.choose(open, fret, 0.8).unwrap();
+                let semitones = (12.0 * speed.log2()).abs();
+                let most = 5.1;
+                assert!(
+                    semitones <= most,
+                    "key {key} fret {fret}: the take is {semitones:.1} semitones away"
+                );
+            }
+            // On its own strings, a note keeps its fret's takes.
+            assert_eq!(bank.fret_for(low_e, 7), 7);
+            assert_eq!(bank.fret_for(open, 10), 10 - below.round() as u8);
+        }
     }
 
     #[test]

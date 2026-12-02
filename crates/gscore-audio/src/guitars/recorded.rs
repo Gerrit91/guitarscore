@@ -108,7 +108,7 @@ impl Recorded {
         }?;
         // Evened along the fretboard: a take borrowed for another fret as bright as that
         // fret should be (see [`PluckBank::tone`]).
-        let tone = bank.tone(fret, velocity, pluck, speed);
+        let tone = bank.tone(bank.fret_for(open, fret), velocity, pluck, speed);
         Some((pluck, amplitude, speed, tone))
     }
 
