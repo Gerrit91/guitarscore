@@ -8727,3 +8727,16 @@ saved sounds get their kind's style.
   selection too; `Playback` remembers a Stop until the next start. Recorded from the
   speaker monitor, live playback and the offline render of bars 11-12 agree within
   3 cents.
+
+## 2026-12-02 — Low partials stretched as far as asked
+
+The owner heard farewell bar 10 (drop A: F on the 6th string's 8th fret, C on the 5th's, open
+A) out of tune with the modelled guitars under distortion; with MIDI guitars, or only the
+modelled bass, it was in tune. The fundamentals were exact; the overtones were stretched
+further than the inharmonicity asked: the stiffness allpasses' coefficient was fitted evenly
+over 16 partials, which one coefficient cannot follow, so partials 2-8 came out up to 1.5
+times as stretched (drop A fret 8: 4th partial +15 cents for +9, 8th +48 for +36). The fit
+now weights partial `n` by `1 / n⁴`: partials 2-8 lie within 2 cents of their target on the
+low A, E and A strings open and at fret 8 (new test); the high ones stretch less than asked.
+The palm mute's highs above 3 kHz moved by about 2 dB (its test's window 6 to 7 dB). Owner:
+"definitely better".
