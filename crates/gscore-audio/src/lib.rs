@@ -47,6 +47,9 @@ pub use stem_names::{BUS_STEM_NAMES, stem_names};
 mod output_device;
 #[cfg(not(target_arch = "wasm32"))]
 mod plugin_block;
+// The recording played along with, as a voice of the synth engine (M27).
+mod recording_voice;
+pub use recording_voice::Clip;
 // Audio export in FLAC, MP3, Ogg Vorbis and M4A (craft-audio's encoders) besides WAV.
 mod audio_file;
 pub use audio_file::AudioFileFormat;

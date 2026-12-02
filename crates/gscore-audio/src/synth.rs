@@ -37,6 +37,8 @@ pub(crate) enum Retired {
     Bus(Box<Chain>),
     #[allow(dead_code)]
     Instrument(Box<Player>),
+    #[allow(dead_code)]
+    Clip(Arc<crate::Clip>),
 }
 
 /// Frames rendered between two looks at the schedule.
@@ -139,6 +141,9 @@ pub struct SynthEngine {
     guitars: Guitars,
     /// The plugin instruments, for tracks the app gave one.
     instruments: Instruments,
+    /// The recording played along with (M27), and its hold for the plugins' latency.
+    recording: crate::recording_voice::RecordingVoice,
+    recording_delay: crate::compensation::Delay,
     /// Every track's strip: chain, fader, pan, sends; the buses and the meters.
     mixer: Mixer,
     /// Keeps the finished mix below full scale (instead of the device clipping it).
@@ -183,6 +188,8 @@ impl SynthEngine {
             click_delay: crate::compensation::Delay::default(),
             guitars: Guitars::new(sample_rate),
             instruments: Instruments::new(),
+            recording: crate::recording_voice::RecordingVoice::new(sample_rate),
+            recording_delay: crate::compensation::Delay::default(),
             mixer: Mixer::new(sample_rate),
             limiter: Limiter::new(sample_rate),
             drums_for: 0,
@@ -406,6 +413,17 @@ impl SynthEngine {
         self.mixer.set_loudness_gain(db, glide);
     }
 
+    /// Plays `clip` along with the song where the piece is (`None`: none). Returns the clip
+    /// it replaces, so an audio callback can hand it elsewhere to be freed.
+    pub fn set_recording(&mut self, clip: Option<Arc<crate::Clip>>) -> Option<Arc<crate::Clip>> {
+        self.recording.set_clip(clip)
+    }
+
+    /// The recording's level, 0 to 1 (0: muted).
+    pub fn set_recording_gain(&mut self, gain: f32) {
+        self.recording.set_gain(gain);
+    }
+
     /// Mutes or unmutes `part` of the song's drum track `track`, heard at once.
     pub fn set_part_mute(&mut self, track: usize, part: usize, muted: bool) {
         self.mixer.set_part_mute(track, part, muted);
@@ -601,6 +619,13 @@ impl SynthEngine {
             Command::Instrument(track, player) => {
                 return self.set_instrument(track, player).map(Retired::Instrument);
             }
+            Command::Recording(clip) => {
+                return self.recording.set_clip(clip).map(Retired::Clip);
+            }
+            Command::RecordingGain(gain) => {
+                self.recording.set_gain(gain);
+                return None;
+            }
             _ => {}
         }
         let now = self.now();
@@ -734,8 +759,31 @@ impl SynthEngine {
                 instruments: &self.instruments,
             };
             self.mixer.mix(frames, &sources, &self.synth, l, r);
-            // The click, as late as the mix (a plugin's latency holds every track back).
+            // The recording and the click, as late as the mix (a plugin's latency holds
+            // every track back).
             let latency = self.mixer.latency();
+            if self.recording.has_clip() {
+                let piece = self.transport.piece_micros(now);
+                let speed = self.transport.tempo_scale();
+                if latency == 0 && !self.recording_delay.holds(BLOCK) {
+                    self.recording.render(piece, speed, l, r);
+                } else {
+                    let mut rec_left = [0.0_f32; BLOCK];
+                    let mut rec_right = [0.0_f32; BLOCK];
+                    if let (Some(rl), Some(rr)) =
+                        (rec_left.get_mut(..frames), rec_right.get_mut(..frames))
+                    {
+                        self.recording.render(piece, speed, rl, rr);
+                        self.recording_delay.process(rl, rr, latency);
+                        for (out, sample) in l.iter_mut().zip(rl.iter()) {
+                            *out += sample;
+                        }
+                        for (out, sample) in r.iter_mut().zip(rr.iter()) {
+                            *out += sample;
+                        }
+                    }
+                }
+            }
             if latency == 0 && !self.click_delay.holds(BLOCK) {
                 self.click.add(l, r);
             } else {

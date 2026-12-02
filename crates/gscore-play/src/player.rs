@@ -219,16 +219,26 @@ impl Scheduler {
         self.anchor(self.position, elapsed_micros);
     }
 
+    /// Where the piece is at `elapsed_micros` on the backend's clock, in microseconds of
+    /// its tempo map (holds included, the tempo scale applied): the time of a recording the
+    /// sequence was synchronized to. Unlike [`Self::position`], it moves during a hold.
+    pub fn piece_micros(&self, elapsed_micros: u64) -> u64 {
+        let played = elapsed_micros.saturating_sub(self.anchor_micros);
+        let piece = (played as f64 * f64::from(self.tempo_scale)) as u64;
+        self.sequence
+            .tempo
+            .micros_at(self.anchor_tick)
+            .saturating_add(piece)
+    }
+
     /// The events due at `elapsed_micros` on the backend's clock, in order; the position
     /// moves there.
     pub fn advance(&mut self, elapsed_micros: u64) -> &[TimedEvent] {
-        let played = elapsed_micros.saturating_sub(self.anchor_micros);
         // Scaled time: at scale 2, one real microsecond is two microseconds of the piece.
-        let piece_micros = (played as f64 * f64::from(self.tempo_scale)) as u64;
-        let tempo = &self.sequence.tempo;
-        let start = tempo.micros_at(self.anchor_tick);
-        let tick = tempo
-            .tick_at(start.saturating_add(piece_micros))
+        let tick = self
+            .sequence
+            .tempo
+            .tick_at(self.piece_micros(elapsed_micros))
             .min(self.sequence.end);
         self.position = self.position.max(tick);
         let first = self.next;
@@ -362,6 +372,8 @@ mod tests {
         assert!(!scheduler.finished());
         assert!(scheduler.advance(5_500_000).is_empty());
         assert!(scheduler.finished());
+        // The piece's clock: the anchor's time plus the scaled time since.
+        assert_eq!(scheduler.piece_micros(5_100_000), 1_000_000 + 200_000);
         scheduler.set_tempo_scale(f32::NAN, 0);
         let _ = scheduler.seek(u64::MAX, 0);
         assert!(

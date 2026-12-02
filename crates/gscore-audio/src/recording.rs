@@ -122,6 +122,11 @@ impl Recording {
     pub fn damaged(&self) -> u64 {
         self.damaged
     }
+
+    /// The samples as a clip for the synth engine (shares them, copies nothing).
+    pub fn clip(&self) -> Option<crate::Clip> {
+        crate::Clip::new(self.sample_rate, self.channels, Arc::clone(&self.samples))
+    }
 }
 
 /// Decodes the recording at `path`. `cancel` is asked between blocks.

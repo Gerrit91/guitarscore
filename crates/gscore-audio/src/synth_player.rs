@@ -435,6 +435,18 @@ impl SynthPlayer {
         self.send(Command::LoudnessGain(db))
     }
 
+    /// Plays `clip` along with the song where the piece is (`None`: no recording). The
+    /// sequence must be synchronized to it (`gscore_play::MediaSync`); its tempo map is the
+    /// recording's time. The clip replaced is freed off the audio thread.
+    pub fn set_recording(&self, clip: Option<Arc<crate::Clip>>) -> Result<(), PlayError> {
+        self.send(Command::Recording(clip))
+    }
+
+    /// The recording's level, 0 to 1 (0: muted).
+    pub fn set_recording_gain(&self, gain: f32) -> Result<(), PlayError> {
+        self.send(Command::RecordingGain(gain))
+    }
+
     /// Gives `part` of the song's drum track `track` the chain `spec` with `settings`,
     /// prepared on the synth's own thread, then heard. An empty chain removes it.
     pub fn set_part_chain(
