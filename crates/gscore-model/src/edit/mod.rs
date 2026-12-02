@@ -190,6 +190,8 @@ enum ChangeKind {
     /// The song-wide sound state (GuitarScore's opaque payload: the mixer's buses, ...)
     /// changed.
     SongSoundState { previous: Option<String> },
+    /// The recording/video source and its sync points changed.
+    SongMediaState { previous: Option<String> },
     /// The score views changed; `previous` is the whole list.
     ScoreViews {
         previous: Vec<crate::score_views::StoredView>,
@@ -463,7 +465,8 @@ impl Change {
             | ChangeKind::TrackShortName { previous, .. } => previous.len(),
             ChangeKind::TrackSymbol { previous, .. } => previous.as_ref().map_or(0, String::len),
             ChangeKind::TrackSoundState { previous, .. }
-            | ChangeKind::SongSoundState { previous } => previous.as_ref().map_or(0, String::len),
+            | ChangeKind::SongSoundState { previous }
+            | ChangeKind::SongMediaState { previous } => previous.as_ref().map_or(0, String::len),
             ChangeKind::TrackRemoved { track, .. } => track_size(track),
             ChangeKind::TrackProgram {
                 previous,
@@ -827,6 +830,10 @@ impl Song {
             }),
             ChangeKind::SongSoundState { previous } => {
                 self.replace_sound_state(previous.clone());
+                Ok(())
+            }
+            ChangeKind::SongMediaState { previous } => {
+                self.replace_media_state(previous.clone());
                 Ok(())
             }
             ChangeKind::ScoreViews { previous } => {

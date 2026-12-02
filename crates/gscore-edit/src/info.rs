@@ -554,6 +554,23 @@ pub(crate) const SET_SONG_SOUND: CommandInfo = CommandInfo {
     params: &[SONG_SOUND_STATE],
 };
 
+const SONG_MEDIA_STATE: ParamInfo = ParamInfo {
+    name: "state",
+    required: true,
+    default: None,
+    help: "GuitarScore's recording/video source and sync points (an opaque payload), or \
+           `none` to clear them",
+};
+
+pub(crate) const SET_SONG_MEDIA: CommandInfo = CommandInfo {
+    id: "set_song_media",
+    aliases: &[],
+    label: "Set the linked media state",
+    help: "Sets GuitarScore's own recording/video source, volume and score sync points; the \
+           app saves them in the song's notes block.",
+    params: &[SONG_MEDIA_STATE],
+};
+
 pub(crate) const SET_TRACK_VOLUME: CommandInfo = CommandInfo {
     id: "set_track_volume",
     aliases: &[],
@@ -1217,6 +1234,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     SET_TRACK_SYMBOL,
     SET_TRACK_SOUND,
     SET_SONG_SOUND,
+    SET_SONG_MEDIA,
     SET_TRACK_VOLUME,
     SET_TRACK_PAN,
     SET_TRACK_REVERB,

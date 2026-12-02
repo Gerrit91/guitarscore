@@ -1,0 +1,79 @@
+//! Embedded backing audio and GP8 synchronization data.
+//!
+//! The types here keep the `gscore-gp` model behind the document boundary. GuitarScore's own,
+//! editable media state is an opaque JSON payload on [`crate::Song`], just like its sound state.
+
+use crate::song::Song;
+
+/// A GP8 `SyncPoint` automation: a place in the score pinned to an audio frame.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EmbeddedSyncPoint {
+    /// The automation's zero-based bar (`<Bar>`).
+    pub bar: i32,
+    /// Its fraction through that bar (`<Position>`, normally 0 to 1).
+    pub position: f32,
+    /// The master-bar index used for synchronization (it supersedes the outer `bar`).
+    pub bar_index: i32,
+    /// Which played occurrence of the bar, zero for its first pass.
+    pub bar_occurrence: i32,
+    /// Guitar Pro's modified tempo at the anchor, when present.
+    pub modified_tempo: Option<f64>,
+    /// The written tempo at the anchor, when present.
+    pub original_tempo: Option<f64>,
+    /// Absolute frame in the backing audio; divide by its sample rate for seconds.
+    pub frame_offset: Option<i64>,
+}
+
+/// Backing audio embedded in a GP8 file.
+#[derive(Debug, Clone, Copy)]
+pub struct EmbeddedAudio<'a> {
+    /// The encoded audio bytes (for example Ogg Vorbis or MP3).
+    pub bytes: &'a [u8],
+    /// Their asset path inside the GP archive, when the file carried one.
+    pub asset_path: Option<&'a str>,
+    /// Whether the backing track is enabled (true when the file does not say).
+    pub enabled: bool,
+    /// Signed padding in 44,100 Hz frames, subtracted from sync-point frame offsets.
+    pub frame_padding: i64,
+}
+
+impl Song {
+    /// Backing audio embedded in the opened GP8 file, if there is any.
+    pub fn embedded_audio(&self) -> Option<EmbeddedAudio<'_>> {
+        let inner = self.inner();
+        Some(EmbeddedAudio {
+            bytes: inner.backing_track_audio.as_deref()?,
+            asset_path: inner.backing_track_audio_path.as_deref(),
+            enabled: inner.backing_track_enabled.unwrap_or(true),
+            frame_padding: inner.backing_track_frame_padding,
+        })
+    }
+
+    /// GP8's score-to-audio anchors, in file order. Invalid values are left for
+    /// `gscore-play` to reject when a map is built; opening and editing stay available.
+    pub fn embedded_sync_points(&self) -> impl Iterator<Item = EmbeddedSyncPoint> + '_ {
+        self.inner()
+            .sync_points
+            .iter()
+            .map(|point| EmbeddedSyncPoint {
+                bar: point.bar,
+                position: point.position,
+                bar_index: point.bar_index,
+                bar_occurrence: point.bar_occurrence,
+                modified_tempo: point.modified_tempo,
+                original_tempo: point.original_tempo,
+                frame_offset: point.frame_offset,
+            })
+    }
+
+    /// GuitarScore's own editable media state (source, volume and sync points), an opaque
+    /// payload saved in the song's GuitarScore notes block rather than a Guitar Pro field.
+    pub fn media_state(&self) -> Option<&str> {
+        self.media_state.as_deref()
+    }
+
+    /// Replaces the media state and returns the previous one for undo.
+    pub(crate) fn replace_media_state(&mut self, state: Option<String>) -> Option<String> {
+        std::mem::replace(&mut self.media_state, state)
+    }
+}

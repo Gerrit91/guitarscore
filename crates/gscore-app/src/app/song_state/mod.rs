@@ -49,6 +49,9 @@ pub(crate) struct SongState {
     /// The song's score views (see [`gscore_model::ScoreView`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub views: Vec<ViewState>,
+    /// The linked recording/video and its sync points, serialized by `app::media`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub media: Option<String>,
 }
 
 /// One score view in the block: its name, whether empty staves are hidden, and its tracks
@@ -453,21 +456,24 @@ impl SongState {
         self.tracks.iter().find(|state| state.track == track)
     }
 
-    /// The state of `tracks`, `buses` and `views`, or `None` when nothing needs keeping.
+    /// The state of `tracks`, `buses`, `views` and linked `media`, or `None` when empty.
     pub(crate) fn new(
         tracks: Vec<TrackState>,
         buses: Buses,
         views: Vec<ViewState>,
+        media: Option<String>,
     ) -> Option<Self> {
         let tracks: Vec<TrackState> = tracks
             .into_iter()
             .filter(|track| !track.sound.is_default())
             .collect();
-        (!tracks.is_empty() || !buses.is_default() || !views.is_empty()).then_some(SongState {
-            tracks,
-            buses,
-            views,
-        })
+        (!tracks.is_empty() || !buses.is_default() || !views.is_empty() || media.is_some())
+            .then_some(SongState {
+                tracks,
+                buses,
+                views,
+                media,
+            })
     }
 
     /// Writes the state into `song`: each track's entry on the track it belongs to (see
@@ -485,6 +491,9 @@ impl SongState {
         }
         if let Some(json) = self.buses.json() {
             let _ = song.set_sound_state(Some(json));
+        }
+        if let Some(media) = &self.media {
+            let _ = song.set_media_state(Some(media.clone()));
         }
         self.apply_views(song);
     }
@@ -727,7 +736,7 @@ mod tests {
 
     /// The state of `tracks`, with no song-wide buses (most tests).
     fn state_of(tracks: Vec<TrackState>) -> Option<SongState> {
-        SongState::new(tracks, Buses::default(), Vec::new())
+        SongState::new(tracks, Buses::default(), Vec::new(), None)
     }
 
     fn tone() -> PresetTone {
@@ -773,7 +782,7 @@ mod tests {
                 }
             })
             .collect();
-        SongState::new(tracks, Buses::default(), Vec::new()).expect("tracks have state")
+        SongState::new(tracks, Buses::default(), Vec::new(), None).expect("tracks have state")
     }
 
     /// A song of named guitar tracks.
@@ -817,8 +826,13 @@ mod tests {
             },
         ];
         let _ = song.set_score_views(&views).expect("views");
-        let state = SongState::new(Vec::new(), Buses::default(), ViewState::of_song(&song))
-            .expect("the views are kept");
+        let state = SongState::new(
+            Vec::new(),
+            Buses::default(),
+            ViewState::of_song(&song),
+            None,
+        )
+        .expect("the views are kept");
         let notes = encode(Vec::new(), Some(&state));
         let (_, back) = split(notes);
         let back = back.expect("the state is read");
@@ -928,8 +942,8 @@ mod tests {
             chorus: Some(ChorusBus::default()),
             master: Some(master),
         };
-        let state =
-            SongState::new(Vec::new(), buses.clone(), Vec::new()).expect("the buses are kept");
+        let state = SongState::new(Vec::new(), buses.clone(), Vec::new(), None)
+            .expect("the buses are kept");
         let notes = encode([], Some(&state));
         assert!(!notes.is_empty());
         let (kept, back) = split(notes);
@@ -945,7 +959,7 @@ mod tests {
             master: None,
         };
         let state =
-            SongState::new(Vec::new(), only.clone(), Vec::new()).expect("the reverb is kept");
+            SongState::new(Vec::new(), only.clone(), Vec::new(), None).expect("the reverb is kept");
         assert_eq!(state.buses, only);
 
         // Applying the state gives the song its own buses (the model's payload).
@@ -955,7 +969,27 @@ mod tests {
         assert_eq!(Buses::of_song(&song), only);
 
         // Buses alone are enough for a state; when everything is default there is none.
-        assert!(SongState::new(Vec::new(), Buses::default(), Vec::new()).is_none());
+        assert!(SongState::new(Vec::new(), Buses::default(), Vec::new(), None).is_none());
+    }
+
+    #[test]
+    fn linked_media_travels_in_the_block() {
+        let payload = r#"{"source":"recording.wav","volume":0.8,"points":[{"measure":0,"beat":0,"media_micros":12000000}]}"#;
+        let state = SongState::new(
+            Vec::new(),
+            Buses::default(),
+            Vec::new(),
+            Some(payload.to_owned()),
+        )
+        .expect("media alone is a state");
+        let notes = encode(Vec::new(), Some(&state));
+        let (_, back) = split(notes);
+        let back = back.expect("the media state reads");
+        assert_eq!(back.media.as_deref(), Some(payload));
+
+        let mut song = Song::default();
+        back.apply_to_song(&mut song);
+        assert_eq!(song.media_state(), Some(payload));
     }
 
     #[test]
@@ -1085,6 +1119,7 @@ mod tests {
             }],
             Buses::default(),
             Vec::new(),
+            None,
         )
         .expect("a state");
         let song = song.with_notes(encode(Vec::new(), Some(&state)));
@@ -1138,6 +1173,7 @@ mod tests {
                 }],
                 Buses::default(),
                 Vec::new(),
+                None,
             )
             .expect("a state");
             let song = song.with_notes(encode(Vec::new(), Some(&state)));

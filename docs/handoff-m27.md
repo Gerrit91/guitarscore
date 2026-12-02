@@ -1,0 +1,128 @@
+# M27 handoff: play along with a recording or a video
+
+Date: 2026-12-02. Branch/worktree: `m27-play-along` (created from `main` at `b6f8b77a`).
+
+## Scope of this handoff
+
+Only the headless synchronization/persistence slice is implemented. There is **no media
+playback, decoder, sync editor, browser bridge, or YouTube player yet**. The tree is intended
+to be a clean starting commit, not a claim that M27 is done. Read `docs/play-along.md` first,
+then `crates/gscore-play/src/sync/mod.rs` and `crates/gscore-model/src/media.rs`.
+
+## Landed in this slice
+
+- `gscore_play::MediaSync`: validated tick/media anchors, forward and reverse time conversion,
+  and `synchronize(&Sequence)` to retime both notes and cursor. Written tempo changes and
+  holds retain their proportions within each anchored segment. Rounding corrections at anchors
+  prevent cumulative drift. An implicit `(0, 0)` anchor is added if the first anchor is later.
+- User `SyncPoint` (measure, beat, media microseconds) and lower-level `TickAnchor`; GP8 repeat
+  occurrence and bar-fraction conversion. GP8 uses nested `BarIndex`, and
+  `(FrameOffset - FramePadding) / 44_100`, not the recording's own sample rate.
+- `gscore-model` exposes embedded audio and GP8 points without leaking `gscore-gp` types.
+  `gscore-gp` now reads backing-track `Enabled` and `FramePadding` while preserving the whole
+  raw element as before.
+- Separate opaque per-song media JSON on `Song`, with a 1 MiB bound and undo data.
+  `Command::SetSongMedia` (`set_song_media state=...`) is registered for CLI scripts and
+  `panic_hunt`, merges continuous edits, and round-trips through the existing checksummed
+  GuitarScore notes block via `SongState.media`.
+- Tests: anchor inversion, offsets, tempo changes/holds, tail continuation, malformed anchors,
+  GP8 nested bar/repeat/44.1 kHz/padding conversion, sequence retiming, command apply/undo and
+  parsing, app state persistence, and GP8 backing settings round-trip.
+
+## Maintainer decisions (2026-12-02)
+
+1. **No new decoder dependency now.** Desktop supports only the existing WAV/Ogg route; do
+   not add Symphonia. The maintainer expects the future craft-libs evaluation (M26) may help with
+   MP3/FLAC/M4A/AIFF. Unsupported codecs must produce an actionable error, not fail the song.
+2. **YouTube is media-only.** Use the official visible IFrame player, never download/extract
+   media or a waveform, and mute synthesized tab tracks during YouTube-linked playback. Local
+   recordings are intended to mix recording + tab. Query actual available playback rates;
+   75% is not guaranteed for every video.
+
+## Next implementation steps
+
+### 1. Typed app state and sequence integration
+
+- Add an app-owned serializable `MediaState` (source, enabled/muted, volume, points) with
+  sanitization and version-tolerant defaults. The model deliberately stores only opaque JSON.
+- Consider adding repeat `occurrence` to the user `SyncPoint` before freezing its JSON; GP8
+  conversion already supports occurrences, user points currently select the first occurrence.
+- In `Playback::build_sequence` (`crates/gscore-app/src/playback.rs`), build the ordinary full
+  sequence, apply `MediaSync::synchronize`, then route main/MIDI-out sequences so all inherit
+  the same tempo map. Rebuild on score or marker changes.
+- Add a dedicated `EditEffect::MediaState` in `app/editing.rs`. Today the new command falls
+  through `Other`/`song_changed`, which would stop playback. Media edits must rebuild/reanchor
+  without an avoidable stop; undo/redo must resynchronize the backend too.
+- Disable count-in for linked media or start recording exactly at `Lead::passed`; do not let
+  previews/monitor excerpts advance recording transport.
+
+### 2. Native local recording (WAV/Ogg)
+
+- Put bounded decode code in `gscore-audio` (reuse `lewton`; generalize WAV parsing rather
+  than using the six-second, normalizing impulse-response reader). Decode off UI/audio threads,
+  cap bytes/channels/rate/frames and fuzz malformed input. Keep MP3/FLAC/M4A unsupported until
+  the maintainer's craft-libs decision.
+- Add a recording voice to the existing `SynthPlayer`/`SynthEngine`, mixed before the final
+  meter/limiter and with the same latency compensation as the score. No allocation, locking,
+  I/O, decode, or large-buffer drop in the audio callback; use the existing retirement pattern.
+- The design note proposes a two-grain overlap-add stretcher: grain size two hops, triangular
+  crossfade, source hop = output hop × practice speed. At speed 1 both reads coincide. It can
+  run without allocation and preserve pitch approximately. It still needs implementation,
+  deterministic tests, NaN/clipping/allocation checks, and the maintainer's ear at 75%.
+- Share audio-clock anchors and speed between recording and the warped sequence. Seek recording
+  to `MediaSync::media_micros_at(score_tick)` for score seeks/loops. MIDI-only main output
+  cannot support linked recording; report that built-in audio is required.
+
+### 3. File loading and sync editor
+
+- Extend `tasks.rs` with picked/decoded media events; include `TabId` + generation to discard
+  stale loads, add the picker to `answers_dialog`, and never block the UI thread.
+- Add source/link/mute/volume controls and the waveform/marker strip under the song grid.
+  Compute bounded peaks during decode. Marker drags become merged `SetSongMedia` commands;
+  tap-along pins the current score beat at current media time. Share the grid's horizontal
+  scrolling if practical.
+- Poll media before loop/end handling and `follow_playback`. Linked position/display position
+  use `MediaSync::tick_at(media_clock)`. Keep user seek (score + media) separate from sparse
+  score-only drift correction; seeking silences notes, so never correct every frame.
+- Browser picked files cannot be reopened by path. Decide whether to ask for the file again or
+  add a separately bounded IndexedDB media store; do not put recording bytes in SongState or
+  the existing small recent-song store.
+
+### 4. Browser local media and YouTube
+
+- Implement local media with `HTMLAudioElement` (`playbackRate`, `preservesPitch`) beside the
+  existing AudioWorklet. Reuse `globalThis.guitarscoreAudio` where useful. Poll roughly every
+  50 ms, drive cursor through the inverse map, and only correct score drift beyond a deadband.
+- Add the bridge to `web/`, `xtask/src/web.rs`, and `web/sw.js`; revoke object URLs and handle
+  `play()` promise rejection visibly. Run `cargo xtask web --smoke`.
+- YouTube: official IFrame API only, visible player beside (never under) egui controls, pause
+  when hidden, handle unavailable rates/errors/deferred initial seek. No waveform or caching.
+  Desktop gets an actionable browser-build route, not a new `wry` dependency.
+
+## Verification still required
+
+- Final gate for this slice: `cargo xtask ci` green (including workspace tests, clippy,
+  layers and wasm) and `cargo xtask corpus` green: 6 GP7 files re-saved, 0 new losses and
+  0 known outstanding losses.
+- Run `cargo test -p gscore-edit --test panic_hunt` after changing commands and
+  `cargo xtask layers` after touching core crates. Browser integration requires the web smoke
+  test. UI changes need offscreen snapshots inspected visually.
+- `cargo xtask corpus` is required because `gscore-gp`/`gscore-model` changed. Real GP8 files
+  with 48/96 kHz recordings, repeats, negative padding and disabled backing tracks are still
+  needed to validate the researched GP8 behavior against Guitar Pro itself.
+- Full acceptance remains: open a band recording, place a few markers, keep cursor **and notes**
+  aligned from start to end at 75%, test pause/seek/loop/speed trainer/tab switch/missing or
+  corrupt media, then test the visible media-only YouTube path in a real browser.
+
+## Useful references collected during research
+
+- alphaTab behavior (study behavior only; MPL-2.0, copy no code):
+  <https://alphatab.net/docs/guides/audio-video-sync>,
+  <https://alphatab.net/docs/guides/media-sync-editor>,
+  <https://alphatab.net/docs/features/play-sync/sync-points-at-runtime>.
+- Guitar Pro 8 backing-track guide:
+  <https://www.guitar-pro.com/docs/gp8/audio/backing-track>.
+- YouTube IFrame API and policies:
+  <https://developers.google.com/youtube/iframe_api_reference>,
+  <https://developers.google.com/youtube/terms/required-minimum-functionality>,
+  <https://developers.google.com/youtube/terms/developer-policies-guide>.

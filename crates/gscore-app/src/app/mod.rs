@@ -565,6 +565,7 @@ impl GuitarScoreApp {
             tracks,
             tab.sound().buses.clone(),
             song_state::ViewState::of_song(song),
+            song.media_state().map(str::to_owned),
         )
     }
 

@@ -65,6 +65,11 @@ in AGENTS.md section 9.
   through the pitch wheel, which moves every note sounding on the track and assumes the
   plugin's range is MIDI's ±2 semitones. Notes start on 64-frame blocks. Drum-part plugin
   latency is made up for up to four kits.
+- **Play along with media (M27, 2026-12-02).** The headless sync map, GP8 sync-data exposure
+  and undoable persisted media state are built (`docs/play-along.md`), but there is no recording
+  playback, sync editor, browser bridge or YouTube player yet. Desktop decoding is limited to
+  the planned existing WAV/Ogg route by maintainer decision (no new dependency); YouTube will be
+  media-only through the official IFrame player. Continuation: `docs/handoff-m27.md`.
 
 ## Files
 

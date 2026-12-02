@@ -79,6 +79,9 @@ pub(crate) struct Gpif {
     pub score: Score,
     #[serde(rename = "MasterTrack")]
     pub master_track: MasterTrack,
+    /// GP8's backing-track settings (the whole element is also kept verbatim below).
+    #[serde(rename = "BackingTrack", default)]
+    pub backing_track: Option<BackingTrack>,
     #[serde(rename = "Tracks")]
     pub tracks: TracksWrapper,
     #[serde(rename = "MasterBars")]
@@ -117,6 +120,18 @@ pub(crate) struct Gpif {
     /// from the serde model, which understands only the diagrams themselves.
     #[serde(skip)]
     pub staff_libraries: Vec<Vec<Vec<String>>>,
+}
+
+/// GP8's `<BackingTrack>` settings that affect media synchronization. Unknown children stay
+/// in `backing_track_raw`; this typed view is only for reading the values we use.
+#[derive(Debug, Deserialize, Default, Clone)]
+pub(crate) struct BackingTrack {
+    /// Whether the backing track is enabled.
+    #[serde(rename = "Enabled", default)]
+    pub enabled: Option<String>,
+    /// Signed padding in 44,100 Hz frames, subtracted from sync-point frame offsets.
+    #[serde(rename = "FramePadding", default)]
+    pub frame_padding: Option<i64>,
 }
 
 /// The parts of one GPIF track that are kept exactly as the file has them.

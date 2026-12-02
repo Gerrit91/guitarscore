@@ -14,6 +14,9 @@ use crate::song::Song;
 /// see `MAX_TRACK_SOUND_STATE_BYTES`). This bounds a hostile file or a hand-edited notes
 /// block.
 const MAX_SONG_SOUND_STATE_BYTES: usize = 16 * 1024 * 1024;
+/// Longest media-state payload accepted: a source and thousands of sync points need far
+/// less; the bound also stops a hostile notes block from growing the undo history without limit.
+const MAX_SONG_MEDIA_STATE_BYTES: usize = 1024 * 1024;
 
 impl Song {
     /// Sets GuitarScore's own song-wide sound state (the mixer's buses, ...), an opaque
@@ -31,6 +34,24 @@ impl Song {
         let previous = self.replace_sound_state(state);
         Ok(Change {
             kind: ChangeKind::SongSoundState { previous },
+        })
+    }
+
+    /// Sets GuitarScore's own recording/video source and sync points, an opaque payload the
+    /// app serializes, or `None` for no linked media. The payload is kept in the GuitarScore
+    /// notes block, not in a Guitar Pro field.
+    pub fn set_media_state(&mut self, state: Option<String>) -> Result<Change, ModelError> {
+        if state
+            .as_ref()
+            .is_some_and(|state| state.len() > MAX_SONG_MEDIA_STATE_BYTES)
+        {
+            return Err(ModelError::Invalid(format!(
+                "the song's media state is longer than {MAX_SONG_MEDIA_STATE_BYTES} bytes"
+            )));
+        }
+        let previous = self.replace_media_state(state);
+        Ok(Change {
+            kind: ChangeKind::SongMediaState { previous },
         })
     }
 

@@ -8827,3 +8827,17 @@ ringing; a faster fretted top is being tried on its own branch.
   faster fretted top that brought it under 5 (branch `fretted-highs`) drained a held lead
   note's fizz under gain (a held lead note: 2-6 kHz from -8 to -50 dB against its
   lows within 1.5 s) and is not merged.
+
+## 2026-12-02 — M27 headless sync and media-state groundwork
+
+- `gscore-play`: reversible `MediaSync` maps with piecewise-scaled written tempo/holds; notes
+  and cursor can share one recording-warped sequence. GP8 nested bar indices, repeat
+  occurrences, 44.1 kHz frame offsets and `FramePadding` are handled.
+- `gscore-gp`/`gscore-model`: read backing-track enabled/padding and expose embedded audio and
+  sync points through the model boundary. `gscore-edit`: undoable `set_song_media`; app song
+  state carries the opaque media JSON in the existing checksummed notes block.
+- Tests: sync map and malformed inputs, GP8 settings, command parse/apply/undo and app-state
+  round trips. `cargo xtask ci` green; `cargo xtask corpus` re-saved 6 GP7 files with 0 new
+  and 0 known losses. No media decoder, playback backend,
+  sync strip, browser bridge or YouTube player yet; continuation and maintainer decisions are in
+  `docs/handoff-m27.md`.

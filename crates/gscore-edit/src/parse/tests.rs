@@ -980,6 +980,14 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
     ] {
         commands.push(Command::SetSongSound { state });
     }
+    for state in [
+        None,
+        Some(String::new()),
+        Some(r#"{"source":"recording.wav","points":[]}"#.to_owned()),
+        Some("none".to_owned()),
+    ] {
+        commands.push(Command::SetSongMedia { state });
+    }
     // Transposing: the song, a track, the notes (whole song and one track) and the switch.
     for semitones in [-12, -5, -1, 1, 7, 12] {
         commands.push(Command::TransposeSong { semitones });

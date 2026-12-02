@@ -271,6 +271,18 @@ impl SongGpifOps for Song {
         self.gpif_score_views = gpif.score_views_raw.clone();
         self.gpif_assets = gpif.assets_raw.clone();
         self.gpif_backing_track = gpif.backing_track_raw.clone();
+        self.backing_track_enabled = gpif.backing_track.as_ref().and_then(|track| {
+            match track.enabled.as_deref().map(str::trim) {
+                Some("true") => Some(true),
+                Some("false") => Some(false),
+                _ => None,
+            }
+        });
+        self.backing_track_frame_padding = gpif
+            .backing_track
+            .as_ref()
+            .and_then(|track| track.frame_padding)
+            .unwrap_or(0);
 
         self.anacrusis = gpif.master_track.anacrusis.is_some();
 
