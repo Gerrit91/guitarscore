@@ -8511,3 +8511,22 @@ saved sounds get their kind's style.
   1.2 kHz and the string in tune carries their attack: the attack's overtones already
   within about 5 cents of the ringing, a re-cut moved them by at most 3 and made the clean
   electric tones 2.4 dB quieter. Their sets were kept; the doc of `retunes` says why.
+
+## 2026-12-02 — Acoustic palm mutes without the full-scale clicks
+
+- Owner: `08-riff.gp` sounds good until bar 7, then crackles and breaks up. Bar 6 is a
+  whole-bar rest; bar 7 has the first palm-muted low-E notes. They alone fell back to the
+  steel model's full computed strike, whose spike hit the limiter on every note.
+- Strings heard at the bridge now play a palm mute with their recorded pluck and the palm's
+  damping (`StringVoice::pluck_recorded_onset_palm`), including a pluck waiting to restrike
+  a ringing string. Magnetic-pickup palm mutes keep their fitted computed strike; dead
+  notes and harmonics are unchanged. The Strike tab's recorded-pluck notes say so.
+- Regression test before: no recorded build-up, peak 0.938, one-sample jump 0.813; after:
+  passes. The owner's whole riff: the palm-muted bars' peaks 0.938 -> 0.127-0.145 and
+  largest jumps 0.906-0.966 -> 0.012-0.014; everything before bar 7 and every later bar
+  without palm mutes is sample-for-sample unchanged. Details:
+  `docs/handoff-acoustic-clicks.md`.
+- Checks: `cargo xtask ci` passes. `cargo xtask bench` keeps every open/edit/layout budget
+  and the whole engine passes at 352.4 ms of 500; the computed-electric string benchmark
+  misses its 250 ms budget at 264.0-266.6 ms, but the unmodified branch HEAD misses it too
+  at 260.5 ms (a pre-existing machine-level miss, not from this change).

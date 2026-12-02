@@ -1,13 +1,15 @@
 //! Recorded plucks in playback: which notes are struck with one, which one, and when.
 //!
-//! A picked note (not palm muted, dead or a harmonic) on strings whose model plucks with
-//! recorded plucks ([`gscore_guitar::StringModel::pluck`]) takes the nearest pluck of its
+//! A picked note (not dead or a harmonic) on strings whose model plucks with recorded
+//! plucks ([`gscore_guitar::StringModel::pluck`]) takes the nearest pluck of its
 //! instrument's set. Its pluck starts [`PRE_SECONDS`] before the note (the pick or finger
 //! loading the string), so a look-ahead starts it early and the note itself is then left
-//! alone. The sets are loaded with the engine, at its rate; nothing here allocates.
+//! alone. A palm mute on an acoustic takes the recorded pluck too, with the palm's damping;
+//! the electric's fitted computed strike stays. The sets are loaded with the engine, at its
+//! rate; nothing here allocates.
 
 use gscore_guitar::{
-    AirKind, GuitarModel, PRE_SECONDS, PluckBank, PluckColour, PluckSet, RecordedPluck,
+    AirKind, GuitarModel, PRE_SECONDS, Pickup, PluckBank, PluckColour, PluckSet, RecordedPluck,
     StringModel, StrokeAir, frequency,
 };
 use gscore_play::StrokeDirection;
@@ -82,7 +84,11 @@ impl Recorded {
         note: &PlayedNote,
         strum: Option<usize>,
     ) -> Option<(&RecordedPluck, f32, f32)> {
-        if note.attack != Attack::Picked || note.palm_mute || note.dead || note.harmonic.is_some() {
+        if note.attack != Attack::Picked
+            || note.dead
+            || note.harmonic.is_some()
+            || (note.palm_mute && model.pickup != Pickup::None)
+        {
             return None;
         }
         let set = model.pluck.set(instrument)?;

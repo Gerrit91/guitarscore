@@ -457,7 +457,17 @@ impl Guitars {
         }));
         // Lined up on where its attack was measured to be.
         let colour = recorded::Recorded::colour(model_of(slot.kind), strummed);
-        voice.pluck_recorded_onset(frequency(note.key, 0.0), amplitude, speed, pluck, colour);
+        if note.palm_mute {
+            voice.pluck_recorded_onset_palm(
+                frequency(note.key, 0.0),
+                amplitude,
+                speed,
+                pluck,
+                colour,
+            );
+        } else {
+            voice.pluck_recorded_onset(frequency(note.key, 0.0), amplitude, speed, pluck, colour);
+        }
         // On an acoustic heard through its measured body: a strum's first string carries
         // the stroke's recorded pick noise. A single note plays none: on a fingerpicked part
         // at mp and p its clip was heard as a rattling "shh" on every note, most of the

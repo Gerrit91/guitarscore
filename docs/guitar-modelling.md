@@ -535,8 +535,17 @@ example from `data/plucks/manifest.txt`, played by `gscore-audio`'s `guitars::re
   by the ratio of the pitches (a shorter string's pluck happens faster: at its own speed
   the old note's overtones fell between the new note's and came out up to 15 dB loud). It
   starts 40 ms before the note (a look-ahead in playback; not while an earlier note on its
-  string is still to come). Picked notes only; palm mutes, dead notes, harmonics, legato
-  and slaps keep the computed strike.
+  string is still to come). Picked notes, and palm mutes on strings heard at the bridge,
+  take one; dead notes, harmonics, legato, slaps and palm mutes on a magnetic pickup's
+  strings keep the computed strike.
+- **Acoustic palm mutes (2026-12-02).** The palm's damping applies to the recorded pluck's
+  string instead of replacing its strike with the computed one
+  (`StringVoice::pluck_recorded_onset_palm`). The computed steel strike drove the owner's
+  `08-riff.gp` from bar 7 into the limiter on every palm-muted low E (peak 0.938,
+  one-sample jumps 0.906-0.966); with the recorded plucks those bars peak at 0.127-0.145
+  and jump by at most 0.014. Every non-palm-muted bar is unchanged. The magnetic-pickup
+  palm's fitted soft strike, click and thud stay as they were. Details and the remaining
+  computed-strike cases are in `docs/handoff-acoustic-clicks.md`.
 - **Level.** A set is scaled so that its pluck for the tone tool's reference note (an A2
   at velocity 0.8) is as loud as the computed strike: tones keep their levels. The other
   notes keep the recordings' balance: on the electric the low E is about 6-8 dB stronger

@@ -98,6 +98,7 @@ fn carry(
 struct Pending {
     frequency: f32,
     amplitude: f32,
+    palm_mute: bool,
     excitation_len: usize,
     direct_len: usize,
     /// How long it waits, and how long it has waited (whole blocks: it starts with the
@@ -198,8 +199,9 @@ const PALM_KEEPS: (f32, f32) = (6.4, 4.4);
 /// little more than the one below (see `docs/guitar-modelling.md`).
 const PALM_SECTIONS: usize = 1;
 /// A palm-muted pick on a string a magnetic pickup hears (the owner's electric; an
-/// acoustic's palm mute keeps its strike): its strike this much as bright and its click
-/// this much as loud (the hand on the strings takes the edge off the hit at once).
+/// acoustic's recorded pluck gets the palm's damping instead): its strike this much as
+/// bright and its click this much as loud (the hand on the strings takes the edge off the
+/// hit at once).
 const PALM_HARDNESS: f32 = 0.1;
 const PALM_CLICK: f32 = 0.19;
 /// And its thud, the pick shoving the damped string at the pickup: one push of this level
@@ -636,7 +638,12 @@ impl StringVoice {
             frequency,
             amplitude,
             speed,
-            (onset, crate::plucks::LOOP_TOP, PluckColour::default()),
+            (
+                onset,
+                crate::plucks::LOOP_TOP,
+                PluckColour::default(),
+                false,
+            ),
             (excitation, direct),
             crate::PRE_SECONDS,
         );
@@ -659,7 +666,29 @@ impl StringVoice {
             frequency,
             amplitude,
             speed,
-            (pluck.onset, pluck.loop_top, colour),
+            (pluck.onset, pluck.loop_top, colour, false),
+            (&pluck.excitation, &pluck.direct),
+            crate::PRE_SECONDS,
+        );
+    }
+
+    /// Like [`StringVoice::pluck_recorded_onset`], but palm-muted: the recorded strike is
+    /// kept and the hand at the bridge damps the string. On an acoustic this avoids the
+    /// computed strike's full-scale click; a magnetic pickup's fitted palm strike remains
+    /// available through [`StringVoice::pluck`].
+    pub fn pluck_recorded_onset_palm(
+        &mut self,
+        frequency: f32,
+        amplitude: f32,
+        speed: f32,
+        pluck: &crate::RecordedPluck,
+        colour: PluckColour,
+    ) {
+        self.strike_recorded(
+            frequency,
+            amplitude,
+            speed,
+            (pluck.onset, pluck.loop_top, colour, true),
             (&pluck.excitation, &pluck.direct),
             crate::PRE_SECONDS,
         );
@@ -681,7 +710,7 @@ impl StringVoice {
             frequency,
             amplitude,
             speed,
-            (pluck.onset, pluck.loop_top, colour),
+            (pluck.onset, pluck.loop_top, colour, false),
             (&pluck.excitation, &pluck.direct),
             LIVE_LEAD,
         );
@@ -716,13 +745,14 @@ impl StringVoice {
     }
 
     /// Starts a recorded pluck whose attack is `onset` samples in, its loop part the
-    /// recording's below `loop_top` Hz, coloured by `colour`.
+    /// recording's below `loop_top` Hz, coloured by `colour`, with the palm's damping when
+    /// `palm_mute` is set.
     fn strike_recorded(
         &mut self,
         frequency: f32,
         amplitude: f32,
         speed: f32,
-        (onset, loop_top, colour): (f32, f32, PluckColour),
+        (onset, loop_top, colour, palm_mute): (f32, f32, PluckColour, bool),
         (excitation, direct): (&[f32], &[f32]),
         lead_seconds: f32,
     ) {
@@ -828,6 +858,7 @@ impl StringVoice {
         let start = Pending {
             frequency,
             amplitude,
+            palm_mute,
             excitation_len,
             direct_len,
             wait,
@@ -893,7 +924,14 @@ impl StringVoice {
         self.bend = 0.0;
         self.frequency = start.frequency;
         self.design_dispersion();
-        self.set_damping(Damping::Ringing, true);
+        self.set_damping(
+            if start.palm_mute {
+                Damping::PalmMuted
+            } else {
+                Damping::Ringing
+            },
+            true,
+        );
         self.choose_mix();
         self.level = self.level_target;
         self.tension = Tension::default();
