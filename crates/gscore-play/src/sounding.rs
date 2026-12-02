@@ -17,9 +17,12 @@ use crate::tempo::PPQ;
 pub(super) const BEND_RAMP_TICKS: u64 = PPQ as u64;
 /// A slide into a note reaches its pitch within an eighth note (or the note's length).
 pub(super) const SLIDE_IN_RAMP_TICKS: u64 = PPQ as u64 / 2;
-/// How far an "into" slide starts from its note when the previous note is unknown: a whole
-/// step.
-const UNKNOWN_SLIDE_IN_SEMITONES: i32 = 2;
+/// How far an "into" slide starts from its note: a whole step. Guitar Pro's slide in from
+/// below or above names no note to come from; taken from the string's previous note, a
+/// chord's strings slid 4 to 9 semitones each, every string a different distance, a sweep
+/// the owner heard as aggressive and loud on every guitar model (`08-riff.gp`, measure 15,
+/// 2026-12-02).
+const SLIDE_IN_SEMITONES: i32 = 2;
 
 /// A note while the sequence is built.
 #[derive(Debug, Clone, Copy)]
@@ -185,7 +188,7 @@ pub(super) fn choose_slide(slides: &[SlideKind]) -> Option<SlideMove> {
 }
 
 /// Gives each slide its target pitch: the next note on the same string for an outgoing
-/// slide, the previous note (or a whole step) for an incoming one.
+/// slide, a whole step away for an incoming one.
 pub(super) fn apply_slide_targets(notes: &mut [Sounding]) {
     let mut groups: HashMap<(usize, u8), Vec<usize>> = HashMap::new();
     for (index, note) in notes.iter().enumerate() {
@@ -211,10 +214,6 @@ pub(super) fn apply_slide_targets(notes: &mut [Sounding]) {
                 continue;
             };
             let length = note.end.saturating_sub(note.start);
-            let previous = position
-                .checked_sub(1)
-                .and_then(|p| group.get(p))
-                .and_then(|&i| notes.get(i));
             let next_index = group
                 .get(position.saturating_add(1))
                 .copied()
@@ -227,19 +226,16 @@ pub(super) fn apply_slide_targets(notes: &mut [Sounding]) {
                         length,
                     )
                 }),
-                SlideMove::IntoAbove | SlideMove::IntoBelow => {
-                    let above = slide == SlideMove::IntoAbove;
-                    let delta = previous
-                        .map(|previous| i32::from(previous.key).saturating_sub(i32::from(note.key)))
-                        // Keep the previous note only if it lies in the slide's direction.
-                        .filter(|delta| if above { *delta > 0 } else { *delta < 0 })
-                        .unwrap_or(if above {
-                            UNKNOWN_SLIDE_IN_SEMITONES
-                        } else {
-                            UNKNOWN_SLIDE_IN_SEMITONES.saturating_neg()
-                        });
-                    Some(PitchShape::slide_in(delta, length, SLIDE_IN_RAMP_TICKS))
-                }
+                SlideMove::IntoAbove => Some(PitchShape::slide_in(
+                    SLIDE_IN_SEMITONES,
+                    length,
+                    SLIDE_IN_RAMP_TICKS,
+                )),
+                SlideMove::IntoBelow => Some(PitchShape::slide_in(
+                    SLIDE_IN_SEMITONES.saturating_neg(),
+                    length,
+                    SLIDE_IN_RAMP_TICKS,
+                )),
                 SlideMove::OutUp => Some(PitchShape::slide_out(true, length)),
                 SlideMove::OutDown => Some(PitchShape::slide_out(false, length)),
             };

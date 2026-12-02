@@ -856,12 +856,15 @@ fn a_shift_slide_bends_to_the_next_note() {
 }
 
 #[test]
-fn a_slide_in_starts_from_the_previous_pitch() {
+fn a_slide_in_starts_a_whole_step_away_whatever_came_before() {
+    // The string's previous note lies eight frets below: a slide in from below still
+    // starts only a whole step under its note (owner, `08-riff.gp` measure 15: slid from
+    // the previous notes, a chord's strings swept 4-9 semitones, too aggressive).
     let song = testing::song_with_notes(&[
-        (2, &[TestNote::new(6, 3)]),
+        (2, &[TestNote::new(6, 0)]),
         (
             2,
-            &[TestNote::new(6, 5).with_slides(&[SlideKind::IntoFromBelow])],
+            &[TestNote::new(6, 8).with_slides(&[SlideKind::IntoFromBelow])],
         ),
     ])
     .unwrap();
@@ -870,7 +873,7 @@ fn a_slide_in_starts_from_the_previous_pitch() {
     let ons = note_ons(&sequence);
     assert_eq!(ons.len(), 2);
     let (start, channel, key) = ons[1];
-    assert_eq!((start, key), (1920, 45));
+    assert_eq!((start, key), (1920, 48));
     assert_ne!(channel, base);
 
     let bends = pitch_bends(&sequence);
