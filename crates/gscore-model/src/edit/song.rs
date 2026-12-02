@@ -9,9 +9,11 @@ use crate::error::ModelError;
 use crate::metadata::{MAX_TEMPO, SongTextField};
 use crate::song::Song;
 
-/// Longest song-wide sound-state payload accepted. Ours is a few kilobytes (the mixer's
-/// buses); this bounds a hostile file or a hand-edited notes block.
-const MAX_SONG_SOUND_STATE_BYTES: usize = 256 * 1024;
+/// Longest song-wide sound-state payload accepted: the mixer's buses and the master,
+/// with the settings of the plugins in them (as a track's: hundreds of kilobytes for some,
+/// see `MAX_TRACK_SOUND_STATE_BYTES`). This bounds a hostile file or a hand-edited notes
+/// block.
+const MAX_SONG_SOUND_STATE_BYTES: usize = 16 * 1024 * 1024;
 
 impl Song {
     /// Sets GuitarScore's own song-wide sound state (the mixer's buses, ...), an opaque

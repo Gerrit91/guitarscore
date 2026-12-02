@@ -20,11 +20,16 @@
 /// The longest line we write. A GP3-5 notice line holds at most 255 bytes; staying well
 /// below that leaves room for whatever surrounds a note in other programs.
 const MAX_LINE_CHARS: usize = 200;
-/// Most lines one block may have. Bounds the work a hostile file can ask for.
-const MAX_PARTS: usize = 4096;
-/// Most bytes the payload may have compressed and inflated. Our state is far smaller;
-/// anything beyond this is a broken or hostile file.
-const MAX_PAYLOAD_BYTES: usize = 8 * 1024 * 1024;
+/// Most lines one block may have: room for [`MAX_PAYLOAD_BYTES`] at the shortest chunk.
+/// Bounds the work a hostile file can ask for. (4096 were too few once plugins kept their
+/// settings in the state: Groove Agent's 570 kB did not fit, and the state was not saved,
+/// 2026-12-02.)
+const MAX_PARTS: usize = 400_000;
+/// Most bytes the payload may have compressed, and inflated ([`MAX_INFLATED_BYTES`]): the
+/// plugins' settings take most of it (the model accepts 16 MB per track's state), and
+/// they barely compress. Anything beyond is a broken or hostile file.
+const MAX_PAYLOAD_BYTES: usize = 48 * 1024 * 1024;
+const MAX_INFLATED_BYTES: usize = 128 * 1024 * 1024;
 /// The prefix of every line; the version (`1`) follows `::GS`.
 const MARKER: &str = "::GS";
 /// The version of the line form written now.
@@ -108,8 +113,9 @@ pub(crate) fn decode<'a>(lines: impl IntoIterator<Item = &'a str>) -> Option<Vec
     if payload.len() > MAX_PAYLOAD_BYTES || crc32fast::hash(&payload) != crc? {
         return None;
     }
-    let json = miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(&payload, MAX_PAYLOAD_BYTES)
-        .ok()?;
+    let json =
+        miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(&payload, MAX_INFLATED_BYTES)
+            .ok()?;
     (!json.is_empty()).then_some(json)
 }
 
