@@ -1,13 +1,15 @@
 //! Recorded plucks in playback: which notes are struck with one, which one, and when.
 //!
-//! A picked note (not palm muted, dead or a harmonic) on strings whose model plucks with
-//! recorded plucks ([`gscore_guitar::StringModel::pluck`]) takes the nearest pluck of its
+//! A picked note (not dead or a harmonic) on strings whose model plucks with recorded
+//! plucks ([`gscore_guitar::StringModel::pluck`]) takes the nearest pluck of its
 //! instrument's set. Its pluck starts [`PRE_SECONDS`] before the note (the pick or finger
 //! loading the string), so a look-ahead starts it early and the note itself is then left
-//! alone. The sets are loaded with the engine, at its rate; nothing here allocates.
+//! alone. A palm mute on an acoustic takes the recorded pluck too, with the palm's damping;
+//! the electric's fitted computed strike stays. The sets are loaded with the engine, at its
+//! rate; nothing here allocates.
 
 use gscore_guitar::{
-    AirKind, GuitarModel, PRE_SECONDS, PluckBank, PluckColour, PluckSet, RecordedPluck,
+    AirKind, GuitarModel, PRE_SECONDS, Pickup, PluckBank, PluckColour, PluckSet, RecordedPluck,
     StringModel, StrokeAir, frequency,
 };
 use gscore_play::StrokeDirection;
@@ -71,7 +73,8 @@ impl Recorded {
     }
 
     /// The pluck `note` is struck with on strings of `model` (an `instrument`), its
-    /// amplitude and its speed, if it takes a recorded one.
+    /// amplitude, its speed and its tone ([`gscore_guitar::PluckColour::tone`]), if it
+    /// takes a recorded one.
     ///
     /// A strummed note (`strum`: the how-manyth strummed pluck this is) takes the strong
     /// plucks by turns (see [`PluckBank::choose_strong`]).
@@ -81,8 +84,14 @@ impl Recorded {
         instrument: GuitarModel,
         note: &PlayedNote,
         strum: Option<usize>,
-    ) -> Option<(&RecordedPluck, f32, f32)> {
-        if note.attack != Attack::Picked || note.palm_mute || note.dead || note.harmonic.is_some() {
+    ) -> Option<(&RecordedPluck, f32, f32, f32)> {
+        // A magnetic pickup's palm mutes and dead notes keep their fitted computed strike;
+        // on a string heard at the bridge that strike is a near full-scale click, so the
+        // acoustic's take the recorded pluck with the hand's damping.
+        if note.attack != Attack::Picked
+            || note.harmonic.is_some()
+            || ((note.palm_mute || note.dead) && model.pickup != Pickup::None)
+        {
             return None;
         }
         let set = model.pluck.set(instrument)?;
@@ -93,10 +102,14 @@ impl Recorded {
         let fret = note.fret?;
         let open = frequency(note.key, 0.0) / (f32::from(fret) / 12.0).exp2();
         let velocity = f32::from(note.velocity.min(127)) / 127.0;
-        match strum {
+        let (pluck, amplitude, speed) = match strum {
             Some(turn) => bank.choose_strong(open, fret, velocity, turn),
             None => bank.choose(open, fret, velocity),
-        }
+        }?;
+        // Evened along the fretboard: a take borrowed for another fret as bright as that
+        // fret should be (see [`PluckBank::tone`]).
+        let tone = bank.tone(fret, velocity, pluck, speed);
+        Some((pluck, amplitude, speed, tone))
     }
 
     /// The pluck a note played live (a monitored MIDI input) is struck with: its fret is
@@ -131,6 +144,7 @@ impl Recorded {
             GuitarModel::Steel => PluckColour {
                 lift: STEEL_LIFT + if strummed { STEEL_STROKE_LIFT } else { 0.0 },
                 presence: STEEL_PRESENCE,
+                tone: 0.0,
             },
             GuitarModel::Nylon | GuitarModel::Electric | GuitarModel::Bass => {
                 PluckColour::default()

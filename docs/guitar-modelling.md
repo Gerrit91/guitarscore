@@ -535,8 +535,17 @@ example from `data/plucks/manifest.txt`, played by `gscore-audio`'s `guitars::re
   by the ratio of the pitches (a shorter string's pluck happens faster: at its own speed
   the old note's overtones fell between the new note's and came out up to 15 dB loud). It
   starts 40 ms before the note (a look-ahead in playback; not while an earlier note on its
-  string is still to come). Picked notes only; palm mutes, dead notes, harmonics, legato
-  and slaps keep the computed strike.
+  string is still to come). Picked notes, and palm mutes on strings heard at the bridge,
+  take one; dead notes, harmonics, legato, slaps and palm mutes on a magnetic pickup's
+  strings keep the computed strike.
+- **Acoustic palm mutes (2026-12-02).** The palm's damping applies to the recorded pluck's
+  string instead of replacing its strike with the computed one
+  (`StringVoice::pluck_recorded_onset_palm`). The computed steel strike drove the owner's
+  `08-riff.gp` from bar 7 into the limiter on every palm-muted low E (peak 0.938,
+  one-sample jumps 0.906-0.966); with the recorded plucks those bars peak at 0.127-0.145
+  and jump by at most 0.014. Every non-palm-muted bar is unchanged. The magnetic-pickup
+  palm's fitted soft strike, click and thud stay as they were. Details and the remaining
+  computed-strike cases are in `docs/handoff-acoustic-clicks.md`.
 - **Level.** A set is scaled so that its pluck for the tone tool's reference note (an A2
   at velocity 0.8) is as loud as the computed strike: tones keep their levels. The other
   notes keep the recordings' balance: on the electric the low E is about 6-8 dB stronger
@@ -630,6 +639,39 @@ and the air make of it.
   dry; elsewhere the air would come out wrongly coloured). Through the engine, the
   strumming now matches the microphone within about 3 dB in every third octave (was 8-16
   dB short from 2.5 kHz up), compressed or not; chords within about 5 dB.
+- **Only a written brush brings air (2026-12-02).** A four-note chord with no brush was
+  also taken for a strum, so the owner's block chords each carried a recorded sweep. The
+  air clips' sparse one-sample synthesis spikes then clicked through the measured body and
+  the tone chain (a chord at 8.906 s of `08-riff.gp` jumped by 0.182 in one sample). The
+  air now keys on `PlayedNote::brushed` alone, as this section always said; the block
+  chords' jumps are 0.0045-0.0183 at the same peak. Strong recorded plucks and the strum
+  brightness are unchanged. The clips' own spikes for real brush strokes are still open
+  (`docs/handoff-acoustic-clicks.md`).
+- **Acoustic dead notes take the recorded pluck (2026-12-02).** Like the palm mutes, a dead
+  note on strings heard at the bridge is struck with its recorded pluck and the dead
+  note's damping (`StringVoice::pluck_recorded_onset_dead`). The computed steel strike
+  made each one a one-sample spike (jump 0.249 against a recorded note's 0.030) and a muted
+  strum of six stacked them into the limiter; now the strum peaks at 0.080 (jump 0.018).
+  Harmonics still take the computed strike; its spike comes from the bridge force reading
+  a sharp edge going round the loop (`docs/handoff-acoustic-clicks.md`).
+- **Rough takes are not played (2026-12-02).** A take whose ring holds far more between
+  its harmonics than its string's other takes (more than 15 dB over their median,
+  1.5-7 kHz, 30-110 ms in) gives way to a clean one: the note's own strength at the
+  nearest fret within 7, then any clean take (`RecordedPluck::rough`,
+  `PluckBank::take_for`). The steel's soft high E at fret 5 rang with a tone at 11.4
+  times the note, heard harsh at fret 3 of the owner's `08-riff.gp`. Measured over 30
+  periods of the note at its stretched partials, so the low strings are judged too.
+- **Evened along the fretboard (2026-12-02).** The sets have takes at frets 0, 5 and 12;
+  a note between borrows the nearest one, sped up or slowed down. The attack's brightness
+  jumped by up to 19 dB where one take handed over to the next and rose about 1 dB a fret
+  within a take's reach. Each take's brightness is measured as the set loads (its own fret,
+  3 semitones either way), and a note is brought to the straight line between the takes
+  around its fret by a high shelf at 3 kHz (`PluckBank::tone`, `PluckColour::tone`).
+- **Raised takes keep their pick sound (2026-12-02).** A take evened up to its set's
+  loudness curve raises its string, not its direct part: that is lowered by the raise as
+  the set loads (`PluckBank::quiet_direct`). The steel's quiet fret-5 high E take, raised
+  12 dB, made a high E at fret 3 harsh on its attack (4-8 kHz 12-18 dB over the owner's
+  pickup recording of `08`, 45 ms in).
 - **Single-note air, evened strums, brighter (owner: "something wrong in the strumming,
   especially the D chord: high frequencies that should not be there"; "a bit brighter to
   match the mic").** Found: the D chord's strings were 7-12 dB strong from 630 Hz up

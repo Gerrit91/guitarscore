@@ -62,7 +62,9 @@ pub use plucks::{
     PluckFile, PluckSet, PluckString, RecordedPluck, resample,
 };
 pub use reverb::{BUILT_IN_ROOM, built_in_room};
-pub use string::{Attack, LIFT_CORNER, PRESENCE_AT, Pluck, PluckColour, Release, StringVoice};
+pub use string::{
+    Attack, LIFT_CORNER, PRESENCE_AT, Pluck, PluckColour, Release, StringVoice, TONE_CORNER,
+};
 pub use tail::{LENGTH_RANGE, MAX_LENGTHENED_SECONDS};
 
 /// The frequency of MIDI note `key` plus `cents`, in Hz (A4 = note 69 = 440 Hz).

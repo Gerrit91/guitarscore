@@ -98,6 +98,8 @@ fn carry(
 struct Pending {
     frequency: f32,
     amplitude: f32,
+    /// How the string is damped as it is struck (ringing, palm-muted or dead).
+    damping: Damping,
     excitation_len: usize,
     direct_len: usize,
     /// How long it waits, and how long it has waited (whole blocks: it starts with the
@@ -130,6 +132,9 @@ pub const LIFT_CORNER: f32 = 5_000.0;
 /// see [`PluckColour`]).
 pub const PRESENCE_AT: f32 = 4_200.0;
 const PRESENCE_Q: f32 = 1.2;
+/// Where a recorded pluck's tone is evened along the fretboard from (Hz, the corner of a
+/// high shelf; see [`PluckColour::tone`] and [`crate::PluckBank::tone`]).
+pub const TONE_CORNER: f32 = 3_000.0;
 
 /// How a recorded pluck's highs are coloured as it goes in, loop and direct part alike
 /// (see [`StringVoice::pluck_recorded_onset`]). The default plays it as recorded.
@@ -140,6 +145,9 @@ pub struct PluckColour {
     pub lift: f32,
     /// dB at [`PRESENCE_AT`] (a bell).
     pub presence: f32,
+    /// dB above [`TONE_CORNER`] (a high shelf): a take borrowed for another fret brought
+    /// to the brightness its fret should have (see [`crate::PluckBank::tone`]).
+    pub tone: f32,
 }
 
 /// Above this share of the sample rate a sped-up direct part is cut (anti-aliasing).
@@ -198,8 +206,9 @@ const PALM_KEEPS: (f32, f32) = (6.4, 4.4);
 /// little more than the one below (see `docs/guitar-modelling.md`).
 const PALM_SECTIONS: usize = 1;
 /// A palm-muted pick on a string a magnetic pickup hears (the owner's electric; an
-/// acoustic's palm mute keeps its strike): its strike this much as bright and its click
-/// this much as loud (the hand on the strings takes the edge off the hit at once).
+/// acoustic's recorded pluck gets the palm's damping instead): its strike this much as
+/// bright and its click this much as loud (the hand on the strings takes the edge off the
+/// hit at once).
 const PALM_HARDNESS: f32 = 0.1;
 const PALM_CLICK: f32 = 0.19;
 /// And its thud, the pick shoving the damped string at the pickup: one push of this level
@@ -636,7 +645,12 @@ impl StringVoice {
             frequency,
             amplitude,
             speed,
-            (onset, crate::plucks::LOOP_TOP, PluckColour::default()),
+            (
+                onset,
+                crate::plucks::LOOP_TOP,
+                PluckColour::default(),
+                Damping::Ringing,
+            ),
             (excitation, direct),
             crate::PRE_SECONDS,
         );
@@ -659,7 +673,52 @@ impl StringVoice {
             frequency,
             amplitude,
             speed,
-            (pluck.onset, pluck.loop_top, colour),
+            (pluck.onset, pluck.loop_top, colour, Damping::Ringing),
+            (&pluck.excitation, &pluck.direct),
+            crate::PRE_SECONDS,
+        );
+    }
+
+    /// Like [`StringVoice::pluck_recorded_onset`], but palm-muted: the recorded strike is
+    /// kept and the hand at the bridge damps the string. On an acoustic this avoids the
+    /// computed strike's full-scale click; a magnetic pickup's fitted palm strike remains
+    /// available through [`StringVoice::pluck`].
+    pub fn pluck_recorded_onset_palm(
+        &mut self,
+        frequency: f32,
+        amplitude: f32,
+        speed: f32,
+        pluck: &crate::RecordedPluck,
+        colour: PluckColour,
+    ) {
+        self.strike_recorded(
+            frequency,
+            amplitude,
+            speed,
+            (pluck.onset, pluck.loop_top, colour, Damping::PalmMuted),
+            (&pluck.excitation, &pluck.direct),
+            crate::PRE_SECONDS,
+        );
+    }
+
+    /// Like [`StringVoice::pluck_recorded_onset`], but a dead note: the recorded strike is
+    /// kept and the fretting hand lying on the string stops it at once (only the strike's
+    /// knock is heard). On an acoustic this avoids the computed strike's click, which a
+    /// muted strum stacks on every string; a magnetic pickup's dead notes keep the
+    /// computed strike through [`StringVoice::pluck`].
+    pub fn pluck_recorded_onset_dead(
+        &mut self,
+        frequency: f32,
+        amplitude: f32,
+        speed: f32,
+        pluck: &crate::RecordedPluck,
+        colour: PluckColour,
+    ) {
+        self.strike_recorded(
+            frequency,
+            amplitude,
+            speed,
+            (pluck.onset, pluck.loop_top, colour, Damping::Dead),
             (&pluck.excitation, &pluck.direct),
             crate::PRE_SECONDS,
         );
@@ -681,7 +740,7 @@ impl StringVoice {
             frequency,
             amplitude,
             speed,
-            (pluck.onset, pluck.loop_top, colour),
+            (pluck.onset, pluck.loop_top, colour, Damping::Ringing),
             (&pluck.excitation, &pluck.direct),
             LIVE_LEAD,
         );
@@ -716,13 +775,14 @@ impl StringVoice {
     }
 
     /// Starts a recorded pluck whose attack is `onset` samples in, its loop part the
-    /// recording's below `loop_top` Hz, coloured by `colour`.
+    /// recording's below `loop_top` Hz, coloured by `colour`, the string damped as `damping`
+    /// says (ringing, the palm's or a dead note's).
     fn strike_recorded(
         &mut self,
         frequency: f32,
         amplitude: f32,
         speed: f32,
-        (onset, loop_top, colour): (f32, f32, PluckColour),
+        (onset, loop_top, colour, damping): (f32, f32, PluckColour, Damping),
         (excitation, direct): (&[f32], &[f32]),
         lead_seconds: f32,
     ) {
@@ -803,8 +863,8 @@ impl StringVoice {
                 0.0
             }
         };
-        let (lift, presence) = (db(colour.lift), db(colour.presence));
-        if lift.abs() > 0.01 || presence.abs() > 0.01 {
+        let (lift, presence, tone) = (db(colour.lift), db(colour.presence), db(colour.tone));
+        if lift.abs() > 0.01 || presence.abs() > 0.01 || tone.abs() > 0.01 {
             let direct = if wait > 0 {
                 &mut self.pending_direct
             } else {
@@ -819,8 +879,9 @@ impl StringVoice {
             {
                 let mut shelf = Biquad::shelf(rate, LIFT_CORNER, lift, true);
                 let mut bell = Biquad::peaking(rate, PRESENCE_AT, PRESENCE_Q, presence);
+                let mut even = Biquad::shelf(rate, TONE_CORNER, tone, true);
                 for x in part.iter_mut() {
-                    *x = bell.process(shelf.process(*x));
+                    *x = even.process(bell.process(shelf.process(*x)));
                 }
             }
         }
@@ -828,6 +889,7 @@ impl StringVoice {
         let start = Pending {
             frequency,
             amplitude,
+            damping,
             excitation_len,
             direct_len,
             wait,
@@ -893,7 +955,7 @@ impl StringVoice {
         self.bend = 0.0;
         self.frequency = start.frequency;
         self.design_dispersion();
-        self.set_damping(Damping::Ringing, true);
+        self.set_damping(start.damping, true);
         self.choose_mix();
         self.level = self.level_target;
         self.tension = Tension::default();

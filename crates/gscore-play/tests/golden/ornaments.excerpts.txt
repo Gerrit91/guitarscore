@@ -336,22 +336,22 @@ tempo 0 500000
 0 t0 cc ch1 101 127
 0 t0 cc ch1 100 127
 0 t0 bend ch1 8192
-0 t0 bend ch1 15018
+0 t0 bend ch1 10922
 0 t0 on ch1 71 79
-29 t0 bend ch1 15018
-59 t0 bend ch1 14336
-89 t0 bend ch1 14336
-119 t0 bend ch1 13653
-149 t0 bend ch1 12970
-179 t0 bend ch1 12970
-209 t0 bend ch1 12288
-239 t0 bend ch1 11605
-269 t0 bend ch1 11605
-299 t0 bend ch1 10922
-329 t0 bend ch1 10922
-359 t0 bend ch1 10240
-389 t0 bend ch1 9557
-419 t0 bend ch1 9557
+29 t0 bend ch1 10922
+59 t0 bend ch1 10922
+89 t0 bend ch1 10922
+119 t0 bend ch1 10240
+149 t0 bend ch1 10240
+179 t0 bend ch1 10240
+209 t0 bend ch1 10240
+239 t0 bend ch1 9557
+269 t0 bend ch1 9557
+299 t0 bend ch1 9557
+329 t0 bend ch1 9557
+359 t0 bend ch1 8874
+389 t0 bend ch1 8874
+419 t0 bend ch1 8874
 449 t0 bend ch1 8874
 479 t0 bend ch1 8192
 480 t0 off ch1 71

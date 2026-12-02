@@ -1,7 +1,8 @@
 //! Recorded plucks in playback: a picked note on an electric or a bass whose strings pluck
 //! with recorded plucks starts its pluck before the note (the pick loading the string), on
-//! time otherwise; a palm-muted note and strings set to the computed strike start on the
-//! note.
+//! time otherwise; a palm-muted note on a magnetic pickup's strings and strings set to the
+//! computed strike start on the note. An acoustic's palm mutes and dead notes take recorded
+//! plucks too.
 
 #![allow(
     clippy::panic,
@@ -44,6 +45,26 @@ fn song(palm_muted: bool) -> Song {
                 StringNumber::new(6).unwrap(),
                 NoteEffect::PalmMute(true),
             )
+            .unwrap();
+    }
+    song
+}
+
+/// A quarter rest, then a muted strum at 0.5 s: every string a dead note (open strings in
+/// the tab, as a strum's "x" chord is written).
+fn dead_strum() -> Song {
+    let notes: Vec<TestNote> = (1..=6).map(|string| TestNote::new(string, 0)).collect();
+    let mut song = testing::song_with_notes(&[(4, &[]), (4, &notes), (2, &[])]).unwrap();
+    let at = BeatPosition {
+        staff: gscore_model::StaffIndex::new(0),
+        track: TrackIndex::new(0),
+        measure: MeasureIndex::new(0),
+        voice: VoiceIndex::new(0),
+        beat: BeatIndex::new(1),
+    };
+    for string in 1..=6 {
+        let _ = song
+            .set_note_dead(at, StringNumber::new(string).unwrap(), true)
             .unwrap();
     }
     song
@@ -126,4 +147,47 @@ fn a_palm_mute_and_the_computed_strike_start_on_the_note() {
             "{style:?}: struck on its beat"
         );
     }
+}
+
+#[test]
+fn an_acoustic_palm_mute_uses_a_recorded_pluck_without_a_spike() {
+    let out = play(&song(true), StringKind::Steel, PluckStyle::Pick);
+    let build_up = rms(seconds(&out, 0.462, 0.5));
+    let note = seconds(&out, 0.5, 0.65);
+    let peak = note.iter().map(|x| x.abs()).fold(0.0_f32, f32::max);
+    let jump = note
+        .windows(2)
+        .map(|pair| (pair[1] - pair[0]).abs())
+        .fold(0.0_f32, f32::max);
+    // The owner's 08 riff (bar 7, 2026-12-02): the computed steel strike hit the limiter
+    // and clicked on every palm-muted low E. A recorded pluck has a build-up before the
+    // note and no near-full-scale one-sample jump.
+    assert!(
+        build_up > 1e-6 && peak < 0.5 && jump < 0.25,
+        "recorded build-up {build_up}, peak {peak}, largest jump {jump}"
+    );
+}
+
+#[test]
+fn an_acoustic_muted_strum_uses_recorded_plucks_without_a_spike() {
+    let out = play(&dead_strum(), StringKind::Steel, PluckStyle::Pick);
+    let build_up = rms(seconds(&out, 0.462, 0.5));
+    let note = seconds(&out, 0.5, 0.65);
+    let peak = note.iter().map(|x| x.abs()).fold(0.0_f32, f32::max);
+    let jump = note
+        .windows(2)
+        .map(|pair| (pair[1] - pair[0]).abs())
+        .fold(0.0_f32, f32::max);
+    // The computed steel strike made every dead note a one-sample spike (0.25 on a single
+    // string, against 0.03 for a recorded note); a muted strum stacked six of them. The
+    // recorded plucks with the dead note's damping are a knock, no click.
+    assert!(
+        build_up > 1e-6 && peak < 0.3 && jump < 0.1,
+        "recorded build-up {build_up}, peak {peak}, largest jump {jump}"
+    );
+    // A knock, gone soon: the hand stops the strings.
+    assert!(
+        rms(seconds(&out, 0.6, 0.7)) < 0.1 * rms(seconds(&out, 0.5, 0.52)),
+        "the dead strings stop at once"
+    );
 }

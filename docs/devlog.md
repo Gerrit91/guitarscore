@@ -8511,3 +8511,159 @@ saved sounds get their kind's style.
   1.2 kHz and the string in tune carries their attack: the attack's overtones already
   within about 5 cents of the ringing, a re-cut moved them by at most 3 and made the clean
   electric tones 2.4 dB quieter. Their sets were kept; the doc of `retunes` says why.
+
+## 2026-12-02 — Acoustic palm mutes without the full-scale clicks
+
+- Owner: `08-riff.gp` sounds good until bar 7, then crackles and breaks up. Bar 6 is a
+  whole-bar rest; bar 7 has the first palm-muted low-E notes. They alone fell back to the
+  steel model's full computed strike, whose spike hit the limiter on every note.
+- Strings heard at the bridge now play a palm mute with their recorded pluck and the palm's
+  damping (`StringVoice::pluck_recorded_onset_palm`), including a pluck waiting to restrike
+  a ringing string. Magnetic-pickup palm mutes keep their fitted computed strike; dead
+  notes and harmonics are unchanged. The Strike tab's recorded-pluck notes say so.
+- Regression test before: no recorded build-up, peak 0.938, one-sample jump 0.813; after:
+  passes. The owner's whole riff: the palm-muted bars' peaks 0.938 -> 0.127-0.145 and
+  largest jumps 0.906-0.966 -> 0.012-0.014; everything before bar 7 and every later bar
+  without palm mutes is sample-for-sample unchanged. Details:
+  `docs/handoff-acoustic-clicks.md`.
+- Checks: `cargo xtask ci` passes. `cargo xtask bench` keeps every open/edit/layout budget
+  and the whole engine passes at 352.4 ms of 500; the computed-electric string benchmark
+  misses its 250 ms budget at 264.0-266.6 ms, but the unmodified branch HEAD misses it too
+  at 260.5 ms (a pre-existing machine-level miss, not from this change).
+
+## 2026-12-02 — Block chords without recorded sweep air
+
+- Owner: the palm mutes are fixed, but the chords of `08-riff.gp` still sound broken. In
+  the app's Steel Fingerpicked tone chain a chord attack jumped by 0.182 in one sample
+  (peak 0.334); without the measured acoustic body's air it jumped by 0.017.
+- Cause: a four-note chord with no brush written was treated as a strum for the stroke
+  air, although the modelling notes say only a written brush brings it. The air clips'
+  sparse one-sample synthesis spikes became clicks through the body and compressor.
+- Air now keys on `PlayedNote::brushed` alone; block chords keep their strong recorded
+  plucks and strum brightness but no sweep air. Through the tone chain the chord attacks
+  now peak at 0.328-0.347 with largest jumps 0.0045-0.0183 (were 0.061-0.182). Regression
+  test `repeated_four_note_chords_do_not_click` (0.094 with air, 0.017 without, before).
+- Still open: the air clips' own spikes for real written brush strokes; a load-time
+  de-click changed their low-band balance and was undone.
+
+## 2026-12-02 — Acoustic dead notes without the computed strike's spike
+
+- Found after the palm-mute fix: a steel dead note still took the computed strike. Through
+  the engine one dead note peaked at 0.243 with a one-sample jump of 0.249 (a recorded
+  plain note: 0.088, 0.030); a muted strum of six dead strings hit the limiter (0.938,
+  jump 0.424).
+- Dead notes on strings heard at the bridge now take the recorded pluck with the dead
+  note's damping (`StringVoice::pluck_recorded_onset_dead`; `Pending` carries a `Damping`
+  instead of a palm flag). Muted strum: peak 0.080, jump 0.018. Regression test
+  `an_acoustic_muted_strum_uses_recorded_plucks_without_a_spike` failed before. Nylon dead
+  notes take recorded plucks too; electric and bass unchanged. Strike tab texts say so.
+- Still open: steel harmonics (jump 0.15-0.17) and tracks set to the computed strike. The
+  spike is the bridge force reading a sharp edge going round the loop; the strike's
+  rounding is not the cause (measurements in `docs/handoff-acoustic-clicks.md`).
+- The stroke air's "one-sample spikes" are a few milliseconds of broadband pick burst at
+  each stroke's onset (clip 2: 0.15, -0.13, -0.27, +0.35, ... from 41 ms), recorded, not
+  lone synthesis samples; no change made to the air.
+
+## 2026-12-02 — Raised takes keep their pick sound; slide-ins a whole step
+
+- Owner: in `08-riff.gp` bar 3 the second note (high E fret 3, let ring over the A
+  string's fret 7) sounds harsh as it starts, on every guitar model. Measured against the
+  owner's pickup recording of the same riff (`acoustic1/08 - DI Track.wav`), referenced to
+  500 Hz: 45 ms after the note the model's 4-8 kHz stood 12-18 dB too high. Fret 3 takes
+  the high E's fret-5 take; at mf that take plays quiet and is raised to the set's curve by
+  the full 12 dB (steel; electric 9 dB), and the raise lifted its direct part (the pick's
+  own sound) with the string. Without the direct part the electric's 2-8 kHz fell by 20-30
+  dB, the steel's 6-12 kHz by 10-37 dB.
+- A take raised to the set's curve now raises only its string: its direct part is lowered
+  by the raise once as the set loads (`PluckBank::quiet_direct`; the raise does not depend
+  on the velocity). A take lowered keeps its direct part. The steel's fret-3 note now has
+  a little less top than the recording at its attack (was 7-15 dB more). Regression test
+  `a_take_raised_to_the_set_keeps_its_pick_sound_at_its_strength` (failed before: a raised
+  take's direct 2.1 times its label's).
+- Still open there: 45 ms in, the steel's fret-5 high E take's string part still rings
+  about 11 dB too strong at 3-4 kHz against the recording (its own excitation; every
+  high-E steel take was played quiet, so its recording noise weighs more).
+- Owner: the slide in from below in measure 15 is too aggressive and loud, on every
+  model. A slide into a note started from the string's previous note, however far: the
+  chord's strings swept 4, 7 and 8 semitones (and 7, 8, 9 on the repeat), each a different
+  distance, over an eighth note. Its level was not higher (3 dB under the same chord
+  unslid). Slides in from below or above now start a whole step away
+  (`sounding::SLIDE_IN_SEMITONES`); goldens of `ornaments` regenerated (their slide-in
+  started 5 semitones away, now 2). Test `a_slide_in_starts_a_whole_step_away_whatever_came_before`.
+
+## 2026-12-02 — Recorded plucks evened along the whole fretboard
+
+- Owner: the guitar must sound right on every fret, not only bar 3's fret 3. Every string,
+  frets 0-15, mf and f, steel, nylon and electric, through the engine: the levels run
+  evenly (within 1-3 dB a string), but the attack's brightness (3-8 kHz against 0.2-1.5
+  kHz, first 80 ms) jumped where one recorded take hands over to the next (takes at
+  frets 0, 5, 12 only): up to 19 dB between frets 8 and 9 (steel B), 18 dB (nylon A),
+  and rose about 1 dB a fret within a take's reach (a borrowed take is sped up, its
+  spectrum moves up).
+- Each take's brightness is measured as the set loads, at its own fret and sped up and
+  slowed down by 3 semitones, and how much of a tone the measure shows
+  (`PluckBank::measure_tone`). A note's brightness is wanted on the straight line between
+  the takes on either side of its fret (the note's strength), and its take is brought there
+  by a high shelf at 3 kHz (`PluckBank::tone`, `PluckColour::tone`, within 12 dB). Recorded
+  frets keep their own sound. Steel B frets 5-12 now -21, -23, -24, -24, -25, -28, -31,
+  -32 dB (were -21 rising to -16, then -35). Loading a set takes up to 0.26 s (release).
+- Bar 3's fret 3 against the owner's DI, 45 ms in: 3 kHz +3 dB (was +9), 4 kHz +8 (+12),
+  6 kHz +5 (+16); 20 ms later within 2 dB.
+- Test `the_brightness_moves_evenly_along_every_string` (steel pick, nylon finger, electric
+  pick; every string, frets 0-15, mf: neighbours within 6 dB; failed before with 7.7 dB).
+- Seen, open: 40-100 ms after the attack a few single frets still ring 6-8 dB brighter
+  than their neighbours; the open B and the high E's fret 2 in `08` are 15-20 dB darker
+  at 3-6 kHz than the DI (overall brightness, not the borrowed takes).
+
+## 2026-12-02 — The rough fret-5 take; the fretboard evening measured properly
+
+- Owner, in the app: bar 3's fret 3 is still harsh (chords are fine). Rendered as the
+  owner's machine plays it (`cargo xtask tones mix --machine`): the note's own harmonics
+  10 and 11 (3926, 4324 Hz) stood at -10 and -17 dB against the fundamental, and a tone at
+  11.4 times the note (4471 Hz) beat with harmonic 11. It came from the string part of
+  the steel's high E fret-5 soft take (the mf notes take it too: the mf take at that fret
+  was never recorded), played for frets 3-7. The ff take there has no such tone.
+- Every take is now measured for what it rings with between its harmonics (1.5-7 kHz,
+  30-110 ms after the attack, `roughness`); a take more than 15 dB rougher than its
+  string's median is rough and not played while a clean one is there: first the note's
+  own strength at the nearest fret within 7 (another strength rings as bright as it was
+  played), then any clean take. Found rough: the steel's and the electric's high E fret
+  5 soft, the nylon's open high E medium (0, -15, -7 dB against -37 to -60 on their
+  strings). Fret 3 in the riff: harmonics 10 and 11 now below -32 dB, no tone between.
+- The fretboard evening measured the ring wrongly: band filters started cold inside the
+  window and leaked the mids (up to 60 dB above the top). It now measures from a Hann-
+  windowed spectrum, 3-6 kHz against 0.2-1.5 kHz, 30-100 ms after the attack, at the
+  take's own speed and 5, 3 and 1 semitones either way (a take one semitone off its own
+  speed rang up to 10 dB apart), each take's own shelf reach. Largest step between
+  neighbouring frets at mf, frets 0-15 (without the evening / now): steel 11.7-23.7 /
+  5.3-9.2 dB (high E 5.3), nylon 6.4-17.7 / 2.3-8.1.
+- Tests: `a_rough_take_is_not_played`, `the_ring_moves_evenly_along_the_acoustics_strings`
+  (steel high E within 6 dB a fret, other steel and nylon strings within 10); both fail
+  without the rough-take rule. `every_recorded_pluck_has_its_attack_on_its_note` holds a
+  stand-in take to 12 ms (the steel's high E fret 5 soft now plays the open string's take
+  sped up five semitones, its build-up 9.9 ms early).
+- Still open: the electric's ring along its B and high E strings (steps up to 11 and
+  18 dB at frets 9 and 15, its ring there 50-75 dB under its mids, where the measure is
+  not reliable); a few single frets on the steel around fret 9 and 13 (7-9 dB).
+
+## 2026-12-02 — Rough takes found on the low strings too
+
+- Owner on the fret-3 fix: "It sounds really good now. How it's supposed to be." Asked to
+  apply it to other frets where needed.
+- The roughness measure could not see the low strings: 80 ms did not resolve their
+  harmonics, and a stiff string's high partials sit several harmonics above n times the
+  note (the low E's 40th about 3 higher), so every low-string take read rough alike. It
+  now measures over 30 periods of the note (80 ms to 0.4 s) at the stretched partials
+  (`StringModel::inharmonicity_at`). Low E and A takes now read -14 to -60 dB like the
+  others. Newly found rough and skipped: the steel's open low E soft, the electric's open
+  low E soft and open B ff, the nylon's D at fret 5 soft (besides the three found
+  before). The riff's fret 3 renders exactly as the owner approved.
+- Fretboard evenness at p, mf and ff (frets 0-15, ring 3-6 kHz against 0.2-1.5 kHz):
+  nylon within 8 dB everywhere (mostly under 5); steel within 9 at mf and ff, and at p
+  three single frets step 10-21 dB (D fret 9, low E fret 13, G fret 1). There the takes
+  read 17-25 dB brighter one semitone off their own speed but not three, an erratic
+  reading in a band 30-50 dB under the mids; the evening was not tuned further on it.
+  The electric's low and B strings ring 50-87 dB under their mids, where the measure
+  says nothing. Places for the owner's ear: steel soft notes at D fret 9, low E fret 13,
+  G fret 1; electric high E frets 14-15.
+
