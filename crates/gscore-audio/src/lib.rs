@@ -48,7 +48,7 @@ mod output_device;
 #[cfg(not(target_arch = "wasm32"))]
 mod plugin_block;
 #[cfg(not(target_arch = "wasm32"))]
-pub use plugin_block::{PluginControl, PluginSource};
+pub use plugin_block::{PluginControl, PluginSource, StateRequest};
 mod synth;
 #[cfg(not(target_arch = "wasm32"))]
 pub use output_device::{OutputDevice, output_devices};

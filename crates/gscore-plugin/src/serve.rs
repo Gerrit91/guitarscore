@@ -12,8 +12,9 @@ use std::io::{Read, Write};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
+use crate::log::plog;
 use crate::wire::{FromHost, ToHost, read_frame, write_frame};
 use crate::{Effect, Library, PluginError, Processor};
 
@@ -21,8 +22,6 @@ use crate::{Effect, Library, PluginError, Processor};
 const EDITOR_TICK: Duration = Duration::from_millis(10);
 /// ...and after the plugin otherwise.
 const IDLE_TICK: Duration = Duration::from_millis(50);
-/// How often the settings are compared while the editor is open.
-const STATE_CHECK: Duration = Duration::from_secs(1);
 
 /// The answers' way out, shared by the main and the audio thread.
 type Output = Arc<Mutex<Box<dyn Write + Send>>>;
@@ -74,7 +73,9 @@ pub fn serve(input: impl Read + Send + 'static, output: impl Write + Send + 'sta
         }
         host.look_after(&output);
     };
+    plog!("host ends ({code})");
     host.finish();
+    plog!("host ended");
     code
 }
 
@@ -162,7 +163,6 @@ struct Running {
     latency: u32,
     /// The settings last sent to the app.
     sent_state: Option<Vec<u8>>,
-    checked: Instant,
 }
 
 #[derive(Default)]
@@ -189,10 +189,19 @@ impl Host {
                 state,
                 config,
                 instrument,
-            } => Some(FromHost::Started(
-                self.start(&library, &id, &state, config, instrument, output)
-                    .map_err(|e| e.to_string()),
-            )),
+            } => {
+                plog!(
+                    "host {} start '{id}' of {}: instrument {instrument}, {} bytes of settings",
+                    crate::HOST_NAME,
+                    library.display(),
+                    state.len()
+                );
+                let started = self
+                    .start(&library, &id, &state, config, instrument, output)
+                    .map_err(|e| e.to_string());
+                plog!("host started: {started:?}");
+                Some(FromHost::Started(started))
+            }
             ToHost::Process {
                 params,
                 notes,
@@ -227,7 +236,7 @@ impl Host {
             } => Some(FromHost::EditorOpened(match &mut self.running {
                 Some(running) => {
                     let opened = running.effect.open_editor(&title, scale, parent);
-                    running.checked = Instant::now();
+                    plog!("host editor opened: {opened:?}");
                     opened.map_err(|e| e.to_string())
                 }
                 None => Err("no plugin is running".into()),
@@ -249,6 +258,15 @@ impl Host {
                     .map(|library| library.plugins())
                     .map_err(|e| e.to_string()),
             )),
+            ToHost::GetState => {
+                // Even unchanged: the app waits for the answer before it saves.
+                let running = self.running.as_mut()?;
+                let saved = running.effect.save_state();
+                plog!("host settings asked: {:?}", saved.as_ref().map(Vec::len));
+                let state = saved.ok()?;
+                running.sent_state = Some(state.clone());
+                Some(FromHost::State(state))
+            }
             ToHost::Quit => None,
         }
     }
@@ -290,19 +308,24 @@ impl Host {
             config,
             latency,
             sent_state: Some(state.to_vec()),
-            checked: Instant::now(),
         });
         Ok(latency)
     }
 
     /// The plugin's main-thread requests, its editor's timers and window events, and its
-    /// settings sent back when the editor changed them.
+    /// settings sent back when its editor closes. Not while it is open: the app asks for
+    /// them (`GetState`) before it saves, as DAWs take a plugin's state.
     fn look_after(&mut self, output: &Output) {
         let Some(running) = &mut self.running else {
             return;
         };
         let requests = running.effect.idle();
         if requests.restart || requests.latency_changed {
+            plog!(
+                "host restarts the plugin: restart asked {}, latency changed {}",
+                requests.restart,
+                requests.latency_changed
+            );
             self.restart(output);
         }
         let Some(running) = &mut self.running else {
@@ -315,11 +338,6 @@ impl Host {
             // The user closed the window.
             send_state(running, output);
             let _ = send(output, &FromHost::EditorClosed);
-            return;
-        }
-        if running.checked.elapsed() >= STATE_CHECK {
-            running.checked = Instant::now();
-            send_state(running, output);
         }
     }
 
@@ -424,6 +442,9 @@ fn run_audio(mut processor: Processor, jobs: &Receiver<Work>, output: &Output) -
                     .process_notes(&mut left, &mut right, &notes)
                     .map(|()| (left, right))
                     .map_err(|e| e.to_string());
+                if let Err(why) = &result {
+                    plog!("host block failed: {why}");
+                }
                 if !send(output, &FromHost::Processed(result)) {
                     break;
                 }

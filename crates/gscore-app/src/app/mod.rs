@@ -132,6 +132,9 @@ pub struct GuitarScoreApp {
     /// taken now continues it (see [`Self::take_plugin_states`]).
     plugin_state_step: Option<plugin_view::PluginStateStep>,
     plugin_state_merge: bool,
+    /// When the plugins with an open editor were last asked for their settings for the
+    /// autosave (see [`Self::ask_plugin_states_for_autosave`]).
+    plugin_states_asked: Option<crate::Instant>,
     /// A message for the user (an error), shown in the notice bar and the status bar and
     /// dismissed by itself after a while (or at once with its button).
     notice: Option<String>,
@@ -387,6 +390,7 @@ impl GuitarScoreApp {
             pending_editor: None,
             plugin_state_step: None,
             plugin_state_merge: false,
+            plugin_states_asked: None,
             notice: None,
             page_scroll: None,
             notice_shown: None,
@@ -1144,6 +1148,7 @@ impl eframe::App for GuitarScoreApp {
         #[cfg(not(target_arch = "wasm32"))]
         self.update_song_loudness(&ctx);
         // Settings changed in a plugin's own editor go into its track's tone.
+        self.ask_plugin_states_for_autosave(&ctx);
         self.take_plugin_states();
         // An editor asked for before its plugin ran opens once it runs.
         self.open_pending_editor(&ctx);

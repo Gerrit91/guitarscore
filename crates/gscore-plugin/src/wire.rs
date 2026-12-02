@@ -64,6 +64,10 @@ pub(crate) enum ToHost {
     },
     /// Close it.
     CloseEditor,
+    /// Send the plugin's saved settings now (`FromHost::State`, even when unchanged): the
+    /// app takes them before it saves. Nothing else asks for them while the editor is
+    /// open (2026-12-02: asked every second, Padshop changed them each time by itself).
+    GetState,
 }
 
 /// From the host to the app.
@@ -82,7 +86,7 @@ pub(crate) enum FromHost {
     EditorOpened(Result<(), String>),
     /// The editor was closed (by the user, or by `CloseEditor`).
     EditorClosed,
-    /// The plugin's settings changed in its editor: its saved settings now.
+    /// The plugin's saved settings: as its editor closed, or asked for with `GetState`.
     State(Vec<u8>),
     /// The plugin was restarted with another latency (frames, its own).
     Latency(u32),
@@ -183,6 +187,7 @@ impl ToHost {
                 w.u64(parent.unwrap_or(0));
             }
             ToHost::CloseEditor => w.u8(7),
+            ToHost::GetState => w.u8(8),
         }
         w.0
     }
@@ -237,6 +242,7 @@ impl ToHost {
                 parent: Some(r.u64()?).filter(|id| *id != 0),
             },
             7 => ToHost::CloseEditor,
+            8 => ToHost::GetState,
             other => return Err(format!("unknown message {other}")),
         };
         r.end()?;
@@ -740,6 +746,7 @@ mod tests {
                 parent: Some(0x0360_0007),
             },
             ToHost::CloseEditor,
+            ToHost::GetState,
         ];
         for message in to_host {
             assert_eq!(ToHost::decode(&message.encode()).unwrap(), message);

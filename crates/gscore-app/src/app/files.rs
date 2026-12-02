@@ -435,6 +435,8 @@ impl GuitarScoreApp {
 
     /// Saves the tab being saved to `path` in the background.
     fn start_save(&mut self, path: PathBuf, allow_losses: bool, ctx: &egui::Context) {
+        // What the plugins' open editors changed is in the song first.
+        self.take_plugin_states_before_saving();
         // The tab may have been closed meanwhile (while the file dialog was open).
         let Some(index) = self.saving_tab.and_then(|id| self.tab_index(id)) else {
             self.abandon_save();

@@ -180,8 +180,10 @@ struct Health {
     /// The plugin's editor: open, and why it could not open.
     editor_open: AtomicBool,
     editor_error: Mutex<Option<String>>,
-    /// Settings the plugin's editor changed, not taken by the app yet.
+    /// Settings the plugin sent, not taken by the app yet.
     state: Mutex<Option<Vec<u8>>>,
+    /// How many settings answers came (for [`Status::state_answered`]).
+    states: AtomicU64,
     /// The plugin's own latency after a restart in its host (`u32::MAX`: as it started).
     latency: std::sync::atomic::AtomicU32,
 }
@@ -207,6 +209,7 @@ impl Default for Health {
             editor_open: AtomicBool::new(false),
             editor_error: Mutex::new(None),
             state: Mutex::new(None),
+            states: AtomicU64::new(0),
             latency: std::sync::atomic::AtomicU32::new(u32::MAX),
         }
     }
@@ -214,6 +217,7 @@ impl Default for Health {
 
 impl Health {
     fn fail(&self, why: String) {
+        crate::log::plog!("app: a plugin host failed: {why}");
         let mut held = self.why.lock().unwrap_or_else(PoisonError::into_inner);
         if held.is_none() {
             *held = Some(why);
@@ -247,6 +251,19 @@ impl Status {
     /// Asks the host to close the editor.
     pub fn close_editor(&self) {
         let _ = self.1.try_send(Outgoing::Command(ToHost::CloseEditor));
+    }
+
+    /// Asks the host for the plugin's settings now (they come in [`Self::take_state`]).
+    /// Returns the ticket [`Self::state_answered`] tells the answer by.
+    pub fn request_state(&self) -> u64 {
+        let ticket = self.0.states.load(Ordering::Acquire);
+        let _ = self.1.try_send(Outgoing::Command(ToHost::GetState));
+        ticket
+    }
+
+    /// Whether the settings asked for with `ticket` came (or will not: the host stopped).
+    pub fn state_answered(&self, ticket: u64) -> bool {
+        self.0.states.load(Ordering::Acquire) > ticket || !self.alive()
     }
 
     /// Whether the editor is open, or why it could not open.
@@ -365,10 +382,18 @@ impl RemoteEffect {
             sample_rate: config.sample_rate,
             max_frames: BLOCK as u32,
         };
-        let fail = |reason: String| PluginError::Start {
-            id: id.to_owned(),
-            reason,
+        let fail = |reason: String| {
+            crate::log::plog!("app: '{id}' could not be started: {reason}");
+            PluginError::Start {
+                id: id.to_owned(),
+                reason,
+            }
         };
+        crate::log::plog!(
+            "app: starts '{id}' of {} (instrument {instrument}, {} Hz)",
+            library.display(),
+            config.sample_rate
+        );
         let (mut child, mut stdin, stdout) = spawn().map_err(fail)?;
         let start = ToHost::Start {
             library: library.to_owned(),
@@ -693,22 +718,76 @@ impl Drop for RemoteEffect {
         self.health.closing.store(true, Ordering::Release);
         // Handles the app holds keep the channel open: the writer is told to stop.
         let _ = self.outgoing.try_send(Outgoing::Stop);
-        let deadline = Instant::now() + Duration::from_secs(2);
-        loop {
-            let done = self
-                .child
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .try_wait()
-                .map_or(true, |status| status.is_some());
-            if done || Instant::now() > deadline {
-                break;
+        // The waiting happens beside: every host dropped together (the app quitting, a
+        // chain made again) stops at once, not one after another, each up to its
+        // deadlines (owner, 2026-12-02: quitting took seconds and grew with the plugins).
+        let child = Arc::clone(&self.child);
+        let threads = std::mem::take(&mut self.threads);
+        let stopper = std::thread::Builder::new()
+            .name("plugin host stop".into())
+            .spawn({
+                let child = Arc::clone(&child);
+                move || finish_host(&child, threads)
+            });
+        match stopper {
+            Ok(stopper) => {
+                let mut stopping = STOPPING.lock().unwrap_or_else(PoisonError::into_inner);
+                stopping.retain(|stopper| !stopper.is_finished());
+                stopping.push(stopper);
             }
+            // No thread to spare: stopped here, as before.
+            Err(_) => finish_host(&child, Vec::new()),
+        }
+    }
+}
+
+/// The threads stopping hosts that were dropped (see [`wait_for_stopping_hosts`]).
+static STOPPING: Mutex<Vec<JoinHandle<()>>> = Mutex::new(Vec::new());
+
+/// Waits for a dropped host to end (stopping it after a while), then for its threads.
+fn finish_host(child: &Mutex<Child>, threads: Vec<JoinHandle<()>>) {
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        let done = child
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .try_wait()
+            .map_or(true, |status| status.is_some());
+        if done || Instant::now() > deadline {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    stop(&mut child.lock().unwrap_or_else(PoisonError::into_inner));
+    // The threads end once the host's pipes close. On Windows a plugin's own helper
+    // processes may hold them open after the host is gone (Steinberg's did: the app froze
+    // on quit, 2026-12-02), so they are waited for a moment, then let go: they end with
+    // the app, and the host itself is already stopped.
+    let deadline = Instant::now() + Duration::from_secs(1);
+    for thread in threads {
+        while !thread.is_finished() && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(5));
         }
-        stop(&mut self.child.lock().unwrap_or_else(PoisonError::into_inner));
-        for thread in self.threads.drain(..) {
+        if thread.is_finished() {
             let _ = thread.join();
+        } else {
+            crate::log::plog!("app: a plugin host's pipe stays open; its thread is let go");
+        }
+    }
+}
+
+/// Waits, at most `longest`, for the hosts dropped so far to be stopped (they stop
+/// together, each within about three seconds). The app calls it as it quits, so no host
+/// it started outlives it.
+pub fn wait_for_stopping_hosts(longest: Duration) {
+    let stoppers = std::mem::take(&mut *STOPPING.lock().unwrap_or_else(PoisonError::into_inner));
+    let deadline = Instant::now() + longest;
+    for stopper in stoppers {
+        while !stopper.is_finished() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        if stopper.is_finished() {
+            let _ = stopper.join();
         }
     }
 }
@@ -795,7 +874,11 @@ fn read_blocks(
         let frame = match read_frame(&mut stdout) {
             Ok(Some(frame)) => frame,
             Ok(None) | Err(_) => {
-                if !health.failed.load(Ordering::Acquire) {
+                // A host stopped on purpose (its block was replaced or dropped) ends its
+                // output too: that is no crash (2026-12-02: every replaced instrument
+                // showed "crashed" beside the new one that played).
+                if !health.failed.load(Ordering::Acquire) && !health.closing.load(Ordering::Acquire)
+                {
                     health.fail("the plugin crashed and is bypassed".into());
                 }
                 return;
@@ -820,6 +903,7 @@ fn read_blocks(
             }
             Ok(FromHost::State(state)) => {
                 *health.state.lock().unwrap_or_else(PoisonError::into_inner) = Some(state);
+                health.states.fetch_add(1, Ordering::Release);
                 continue;
             }
             Ok(FromHost::Latency(latency)) => {

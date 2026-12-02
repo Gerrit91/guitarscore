@@ -30,6 +30,7 @@ mod editor;
 mod effect;
 mod error;
 mod library;
+pub mod log;
 mod note;
 mod pump;
 pub mod remote;

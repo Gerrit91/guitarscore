@@ -116,7 +116,15 @@ impl PluginControl {
         self.live().map_or(Ok(false), |status| status.editor())
     }
 
-    /// Settings the editor changed and the app has not taken yet.
+    /// Asks the host that plays the plugin for its settings now (they come in
+    /// [`Self::take_state`]): the request to wait on, if a host plays it.
+    pub fn request_state(&self) -> Option<StateRequest> {
+        let status = self.live()?;
+        let ticket = status.request_state();
+        Some(StateRequest { status, ticket })
+    }
+
+    /// Settings the plugin sent and the app has not taken yet.
     pub fn take_state(&self) -> Option<Vec<u8>> {
         self.hosts
             .lock()
@@ -124,6 +132,20 @@ impl PluginControl {
             .iter()
             .rev()
             .find_map(Status::take_state)
+    }
+}
+
+/// Settings asked for with [`PluginControl::request_state`].
+#[derive(Debug)]
+pub struct StateRequest {
+    status: Status,
+    ticket: u64,
+}
+
+impl StateRequest {
+    /// Whether they came (or will not: the host stopped).
+    pub fn answered(&self) -> bool {
+        self.status.state_answered(self.ticket)
     }
 }
 

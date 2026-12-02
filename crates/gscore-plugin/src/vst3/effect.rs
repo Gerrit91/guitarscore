@@ -38,8 +38,10 @@ use vst3::Steinberg::Vst::{
     ProcessSetup, SpeakerArr, String128,
     SymbolicSampleSizes_::kSample32,
 };
-use vst3::Steinberg::{IPluginBaseTrait, TUID, kResultFalse, kResultOk, tresult};
+use vst3::Steinberg::{IPluginBaseTrait, TUID, kInvalidArgument, kResultFalse, kResultOk, tresult};
 use vst3::{Class, ComPtr, ComWrapper, Interface};
+
+use crate::log::plog;
 
 // SAFETY: the processor is used by one thread at a time: the host moves it to the audio
 // thread and takes it back for deactivation. Its raw channel pointers point into its own
@@ -57,7 +59,7 @@ use super::stream::MemoryStream;
 use super::{MAX_PENDING, Pending, ok, samples_i32, w_string, zeroed};
 
 /// A hostile plugin cannot make us allocate buffers without bounds.
-const MAX_BUSES: i32 = 16;
+const MAX_BUSES: i32 = 128;
 const MAX_CHANNELS: i32 = 32;
 /// The most parameters listed (a broken controller cannot run away).
 const MAX_PARAMS: i32 = 4096;
@@ -145,12 +147,21 @@ impl Effect {
         let class = module
             .class(id)
             .ok_or_else(|| PluginError::NotFound(id.to_owned()))?;
-        let component = component(module, &class).map_err(start)?;
+        // The factory has the host before it makes anything (as established hosts do): a
+        // plugin may ask it for the host while its component is being made.
         let (host, context) = host_context();
         module.set_host_context(context);
+        plog!("vst3 make '{id}': host context set; creating the component");
+        let component = component(module, &class).map_err(|why| {
+            plog!("vst3 make: no component: {why}");
+            start(why)
+        })?;
+        plog!("vst3 make: component made; initialize");
         // SAFETY: the component is a live VST3 object and `context` points at the host
         // application object kept in `host` (which lives as long as the effect).
-        if !ok(unsafe { component.initialize(context) }) {
+        let initialized = unsafe { component.initialize(context) };
+        plog!("vst3 make: component initialize -> {initialized}");
+        if !ok(initialized) {
             // SAFETY: the component was made; releasing it before initialization completed
             // is what the interface allows.
             unsafe {
@@ -167,11 +178,17 @@ impl Effect {
                 "the host's component handler could not be made".into(),
             ));
         };
-        let (controller, separate) = controller_for(module, &component).map_err(start)?;
+        let (controller, separate) = controller_for(module, &component).map_err(|why| {
+            plog!("vst3 make: no controller: {why}");
+            start(why)
+        })?;
+        plog!("vst3 make: controller found (separate {separate})");
         if separate {
             // SAFETY: the controller is a live VST3 object and `context` is the host
             // application object, still alive.
-            if !ok(unsafe { controller.initialize(context) }) {
+            let initialized = unsafe { controller.initialize(context) };
+            plog!("vst3 make: controller initialize -> {initialized}");
+            if !ok(initialized) {
                 // SAFETY: the controller was made; release it.
                 unsafe {
                     let _ = controller.terminate();
@@ -181,21 +198,31 @@ impl Effect {
         }
         // SAFETY: the controller is live and `handler_ptr` is a live handler; the
         // controller may keep a reference of it.
-        if !ok(unsafe { controller.setComponentHandler(handler_ptr.as_ptr()) }) {
+        let handled = unsafe { controller.setComponentHandler(handler_ptr.as_ptr()) };
+        plog!("vst3 make: setComponentHandler -> {handled}");
+        if !ok(handled) {
             return Err(start(
                 "it would not take the host's component handler".into(),
             ));
         }
         if separate {
-            // The controller must learn the component's settings (VST3's two-object
-            // split); a controller that keeps its own does not need it.
-            if let Ok(state) = component_state(&component)
-                && let Some(stream) = MemoryStream::reading(&state).to_com()
-            {
-                // SAFETY: `stream` is a live memory stream, and the controller is live.
-                let _ = unsafe { controller.setComponentState(stream.as_ptr()) };
-            }
+            // The two halves connected first, then the controller told the component's
+            // settings: the SDK's own host and established hosts do it in this order, and a
+            // plugin whose halves talk while the settings are set needs the connection
+            // (EZdrummer 3 crashed starting, the other way round, 2026-12-02).
             connect(&component, &controller);
+            plog!("vst3 make: connected");
+            match component_state(&component) {
+                Ok(state) => {
+                    plog!("vst3 make: component state {} bytes", state.len());
+                    if let Some(stream) = MemoryStream::reading(&state).to_com() {
+                        // SAFETY: `stream` is a live memory stream, and the controller is live.
+                        let synced = unsafe { controller.setComponentState(stream.as_ptr()) };
+                        plog!("vst3 make: controller setComponentState -> {synced}");
+                    }
+                }
+                Err(why) => plog!("vst3 make: no component state: {why}"),
+            }
         }
         let Some(processor) = component.cast::<IAudioProcessor>() else {
             return Err(PluginError::Unsupported {
@@ -204,6 +231,16 @@ impl Effect {
             });
         };
         let buses = read_buses(&component);
+        plog!(
+            "vst3 made '{id}': '{}' by '{}', version '{}', features {:?}; instrument \
+             {instrument}, separate controller {separate}",
+            class.info.name,
+            class.info.vendor,
+            class.info.version,
+            class.info.features
+        );
+        log_buses(&component, "made");
+        log_interfaces(&component, &controller);
         if !buses.usable(instrument) {
             return Err(PluginError::Unsupported {
                 id: id.to_owned(),
@@ -253,11 +290,24 @@ impl Effect {
         // microphone). Only the main ones were given: EZdrummer 3, with many outputs,
         // crashed starting (2026-12-01, an access violation: it read past them).
         let buses = read_buses(&self.component);
+        // The buses switched on first, then their arrangements asked for, as established
+        // hosts do (the plugin is not active yet, as JUCE plugins need).
+        activate_main(&self.component, &buses).map_err(fail)?;
+        if self.instrument {
+            activate_event_buses(&self.component);
+        }
         let mut inputs = arrangements(processor, kInput as i32, buses.inputs.len());
         let mut outputs = arrangements(processor, kOutput as i32, buses.outputs.len());
+        plog!(
+            "vst3 activate '{}': {} Hz, {} frames; arrangements asked: in {inputs:x?}, out \
+             {outputs:x?}",
+            self.id,
+            config.sample_rate,
+            self.max_frames
+        );
         // SAFETY: the arrays have exactly the length passed (an empty one is not read), and
         // the processor is live.
-        let _ = unsafe {
+        let arranged = unsafe {
             processor.setBusArrangements(
                 inputs.as_mut_ptr(),
                 i32::try_from(inputs.len()).unwrap_or(0),
@@ -265,16 +315,29 @@ impl Effect {
                 i32::try_from(outputs.len()).unwrap_or(0),
             )
         };
+        plog!("vst3 setBusArrangements -> {arranged}");
+        if crate::log::enabled() {
+            for (direction, side, count) in [
+                (kInput as i32, "in", buses.inputs.len()),
+                (kOutput as i32, "out", buses.outputs.len()),
+            ] {
+                for index in 0..count {
+                    let mut arrangement: u64 = 0;
+                    let index = i32::try_from(index).unwrap_or(i32::MAX);
+                    // SAFETY: `arrangement` is writable, and the processor is live.
+                    let result =
+                        unsafe { processor.getBusArrangement(direction, index, &mut arrangement) };
+                    plog!("vst3 {side} bus {index} arrangement now {arrangement:#x} ({result})");
+                }
+            }
+        }
         self.buses = read_buses(&self.component);
+        log_buses(&self.component, "arranged");
         if !self.buses.usable(self.instrument) {
             return Err(PluginError::Unsupported {
                 id: self.id.clone(),
                 reason: unusable(self.instrument),
             });
-        }
-        activate_main(&self.component, &self.buses).map_err(fail)?;
-        if self.instrument {
-            activate_event_input(&self.component);
         }
         let mut setup = ProcessSetup {
             processMode: kRealtime as i32,
@@ -283,16 +346,21 @@ impl Effect {
             sampleRate: self.sample_rate,
         };
         // SAFETY: `setup` is a valid setup struct and the processor is live.
-        if !ok(unsafe { processor.setupProcessing(&mut setup) }) {
+        let set_up = unsafe { processor.setupProcessing(&mut setup) };
+        plog!("vst3 setupProcessing -> {set_up}");
+        if !ok(set_up) {
             deactivate(&self.component);
             return Err(fail("it refused the sound setup".into()));
         }
         // SAFETY: activation follows a successful setup.
-        if !ok(unsafe { self.component.setActive(1) }) {
+        let activated = unsafe { self.component.setActive(1) };
+        plog!("vst3 setActive(1) -> {activated}");
+        if !ok(activated) {
             return Err(fail("it refused to become active".into()));
         }
         // SAFETY: the processor is active; processing may start.
-        let _ = unsafe { processor.setProcessing(1) };
+        let processing = unsafe { processor.setProcessing(1) };
+        plog!("vst3 setProcessing(1) -> {processing}");
         self.shared.restart.store(false, Ordering::Release);
         self.shared.latency_changed.store(false, Ordering::Release);
         Ok(self.make_processor(ComPtr::clone(processor)))
@@ -624,6 +692,139 @@ fn arrangements(processor: &ComPtr<IAudioProcessor>, direction: i32, count: usiz
         .collect()
 }
 
+/// Writes to the host log which of VST3's optional interfaces the plugin offers, what its
+/// processor says of itself and how many parameters, units and program lists it has: what
+/// a plugin that misbehaves on another machine needs (one log, not many rounds).
+fn log_interfaces(component: &ComPtr<IComponent>, controller: &ComPtr<IEditController>) {
+    use vst3::Steinberg::Vst::{
+        IAudioPresentationLatency, IAutomationState, IEditController2, IKeyswitchController,
+        IMidiLearn, IPrefetchableSupport, IProcessContextRequirements,
+        IProcessContextRequirementsTrait, IProgramListData, IUnitInfo, IUnitInfoTrait,
+        IXmlRepresentationController,
+    };
+    if !crate::log::enabled() {
+        return;
+    }
+    let component_has = [
+        (
+            "IConnectionPoint",
+            component.cast::<IConnectionPoint>().is_some(),
+        ),
+        (
+            "IAudioPresentationLatency",
+            component.cast::<IAudioPresentationLatency>().is_some(),
+        ),
+        (
+            "IProcessContextRequirements",
+            component.cast::<IProcessContextRequirements>().is_some(),
+        ),
+        (
+            "IPrefetchableSupport",
+            component.cast::<IPrefetchableSupport>().is_some(),
+        ),
+        (
+            "IProgramListData",
+            component.cast::<IProgramListData>().is_some(),
+        ),
+        (
+            "IEditController (same object)",
+            component.cast::<IEditController>().is_some(),
+        ),
+    ];
+    let controller_has = [
+        (
+            "IConnectionPoint",
+            controller.cast::<IConnectionPoint>().is_some(),
+        ),
+        (
+            "IEditController2",
+            controller.cast::<IEditController2>().is_some(),
+        ),
+        ("IMidiMapping", controller.cast::<IMidiMapping>().is_some()),
+        ("IMidiLearn", controller.cast::<IMidiLearn>().is_some()),
+        (
+            "INoteExpressionController",
+            controller.cast::<INoteExpressionController>().is_some(),
+        ),
+        (
+            "IKeyswitchController",
+            controller.cast::<IKeyswitchController>().is_some(),
+        ),
+        ("IUnitInfo", controller.cast::<IUnitInfo>().is_some()),
+        (
+            "IAutomationState",
+            controller.cast::<IAutomationState>().is_some(),
+        ),
+        (
+            "IXmlRepresentationController",
+            controller.cast::<IXmlRepresentationController>().is_some(),
+        ),
+    ];
+    let names = |list: &[(&str, bool)]| {
+        list.iter()
+            .filter(|(_, has)| *has)
+            .map(|(name, _)| *name)
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    plog!("vst3 component offers: {}", names(&component_has));
+    plog!("vst3 controller offers: {}", names(&controller_has));
+    if let Some(processor) = component.cast::<IAudioProcessor>() {
+        use vst3::Steinberg::Vst::SymbolicSampleSizes_::kSample64;
+        // SAFETY: the processor is live; these calls only ask.
+        let (f32_ok, f64_ok, latency, tail) = unsafe {
+            (
+                processor.canProcessSampleSize(kSample32 as i32),
+                processor.canProcessSampleSize(kSample64 as i32),
+                processor.getLatencySamples(),
+                processor.getTailSamples(),
+            )
+        };
+        plog!("vst3 processor: 32-bit {f32_ok}, 64-bit {f64_ok}, latency {latency}, tail {tail}");
+    }
+    if let Some(requirements) = component.cast::<IProcessContextRequirements>() {
+        // SAFETY: the component is live; the call only asks.
+        let flags = unsafe { requirements.getProcessContextRequirements() };
+        plog!("vst3 process context needed: {flags:#x}");
+    }
+    // SAFETY: the controller is live; these calls only count.
+    let params = unsafe { controller.getParameterCount() };
+    let (units, lists) = controller.cast::<IUnitInfo>().map_or((0, 0), |units| {
+        // SAFETY: the controller is live; these calls only count.
+        unsafe { (units.getUnitCount(), units.getProgramListCount()) }
+    });
+    plog!("vst3 controller: {params} parameters, {units} units, {lists} program lists");
+}
+
+/// Writes every bus of the plugin to the host log: audio and event, both sides.
+fn log_buses(component: &ComPtr<IComponent>, when: &str) {
+    if !crate::log::enabled() {
+        return;
+    }
+    for (media, media_name) in [(kAudio as i32, "audio"), (kEvent as i32, "event")] {
+        for (direction, side) in [(kInput as i32, "in"), (kOutput as i32, "out")] {
+            // SAFETY: the component is live; `getBusCount` only reads.
+            let count = unsafe { component.getBusCount(media, direction) };
+            for index in 0..count.clamp(0, MAX_BUSES) {
+                let mut info: BusInfo = zeroed();
+                // SAFETY: `info` is a writable `BusInfo`.
+                let result = unsafe { component.getBusInfo(media, direction, index, &mut info) };
+                plog!(
+                    "vst3 {when}: {media_name} {side} bus {index}/{count}: result {result}, \
+                     {} channels, type {}, flags {:#x}, '{}'",
+                    info.channelCount,
+                    info.busType,
+                    info.flags,
+                    w_string(&info.name)
+                );
+            }
+            if count == 0 {
+                plog!("vst3 {when}: no {media_name} {side} bus");
+            }
+        }
+    }
+}
+
 /// Reads the channel counts of both bus sides.
 fn read_buses(component: &ComPtr<IComponent>) -> Buses {
     let side = |direction: i32| -> Vec<u32> {
@@ -675,13 +876,16 @@ fn activate_main(component: &ComPtr<IComponent>, buses: &Buses) -> Result<(), St
     Ok(())
 }
 
-/// Activates the first event input bus (where an instrument takes its notes), if it has one.
-fn activate_event_input(component: &ComPtr<IComponent>) {
-    // SAFETY: the component is live; `getBusCount` only reads.
-    let count = unsafe { component.getBusCount(kEvent as i32, kInput as i32) };
-    if count > 0 {
-        // SAFETY: the component is live; bus 0 is one it reported.
-        let _ = unsafe { component.activateBus(kEvent as i32, kInput as i32, 0, 1) };
+/// Activates every event bus, in and out (an instrument takes its notes on the first input;
+/// a drum sampler may send MIDI out), as established hosts do.
+fn activate_event_buses(component: &ComPtr<IComponent>) {
+    for direction in [kInput as i32, kOutput as i32] {
+        // SAFETY: the component is live; `getBusCount` only reads.
+        let count = unsafe { component.getBusCount(kEvent as i32, direction) }.clamp(0, MAX_BUSES);
+        for index in 0..count {
+            // SAFETY: the component is live; the bus index is one it reported.
+            let _ = unsafe { component.activateBus(kEvent as i32, direction, index, 1) };
+        }
     }
 }
 
@@ -710,9 +914,17 @@ pub(crate) struct Processor {
     output_changes: ComWrapper<ParamChanges>,
     /// The notes of the block being processed (an instrument's).
     events: ComWrapper<EventList>,
+    /// What the plugin sends out in a block (a drum sampler's MIDI); not used, but there
+    /// to write into: established hosts hand both lists always, and a plugin with an
+    /// event output may write without looking (EZdrummer 3 crashed, 2026-12-01).
+    output_events: ComWrapper<EventList>,
     context: ProcessContext,
     frames: usize,
     sample_time: i64,
+    /// Blocks processed, for the host log (the first ones and every thousandth), and those
+    /// with notes logged.
+    blocks: u64,
+    note_blocks: u64,
     pending: Vec<Pending>,
     offline: bool,
     failed: bool,
@@ -769,9 +981,12 @@ impl Processor {
             changes: ComWrapper::new(ParamChanges::with_capacity(MAX_PENDING)),
             output_changes: ComWrapper::new(ParamChanges::with_capacity(MAX_PENDING)),
             events: ComWrapper::new(EventList::default()),
+            output_events: ComWrapper::new(EventList::default()),
             context,
             frames,
             sample_time: 0,
+            blocks: 0,
+            note_blocks: 0,
             pending: Vec::with_capacity(MAX_PENDING),
             offline: false,
             failed: false,
@@ -821,6 +1036,48 @@ impl Processor {
     /// Renders faster than real time (an export): VST3's process mode says `kOffline`.
     pub(crate) fn set_offline(&mut self, offline: bool) {
         self.offline = offline;
+    }
+
+    /// The host log's line for a block: the first ten, the first fifty with notes, then
+    /// every thousandth.
+    fn log_block(&mut self, result: tresult, frames: usize) {
+        self.blocks = self.blocks.saturating_add(1);
+        let notes = self.events.count.load(Ordering::Acquire) > 0;
+        if notes {
+            self.note_blocks = self.note_blocks.saturating_add(1);
+        }
+        let wanted = self.blocks <= 10
+            || self.blocks.is_multiple_of(1000)
+            || (notes && self.note_blocks <= 50);
+        if !wanted {
+            return;
+        }
+        let peaks: Vec<String> = self
+            .outputs
+            .iter()
+            .zip(&self.output_buffers)
+            .map(|(bus, buffers)| {
+                let peak = bus
+                    .iter()
+                    .flat_map(|channel| channel.iter().take(frames))
+                    .fold(0.0_f32, |peak, sample| peak.max(sample.abs()));
+                format!(
+                    "{}ch peak {peak:.4} silence {:#x}",
+                    buffers.numChannels, buffers.silenceFlags
+                )
+            })
+            .collect();
+        // The lists are the host's own: their counts only read.
+        let (events_in, events_out) = (
+            self.events.count.load(Ordering::Acquire),
+            self.output_events.count.load(Ordering::Acquire),
+        );
+        plog!(
+            "vst3 block {}: process -> {result}, {frames} frames, events in {events_in} out \
+             {events_out}, outputs [{}]",
+            self.blocks,
+            peaks.join("; ")
+        );
     }
 
     /// Runs `left` and `right` through the plugin, in place, in blocks of `frames`, with
@@ -940,14 +1197,18 @@ impl Processor {
             .as_com_ref::<IParameterChanges>()
             .map(|reference| reference.as_ptr())
             .unwrap_or(std::ptr::null_mut());
-        let events = if self.events.is_empty() {
-            std::ptr::null_mut()
-        } else {
-            self.events
-                .as_com_ref::<IEventList>()
-                .map(|reference| reference.as_ptr())
-                .unwrap_or(std::ptr::null_mut())
-        };
+        // Both lists every block, an empty one too (as established hosts do).
+        let events = self
+            .events
+            .as_com_ref::<IEventList>()
+            .map(|reference| reference.as_ptr())
+            .unwrap_or(std::ptr::null_mut());
+        self.output_events.clear();
+        let output_events = self
+            .output_events
+            .as_com_ref::<IEventList>()
+            .map(|reference| reference.as_ptr())
+            .unwrap_or(std::ptr::null_mut());
         let context = std::ptr::addr_of_mut!(self.context);
         let mut data = ProcessData {
             processMode: if self.offline {
@@ -964,12 +1225,15 @@ impl Processor {
             inputParameterChanges: parameters,
             outputParameterChanges: output_parameters,
             inputEvents: events,
-            outputEvents: std::ptr::null_mut(),
+            outputEvents: output_events,
             processContext: context,
         };
         // SAFETY: all buffers and the process data live for the call; the pointers were
         // made from them when the processor was activated; the audio processor is live.
         let result = unsafe { self.audio.process(&mut data) };
+        if crate::log::enabled() {
+            self.log_block(result, n);
+        }
         self.sample_time = self
             .sample_time
             .saturating_add(i64::try_from(n).unwrap_or(0));
@@ -1082,10 +1346,6 @@ fn tuning_value(semitones: f32) -> f64 {
 }
 
 impl EventList {
-    fn is_empty(&self) -> bool {
-        self.count.load(Ordering::Acquire) == 0
-    }
-
     /// Fills the list with `notes`, their frames moved by `offset` into a block of `frames`.
     /// Allocates nothing (the list's room is made once).
     #[allow(clippy::unnecessary_cast)] // The bindings' enum types differ between platforms.
@@ -1160,6 +1420,16 @@ impl EventList {
     }
 }
 
+impl EventList {
+    /// Empties the list (the output list, before each block). Allocates nothing.
+    fn clear(&self) {
+        if let Ok(mut events) = self.events.try_lock() {
+            events.clear();
+        }
+        self.count.store(0, Ordering::Release);
+    }
+}
+
 impl Class for EventList {
     type Interfaces = (IEventList,);
 }
@@ -1187,9 +1457,22 @@ impl IEventListTrait for EventList {
         kResultOk
     }
 
-    unsafe fn addEvent(&self, _event: *mut vst3::Steinberg::Vst::Event) -> tresult {
-        // The host's input list is not written to by the plugin.
-        kResultFalse
+    unsafe fn addEvent(&self, event: *mut vst3::Steinberg::Vst::Event) -> tresult {
+        // The plugin's output: kept within the room made once (nothing is allocated on
+        // the audio thread), dropped beyond it.
+        if event.is_null() {
+            return kInvalidArgument;
+        }
+        let Ok(mut events) = self.events.try_lock() else {
+            return kResultFalse;
+        };
+        if events.len() >= MAX_NOTES {
+            return kResultFalse;
+        }
+        // SAFETY: the interface gives a readable event when the pointer is not null.
+        events.push(unsafe { *event });
+        self.count.store(events.len(), Ordering::Release);
+        kResultOk
     }
 }
 

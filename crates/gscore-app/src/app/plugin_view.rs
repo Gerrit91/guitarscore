@@ -107,6 +107,39 @@ impl GuitarScoreApp {
         }
     }
 
+    /// The autosave of plugin settings: no plugin reports its settings while its editor
+    /// is open (DAWs take them when they save), so the plugins with an open editor are
+    /// asked at the autosave interval; what they answer goes into the song, and with it
+    /// into the recovery journal. Nothing with the autosave off.
+    pub(super) fn ask_plugin_states_for_autosave(&mut self, ctx: &egui::Context) {
+        let every = self.settings.autosave_seconds;
+        if every == 0 {
+            return;
+        }
+        let every = std::time::Duration::from_secs(every);
+        if self
+            .plugin_states_asked
+            .is_some_and(|asked| asked.elapsed() < every)
+        {
+            return;
+        }
+        self.plugin_states_asked = Some(crate::Instant::now());
+        if !self.playback.plugins().ask_states().is_empty() {
+            // The answers come in a moment; the next check, after the interval.
+            ctx.request_repaint_after(std::time::Duration::from_millis(200));
+            ctx.request_repaint_after(every);
+        }
+    }
+
+    /// Takes the settings of every plugin whose editor is open before the song is saved:
+    /// asked and waited for (at most a second), then into the song.
+    pub(super) fn take_plugin_states_before_saving(&mut self) {
+        self.playback
+            .plugins()
+            .request_states(std::time::Duration::from_secs(1));
+        self.take_plugin_states();
+    }
+
     /// The id of the open document's newest undo step.
     fn newest_undo_id(&self) -> Option<u64> {
         self.tabs

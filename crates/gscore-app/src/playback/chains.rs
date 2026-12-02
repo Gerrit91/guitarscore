@@ -498,9 +498,24 @@ impl Playback {
     /// The instrument of `track` changed its settings in its own editor: the engine
     /// already plays them, so they are noted as sent (no restart when the song keeps them).
     pub(crate) fn accept_instrument_state(&mut self, track: usize, state: &str) {
-        if let Some(plugin) = self.instruments.get_mut(&track) {
-            plugin.state = state.to_owned();
-            plugin.values.clear();
+        let Some(plugin) = self.instruments.get_mut(&track) else {
+            return;
+        };
+        plugin.state = state.to_owned();
+        plugin.values.clear();
+        // The synthesizer knows the running instrument by the settings it started with:
+        // it learns the new ones, so the next handover keeps it instead of starting it
+        // again.
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let block = plugin.clone();
+            if let Some(source) = self
+                .plugins
+                .instrument_source(&block, Some(Owner::instrument(track)))
+                && let Some(player) = sound_player!(self)
+            {
+                player.keep_instrument(track, source.as_ref());
+            }
         }
     }
 

@@ -6,6 +6,7 @@
 
 #![allow(unsafe_code)]
 
+use crate::log::plog;
 use std::collections::BTreeMap;
 use std::ffi::{CStr, CString, c_void};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -18,8 +19,7 @@ use vst3::Steinberg::Vst::{
     IComponentHandlerTrait, IHostApplication, IHostApplicationTrait, IMessage, IMessageTrait,
     ParamID, ParamValue,
     RestartFlags_::{
-        kIoChanged, kLatencyChanged, kNoteExpressionChanged, kParamTitlesChanged,
-        kParamValuesChanged, kReloadComponent,
+        kIoChanged, kLatencyChanged, kParamTitlesChanged, kParamValuesChanged, kReloadComponent,
     },
 };
 use vst3::Steinberg::Vst::{String128, TChar};
@@ -71,7 +71,32 @@ impl IHostApplicationTrait for HostApp {
         }
         // SAFETY: the interface gives a 16-byte class id pointer.
         let cid = unsafe { std::slice::from_raw_parts(cid as *const u8, 16) };
+        plog!(
+            "vst3 plugin asks the host for an object: {} ({})",
+            cid.iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>(),
+            if cid == IMessage::IID.as_slice() {
+                "IMessage"
+            } else if cid == IAttributeList::IID.as_slice() {
+                "IAttributeList"
+            } else {
+                "not made"
+            }
+        );
+        // Attribute lists too: a plugin may build one for itself.
+        if cid == IAttributeList::IID.as_slice() {
+            let list = ComWrapper::new(AttributeList::default());
+            let Some(pointer) = list.to_com_ptr::<IAttributeList>() else {
+                return kResultFalse;
+            };
+            // SAFETY: the interface gives a writable out pointer; the reference is ours.
+            unsafe { *object = pointer.into_raw() as *mut c_void };
+            return kResultOk;
+        }
         if cid != IMessage::IID.as_slice() {
+            // SAFETY: the interface gives a writable out pointer: nothing made.
+            unsafe { *object = std::ptr::null_mut() };
             return kResultFalse;
         }
         let message = ComWrapper::new(HostMessage::new());
@@ -312,12 +337,27 @@ impl Class for Handler {
     type Interfaces = (IComponentHandler, IComponentHandler2);
 }
 
+/// How many knob changes the host log keeps (the first ones of a host process).
+const LOGGED_EDITS: usize = 30;
+
+/// Whether this is one of the first [`LOGGED_EDITS`] edit calls of the process.
+fn log_edit() -> bool {
+    static EDITS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    crate::log::enabled() && EDITS.fetch_add(1, Ordering::Relaxed) < LOGGED_EDITS
+}
+
 impl IComponentHandlerTrait for Handler {
-    unsafe fn beginEdit(&self, _id: ParamID) -> tresult {
+    unsafe fn beginEdit(&self, id: ParamID) -> tresult {
+        if log_edit() {
+            plog!("vst3 plugin: beginEdit {id}");
+        }
         kResultOk
     }
 
     unsafe fn performEdit(&self, id: ParamID, value: ParamValue) -> tresult {
+        if log_edit() {
+            plog!("vst3 plugin: performEdit {id} = {value}");
+        }
         if value.is_finite() {
             let value = value.clamp(0.0, 1.0);
             let mut edits = self
@@ -333,19 +373,26 @@ impl IComponentHandlerTrait for Handler {
         kResultOk
     }
 
-    unsafe fn endEdit(&self, _id: ParamID) -> tresult {
+    unsafe fn endEdit(&self, id: ParamID) -> tresult {
+        if log_edit() {
+            plog!("vst3 plugin: endEdit {id}");
+        }
         kResultOk
     }
 
     unsafe fn restartComponent(&self, flags: i32) -> tresult {
+        plog!("vst3 plugin: restartComponent {flags:#x}");
         if flags & kLatencyChanged != 0 {
             self.shared.latency_changed.store(true, Ordering::Release);
         }
         if flags & (kParamValuesChanged | kParamTitlesChanged) != 0 {
             self.shared.params_changed.store(true, Ordering::Release);
         }
-        if flags & (kIoChanged | kLatencyChanged | kReloadComponent | kNoteExpressionChanged) != 0 {
+        if flags & (kIoChanged | kLatencyChanged | kReloadComponent) != 0 {
             // The plugin needs its sound made again around it (buses, latency, reload).
+            // Not for changed note expressions: they are only to be read again, and
+            // Padshop asks so with every preset (2026-12-02: each a restart, its sound
+            // cut off); established hosts restart only on these flags.
             self.shared.restart.store(true, Ordering::Release);
         }
         kResultOk
@@ -354,6 +401,9 @@ impl IComponentHandlerTrait for Handler {
 
 impl IComponentHandler2Trait for Handler {
     unsafe fn setDirty(&self, state: TBool) -> tresult {
+        if log_edit() {
+            plog!("vst3 plugin: setDirty {state}");
+        }
         if state != 0 {
             self.shared.dirty.store(true, Ordering::Release);
         }
@@ -361,6 +411,7 @@ impl IComponentHandler2Trait for Handler {
     }
 
     unsafe fn requestOpenEditor(&self, _name: *const i8) -> tresult {
+        plog!("vst3 plugin: requestOpenEditor");
         // The user opens the editor from GuitarScore, where the block says it has one.
         kResultOk
     }
@@ -382,4 +433,29 @@ pub(crate) fn host_context() -> (ComWrapper<HostApp>, *mut FUnknown) {
         .map(|reference| reference.as_ptr())
         .unwrap_or(std::ptr::null_mut());
     (app, pointer)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[allow(clippy::unnecessary_cast)] // The bindings' enum types differ between platforms.
+    fn only_a_reload_new_buses_or_latency_restart_the_plugin() {
+        use vst3::Steinberg::Vst::RestartFlags_::kNoteExpressionChanged;
+        let shared = Arc::new(Shared::default());
+        let handler = Handler {
+            shared: Arc::clone(&shared),
+        };
+        // Changed note expressions are only read again (Padshop asks with every preset).
+        // SAFETY: a plain call on the host's own handler.
+        let _ = unsafe { handler.restartComponent(kNoteExpressionChanged as i32) };
+        assert!(!shared.restart.load(Ordering::Acquire));
+        for flag in [kIoChanged, kLatencyChanged, kReloadComponent] {
+            shared.restart.store(false, Ordering::Release);
+            // SAFETY: as above.
+            let _ = unsafe { handler.restartComponent(flag as i32) };
+            assert!(shared.restart.load(Ordering::Acquire), "{flag:#x}");
+        }
+    }
 }

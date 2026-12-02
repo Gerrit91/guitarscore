@@ -380,3 +380,68 @@ fn a_real_vst3_editor_does_not_stop_its_sound() {
     );
     effect.status().close_editor();
 }
+
+#[test]
+fn a_host_stopped_on_purpose_is_no_crash() {
+    let mut effect = RemoteEffect::start(&library_path(), ID, &[], CONFIG).unwrap();
+    let _ = play(&mut effect, 20);
+    let status = effect.status();
+    // Its block was replaced or dropped: the host is asked to quit and its output ends.
+    drop(effect);
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_millis(500) && status.failure().is_none() {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(status.failure(), None, "not reported as crashed");
+    assert!(!status.alive(), "and no longer plays");
+}
+
+#[test]
+fn the_settings_come_when_asked_for_and_not_by_themselves() {
+    let mut effect = RemoteEffect::start(&library_path(), ID, &[], CONFIG).unwrap();
+    let _ = play(&mut effect, 20);
+    let status = effect.status();
+    // Nothing comes while nobody asks (no polling of the plugin's state).
+    std::thread::sleep(Duration::from_millis(1_200));
+    let _ = play(&mut effect, 5);
+    assert_eq!(status.take_state(), None, "not sent by itself");
+    // Asked for, they come even unchanged: the app waits for them before it saves.
+    let ticket = status.request_state();
+    let start = Instant::now();
+    while !status.state_answered(ticket) && start.elapsed() < Duration::from_secs(5) {
+        let _ = play(&mut effect, 1);
+    }
+    assert!(status.state_answered(ticket), "answered");
+    assert!(status.take_state().is_some(), "its settings");
+}
+
+#[test]
+fn hosts_dropped_together_stop_together() {
+    let mut effects: Vec<RemoteEffect> = (0..4)
+        .map(|_| RemoteEffect::start(&library_path(), ID, &[], CONFIG).unwrap())
+        .collect();
+    for effect in &mut effects {
+        let _ = play(effect, 5);
+    }
+    let statuses: Vec<_> = effects.iter().map(RemoteEffect::status).collect();
+    // Dropping does not wait for each host (the app quitting dropped them one by one, each
+    // waited for, and quitting grew with the plugins).
+    let start = Instant::now();
+    drop(effects);
+    let dropped = start.elapsed();
+    remote::wait_for_stopping_hosts(Duration::from_secs(10));
+    let stopped = start.elapsed();
+    assert!(
+        dropped < Duration::from_millis(200),
+        "dropped at once: {dropped:?}"
+    );
+    assert!(
+        stopped < Duration::from_secs(3),
+        "all stopped together: {stopped:?}"
+    );
+    assert!(statuses.iter().all(|status| !status.alive()));
+    assert!(
+        statuses.iter().all(|status| status.failure().is_none()),
+        "no crash"
+    );
+}

@@ -134,13 +134,14 @@ place to look is `RemoteEffect`'s `expected/next_seq` accounting against the act
 - **P4 — a plugin as a track's instrument** (large). Not started. Needs CLAP note ports,
   note expressions for bends/slides, tempo/transport, the engine's fourth `TrackEngine`,
   saved tone state, SoundFont fallback. Builds on the host process.
-- **P7 — plugin settings as DAWs take them** (owner agreed 2026-12-02, next after the open
-  plugin branches). Now the host asks an open editor's plugin for its whole state every
-  second (`serve.rs`, `STATE_CHECK`) and each change goes into the song; Padshop changed
-  its state every second by itself (since then one undo step per plugin, `c57d1a01`).
-  DAWs instead: take the state when saving, autosaving and when the editor closes; one
-  undo step per gesture (VST3 `beginEdit`/`endEdit` on `IComponentHandler`, CLAP param
-  gesture events); a change that is no parameter only marks the song changed (VST3
+- **P7 — plugin settings as DAWs take them** (owner agreed 2026-12-02). Done: the host
+  no longer asks an open editor's plugin for its state every second (Padshop changed it
+  every second by itself and flooded the history). The state comes when the editor
+  closes, and when the app asks (`GetState`): before saving (waited for, at most 1 s) and,
+  while an editor is open, at the autosave interval (into the recovery journal). Several
+  reports in a row are one undo step (`c57d1a01`). Still open: one undo step per gesture
+  (VST3 `beginEdit`/`endEdit` on `IComponentHandler`, CLAP param gesture events), and a
+  change that is no parameter only marking the song changed (VST3
   `IComponentHandler2::setDirty`, CLAP `state.mark_dirty`).
 - **P6 — Windows/Linux scaling and release packages** (investigation). Not done: editor
   `gui.set_scale` behavior, GDK_SCALE/Xft.dpi on XWayland, per-monitor DPI on Windows,

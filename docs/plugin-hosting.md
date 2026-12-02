@@ -213,6 +213,26 @@ amp model, an impulse response, a sample library).
   stays a normal problem and is tried again.
 - Open: the parameter view of a plugin that stopped.
 
+## The host log (2026-12-02)
+
+For a plugin that misbehaves on a machine we cannot test on, the host writes what it does
+when `GSCORE_PLUGIN_LOG` is set (`crates/gscore-plugin/src/log.rs`): `1` writes
+`guitarscore-plugin-host.log` in the system's temporary folder (`%TEMP%` on Windows),
+any other value is the file. Set it before starting the app (PowerShell:
+`$env:GSCORE_PLUGIN_LOG="1"`); every host process inherits it and appends its lines with
+its process id. VST3: every bus (audio and event, type, channels, flags) as made and
+after its arrangement, each set-up call's result, the first ten blocks, the first fifty
+with notes and every thousandth (result, event counts, each output bus's level), and
+each step of opening the editor and each size it asks for. What the plugin says of
+itself: its maker, version and features, which optional VST3 interfaces its component and
+controller offer, 32/64-bit processing, latency, tail, the process context it needs, its
+parameter, unit and program list counts. What it asks of the host: the objects it wants
+made, `restartComponent` (with its flags; the host's restart follows in the log),
+`setDirty`, its first knob edits, `requestOpenEditor`. The host: start, editor, settings
+asked for, its end, any block that failed; the app's side: each start, why one could not
+start and why a host failed. One run should tell what a plugin needs. Off, nothing is
+formatted.
+
 ## Steps
 
 1. A CLAP effect, headless: open, list, start, process, parameters, settings, latency;

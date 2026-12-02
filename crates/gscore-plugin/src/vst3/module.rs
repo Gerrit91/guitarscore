@@ -96,6 +96,7 @@ impl Module {
             reason,
         };
         let binary = binary_in(path).map_err(fail)?;
+        crate::log::plog!("vst3 module: loading {}", binary.display());
         // SAFETY: this runs the library's initializers. A VST3 library is native code the
         // user installed; nothing Rust can check stands between its code and this process.
         // The separate host process contains a crash (docs/plugin-hosting.md).
@@ -116,7 +117,8 @@ impl Module {
             if let Ok(init) = unsafe { library.get::<unsafe extern "C" fn() -> bool>(b"InitDll\0") }
             {
                 // SAFETY: VST3's Windows init function has no arguments.
-                let _ = unsafe { init() };
+                let initialized = unsafe { init() };
+                crate::log::plog!("vst3 module: InitDll -> {initialized}");
             }
         }
         // macOS `bundleEntry`/`bundleExit` take a CFBundleRef; the factory entry point below
@@ -133,6 +135,7 @@ impl Module {
             unsafe { ComPtr::from_raw(raw) }
                 .ok_or_else(|| fail("it has no plugin factory".into()))?
         };
+        crate::log::plog!("vst3 module: loaded, factory made");
         #[cfg(any(target_os = "linux", target_os = "android"))]
         let exit = {
             // SAFETY: the symbol, if exported, is the library's own exit function.

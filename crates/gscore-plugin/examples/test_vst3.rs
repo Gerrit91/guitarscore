@@ -642,10 +642,11 @@ impl IComponentTrait for TestSynth {
     }
 
     unsafe fn getBusCount(&self, media_type: i32, direction: i32) -> i32 {
-        // Three stereo outputs and one event input; no audio input.
+        // Three stereo outputs, one event input and one event output (a drum sampler's
+        // MIDI); no audio input.
         match (media_type == kAudio as i32, direction == kInput as i32) {
             (true, false) => SYNTH_OUTPUTS,
-            (false, true) => 1,
+            (false, _) => 1,
             _ => 0,
         }
     }
@@ -663,14 +664,21 @@ impl IComponentTrait for TestSynth {
             return kInvalidArgument;
         }
         let input = direction == kInput as i32;
-        if audio == input {
+        if audio && input {
             return kInvalidArgument;
         }
         let bus = unsafe { &mut *bus };
         bus.mediaType = media_type;
         bus.direction = direction;
         bus.channelCount = if audio { 2 } else { 16 };
-        write_utf16(&mut bus.name, if audio { "Output" } else { "Notes" });
+        write_utf16(
+            &mut bus.name,
+            match (audio, input) {
+                (true, _) => "Output",
+                (false, true) => "Notes",
+                (false, false) => "MIDI out",
+            },
+        );
         // The main bus is on by default; the per-microphone ones are auxiliary and off.
         bus.busType = if index == 0 { kMain as i32 } else { 1 }; // 1: kAux
         bus.flags = u32::from(index == 0); // kDefaultActive
@@ -781,6 +789,12 @@ impl IAudioProcessorTrait for TestSynth {
         let data = unsafe { &mut *data };
         if data.symbolicSampleSize != kSample32 as i32 || data.numSamples < 0 || data.numOutputs < 1
         {
+            return kResultFalse;
+        }
+        // Like a plugin that writes its MIDI out without looking: both event lists must be
+        // there in every block, even without notes (EZdrummer 3 crashed without; established
+        // hosts always give them).
+        if data.inputEvents.is_null() || data.outputEvents.is_null() {
             return kResultFalse;
         }
         let Ok(mut state) = self.state.lock() else {
