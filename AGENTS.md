@@ -190,6 +190,11 @@ The tests run as GitHub's runner runs them: no sound card, no SoundFont, no sett
 this run. A test that needs a device or a SoundFont brings its own or skips itself.
 Code for Windows or macOS is also linted for those targets (`docs/development.md`).
 
+Disk: a full build of the workspace is tens of GB, and cargo never deletes old builds.
+Don't make extra target folders (a second `--target-dir`, a copy of the repo); a git
+worktree has its own `target`, so remove the worktree (`git worktree remove`) once its
+branch is merged. `cargo xtask ci` warns when `target/` passes 40 GB.
+
 Also, when relevant:
 - commands added or changed: `cargo test -p gscore-edit --test panic_hunt` (part of the
   workspace tests, worth running on its own while working)

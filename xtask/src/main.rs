@@ -136,7 +136,9 @@ fn ci(root: &std::path::Path, options: CiOptions) -> TaskResult {
     }
     runner::test(root, !options.no_sandbox)?;
     println!("==> cargo xtask layers");
-    layers::run(root, options.skip_wasm)
+    layers::run(root, options.skip_wasm)?;
+    runner::warn_if_target_is_large(root);
+    Ok(())
 }
 
 /// `gscore-cli audit --check` in a release build over `testdata/` and the private

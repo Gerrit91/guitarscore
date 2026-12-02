@@ -102,3 +102,40 @@ fn sandboxed_test(root: &Path, args: &[&str]) -> TaskResult {
         ))
     }
 }
+
+/// How large `target` may grow before `cargo xtask ci` says so, bytes (40 GB). Cargo never
+/// removes old builds by itself; past this a `cargo clean` gives most of it back.
+const TARGET_WARN_BYTES: u64 = 40 * 1_000_000_000;
+
+/// Says so when `root`'s `target` folder holds more than [`TARGET_WARN_BYTES`].
+pub(crate) fn warn_if_target_is_large(root: &Path) {
+    let size = folder_size(&root.join("target"));
+    if size > TARGET_WARN_BYTES {
+        println!(
+            "note: target/ holds {} GB; `cargo clean` frees it (the next build is a full one)",
+            size / 1_000_000_000
+        );
+    }
+}
+
+/// The bytes the files under `folder` hold (links not followed; unreadable entries count 0).
+fn folder_size(folder: &Path) -> u64 {
+    let mut total = 0_u64;
+    let mut pending = vec![folder.to_path_buf()];
+    while let Some(current) = pending.pop() {
+        let Ok(entries) = std::fs::read_dir(&current) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            if kind.is_dir() {
+                pending.push(entry.path());
+            } else if kind.is_file() {
+                total = total.saturating_add(entry.metadata().map_or(0, |meta| meta.len()));
+            }
+        }
+    }
+    total
+}

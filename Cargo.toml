@@ -33,6 +33,14 @@ repository = "https://github.com/Gerrit91/guitarscore"
 # work. This is the default; it is spelled out so nobody switches it off for speed.
 [profile.dev]
 panic = "unwind"
+# Line tables only: a panic's backtrace still names file and line, but the full debug info
+# (variables, types) is left out. With it, every test binary carried the whole app's (egui,
+# wgpu, the audio code) and `target` grew past 100 GB (2026-12-02).
+debug = "line-tables-only"
+
+# Dependencies without debug info at all.
+[profile.dev.package."*"]
+debug = false
 
 # The audio code is optimized in debug builds too: unoptimized, the modelled strings and
 # convolution take several times the time an audio buffer plays for, and playback
