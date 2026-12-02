@@ -28,6 +28,8 @@ pub(super) struct RecordingLink {
     loaded: Option<Arc<Recording>>,
     /// The running decode's cancel switch.
     decoding: Option<Arc<AtomicBool>>,
+    /// The running automatic sync's cancel switch.
+    pub(super) syncing: Option<Arc<AtomicBool>>,
     /// Why the wanted file could not be read (shown in the sync strip).
     pub(super) error: Option<String>,
     /// The sync strip's own state.
@@ -114,7 +116,13 @@ impl GuitarScoreApp {
         if wanted == self.recording.path {
             return;
         }
-        if let Some(cancel) = self.recording.decoding.take() {
+        for cancel in [
+            self.recording.decoding.take(),
+            self.recording.syncing.take(),
+        ]
+        .into_iter()
+        .flatten()
+        {
             cancel.store(true, Ordering::Relaxed);
         }
         self.recording.path = wanted.clone();
@@ -135,6 +143,7 @@ impl GuitarScoreApp {
         &mut self,
         path: PathBuf,
         result: Result<Arc<Recording>, String>,
+        ctx: &egui::Context,
     ) {
         if self.recording.path.as_ref() != Some(&path) {
             return;
@@ -152,12 +161,98 @@ impl GuitarScoreApp {
                     ));
                 }
                 self.recording.loaded = Some(recording);
+                // A recording just linked syncs itself; one already synced keeps its points.
+                let unsynced = self
+                    .tabs
+                    .get(self.active)
+                    .and_then(|tab| MediaState::of_song(tab.document.song()))
+                    .is_some_and(|state| state.points.is_empty());
+                if unsynced {
+                    self.sync_automatically(ctx);
+                }
             }
             Err(error) => {
                 self.notice = Some(format!("{}: {error}", file_name(&path)));
                 self.recording.error = Some(error);
             }
         }
+    }
+
+    /// Finds where the open song's bars lie in its recording, in the background (the
+    /// result is one undo step).
+    pub(super) fn sync_automatically(&mut self, ctx: &egui::Context) {
+        let (Some(recording), Some(path)) =
+            (self.recording.loaded.clone(), self.recording.path.clone())
+        else {
+            return;
+        };
+        let Some(tab) = self.tabs.get(self.active) else {
+            return;
+        };
+        if let Some(cancel) = self.recording.syncing.take() {
+            cancel.store(true, Ordering::Relaxed);
+        }
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.recording.syncing = Some(Arc::clone(&cancel));
+        let song = tab.document.song().clone();
+        if let Err(error) = self.tasks.auto_sync(song, recording, path, cancel, ctx) {
+            self.recording.syncing = None;
+            self.notice = Some(error);
+        }
+    }
+
+    /// Whether an automatic sync is running.
+    pub(super) fn syncing(&self) -> bool {
+        self.recording.syncing.is_some()
+    }
+
+    /// An automatic sync finished: its points replace the song's (one undo step), if its
+    /// recording is still the one linked.
+    pub(super) fn auto_synced(
+        &mut self,
+        path: PathBuf,
+        result: Result<Vec<(usize, usize, u64)>, String>,
+    ) {
+        if self.recording.path.as_ref() != Some(&path) {
+            return;
+        }
+        self.recording.syncing = None;
+        let points = match result {
+            Ok(points) => points,
+            Err(error) => {
+                self.notice = Some(format!("Not synced: {error}"));
+                return;
+            }
+        };
+        let Some(mut state) = self
+            .tabs
+            .get(self.active)
+            .and_then(|tab| MediaState::of_song(tab.document.song()))
+        else {
+            return;
+        };
+        let count = points.len();
+        state.points = points
+            .into_iter()
+            .map(
+                |(measure, occurrence, media_micros)| super::media::MediaPoint {
+                    measure,
+                    beat: 0,
+                    occurrence,
+                    media_micros,
+                },
+            )
+            .collect();
+        self.apply_command(
+            Command::SetSongMedia {
+                state: Some(state.to_json()),
+            },
+            false,
+        );
+        self.notice = Some(format!(
+            "The song follows the recording: {count} bars placed. Drag a marker above the \
+             grid to correct one."
+        ));
     }
 
     /// The open song's decoded recording, once read (for the sync strip's waveform).
@@ -253,9 +348,9 @@ mod tests {
 
         // A decode of another file (a stale one) is dropped.
         let other = gscore_audio::decode_recording(&file, &|| false).expect("decodes");
-        app.recording_decoded(dir.join("other.wav"), Ok(Arc::new(other.clone())));
+        app.recording_decoded(dir.join("other.wav"), Ok(Arc::new(other.clone())), &ctx);
         assert!(app.loaded_recording().is_none());
-        app.recording_decoded(file.clone(), Ok(Arc::new(other)));
+        app.recording_decoded(file.clone(), Ok(Arc::new(other)), &ctx);
         assert!(app.loaded_recording().is_some());
 
         // Unlinking (one undo step) forgets it and cancels nothing that runs.
@@ -267,7 +362,7 @@ mod tests {
         assert_eq!(app.recording.path.as_ref(), Some(&file));
 
         // A file that cannot be read is said, and the song plays without it.
-        app.recording_decoded(file.clone(), Err("not audio".to_owned()));
+        app.recording_decoded(file.clone(), Err("not audio".to_owned()), &ctx);
         assert!(
             app.notice
                 .as_deref()

@@ -37,4 +37,52 @@ impl Tasks {
             Event::DecodedRecording { path, result }
         })
     }
+
+    /// Finds where `song`'s bars lie in `recording` (the file at `path`) in the background;
+    /// setting `cancel` gives it up.
+    pub(crate) fn auto_sync(
+        &mut self,
+        song: gscore_model::Song,
+        recording: Arc<gscore_audio::Recording>,
+        path: PathBuf,
+        cancel: Arc<AtomicBool>,
+        ctx: &egui::Context,
+    ) -> Result<(), String> {
+        self.spawn("recording sync", ctx, move || {
+            let result = auto_sync_points(&song, &recording, &|| cancel.load(Ordering::Relaxed));
+            Event::AutoSynced { path, result }
+        })
+    }
+}
+
+/// The sync points that put `song`'s bars where they lie in `recording`: (measure, which
+/// time it is played, time in the recording).
+fn auto_sync_points(
+    song: &gscore_model::Song,
+    recording: &gscore_audio::Recording,
+    cancel: &dyn Fn() -> bool,
+) -> Result<Vec<(usize, usize, u64)>, String> {
+    let sequence = gscore_play::Sequence::new(song, None).map_err(|error| error.to_string())?;
+    let found = gscore_audio::align_recording(
+        &sequence,
+        recording.samples(),
+        recording.channels(),
+        recording.sample_rate(),
+        cancel,
+    )
+    .map_err(|error| error.to_string())?;
+    Ok(found
+        .bars
+        .iter()
+        .filter_map(|&(index, micros)| {
+            let span = sequence.measures.get(index)?;
+            let occurrence = sequence
+                .measures
+                .iter()
+                .take(index)
+                .filter(|other| other.measure == span.measure)
+                .count();
+            Some((span.measure.get(), occurrence, micros))
+        })
+        .collect())
 }

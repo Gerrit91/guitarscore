@@ -1,5 +1,5 @@
 //! The sync strip (M27 step 3): a band above the song grid while the open song links a
-//! recording. A row of controls (play along, mute, volume, tap-along, zoom) above the
+//! recording. A row of controls (play along, mute, volume, automatic sync, zoom) above the
 //! recording's waveform, on which the score's bars are drawn where they play now, the sync
 //! points as markers, and the playhead.
 //!
@@ -7,9 +7,8 @@
 //!   between its neighbours, so the points keep their order).
 //! - Clicking the waveform moves playback there (stopped: the cursor).
 //! - Right-click: pin the cursor's bar at that place, or remove a marker.
-//! - Tap: while it plays, each tap pins the next bar at the moment of the tap (the first
-//!   tap bar 1, or the bar after the last point heard), for tapping along on every
-//!   downbeat.
+//! - Sync Automatically: the score is matched with the recording (`align_recording`) and
+//!   every bar pinned where it is played; done by itself when a recording is linked.
 //!
 //! Every change is a `SetSongMedia` command, so it can be undone and is saved with the
 //! song; playback is retimed from the song's state (`sync_song_media`).
@@ -74,6 +73,7 @@ enum Action {
     Gain(f32),
     Seek(u64),
     Relink,
+    AutoSync,
 }
 
 impl GuitarScoreApp {
@@ -174,47 +174,24 @@ impl GuitarScoreApp {
                 }));
             }
             ui.separator();
-            let next = sequence
-                .as_deref()
-                .zip(now)
-                .and_then(|(sequence, now)| next_tap(sequence, &ticks, &state.points, now));
-            let tap_label = next.map_or_else(
-                || "Tap".to_owned(),
-                |(index, _)| {
-                    let measure = sequence
-                        .as_deref()
-                        .and_then(|s| s.measures.get(index))
-                        .map_or(0, |span| span.measure.get());
-                    format!("Tap bar {}", measure + 1)
-                },
-            );
-            let tap = ui
+            let syncing = self.syncing();
+            let can_sync = self.loaded_recording().is_some() && !syncing;
+            if ui
                 .add_enabled(
-                    playing == PlayState::Playing && next.is_some(),
-                    egui::Button::new(tap_label),
+                    can_sync,
+                    egui::Button::new(if syncing {
+                        "Syncing…"
+                    } else {
+                        "Sync Automatically"
+                    }),
                 )
                 .on_hover_text(
-                    "While it plays, tap on the first beat of each bar as you hear it in the \
-                     recording: the first tap places bar 1, each further tap the next bar",
+                    "Listen to the recording and place the song's bars where they are played \
+                     (done by itself when a recording is linked; one undo step)",
                 )
-                .on_disabled_hover_text("Play the song, then tap along on every bar");
-            if tap.clicked()
-                && let (Some(sequence), Some(now), Some((index, tick))) =
-                    (sequence.as_deref(), now, next)
-                && let Some(span) = sequence.measures.get(index)
+                .clicked()
             {
-                let point = MediaPoint {
-                    measure: span.measure.get(),
-                    beat: 0,
-                    occurrence: occurrence(sequence, index),
-                    media_micros: now,
-                };
-                let mut points = state.points.clone();
-                place_point(&mut points, &ticks, point, tick);
-                actions.push(Action::Write(MediaState {
-                    points,
-                    ..state.clone()
-                }));
+                actions.push(Action::AutoSync);
             }
             if ui
                 .add_enabled(
@@ -516,6 +493,7 @@ impl GuitarScoreApp {
                 Action::Gain(gain) => self.playback.set_media_gain(gain),
                 Action::Seek(tick) => self.seek_from_strip(tick),
                 Action::Relink => self.link_recording(ui.ctx()),
+                Action::AutoSync => self.sync_automatically(ui.ctx()),
             }
         }
     }
@@ -609,30 +587,6 @@ fn place_point(points: &mut Vec<MediaPoint>, ticks: &[Option<u64>], new: MediaPo
     *points = kept;
     points.push(new);
     points.sort_by_key(|point| point.media_micros);
-}
-
-/// The played bar the next tap pins, and its tick: the one after the last point heard
-/// before `now`, or the first played bar.
-fn next_tap(
-    sequence: &Sequence,
-    ticks: &[Option<u64>],
-    points: &[MediaPoint],
-    now: u64,
-) -> Option<(usize, u64)> {
-    let last = points
-        .iter()
-        .zip(ticks)
-        .filter(|(point, _)| point.media_micros < now)
-        .filter_map(|(_, tick)| *tick)
-        .max();
-    let index = match last {
-        Some(last) => sequence
-            .measures
-            .iter()
-            .position(|span| span.start > last)?,
-        None => 0,
-    };
-    sequence.measures.get(index).map(|span| (index, span.start))
 }
 
 /// Which pass of its measure the played bar `index` is (0: its first).
@@ -843,32 +797,13 @@ mod tests {
     }
 
     #[test]
-    fn taps_pin_bar_after_bar_and_repeats_count_their_pass() {
+    fn repeated_bars_count_their_passes() {
         // Bars 2–3 repeated: 1 2 3 2 3 4.
-        let (song, sequence) = sequence(4, Some((1, 2)));
+        let (_, sequence) = sequence(4, Some((1, 2)));
         let played: Vec<usize> = sequence.measures.iter().map(|m| m.measure.get()).collect();
         assert_eq!(played, vec![0, 1, 2, 1, 2, 3]);
-        let mut points = Vec::new();
-        for (tap, now) in [1_000_000_u64, 3_000_000, 5_000_000, 7_000_000, 9_000_000]
-            .into_iter()
-            .enumerate()
-        {
-            let ticks = point_ticks(&song, &sequence, &points);
-            let (index, tick) = next_tap(&sequence, &ticks, &points, now).expect("a bar");
-            assert_eq!(index, tap);
-            let span = sequence.measures[index];
-            place_point(
-                &mut points,
-                &ticks,
-                point(span.measure.get(), occurrence(&sequence, index), now),
-                tick,
-            );
-        }
-        assert_eq!(points[3], point(1, 1, 7_000_000), "bar 2's second time");
-        assert_eq!(points[4], point(2, 1, 9_000_000));
-        // Tapping again from the start (after a restart) begins with bar 1 again.
-        let ticks = point_ticks(&song, &sequence, &points);
-        assert_eq!(next_tap(&sequence, &ticks, &points, 500_000), Some((0, 0)));
+        let passes: Vec<usize> = (0..6).map(|index| occurrence(&sequence, index)).collect();
+        assert_eq!(passes, vec![0, 0, 0, 1, 1, 0]);
     }
 
     #[test]

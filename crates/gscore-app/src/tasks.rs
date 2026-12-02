@@ -63,6 +63,14 @@ pub(crate) enum Event {
         /// The recording, or why it cannot be played.
         result: Result<Arc<gscore_audio::Recording>, String>,
     },
+    /// The score was matched with a recording: the sync points (measure, pass, time), or
+    /// why there are none.
+    #[cfg(not(target_arch = "wasm32"))]
+    AutoSynced {
+        /// The recording's file.
+        path: PathBuf,
+        result: Result<Vec<(usize, usize, u64)>, String>,
+    },
     /// The export dialog closed; `None` if it was cancelled.
     PickedExport {
         /// The chosen export format.

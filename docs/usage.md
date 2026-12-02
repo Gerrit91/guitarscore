@@ -166,10 +166,11 @@ playback position and the practice speed, with its pitch kept. There is no count
 recording is linked.
 
 While a recording is linked, a strip above the song grid shows its waveform with the score's
-bars on it, where they play now. To make the song follow the recording, pin bars to it:
-play, then press **Tap bar N** on the first beat of each bar as you hear it (the first tap
-pins bar 1, each further tap the next bar); or right-click the waveform to pin the cursor's
-bar there. Drag a marker to move it; right-click it to remove it. Between pinned bars the
+bars on it, where they play now. Once the recording is read, the song syncs itself to it:
+GuitarScore listens for the score's notes in the recording and pins every bar where it is
+played (an intro before the song is fine). **Sync Automatically** does it again. To correct
+a bar, drag its marker; right-click the waveform to pin the cursor's bar there, or a marker
+to remove it. Bars without notes are placed between their neighbours as written. Between pinned bars the
 song speeds up or slows down to stay with the recording. Clicking the waveform plays from
 there. Every change can be undone and is saved with the song.
 

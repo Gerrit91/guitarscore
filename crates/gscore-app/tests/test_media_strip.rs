@@ -34,6 +34,11 @@ fn beats_wav(path: &Path) {
             (level * (t * 2.0 * std::f64::consts::PI * 110.0).sin() * 32_000.0) as i16
         })
         .collect();
+    mono_wav(path, rate, &samples);
+}
+
+/// Writes `samples` as a mono 16-bit WAV file.
+fn mono_wav(path: &Path, rate: u32, samples: &[i16]) {
     let data: Vec<u8> = samples.iter().flat_map(|s| s.to_le_bytes()).collect();
     let mut out = Vec::new();
     out.extend(b"RIFF");
@@ -139,5 +144,116 @@ fn the_strip_matches_its_snapshot() {
     let _gpu = common::lock_gpu();
     let (mut harness, dir) = linked(true);
     harness.snapshot("media_strip");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A recording of the song itself (rendered with a test SoundFont) starting 2 s in and
+/// played 10 % slower is synced by itself once linked: bar 1 lands at 2 s.
+#[test]
+fn a_linked_recording_of_the_song_syncs_itself() {
+    let file =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../testdata/basic/note_lengths.gp");
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1100.0, 720.0))
+        .build_eframe(|cc| GuitarScoreApp::new(&cc.egui_ctx, Some(file)));
+    let settle = |harness: &mut Harness<'static, GuitarScoreApp>| {
+        let started = Instant::now();
+        harness.run_steps(4);
+        while harness.state().is_busy() {
+            assert!(started.elapsed() < Duration::from_secs(60), "timed out");
+            harness.step();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        harness.run_steps(4);
+    };
+    settle(&mut harness);
+
+    // The recording.
+    let song = harness.state().document().unwrap().song().clone();
+    let sequence = gscore_play::Sequence::new(&song, None).unwrap();
+    let last = sequence.measures.last().unwrap().start;
+    let at = |seconds: f64| (seconds * 1e6) as u64;
+    let written = sequence.tempo.micros_at(last) as f64 / 1e6;
+    // Rendering starts at the first note; the intro is added below.
+    let anchors = [
+        gscore_play::TickAnchor {
+            tick: 0,
+            media_micros: 0,
+        },
+        gscore_play::TickAnchor {
+            tick: last,
+            media_micros: at(written * 1.1),
+        },
+    ];
+    let played = gscore_play::MediaSync::from_ticks(&sequence, &anchors)
+        .unwrap()
+        .synchronize(&sequence);
+    let bank = gscore_audio::SoundBank::from_bytes(&gscore_audio::testing::sine_soundfont("Sine"))
+        .unwrap();
+    let mut wav = Vec::new();
+    gscore_audio::write_wav_at(&mut wav, &played, &bank, 22_050).unwrap();
+    // Stereo 16-bit after a 44-byte header: mono, behind two seconds of silence.
+    let mut samples = vec![0_i16; 2 * 22_050];
+    samples.extend(wav[44..].as_chunks::<4>().0.iter().map(|frame| {
+        let left = i16::from_le_bytes([frame[0], frame[1]]);
+        let right = i16::from_le_bytes([frame[2], frame[3]]);
+        ((i32::from(left) + i32::from(right)) / 2) as i16
+    }));
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let dir = std::env::temp_dir().join(format!(
+        "gscore-auto-sync-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("song.wav");
+    mono_wav(&path, 22_050, &samples);
+
+    // Linked without sync points: decoded, then synced.
+    let state = serde_json::json!({
+        "source": {"kind": "local", "path": path.to_string_lossy(), "name": "song.wav"},
+    });
+    harness
+        .state_mut()
+        .document_mut()
+        .unwrap()
+        .editor_mut()
+        .execute_command(Command::SetSongMedia {
+            state: Some(state.to_string()),
+        })
+        .unwrap();
+    settle(&mut harness);
+    settle(&mut harness);
+    let media = harness
+        .state()
+        .document()
+        .unwrap()
+        .song()
+        .media_state()
+        .unwrap()
+        .to_owned();
+    let parsed: serde_json::Value = serde_json::from_str(&media).unwrap();
+    let points = parsed["points"]
+        .as_array()
+        .expect("points were placed")
+        .clone();
+    assert!(points.len() >= 5, "{media}");
+    let first = &points[0];
+    assert_eq!(first["measure"], 0, "{media}");
+    let micros = first["media_micros"].as_u64().unwrap();
+    assert!(micros.abs_diff(2_000_000) < 30_000, "bar 1 at {micros} µs");
+    for point in &points {
+        let index = sequence
+            .measures
+            .iter()
+            .position(|span| span.measure.get() == point["measure"].as_u64().unwrap() as usize)
+            .unwrap();
+        let expected = 2_000_000 + played.tempo.micros_at(sequence.measures[index].start);
+        let got = point["media_micros"].as_u64().unwrap();
+        assert!(
+            got.abs_diff(expected) < 40_000,
+            "{point}: expected {expected}"
+        );
+    }
     let _ = std::fs::remove_dir_all(dir);
 }

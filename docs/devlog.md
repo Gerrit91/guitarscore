@@ -8902,3 +8902,14 @@ ringing; a faster fretted top is being tried on its own branch.
 - No count-in while a recording plays along, with or without sync points.
 - Tests: point placement keeps the map valid, taps walk repeated passes, drag bounds,
   nearest pass, labels; the strip in the app (Clear and its undo) and its snapshot.
+
+## 2026-12-03 — M27: automatic sync
+
+- The maintainer found placing bars by hand too hard. `gscore_audio::align_recording`
+  matches the score with the recording: chroma (pitch classes) and onsets of both, a
+  subsequence DTW (score whole, recording from anywhere; coarse, then banded at 50 ms),
+  then each bar lined up with a 5 ms onset curve at the local tempo on each side. Bars
+  where no note starts are left to the sync's interpolation. Synthetic recordings (an
+  intro, tempo changes, 48 bars) land within 5 ms; a rendered song in the app within 40 ms.
+- The app syncs a newly linked recording by itself once decoded (one undo step);
+  **Sync Automatically** in the strip runs it again. Tap-along is gone.

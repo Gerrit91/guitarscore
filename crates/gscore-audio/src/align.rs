@@ -18,7 +18,8 @@
 //! speed. To stay fast and small for long recordings, the path is first found on frames
 //! averaged in groups, then refined at full resolution in a band around it.
 //!
-//! The path gives each played bar's time in the recording (between frames, linearly), kept
+//! Bars in which no note starts are left out: the sync places them between their
+//! neighbours as written. The path gives each played bar's time in the recording (between frames, linearly), kept
 //! in order. Every score frame pays for one cell, the one the step from two frames back
 //! passes too, or the path would start late and hurry to catch up (fewer cells would cost
 //! less).
@@ -129,6 +130,7 @@ pub fn align_recording(
     let mut bars = bar_times(sequence, &along, analysis.hop_seconds, recording.len());
     let onsets = analysis.onset_curve(&mono, cancel)?;
     refine(sequence, &mut bars, &onsets, analysis.fine_seconds);
+    keep_heard_bars(sequence, &mut bars);
     if bars.len() < 2 {
         return Err(AlignError::NoMatch);
     }
@@ -784,6 +786,25 @@ fn refine(sequence: &Sequence, bars: &mut [(usize, u64)], curve: &[f32], fine_se
         }
         previous = Some(bar.1);
     }
+}
+
+/// Leaves out the bars in which no note starts: nothing in the recording says where they
+/// are (a rest, a held note), and the sync places them between their neighbours as written.
+fn keep_heard_bars(sequence: &Sequence, bars: &mut Vec<(usize, u64)>) {
+    let starts: Vec<u64> = sequence
+        .events
+        .iter()
+        .filter(|timed| matches!(timed.event, MidiEvent::NoteOn { velocity, .. } if velocity > 0))
+        .map(|timed| timed.tick)
+        .collect();
+    bars.retain(|&(index, _)| {
+        sequence.measures.get(index).is_some_and(|span| {
+            let first = starts.partition_point(|&tick| tick < span.start);
+            starts
+                .get(first)
+                .is_some_and(|&tick| tick < span.end.max(span.start + 1))
+        })
+    });
 }
 
 /// A radix-2 complex FFT of one power-of-two size.

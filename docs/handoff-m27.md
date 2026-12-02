@@ -100,13 +100,19 @@ then `crates/gscore-play/src/sync/mod.rs` and `crates/gscore-model/src/media.rs`
   matters: one recording per open song is decoded at a time).
 - Done, awaiting the maintainer's look (`tests/snapshots/media_strip.png`):
   `app/media_strip.rs`, a band above the song grid while a recording is linked. Controls:
-  Play along, mute, volume, "Tap bar N", Clear Sync Points, zoom (−, Fit, +), time. The
+  Play along, mute, volume, Sync Automatically, Clear Sync Points, zoom (−, Fit, +), time. The
   waveform shows the score's bars where they play now (the strip builds its own synchronized
   sequence per revision), the points as flags, and the playhead. Drag a flag (one undo step,
   kept between its neighbours); click to seek (stopped: the cursor); right-click to pin the
-  cursor's bar there (its nearest pass) or remove a point. Tap pins the bar after the last
-  point heard before now, so tapping along on every downbeat walks the bars; a new point
-  drops those it would put out of order (`place_point`). Not shared with the grid's
+  cursor's bar there (its nearest pass) or remove a point; a new point drops those it would
+  put out of order (`place_point`). The maintainer found placing by hand too hard (tap-along
+  removed): `gscore_audio::align_recording` syncs by itself after a recording is decoded
+  while the song has no points (chroma + onset DTW, coarse then banded, then each bar lined
+  up with the recording's onsets; bars without a note start left out). Synthetic tests:
+  within 5 ms; untested on real band recordings yet.
+- Maintainer idea (2026-12-03), next: draw the waveform in the grid's master row, bars as
+  columns (a repeated bar's column shows its first pass), so the grid shows sync points
+  and position; the repeat signs would move back to the grid's top. Not shared with the grid's
   horizontal scroll: the strip's axis is the recording's time, the grid's is bars.
   `gscore_play::resolve_point` is the tick resolution `MediaSync::new` uses. The count-in is
   also off while a recording plays along without points.
