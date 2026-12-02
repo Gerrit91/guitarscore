@@ -71,17 +71,11 @@ Additionally, specific tests apply based on what's modified.
 
 ### Tests as CI runs them
 
-The CI runner has no sound card, no SoundFont and no settings. To run the tests that way on
-Linux (`bwrap` from bubblewrap):
-
-```sh
-env -i PATH=/usr/bin:/bin HOME=/tmp/ci-home CARGO_HOME=$HOME/.cargo XDG_RUNTIME_DIR=/tmp/ci-run \
-  bwrap --dev-bind / / --tmpfs /usr/share/soundfonts --tmpfs /usr/share/sounds --tmpfs /dev/snd \
-  --chdir "$PWD" cargo test --workspace --no-fail-fast --target-dir target/ci
-```
-
-(Create `/tmp/ci-home` and `/tmp/ci-run` first.) A test that needs an audio device skips
-itself when none opens.
+The CI runner has no sound card, no SoundFont and no settings. `cargo xtask ci` runs the
+tests that way on Linux when bubblewrap (`bwrap`) is installed: it hides `/dev/snd` and the
+system SoundFont folders and gives the tests an empty home (`target/ci-env/`). A test that
+needs a device skips itself when none opens. `cargo xtask ci --no-sandbox` runs them on the
+machine as it is.
 
 ### Versions
 

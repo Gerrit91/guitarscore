@@ -3,6 +3,7 @@
 mod cdp;
 mod cmd;
 mod layers;
+mod runner;
 mod sha256;
 mod source_scan;
 mod tones;
@@ -19,7 +20,10 @@ Usage: cargo xtask <task> [options]
 Tasks:
   layers [--skip-wasm]  Check crate layering, restricted dependencies, workspace lints,
                         and that the core crates build for wasm32-unknown-unknown
-  ci [--skip-wasm]      Run the full definition-of-done: fmt, clippy, test, layers
+  ci [--skip-wasm] [--no-sandbox]
+                        Run the full definition-of-done: fmt, clippy, test, layers (on
+                        Linux the tests run as on the CI runner: no sound card, no
+                        SoundFont, no settings; --no-sandbox runs them plainly)
   bench [FILE...]       Time opening, layout and editing in a release build and check the
                         performance budgets. Files: the arguments, else GSCORE_BENCH_FILES
                         (separated by ':'), else the files in testdata/basic. Then the
@@ -61,7 +65,7 @@ fn run(args: &[String]) -> TaskResult {
     };
     match task {
         "layers" => layers::run(&root, parse_skip_wasm(rest)?),
-        "ci" => ci(&root, parse_skip_wasm(rest)?),
+        "ci" => ci(&root, parse_ci(rest)?),
         "bench" => bench(&root, rest),
         "tones" => tones::run(&root, rest),
         "web" => web::run(&root, rest),
@@ -75,6 +79,25 @@ fn run(args: &[String]) -> TaskResult {
 }
 
 /// Parses the only option the tasks take. Anything else is an error, never ignored.
+/// `ci`'s flags: `--skip-wasm` and `--no-sandbox`, in any order.
+fn parse_ci(args: &[String]) -> Result<CiOptions, String> {
+    let mut options = CiOptions::default();
+    for arg in args {
+        match arg.as_str() {
+            "--skip-wasm" => options.skip_wasm = true,
+            "--no-sandbox" => options.no_sandbox = true,
+            _ => return Err(format!("unexpected argument {arg:?}\n\n{USAGE}")),
+        }
+    }
+    Ok(options)
+}
+
+#[derive(Debug, Default, Clone, Copy)]
+struct CiOptions {
+    skip_wasm: bool,
+    no_sandbox: bool,
+}
+
 fn parse_skip_wasm(args: &[String]) -> Result<bool, String> {
     match args {
         [] => Ok(false),
@@ -92,8 +115,10 @@ fn workspace_root() -> Result<PathBuf, String> {
         .ok_or_else(|| format!("{} has no parent directory", manifest_dir.display()))
 }
 
-/// The definition of done from AGENTS.md section 6, in order, stopping at the first failure.
-fn ci(root: &std::path::Path, skip_wasm: bool) -> TaskResult {
+/// The definition of done from AGENTS.md section 6, in order, stopping at the first failing
+/// step (the tests all run, `--no-fail-fast`). On Linux, outside CI, the tests run as the
+/// CI runner does (see [`runner`]), so a green run here is a green run there.
+fn ci(root: &std::path::Path, options: CiOptions) -> TaskResult {
     let steps: &[&[&str]] = &[
         &["fmt", "--all", "--", "--check"],
         &[
@@ -104,14 +129,14 @@ fn ci(root: &std::path::Path, skip_wasm: bool) -> TaskResult {
             "-D",
             "warnings",
         ],
-        &["test", "--workspace", "--no-fail-fast"],
     ];
     for step in steps {
         println!("==> cargo {}", step.join(" "));
         cmd::run_status(&cmd::cargo(), step, root)?;
     }
+    runner::test(root, !options.no_sandbox)?;
     println!("==> cargo xtask layers");
-    layers::run(root, skip_wasm)
+    layers::run(root, options.skip_wasm)
 }
 
 /// `gscore-cli audit --check` in a release build over `testdata/` and the private

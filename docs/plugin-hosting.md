@@ -338,7 +338,7 @@ return is late, the dry tracks are not).
   covers scanning, the host process, parameters, state and offline rendering without any
   plugin installed.
 - By hand: Dragonfly Reverb 3.2.10 (four reverbs, GPL-3) and LSP Plugins 1.2.37 (198
-  plugins in one library, LGPL-3/GPL-3), both in the maintainer's Downloads folder. They are
+  plugins in one library, LGPL-3/GPL-3), installed by hand. They are
   only loaded, never bundled or committed. `GSCORE_TEST_CLAP=<file>[#id]` or
   `GSCORE_TEST_VST3=<bundle>[#id]` `cargo test -p gscore-plugin` runs the real-plugin tests
   against one of them (`--test test_vst3` also has `a_real_vst3_editor_opens_and_closes`

@@ -114,7 +114,7 @@ the playback inaudible; Stop/Start 3-4 times also stopped it. Three changes in
    host sent, so a one-time gap was permanent. Unit-tested in `remote.rs`.
 
 A gated manual test now checks the real path:
-`GSCORE_TEST_CLAP="$HOME/Downloads/dragonfly-reverb-3.2.10-linux-x86_64/dragonfly-reverb-3.2.10/DragonflyHallReverb.clap"
+`GSCORE_TEST_CLAP=/path/to/DragonflyHallReverb.clap
 cargo test -p gscore-plugin --test test_remote a_real_plugins_editor -- --nocapture`
 (opens a window; skipped when the env var is unset). It passed here. **Ask the maintainer to
 retest the inaudible-playback and repeated-stop cases**; if it still happens, the next

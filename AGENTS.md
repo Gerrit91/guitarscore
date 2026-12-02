@@ -181,9 +181,14 @@ A task is done only when `cargo xtask ci` passes. It runs:
 ```
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
+cargo test --workspace --no-fail-fast   # on Linux in a sandbox shaped like the CI runner
 cargo xtask layers        # dependency graph, lints, std usage, wasm checks
 ```
+
+The tests run as GitHub's runner runs them: no sound card, no SoundFont, no settings
+(bubblewrap hides them; `--no-sandbox` turns that off). Never report CI as passing without
+this run. A test that needs a device or a SoundFont brings its own or skips itself.
+Code for Windows or macOS is also linted for those targets (`docs/development.md`).
 
 Also, when relevant:
 - commands added or changed: `cargo test -p gscore-edit --test panic_hunt` (part of the
