@@ -8727,3 +8727,14 @@ saved sounds get their kind's style.
   selection too; `Playback` remembers a Stop until the next start. Recorded from the
   speaker monitor, live playback and the offline render of bars 11-12 agree within
   3 cents.
+
+## 2026-12-02 — A vibrato on a bend waits for the bend to arrive
+
+- The owner heard bent notes with vibrato (a solo's first note of a bar) shake while still
+  bending: "sounds really funny"; a guitarist bends, then shakes the held note. The vibrato's
+  sine was added from the note's first tick. Now `PitchShape` leaves it out while a bend or
+  slide ramp, a bend curve or a whammy curve moves the pitch; from where the pitch comes to
+  rest the swing starts from the middle and grows to its depth over half a period
+  (`VIBRATO_SWELL`). The modelled strings (`cents_at`) and the MIDI pitch bends
+  (`sampled_events`) share it. A vibrato on a note that does not move swings from its start,
+  as before.

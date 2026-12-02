@@ -10,6 +10,7 @@
 use crate::curve::Curve;
 use crate::event::{Channel, MidiEvent, PITCH_BEND_CENTER, controller};
 use crate::tempo::PPQ;
+use gscore_model::BEND_MAX_POSITION;
 
 /// Pitch bend range set on a borrowed channel with RPN 0,0, in semitones. Guitar Pro's own
 /// MIDI export sets six semitones, so the same bend sounds the same in both.
@@ -58,6 +59,8 @@ pub(crate) struct Wave {
     pub(crate) length: u64,
 }
 
+/// How long a vibrato takes to reach its depth once a bend has arrived, in periods.
+const VIBRATO_SWELL: f64 = 0.5;
 /// Messages per vibrato period.
 const WAVE_STEPS: u64 = 12;
 /// Messages over a note for a bend or whammy curve.
@@ -275,11 +278,70 @@ impl PitchShape {
         let base = f64::from(self.start)
             + (f64::from(self.target) - f64::from(self.start)) * progress
             + curves;
-        let wobble = self.vibrato.map_or(0.0, |wave| {
-            let phase = offset as f64 / wave.period.max(1) as f64 * std::f64::consts::TAU;
-            f64::from(wave.depth_cents) * phase.sin()
-        });
-        base * cents_per_quarter_tone + wobble
+        base * cents_per_quarter_tone + self.wobble(offset)
+    }
+
+    /// Since when (ticks after the note's start) the pitch has held still at `offset`, or
+    /// `None` while a bend, slide or whammy is moving it there.
+    fn resting_since(&self, offset: u64) -> Option<u64> {
+        let mut since = 0_u64;
+        let mut movement = |from: u64, to: u64| {
+            if offset >= from && offset < to {
+                return false;
+            }
+            if offset >= to {
+                since = since.max(to);
+            }
+            true
+        };
+        if self.start != self.target
+            && self.ramp > 0
+            && !movement(self.hold, self.hold.saturating_add(self.ramp))
+        {
+            return None;
+        }
+        let length = self.vibrato.map_or(self.length, |wave| wave.length).max(1);
+        let tick_at = |position: u8| {
+            let ticks = u128::from(length)
+                .saturating_mul(u128::from(position))
+                .checked_div(u128::from(BEND_MAX_POSITION))
+                .unwrap_or(0);
+            u64::try_from(ticks).unwrap_or(length)
+        };
+        for curve in [self.bend, self.whammy].iter().flatten() {
+            for pair in curve.points().windows(2) {
+                let [(a_at, a), (b_at, b)] = pair else {
+                    continue;
+                };
+                if a != b && !movement(tick_at(*a_at), tick_at(*b_at)) {
+                    return None;
+                }
+            }
+        }
+        Some(since)
+    }
+
+    /// The vibrato's swing at `offset`, in cents. A guitarist shakes a bent note once the
+    /// bend has arrived, not on the way up (owner, 2026-12-02: bend and vibrato at once
+    /// "sounds really funny"): while the pitch moves there is none, and from where it comes
+    /// to rest the swing starts from the middle and grows to its depth over
+    /// [`VIBRATO_SWELL`] of a period. A vibrato on a note that does not move swings from
+    /// its start, as before.
+    fn wobble(&self, offset: u64) -> f64 {
+        let Some(wave) = self.vibrato else {
+            return 0.0;
+        };
+        let Some(since) = self.resting_since(offset) else {
+            return 0.0;
+        };
+        let period = wave.period.max(1) as f64;
+        let elapsed = offset.saturating_sub(since) as f64;
+        let swell = if since == 0 {
+            1.0
+        } else {
+            (elapsed / (period * VIBRATO_SWELL)).min(1.0)
+        };
+        f64::from(wave.depth_cents) * (elapsed / period * std::f64::consts::TAU).sin() * swell
     }
 
     /// The farthest the pitch goes from the note's own, in cents (ignoring the vibrato's
@@ -328,15 +390,14 @@ impl PitchShape {
             let base = f64::from(self.start)
                 + (f64::from(self.target) - f64::from(self.start)) * progress
                 + curves;
-            let wobble = self.vibrato.map_or(0.0, |wave| {
-                let phase = offset as f64 / wave.period.max(1) as f64 * std::f64::consts::TAU;
-                f64::from(wave.depth_cents) * phase.sin()
-            });
             events.push((
                 start_tick.saturating_add(offset),
                 MidiEvent::PitchBend {
                     channel,
-                    value: pitch_bend_cents(base * cents_per_quarter_tone + wobble, range),
+                    value: pitch_bend_cents(
+                        base * cents_per_quarter_tone + self.wobble(offset),
+                        range,
+                    ),
                 },
             ));
             offset = offset.saturating_add(step);
