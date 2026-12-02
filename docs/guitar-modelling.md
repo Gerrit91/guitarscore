@@ -654,6 +654,12 @@ and the air make of it.
   strum of six stacked them into the limiter; now the strum peaks at 0.080 (jump 0.018).
   Harmonics still take the computed strike; its spike comes from the bridge force reading
   a sharp edge going round the loop (`docs/handoff-acoustic-clicks.md`).
+- **Rough takes are not played (2026-12-02).** A take whose ring holds far more between
+  its harmonics than its string's other takes (more than 15 dB over their median,
+  1.5-7 kHz, 30-110 ms in) gives way to a clean one: the note's own strength at the
+  nearest fret within 7, then any clean take (`RecordedPluck::rough`,
+  `PluckBank::take_for`). The steel's soft high E at fret 5 rang with a tone at 11.4
+  times the note, heard harsh at fret 3 of the owner's `08-riff.gp`.
 - **Evened along the fretboard (2026-12-02).** The sets have takes at frets 0, 5 and 12;
   a note between borrows the nearest one, sped up or slowed down. The attack's brightness
   jumped by up to 19 dB where one take handed over to the next and rose about 1 dB a fret

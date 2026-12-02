@@ -139,4 +139,9 @@ analysis, not in a generic smoother.
   borrowed takes' brightness is now evened between the recorded frets (`PluckBank::tone`).
   Sweep tool kept outside the repo; re-run it as a scratch test: every string, frets
   0-15, velocity 79 and 100, bands 3-8 kHz vs 0.2-1.5 kHz in 0-80 ms and 40-100 ms.
+- Fret 3 still harsh in the app (owner): the steel's high E fret-5 soft take is rough
+  (a tone at 11.4 times the note); rough takes are now skipped. Check owner complaints
+  with `cargo xtask tones mix FILE --machine --track N --out DIR` (the owner's own tones
+  and chain), not the raw strings. Measure rings from a spectrum, not band filters
+  (they leak the mids, 60 dB above the top).
 

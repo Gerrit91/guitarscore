@@ -8615,3 +8615,34 @@ saved sounds get their kind's style.
   than their neighbours; the open B and the high E's fret 2 in `08` are 15-20 dB darker
   at 3-6 kHz than the DI (overall brightness, not the borrowed takes).
 
+## 2026-12-02 — The rough fret-5 take; the fretboard evening measured properly
+
+- Owner, in the app: bar 3's fret 3 is still harsh (chords are fine). Rendered as the
+  owner's machine plays it (`cargo xtask tones mix --machine`): the note's own harmonics
+  10 and 11 (3926, 4324 Hz) stood at -10 and -17 dB against the fundamental, and a tone at
+  11.4 times the note (4471 Hz) beat with harmonic 11. It came from the string part of
+  the steel's high E fret-5 soft take (the mf notes take it too: the mf take at that fret
+  was never recorded), played for frets 3-7. The ff take there has no such tone.
+- Every take is now measured for what it rings with between its harmonics (1.5-7 kHz,
+  30-110 ms after the attack, `roughness`); a take more than 15 dB rougher than its
+  string's median is rough and not played while a clean one is there: first the note's
+  own strength at the nearest fret within 7 (another strength rings as bright as it was
+  played), then any clean take. Found rough: the steel's and the electric's high E fret
+  5 soft, the nylon's open high E medium (0, -15, -7 dB against -37 to -60 on their
+  strings). Fret 3 in the riff: harmonics 10 and 11 now below -32 dB, no tone between.
+- The fretboard evening measured the ring wrongly: band filters started cold inside the
+  window and leaked the mids (up to 60 dB above the top). It now measures from a Hann-
+  windowed spectrum, 3-6 kHz against 0.2-1.5 kHz, 30-100 ms after the attack, at the
+  take's own speed and 5, 3 and 1 semitones either way (a take one semitone off its own
+  speed rang up to 10 dB apart), each take's own shelf reach. Largest step between
+  neighbouring frets at mf, frets 0-15 (without the evening / now): steel 11.7-23.7 /
+  5.3-9.2 dB (high E 5.3), nylon 6.4-17.7 / 2.3-8.1.
+- Tests: `a_rough_take_is_not_played`, `the_ring_moves_evenly_along_the_acoustics_strings`
+  (steel high E within 6 dB a fret, other steel and nylon strings within 10); both fail
+  without the rough-take rule. `every_recorded_pluck_has_its_attack_on_its_note` holds a
+  stand-in take to 12 ms (the steel's high E fret 5 soft now plays the open string's take
+  sped up five semitones, its build-up 9.9 ms early).
+- Still open: the electric's ring along its B and high E strings (steps up to 11 and
+  18 dB at frets 9 and 15, its ring there 50-75 dB under its mids, where the measure is
+  not reliable); a few single frets on the steel around fret 9 and 13 (7-9 dB).
+

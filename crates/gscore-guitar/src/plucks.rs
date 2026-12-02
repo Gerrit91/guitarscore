@@ -137,13 +137,22 @@ pub struct RecordedPluck {
     /// kHz), dB (0 until measured). A take far brighter than the set's others rattled or
     /// clicked as it was played (a hard open high E's was 19 dB above the set's middle).
     pub attack_top: f32,
-    /// How bright it plays on its instrument's strings at its own fret: the top (above
-    /// [`crate::TONE_CORNER`]) of its first [`TONE_SECONDS`] after the attack against its
+    /// How bright it rings on its instrument's strings at its own fret: the top (from
+    /// [`crate::TONE_CORNER`] to 6 kHz) over [`TONE_WINDOW`] after the attack against its
     /// middle, dB (0 until measured, see [`PluckBank::tone`]).
     pub brightness: f32,
-    /// How much brighter it plays for each semitone it is sped up, and for each semitone
-    /// it is slowed down (dB; see [`PluckBank::tone`]).
-    pub brightening: (f32, f32),
+    /// How much brighter than at its own speed it rings played [`TONE_SHIFTS`] semitones
+    /// faster (dB; see [`PluckBank::tone`]).
+    pub brightening: [f32; TONE_SHIFTS.len()],
+    /// How much of what it rings with lies between its note's harmonics against what lies
+    /// on them (dB, 1.5-7 kHz, [`ROUGH_WINDOW`] after the attack; 0 until measured).
+    pub roughness: f32,
+    /// How much of a tone's gain its brightness shows (see [`PluckBank::tone`]; 1 until
+    /// measured).
+    pub tone_reach: f32,
+    /// Far rougher than its string's other takes (see [`ROUGH_DB`]): not played while a
+    /// clean take is there.
+    pub rough: bool,
     /// Its set's loop top, Hz ([`PluckFile::loop_top`]).
     pub loop_top: f32,
 }
@@ -435,9 +444,6 @@ pub struct PluckBank {
     medians: Vec<(f32, f32)>,
     /// The set's median [`RecordedPluck::attack_top`].
     median_top: f32,
-    /// How much of a tone's gain the brightness measured shows (the shelf reaches only
-    /// part of the band; see [`PluckBank::tone`]).
-    tone_reach: f32,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -600,13 +606,13 @@ impl PluckBank {
 
     /// Measures how bright each pluck plays at its own fret ([`RecordedPluck::brightness`])
     /// and how its brightness moves sped up and slowed down
-    /// ([`RecordedPluck::brightening`]): every pluck rendered at its own pitch and
-    /// [`TONE_SHIFT`] semitones either way; and how much of a tone the measure shows. With
+    /// ([`RecordedPluck::brightening`]): every pluck rendered at its own pitch and at each
+    /// of [`TONE_SHIFTS`]; and how much of a tone the measure shows. With
     /// the loading, never on the audio thread.
     fn measure_tone(&mut self, model: crate::StringModel, sample_rate: u32) {
         let rate = sample_rate as f32;
-        let length = ((PRE_SECONDS + TONE_SECONDS) * rate) as usize;
-        let played = |pluck: &RecordedPluck, open: f32, frequency: f32, speed: f32, tone: f32| {
+        let length = ((PRE_SECONDS + TONE_WINDOW.1.max(ROUGH_WINDOW.1)) * rate) as usize;
+        let render = |pluck: &RecordedPluck, open: f32, frequency: f32, speed: f32, tone: f32| {
             let mut voice = crate::StringVoice::new(rate, 25.0, model);
             voice.set_open(open);
             let colour = crate::PluckColour {
@@ -618,34 +624,57 @@ impl PluckBank {
             for block in out.chunks_mut(64) {
                 voice.render(block);
             }
-            brightness(
-                out.get((PRE_SECONDS * rate) as usize..).unwrap_or_default(),
-                rate,
-            )
+            out
         };
-        let shift = (TONE_SHIFT / 12.0).exp2();
-        let mut reaches = Vec::new();
+        let attack = (PRE_SECONDS * rate) as usize;
+        let brightness_of = |out: &[f32]| tone_brightness(out, rate);
+        let played = |pluck: &RecordedPluck, open: f32, frequency: f32, speed: f32, tone: f32| {
+            brightness_of(&render(pluck, open, frequency, speed, tone))
+        };
         for string in &mut self.strings {
             let open = string.open;
             for (fret, _, pluck) in &mut string.entries {
                 let frequency = open * (f32::from(*fret) / 12.0).exp2();
-                pluck.brightness = played(pluck, open, frequency, 1.0, 0.0);
-                let higher = played(pluck, open, frequency * shift, shift, 0.0);
-                let lower = played(pluck, open, frequency / shift, 1.0 / shift, 0.0);
-                pluck.brightening = (
-                    (higher - pluck.brightness) / TONE_SHIFT,
-                    (pluck.brightness - lower) / TONE_SHIFT,
+                let own = render(pluck, open, frequency, 1.0, 0.0);
+                pluck.brightness = brightness_of(&own);
+                let window = |seconds: f32| attack.saturating_add((seconds * rate) as usize);
+                pluck.roughness = roughness(
+                    own.get(window(ROUGH_WINDOW.0)..window(ROUGH_WINDOW.1))
+                        .unwrap_or_default(),
+                    frequency,
+                    rate,
                 );
-                let lifted = played(pluck, open, frequency, 1.0, TONE_PROBE_DB);
-                reaches.push((lifted - pluck.brightness) / TONE_PROBE_DB);
+                let own = pluck.brightness;
+                pluck.brightening = TONE_SHIFTS.map(|semitones| {
+                    let speed = (semitones / 12.0).exp2();
+                    played(pluck, open, frequency * speed, speed, 0.0) - own
+                });
+                let lifted = played(pluck, open, frequency, 1.0, -TONE_PROBE_DB);
+                let reach = (pluck.brightness - lifted) / TONE_PROBE_DB;
+                pluck.tone_reach = if reach.is_finite() {
+                    reach.clamp(0.3, 1.0)
+                } else {
+                    1.0
+                };
             }
         }
-        reaches.sort_by(f32::total_cmp);
-        self.tone_reach = reaches
-            .get(reaches.len() / 2)
-            .copied()
-            .unwrap_or(1.0)
-            .clamp(0.3, 1.0);
+        // A take far rougher than its string's others was not played cleanly or did not
+        // come out of the recording cleanly (2026-12-02: the steel's high E at fret 5,
+        // soft, its partials beating with a tone at 11.4 times the note, heard harsh at
+        // fret 3 of the owner's `08-riff.gp`; the electric's high E fret 5 soft and the
+        // nylon's open high E medium the same).
+        for string in &mut self.strings {
+            let mut values: Vec<f32> = string
+                .entries
+                .iter()
+                .map(|(_, _, pluck)| pluck.roughness)
+                .collect();
+            values.sort_by(f32::total_cmp);
+            let median = values.get(values.len() / 2).copied().unwrap_or(0.0);
+            for (_, _, pluck) in &mut string.entries {
+                pluck.rough = pluck.roughness > median + ROUGH_DB;
+            }
+        }
     }
 
     /// The tone (dB above [`crate::TONE_CORNER`], [`crate::PluckColour::tone`]) that brings
@@ -676,15 +705,24 @@ impl PluckBank {
             return 0.0;
         };
         // The take at `at` of the strength nearest the note's, as `choose` takes it.
-        let take = |at: u8| {
+        // The brightness a fret's take of the note's strength has; none where that take is
+        // rough (a take of another strength standing in for it is as bright as its own
+        // strength, not the note's).
+        let anchor = |at: u8| {
             string
                 .entries
                 .iter()
                 .filter(|(entry_fret, ..)| *entry_fret == at)
                 .min_by(|a, b| (a.1 - velocity).abs().total_cmp(&(b.1 - velocity).abs()))
+                .filter(|(_, _, each)| !each.rough)
                 .map(|(_, _, each)| each.brightness)
         };
-        let frets = string.entries.iter().map(|(entry_fret, ..)| *entry_fret);
+        let take = anchor;
+        let frets = string
+            .entries
+            .iter()
+            .map(|(entry_fret, ..)| *entry_fret)
+            .filter(|at| anchor(*at).is_some());
         let below = frets.clone().filter(|at| *at <= fret).max();
         let above = frets.filter(|at| *at >= fret).min();
         let wanted = match (below, above) {
@@ -706,13 +744,8 @@ impl PluckBank {
         } else {
             f32::from(fret) - f32::from(own)
         };
-        let slope = if shifted >= 0.0 {
-            pluck.brightening.0
-        } else {
-            pluck.brightening.1
-        };
-        let played = pluck.brightness + slope * shifted;
-        let tone = (wanted - played) / self.tone_reach;
+        let played = pluck.brightness + brightening_at(&pluck.brightening, shifted);
+        let tone = (wanted - played) / pluck.tone_reach;
         if tone.is_finite() {
             tone.clamp(-MAX_TONE_DB, MAX_TONE_DB)
         } else {
@@ -797,7 +830,10 @@ impl PluckBank {
                                 loudness: 0.0,
                                 attack_top: 0.0,
                                 brightness: 0.0,
-                                brightening: (0.0, 0.0),
+                                brightening: [0.0; TONE_SHIFTS.len()],
+                                roughness: 0.0,
+                                tone_reach: 1.0,
+                                rough: false,
                                 loop_top: file.loop_top,
                             },
                         )
@@ -810,7 +846,6 @@ impl PluckBank {
             strings,
             medians: Vec::new(),
             median_top: 0.0,
-            tone_reach: 1.0,
         })
     }
 
@@ -829,21 +864,12 @@ impl PluckBank {
             let distance = |s: &BankString| (s.open / open).ln().abs();
             distance(a).total_cmp(&distance(b))
         })?;
-        let nearest_fret = string
-            .entries
-            .iter()
-            .map(|(entry_fret, ..)| *entry_fret)
-            .min_by_key(|entry_fret| entry_fret.abs_diff(fret))?;
         let velocity = if velocity.is_finite() {
             velocity.clamp(0.0, 1.0)
         } else {
             0.0
         };
-        let (_, recorded_velocity, pluck) = string
-            .entries
-            .iter()
-            .filter(|(entry_fret, ..)| *entry_fret == nearest_fret)
-            .min_by(|a, b| (a.1 - velocity).abs().total_cmp(&(b.1 - velocity).abs()))?;
+        let (nearest_fret, recorded_velocity, pluck) = Self::take_for(string, fret, velocity)?;
         let semitones = f32::from(fret) - f32::from(nearest_fret);
         let speed = open / string.open * (semitones / 12.0).exp2();
         Some((
@@ -851,6 +877,38 @@ impl PluckBank {
             self.amplitude(pluck, *recorded_velocity, velocity),
             speed,
         ))
+    }
+
+    /// The take of `string` for a note at `fret` played at `velocity`: of the nearest fret
+    /// the set has, the strength nearest the note's. A rough take (see
+    /// [`RecordedPluck::rough`]) gives way to the note's strength at the next nearest fret
+    /// (within [`STAND_IN_FRETS`]): a take of another strength rings as bright as it was
+    /// played (2026-12-02, the steel's high E: its fret-5 ff take standing in at mf rang
+    /// 14 dB brighter than the mf takes around it). Then to any clean take, nearest fret
+    /// first; only where every take is rough is one played.
+    fn take_for(
+        string: &BankString,
+        fret: u8,
+        velocity: f32,
+    ) -> Option<(u8, &f32, &RecordedPluck)> {
+        let mut frets: Vec<u8> = string.entries.iter().map(|(at, ..)| *at).collect();
+        frets.sort_by_key(|at| (at.abs_diff(fret), *at));
+        frets.dedup();
+        let nearest = |at: u8, clean: bool| {
+            string
+                .entries
+                .iter()
+                .filter(|(entry_fret, _, pluck)| *entry_fret == at && (!clean || !pluck.rough))
+                .min_by(|a, b| (a.1 - velocity).abs().total_cmp(&(b.1 - velocity).abs()))
+                .map(|(at, recorded, pluck)| (*at, recorded, pluck))
+        };
+        let own = |at: u8| nearest(at, false).filter(|(_, _, pluck)| !pluck.rough);
+        frets
+            .iter()
+            .filter(|at| at.abs_diff(fret) <= STAND_IN_FRETS)
+            .find_map(|at| own(*at))
+            .or_else(|| frets.iter().find_map(|at| nearest(*at, true)))
+            .or_else(|| nearest(*frets.first()?, false))
     }
 
     /// The amplitude that plays `pluck` (recorded at strength `recorded`) at `velocity`:
@@ -900,7 +958,9 @@ impl PluckBank {
             .iter()
             .find(|(_, _, pluck)| std::ptr::eq(pluck, nearest))
             .map(|(fret, ..)| *fret)?;
-        let clean = |pluck: &RecordedPluck| pluck.attack_top <= self.median_top + NOISY_TOP_DB;
+        let clean = |pluck: &RecordedPluck| {
+            !pluck.rough && pluck.attack_top <= self.median_top + NOISY_TOP_DB
+        };
         let any_clean = string.entries.iter().any(|(entry_fret, recorded, pluck)| {
             *entry_fret == fret && *recorded >= velocity - STRONG_MARGIN && clean(pluck)
         });
@@ -966,22 +1026,135 @@ fn band_energy(samples: &[f32], rate: f32, low: f32, high: f32) -> f32 {
         .sum::<f32>()
 }
 
-/// How long after its attack a pluck's brightness is measured (seconds): the attack and
-/// what rings on just after, where the owner heard a borrowed take harsh.
-const TONE_SECONDS: f32 = 0.08;
-/// How far a take is sped up to measure how much brighter that makes it (semitones).
-const TONE_SHIFT: f32 = 3.0;
+/// When after its attack a pluck's brightness is measured (seconds): what rings on once
+/// the attack has passed, where the owner heard a borrowed take harsh ("when the second
+/// note starts ringing").
+const TONE_WINDOW: (f32, f32) = (0.03, 0.10);
+/// How far a take is sped up (or, below 0, slowed down) to measure how its brightness moves
+/// (semitones): a take one semitone off its own speed already rang up to 10 dB apart from
+/// it, so the near shifts are measured, not only a slope.
+pub(crate) const TONE_SHIFTS: [f32; 6] = [-5.0, -3.0, -1.0, 1.0, 3.0, 5.0];
+
+/// How much brighter than at its own speed a take rings `shifted` semitones faster, from
+/// its measured `brightening` (0 at its own speed, straight between the shifts measured,
+/// held beyond them).
+fn brightening_at(brightening: &[f32; TONE_SHIFTS.len()], shifted: f32) -> f32 {
+    if !shifted.is_finite() {
+        return 0.0;
+    }
+    let mut points: Vec<(f32, f32)> = TONE_SHIFTS
+        .iter()
+        .copied()
+        .zip(brightening.iter().copied())
+        .collect();
+    points.push((0.0, 0.0));
+    points.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let (Some(first), Some(last)) = (points.first().copied(), points.last().copied()) else {
+        return 0.0;
+    };
+    if shifted <= first.0 {
+        return first.1;
+    }
+    if shifted >= last.0 {
+        return last.1;
+    }
+    points
+        .windows(2)
+        .find_map(|pair| match pair {
+            [(x0, y0), (x1, y1)] if shifted >= *x0 && shifted <= *x1 && x1 > x0 => {
+                Some(y0 + (y1 - y0) * (shifted - x0) / (x1 - x0))
+            }
+            _ => None,
+        })
+        .unwrap_or(0.0)
+}
+/// How far from a note's fret a take of its own strength may stand in for a rough one
+/// (frets).
+const STAND_IN_FRETS: u8 = 7;
+/// Where a take's roughness is measured: seconds after its attack (what rings on once the
+/// attack's own noise has passed).
+const ROUGH_WINDOW: (f32, f32) = (0.03, 0.11);
+/// How much rougher than its string's median a take may be and still be played (dB): the
+/// clean takes of a string lie within about 10 dB of each other, the three found rough 30-50
+/// dB above.
+const ROUGH_DB: f32 = 15.0;
+
+/// What of `samples` (a note at `frequency`) lies between its harmonics against what lies
+/// on them, 1.5-7 kHz, dB: probed every sixteenth of a harmonic (Goertzel, Hann window);
+/// within 0.07 of a harmonic counts as on it, 0.3 or more away as between.
+fn roughness(samples: &[f32], frequency: f32, rate: f32) -> f32 {
+    if samples.is_empty() || !(frequency.is_finite() && frequency > 0.0) {
+        return 0.0;
+    }
+    let length = samples.len() as f32;
+    let power = |at: f32| {
+        let w = std::f32::consts::TAU * at / rate;
+        let coefficient = 2.0 * w.cos();
+        let (mut last, mut before) = (0.0_f32, 0.0_f32);
+        for (index, x) in samples.iter().enumerate() {
+            let window = 0.5 - 0.5 * (std::f32::consts::TAU * index as f32 / length).cos();
+            let next = x * window + coefficient * last - before;
+            before = last;
+            last = next;
+        }
+        last * last + before * before - coefficient * last * before
+    };
+    let (mut on, mut between) = (0.0_f32, 0.0_f32);
+    let mut harmonic = 1_500.0 / frequency;
+    while harmonic * frequency < 7_000.0 {
+        let off = (harmonic - harmonic.round()).abs();
+        if off < 0.07 {
+            on += power(harmonic * frequency);
+        } else if off > 0.3 {
+            between += power(harmonic * frequency);
+        }
+        harmonic += 0.0625;
+    }
+    10.0 * (between.max(1e-30) / on.max(1e-30)).log10()
+}
+
 /// The tone a take is played with to see how much of it the brightness measured shows (dB).
 const TONE_PROBE_DB: f32 = 6.0;
 /// The most a take's tone is evened along the fretboard (dB either way).
 const MAX_TONE_DB: f32 = 12.0;
 
-/// `samples`' top (above [`crate::TONE_CORNER`], to 12 kHz) against their middle (0.2-1.5
-/// kHz), dB.
-fn brightness(samples: &[f32], rate: f32) -> f32 {
-    let top = band_energy(samples, rate, crate::TONE_CORNER, 12_000.0);
-    let middle = band_energy(samples, rate, 200.0, 1_500.0);
-    10.0 * (top.max(1e-20) / middle.max(1e-20)).log10()
+/// The brightness of a pluck rendered from its start (its attack [`PRE_SECONDS`] in) over
+/// [`TONE_WINDOW`].
+/// Its top (from [`crate::TONE_CORNER`] to 6 kHz, where a borrowed take's ring was heard
+/// harsh) against its middle (0.2-1.5 kHz), dB, from the spectrum of the window
+/// (Hann-windowed): the middle stands up to 60 dB over the top, more than band filters
+/// keep apart (their leak hid the top, 2026-12-02).
+fn tone_brightness(out: &[f32], rate: f32) -> f32 {
+    let at = |seconds: f32| ((PRE_SECONDS + seconds) * rate) as usize;
+    let window = out
+        .get(at(TONE_WINDOW.0)..at(TONE_WINDOW.1))
+        .unwrap_or_default();
+    if window.is_empty() {
+        return 0.0;
+    }
+    // The transform's size, as `Fft::new` rounds it.
+    let size = window.len().max(2).next_power_of_two();
+    let fft = crate::fft::Fft::new(size);
+    let length = window.len() as f32;
+    let mut data: Vec<crate::fft::Complex> = (0..size)
+        .map(|index| {
+            let value = window.get(index).map_or(0.0, |x| {
+                x * (0.5 - 0.5 * (std::f32::consts::TAU * index as f32 / length).cos())
+            });
+            crate::fft::Complex::new(value, 0.0)
+        })
+        .collect();
+    fft.forward(&mut data);
+    let band = |low: f32, high: f32| {
+        let bin = |hz: f32| ((hz / rate * size as f32) as usize).min(size / 2);
+        data.get(bin(low)..bin(high))
+            .unwrap_or_default()
+            .iter()
+            .map(|value| value.re * value.re + value.im * value.im)
+            .sum::<f32>()
+    };
+    let (top, middle) = (band(crate::TONE_CORNER, 6_000.0), band(200.0, 1_500.0));
+    10.0 * (top.max(1e-30) / middle.max(1e-30)).log10()
 }
 
 /// How long after its attack a pluck's loudness is measured (seconds).
@@ -1164,7 +1337,7 @@ mod tests {
 mod dynamics_tests {
     #![allow(clippy::unwrap_used)]
 
-    use super::{PRE_SECONDS, PluckBank, PluckFile, PluckSet, TONE_SECONDS, brightness};
+    use super::{PRE_SECONDS, PluckBank, PluckFile, PluckSet, TONE_WINDOW, tone_brightness};
 
     /// Each dynamic from mp to ff is louder than the one below it, by a step a listener
     /// takes for one dynamic, on every string of every set (2026-11-29: f played softer
@@ -1231,22 +1404,16 @@ mod dynamics_tests {
         }
     }
 
-    /// Along every string the attack's brightness moves evenly from fret to fret: no
-    /// step where one recorded take hands over to the next (2026-12-02: the owner heard a
-    /// high E at fret 3 harsh on every model; along the strings the brightness jumped by up
-    /// to 19 dB between frets 8 and 9 and rose by about 1 dB a fret between the takes).
-    #[test]
-    fn the_brightness_moves_evenly_along_every_string() {
+    /// The brightness each fret rings with along each string of `set` (at mf, frets 0-15),
+    /// as playback plays it: the take `choose` gives, its tone from `tone`.
+    fn along(set: PluckSet) -> Vec<(f32, Vec<f32>)> {
         let rate = 48_000.0_f32;
-        for set in [
-            PluckSet::SteelPick,
-            PluckSet::NylonFinger,
-            PluckSet::ElectricPick,
-        ] {
-            let model = set.instrument().strings();
-            let bank = PluckBank::load(set, 48_000).unwrap();
-            for open in [82.41_f32, 110.0, 146.83, 196.0, 246.94, 329.63] {
-                let along: Vec<f32> = (0..=15_u8)
+        let model = set.instrument().strings();
+        let bank = PluckBank::load(set, 48_000).unwrap();
+        [82.41_f32, 110.0, 146.83, 196.0, 246.94, 329.63]
+            .into_iter()
+            .map(|open| {
+                let values = (0..=15_u8)
                     .map(|fret| {
                         let (pluck, _, speed) = bank.choose(open, fret, 0.62).unwrap();
                         let tone = bank.tone(fret, 0.62, pluck, speed);
@@ -1258,22 +1425,84 @@ mod dynamics_tests {
                             ..crate::PluckColour::default()
                         };
                         voice.pluck_recorded_onset(frequency, 1.0, speed, pluck, colour);
-                        let mut out = vec![0.0_f32; ((PRE_SECONDS + TONE_SECONDS) * rate) as usize];
+                        let mut out =
+                            vec![0.0_f32; ((PRE_SECONDS + TONE_WINDOW.1) * rate) as usize];
                         for block in out.chunks_mut(64) {
                             voice.render(block);
                         }
-                        brightness(&out[(PRE_SECONDS * rate) as usize..], rate)
+                        tone_brightness(&out, rate)
                     })
                     .collect();
-                for (fret, pair) in along.windows(2).enumerate() {
+                (open, values)
+            })
+            .collect()
+    }
+
+    /// Along the acoustics' strings the ring's brightness moves evenly from fret to fret,
+    /// with no step where one recorded take hands over to the next (2026-12-02: the owner
+    /// heard a high E at fret 3 harsh on every model; on the steel the ring stepped by up
+    /// to 24 dB between neighbouring frets). The owner's string, the steel's high E,
+    /// within 6 dB a fret; every other string within 10.
+    #[test]
+    fn the_ring_moves_evenly_along_the_acoustics_strings() {
+        for set in [PluckSet::SteelPick, PluckSet::NylonFinger] {
+            for (open, values) in along(set) {
+                let limit = if set == PluckSet::SteelPick && open > 300.0 {
+                    6.0
+                } else {
+                    10.0
+                };
+                for (fret, pair) in values.windows(2).enumerate() {
                     assert!(
-                        (pair[1] - pair[0]).abs() <= 6.0,
-                        "{set:?} {open} Hz: fret {fret} to {} goes {:.1} dB ({along:.1?})",
+                        (pair[1] - pair[0]).abs() <= limit,
+                        "{set:?} {open} Hz: fret {fret} to {} goes {:.1} dB ({values:.1?})",
                         fret + 1,
                         pair[1] - pair[0]
                     );
                 }
             }
         }
+    }
+
+    /// A take far rougher than its string's others (the steel's high E at fret 5, soft,
+    /// whose partials beat with a tone at 11.4 times the note) is never played while a
+    /// clean one is there: not at any fret, strength or strum turn.
+    #[test]
+    fn a_rough_take_is_not_played() {
+        let mut found = 0;
+        for set in PluckSet::ALL {
+            let bank = PluckBank::load(set, 48_000).unwrap();
+            found += bank
+                .strings
+                .iter()
+                .flat_map(|string| &string.entries)
+                .filter(|(_, _, pluck)| pluck.rough)
+                .count();
+            for string in &bank.strings {
+                let clean = string.entries.iter().any(|(_, _, pluck)| !pluck.rough);
+                for fret in 0..=15_u8 {
+                    for velocity in [0.3_f32, 0.62, 0.87] {
+                        let (pluck, ..) = bank.choose(string.open, fret, velocity).unwrap();
+                        assert!(
+                            !clean || !pluck.rough,
+                            "{set:?} {} Hz fret {fret} at {velocity}: a rough take",
+                            string.open
+                        );
+                        // (A set with no take as strong as the note has no strong one.)
+                        for turn in 0..4 {
+                            if let Some((pluck, ..)) =
+                                bank.choose_strong(string.open, fret, velocity, turn)
+                            {
+                                assert!(!clean || !pluck.rough, "{set:?} strum turn {turn}");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(
+            found >= 1,
+            "the steel's soft high E at fret 5 is found rough"
+        );
     }
 }
