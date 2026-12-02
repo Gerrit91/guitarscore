@@ -4,14 +4,13 @@ Status 2026-12-02. Full history and measurements: `docs/handoff-acoustic-clicks.
 
 ## Where the work is
 
-- Main checkout: `/home/gerrit/git/github.com/Gerrit91/guitarscore`
+- Main checkout: the repository's main folder
 - Branch: `fix-acoustic-palm-mute-clicks`, based on `main` at `b6f8b77a`
 - First fix: `0ef859c2 Acoustic palm mutes without the full-scale clicks`
 - The block-chord fix and this handover are the commits after it, then the dead-note fix
   (acoustic muted strums).
 - The branch is ready to merge; it has not been pushed or merged.
-- The old worktree at
-  `/home/gerrit/.local/share/opencode/worktree/fcf145/acoustic-palm-mutes` is only a
+- An old worktree of `acoustic-palm-mutes` is only a
   backup and still has the first fix uncommitted.
 
 ## Fixed
@@ -26,7 +25,7 @@ Status 2026-12-02. Full history and measurements: `docs/handoff-acoustic-clicks.
    `PlayedNote::brushed` alone; block chords keep their strong recorded plucks and strum
    brightness but get no sweep air.
 
-On `~/Downloads/08-riff.gp`, through the built-in Steel Fingerpicked tone chain:
+On the test riff (`08-riff.gp`, outside the repo), through the built-in Steel Fingerpicked tone chain:
 
 | | before | after |
 |---|---|---|
@@ -42,7 +41,7 @@ The palm figures are from the raw-string render; the chord figures are from the 
 one-sample synthesis spikes (up to 0.61 between neighbours near zero). A simple load-time
 de-click in `StrokeAir::from_file` reduced the chord jump from 0.094 to 0.056 but changed
 the air's low-band balance (`a_strum_through_the_miked_body_brings_its_air` failed its
-"no air low down" check). That change was undone. The owner's riff has no brush strokes,
+"no air low down" check). That change was undone. The maintainer's riff has no brush strokes,
 so its chords are fixed, but a real written strum can still click.
 
 Suggested next step: remove the spikes in the air generation (`gscore-guitar`'s `plucks`
@@ -60,7 +59,7 @@ Use the tone-chain renderer; `gscore-cli wav --modelled` has no tone chain and m
 chord click.
 
 ```sh
-cargo run -q -p xtask -- tones mix ~/Downloads/08-riff.gp --track 1 \
+cargo run -q -p xtask -- tones mix 08-riff.gp --track 1 \
   --out /tmp/opencode/acoustic-palm-mutes/tones
 ```
 

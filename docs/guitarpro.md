@@ -29,7 +29,7 @@ models; about 21k of 32k lines).
 1. 2026-11-01: vendored unchanged as `vendor/guitarpro` to fix the GP7 tuning bug.
 2. 2026-11-01: fixes and additions below (changes 1-13).
 3. 2026-11-01: unused modules removed; briefly split into `gscore-model/src/gp` (data) and
-   `gscore-io/src/gp` (reading/writing), then, by owner decision, kept together as the
+   `gscore-io/src/gp` (reading/writing), then, by maintainer decision, kept together as the
    crate `gscore-gp` (data in `src/model`, reading/writing in `src/io`). Moved to Rust
    edition 2024 with the workspace. The crate is still exempt from the workspace's no-panic
    lints (crate-level `allow`); see `docs/gaps.md`.
@@ -38,7 +38,7 @@ models; about 21k of 32k lines).
 
 Listed in order; paths refer to upstream's layout (`src/io/...`, `src/model/legacy/...`).
 Code comments mark changed spots with "GuitarScore". Each fix could be offered upstream
-(the owner handles any contact with upstream).
+(the maintainer handles any contact with upstream).
 
 1. `src/lib.rs`: removed `mod tests;` and `mod test_audit;` (files not vendored).
 2. `src/io/gpif_import.rs`, GP6/GP7 track import: reset `track.strings` before reading the
@@ -112,7 +112,7 @@ Code comments mark changed spots with "GuitarScore". Each fix could be offered u
     reader keeps GP7's `middleValue` and offsets (and GP6's `WhammyBarMiddleValue`) as a
     three-point shape (`build_whammy_effect`), and the writer writes `<Whammy>` with origin,
     middle, destination and offsets instead of the legacy `<Tremolo>` destination only.
-    Dips (down and back up) used to vanish on save (54 beats in 10 owner files). Whether
+    Dips (down and back up) used to vanish on save (54 beats in 10 maintainer files). Whether
     Guitar Pro accepts the written element is not verified. Test
     `effect_tests::whammy_dip_survives_writing`.
 21. Note bends (`src/io/gpif_import.rs`, `src/io/gpif_export.rs`): the reader keeps
@@ -269,8 +269,8 @@ Code comments mark changed spots with "GuitarScore". Each fix could be offered u
     has both.
 41. Bars per staff (`src/io/gpif_import/mod.rs`, 2026-11-05): a GPIF master bar lists one
     bar per staff, not per track. A track with two staves (a piano's or synth's treble and
-    bass) took two places, and every later track read its neighbour's bars (`Ballad.gp`:
-    "Vocal ALEX" showed "Vocal SAMIR"). Each track now reads its first staff's bar; a
+    bass) took two places, and every later track read its neighbour's bars (a band song:
+    one vocal track showed the next one's). Each track now reads its first staff's bar; a
     missing entry is an empty bar so later bars stay in place. The second staff itself is
     not read yet. Test `a_track_with_two_staves_does_not_shift_the_tracks_after_it`.
 42. Lyrics and chord diagrams (`src/model/beat.rs`, `src/io/gpif/bars.rs`,
@@ -309,7 +309,7 @@ Code comments mark changed spots with "GuitarScore". Each fix could be offered u
     `src/io/gpif_import/staves.rs`, `src/io/gpif_export/mod.rs`, 2026-11-13). GPIF lists
     one bar per staff in each master bar; the reader kept only each track's first staff,
     and saving dropped the others (a piano's or synth's bass staff: 426 and 61 notes of
-    the owner's `DrDr.gp`). Every staff's bars are read now, a further staff with its own
+    a band song). Every staff's bars are read now, a further staff with its own
     tuning, tuning name and capo; the writer writes `<Staves>` (one `<Staff>` with capo and
     tuning per staff) and a bar per staff for tracks with more than one, and one-staff
     tracks exactly as before. The first staff stays on the track itself (`measures`,
@@ -398,7 +398,7 @@ Code comments mark changed spots with "GuitarScore". Each fix could be offered u
     label visibility and name, and the whole chord and diagram libraries captured verbatim
     by `capture_staff_libraries` (the diagrams beats use are still numbered in the
     track-level collection; the staff-level library's ids are a Guitar Pro check for the
-    owner). A note keeps its own `<XProperties>` (`Note::x_properties`, the trill run) and
+    maintainer). A note keeps its own `<XProperties>` (`Note::x_properties`, the trill run) and
     the file's own tie origin (`Note::tie_origin`, for ties that cannot be paired up from
     the tied ends alone), a `Bended` marker of zero movement stays a zero bend the model
     plays and draws as none (`NoteView::bend`), a fermata's `<Length>` is kept (the model's

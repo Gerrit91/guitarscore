@@ -1,16 +1,14 @@
 # Handover: plugin hosting (M24), 2026-11-29 (session 2)
 
-> **Current state (2026-11-29, after VST3 and the sound-chain work):** read
-> `docs/handoff-plugins-instruments.md` first. VST3, the host fix, the scan blocklist,
-> value texts, the mixer editor icon and plugin blocks on every chain place (track, drum
-> part, bus, master) are built; the next task is P4, a plugin as a track's instrument.
+> **Current state:** VST3, the host fix, the scan blocklist, value texts, the mixer editor
+> icon, plugin blocks on every chain place (track, drum part, bus, master) and plugin
+> instruments (P4) are built; see `docs/plugin-hosting.md` and the devlog.
 
 Read first: `AGENTS.md` (section 2 rules, the M24 entry), `docs/plugin-hosting.md` (design
-and as-built notes), and `docs/handoff-plugins.md` (the owner's original package list, with
-status notes). The devlog has the day-by-day record (`docs/devlog.md`, entries for
+and as-built notes). The devlog has the day-by-day record (`docs/devlog.md`, entries for
 2026-11-29).
 
-Branch `plugins-settings`; the owner pushes and merges, agents do not. The working tree is
+Branch `plugins-settings`; the maintainer pushes and merges, agents do not. The working tree is
 clean; the last commits are:
 
 ```
@@ -68,10 +66,10 @@ wasm app was checked with
 - `write_wav_part_with` drops the frames the mix is held back (largest track-chain plugin
   latency, plus the master chain's) at the front and renders as many more at the end.
   Test: `wav::tests::a_late_plugin_does_not_shift_the_rendered_song`.
-- Still open: the playing cursor runs ahead of the compensation (owner decision), and a
+- Still open: the playing cursor runs ahead of the compensation (maintainer decision), and a
   plugin on a bus or drum part is not part of the export offset.
 
-### P8 — saved tones, moved out of Settings (owner's correction)
+### P8 — saved tones, moved out of Settings (maintainer's correction)
 
 - The Settings list was wrong and is gone. The Sound chain window's Tone menu now has a
   pencil and a trash can on every saved tone (rename and delete, both confirmed). The track
@@ -82,7 +80,7 @@ wasm app was checked with
   `a_saved_tone_is_deleted_from_the_sound_chain_menu_after_confirming`,
   `a_saved_tone_is_deleted_from_the_tone_table_after_confirming`.
 
-### Side quests from the owner
+### Side quests from the maintainer
 
 - **File dialogs remember their last folder** (`Settings::last_dialog_dir`, kept across
   runs; a folder that is gone is ignored). `Tasks` holds the shared last-dir and starts
@@ -97,9 +95,9 @@ wasm app was checked with
   still exercised) and then write silence to the device. MIDI output is untouched, so MIDI
   tests still send. Test: `tests::a_cargo_test_binary_is_silent`.
 
-### The owner's playback symptoms (open editor, repeated Stop/Start)
+### The maintainer's playback symptoms (open editor, repeated Stop/Start)
 
-Owner report: with Dragonfly Hall Reverb, opening the plugin editor during playback made
+Maintainer report: with Dragonfly Hall Reverb, opening the plugin editor during playback made
 the playback inaudible; Stop/Start 3-4 times also stopped it. Three changes in
 `crates/gscore-plugin` address the mechanisms:
 
@@ -118,12 +116,12 @@ the playback inaudible; Stop/Start 3-4 times also stopped it. Three changes in
 A gated manual test now checks the real path:
 `GSCORE_TEST_CLAP="$HOME/Downloads/dragonfly-reverb-3.2.10-linux-x86_64/dragonfly-reverb-3.2.10/DragonflyHallReverb.clap"
 cargo test -p gscore-plugin --test test_remote a_real_plugins_editor -- --nocapture`
-(opens a window; skipped when the env var is unset). It passed here. **Ask the owner to
+(opens a window; skipped when the env var is unset). It passed here. **Ask the maintainer to
 retest the inaudible-playback and repeated-stop cases**; if it still happens, the next
 place to look is `RemoteEffect`'s `expected/next_seq` accounting against the actual
 `SynthPlayer` stop path, and whether the host is killed by the watchdog.
 
-## Still open (roughly in the owner's order)
+## Still open (roughly in the maintainer's order)
 
 - **P3 — VST3 hosting** (large). Not started. Design is in `docs/plugin-hosting.md`:
   `vst3` crate (coupler-rs, MIT/Apache-2.0), host code in `gscore-plugin`, same host
@@ -134,7 +132,7 @@ place to look is `RemoteEffect`'s `expected/next_seq` accounting against the act
 - **P4 — a plugin as a track's instrument** (large). Not started. Needs CLAP note ports,
   note expressions for bends/slides, tempo/transport, the engine's fourth `TrackEngine`,
   saved tone state, SoundFont fallback. Builds on the host process.
-- **P7 — plugin settings as DAWs take them** (owner agreed 2026-12-02). Done: the host
+- **P7 — plugin settings as DAWs take them** (maintainer agreed 2026-12-02). Done: the host
   no longer asks an open editor's plugin for its state every second (Padshop changed it
   every second by itself and flooded the history). The state comes when the editor
   closes, and when the app asks (`GetState`): before saving (waited for, at most 1 s) and,
@@ -157,7 +155,7 @@ place to look is `RemoteEffect`'s `expected/next_seq` accounting against the act
 - **P5 remainder**: mixer stomp box editor entry.
 - **P2 remainder**: plugins for drum parts, buses and the master (also the design note's
   open step-2 items), plus their chain knobs/latency.
-- **P7 remainder**: decide with the owner whether the playing cursor should be delayed;
+- **P7 remainder**: decide with the maintainer whether the playing cursor should be delayed;
   bus/drum-part plugins in the export offset.
 - **Older open**: blocklist for libraries that crash while scanned; the plugin's own
   value texts; a VST3 test plugin.
@@ -180,10 +178,10 @@ place to look is `RemoteEffect`'s `expected/next_seq` accounting against the act
   resync.
 - `crates/gscore-plugin/src/editor.rs` — the floating editor.
 
-UI changes: let the owner look before accepting snapshots (`UPDATE_SNAPSHOTS=1` only with
+UI changes: let the maintainer look before accepting snapshots (`UPDATE_SNAPSHOTS=1` only with
 approval). Plugin tests with a real library are manual via `GSCORE_TEST_CLAP=<file>[#id]`.
 
-## Owner preferences from this session
+## Maintainer preferences from this session
 
 - Saved tones do not belong in Settings › Audio I/O; they belong with the tones (Sound
   chain window / track panel), as above.
@@ -192,9 +190,9 @@ approval). Plugin tests with a real library are manual via `GSCORE_TEST_CLAP=<fi
 - File dialogs should start where the last one ended.
 - Tests must not play through the speakers, but **do not sacrifice tests** for that: the
   engine and timing still run, only the device buffer is silenced.
-- The owner hears problems first; verify UI/audio changes on the real machine when possible.
+- The maintainer hears problems first; verify UI/audio changes on the real machine when possible.
 
-## Session 3 (2026-11-29): review fixes and the owner's UX notes
+## Session 3 (2026-11-29): review fixes and the maintainer's UX notes
 
 Done on `plugins-settings` (02ec0112, 93c38594, 198e805a): the code review's five bugs
 (reader thread ending silently, host work sender before its thread, export offset over
@@ -203,22 +201,21 @@ kinds), plugins on by default, one-size buttons in the plugin view, scroll bars 
 needed, the Found plugins window movable and without its own Close, "Played with" is
 "Variants" under the kind tiles, saved-tone rename/delete beside the save buttons
 (delete confirmed), a divider in Settings › Audio I/O after the Synthesizer/MIDI part.
-Four snapshots updated: the owner should look at them (sound_chain_strings,
+Four snapshots updated: the maintainer should look at them (sound_chain_strings,
 sound_chain_strike_bass, sound_chain_add_menu, mixer_stomp_track). Full `cargo xtask ci`
 was not run after the last commits; app, plugin and audio tests and clippy pass.
 
-Open from the owner's notes (in his words where useful). **Owner, 2026-11-29: "Yes, I want
-all of your points that you wrote up"**: every item below is approved, the Mix knob in
+Open from the maintainer's notes (2026-11-29): every item below is approved, the Mix knob in
 item 2 included (dry/wet on every plugin block, default 100 % wet). Done since: the track
 panel's chain row icons and mute toggle are as tall as the block's row (13 snapshots).
 
 1. **Variants table height**: in `sound_chain_strings` only the first row shows; the
    "Computed" row looks cut off by the window's height. Check by eye; make the window grow
    or the table show every row.
-2. **Blend a plugin with the dry sound**: "I do not see where I can blend in the plugin
-   with the original sound, not sure if we should always offer it". Proposal: a Mix knob
+2. **Blend a plugin with the dry sound**: there was no way to blend a plugin with the
+   original sound; whether to always offer it was open. Proposal: a Mix knob
    (dry/wet, default 100 %) on every plugin block, run in the chain around the external
-   block (`gscore-guitar` chain_run: keep a dry copy of the stretch). Ask the owner.
+   block (`gscore-guitar` chain_run: keep a dry copy of the stretch). Ask the maintainer.
 3. **Plugin table style and categories**: the Found plugins table should look like the
    edit panel's table (`app/table.rs`) and group plugins by category like the edit panel
    (CLAP features: reverb, delay, distortion, eq, compressor, instrument, ...).
@@ -236,7 +233,7 @@ panel's chain row icons and mute toggle are as tall as the block's row (13 snaps
    editor entry, plugins for drum parts/buses/master, the "none found" state of the
    effect chooser.
 
-8. **Strike knobs grey when recorded plucks play** (owner 2026-11-29: "If the strike knobs
+8. **Strike knobs grey when recorded plucks play** (maintainer 2026-11-29: "If the strike knobs
    do not work for string kinds that are not computed, we must grey out the knobs and
    indicate that these have no effects"). `string_sound.rs` `sound_knobs`, Strike group:
    with recorded plucks (`StringSound::pluck`, `None` = the kind's preset: bass, electric,
@@ -247,7 +244,7 @@ panel's chain row icons and mute toggle are as tall as the block's row (13 snaps
    ("Recorded plucks play the picked notes: these shape only palm mutes, dead notes and
    harmonics"), then the palm knobs enabled. The Output tab's tone, resonance and low cut
    are also ignored for recorded notes (`string.rs`: a recorded pluck brings its own
-   output filters); grey those the same way. Snapshots change; owner looks first.
+   output filters); grey those the same way. Snapshots change; maintainer looks first.
 
 ## Session 4 (2026-11-29): the approved list, items 1-6 and 8 done
 
@@ -262,7 +259,7 @@ b475ff19 Snapshots: note_tools follows the chain row's taller icons            (
 03b4d75f Dialog lock: a note says a file dialog is open                        (item 4)
 766e112a File dialogs and plugin editors stay in front of the app              (item 5)
 29af0e75 Plugin blocks: a Mix knob blends the plugin with the dry sound        (item 2)
-344a3b16 Sound chain: a saved tone's rename and delete always show             (owner note)
+344a3b16 Sound chain: a saved tone's rename and delete always show             (maintainer note)
 d61c0703 Found plugins: the side panels' table style, grouped by category      (item 3)
 ```
 
@@ -287,10 +284,10 @@ Notes per item:
   refreshed each frame); `native_window_id` (X11 id or HWND) goes with `OpenEditor` to the
   host (`wire.rs` u64, 0 = none), which calls `gui.set_transient` (`editor.rs`, unsafe,
   SAFETY comment; `xtask/src/unsafe_check.rs` lists `src/editor.rs`; design note updated).
-  **Owner check:** on native Wayland (the usual Linux desktop) the app has no X11 id, so
+  **Maintainer check:** on native Wayland (the usual Linux desktop) the app has no X11 id, so
   plugin editors still float on their own; under X11 (`WINIT_UNIX_BACKEND=x11`) and on
   Windows they should stay above the app. No setting was added (the handover said
-  "maybe"); add one if the owner wants editors free. File dialogs should now stay in
+  "maybe"); add one if the maintainer wants editors free. File dialogs should now stay in
   front on Wayland too (xdg-foreign): please check on GNOME/KDE.
 - **2** `gscore-guitar/src/external.rs` `Instance` (block + dry ring), `chain_run.rs`
   passes `settings.impulse.mix` (the place's mix, 1 for every plugin block made or saved
@@ -299,7 +296,7 @@ Notes per item:
   `the_dry_sound_waits_for_a_late_block`,
   `turning_the_mix_down_while_playing_finds_the_dry_sound_ready`,
   `the_mix_knob_blends_a_plugin_with_the_dry_sound`. Not heard on the real machine yet.
-- **Owner note "trash can and rename icon missing"**: they showed only for a saved tone
+- **Maintainer note "trash can and rename icon missing"**: they showed only for a saved tone
   chosen or saved inside the window. `working_tone` now also takes the saved tone the
   track plays or was dialed in from (so Save also writes over it then). Test:
   `a_saved_tone_chosen_in_the_track_panel_has_its_rename_and_delete_in_the_window`.
@@ -309,7 +306,7 @@ Notes per item:
   Tests: `plugins_are_grouped_by_their_clap_features`,
   `the_found_plugins_table_matches_its_snapshot`.
 
-**Snapshots for the owner to look at** (regenerated with `UPDATE_SNAPSHOTS=1`):
+**Snapshots for the maintainer to look at** (regenerated with `UPDATE_SNAPSHOTS=1`):
 
 - changed by item 1 (string tracks' window taller): `mixer_stomp_track`,
   `sound_chain_add_menu`, `sound_chain_cab`, `sound_chain_delay`, `sound_chain_dragging`,
@@ -324,11 +321,11 @@ Still open:
   0.3.0 (MIT OR Apache-2.0). The unsafe file list will grow again.
 - P4 plugin instruments, P6 scaling checks, the mixer stomp box editor entry, plugins on
   drum parts/buses/master, the effect chooser's "none found" state (unchanged).
-- The owner's ear: the Mix knob, and the earlier inaudible-playback/repeated-stop cases.
+- The maintainer's ear: the Mix knob, and the earlier inaudible-playback/repeated-stop cases.
 
 ## Session 5 (2026-11-29): automatic song loudness; the rest of the list is open
 
-The owner's four requests of 2026-11-29 (all approved, in this order). Done: **1**. Stopped
+The maintainer's four requests of 2026-11-29 (all approved, in this order). Done: **1**. Stopped
 for budget before 2-4.
 
 1. **Automatic song loudness** (done). Settings › Audio I/O, last line: "Even out song
@@ -343,7 +340,7 @@ for budget before 2-4.
    Tests: `gscore-audio` loudness tests (meter, gain heard, clamp, cancel), app unit tests
    (gain for quiet/loud, clamp, debounce, setting line), settings round trip,
    `an_open_song_is_measured_plays_levelled_and_the_setting_turns_it_off`.
-   **Owner check by ear:** True Colors and a band song one after the other should now
+   **Maintainer check by ear:** An acoustic song and a band song one after the other should now
    play about equally loud; a gain change after an edit should glide, not jump. Measuring
    costs one CPU core for ~20 s per song (release) after opening or editing.
 2. **Plugin editors on top on Wayland** — not started. Findings: this machine is GNOME

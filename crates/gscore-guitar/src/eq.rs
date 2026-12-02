@@ -1,6 +1,6 @@
 //! A 4-band parametric EQ block: a low cut, four bands (a low shelf, two bells and a high
 //! shelf), and a high cut. The workhorse of a mix - a drum's body, a guitar's fizz, a
-//! vocal's mud - and what the drum part tones are built from (`docs/handoff-drums.md`).
+//! vocal's mud - and what the drum part tones are built from.
 //!
 //! ```text
 //!  in ─► low cut ─► band 1 ─► band 2 ─► band 3 ─► band 4 ─► high cut ─► out

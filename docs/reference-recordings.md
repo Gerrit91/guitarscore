@@ -1,7 +1,7 @@
 # Reference recordings
 
-How the owner records the guitars that the modelled sound (M22) is measured against. The
-recordings stay with the owner, outside the repository. Only figures taken from them
+How the maintainer records the guitars that the modelled sound (M22) is measured against. The
+recordings stay with the maintainer, outside the repository. Only figures taken from them
 (spectra, decay times, responses fitted by filters) go into code and tests, never the
 audio (see `docs/guitar-modelling.md`, "Evaluation").
 

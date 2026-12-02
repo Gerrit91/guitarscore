@@ -14,9 +14,9 @@ in AGENTS.md section 9.
    2.0.3). This is M22 (`docs/guitar-modelling.md`); it is not yet judged comparable to
    Guitar Pro's RSE on every passage.
    - The built-in tones: one per guitar and bass program, under fixed names (2026-11-13).
-     The sounds are few so far: all eight bass tones are the owner's clean bass (Pick,
+     The sounds are few so far: all eight bass tones are the maintainer's clean bass (Pick,
      Slap, Fretless and the rest sound like Clean Finger), and Warm Jazz and Clean Single
-     Coil are the same clean tone, until the owner dials in their own.
+     Coil are the same clean tone, until the maintainer dials in their own.
    - Guitar Pro's RSE sounds can be mapped to built-in tones by name
      (`cargo xtask tones rse`), but no mapping ships yet: a track starts on its program's
      tone whatever RSE sound the file names.
@@ -27,7 +27,7 @@ in AGENTS.md section 9.
      about 231 ms of its 250 ms budget for a second of audio) and the whole engine (15
      modelled tracks through compressor, amp, cabinet and EQ, the three buses, a drum
      track with six part chains and a master chain: about 403 ms of 500), both on the
-     owner's machine (2026-11-13). CI does not run it. The amp (4× oversampled, about a
+     maintainer's machine (2026-11-13). CI does not run it. The amp (4× oversampled, about a
      third of the engine's chain time) is the next thing to make cheaper; a computed
      reverb on every track adds about 14 ms each.
    - The browser build has its own list of gaps below ("Browser build").
@@ -57,7 +57,7 @@ in AGENTS.md section 9.
    mix is held at -0.5 dBFS by a safety limiter at the very end (instant, held 10 ms,
    released over 150 ms; it never touches a mix below that, 2026-11-13); the master strip's
    meter shows the overs, nothing shows how far the limiter works, and there is no limiter
-   block to put in a chain yet. The kit's built-in part tones are empty until the owner
+   block to put in a chain yet. The kit's built-in part tones are empty until the maintainer
    designs them (2026-11-07).
 - **Plugins (M24, 2026-11-29).** Desktop only. VST3 editors open on Linux (X11), Windows
   (Win32) and macOS (Cocoa); the Windows and macOS windows are built and compile-checked
@@ -106,6 +106,13 @@ in AGENTS.md section 9.
    tell a bend-and-release from a bend.
 10. **`gscore-gp` public items are mostly undocumented** (inherited from `guitarpro`); the
     crate follows the workspace lints, and `gscore-io` keeps `catch_unwind` around it.
+
+GP7 saves lose nothing that `gscore-cli audit` can see (2026-11-24), but a few written
+structures still want a check in Guitar Pro 7: the `<Staves><Staff>` block is written for
+every track beside the track-level properties; chord diagrams stay numbered in the
+track-level `<DiagramCollection>` while the staff keeps its own library; a tempo change at
+the very end of a bar is written beside the next bar's; `<ScoreViews>` is kept verbatim,
+so its ids can go stale when tracks are deleted.
 
 ## Score and layout
 
@@ -173,7 +180,7 @@ testing the built site in headless Chromium; what could only be judged by ear is
     the position on between audio callbacks (`gscore-audio/src/clock.rs`,
     `Player::display_position`); the browser player has no such clock and returns what the
     worklet last reported (`web/worklet.js`, every 32 blocks). The cursor glides all the
-    same (owner, 2026-11-13); whether it is as even as on the desktop at fast tempos is
+    same (maintainer, 2026-11-13); whether it is as even as on the desktop at fast tempos is
     not checked.
 17. **The mixer's meters are estimates, and there is no CPU bar.** `Playback::meters()`
     and `audio_load()` are `None` in the browser, so the strips show levels estimated from

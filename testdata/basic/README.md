@@ -1,6 +1,6 @@
 # Basic test files
 
-Made by the owner in Guitar Pro and exported to every format it offers. Do not edit them;
+Made by the maintainer in Guitar Pro and exported to every format it offers. Do not edit them;
 re-export from Guitar Pro instead. Expected values in tests come from these files.
 
 ## `steel_guitar_dadgad.*`

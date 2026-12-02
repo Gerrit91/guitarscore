@@ -1,7 +1,7 @@
 # Handoff: high clicks on the steel-string acoustic (palm mutes, chords)
 
 Status 2026-12-02: the acoustic palm-mute, dead-note and block-chord clicks are fixed and measured on
-the owner's `08-riff.gp`. Reported by the owner: the first bars sounded good; from bar 7 the
+a test riff (`08-riff.gp`, outside the repo). Reported: the first bars sounded good; from bar 7 the
 acoustic crackled and sounded broken, and after the palm fix the chords were still broken.
 Bar 6 is a whole-bar rest, so bar 7 is exactly where the first palm-muted low-E notes play.
 The fixes to the recorded plucks (a3838a1a, 2f35c15f, 401057c9) were already in the build
@@ -58,23 +58,23 @@ it passes now.
 A chord struck at once without a brush stroke was treated as a strum for the acoustic's
 stroke air. Every four-note chord therefore carried a recorded microphone sweep, and the
 air clips' sparse one-sample synthesis spikes became clicks through the measured body and
-the tone chain. The owner's chord at 8.906 s jumped by 0.182 in one sample (peak 0.334).
+the tone chain. The maintainer's chord at 8.906 s jumped by 0.182 in one sample (peak 0.334).
 
 Only a written brush stroke now brings stroke air (`PlayedNote::brushed`); a block chord
 does not. Strong recorded plucks and the strum brightness stay as they were. The regression
 test `repeated_four_note_chords_do_not_click` failed before with a largest jump of 0.094
 (against 0.017 without air) and passes now.
 
-Through the app's built-in Steel Fingerpicked tone chain, the owner's chord attacks:
+Through the app's built-in Steel Fingerpicked tone chain, the maintainer's chord attacks:
 
 | | before | after |
 |---|---|---|
 | peak | 0.334-0.351 | 0.328-0.347 |
 | largest one-sample jump | 0.061-0.182 | 0.0045-0.0183 |
 
-## The owner's riff, full offline render before / after
+## The maintainer's riff, full offline render before / after
 
-`gscore-cli wav --modelled ~/Downloads/08-riff.gp`, mono mix of the stereo samples:
+`gscore-cli wav --modelled 08-riff.gp`, mono mix of the stereo samples:
 
 | | before | after |
 |---|---|---|
@@ -126,7 +126,7 @@ but changed the air's low-band balance, so it was undone. No brush stroke in thi
 its chords no longer take that path. A proper fix belongs in the air generation or its
 analysis, not in a generic smoother.
 
-## Bar 3's second note and measure 15's slide (owner, 2026-12-02)
+## Bar 3's second note and measure 15's slide (maintainer, 2026-12-02)
 
 - Bar 3, high E fret 3 (let ring): harsh as it starts on every model. Cause: the quiet
   fret-5 take raised 12 dB lifted its pick sound with it. Fixed (`PluckBank::quiet_direct`).
@@ -134,14 +134,14 @@ analysis, not in a generic smoother.
   with `acoustic1/08 - DI Track.wav` (it lines up with song time) referenced to 500 Hz.
 - Measure 15, slide in from below on a three-string chord: swept 4-9 semitones from the
   previous notes. Fixed: a whole step. The ramp is still an eighth note
-  (`SLIDE_IN_RAMP_TICKS`); shorten it if the owner still hears the slide as too slow.
-- Whole fretboard (owner: "the guitar must sound well throughout the fretboard"): the
+  (`SLIDE_IN_RAMP_TICKS`); shorten it if the maintainer still hears the slide as too slow.
+- Whole fretboard (maintainer: "the guitar must sound well throughout the fretboard"): the
   borrowed takes' brightness is now evened between the recorded frets (`PluckBank::tone`).
   Sweep tool kept outside the repo; re-run it as a scratch test: every string, frets
   0-15, velocity 79 and 100, bands 3-8 kHz vs 0.2-1.5 kHz in 0-80 ms and 40-100 ms.
-- Fret 3 still harsh in the app (owner): the steel's high E fret-5 soft take is rough
-  (a tone at 11.4 times the note); rough takes are now skipped. Check owner complaints
-  with `cargo xtask tones mix FILE --machine --track N --out DIR` (the owner's own tones
+- Fret 3 still harsh in the app (maintainer): the steel's high E fret-5 soft take is rough
+  (a tone at 11.4 times the note); rough takes are now skipped. Check maintainer complaints
+  with `cargo xtask tones mix FILE --machine --track N --out DIR` (the maintainer's own tones
   and chain), not the raw strings. Measure rings from a spectrum, not band filters
   (they leak the mids, 60 dB above the top).
 

@@ -84,8 +84,5 @@ the rules for contributors, human or AI.
 
 ## License
 
-MIT, see [`LICENSE`](LICENSE); third-party code and assets are listed in
-[`THIRD_PARTY.md`](THIRD_PARTY.md). Reading and writing Guitar Pro files is based on the
-[`guitarpro`](https://github.com/slundi/guitarpro) crate by **slundi** (MIT); its modified
-copy is the `gscore-gp` crate, and [`docs/guitarpro.md`](docs/guitarpro.md) lists the
-changes. Many thanks for making the Guitar Pro formats accessible.
+MIT, see [`LICENSE`](LICENSE). Third-party code and assets, with their licenses, are listed
+in [`THIRD_PARTY.md`](THIRD_PARTY.md).

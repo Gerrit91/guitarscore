@@ -1,7 +1,7 @@
 # Realistic guitar sound: physical modelling
 
-Design note for M22 (owner, 2026-11-03). Status: the current milestone (2026-11-06); step 0
-(the performance) is done, step 1 (the string engine) has a first version to listen to. Owner's decisions (2026-11-06): the playback sequence comes first (step 0), then
+Design note for M22 (maintainer, 2026-11-03). Status: the current milestone (2026-11-06); step 0
+(the performance) is done, step 1 (the string engine) has a first version to listen to. Maintainer's decisions (2026-11-06): the playback sequence comes first (step 0), then
 the engine; distorted and clean electric, bass and acoustic are all aimed at full quality,
 none left rough.
 
@@ -10,7 +10,7 @@ none left rough.
 Guitar Pro's RSE is a big part of why people compose in Guitar Pro: playback sounds close
 enough to a real guitar to judge a song by ear. Our General MIDI SoundFont playback
 (`gscore-audio`: `SynthEngine` on `rustysynth`) is far from that. Without comparable
-sound, few people will use GuitarScore for composing. The owner's reference for "good
+sound, few people will use GuitarScore for composing. The maintainer's reference for "good
 enough" is AAS Strum (Applied Acoustics Systems). It is fully physically modelled, not
 sampled, and even its acoustic guitar is more than sufficient.
 
@@ -96,7 +96,7 @@ described in the literature below:
   attack on the same string: the engine changes the string's length without a new pluck.
   Tremolo picking, rasgueados and strokes are already spread into the strikes a player
   makes. The `midi` module derives the `Sequence` from it with the channel borrowing of
-  decision 10 (the owner kept it; no channel per string), and the golden events in
+  decision 10 (the maintainer kept it; no channel per string), and the golden events in
   `crates/gscore-play/tests/golden/` prove the MIDI did not change. Every `Sequence`
   carries its `Performance` (also excerpts, count-in, lead-in, and the browser's wire
   form), so a `Player` gets both. Velocities still hold the MIDI path's technique
@@ -112,14 +112,14 @@ described in the literature below:
 - **Portability.** Pure Rust, no C/C++, builds for wasm32 (section 5).
 - **Assets.** Body and cabinet impulse responses are small (a few KB to a few hundred
   KB). Each needs a license file and a `THIRD_PARTY.md` row; preferably recorded by the
-  owner or CC0.
+  maintainer or CC0.
 - **Track settings.** A track chooses its engine (SoundFont or modelled) and model
   (steel acoustic, nylon, electric with pickup, bass); stored in the document as commands
   with undo, written to GP files where Guitar Pro has a field for it, otherwise kept in
   our own settings without breaking the file.
 - **CPU.** A string voice is cheap (one delay line and a few filters); convolution for
   bodies and cabinets is the main cost. Budget: a 16-track song plays in real time on the
-  owner's machine with headroom; checked by `cargo xtask bench`.
+  maintainer's machine with headroom; checked by `cargo xtask bench`.
 
 ## The string engine (step 1, first version 2026-11-06)
 
@@ -140,14 +140,14 @@ described in the literature below:
   0.015/0.005 s. The loss filter is designed from both (a bisection, redone only when
   they or the pitch change), so the highs fade at the same rate on every string. Before
   (first version) a fixed filter let a low string's highs ring about four times longer
-  than a high string's: the owner heard the low notes as "a synthesizer with slight
+  than a high string's: the maintainer heard the low notes as "a synthesizer with slight
   distortion" (2026-11-06). The loop's gain must stay below 1 (its zero-frequency mode has
   to decay), and a loss filter that takes a lot off the fundamental needs the loop to make
   it up; when the asked-for brilliance would need more than that room (a long sustain and
   very dark highs on a high note, where the fundamental is only an octave below 2 kHz),
   the highs are relaxed just enough instead and the fundamental keeps its sustain
   (2026-11-15: the 80s Lead preset's high solo bends died within about a second).
-- **Palm mute** (2026-11-09, after the owner found it thin and only percussive): a
+- **Palm mute** (2026-11-09, after the maintainer found it thin and only percussive): a
   palm-muted loop runs a shelf instead of the one-pole: pole and zero, flat up to its
   corner, twice in series (the second section exists only while the palm mutes; with no
   zero the filter is exactly the old lowpass, so open strings are unchanged). A one-pole
@@ -155,7 +155,7 @@ described in the literature below:
   killing the fundamental too (its loop gain would need to exceed 1). When even the plain
   lowpass at the corner cannot reach the asked-for ratio, it stays at the corner: the
   highs go as fast as they can, the low end is kept. The **Palm mute** knob (string sound,
-  Strike row, 0 light to 1 heavy, 2026-11-10: the owner wanted to dial it) moves three
+  Strike row, 0 light to 1 heavy, 2026-11-10: the maintainer wanted to dial it) moves three
   values on a log scale, the middle being the first tuning:
 
   | | light (0) | middle (0.5) | heavy (1) |
@@ -208,9 +208,9 @@ described in the literature below:
     does to every note), and sixteen **modes** side by side, narrow band-passes rung from
     the curve, each standing a few dB out of it and ringing on briefly.
   - The first version (eight narrow bells in series) changed a strummed chord by under
-    2 dB in any octave: the owner heard no difference between the bodies.
-  - **Dreadnought** (steel), fitted to the owner's reference, an impulse response of a
-    Furch Vintage 1 dreadnought. Only its third-octave figures and its narrow peaks were
+    2 dB in any octave: the maintainer heard no difference between the bodies.
+  - **Dreadnought** (steel), fitted to the maintainer's reference, an impulse response of a
+    dreadnought. Only its third-octave figures and its narrow peaks were
     taken from it, no samples. It has:
     - the air near 95 Hz (+13 dB) and the top and back near 240 Hz up;
     - a deep scoop at 400 Hz, the mids well down, a notch near 2 kHz;
@@ -228,7 +228,7 @@ described in the literature below:
   chain window (track panel › Sound › the stomp box) turns them per kind of string, next
   to the board, heard at once (`Command::StringModel`), kept in the settings, used by WAV
   export.
-- **Presets** (`GuitarModel`): nylon, steel (the owner's dialed-in sound), electric,
+- **Presets** (`GuitarModel`): nylon, steel (the maintainer's dialed-in sound), electric,
   bass; chosen by default from the track's General MIDI program (24 nylon, 25 steel, 26-31
   electric, 32-39 bass) through `PerformanceTrack::engine`, or per track in the Sound
   chain window.
@@ -236,7 +236,7 @@ described in the literature below:
   the second detuned by a few cents and decaying faster (beating, two-stage decay); the
   output blends the string's swing with the force on the bridge (its change), which
   carries much less of the fundamental, as a bridge or a magnetic pickup does; then a low
-  cut. Without them the low notes sounded like a synthesizer bass (owner).
+  cut. Without them the low notes sounded like a synthesizer bass (maintainer).
 - **In the synth engine** (`gscore-audio::guitars`): 16 tracks x 8 string voices are made
   with the engine. Notes start at the block they are due (as MIDI events do), pitch
   shapes and fades are applied per block, tracks are mixed with their volume and pan. The
@@ -262,15 +262,15 @@ described in the literature below:
 
 ## Fitted to the reference recordings (2026-11-21)
 
-The owner's first electric recordings (`docs/reference-recordings.md`; a Schecter with a
+The maintainer's first electric recordings (`docs/reference-recordings.md`; an electric guitar with a
 high-output bridge humbucker, DI through an RNDI) were compared with the string model note
 by note: the 54 single notes of `01` and the light and heavy palm mutes of `03`, rendered
 from the same tabs with `cargo run --release -p gscore-guitar --example render_notes`.
 Measured the same way on both: each partial's frequency (the inharmonicity `B`), its level
 from 20 ms to 5 s (spectrum and decay per band, open and fretted apart), and for palm
 mutes each partial's time to fall 20 dB. The knobs were then fitted (Nelder-Mead over 13 of
-them) and the structure changed where no knob could reach. The owner's verdict before
-this: his DI through GuitarScore's own amp and cab sounded right, the strings did not.
+them) and the structure changed where no knob could reach. The maintainer's verdict before
+this: the DI through GuitarScore's own amp and cab sounded right, the strings did not.
 
 - **Inharmonicity per string** (new `inharmonicity`, B of an open string at 110 Hz, 1e-4
   for the electric): an open string's B follows its pitch as `(110 / f) ^ 1.4` (measured:
@@ -304,7 +304,7 @@ this: his DI through GuitarScore's own amp and cab sounded right, the strings di
 
 ### The treble corner (2026-11-22)
 
-The owner heard the mids still off. Measured per partial (dB per second, 0.2 to 1.5 s,
+The maintainer heard the mids still off. Measured per partial (dB per second, 0.2 to 1.5 s,
 only while 15 dB above the noise): the DI's loss rises with the pitch up to about 1.5 kHz
 and then stays nearly flat (about 20 dB/s at 1.5-2 kHz, 27 at 3-5 kHz), while the one-pole
 loss filter kept rising (37 and 68 dB/s): the top died soon after the pick. Now a ringing
@@ -319,9 +319,9 @@ rate (a two-stage decay; the second vibration's job). The palm mute keeps its ow
 
 ### The chugs (2026-11-22)
 
-The owner heard the chugs thinner than the Quad Cortex. Measured on the palm-mute passages
-(third-octave spectra, each normalised to its total): the owner's DI through GuitarScore's
-high-gain chain was 6-7 dB short at 60-100 Hz against the Quad Cortex on the same DI, while
+The maintainer heard the chugs thinner than a hardware modeller's. Measured on the palm-mute passages
+(third-octave spectra, each normalised to its total): the maintainer's DI through GuitarScore's
+high-gain chain was 6-7 dB short at 60-100 Hz against the modeller on the same DI, while
 on chords the same chain matched within 1 dB. The amp's Lead voice cut its input at 160 Hz
 (second order) before the stages: a chord's lows come back out of the clipping of all its
 notes together, a palm-muted low E (mostly its 82 Hz fundamental) was left little to drive.
@@ -353,16 +353,16 @@ knob's middle darker than its heavy end. The palm mute needs a steeper loss filt
   some 20 dB under the fundamental), the fundamental swelling about 5 dB after the pick.
   Fitted with a softer strike, less click and a stronger palm strike, the dry chugs came
   within a few dB of the DI's in attack, body and tail; but through the high-gain chain
-  they were further from the Quad Cortex (63-127 Hz -4.8 dB against +0.5 with the
+  they were further from the modeller (63-127 Hz -4.8 dB against +0.5 with the
   single-note fit, both at the DI's level). The DI's chugs carry energy the model does not
   make (below), and the lighter mute's longer low harmonics stand in for some of it.
-- **Levels:** the fitted strings' chords came out 8 dB under the owner's DI, so in the
-  previews they drove the amps less than the DI (and the Quad Cortex's reamp) did. The DI's
+- **Levels:** the fitted strings' chords came out 8 dB under the maintainer's DI, so in the
+  previews they drove the amps less than the DI (and the modeller's reamp) did. The DI's
   level is its preamp's setting, while the amps are calibrated to the preset's own level
   (`real_strings_crunch_at_half_gain_and_stay_clean_on_the_clean_voice`): the preset keeps
   0.35, and the tones compared with the DI set their string level to 0.88.
 - **Through the high-gain chain** at the DI's level the model's chugs now come within
-  about 0.5 dB of the Quad Cortex at 63-127 Hz (+1.3 dB at 1-4.5 kHz; the whole spectrum
+  about 0.5 dB of the modeller at 63-127 Hz (+1.3 dB at 1-4.5 kHz; the whole spectrum
   3.6 dB rms, the DI's own 1.4). **Still apart**, the dry passages show: the DI has 5-14 dB more at 50 Hz (the hand's thump, below the note), at 101-127 Hz
   (not the open A ringing along, as was thought here: see the next section) and at 250-400 Hz (the other strings' overtones); the
   model plays only the picked strings. And the first period of a chug leaves the loop
@@ -377,8 +377,8 @@ knob's middle darker than its heavy end. The palm mute needs a steeper loss filt
   harmonic fades from +7 to -20 dB (against the fundamental's peak), the 3rd from +8 to
   -36, 300-600 Hz from +12 to -43. The model (steep shelf, single-note fit) let the
   fundamental fall 14 dB and everything from the 3rd harmonic on vanish within 100 ms: the
-  note did not come through after the hit (owner: "more of the actual note comes through
-  after the initial hit" on the Quad Cortex).
+  note did not come through after the hit (maintainer: "more of the actual note comes through
+  after the initial hit" on the modeller).
 - **The fit** (a scratch script, outside the repo): the band envelopes every 20 ms, the
   palm at the knob's middle, its ends keeping the single notes' spread. Error 282 before;
   first-order shelf 32, one-pole loss 34, the steep shelf 59 (its harmonics ring as long
@@ -391,7 +391,7 @@ knob's middle darker than its heavy end. The palm mute needs a steeper loss filt
 - **Through the high-gain chain**, against the DI through the same chain (rms of the
   third-octave difference): bars 27-28 3.2 dB (4.0 before), both chug passages 2.8 (2.8),
   the palm-muted chords 3.5 (3.4); but 63-127 Hz 2-3.5 dB under the DI's (within 1.2
-  before). The owner found it better by ear.
+  before). The maintainer found it better by ear.
 - **Still apart:** the 2nd harmonic fades a little slower than the DI's and the
   fundamental a little faster (a first-order shelf grows its loss more gently from the 1st
   to the 2nd harmonic than the hand does); the hit has 3-6 dB less at 150-600 Hz; the DI's
@@ -401,7 +401,7 @@ knob's middle darker than its heavy end. The palm mute needs a steeper loss filt
 
 ### The palm-muted hit's thud (2026-11-22)
 
-- **The owner:** the palm-muted power chords sound good now, the single-note hits "lack a
+- **The maintainer:** the palm-muted power chords sound good now, the single-note hits "lack a
   bit of the oomph".
 - **The DI's chug hit** (03 bar 27, first 15 ms, against the body's fundamental): +3 to
   +9 dB at 95-1200 Hz and -18 at 2.4-4.8 kHz, gone to the body's balance within about
@@ -421,19 +421,19 @@ knob's middle darker than its heavy end. The palm mute needs a steeper loss filt
 
 ### The chords refit: the bridge mix (2026-11-22)
 
-- **The owner:** with H the chugs are convincing, but the chords have too many highs;
-  the first chord does not sound good. B (the DI through the owner's own tone) is the
+- **The maintainer:** with H the chugs are convincing, but the chords have too many highs;
+  the first chord does not sound good. B (the DI through the maintainer's own tone) is the
   reference for a chord.
 - **Not the cab, not the palm:** H's chords are H's G (the palm refit does not touch a
   ringing note). B is darker than C, H and the app's matched cab above 4.5 kHz (about
-  7 dB): the owner's own cab. Against C (the DI, same chain) H's ring is right; its strike
+  7 dB): the maintainer's own cab. Against C (the DI, same chain) H's ring is right; its strike
   is not.
 - **The strike:** against the DI through the same chain, H's first 50 ms were 6-9 dB
   short at 80-500 Hz and 2-9 dB too bright above 500 Hz (15-30 dB through the clean amp,
   which does not compress), and the ring died too soon (dry: 80-200 Hz 6 dB short, single
   notes 10 dB too far down by 2-4 s). Pick hardness, click, excitation shape, brilliance
   and pickup tone each moved the dry strike by at most 2 dB; the bridge mix did it. The
-  owner's own tones (bridge 0.18) were dialed in there by ear.
+  maintainer's own tones (bridge 0.18) were dialed in there by ear.
 - **The fit:** to five strums (E, G, A5 down; E, G up) by band over 0-50 ms, 50-300 ms and
   the ring (0.6-3 s), through the clean, high-gain and lead chains with the onsets taken
   from the dry signals, and to the dry ring's absolute band levels: bridge 0.3 (was
@@ -454,7 +454,7 @@ knob's middle darker than its heavy end. The palm mute needs a steeper loss filt
 
 ### The bass fitted (2026-11-28)
 
-The owner's bass recordings (`bass1`, outside the repo: a five-string bass with two
+The maintainer's bass recordings (`bass1`, outside the repo: a five-string bass with two
 active humbuckers, both on, EQ flat, played with the fingers 17 cm from the saddle; DI
 through an RNDI) were compared with the bass model note by note: the 45 finger-played
 single notes of `01` (the low B's pass included), rendered with `render_notes`
@@ -496,7 +496,7 @@ decay early (0.1-1 s) and late (1-3 s), and the inharmonicity over the first 16 
   both). Picked palm mutes keep their 150-300 Hz on the DI (about 0.56 s to fall 20 dB);
   the palm's shelf, fitted on the electric, takes that band down 17 dB and stops it in
   0.2 s. The dynamics step 7.5 then 1.9 dB on the DI (p to mf to ff), 4.5 then 3.0 in the
-  model (the velocity curve the owner set by ear, kept).
+  model (the velocity curve the maintainer set by ear, kept).
 - The bass tracks' built-in tones carry their own string sounds, so they do not play the
   fitted preset yet.
 - **Refit on the spectrum (later the same day):** the first fit weighted the decays and
@@ -504,17 +504,17 @@ decay early (0.1-1 s) and late (1-3 s), and the inharmonicity over the first 16 
   strike, the pickups, the tone and the low cut were fitted again to the third-octave
   levels of the lines and single-note tabs, the decays kept: tone 1495 Hz (resonance 0.5),
   low cut 70 Hz, pick 0.134, pickups 0.077 and 0.299, hardness 0.58, softness 0.64. A
-  picked tone (the owner's, not built in) takes hardness 0.97, softness 0.35, pick 0.115.
-- **Bass amp:** the Amp block's Bass voice (`AmpVoice::Bass`), calibrated on the owner's
-  Quad Cortex bass preset: linear over everything the bass sends, clipping from about
+  picked tone (the maintainer's, not built in) takes hardness 0.97, softness 0.35, pick 0.115.
+- **Bass amp:** the Amp block's Bass voice (`AmpVoice::Bass`), calibrated on the maintainer's
+  hardware modeller's bass preset: linear over everything the bass sends, clipping from about
   -20 dBFS peak in.
 
 ## Recorded plucks (2026-11-28)
 
-The owner's verdict after the bass refit: the strings sound "like noise exciting a string,
+The maintainer's verdict after the bass refit: the strings sound "like noise exciting a string,
 not like a pick or a finger"; a real note has a build-up, a metallic pick attack and a
 non-metallic decay. The fitted decays and spectra were close; the strike was the gap. So
-the strike is now taken from the owner's DI recordings (commuted synthesis: the string is
+the strike is now taken from the maintainer's DI recordings (commuted synthesis: the string is
 a fixed linear filter, so a real note divided by the model's response leaves the pluck
 that set the real string going). Module `gscore-guitar::plucks`, sets made by the `plucks`
 example from `data/plucks/manifest.txt`, played by `gscore-audio`'s `guitars::recorded`.
@@ -528,7 +528,7 @@ example from `data/plucks/manifest.txt`, played by `gscore-audio`'s `guitars::re
   the string; the **direct part** is what the loop part does not make of the real attack
   (60 ms after the pre-roll): the pick's own sound, the transient, the build-up. It is heard
   once beside the string and never rings in it: fed into the loop, the pick noise became
-  ringing metallic overtones (the owner heard the decay as metallic).
+  ringing metallic overtones (the maintainer heard the decay as metallic).
 - **Playing.** A recorded pluck plays through neutral output filters (low cut 25 Hz, tone
   12 kHz flat): the recording carries the colour. A note takes the nearest string (by open
   pitch), the nearest recorded fret and strength; a pluck carried to another note is played
@@ -540,8 +540,8 @@ example from `data/plucks/manifest.txt`, played by `gscore-audio`'s `guitars::re
   strings keep the computed strike.
 - **Acoustic palm mutes (2026-12-02).** The palm's damping applies to the recorded pluck's
   string instead of replacing its strike with the computed one
-  (`StringVoice::pluck_recorded_onset_palm`). The computed steel strike drove the owner's
-  `08-riff.gp` from bar 7 into the limiter on every palm-muted low E (peak 0.938,
+  (`StringVoice::pluck_recorded_onset_palm`). The computed steel strike drove the maintainer's
+  a test riff from bar 7 into the limiter on every palm-muted low E (peak 0.938,
   one-sample jumps 0.906-0.966); with the recorded plucks those bars peak at 0.127-0.145
   and jump by at most 0.014. Every non-palm-muted bar is unchanged. The magnetic-pickup
   palm's fitted soft strike, click and thud stay as they were. Details and the remaining
@@ -555,7 +555,7 @@ example from `data/plucks/manifest.txt`, played by `gscore-audio`'s `guitars::re
   and ff), bass with a pick (open and fret 5, one strength), electric with a pick (six
   strings, open, 5 and 12, p, mf, ff; one note missing in the recording). The low B has
   no plucks of its own yet (it takes the E's, slower). About 1.2 MB, the loop part at
-  12 kHz. The owner approved shipping these short pieces of the recordings.
+  12 kHz. The maintainer approved shipping these short pieces of the recordings.
 - **Engine fixes found on the way** (they limited every strike): a strike was cut to one
   period at the next retune, and a quietly starting strike could make the voice switch
   itself off as silent.
@@ -565,7 +565,7 @@ example from `data/plucks/manifest.txt`, played by `gscore-audio`'s `guitars::re
 
 ## The steel-string acoustic fitted, with recorded plucks and a measured body (2026-11-28)
 
-The owner's acoustic recordings (`acoustic1`, outside the repo: a steel-string acoustic
+The maintainer's acoustic recordings (`acoustic1`, outside the repo: a steel-string acoustic
 with an under-saddle pickup, 80/20 bronze strings 10-47, a heavy pick 11 cm from the
 saddle; the pickup through an RNDI and a large-diaphragm microphone recorded together, all
 eight tabs). The pickup hears what the string model makes; the microphone what the body
@@ -605,11 +605,11 @@ and the air make of it.
   pickup's recordings come within about 3 dB of the microphone's from 100 Hz to 2.5 kHz in
   every third octave. The computed Acoustic body stays as it was (saved tones keep their
   sound).
-- **Brighter plucks, strums lifted most** (after the owner's listening: single notes good,
+- **Brighter plucks, strums lifted most** (after the maintainer's listening: single notes good,
   chords and strums too dull, "more air in the real signal"). Played as recorded, the
   model's strums had the real strums' top but 5-7 dB more body (absolute, on the
   pickup): a strummed string leaves the pick brighter than an aimed single note, and
-  strumming puts more into the guitar (the owner: the pick is not held back, an acoustic
+  strumming puts more into the guitar (the maintainer: the pick is not held back, an acoustic
   is very dynamic, its tone runs through a compressor anyway). So the body is kept and
   the top raised: every acoustic recorded pluck gets a high shelf (2 kHz) of +3 dB, a
   note struck by a stroke +9 dB (`StringVoice::pluck_recorded_onset`'s `lift`, chosen in
@@ -621,9 +621,9 @@ and the air make of it.
   84-96 % of the microphone's energy above 5 kHz is not explained by the pickup at all,
   coming in a burst 10-50 ms after each stroke that fades over about 150 ms (the pick
   sweeping the strings, heard through the air).
-- **Stroke air** (the owner: studio records mic acoustics for a reason; the microphone is
+- **Stroke air** (the maintainer: studio records mic acoustics for a reason; the microphone is
   the target). `gscore_guitar::StrokeAir`, `data/air/steel-strokes.gsar`: 8 down and 8 up
-  strokes of the owner's strumming (06, all four chords). For each, the microphone less
+  strokes of the maintainer's strumming (06, all four chords). For each, the microphone less
   the pickup through the measured complex ratio of the two (phase and all), high-passed at
   1.5 kHz (zero phase), from 40 ms before the stroke to 200 ms after, faded in over 2 ms
   and out over 30 ms; then divided by the measured body (and its level offset) and scaled
@@ -640,9 +640,9 @@ and the air make of it.
   strumming now matches the microphone within about 3 dB in every third octave (was 8-16
   dB short from 2.5 kHz up), compressed or not; chords within about 5 dB.
 - **Only a written brush brings air (2026-12-02).** A four-note chord with no brush was
-  also taken for a strum, so the owner's block chords each carried a recorded sweep. The
+  also taken for a strum, so the maintainer's block chords each carried a recorded sweep. The
   air clips' sparse one-sample synthesis spikes then clicked through the measured body and
-  the tone chain (a chord at 8.906 s of `08-riff.gp` jumped by 0.182 in one sample). The
+  the tone chain (a chord at 8.906 s of the test riff jumped by 0.182 in one sample). The
   air now keys on `PlayedNote::brushed` alone, as this section always said; the block
   chords' jumps are 0.0045-0.0183 at the same peak. Strong recorded plucks and the strum
   brightness are unchanged. The clips' own spikes for real brush strokes are still open
@@ -659,7 +659,7 @@ and the air make of it.
   1.5-7 kHz, 30-110 ms in) gives way to a clean one: the note's own strength at the
   nearest fret within 7, then any clean take (`RecordedPluck::rough`,
   `PluckBank::take_for`). The steel's soft high E at fret 5 rang with a tone at 11.4
-  times the note, heard harsh at fret 3 of the owner's `08-riff.gp`. Measured over 30
+  times the note, heard harsh at fret 3 of a test riff. Measured over 30
   periods of the note at its stretched partials, so the low strings are judged too.
 - **Evened along the fretboard (2026-12-02).** The sets have takes at frets 0, 5 and 12;
   a note between borrows the nearest one, sped up or slowed down. The attack's brightness
@@ -670,9 +670,9 @@ and the air make of it.
 - **Raised takes keep their pick sound (2026-12-02).** A take evened up to its set's
   loudness curve raises its string, not its direct part: that is lowered by the raise as
   the set loads (`PluckBank::quiet_direct`). The steel's quiet fret-5 high E take, raised
-  12 dB, made a high E at fret 3 harsh on its attack (4-8 kHz 12-18 dB over the owner's
+  12 dB, made a high E at fret 3 harsh on its attack (4-8 kHz 12-18 dB over the maintainer's
   pickup recording of `08`, 45 ms in).
-- **Single-note air, evened strums, brighter (owner: "something wrong in the strumming,
+- **Single-note air, evened strums, brighter (maintainer: "something wrong in the strumming,
   especially the D chord: high frequencies that should not be there"; "a bit brighter to
   match the mic").** Found: the D chord's strings were 7-12 dB strong from 630 Hz up
   against the microphone. Strummed notes all took the single mf pluck of their string and
@@ -694,7 +694,7 @@ and the air make of it.
   the microphone everywhere). Referenced to the mids (630 Hz-1.6 kHz), strums, chords and
   notes now sit within a few dB of the microphone up to 14 kHz; single strums scatter by
   up to 10 dB around 4 kHz with the plucks they draw.
-- **Strumming without rattling takes (owner on the result: "a paper strip between the
+- **Strumming without rattling takes (maintainer on the result: "a paper strip between the
   strings, a rustling sound").** Strums took the hard takes by turns, and several of the
   recorded single notes rattled or clicked as played (the hard open high E's attack 19 dB
   brighter than the set's middle; the soft high E's evened up by 9 dB on top). Each pluck's
@@ -703,14 +703,14 @@ and the air make of it.
   set's median when a clean one exists. The stroke air is the recorded residual again,
   its phase kept (random phase had turned the pick's clicks into hiss); only its narrow
   lines are taken down to 1.5 times the median spectrum around them (1024-point frames).
-  The single notes' air stays pitch-free noise (the owner found the notes good).
-- **No pick noise on single notes (2026-11-29; owner on a fingerpicked song at mp and p:
+  The single notes' air stays pitch-free noise (the maintainer found the notes good).
+- **No pick noise on single notes (2026-11-29; maintainer on a fingerpicked song at mp and p:
   "an unnatural, rattling noise, shh shh", and "very loud harmonics").** The single
   notes' recorded pick noise (the residual clips above) was most of the sound above 4
   kHz on such a part: without it that band fell by 12 dB. A single note now plays none;
   a strum keeps its stroke's. The partials around 4.3-5.6 kHz (13-16 on a B-string F)
   stood 8-9 dB over the ones below and rang about 5 s, two of them beating: the program's
-  tone ("Steel Fingerpicked") lost its +2.5 dB shelf at 4 kHz. What the owner calls air is
+  tone ("Steel Fingerpicked") lost its +2.5 dB shelf at 4 kHz. What the maintainer calls air is
   the strings' own natural overtones, which stay: the recorded pick noise was the rattle.
 - **Known.** Above 4 kHz the microphone also hears the pick and the strum through the air
   (up to 10 dB more on strums than the pickup's notes give through the body). A hard open
@@ -726,7 +726,7 @@ and the air make of it.
 
 ## The nylon-string classical guitar fitted, with recorded plucks and a measured body (2026-12-01)
 
-The owner's nylon recordings (`nylon1`, outside the repo: a classical guitar with an
+The maintainer's nylon recordings (`nylon1`, outside the repo: a classical guitar with an
 under-saddle pickup, strings about a year old; the pickup through an RNDI and a
 large-diaphragm microphone recorded together, all eight tabs of the acoustic set). The
 notes name a pick, but `01` was played with the fingers: its attacks measure like `05`'s
@@ -764,7 +764,7 @@ pick), as the recording guide asks for a nylon guitar.
 
 ### The acoustics' plucks held above their 16th overtone (2026-12-01)
 
-The owner heard a rough, almost distorted high noise on the acoustics' low strings (the low
+The maintainer heard a rough, almost distorted high noise on the acoustics' low strings (the low
 E above all), as the note begins to ring and gone after that, whatever the string knobs. It
 came from the plucks: the loop part is the recording divided by the model's response up to
 6 kHz, regularised only at 1e-6 of the response's peak power. High up on a low string
@@ -781,20 +781,20 @@ at 1-3 kHz kept; the nylon's noise 6-12 dB lower (its A string's faint overtones
 kHz with it). The higher strings, whose 16th overtone lies near the loop top, barely change.
 
 The 12th fret on the low strings was measured too: the model's overtones there lie within
-about 10 cents of the owner's guitars' up to the 12th (the steel's low E at fret 12: real
+about 10 cents of the maintainer's guitars' up to the 12th (the steel's low E at fret 12: real
 +14, +23, +34 cents at the 4th, 6th and 8th, model +12, +27, +43); the real string
 stretches further above. The fretted-stiffness cap (bass) is not reached on a guitar.
 
 ## The effect chain (2026-11-06)
 
-- **The board** (owner's design): per kind of string, six boxes in a fixed row joined by
+- **The board** (maintainer's design): per kind of string, six boxes in a fixed row joined by
   cables, like a pedal board; the order cannot change and boxes do not move. The strings
   come first and cannot be removed (their box shows the engine, the kind of string and
   their sound in the window itself); the five places after them hold nothing or a block.
   Opened from the track panel's Sound section.
 - **The built-in cabinet** (`gscore-guitar::cabinet`, 2026-11-12): the Cab block's **Rock**
   response, a computed 4×12 (the block's dropdown: Rock, Acoustic, Classical, or Load
-  file…; choosing a Cab opens no file dialog, it starts on Rock). It is modelled after the owner's reference, a Marshall 1960A
+  file…; choosing a Cab opens no file dialog, it starts on Rock). It is modelled after the maintainer's reference, a Marshall 1960A
   with Celestion G12M speakers and an MD 421 at the cap; only its figures were taken.
   - A chain of filters fitted to the reference's third-octave response (within 2 dB on
     average; test under 2.5): the closed back's low cut near 90 Hz with a little thump, a
@@ -834,7 +834,7 @@ stretches further above. The fretted-stiffness cap (bass) is not reached on a gu
   symmetric soft clip (4× oversampled, smoothed at 6.5 kHz); the lows below it pass clean
   beside it, then a tone lowpass (900 Hz to 7 kHz) and Level. With some Drive the clipped
   part stands far above the clean lows, so at Tight 1 the chug thins: the low band of a
-  chord through the pedal and a lead falls to about half of the amp's alone (the owner
+  chord through the pedal and a lead falls to about half of the amp's alone (the maintainer
   heard it: "the drive takes away all the chuggy bass/midrange"). Loose keeps it as full
   as the amp alone (test).
 - **Delay** (`gscore-guitar::echo`, 2026-11-11): a digital delay for leads.
@@ -862,7 +862,7 @@ stretches further above. The fretted-stiffness cap (bass) is not reached on a gu
     Drive, as before.
   - Tones that used the old Crunch or Lead now sound dirtier at the same Gain.
 
-- **Reverb** (`gscore-guitar::reverb`, 2026-11-06, replacing the Freeverb copy the owner
+- **Reverb** (`gscore-guitar::reverb`, 2026-11-06, replacing the Freeverb copy the maintainer
   did not like): a feedback delay network after Geraint Luff's design for Signalsmith
   Audio (MIT article; no code taken). Pre-delay up to 250 ms; the stereo signal spread to
   eight channels; four diffusion stages (each: eight delays spread over its length,
@@ -882,7 +882,7 @@ stretches further above. The fretted-stiffness cap (bass) is not reached on a gu
   tails cheap. The two large stages are one block later and spread their frame (a
   resumable FFT, the multiply-add in slices every 16 samples) over that block; done all
   at once, a frame took 1.3-1.6 ms inside one 64-sample block (1.33 ms of audio) and long
-  rooms stuttered (owner, Voxengo IRs). Measured per track, release: a 4 s stereo hall
+  rooms stuttered (maintainer, Voxengo IRs). Measured per track, release: a 4 s stereo hall
   about 3 % of a core, worst block 0.13 ms; a 0.2 s body about 1 %; the computed reverb
   0.1 %. The dry signal is delayed by the lag so a mix does not comb-filter.
 - **Impulse responses:** WAV, 16/24/32-bit PCM or 32/64-bit float, up to two channels,
@@ -914,23 +914,23 @@ stretches further above. The fretted-stiffness cap (bass) is not reached on a gu
 - **Not yet:** A
   preset's tone is local to this machine (the settings file): it does not travel with the
   song, and the impulse responses it names are absolute paths. The tones set for presets
-  are kept per machine, which is what the owner wants for his own library.
+  are kept per machine, which is what the maintainer wants for a personal library.
 
-## Tones (owner's decisions, 2026-11-06 and 2026-11-07)
+## Tones (maintainer's decisions, 2026-11-06 and 2026-11-07)
 
 - **A tone** is what a modelled track sounds like: what plays it (MIDI or PM synthesis,
   the kind of string), the sound of its strings and its effect chain. Called *Tone* in
   the program, so it is not mistaken for the track's *preset* (its General MIDI program).
-- **A tone belongs to the track preset, not to the track** (owner, 2026-11-07). The Sound
+- **A tone belongs to the track preset, not to the track** (maintainer, 2026-11-07). The Sound
   chain window edits the tone of the shown track's preset: every track with that preset,
-  in every song, plays it from then on. This is what fixes the owner's first report
+  in every song, plays it from then on. This is what fixes the maintainer's first report
   (dialing in a 30: Distortion Guitar track changed a 29: Overdriven Guitar track, since
   both are electric strings): 29 and 30 are different presets, so they have different
   tones.
 - **Kept locally, in the settings** (`preset_tones`, by General MIDI program, with the
   kind of string it was dialed in on). Switching the tone row back to **Built-in**
   forgets the preset's tone; its kind of string's default from the settings plays again.
-  The owner's library became the first four: *Natural Steel 1* for 27 Clean Guitar (so
+  The maintainer's library became the first four: *Natural Steel 1* for 27 Clean Guitar (so
   that preset plays steel strings), *Muted Overdriven Guitar* for 28 Muted Guitar,
   *Metal Guitar 1* for 30 Distortion Guitar and *Clean Bass 1* for 33 Fingered Bass.
 - **Saved tones:** the user can save a tone under a name (their library, in our format)
@@ -957,7 +957,7 @@ process = pm.elecGuitar_ui_MIDI <: _,_;
 Plan: use Faust to prototype and to find the sound quickly; the final engine is
 hand-written Rust (full control over technique changes during a note, our lint rules).
 **Check the licenses of the Faust libraries before any generated code goes into the
-repository** (section 2: no GPL code without an owner decision; flag LGPL). The Faust
+repository** (section 2: no GPL code without an maintainer decision; flag LGPL). The Faust
 compiler itself is only a tool and is not shipped.
 
 ## Steps
@@ -977,11 +977,11 @@ compiler itself is only a tool and is not shipped.
 ## Evaluation
 
 - A few short reference passages (single notes, chords, strums, each technique), recorded
-  by the owner or rendered from Strum and RSE for private comparison only (never
-  committed). How the owner records them (DI, the amp modeller, pickup and microphones on
+  by the maintainer or rendered from Strum and RSE for private comparison only (never
+  committed). How the maintainer records them (DI, the amp modeller, pickup and microphones on
   the acoustic) and the tabs played along to: `docs/reference-recordings.md`
   (2026-11-17).
-- Each step is judged by ear against them by the owner, plus spectrum and decay plots.
+- Each step is judged by ear against them by the maintainer, plus spectrum and decay plots.
 - Tests: deterministic rendering (same input, same samples), golden checks on pitch
   (fundamental within a few cents), decay times, bend targets, silence after damping, no
   NaN or clipping, no allocation in `render`, `panic_hunt` over random parameters.

@@ -2,8 +2,8 @@
 
 GuitarScore can be driven from tests and agents while it runs: open a song, move the
 cursor, play and stop, read the cursor, playback and the meters, take a screenshot, and
-render bars to a WAV file. This is how an agent can check what the owner hears and sees
-without the owner's help.
+render bars to a WAV file. This is how an agent can check what the maintainer hears and sees
+without the maintainer's help.
 
 It is a **development tool**. A release build refuses `--control`, and nothing listens
 unless the flag is given. The browser build has no channel.
@@ -165,7 +165,7 @@ gscore-cli control audio.render --params '{"from_measure":1,"to_measure":2,"path
 gscore-cli control stop
 ```
 
-The owner or a reviewing agent can open `/tmp/guitarscore.png` and play
+The maintainer or a reviewing agent can open `/tmp/guitarscore.png` and play
 `/tmp/bars1-2.wav`; nothing was clicked by hand.
 
 ## Design

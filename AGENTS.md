@@ -17,8 +17,8 @@ Not goals: pixel-copying Guitar Pro, full engraving parity with MuseScore, or a 
 ### Legal / IP rules
 - Similar *workflows and shortcuts* are fine. **Never copy Guitar Pro's assets, icons, logos, name, or UI artwork.**
 - Do not use code or data from proprietary software. File format knowledge (via the MIT-licensed `guitarpro` crate, now integrated as `gscore-gp`, and public documentation) is fine for import/export.
-- **Do not copy code from GPL-licensed projects** (MuseScore, TuxGuitar, and others) unless the owner explicitly decides on a compatible repository license. Studying their *behavior and output* as a reference is fine.
-- Test and demo scores must be created by the owner or be clearly permissively licensed. Never commit copyrighted tabs.
+- **Do not copy code from GPL-licensed projects** (MuseScore, TuxGuitar, and others) unless the maintainer explicitly decides on a compatible repository license. Studying their *behavior and output* as a reference is fine.
+- Test and demo scores must be created by the maintainer or be clearly permissively licensed. Never commit copyrighted tabs.
 - Every third-party asset (font, icon, soundfont, sample) keeps its license file next to it and gets a row in `THIRD_PARTY.md` (path, title, author, source, license) in the same change. Check licenses before bundling; do not guess.
 
 **GuitarScore must never crash, never panic, and never lose the user's work.** A user who forgets to save must still get everything back after any failure. This outranks features, speed, and elegance. **A known crash bug blocks new feature work:** fix it before building on top.
@@ -28,7 +28,7 @@ A malformed file, a bad command parameter, a corrupt settings file, an odd keyst
 ### Rules for code
 1. **Non-test code never panics.** No `unwrap()`, `expect()`, `panic!`, `unreachable!`, `todo!`, or `unimplemented!`. Return the crate's error type and propagate with `?`; use `ok_or(..)?`, `let .. else { return Err(..) }`, `if let`, or `unwrap_or*` only where the fallback is truly correct (never one that silently corrupts a document). **Unfinished or unsupported features return an "unsupported" error.** The only exception is a provably infallible literal: `#[allow(clippy::expect_used)]` plus `.expect("why it cannot fail")`.
 2. **Enforced by tooling.** The workspace `Cargo.toml` defines `[workspace.lints]` (denying `clippy::unwrap_used`, `expect_used`, `panic`, `todo`, `unimplemented`, `unreachable`, `indexing_slicing`; enabling `arithmetic_side_effects` in parsing, layout, and sequencing code). **Every crate must contain `[lints] workspace = true`.** `clippy.toml` allows these in tests only (verify the option names for the pinned toolchain). CI and the definition of done run clippy with `-D warnings`.
-3. **No `unsafe`.** `unsafe_code = "forbid"` workspace-wide. Any exception needs a written design note, an isolated crate, and the owner's approval. The one exception: `gscore-plugin` loads native plugin libraries and hosts VST3's COM interfaces (owner, 2026-11-26 and 2026-11-29; `docs/plugin-hosting.md`), allowed in `src/clap/library.rs`, `src/clap/editor.rs`, `src/vst3/` and the test plugins only, checked by `cargo xtask layers`.
+3. **No `unsafe`.** `unsafe_code = "forbid"` workspace-wide. Any exception needs a written design note, an isolated crate, and the maintainer's approval. The one exception: `gscore-plugin` loads native plugin libraries and hosts VST3's COM interfaces (maintainer, 2026-11-26 and 2026-11-29; `docs/plugin-hosting.md`), allowed in `src/clap/library.rs`, `src/clap/editor.rs`, `src/vst3/` and the test plugins only, checked by `cargo xtask layers`.
 4. **Input-derived numbers are hostile.** This covers file contents, command parameters, selections, and arithmetic on them. Use `get()` instead of `[i]` or `[a..b]`; slice strings only at char boundaries; use `checked_*` and `saturating_*` for lengths, offsets, durations, and counts; guard division by zero and NaN/inf-to-integer casts; cap allocations that are sized by input.
 5. **Bound all recursion and loops** over input-derived structures with depth limits or seen-sets (files can be deep, cyclic, or enormous).
 6. **Do not cascade failures.** Handle lock poisoning (`lock().unwrap_or_else(PoisonError::into_inner)`) and treat thread joins as `Result`s.
@@ -67,10 +67,10 @@ A malformed file, a bad command parameter, a corrupt settings file, an odd keyst
 - **Everything automatable is a command or CLI subcommand.** `gscore-cli` provides headless `info`, `dump` (ASCII tab), `render` (SVG/PDF), `midi`, `play`, `convert`, `edit`, `bench` and `roundtrip-check`, so agents and tests can exercise the whole pipeline without the GUI. `gscore-cli control` and `gscore-cli mcp` drive a running development build through its automation channel (`docs/automation.md`, M26).
 - **Project tasks live in `xtask`** (`cargo xtask ci | layers | bench | web`), not in ad-hoc shell scripts.
 - **Parallel agents:** use separate target dirs (`CARGO_TARGET_DIR=target/agent-<name>`), put new commands in a new module, keep every `Cargo.toml` valid at all times (write manifests atomically: temp file, then `mv`), make small surgical edits to shared files, and re-read before editing them.
-- Ask the owner before irreversible or architectural decisions; write a short design note for anything that affects several crates.
+- Ask the maintainer before irreversible or architectural decisions; write a short design note for anything that affects several crates.
 - **Branches:** work on a feature branch in the main checkout, never commit on `main`
-  (check the branch right before each commit; the owner may have merged meanwhile).
-  Commit only when the checks in section 6 pass. The owner pushes, opens pull requests
+  (check the branch right before each commit; the maintainer may have merged meanwhile).
+  Commit only when the checks in section 6 pass. The maintainer pushes, opens pull requests
   and merges; agents do not.
 
 ## 4. Code quality
@@ -91,7 +91,7 @@ Avoid the "big ball of mud":
 
 **Performance is a feature.** Layout and rendering must stay incremental: cache layout per measure and per document revision, never relayout or rescan the whole score per frame, and keep key-press-to-screen latency within one frame on large scores. Benchmark heavy paths (layout, import, sequencing) in release mode with a large test score, and record before/after numbers in the devlog.
 
-Communication: the owner is new to Rust and reviews the code. After each task, summarize what changed, which files to read first, and any non-obvious design decisions or Rust idioms (briefly). The code itself should not be dumbed down.
+Communication: the maintainer is new to Rust and reviews the code. After each task, summarize what changed, which files to read first, and any non-obvious design decisions or Rust idioms (briefly). The code itself should not be dumbed down.
 
 ## 5. Architecture
 
@@ -105,9 +105,9 @@ guitarscore/
   AGENTS.md, CLAUDE.md, THIRD_PARTY.md, LICENSE, README.md
   docs/                      # architecture, development, usage, web, parity, gaps, devlog,
                              # guitarpro (the vendored reader's changes), guitar-modelling
-  testdata/                  # owner's own test songs with Guitar Pro's PDF and MIDI export;
+  testdata/                  # maintainer's own test songs with Guitar Pro's PDF and MIDI export;
                              # testdata/corrupt/ for broken files
-  corpus/                    # gitignored: the owner's larger private collection
+  corpus/                    # gitignored: the maintainer's larger private collection
   assets/                    # fonts/ (Bravura, Noto Sans), soundfonts/ (licenses only)
   packaging/                 # desktop file and app icon (AppImage)
   web/, docker/, Dockerfile  # the browser build's page, worklet and service worker; nginx
@@ -134,7 +134,7 @@ Dependency restrictions enforced by the layers check: only `gscore-app` may use 
 
 ### Key design decisions
 
-1. **Document model.** The `guitarpro` crate (MIT) reads and writes GP3-5, GPX, GP7+, MusicXML and MuseScore files and has its own score model. Since the app saves back to GP files, converting to a separate model risks silently dropping any field we do not map. **Default plan: use the crate's model directly**, wrapped by `gscore-model` with helper methods (queries, position types such as track/measure/voice/beat indices, invariant checks). Introduce our own data structures only where the editor demonstrably needs them. **Decision gate at M2:** evaluate the crate against the owner's real files, including corrupted ones. Because the crate is young and single-maintainer, the plan allows **vendoring it into the workspace** (MIT), in particular to fix panics. Never scatter direct uses of the crate's types across the code base; go through `gscore-model`.
+1. **Document model.** The `guitarpro` crate (MIT) reads and writes GP3-5, GPX, GP7+, MusicXML and MuseScore files and has its own score model. Since the app saves back to GP files, converting to a separate model risks silently dropping any field we do not map. **Default plan: use the crate's model directly**, wrapped by `gscore-model` with helper methods (queries, position types such as track/measure/voice/beat indices, invariant checks). Introduce our own data structures only where the editor demonstrably needs them. **Decision gate at M2:** evaluate the crate against the maintainer's real files, including corrupted ones. Because the crate is young and single-maintainer, the plan allows **vendoring it into the workspace** (MIT), in particular to fix panics. Never scatter direct uses of the crate's types across the code base; go through `gscore-model`.
    **Decided (2026-11-01):** `gscore-model` wraps the crate's song model. The crate was vendored to fix data-loss bugs and then integrated as our own crate `gscore-gp` (unused parts removed); origin, license and every change are in `docs/guitarpro.md`.
 2. **No custom score file format.** The score is saved as a GP file (see "Saving"). User settings and UI state (theme, keymap, recent files, window layout) live in separate serializable config files, never inside score files.
 3. **Layout is headless.** `gscore-layout` turns the model plus viewport settings into a `Vec<DrawOp>` (lines, glyphs, text, rects). Colors are **semantic tokens** (for example `Staff`, `NoteText`, `Cursor`, `Selection`), never hard-coded RGB. The GUI maps tokens to a theme. This keeps layout testable without a window and makes theming a day-one feature.
@@ -164,7 +164,7 @@ A browser (WebAssembly) build exists since 2026-11-04 (`docs/web.md`). These rul
 - Refer to glyphs **by SMuFL name** (via the SMuFL `glyphnames.json`), not by raw code point. Draw ops carry the name; the renderer resolves it.
 - Use the font's **metadata JSON** (bounding boxes, anchors, engraving defaults such as staff line and stem thickness) in layout instead of magic numbers.
 - **Fret numbers:** MuseScore draws them by default with an ordinary text style ("Tablature fret number") and offers bundled tab-specific fonts as an alternative. Follow the same approach: a normal OFL text font by default, configurable later. Use SMuFL tab glyphs (such as tab clefs) where they exist. Verify against the SMuFL specification.
-- **MuseScore as the visual benchmark.** Its tablature and scores look great, and GuitarScore should reach comparable polish: spacing, line thickness, fret number placement over staff lines, beam and stem proportions, margins. The owner exports the same song from MuseScore; layout work is compared visually against it. Do not copy MuseScore's code (GPL).
+- **MuseScore as the visual benchmark.** Its tablature and scores look great, and GuitarScore should reach comparable polish: spacing, line thickness, fret number placement over staff lines, beam and stem proportions, margins. The maintainer exports the same song from MuseScore; layout work is compared visually against it. Do not copy MuseScore's code (GPL).
 - Font loading uses the GUI's custom-font mechanism and stays inside `gscore-app`.
 
 ### Saving
@@ -172,7 +172,7 @@ A browser (WebAssembly) build exists since 2026-11-04 (`docs/web.md`). These rul
 - **Preserve unknown data.** Fields we do not edit (for example sound-engine data) must survive a load-save cycle unchanged where the crate allows it. Where it cannot, report exactly what would be lost.
 - **Safe save:** write to a temporary file and rename atomically; keep a `.bak` of the original the first time a file is overwritten; after writing, **re-read the saved file and compare it with the in-memory song**, and tell the user if anything differs.
 - Saving into an older format than the one the file was opened in can lose features. Warn before doing so, and default to "Save As" for files opened from a different format.
-- No custom score format unless a concrete need appears; if it does, write a short design note first and get the owner's approval.
+- No custom score format unless a concrete need appears; if it does, write a short design note first and get the maintainer's approval.
 
 ## 6. Testing and definition of done
 
@@ -188,7 +188,7 @@ cargo xtask layers        # dependency graph, lints, std usage, wasm checks
 Also, when relevant:
 - commands added or changed: `cargo test -p gscore-edit --test panic_hunt` (part of the
   workspace tests, worth running on its own while working)
-- importers, exporters, `gscore-gp`, or `gscore-model` touched: check the owner's files in
+- importers, exporters, `gscore-gp`, or `gscore-model` touched: check the maintainer's files in
   `corpus/` by hand (`gscore-cli info`, `render`, `midi`), and run `cargo xtask corpus`:
   it saves every GP7 file in `testdata/` and `corpus/` again and fails if a save loses
   something that has no verdict yet (`gscore-cli audit`, the verdicts in
@@ -200,15 +200,15 @@ Also, when relevant:
 Required kinds of tests (in addition to the stability tests in section 2):
 - **Model:** unit tests for invariants (beat durations fill measures, valid fret and string ranges).
 - **Commands:** apply then undo must equal the original song. Write one shared helper and use it in every command's tests.
-- **Import:** parse each file in `testdata/` and compare against expected summaries (track count, measure count, note counts, tempo). The owner compares against Guitar Pro manually and records the expected values.
+- **Import:** parse each file in `testdata/` and compare against expected summaries (track count, measure count, note counts, tempo). The maintainer compares against Guitar Pro manually and records the expected values.
 - **Round trip:** load, save to GP, load again; the musical content must be equal, and unsupported features must be reported, not silently dropped.
-- **Layout:** render `DrawOp`s to **SVG** and compare against golden files in `crates/gscore-layout/tests/golden/` (`GSCORE_UPDATE_GOLDEN=1` rewrites them). Update goldens only with the owner's approval of the visual change.
+- **Layout:** render `DrawOp`s to **SVG** and compare against golden files in `crates/gscore-layout/tests/golden/` (`GSCORE_UPDATE_GOLDEN=1` rewrites them). Update goldens only with the maintainer's approval of the visual change.
 - **App:** snapshot tests with `egui_kittest` in `crates/gscore-app/tests/snapshots/` (`UPDATE_SNAPSHOTS=1` rewrites them; `kittest.toml` sets the tolerance); look at a changed snapshot before accepting it.
 - **Playback:** convert a small song to MIDI events and assert timings and notes; the `.mid` files Guitar Pro exported in `testdata/` are the reference.
 
 ## 7. Workflow spec
 
-This is the heart of the project. List the actions you do constantly in Guitar Pro. Each becomes a named command in `gscore-edit`. **Do not guess keys.** Leave the key column empty until the owner fills it in.
+This is the heart of the project. List the actions you do constantly in Guitar Pro. Each becomes a named command in `gscore-edit`. **Do not guess keys.** Leave the key column empty until the maintainer fills it in.
 
 | Command id | What it does | Default key | Notes |
 |---|---|---|---|
@@ -239,7 +239,7 @@ Each stage plugs in behind the `Player` trait:
 2. **Internal synth:** `cpal` + `rustysynth` (SoundFont) for sound without external setup;
    also in the browser as an AudioWorklet. Done (M9, browser 2026-11-04). It stays for
    drums, other instruments and as the fallback.
-3. ~~Sampled libraries (SFZ)~~: set aside (owner, 2026-11-03) in favour of stage 4.
+3. ~~Sampled libraries (SFZ)~~: set aside (maintainer, 2026-11-03) in favour of stage 4.
    Plugin hosting (CLAP, later VST3) is M24, the current milestone (2026-11-26).
 4. **Physically modelled guitars and basses:** a pure-Rust string model (digital
    waveguide) that plays every technique, with pickup, amp, cabinet and body stages.
@@ -247,7 +247,7 @@ Each stage plugs in behind the `Player` trait:
 
 ## 9. Milestones (one at a time; stop and summarize after each)
 
-Headless editing and saving came before the UI (owner decision, 2026-11-01): features are
+Headless editing and saving came before the UI (maintainer decision, 2026-11-01): features are
 built and tested through the command layer and the CLI first, and the UI drives the same
 commands. Details of every step are in `docs/devlog.md`; known shortfalls in
 `docs/gaps.md`; feature status against Guitar Pro in `docs/parity.md`.
@@ -287,15 +287,15 @@ commands. Details of every step are in `docs/devlog.md`; known shortfalls in
 
 ### Current
 
-- **M24: Plugin hosting** (owner, 2026-11-26: now; M22 waits for the owner's ear, M23
-  for the owner to try it). Design note: `docs/plugin-hosting.md`. Plugins as the sound
+- **M24: Plugin hosting** (maintainer, 2026-11-26: now; M22 waits for the maintainer's ear, M23
+  for the maintainer to try it). Design note: `docs/plugin-hosting.md`. Plugins as the sound
   source of a track (an instrument fed the track's notes, beside SoundFont, modelled
   strings and MIDI out) and as blocks of a sound chain (track, drum part, bus, master).
   Desktop only.
   - Formats: CLAP first, then VST3 (its SDK is MIT since VST 3.8; built 2026-11-29). VST3 through the `vst3`
     crate's bindings and our own host code in `gscore-plugin`, its unsafe confined to that
-    module (owner, 2026-11-27). Not VST2 (its SDK cannot be licensed).
-  - `unsafe` approved by the owner (2026-11-26) for this, in the isolated crate
+    module (maintainer, 2026-11-27). Not VST2 (its SDK cannot be licensed).
+  - `unsafe` approved by the maintainer (2026-11-26) for this, in the isolated crate
     `gscore-plugin` only, with a comment at each place saying it is the exception and
     why. Dependencies approved: clack (`clack-host`, `clack-extensions`; `clack-plugin`
     for the test plugin), MIT/Apache-2.0, on crates.io.
@@ -303,7 +303,7 @@ commands. Details of every step are in `docs/devlog.md`; known shortfalls in
     separate host process (shared-memory audio, a watchdog, a plugin that died is
     bypassed with a message and can be restarted). Scanning runs in the background, in
     that process too, and plugins that crash while scanned go on a blocklist.
-  - Plugin editors (owner, 2026-11-26, replacing "no editor windows"; users expect them):
+  - Plugin editors (maintainer, 2026-11-26, replacing "no editor windows"; users expect them):
     a floating window owned by the host process, X11 through XWayland on Linux (the app
     stays native Wayland), a native window on Windows and macOS. The plugin's parameters
     are also drawn in egui in the Sound chain window, styled like the built-in blocks,
@@ -330,14 +330,14 @@ commands. Details of every step are in `docs/devlog.md`; known shortfalls in
     song's transport for every plugin, bends without note expressions (MIDI dialect, the
     pitch wheel), latency made up on buses and drum parts, CLAP editors kept above on
     Wayland.
-  - **Done when:** the owner plays a song through CLAP effects and an instrument of their
+  - **Done when:** the maintainer plays a song through CLAP effects and an instrument of their
     choice, opens their editors, saves and reopens it with the same sound, and a crashing
     plugin only bypasses itself.
 
-- **M22: Modelled guitar sound** (owner, 2026-11-03, made urgent 2026-11-06: the band's
+- **M22: Modelled guitar sound** (maintainer, 2026-11-03, made urgent 2026-11-06: the band's
   songs sound bad on General MIDI; without playback comparable to Guitar Pro's RSE nobody
   will compose with the program. Reference for "good enough": AAS Strum, which is fully
-  modelled). Design note: `docs/guitar-modelling.md`. Order decided by the owner
+  modelled). Design note: `docs/guitar-modelling.md`. Order decided by the maintainer
   (2026-11-06): **the playback sequence first**, then the engine, with **all sounds at
   full quality** (distorted and clean electric, bass, acoustic), none left rough.
   - Step 0, the playback sequence: per-note events with track, string, fret, pitch,
@@ -345,12 +345,12 @@ commands. Details of every step are in `docs/devlog.md`; known shortfalls in
     slides, vibrato, damping, hammer-on and pull-off without a new pluck, harmonics,
     strokes). The MIDI and SoundFont path is derived from it, so both engines play the
     same notes. *Done 2026-11-06* (`gscore_play::Performance`; MIDI keeps today's channel
-    borrowing by owner decision, no channel per string).
+    borrowing by maintainer decision, no channel per string).
   - The string engine behind the `Player` trait: digital waveguide per string with exact
     tuning, loss filter and dispersion; every technique played by the model. Bass on the
     same engine. *First version 2026-11-06* (`gscore-guitar`, played by `SynthEngine` for
     tracks whose engine is `Modelled`; Settings › Audio I/O "Modelled guitars and basses
-    (experimental)", `gscore-cli wav --modelled`); waiting for the owner's ear.
+    (experimental)", `gscore-cli wav --modelled`); waiting for the maintainer's ear.
   - Electric guitar: pickup position, amp (clean to high gain), cabinet. Acoustic guitar:
     commuted-synthesis body, string coupling, two vibration directions, pick attack.
     Then noises and strum feel.
@@ -362,12 +362,12 @@ commands. Details of every step are in `docs/devlog.md`; known shortfalls in
   - Tests: deterministic rendering, pitch within a few cents, decay and bend targets, no
     NaN, clipping or allocation in `render`, `panic_hunt` over parameters; a real-time
     budget for a 16-track song in `cargo xtask bench`.
-  - **Done when:** the owner judges electric, acoustic and bass playback comparable to
+  - **Done when:** the maintainer judges electric, acoustic and bass playback comparable to
     RSE for composing, on reference passages covering every technique.
 
 ### Next
 
-- **M23: Step entry and MIDI input** (owner, 2026-11-17, proposed as the next big thing
+- **M23: Step entry and MIDI input** (maintainer, 2026-11-17, proposed as the next big thing
   once M22 is done; plugin hosting stays set aside: no wasm, `unsafe`, native plugin
   crashes, X11-only plugin editors on Linux). Headless first: the mode, the fingering
   and the input sources are built and tested through `gscore-edit` and the CLI, the app
@@ -404,14 +404,14 @@ commands. Details of every step are in `docs/devlog.md`; known shortfalls in
     the last bar); the fingering on unusual tunings, 7-8 strings, basses, capos and
     unplayable pitches (an error the user can act on, never a panic); MIDI parsing
     fuzzed with arbitrary bytes; `panic_hunt` covers the new commands.
-  - **Done when:** the owner can enter a riff and its chords at the cursor from the
+  - **Done when:** the maintainer can enter a riff and its chords at the cursor from the
     keyboard, the note tools and a MIDI keyboard without moving the cursor by hand, and
     the fingering rarely needs a correction.
   - *Steps 1-4 implemented 2026-11-20* (branch `m23-step-entry`, `docs/devlog.md`);
-    waiting for the owner to try it. Keys chosen for the step-entry layer are listed in
-    the default keymap; `toggle_step_entry` is `N` (owner, 2026-11-20).
+    waiting for the maintainer to try it. Keys chosen for the step-entry layer are listed in
+    the default keymap; `toggle_step_entry` is `N` (maintainer, 2026-11-20).
 
-- **M25: Practice on phones and tablets** (owner, 2026-11-20: people may practise away
+- **M25: Practice on phones and tablets** (maintainer, 2026-11-20: people may practise away
   from home with a tablet or phone; written down, not scheduled). In the browser build
   (GitHub Pages), no native mobile app. A practice view, not mobile editing: editing
   stays keyboard-first, and egui's touch keyboard on the web (iOS above all) is too
@@ -434,19 +434,19 @@ commands. Details of every step are in `docs/devlog.md`; known shortfalls in
     and the SoundFont).
   - Tests: the practice view laid out at phone and tablet sizes (snapshots), touch
     gestures driven in the browser smoke test, playback started by a tap.
-  - **Done when:** the owner can open a song on a phone, loop a passage at a lower speed
+  - **Done when:** the maintainer can open a song on a phone, loop a passage at a lower speed
     and play along, without zooming the page by hand or opening a menu meant for a mouse.
   - *Steps 2 and 3 implemented 2026-11-21* (branch `m25-practice-view`, `docs/devlog.md`):
     checked in headless Chromium only; real devices, touch tests and snapshots still open.
 
-- **M26: craft-libs and an automation channel for agents** (owner, 2026-11-29; written
+- **M26: craft-libs and an automation channel for agents** (maintainer, 2026-11-29; written
   down, not scheduled). craft-libs (github.com/storytold/craft-libs, Rust 2024, MIT OR
   Apache-2.0, v0.1.0, taken by git tag) holds the libraries of the "Craft Apps": egui
   widgets and shell (`craft-ui`, on egui 0.36; we are on 0.37), non-blocking native file
   dialogs (`craft-dialogs`), crash-safe writes (`craft-atomic`), settings and keymap
   (`craft-settings`, `craft-keymap`), i18n, GPU device choice, and `craft-automation`
   (drive a running app from tests and agents). Possibly audio, MIDI, SF2 and timeline
-  crates (seen only in a summary: check). For printing, export and compression (owner,
+  crates (seen only in a summary: check). For printing, export and compression (maintainer,
   2026-11-29: "might also help for printing and exporting / compression"): `craft-print`
   (PDF to CUPS and Windows printing: our M21 backlog's native printing), `craft-pages`
   (page sizes, ranges, numbering), `craft-pdf` (PDF parsing and guarded authoring: against
@@ -466,13 +466,13 @@ commands. Details of every step are in `docs/devlog.md`; known shortfalls in
     control channel") so an agent can drive the running app: open a file, move the
     cursor, play/stop, read the state, take a screenshot, read the meters. Today agents
     can only check sound offline (`cargo xtask tones mix/render`) and the UI through
-    test snapshots; the owner hears problems the offline renders miss (2026-11-29).
+    test snapshots; the maintainer hears problems the offline renders miss (2026-11-29).
   - Step 3, an MCP server (answer to "would an MCP server help developing?": yes, as a
     thin layer over step 2): tools to open a song, play a range, record what the device
     plays (loopback), measure loudness, render a track, take a screenshot, list issues.
     Development only, not shipped in releases; no network listener by default.
-  - **Done when:** an agent can open one of the owner's songs in the running app, play
-    bars 11-12, and get back the audio and a screenshot without the owner's help.
+  - **Done when:** an agent can open one of the maintainer's songs in the running app, play
+    bars 11-12, and get back the audio and a screenshot without the maintainer's help.
   - *Steps 1-3 implemented 2026-12-02* (branch `m26-automation`, `docs/devlog.md`):
     `docs/craft-libs.md` (evaluation, no dependency added) and `docs/automation.md`.
     `gscore-automation` (JSON lines, token, loopback, connection file), `--control` in the
@@ -480,7 +480,7 @@ commands. Details of every step are in `docs/devlog.md`; known shortfalls in
     `gscore-cli mcp`. Audio is the app's offline render of the bars (the same engine and
     settings), not a loopback recording of the device; no synthetic clicks or keys yet.
 
-- **M27: Play along with a recording or a video** (owner, 2026-11-29; written down, not
+- **M27: Play along with a recording or a video** (maintainer, 2026-11-29; written down, not
   scheduled). Align the tab's playback to an audio file or a YouTube video, as alphaTab
   does (github.com/CoderLine/alphaTab, MPL-2.0, TypeScript: study its behaviour and
   docs, copy no code). Its model: sync points pin bars (or beats) to media times, the
@@ -500,7 +500,7 @@ commands. Details of every step are in `docs/devlog.md`; known shortfalls in
     page; the desktop app would need a web view window (wry or similar, a new dependency
     to approve) or opening the browser build. Check YouTube's terms for an embedded
     player in a desktop app first.
-  - **Done when:** the owner opens a band song with its recording, places a few markers,
+  - **Done when:** the maintainer opens a band song with its recording, places a few markers,
     and the cursor and the tab's playback stay with the recording from start to end, also
     at 75 % speed.
 
@@ -517,7 +517,7 @@ commands. Details of every step are in `docs/devlog.md`; known shortfalls in
   the real app icon (placeholder for now). *Done 2026-11-13:* SHA256SUMS with every
   release, an update check (asked at the first start, daily after a yes, Help › Check for
   updates; it links to the release page, nothing is downloaded or replaced).
-- **M21 backlog** (owner, 2026-11-05): native printing, a bracket or brace, rotated names
+- **M21 backlog** (maintainer, 2026-11-05): native printing, a bracket or brace, rotated names
   on later pages, the bars-per-line limit and the Settings preview for several tracks,
   remembering the shown tracks, moving multitrack breaks when bars are inserted or
   deleted.
@@ -526,9 +526,9 @@ commands. Details of every step are in `docs/devlog.md`; known shortfalls in
 
 - Pitched tracks without strings (voice, synth, piano, strings): notes keep their own
   pitch (GP7's `Midi`/`ConcertPitch`), standard notation only, no "?" for leftover
-  negative frets (`Ballad.gp`).
+  negative frets.
 - Second staves (a piano's or synth's bass staff): read, kept and played since
-  2026-11-13; drawing and editing them is next (`docs/handoff-staves.md`). Lyrics (read,
+  2026-11-13; drawing and editing them followed the same day. Lyrics (read,
   shown, edited).
 - Beat text colliding with high notes in the notation.
 - Fuzzing with `cargo-fuzz`, a fretboard view, MusicXML import
@@ -538,7 +538,7 @@ commands. Details of every step are in `docs/devlog.md`; known shortfalls in
 
 - Ask before adding any dependency. State what it does, its license, its maintenance status, and how it handles untrusted input and failure.
 - Allowed licenses by default: MIT, Apache-2.0, BSD, ISC. **Flag GPL, LGPL, and anything else** before use.
-- Avoid C/C++ dependencies unless the owner agrees. System audio libraries needed by `cpal` (for example ALSA development headers on Linux) are acceptable; document them in the README.
+- Avoid C/C++ dependencies unless the maintainer agrees. System audio libraries needed by `cpal` (for example ALSA development headers on Linux) are acceptable; document them in the README.
 
 ## 11. Open questions and decisions
 

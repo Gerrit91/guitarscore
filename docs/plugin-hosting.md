@@ -1,6 +1,6 @@
 # Plugin hosting (M24): design note
 
-Status: M24 in progress (CLAP since 2026-11-26, VST3 since 2026-11-29). Owner decisions
+Status: M24 in progress (CLAP since 2026-11-26, VST3 since 2026-11-29). Maintainer decisions
 are dated.
 
 ## What and why
@@ -13,9 +13,9 @@ Format: **CLAP** first (C ABI, MIT, simpler threading, good for running in anoth
 process). VST3 later. Its SDK has been MIT-licensed since VST 3.8 (2025, check it again
 before the VST3 step). Not VST2: its SDK cannot be licensed.
 
-## The unsafe exception (owner's approval, 2026-11-26)
+## The unsafe exception (maintainer's approval, 2026-11-26)
 
-AGENTS.md section 2, rule 3 asks for a design note, an isolated crate and the owner's
+AGENTS.md section 2, rule 3 asks for a design note, an isolated crate and the maintainer's
 approval. This section is the note.
 
 - **Why it is needed:** a plugin is native code in a dynamic library. Opening the library
@@ -30,7 +30,7 @@ approval. This section is the note.
   (`crates/gscore-plugin/examples/test_plugin.rs`, built by `cargo test`, never shipped)
   allows it too, because a CLAP library must export its unmangled `clap_entry` symbol;
   clack's macro writes it.
-- **Editor above the app (2026-11-29, owner approved "editors stay on top"):** a small
+- **Editor above the app (2026-11-29, maintainer approved "editors stay on top"):** a small
   block in `crates/gscore-plugin/src/clap/editor.rs`, `set_transient`, hands the plugin
   the app window's native id (an X11 window id or a Win32 `HWND`) through clack's unsafe
   `gui.set_transient`: unsafe only because clack cannot check the window stays valid. Both
@@ -79,7 +79,7 @@ approval. This section is the note.
   song's GuitarScore state, never into the GP file. A song opened where the plugin is
   missing plays without that block (bypassed) and says which plugin is missing.
 
-## Plugin editors (owner, 2026-11-26: they must work; replaces "no editor windows")
+## Plugin editors (maintainer, 2026-11-26: they must work; replaces "no editor windows")
 
 Users expect a plugin's own window, and some plugins can only be set up there (loading an
 amp model, an impulse response, a sample library).
@@ -125,7 +125,7 @@ amp model, an impulse response, a sample library).
   ("Bring editor to front" once it is open: the host shows the window again). Not checked
   by hand yet: no X server here to show one headlessly.
 
-## VST3 (owner 2026-11-27; built 2026-11-29)
+## VST3 (maintainer 2026-11-27; built 2026-11-29)
 
 - **License checked again 2026-11-29:** the VST 3 SDK is MIT since version 3.8 (Steinberg,
   2025-10-20). The precondition for this step holds; nothing from the SDK is copied into the
@@ -325,8 +325,7 @@ return is late, the dry tracks are not).
    controller state, latency, offline mode, the component handler and host messages, and
    the X11 editor. Open: Windows/macOS editors, instruments, a live restart on a latency
    change. (A blocklist for bundles that crash while scanned is built.)
-   **Next: P4, a plugin as a track's instrument — see
-   `docs/handoff-plugins-instruments.md`.**
+   P4, a plugin as a track's instrument, is built since (see "Step 5 as built").
 
 ## Test plugins
 
@@ -339,7 +338,7 @@ return is late, the dry tracks are not).
   covers scanning, the host process, parameters, state and offline rendering without any
   plugin installed.
 - By hand: Dragonfly Reverb 3.2.10 (four reverbs, GPL-3) and LSP Plugins 1.2.37 (198
-  plugins in one library, LGPL-3/GPL-3), both in the owner's Downloads folder. They are
+  plugins in one library, LGPL-3/GPL-3), both in the maintainer's Downloads folder. They are
   only loaded, never bundled or committed. `GSCORE_TEST_CLAP=<file>[#id]` or
   `GSCORE_TEST_VST3=<bundle>[#id]` `cargo test -p gscore-plugin` runs the real-plugin tests
   against one of them (`--test test_vst3` also has `a_real_vst3_editor_opens_and_closes`

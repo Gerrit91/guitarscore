@@ -58,7 +58,7 @@ M0 done. Open questions for M1, from the end-of-milestone architecture review:
 
 ## 2026-11-01 — M1: gscore-model wraps the guitarpro song
 
-Decision (owner): wrap `guitarpro::Song` (the "legacy" model, which every GP format reads
+Decision (maintainer): wrap `guitarpro::Song` (the "legacy" model, which every GP format reads
 into) instead of converting to an own model, so saving cannot drop unmapped fields. Vendoring
 `guitarpro` stays a long-term goal.
 
@@ -91,7 +91,7 @@ playback need them.
 - `gscore-io`: format detected from the content (zip = GP7+, BCFZ/BCFS = GPX,
   "FICHIER GUITAR PRO v3/4/5" = GP3/4/5), not the extension; import returns
   `Imported { song, format }`; inputs over 64 MiB are refused.
-- Owner's 26 `.gp` files: before, all failed (GP5 parser on zip data); then 21 failed the
+- Maintainer's 26 `.gp` files: before, all failed (GP5 parser on zip data); then 21 failed the
   new validation. Note-level problems (several notes on one string, notes on missing
   strings, frets outside 0..=127) are now `Song::issues()` instead of load errors: they come
   from drum and piano tracks mapped onto tab strings. Now all 26 open; 4 have no issues.
@@ -106,14 +106,14 @@ playback need them.
   versions as before (lockfile only lost the git source).
 - Fixed: GP6/GP7 import ignored the file's tuning (every track E standard) and numbered
   strings in reverse; export wrote them reversed. Regression tests fail before the fix.
-  Owner's files: 238 tracks went from 1 tuning to 13 distinct ones (4-, 5- and 6-string).
+  Maintainer's files: 238 tracks went from 1 tuning to 13 distinct ones (4-, 5- and 6-string).
 - `cargo xtask layers`: vendored crates have no layer, are exempt from the workspace-lints
   check, and must not depend on GuitarScore crates.
 - Tests: 39 own + 161 in the vendored crate.
 
 ## 2026-11-01 — gscore-cli on clap
 
-- Owner approved clap 4.6.7 (derive) for `gscore-cli` only. Subcommands are a typed enum
+- Maintainer approved clap 4.6.7 (derive) for `gscore-cli` only. Subcommands are a typed enum
   whose doc comments are the help; `try_parse_from` keeps parsing testable and never exits
   the process. Removed the hand-written parser, command table and help module.
 - Gains: typo suggestions, standard `help <command>`, `-h` short / `--help` long help.
@@ -130,7 +130,7 @@ playback need them.
   word of the type id), `instrument_name()`; `tuning()` returns `Option` and is `None` for
   non-string instruments (GP7 stores E standard on vocal and piano tracks), tracks without a
   stored tuning, and all-zero tunings.
-- Owner's files: instrument types found: electricGuitar 126, drumKit 48, voice 28,
+- Maintainer's files: instrument types found: electricGuitar 126, drumKit 48, voice 28,
   electricBass 21, padSynthesizer 7, electricPiano 4, trumpet 2, acousticPiano 1,
   electricOrgan 1.
 
@@ -140,11 +140,11 @@ playback need them.
   instructions, notes), aligned, `(not set)` when empty; model accessors on `Song`.
 - Tuning names: the file's tuning label if set, else recognized from the interval pattern
   (standard incl. basses and 7/8-string, drop, double drop, open D/E/G/A/C, DADGAD family).
-  Owner's band files: 134 tracks in Drop A, plus D#, C#, E, B standard and Drop B.
+  Maintainer's band files: 134 tracks in Drop A, plus D#, C#, E, B standard and Drop B.
 - Vendored guitarpro: reads tuning `<Label>`; GP7 metadata now uses the GP3-5 fields
   (tab author was stored as transcriber, composer overwrote the tab author, instructions
   went to comments; `WordsAndMusic` read).
-- Found by the owner's test file: GPIF note strings count from the lowest string; upstream
+- Found by the maintainer's test file: GPIF note strings count from the lowest string; upstream
   kept that order, which only matched its reversed tunings. After the tuning fix the notes
   sat on mirrored strings. Now converted on import and export (`flip_note_strings`).
   The new note test fails without this fix (checked).
@@ -156,10 +156,10 @@ playback need them.
 
 ## 2026-11-01 — Test file in all formats; parser hardening
 
-- Owner exported the DADGAD file as GP7, GPX, GP5, ASCII tab, MIDI, PDF. Import tests now
+- Maintainer exported the DADGAD file as GP7, GPX, GP5, ASCII tab, MIDI, PDF. Import tests now
   run over GP7/GPX/GP5 (same music; GP5 lacks notes, GP5/GPX lack instrument names). This
   verified the GP6 tuning order. `info` references moved to
-  `crates/gscore-cli/tests/golden/` (one per format); `testdata/` holds only owner files,
+  `crates/gscore-cli/tests/golden/` (one per format); `testdata/` holds only maintainer files,
   described in `testdata/basic/README.md`.
 - Robustness test over damaged copies of all three files (4,357 inputs) found caught
   panics: GPX block table read past the end, GP5 direction pointing to a missing measure.
@@ -171,7 +171,7 @@ playback need them.
 
 ## 2026-11-01 — guitarpro integrated into gscore-model and gscore-io
 
-- Owner decision: stop treating guitarpro as vendored third-party code. Removed the unused
+- Maintainer decision: stop treating guitarpro as vendored third-party code. Removed the unused
   modules (~21k lines), then split the rest (~10.4k lines, by a scanner script): data types
   to `gscore_model::gp` (no dependencies), reading/writing to `gscore_io::gp` (private).
   Inherent methods needing the reader's error type became extension traits; `Song`'s
@@ -183,11 +183,11 @@ playback need them.
 - Credits: README acknowledgements, `LICENSE-guitarpro` in both `gp` directories,
   `THIRD_PARTY.md`, history and change list in `docs/guitarpro.md`.
 - Tests: 78 (the derived code's 22 tests now live in gscore-io and gscore-model). All
-  owner files still import.
+  maintainer files still import.
 
 ## 2026-11-01 — gscore-gp crate
 
-- Owner decision: the Guitar Pro data and its reading/writing belong together, so the split
+- Maintainer decision: the Guitar Pro data and its reading/writing belong together, so the split
   from the previous entry became one crate, `gscore-gp` (layer 0): `src/model` (data, public)
   and `src/io` (reading/writing, private; entry points `Song::read_*`/`write*`). The
   extension traits are inherent methods again. gscore-model wraps its `Song` as before;
@@ -216,7 +216,7 @@ playback need them.
 
 ## 2026-11-01 — Milestones reordered
 
-Owner decision: headless editing and saving before the UI. New order: M2 import + `info`,
+Maintainer decision: headless editing and saving before the UI. New order: M2 import + `info`,
 `dump`, `roundtrip-check` (current); M3 save; M4 headless editing (command registry,
 `gscore-cli commands` / `edit -c ... --script ...`); M5 layout; M6 read-only app view; M7
 interactive editing in the app (cursor, keymap, recovery journal); M8 MIDI playback; M9
@@ -234,7 +234,7 @@ gaps, parity, testdata README and CLAUDE.md updated.
   three formats (test compares against `testdata/basic/steel_guitar_dadgad.txt`).
 - `Duration::checked_sub`; shared input reading (`gscore-cli/src/input.rs`); golden tests
   generalized to `tests/test_golden.rs` (`<file>.<command>.txt`).
-- All 26 owner band files dump without errors.
+- All 26 maintainer band files dump without errors.
 - Tests: 85. M2 still open: `roundtrip-check`.
 
 ## 2026-11-01 — `roundtrip-check`; M2 complete
@@ -244,7 +244,7 @@ gaps, parity, testdata README and CLAUDE.md updated.
 - `gscore_model::differences(a, b)`: song information, tracks (name, instrument, strings,
   tuning, tuning name), time signatures, and every beat (kind, length, notes); placeholder
   beats and empty voices ignored. M3 will reuse it to verify saved files.
-- `gscore-cli roundtrip-check <file> [--to ...]`, hidden from `--help` (owner's wish);
+- `gscore-cli roundtrip-check <file> [--to ...]`, hidden from `--help` (maintainer's wish);
   exit 1 with the list of differences.
 - Findings (docs/gaps.md #2): GP7/GPX writer loses instruments and tuning labels (all 26
   band files differ); GP5 writer panics on every GPIF-sourced song (contained); GP5 ->
@@ -386,7 +386,7 @@ Test-first with `roundtrip-check` and the formerly ignored tests:
   the GP7 writer dropping whammy dips (10 band files) and, behind it, the reader dropping
   bend-and-release (214 notes): both ignored the GPIF middle value. Reader and writer now
   keep origin/middle/destination for bends and whammy (docs/guitarpro.md 20, 21). Complex
-  bends (model kinds, `dump` release notation) are postponed by the owner (gaps #4).
+  bends (model kinds, `dump` release notation) are postponed by the maintainer (gaps #4).
 - `gscore_session::save`: GP7 only; verify in memory, refuse losses unless allowed; temp
   file + fsync, `.bak` on first overwrite, atomic rename, directory fsync, byte-compare
   after re-reading from disk. `gscore-cli convert <file> -o <out> [--to] [--allow-losses]`.
@@ -444,14 +444,14 @@ time signature and effect editing are not commands yet; undo history is in memor
   `convert`, `edit` and `roundtrip-check` (three copies before). Accepted losses now end
   with "... and N more" like refused ones, instead of stopping silently at 20.
 - `gscore-edit/src/parse.rs` tests moved to `parse/tests.rs` (file under 400 lines).
-- Measured: a single-note edit takes about 3.6 ms in release on `DrDr.gp` (whole-song clone
+- Measured: a single-note edit takes about 3.6 ms in release on a 172-measure band song (whole-song clone
   plus full validation); noted in docs/gaps.md #5 for M7.
-- Open question for the owner: AGENTS.md section 7 says undo history should not be limited,
+- Open question for the maintainer: AGENTS.md section 7 says undo history should not be limited,
   rule 9 says to cap it by memory. The code caps by entry count (10,000); unchanged.
 
 ## 2026-11-01 — M5 started: first tablature layout
 
-- Owner decisions: Bravura (SMuFL, with its metadata JSON) as the music font, Noto Sans as
+- Maintainer decisions: Bravura (SMuFL, with its metadata JSON) as the music font, Noto Sans as
   the text font, both SIL OFL 1.1 in `assets/fonts/` (rows in THIRD_PARTY.md); `serde_json`
   added to `gscore-layout` to read the metadata.
 - `gscore-layout` implemented: `layout_track` turns one track into `DrawOp`s (lines,
@@ -465,23 +465,23 @@ time signature and effect editing are not commands yet; undo history is in memor
 - Model: `BeatView::note_value()` (written note value, dots, tuplet); the view iterators
   (`measures`, `voices`, `beats`, `notes`) no longer borrow the view itself (`+ use<'a>`),
   so they chain with `flat_map`; `testing::one_beat_with_raw_notes` for odd-note tests.
-- Robustness: an unreadable fret (DrDr.gp's piano and vocal tracks store `-7`) shows as
+- Robustness: an unreadable fret (a band song's piano and vocal tracks store `-7`) shows as
   `?` instead of failing the whole track; drum tracks return an "unsupported" error.
-- Tests: SVG goldens for the three owner files (light, plus one dark), a 4-string bass and
+- Tests: SVG goldens for the three maintainer files (light, plus one dark), a 4-string bass and
   an 8-string guitar; properties over every test file and track (all coordinates finite
   and on the page, one fret number per shown note, deterministic), every string count,
   200-measure line breaking, empty songs, nonsense options. Tests: 205 (+26).
 - Compared with Guitar Pro's PNG exports: header, fret positions, rests and line breaking
   look right; Guitar Pro shows standard notation above the tab, which is out of scope.
-- Release timing on DrDr.gp (172 measures): 0.03-1.1 ms per track layout (8.7k draw ops for
+- Release timing on a 172-measure band song: 0.03-1.1 ms per track layout (8.7k draw ops for
   the busiest track), 2.2 ms to read the Bravura metadata once, up to 4.8 ms to write SVG.
 
 Open (rest of M5, docs/gaps.md #9): effects, rhythm under the tab, repeats, pages,
-measure-layout cache, PNG output (a rasterizer such as resvg needs owner approval).
+measure-layout cache, PNG output (a rasterizer such as resvg needs maintainer approval).
 
 ## 2026-11-01 — M6 started: read-only app
 
-- Owner decisions: eframe/egui 0.37 with the wgpu renderer (checked against PhotoCraft,
+- Maintainer decisions: eframe/egui 0.37 with the wgpu renderer (checked against PhotoCraft,
   which uses the same setup), egui_kittest for headless UI tests and offscreen snapshots,
   rfd 0.17 for file dialogs (XDG portal, no GTK). Rows in THIRD_PARTY.md.
 - `gscore-session::open`: capped read plus import, shared by the CLI and the app (the read
@@ -505,7 +505,7 @@ shortcuts (with the keymap, M7), macOS file dialog on the main thread.
 
 ## 2026-11-01 — M7 started: MIDI playback and export
 
-- Owner decisions: MIDI playback moves before interactive editing (M7 now, editing M8);
+- Maintainer decisions: MIDI playback moves before interactive editing (M7 now, editing M8);
   `midir` 0.11 for MIDI output (ALSA via libasound on Linux).
 - `gscore-cli gui [FILE]` starts the app as a process (the CLI cannot link the GUI: both
   are top-layer crates); `cargo gui` builds and runs it.
@@ -526,7 +526,7 @@ shortcuts (with the keymap, M7), macOS file dialog on the main thread.
 - CLI: `midi` (export), `ports`, `play [--port] [--track N] [--speed F]`.
 - App: Play/Pause and Stop in the toolbar, a "MIDI out" port picker, the playing measure's
   number. Snapshots regenerated for the new toolbar.
-- Checks: the sequenced notes of all three owner files match Guitar Pro's own MIDI export
+- Checks: the sequenced notes of all three maintainer files match Guitar Pro's own MIDI export
   (pitches, start times within one tick of 480 per quarter, programs); end-to-end tests
   play through ALSA's "Midi Through" port and listen on it (CLI, audio crate, app).
 
@@ -557,11 +557,11 @@ a playhead on the page (after the layout work is merged), mute/solo.
   (heavy), staccato a dot; trill/tremolo glyphs; bold `P.M.`/`let ring` rows 2.2 staff
   spaces below the staff with dashed runs and a closing tick; the whammy line ends with an
   arrow and its whole-step offset; beat-level legato is one slur over the run.
-- Owner review: measures now reserve `Spacing::barline_padding` (1.2 staff spaces by
+- Maintainer review: measures now reserve `Spacing::barline_padding` (1.2 staff spaces by
   default) at both ends, so a fret number keeps its distance from the previous and next
   barline. The fret's mask counts as part of its width, so the padding is the visible gap.
   Regression test `notes_keep_their_distance_from_barlines`.
-- Second owner review: bend and whammy arrowheads are vector V strokes now (up for a bend,
+- Second maintainer review: bend and whammy arrowheads are vector V strokes now (up for a bend,
   down for a dive), so they no longer depend on a music-font glyph; the shift-slide line
   moved 0.3 staff spaces above the string line so the staff line cannot hide it; vibrato is
   collected per column, so note vibrato and the beat's `VibratoWTremBar` both appear (all
@@ -584,11 +584,11 @@ a playhead on the page (after the layout work is merged), mute/solo.
   221 (+5). Workspace fmt/clippy/tests/xtask layers green.
 - Open (docs/gaps.md #9): cross-measure/system ornaments, rhythm under the tab, grace
   notes/fingerings, beat-level pick/brush/slap/fade-in marks, and per-chord ornament
-  layout. Note positioning is the owner's next topic.
+  layout. Note positioning is the maintainer's next topic.
 
 ## 2026-11-01 — Layout polish and standard notation above the tab
 
-- Polish (owner review of the goldens): ornaments above the tab get rows above the
+- Polish (maintainer review of the goldens): ornaments above the tab get rows above the
   measure-number band; bends, vibrato and the whammy line follow their note's space; slides
   slant with the pitch; slide slashes keep a gap; rests are spaced by their drawn width; the
   tab time signature is smaller.
@@ -606,7 +606,7 @@ a playhead on the page (after the layout work is merged), mute/solo.
   from Bravura's metadata; new glyphs for clefs, noteheads, sharp, natural and the flags.
 - Compared with Guitar Pro's PNGs: DADGAD identical in beams and stem directions; note
   lengths and ornaments match measure by measure (accidentals in ornaments m6 and m10 as in
-  Guitar Pro). Goldens and app snapshots regenerated (owner review). Tests: 266 (+6).
+  Guitar Pro). Goldens and app snapshots regenerated (maintainer review). Tests: 266 (+6).
 
 Open (docs/gaps.md #9): key signatures, second voice, ties across barlines, tuplet groups
 across beats, harmonic diamonds, notation-staff articulations.
@@ -630,7 +630,7 @@ across beats, harmonic diamonds, notation-staff articulations.
   `TestNote`/`song_with_notes`/`song_with_notes_on_tracks` so bends, slides and chords can be
   built without a fixture.
 - Tests: pitch-bend bytes and ramp/release shapes, RPN setup, synthetic bends/slides/chords,
-  graceful degradation with all 15 melodic channels in use, SMF output, and the owner's
+  graceful degradation with all 15 melodic channels in use, SMF output, and the maintainer's
   `ornaments` file: 133 bend events on borrowed channels (Guitar Pro's own MIDI starts its
   bends at tick 5760 at 480 PPQ, ours at 11520 at 960 PPQ, the same bar), and an end-to-end
   test hears a pitch bend on ALSA's "Midi Through" port. Tests: 282 (+16).
@@ -642,7 +642,7 @@ across beats, harmonic diamonds, notation-staff articulations.
 
 ## 2026-11-01 — M8: interactive editing in the app (without the recovery journal)
 
-- Owner decision: M8 now covers the cursor, keyboard entry, keymap and undo/redo in the
+- Maintainer decision: M8 now covers the cursor, keyboard entry, keymap and undo/redo in the
   app; the recovery journal and crash recovery are deferred.
 - `gscore-edit`: `Cursor`, `ActionId`/`Action` (22 actions; ids are the keymap's),
   `Keymap` (text file `<key> = <action>`, typed characters and key names with modifiers,
@@ -667,10 +667,10 @@ across beats, harmonic diamonds, notation-staff articulations.
   safe-save procedure; a lossy save asks; closing the window or opening a file with
   unsaved changes asks (Save / Discard / Cancel); "(changed)" in the status bar and "•" in
   the title; the cursor position in the status bar; playback rebuilds after an edit.
-- Layout after an edit: the whole shown track is laid out again (war.gp, 236 measures:
+- Layout after an edit: the whole shown track is laid out again (a 236-measure song:
   about 15 ms in release including SVG output); per-measure caching is still open.
 - Tests: cursor moves, fret entry and the digit window, durations, measure filling and
-  appending, undo/redo cursors, random actions on synthetic songs and the three owner files
+  appending, undo/redo cursors, random actions on synthetic songs and the three maintainer files
   (undoing everything restores the song), keymap parsing and QWERTY/QWERTZ/AZERTY
   characters, egui event translation and IME, places and hits, keymap file loading, and the
   app driven by key events (typing, Shift+digit, `+` with and without Shift, Ctrl+Z, Ctrl+S
@@ -714,7 +714,7 @@ across beats, harmonic diamonds, notation-staff articulations.
 
 ## 2026-11-02 — Playback from the cursor (pulled forward from M12)
 
-- Owner request: select a note and start playback there.
+- Maintainer request: select a note and start playback there.
 - `gscore-play`: `Sequence::tick_of(song, BeatPosition)`: the tick where a beat is first
   played (its measure's first pass plus the beats before it in its voice).
 - App: Play starts at the cursor's beat. After a pause it resumes, unless the cursor moved
@@ -729,11 +729,11 @@ across beats, harmonic diamonds, notation-staff articulations.
 
 ## 2026-11-02 — M10: performance
 
-- Measured first (`gscore-cli bench`, release, the owner's largest files): an edit and the
-  layout after it took 3.9 ms on `DrDr.gp` (172 measures, 16 tracks; 2.7 ms of it the
-  whole-song copy every edit made) and 3.3 ms on `master.gp` (415 measures). The M8 note of
+- Measured first (`gscore-cli bench`, release, the maintainer's largest files): an edit and the
+  layout after it took 3.9 ms on a 172-measure, 16-track song (2.7 ms of it the
+  whole-song copy every edit made) and 3.3 ms on a 415-measure song. The M8 note of
   "15 ms" included SVG output in a debug build. In a debug build (`cargo gui` until now)
-  it was 21-31 ms, two frames: the slowdown the owner saw.
+  it was 21-31 ms, two frames: the slowdown the maintainer saw.
 - `gscore-model`: edits are transactional per region. Note and beat edits (and their
   undo) copy and check only the measure they touch (`Song::edit_measure`); inserting and
   removing a measure check everything first and then change the song in place
@@ -750,11 +750,11 @@ across beats, harmonic diamonds, notation-staff articulations.
   `GSCORE_BENCH_FILES` or `testdata/basic`): opening, layout, sequencing, a note edit, a
   measure insert and edit-plus-layout, checked against the budgets now in AGENTS.md
   section 11 (16 ms key to layout, 2 s to open). `cargo gui` builds in release.
-- After (release): edit-plus-layout 0.32 ms on `DrDr.gp`, 0.85 ms on `master.gp`, 0.59 ms
-  on `war.gp`; a note edit or a measure insert takes 1-9 µs whatever the song's length.
+- After (release): edit-plus-layout 0.32 ms on the 172-measure song, 0.85 ms on the 415-measure one,
+  0.59 ms on the 236-measure one; a note edit or a measure insert takes 1-9 µs whatever the song's length.
   Debug build: 2.4 ms and 8.8 ms. What still grows with the song: line breaking and
   drawing all measures (fine far beyond the budget), opening, and the playback sequence
-  (built on Play: 3.7 ms on `master.gp`).
+  (built on Play: 3.7 ms on the 415-measure song).
 - Tests: the cache gives exactly a fresh layout after 40 mixed edits and their undo on
   three files, with and without notation; one note edit lays out one measure, an inserted
   measure only itself; stamps change only for edited measures and move with inserted and
@@ -763,7 +763,7 @@ across beats, harmonic diamonds, notation-staff articulations.
 
 ## 2026-11-02 — `gscore-gp` under the workspace standards
 
-- Owner request: apply the project's code rules to the crate copied from guitarpro.
+- Maintainer request: apply the project's code rules to the crate copied from guitarpro.
 - Removed the crate-level `allow` of every lint. The crate now passes the workspace lints
   (no `unwrap`/`expect`/`panic`, no indexing or slicing) plus `arithmetic_side_effects`
   and the lossy-cast lints, in library and test code; every file is under 400 lines
@@ -771,7 +771,7 @@ across beats, harmonic diamonds, notation-staff articulations.
   About 760 findings, fixed file by file. Deliberate truncations (Guitar Pro tolerates
   junk in metadata fields) go through named helpers, so the bytes read and written stay
   the same. Details: docs/guitarpro.md change 29.
-- Oracle: `info`, `dump` and round trips to `.gp`, `.gpx` and `.gp5` of all 78 owner and
+- Oracle: `info`, `dump` and round trips to `.gp`, `.gpx` and `.gp5` of all 78 maintainer and
   test files, compared after every step; identical except one GP5 round trip that now gets
   further (a correct track-name field; it then fails on the known 1/256 duration,
   docs/gaps.md #2).
@@ -823,7 +823,7 @@ across beats, harmonic diamonds, notation-staff articulations.
   command tests; `panic_hunt` (new commands run through it); parser cases; mute/solo in
   the sequencer; app tests for mute/solo/volume, a grid click moving the cursor and
   selecting a measure, and the row menu (duplicate, rename, delete). App snapshots
-  regenerated (the grid is now in the frame; owner review needed). Tests: 365 in the merged tree (19 new; the merged base had 346).
+  regenerated (the grid is now in the frame; maintainer review needed). Tests: 365 in the merged tree (19 new; the merged base had 346).
 - Still open (docs/gaps.md #11, #12): GP7 mixer persistence, the M15 track panel, and the
   selected measure range is not used by copy/paste or looping yet.
 - Merge notes for the other agents:
@@ -933,7 +933,7 @@ Landed:
   runner without a GPU has no adapter ("Failed to create render state … No adapter found");
   lavapipe (`mesa-vulkan-drivers`) is a CPU Vulkan adapter, which `egui_kittest` prefers.
 - README: the Linux build note now names the Vulkan driver needed for headless snapshot tests.
-- Open: the committed snapshots were generated on the owner's GPU; if lavapipe's output differs
+- Open: the committed snapshots were generated on the maintainer's GPU; if lavapipe's output differs
   beyond kittest's default threshold (0.6, 0 failed pixels), regenerate them on the CI renderer.
 
 ## 2026-11-02 — M13 final: merge with M11, live mix without stale values
@@ -1104,7 +1104,7 @@ Fixed after reviewing M12 and M14:
 
 ## 2026-11-02 — Selection UX
 
-Owner feedback on the M14 selection, done:
+Maintainer feedback on the M14 selection, done:
 - `Selection::Beats` is a range between two `BeatSpot`s (measure and beat) in one track
   and voice, so it crosses bar lines. `Selection::positions` lists the selected beats
   (placeholders left out); cut, clear, the palette and the page all use it.
@@ -1129,7 +1129,7 @@ Owner feedback on the M14 selection, done:
 
 ## 2026-11-02 — Track panel and playback UX
 
-Owner feedback, done:
+Maintainer feedback, done:
 - Clicking a beat on the page while playing continues playback from there
   (`Playback::jump_to`; the player silences sounding notes when it seeks).
 - Track panel: strings are tuned by note name (a list from C0 to B7 plus semitone − and +
@@ -1162,16 +1162,16 @@ Owner feedback, done:
   track panel's top bar has no "delete track" (the grid's row menu has it); dragging on
   the page during playback selects without moving playback.
 
-Corrected the same day (owner): the action bar and the master row belong to the song grid,
+Corrected the same day (maintainer): the action bar and the master row belong to the song grid,
 not the track panel. The grid's header cell now holds add, move up/down, and mute/solo all
 (above the rows' own M/S buttons), and a Master row under the last track holds the master
 volume and pan (lined up with the rows' sliders and knobs). Inside a selection the cursor's
 box is hidden as well. A click or measure selection in the grid during playback jumps there
 too. Tests: `a_click_in_the_song_grid_while_playing_jumps_there`; snapshots regenerated.
 
-## 2026-11-03 — M16 app design (first pass, with owner feedback)
+## 2026-11-03 — M16 app design (first pass, with maintainer feedback)
 
-Owner: the score looks good, the app around it looks amateur; adapt ideas from MuseScore 4
+Maintainer: the score looks good, the app around it looks amateur; adapt ideas from MuseScore 4
 (not its code or icons). M16 is now "App design"; bundled SoundFonts moved to M19 and the
 release to M20 (`AGENTS.md`).
 
@@ -1204,10 +1204,10 @@ Landed:
   regenerated page snapshots.
 - Open: the bass icon is close to the guitar's; the bend and whammy editors are still
   point rows; the settings window is not restyled yet; a key table for the new actions
-  is not in `AGENTS.md` (the owner's spec); on Wayland the compositor decides whether an
+  is not in `AGENTS.md` (the maintainer's spec); on Wayland the compositor decides whether an
   undecorated window can be moved by our title bar (it uses the standard request).
 
-Owner feedback round (same day):
+Maintainer feedback round (same day):
 - Fixed: a second click on a technique tile did not remove it when the cursor's string
   had no note (the tile's state came from the cursor's note only, while the click acts on
   every note of the selected beats). A technique now counts as on when every target note
@@ -1220,7 +1220,7 @@ Owner feedback round (same day):
   the user drags its edge, that height is kept and saved (new settings key
   `grid_height_chosen`; the old `grid_height` held any height and is ignored).
 
-Player bar check (owner): next to the position, the player shows how full the bar is in
+Player bar check (maintainer): next to the position, the player shows how full the bar is in
 the cursor's track and voice, in beats of its time signature: "4 / 4" with a green check
 mark when exactly full, "5.5 / 4" in red with a red cross when too long, and "3 / 4"
 muted without an icon while not full yet (at most two decimals, so a triplet gives
@@ -1257,13 +1257,13 @@ Landed:
   and disabled), a track switch during synthesizer playback, and a count-in running into
   the song with the metronome toggled live. Plain `cargo test --workspace`, clippy and
   `cargo xtask layers` pass.
-- The page snapshots were regenerated for the new transport controls; the owner should
+- The page snapshots were regenerated for the new transport controls; the maintainer should
   review `crates/gscore-app/tests/snapshots/steel_guitar_dadgad_{light,dark}.png`.
 - Open: the metronome uses the SoundFont's/peripheral synth's drum kit (no separate click
   sound choice); count-in is one bar only; playback does not yet loop a selection; the
   time readout and transport toggles are not in the keymap.
 
-Owner follow-up (same day):
+Maintainer follow-up (same day):
 - Player navigation: `|◀` top of the score, `◀◀` one bar back, `▶▶` one bar forward
   and `▶|` end of the score. They move the cursor; while playing or paused they also
   seek the player, so the music carries on. Jumping outside an active loop turns the loop
@@ -1280,7 +1280,7 @@ Owner follow-up (same day):
   during the clicks instead of 00:00, then continues from that tick. The pending sequence
   is kept in step with mixer, metronome and output changes.
 - Tests: navigation, loop wrap, count-in readout at the start measure; page snapshots
-  regenerated again for the four extra transport icons (owner review still needed).
+  regenerated again for the four extra transport icons (maintainer review still needed).
 
 ## 2026-11-03 — App shell follow-up: settings, shortcuts, history, new song
 
@@ -1565,7 +1565,7 @@ rustysynth has reverb and chorus built in and reads the per-channel sends (MIDI 
 
 ## 2026-11-03 — Drum notation, dynamics, and marks in the score
 
-Owner's request: drum notation, dynamics in the edit palette and the score, section names
+Maintainer's request: drum notation, dynamics in the edit palette and the score, section names
 (and the like) directly in the score.
 
 - **Drum notation** (`gscore-layout/src/notation/drums.rs`): drum tracks were refused by
@@ -1600,7 +1600,7 @@ Owner's request: drum notation, dynamics in the edit palette and the score, sect
 - Tests: drum map, drum layout (clef, heads, stems up, no fret numbers, cache), marks
   (sections, tempo, unchanged tempo not repeated, dynamics where they change incl. cache,
   repeats and endings), model dynamics, command and paste. Goldens unchanged (the test
-  files are all mf). App snapshots updated: the palette's new Dynamics section (owner to
+  files are all mf). App snapshots updated: the palette's new Dynamics section (maintainer to
   review).
 - Caught by `panic_hunt` before it shipped: `dynamic_at` walked back from the requested
   measure, so `set_fret measure=18446744073709551615` would loop practically forever. It
@@ -1624,7 +1624,7 @@ Owner's request: drum notation, dynamics in the edit palette and the score, sect
 - **Score drawing:** bends are a quarter ellipse entering a solid arrowhead at a right
   angle (new `DrawOp::Polygon`, in SVG and on screen); the whammy follows its real shape
   (`ColumnMarks::whammy` is now the `WhammyShape`) with the depth written above each
-  turning point, no arrow. Goldens: `ornaments.svg` changed at both (owner to review).
+  turning point, no arrow. Goldens: `ornaments.svg` changed at both (maintainer to review).
 - **Menus** (`page_menu.rs`): the score's right-click menu has Cut/Copy/Paste and Note
   (bend/whammy editors, techniques, slides and harmonics ticked when on, tie, rest, delete
   note, durations, beats), Bar (insert before/after, delete, select) and Track (edit,
@@ -1648,15 +1648,15 @@ Owner's request: drum notation, dynamics in the edit palette and the score, sect
 
 ## 2026-11-03 — Milestone M21 planned: pages, multi-track scores and print
 
-- The owner made pages, multi-track systems and printing their own milestone (they were
+- The maintainer made pages, multi-track systems and printing their own milestone (they were
   two bullets in M17): M21 in `AGENTS.md` section 9, next after M17, before the rest of
   M18 and before M19/M20. Scope: page setup (read from the GP file's `PageSetup`, which
   nothing used), pagination with headers/footers and breaks, multi-track systems with
   aligned columns, editing across staves, a page view, PDF/PNG/SVG export and print.
-- Open for the owner (section 11): the PDF writer dependency (`pdf-writer` + `subsetter`
+- Open for the maintainer (section 11): the PDF writer dependency (`pdf-writer` + `subsetter`
   recommended) and how printing works per platform. Needed: multi-track test files made
   with Guitar Pro, with their PDFs.
-- Decided by the owner the same day: `pdf-writer` + `subsetter` for PDF, and PDF export
+- Decided by the maintainer the same day: `pdf-writer` + `subsetter` for PDF, and PDF export
   before native printing. A multi-track test song from Guitar Pro is coming.
 
 ## 2026-11-03 — M21, first slice: pages and the page view
@@ -1678,12 +1678,12 @@ Owner's request: drum notation, dynamics in the edit palette and the score, sect
   odd page heights, a page too small for a system); a UI test for the View menu switch
   and the setting. App snapshots updated (the page is now a full A4 sheet).
 - Bench (`cargo xtask bench`, release): within budget on the test files (edit and
-  layout 0.023 ms on `ornaments.gp`); the owner's large files were not at hand. Paging adds
+  layout 0.023 ms on `ornaments.gp`); the maintainer's large files were not at hand. Paging adds
   one comparison per system.
 - Open in M21: page setup from the GP file and a Page layout settings tab, running
   header and copyright footer, vertical justification, manual system/page breaks and bars
   per system, pages side by side when zoomed out, PDF export, multi-track systems (waiting
-  for the owner's test song).
+  for the maintainer's test song).
 
 ## 2026-11-03 — M21: page setup, breaks, header and footer, PDF export, pages side by side
 
@@ -1693,7 +1693,7 @@ Owner's request: drum notation, dynamics in the edit palette and the score, sect
   Guitar Pro's file and writes them back byte for byte; the page size, orientation,
   margins, scale and the page-number, copyright and running-header switches go into
   `PageSetup` and back. A file without a style sheet gets one only when its page setup is
-  not the default (only the page keys; not yet tried in Guitar Pro itself, owner to check).
+  not the default (only the page keys; not yet tried in Guitar Pro itself, maintainer to check).
   GP3-5 keep their own page setup (the running-header bit is masked off).
 - **Line breaks**: GP7's per-track `<SystemsLayout>` (bars per line, "3 3 3 3") becomes a
   line break at the first bar of each line, and is written back from the breaks, so a
@@ -1714,7 +1714,7 @@ Owner's request: drum notation, dynamics in the edit palette and the score, sect
   Page number at the bottom right as Guitar Pro does, copyright at the bottom of page 1,
   "title by artist" atop later pages.
 - **PDF** (`gscore-layout/src/pdf`, `pdf-writer` 0.15 + `subsetter` 0.2 without default
-  features, approved by the owner): one PDF page per layout page, vector drawing from the
+  features, approved by the maintainer): one PDF page per layout page, vector drawing from the
   same `DrawOp`s, Bravura (CFF, CIDFontType0 via FontFile3/OpenType) and Noto Sans
   (TrueType, CIDFontType2) embedded as subsets with ToUnicode maps, title and producer in
   the document information. A small OpenType reader (cmap 4/12, hmtx, head, hhea) gives
@@ -1732,10 +1732,10 @@ Owner's request: drum notation, dynamics in the edit palette and the score, sect
   setup and breaks read and saved (`page_tests.rs`), model setters and undo, parse
   round trips and errors, line breaking with breaks and limits, PDF structure and errors,
   CLI render, the export job, the arrangement mapping, a UI test for the menus and the
-  Page layout tab. Golden `ornaments.svg` changed (Guitar Pro's line breaks; owner to
+  Page layout tab. Golden `ornaments.svg` changed (Guitar Pro's line breaks; maintainer to
   review); app snapshots updated (the song's margins, page number at the right).
 - Bench: within budget on the test files (edit and layout 0.019 ms on `ornaments.gp`).
-- Open in M21: multi-track systems and editing across staves (waiting for the owner's
+- Open in M21: multi-track systems and editing across staves (waiting for the maintainer's
   test song), native printing, PDF of several tracks; the minimal style sheet written for
   files that had none is untested in Guitar Pro.
 
@@ -1787,7 +1787,7 @@ Owner's request: drum notation, dynamics in the edit palette and the score, sect
   lines. A final barline and an end repeat still win over it.
 - Tests: model setters and undo, parser round trip, a UI test for the repeat, barline and
   break dialogs (and their undo), a new snapshot of the Repeats dialog; the two app
-  snapshots changed for the new panel (owner to review).
+  snapshots changed for the new panel (maintainer to review).
 - Open: D.C./D.S./coda, fermatas and free time; per-track double barlines (Guitar Pro's
   measure headers keep one per score, as repeats do).
 
@@ -1832,7 +1832,7 @@ Review of fa7447c ("Improve staff editing"), found and fixed:
 - The Section tile showed a segno (the D.S. sign); it is now a framed "A" (rehearsal mark).
 - A fermata was written with offset `0`; GPIF offsets are fractions, now `0/1`.
 
-Palette and dialogs (owner: the icons looked cheap next to Guitar Pro's, the dialogs
+Palette and dialogs (maintainer: the icons looked cheap next to Guitar Pro's, the dialogs
 lifeless):
 
 - **Tiles**: no fill at rest, only on hover or when chosen, as a printed palette. Faces
@@ -1850,13 +1850,13 @@ lifeless):
   with steppers and presets; the section shows its framed mark in its color; endings are
   bracket tiles.
 - Snapshot example: `--scale S` and `--click LABEL` (repeatable) to render a dialog.
-- Tests: snapshots for the key and tempo dialogs, all app snapshots updated (owner to
+- Tests: snapshots for the key and tempo dialogs, all app snapshots updated (maintainer to
   review); unit tests for the circle, tap tempo, tempo names, Scottish timing.
-- Owner's idea, done the same day (below): an effect or dynamic chosen plays its beat.
+- Maintainer's idea, done the same day (below): an effect or dynamic chosen plays its beat.
 
 ## 2026-11-03 — Signatures and feel hold; effects heard in playback and on a click
 
-- **Time and key signatures and the feel hold up to the next change** (owner: a swing set
+- **Time and key signatures and the feel hold up to the next change** (maintainer: a swing set
   at a bar must go on for the following bars). Setting one at a bar changes that bar and
   the following ones that carried the same value, up to the next bar with a value of its
   own, as one undoable batch (`edit/headers.rs` `reach`, tests in `edit/reach_tests.rs`).
@@ -1866,7 +1866,7 @@ lifeless):
   note on its string (at most a whole note more), tremolo picking as 32nd notes, brush
   strokes spread over a 32nd note (down from the low string). The sequence builder was
   split: `build.rs` collects notes and emits events, `effects.rs` holds the effects.
-- **Hearing an edit** (owner: clicking vibrato should play the note with vibrato):
+- **Hearing an edit** (maintainer: clicking vibrato should play the note with vibrato):
   `Sequence::beat_excerpt` is one beat alone with all its effects, from tick 0. The app
   plays it after a palette effect, dynamic or dead note, and after an effect shortcut
   (not undo, redo or paste), when "Play notes as they are entered" is on and the song is
@@ -1881,7 +1881,7 @@ lifeless):
 
 ## 2026-11-03 — Question dialogs, slide and history icons
 
-- **Unsaved changes, recovery and "Save as Guitar Pro 7"** (owner: lifeless, no close
+- **Unsaved changes, recovery and "Save as Guitar Pro 7"** (maintainer: lifeless, no close
   button): one modal look in `alert.rs`: the app's title bar with its close button
   (closing is Cancel, or Later for recovery; Escape too, Enter takes the main answer), a
   large icon (an amber warning triangle; a circular arrow round a clock for recovery), a
@@ -1891,7 +1891,7 @@ lifeless):
   legato one with a slur); the history button is a counter-clockwise arrow round clock
   hands.
 
-## 2026-11-03 — Effects really heard (owner: mf silent, no vibrato, staccato not short)
+## 2026-11-03 — Effects really heard (maintainer: mf silent, no vibrato, staccato not short)
 
 - **mf was silent**: choosing the dynamic a beat already has (mezzo-forte is the default)
   made no command, so nothing played. The palette now plays the beat anyway.
@@ -1907,7 +1907,7 @@ lifeless):
 
 ## 2026-11-03 — The first click is heard; Play after a heard beat; rests; hints
 
-- **Vibrato and accent "not played"** (owner, with FluidR3_GM): rendering the owner's
+- **Vibrato and accent "not played"** (maintainer, with FluidR3_GM): rendering the maintainer's
   song and SoundFont offline showed both working (vibrato 215-227 Hz, accent +4 dB). The
   real cause: the synthesizer starts on first use and FluidR3 takes seconds to load; a
   palette click meanwhile was dropped, so the second click (which turns the effect off)
@@ -1916,7 +1916,7 @@ lifeless):
 - **Play right after a heard beat** sometimes paused instead: the player still reported
   the excerpt as playing. Ending an excerpt now always counts as a fresh start.
   `Playback::preview_sequence` exposes the excerpt for tests.
-- **Rest tile** (owner: the rest did not take the chosen length): a beat without notes (a
+- **Rest tile** (maintainer: the rest did not take the chosen length): a beat without notes (a
   rest, such as a new bar's whole rest, or an empty beat) becomes a rest of the palette's
   length; beats with notes keep theirs; where the cursor has no beat (an empty GP7 bar) a
   rest of that length is inserted. Test
@@ -1934,7 +1934,7 @@ lifeless):
   a copy of the song (no undo step, nothing journaled) and the beat is played from it
   (`listen_to`). A beat chosen while the SoundFont loads now waits as a built excerpt, so
   a draft is heard as drafted.
-- **Harmonic editor** (owner: artificial and pinch harmonics could not be entered; one
+- **Harmonic editor** (maintainer: artificial and pinch harmonics could not be entered; one
   tile and a window instead of five): one Harmonic tile opens it. Kinds as segments;
   touched harmonics (artificial, tapped, pinch) take a touch point in frets above the note
   (+12, +7, +5, +19, +24, +4 or any), stored as the node's fret; a natural harmonic warns
@@ -1952,7 +1952,7 @@ lifeless):
 
 ## 2026-11-03 — Four voices
 
-- Owner: up to four voices, four buttons without the "Voice" label, tooltips "First
+- Maintainer: up to four voices, four buttons without the "Voice" label, tooltips "First
   voice" ... The palette shows 1-4 (tooltips name the voice; 3 and 4 note that GP3-5 keep
   two). The model creates a voice the measure lacks (up to the 4th, with empty voices
   before it) at its first beat, and undo removes all it created; paste handles four
@@ -1964,7 +1964,7 @@ lifeless):
 
 ## 2026-11-03 — Listen on tied beats and while paused
 
-- Owner: Listen (bend, harmonic) was silent. Reproduced with the owner's song, FluidR3
+- Maintainer: Listen (bend, harmonic) was silent. Reproduced with the maintainer's song, FluidR3
   and the built-in synth: after playing and pausing, the cursor sat on a beat of tied
   notes; the excerpt took them as the continuation of the chord before and had nothing to
   strike. An excerpt now strikes the tied notes at its beat anew (in the song a tie still
@@ -1977,7 +1977,7 @@ lifeless):
 
 ## 2026-11-03 — A bend no longer drops at its end
 
-- Owner: the default full-step bend fell back at the very end, which the graph does not
+- Maintainer: the default full-step bend fell back at the very end, which the graph does not
   show. Cause: a pitch reset right after the note-off pulled the still-ringing release
   back down; a heard beat also ended at the note-off, where the player centers every bend.
   Now no reset follows a note (a borrowed channel is set again when next borrowed), a
@@ -2001,7 +2001,7 @@ lifeless):
 
 ## 2026-11-03 — Songs open in tabs instead of replacing each other
 
-- Owner: opening a song silently closed the current one; no way to have several songs open.
+- Maintainer: opening a song silently closed the current one; no way to have several songs open.
   The app now keeps one tab per open document. Opening a file, a new song, or a recovered
   session opens a new tab (the current one is left untouched); File › New opens a small
   "New song" dialog (title and tempo, prefilled "New Song" / 120 BPM so it needs no
@@ -2013,21 +2013,21 @@ lifeless):
 - Under the hood: `GuitarScoreApp` holds `tabs: Vec<Tab>` plus `active`; `Tab` groups a
   `Document` with the per-document view state (shown track, measure selection, track
   panel, edit palette, mixer, rename, new-track dialog, history stamps). Theme, zoom,
-  panel visibility and page view stay shared on `ViewState` (owner's choice). Playback
+  panel visibility and page view stay shared on `ViewState` (maintainer's choice). Playback
   follows the active tab (`song_changed` + `preload_synth` on switch). `ViewState` lost
   its `track`/`selection` fields; tests read them through `shown_track()`/`selection()`.
 - Public API: `tab_count()`, `tab_document(index)`, `active_tab()`, `shown_track()`,
   `set_shown_track()`, `selection()`, `set_selection()`. Tests
   `opening_another_file_opens_it_in_a_new_tab`, `the_new_song_dialog_creates_a_one_measure_score_in_a_new_tab`,
   `closing_a_changed_tab_asks_before_closing_it`. App snapshots regenerated (tab strip).
-- Follow-up (owner): the tab strip now sits below the player bar and between the side
+- Follow-up (maintainer): the tab strip now sits below the player bar and between the side
   panels (created after them, so it spans only the central column). Each tab is a single
   rounded widget with its close icon inside on the right (hover shows a circle); the
   accesskit labels are "Tab N: title" and "Close tab N".
 
 ## 2026-11-03 — Reopen all the tabs from last time, not just one
 
-- Owner: the app remembered only the last open file; it should remember every tab that was
+- Maintainer: the app remembered only the last open file; it should remember every tab that was
   open. The settings now store `open_files` (in tab order) and `active_file`, computed from
   the live tabs whenever `settings()` is taken (open, save, exit). At startup they are
   reopened one after another through the single-open task queue, each file skipped if it is
@@ -2046,7 +2046,7 @@ lifeless):
 
 ## 2026-11-03 — The opening progress lives in the status bar
 
-- Owner: the "Opening…" bar was a top panel, so the whole page jumped when it appeared and
+- Maintainer: the "Opening…" bar was a top panel, so the whole page jumped when it appeared and
   disappeared. It now shows inside the always-present bottom status bar (`status_bar` in
   `bars.rs`): label, a slim progress bar (or a small spinner before the size is known),
   "Importing…", and a Cancel link, with the active document's counts/page/cursor still on
@@ -2103,8 +2103,7 @@ lifeless):
   layout then had an empty first line, so the title was painted one line below its frame,
   and the section dialog showed the line breaks as boxes before and after the name. The
   reader (`src/io/gpif_import/mod.rs`) now trims section text and letter and falls back to
-  the letter when the text is blank. Tests: `gscore-gp`'s `section_tests`; the owner's
-  `Ballad.gp` renders clean titles (checked with `gscore-cli render`).
+  the letter when the text is blank. Tests: `gscore-gp`'s `section_tests`.
 
 ## 2026-11-03 — A calmer default section color, track colors in the section dialog
 
@@ -2144,8 +2143,7 @@ lifeless):
   `notation/draw.rs` (`KeySigLayout`, start widths), `measure/*` (the signature and its
   room), `lib.rs`/`system.rs` (per-system prefixes), `glyph.rs` (`accidentalFlat`). Tests:
   `crates/gscore-layout/tests/test_keys.rs` (sharp and flat keys, suppression, cancellation,
-  tab-only, drums) and `test_cache`. Rendered `Ballad.gp` (B minor, tab only) and
-  `note_lengths.gp` with an E-flat key: the signature appears on each system, and a natural
+  tab-only, drums) and `test_cache`. Rendered `note_lengths.gp` with an E-flat key: the signature appears on each system, and a natural
   is written on the E that the key would flatten.
 
 ## 2026-11-03 — Second voice in notation, ties across barlines
@@ -2199,15 +2197,14 @@ lifeless):
   a normal note by accident.
 - Tests: `crates/gscore-layout/tests/test_graces.rs` (no time, small notation head and tab
   number, GP5 attached grace) and two `gscore-play` tests (grace beat and attached grace
-  sound with their beat). Checked on the owner's `farewell.gp` (track 8, measure 102: a
-  small slashed `0` before the main `0`) and a synthetic both-staves song (small slashed
-  head before the main note).
-- `Beat` gained a field: the GPIF round trip of `farewell.gp` and `hangar18.gp` keeps its
+  sound with their beat). Checked on a synthetic both-staves song (small slashed head
+  before the main note).
+- `Beat` gained a field: the GPIF round trip keeps its
   grace beats (`<GraceNotes>` count survives).
 
 ## 2026-11-04 — Review of the last four commits; readable and audible grace notes
 
-- Owner: grace notes were almost unreadable and could not be heard.
+- Maintainer: grace notes were almost unreadable and could not be heard.
 - Drawing (`gscore-layout/src/measure/graces.rs`, new; the grace code moved out of
   `measure/{columns,draw}.rs`):
   - Graces were placed from the main note's *center* (`x - grace_width`), so they ran into
@@ -2219,11 +2216,10 @@ lifeless):
     duration unit was misread as a note value and gave four flags); the acciaccatura slash
     crosses stem and flag instead of the head.
   - Tab: fret numbers at 0.78 of the normal size instead of 0.6, and no slash (it covered
-    the digit: measure 102 of `farewell.gp` read like "Ø10").
+    the digit, which read like "Ø10").
 - Playback (`gscore-play/src/graces.rs`, new; `effects::one_note_per_string`):
   - Cause: a grace note lasted a 32nd (44 ms at 170 BPM) while the previous note on its
-    string rang on over it at full level until the beat. Offline with FluidR3 on
-    `farewell.gp` measure 101 the previous note was 2.2x the grace note's level in that
+    string rang on over it at full level until the beat. Offline with FluidR3 the previous note was 2.2x the grace note's level in that
     window; now the grace note is 3.4x what is left of the previous note.
   - A grace note sounds about 75 ms (between a 32nd and a 16th), a note still ringing on
     the same string stops when the next note there starts, appoggiaturas (on-beat graces)
@@ -2241,7 +2237,7 @@ lifeless):
 
 ## 2026-11-04 — Entering grace notes
 
-- Owner: grace notes must be enterable, with a dialog for the speeds. (Ghost notes were
+- Maintainer: grace notes must be enterable, with a dialog for the speeds. (Ghost notes were
   already enterable: `g` and the palette.)
 - One form for editing: the model keeps a grace note attached to its main note
   (`NoteEffect::Grace(Option<Grace>)`; `Grace { fret, speed, on_beat, dead }`, speeds
@@ -2253,7 +2249,7 @@ lifeless):
   out) grace beats. Grace beats that do not fold (a grace note on a string the main beat
   does not play, an eighth-note grace, one with its own vibrato) stay as they are: drawn
   and played, not edited. The save check now compares grace notes and grace beats, so a
-  lost grace note is reported. `farewell.gp` still saves without a reported loss.
+  lost grace note is reported.
 - Command text: `set_note_effect ... effect=grace value=5:normal:before` (`:on` for on
   the beat, `:dead` appended for a dead one, `none` to remove), journaled like every other
   effect.
@@ -2275,7 +2271,7 @@ lifeless):
 
 ## 2026-11-04 — Tuplet tiles and the tuplet dialog
 
-- Owner: tiles for triplets and sextuplets like Guitar Pro's, and a dialog for every kind
+- Maintainer: tiles for triplets and sextuplets like Guitar Pro's, and a dialog for every kind
   of tuplet.
 - Palette: the "3", "5:4", "7:4" tiles became Guitar Pro style bracket tiles: a triplet
   (`⌐3¬`), a sextuplet (`⌐6¬`) and `⌐n:m¬` with a corner triangle that opens the dialog
@@ -2330,11 +2326,11 @@ lifeless):
 ## 2026-11-04 — Releases build on pre-releases; a new app icon (M20)
 
 - The release workflow runs when a **pre-release** is published on GitHub
-  (`release: prereleased`), not on every published release. The owner checks the
+  (`release: prereleased`), not on every published release. The maintainer checks the
   attached assets on the pre-release, then unticks "pre-release" to make it the full
   release, which builds nothing again. `overwrite_files` lets a re-run replace the assets.
 - App icon: the old pick-shaped icon was too close to Guitar Pro's. The real icon is
-  postponed (owner); until then a placeholder: a white G (Noto Sans Bold) with an eighth
+  postponed (maintainer); until then a placeholder: a white G (Noto Sans Bold) with an eighth
   note (Bravura) in front of it on a blue disc that fades from light in the middle to
   deep blue at the rim, both glyphs as outlines, so the SVG needs no fonts. The app now
   sets it as the window icon (it showed eframe's default), uses the app id `guitarscore`
@@ -2358,7 +2354,7 @@ lifeless):
 
 ## 2026-11-04 — Beat effects and notation articulations drawn and played
 
-- Owner: the "Strokes and beat" effects were neither drawn nor played, and some symbols
+- Maintainer: the "Strokes and beat" effects were neither drawn nor played, and some symbols
   were missing on the notation staff.
 - Drawn: pick strokes (down and up bow signs), tapping, slapping and popping (`T`, `S`,
   `P`, as Guitar Pro writes them) and fade-ins (an opening hairpin) in a row of their own
@@ -2396,7 +2392,7 @@ lifeless):
 
 ## 2026-11-04 — Advanced ornaments: drawn, played and in the palette
 
-- Owner: everything in `testdata/basic/advanced_ornaments.gp` must be read, written, drawn,
+- Maintainer: everything in `testdata/basic/advanced_ornaments.gp` must be read, written, drawn,
   played and editable from the palette, with Guitar Pro's `advanced_ornaments#1.png` as the
   reference.
 - Brush and arpeggio arrows: a roll down is drawn as an arrow pointing **up**, as Guitar Pro
@@ -2426,12 +2422,12 @@ lifeless):
   the corner opens a small engraved dialog (`edit_effects/dialogs.rs`) for the trill fret
   and speed or the tremolo speed. New actions and menu entries; no default keys.
 - Tests: `advanced_ornaments` is in the layout testdata and golden lists
-  (`tests/golden/advanced_ornaments.svg`, owner review pending); GPIF import tests for the
+  (`tests/golden/advanced_ornaments.svg`, maintainer review pending); GPIF import tests for the
   new beat and note fields, pick-slide flags, trill pitch conversion and grace hammers;
   `.gp` round trip without losses; playback tests for every new effect and the whole file;
   a palette test clicking the new tiles. `note_lengths.svg` and `ornaments.svg` were
   regenerated (tuplet brackets instead of per-beam numbers, beat text, trill/tremolo
-  changes; owner review pending).
+  changes; maintainer review pending).
 - Open: `edit_effects.rs` (835 lines) and `notation/draw.rs` (655) are past the ~400-line
   guideline and should be split in a later cleanup; the fade hairpins sit above the
   notation staff with the other beat effects (Guitar Pro prints them above the tab); the
@@ -2542,7 +2538,7 @@ the browser; multi-threaded import (web worker) if opening large files becomes n
 
 ## 2026-11-05 — M21: multi-track scores and editing across staves
 
-- Owner's test file `testdata/basic/multi_staff.gp` (six tracks: four guitars, bass,
+- Maintainer's test file `testdata/basic/multi_staff.gp` (six tracks: four guitars, bass,
   drums) with Guitar Pro's pages as the reference.
 - **Layout** (`gscore-layout`): `layout_tracks` (and `LayoutCache::layout_tracks`) stacks
   every shown track's staves in each system. Each measure is still laid out per track and
@@ -2574,12 +2570,12 @@ the browser; multi-threaded import (web worker) if opening large files becomes n
   Up past the top string and Down past the bottom one go to the track shown above or
   below, at the same time in the bar. PDF export writes the shown tracks.
 - **CLI**: `render --track N` repeats for several tracks; `--all-tracks`.
-- **Bench** (`cargo xtask bench`, release) gains an all-tracks case; on the owner's files:
-  `master.gp` (415 bars, 6 tracks) edit and layout 3.8 ms with every track shown (0.6 ms
-  one track), `battery.gp` (215 bars, 9 tracks) 2.6 ms; within the 16 ms budget.
+- **Bench** (`cargo xtask bench`, release) gains an all-tracks case; on the maintainer's files:
+  A 415-bar, 6-track song: edit and layout 3.8 ms with every track shown (0.6 ms
+  one track), a 215-bar, 9-track one 2.6 ms; within the 16 ms budget.
 - Tests: layout (`test_multitrack.rs`: places per track, stacking, aligned measures and
   beats, multitrack breaks, hits per track, marks once, cache reuse, errors), goldens
-  `multi_staff.svg` and `multi_staff.all.svg` (owner review pending), model (multitrack
+  `multi_staff.svg` and `multi_staff.all.svg` (maintainer review pending), model (multitrack
   breaks with undo, stamps on track edits), command round trip, CLI render and round
   trip, app (View menu, Up/Down across tracks, Bar menu break with undo, snapshot
   `multi_staff_all_tracks.png`).
@@ -2592,7 +2588,7 @@ the browser; multi-threaded import (web worker) if opening large files becomes n
 
 ## 2026-11-05 — Hiding empty staves; score zoom and interface zoom apart
 
-- Owner: hiding empty staves next; the other open M21 points go to the backlog (AGENTS.md
+- Maintainer: hiding empty staves next; the other open M21 points go to the backlog (AGENTS.md
   M21). Ctrl+- shrank the whole interface while Ctrl++ zoomed only the score.
 - **Empty staves** (`LayoutOptions::empty_staves`: `Shown`, `Hidden`,
   `HiddenButPrimary`): with several tracks, a track without a note in a system's bars is
@@ -2623,7 +2619,7 @@ Landed:
   `SynthEngine` with GeneralUser GS 2.0.3 and FluidR3 (`gscore-audio/examples/
   render_soundfont.rs`, writes WAVs and prints RMS/peak). Every program is audible with
   sane levels; GeneralUser is about 2–7 dB below FluidR3 and has no silent or extreme
-  preset, so rustysynth's modulator support is adequate for this font. The owner should
+  preset, so rustysynth's modulator support is adequate for this font. The maintainer should
   still listen to `/tmp` WAVs of both before a public release.
 - Pinned font: GeneralUser GS 2.0.3 from commit `9704918` (2026-02-23), 32 319 396 bytes,
   SHA-256 `9575028c…88cfe`, GeneralUser GS License v2.0. The `.sf2` is not committed.
@@ -2650,7 +2646,7 @@ Landed:
 
 Open: choosing another SoundFont in the browser; the worklet parses 30 MB on the audio
 thread at startup (measured under 1 s; acceptable, but a worker-side parse would be
-needed for a much larger font); owner listening check.
+needed for a much larger font); maintainer listening check.
 
 ## 2026-11-05 — Review of the browser SoundFont
 
@@ -2672,12 +2668,12 @@ needed for a much larger font); owner listening check.
   stored the error of a broken SoundFont, so for a moment a failed font looked loaded
   (`the_player_reports_a_bad_soundfont_without_blocking` failed now and then).
 - Checked: `cargo xtask ci`; `cargo xtask web --smoke` (font loaded 0.6 s after page start
-  locally, worklet RMS 0.0074). The owner's listening check of GeneralUser GS is still open.
+  locally, worklet RMS 0.0074). The maintainer's listening check of GeneralUser GS is still open.
 
 ## 2026-11-05 — Browser build in an nginx image
 
 - `Dockerfile` (nginx:1.29-alpine) copies `dist/web` and `docker/nginx.conf`; it builds
-  nothing (owner: build in GitHub Actions, copy the artifacts). The release workflow's new
+  nothing (maintainer: build in GitHub Actions, copy the artifacts). The release workflow's new
   `web` job runs `cargo xtask web` and pushes `ghcr.io/<owner>/<repo>-web:<tag>` and
   `:latest`. Checked locally: image 176 MB, wasm served as `application/wasm` with gzip,
   the SoundFont cached for a year, everything else revalidated. The workflow job itself
@@ -3070,20 +3066,20 @@ needed for a much larger font); owner listening check.
   signature on the run's first bar only (each bar keeps its dashed barline), and no time
   signature after the run, as Guitar Pro prints it.
 - **GP7 tracks with two staves** no longer shift the tracks after them: a master bar lists
-  one bar per staff, and every track now reads its first staff's bar. In `Ballad.gp` the
-  synth's second staff pushed each later track onto its neighbour's bars, so "Vocal ALEX"
-  showed "Vocal SAMIR"'s part (and a bass clef). A second staff itself is not read yet,
+  one bar per staff, and every track now reads its first staff's bar. A synth's
+  second staff pushed each later track onto its neighbour's bars, so one vocal
+  track showed the next one's part (and a bass clef). A second staff itself is not read yet,
   and pitched tracks without strings still lack notation (`docs/gaps.md` #2).
 
 ## 2026-11-06 — v0.1.0 released; AGENTS.md and gaps tidied; M22 is next
 
-- v0.1.0 is tagged (owner). AGENTS.md section 9 now lists the finished milestones in one
-  line each, M22 as the current milestone (owner: playback sequence first, then all
+- v0.1.0 is tagged (maintainer). AGENTS.md section 9 now lists the finished milestones in one
+  line each, M22 as the current milestone (maintainer: playback sequence first, then all
   sounds at full quality), what is still open from M18-M21, and a backlog with the points
   found since (pitched tracks without strings, second staves, lyrics, beat-text
   collisions). The sound plan (section 8) marks stages 1-2 done and stage 3 set aside;
   decided questions moved to a "Decided" list; a branch rule joined the working
-  agreements (feature branches only, check the branch before each commit, the owner
+  agreements (feature branches only, check the branch before each commit, the maintainer
   merges).
 - `docs/gaps.md` rewritten as a short list of current shortfalls (17 items in five
   groups); the history of each item stays in this devlog. CLAUDE.md's branch note
@@ -3097,7 +3093,7 @@ needed for a much larger font); owner listening check.
   app and CLI as they are now); `docs/development.md` workspace list; `docs/usage.md`
   metronome, count-in and loop; `docs/parity.md` playback row and milestones;
   `docs/guitarpro.md` changes 40 (slash bit) and 41 (bars per staff);
-  `docs/guitar-modelling.md` status and the owner's M22 decisions.
+  `docs/guitar-modelling.md` status and the maintainer's M22 decisions.
 
 ## 2026-11-06 — M18 finished (speed, WAV, directions, fermatas); lyrics, fingerings and chord diagrams
 
@@ -3154,7 +3150,7 @@ needed for a much larger font); owner listening check.
   `GSCORE_UPDATE_GOLDEN=1` to regenerate): every testdata song in GP7, GPX and GP5, an
   excerpt of every beat, the metronome with count-in and lead-in, 16 small songs with one
   effect each and a crowded-channel song. Only the repository's own files: songs of other
-  bands are under copyright and stay out (owner, 2026-11-06).
+  bands are under copyright and stay out (maintainer, 2026-11-06).
 - `gscore_play::Performance` is the engine-neutral form: tracks (sound, instrument kind,
   open-string pitches with the capo) and notes (string, fret, key, velocity, start, end,
   onset, `Attack`, stroke direction, palm mute, dead, harmonic, let ring, damped, grace,
@@ -3183,7 +3179,7 @@ needed for a much larger font); owner listening check.
   electric, bass. Tests: tuning over the range and at three sample rates, decays, palm
   mute and dead notes, a bend and a hammer-on reaching their pitch (the hammer-on keeping
   the string's energy), determinism, a parameter hunt (NaN and infinities in every input),
-  and no allocation while playing (`stats_alloc`, a dev-dependency only; owner OK).
+  and no allocation while playing (`stats_alloc`, a dev-dependency only; maintainer OK).
 - `PerformanceTrack::engine` (`SoundFont` or `Modelled(StringKind)`),
   `Performance::model_guitars`, `Sequence::with_modelled_guitars`, and
   `Performance::by_start` (built off the audio thread). Both on the wire.
@@ -3193,18 +3189,18 @@ needed for a much larger font); owner listening check.
 - Listening: Settings › Audio I/O "Modelled guitars and basses (experimental)" (playback,
   palette previews, WAV export), `gscore-cli play/wav --modelled`. On the testdata songs
   the strings come out about as loud as FluidR3 (RMS), with higher pick peaks, no clipping.
-- Owner's requests: a sample rate setting (automatic or 44.1/48/88.2/96 kHz, falling back
+- Maintainer's requests: a sample rate setting (automatic or 44.1/48/88.2/96 kHz, falling back
   to the device's with a notice; WAV export follows it) and an audio CPU meter at the
   bottom right of the status bar (the callback's render time over the buffer time): a
   small green bar filling from the bottom (red from 90 %), named and given in percent on
   hover.
 - `cargo xtask bench`: one second of 16 tracks x 6 ringing strings in 57 ms (budget 250).
-- Open: the owner's listening check; amp and cabinet next (step 2); the browser shows no
+- Open: the maintainer's listening check; amp and cabinet next (step 2); the browser shows no
   CPU meter (the worklet has no clock to measure with).
 
 ## 2026-11-06 — Less synthetic strings, and knobs to dial them in
 
-- The owner heard the low notes as "a synthesizer with slight distortion". Causes: a
+- The maintainer heard the low notes as "a synthesizer with slight distortion". Causes: a
   fixed loss filter lets a low string's highs ring about four times longer (it goes round
   its loop less often); the pluck was a rectangular pulse (a pulse-wave synth's
   spectrum); nothing coloured the raw string. Now the loss filter is designed from two
@@ -3219,11 +3215,11 @@ needed for a much larger font); owner listening check.
 - Levels against FluidR3 on the testdata songs: RMS a little above, peaks close, no
   clipping.
 - Open: the browser build does not take the knobs yet (the worklet has no message for
-  them); the mixer colours the owner asked for go to another model.
+  them); the mixer colours the maintainer asked for go to another model.
 
 ## 2026-11-06 — The sound chain: cabinet, body and room impulse responses, reverb
 
-- Owner's request: an impulse response loader for the acoustic guitar and a way to chain
+- Maintainer's request: an impulse response loader for the acoustic guitar and a way to chain
   effects, shown as a pedal board (six boxes in a fixed row, cables between them, the
   strings first and fixed). Also asked: a cab block is an IR loader (yes: one block,
   "Cabinet / body", with low and high cut); a reverb from a room's impulse response
@@ -3242,7 +3238,7 @@ needed for a much larger font); owner listening check.
 
 ## 2026-11-06 — Less synth bass, presets, and choosing what plays a track
 
-- The owner dialed in a Steel sound (now the built-in Steel preset) and still heard a
+- The maintainer dialed in a Steel sound (now the built-in Steel preset) and still heard a
   synth-bass character; roundness made it worse. Measured on low E: the fundamental was
   the loudest partial throughout (harmonic 4 down 12-14 dB), a nearly sine bottom, where
   a real steel string's harmonics 2-4 are louder than its fundamental, and a real tone
@@ -3255,12 +3251,12 @@ needed for a much larger font); owner listening check.
   The Sound chain window lost its kind buttons and follows its track. The track panel's
   Sound section only shows what plays the track and opens the chain.
 - Open: a track's own choice of player is kept with the open document by track index,
-  not in the file (owner to decide how to store it); after moving tracks it can point at
+  not in the file (maintainer to decide how to store it); after moving tracks it can point at
   the wrong one.
 
 ## 2026-11-06 — Long rooms without stutter; the reverb's cuts
 
-- The owner's test IRs (Voxengo, 39 stereo 44.1 kHz files of 0.02-8 s; license allows use,
+- The maintainer's test IRs (Voxengo, 39 stereo 44.1 kHz files of 0.02-8 s; license allows use,
   not redistribution, so they stay out of the repository) stuttered. The average load was
   low (1.3 % of a core for a 4 s hall) but the long-tail stage did a whole frame in one
   sample: 1.3-1.6 ms inside one 64-sample block. The large stages now spread their work
@@ -3271,12 +3267,12 @@ needed for a much larger font); owner listening check.
   `LayoutConfiguration`, `Preferences.json`, `VERSION`); an extra entry of ours would be
   read back by GuitarScore and most likely ignored by Guitar Pro, but probably dropped
   when Guitar Pro saves the file again. Untested against Guitar Pro itself. GP3-5 and GPX
-  have no such room. Waiting for the owner's decision.
+  have no such room. Waiting for the maintainer's decision.
 
 ## 2026-11-06 — Mixer: mute in red, solo in amber, silent tracks recede
 
 - Mute ("M") is red and solo ("S") amber, in the song grid's track column, the master row
-  and the mixer strips: an ordinary button at rest (no color of its own, as the owner
+  and the mixer strips: an ordinary button at rest (no color of its own, as the maintainer
   asked), the whole button filled while engaged (white ink on red, near-black on amber,
   since white on amber is hard to read). `style::Tokens` gained `mute` and `solo`, so the
   two states can never be confused with each other or with the blue accent.
@@ -3481,7 +3477,7 @@ needed for a much larger font); owner listening check.
 
 ## 2026-11-06 — A new reverb, and a Drive pedal
 
-- **Reverb** rebuilt (owner did not like the Freeverb copy): a feedback delay network after
+- **Reverb** rebuilt (maintainer did not like the Freeverb copy): a feedback delay network after
   Geraint Luff's published design (Signalsmith Audio, MIT article; our own code, no
   dependency, so the browser build keeps working). Four diffusion stages for a dense onset,
   eight drifting delay lines fed back through a Householder matrix for the tail. New knobs
@@ -3521,7 +3517,7 @@ needed for a much larger font); owner listening check.
 
 ## 2026-11-06 — Each track has its own tone
 
-- Owner's report: dialing in a 30: Distortion Guitar track, then a 29: Overdriven Guitar
+- Maintainer's report: dialing in a 30: Distortion Guitar track, then a 29: Overdriven Guitar
   track, gave the first one the second's sound. The string sound and the chain were kept
   per kind of string (both are electric), not per track.
 - Now each track has its own tone (the sound of its strings and its chain), changed for
@@ -3534,18 +3530,18 @@ needed for a much larger font); owner listening check.
   Playback sends only what differs per track. Export applies the tracks' engine choices and
   tones.
 - Words: the chain window's saved presets are now **Tones** ("Tone", "Save as…", "Tone
-  name"); its title names the track (the MIDI box shows the GM preset). Owner's decision
+  name"); its title names the track (the MIDI box shows the GM preset). Maintainer's decision
   on tones written down in `docs/guitar-modelling.md` (Tones).
 - Not yet: tones are not saved with the song, and do not follow a moved or deleted track
   (as the engine choice does not); both come with keeping tones in the song and the GP7
   file.
 - Tests: two tracks of one kind keep their own sound and chain (engine), a beat excerpt
-  plays with its track's tone, export resolves own tones and kinds, and the owner's steps in
+  plays with its track's tone, export resolves own tones and kinds, and the maintainer's steps in
   the app (two electric tracks dialed in one after the other).
 
 ## 2026-11-06 — No more stutter while a long reverb dies away
 
-- Owner: stopping with a long reverb tail took 100 % CPU and stuttered. The reverb itself
+- Maintainer: stopping with a long reverb tail took 100 % CPU and stuttered. The reverb itself
   costs the same through its whole tail (1.2 %); the drive and amp before it did not: a
   long tail keeps the chain running on the silence after the strings stop, and their
   filters decayed into denormal numbers (below 1e-38), which the processor handles up to a
@@ -3560,7 +3556,7 @@ needed for a much larger font); owner listening check.
 
 ## 2026-11-06 — The electric guitar gets a pickup
 
-- Owner: the electric string lacked realism, the pick attack and the mid-range overtones.
+- Maintainer: the electric string lacked realism, the pick attack and the mid-range overtones.
   First the pickup (the pick attack comes next): the string used to be heard as an
   acoustic one (its swing and its force on the bridge, then a lowpass).
 - `gscore-guitar::pickup`: the pickup hears the string where it sits, a comb that follows
@@ -3584,10 +3580,9 @@ needed for a much larger font); owner listening check.
 
 ## 2026-11-07 — A tone belongs to the track preset, kept on this machine
 
-- Owner: "my program local overwrites ... are persistent: I change the built-in tone for
-  preset 27, the preset gets stored locally and is associated with preset 27; when I reopen
-  the track or go to another song that is also using preset 27 I hear my custom sound. The
-  custom tone overwrite can be cleaned by switching back to built-in."
+- Wanted: a tone changed for a program (say 27) is kept on this machine for that program;
+  reopening the track, or another song using program 27, plays it; switching back to
+  Built-in removes it.
 - So a tone is the **preset's**, not the track's: `Settings::preset_tones` (by General MIDI
   program: the kind of string it was dialed in on, the string sound and the chain). The
   Sound chain window edits the shown track's preset; every track with that preset, in every
@@ -3608,13 +3603,13 @@ needed for a much larger font); owner listening check.
   steps — dialing 27's pick position stores it for preset 27 (not for the kind) and leaves
   the bass's 33 alone, a 30 track gets its own and 27's stays, and Built-in removes the
   overwrite from the settings and the sound again.
-- Still open: the owner's four tones are seeded into his settings file by hand (they name
-  his private impulse responses, so nothing ships); the tones are not in the song file, and
+- Still open: the maintainer's four tones are seeded into a settings file by hand (they name
+  private impulse responses, so nothing ships); the tones are not in the song file, and
   the impulse responses they name are absolute paths.
 
 ## 2026-11-07 — Mixer, step 1: our own fork of RustySynth
 
-- Owner's plan (decided 2026-11-07): a real mixer. Every track a strip (its source, the
+- Maintainer's plan (decided 2026-11-07): a real mixer. Every track a strip (its source, the
   SoundFont or modelled strings, then its chain, fader and pan after the chain, the song's
   volume and pan automation moving our fader), post-fader sends to the reverb bus and to a
   compressor bus (a Comp send per track), the buses into the master, real meters. Chorus
@@ -3658,7 +3653,7 @@ needed for a much larger font); owner listening check.
 - `gscore-audio::meters`: every strip's level after its fader, the reverb bus's and the
   master's, as falling peaks (20 dB in 1.7 s) in atomics; `SynthEngine::meters`. The
   interface still shows the estimates until step 3.
-- Lost for now: the SoundFont's chorus (CC 93): it becomes a chain block (owner).
+- Lost for now: the SoundFont's chorus (CC 93): it becomes a chain block (maintainer).
 - Tests (`test_mixer.rs`): fader square law and equal-power pan, a SoundFont track's own
   chain leaves the other alone, meters show the real levels and fall when stopped, a
   SoundFont track's send reaches the bus, a live fader change, two tracks on one channel.
@@ -3669,7 +3664,7 @@ needed for a much larger font); owner listening check.
   reverb bus, the master) whenever the built-in synthesizer plays; with MIDI output or in
   the browser they keep estimating from the notes (their tooltip says which). The song
   grid's activity bars follow them.
-- Owner: the meters were too nervous; hold the peaks briefly, then fall slowly. Each side
+- Maintainer: the meters were too nervous; hold the peaks briefly, then fall slowly. Each side
   now has a bar that holds a peak for 0.3 s and then falls 20 dB in 1.7 s, and a peak mark
   (a line in the bar's color at that height) that stays 1.5 s at the highest level, then
   drops quickly to the bar. Computed in the engine (`meters::Ballistics`), so it does not
@@ -3683,7 +3678,7 @@ needed for a much larger font); owner listening check.
 
 ## 2026-11-07 — Every drum track has a channel and a mixer strip of its own
 
-- Owner's choice: several drum tracks (a kick, a snare, toms as separate tracks) no longer
+- Maintainer's choice: several drum tracks (a kick, a snare, toms as separate tracks) no longer
   share channel 10 and one strip. `ChannelAllocator`: the first drum track gets 10, a
   further one the next fresh channel (taken from those free for bends); past the channels
   they share 10 again, and melodic tracks sharing round-robin never land on a drum
@@ -3714,7 +3709,7 @@ needed for a much larger font); owner listening check.
   compressor bus is stereo and fed by each track's comp send (post-fader). Meters for the
   bus and gain-reduction needles per track and for the bus.
 - Not done (budget): the app side of the block and the bus, export of the compressor bus,
-  engine tests for the bus. Handed over in `docs/handoff-mixer.md`.
+  engine tests for the bus. Handed over to the next mixer session.
 
 ## 2026-11-07 — Mixer, step 4 (the rest): the compressor in the app, the bus in the mixer
 
@@ -3750,7 +3745,7 @@ needed for a much larger font); owner listening check.
 
 ## 2026-11-07 — Mixer, step 5: a Comp knob per track, and the song carries its mix
 
-- Owner's idea: keep our own state in a field Guitar Pro already keeps, so a file keeps it
+- Maintainer's idea: keep our own state in a field Guitar Pro already keeps, so a file keeps it
   when Guitar Pro saves it again. The song's free-text notes ("Notices") carry a marked,
   single-line block (`[GuitarScore 1]{...}[/GuitarScore]`, `app/song_state.rs`): each
   track's send into the compressor bus and the tone it plays when that is not its kind's
@@ -3758,7 +3753,7 @@ needed for a much larger font); owner listening check.
   only their own notes) and written back on save (`Song::with_notes`, the app's
   `start_save`); a foreign or broken block is dropped, never a panic.
 - A track's tone now has three layers: the one that came with the song (wins), the preset's
-  (the owner's local overwrite), the kind's default. The Sound chain window edits the
+  (the maintainer's local overwrite), the kind's default. The Sound chain window edits the
   song's tone when the song brought one, otherwise the preset's; Built-in clears both.
   `Playback::tone(track, program, kind)` resolves it, for playback, export and the window.
 - The mixer strip has a fourth knob, **Comp** (send into the compressor bus, 0-127): it is
@@ -3783,7 +3778,7 @@ needed for a much larger font); owner listening check.
   corner), a bell's width decides how far it reaches, the cuts and shelves measure as
   asked, a flat EQ is flat, a broken settings file is fitted and never makes NaN, and the
   no-allocation test runs an EQ while its bands are retuned.
-- Owner asked for a 4-band parametric EQ while the drums handoff was under way; it is the
+- Maintainer asked for a 4-band parametric EQ while the drums handoff was under way; it is the
   block the drum part tones are built from.
 
 ## 2026-11-07 — Drums, step 2: a drum channel's parts (fork)
@@ -3797,12 +3792,12 @@ needed for a much larger font); owner listening check.
   the percussion bank): the parts of a drum channel add up to exactly its block, a kick, a
   snare and a hi-hat land in their own parts and nowhere else, and a melodic channel has
   none.
-- Still to come (steps 3-6 of `docs/handoff-drums.md`): the engine's part chains and drum
+- Still to come (steps 3-6 of the drum-kit plan): the engine's part chains and drum
   bus, the default part tones, the window's row of parts, and the export check.
 
 ## 2026-11-07 — The mixer strips select their track
 
-- Owner: clicking a strip's background in the mixer view selects the track, and the
+- Maintainer: clicking a strip's background in the mixer view selects the track, and the
   selected strip has the grid view's selection background. `track_strip` is a click
   target now (its children - knobs, fader, mute, fields - still take their own clicks) and
   pushes the same `GridAction::MoveCursor` the grid's track row does: the cursor goes to
@@ -3823,7 +3818,7 @@ needed for a much larger font); owner listening check.
   queue, `Command::PartChain*`), a `DrumParts` view of the fork's blocks, and the strip's
   gain-reduction needle takes the deepest of the parts'.
 - `chain_settings::DrumPart` (kick, snare, hi-hat, toms, cymbals, percussion) and the
-  owner's first tones: EQ (low cut, body, boxy mids out, click/crack in), a CA-76, a short
+  maintainer's first tones: EQ (low cut, body, boxy mids out, click/crack in), a CA-76, a short
   room on the snare and toms; the hi-hat and cymbals only EQ; the drum track's own chain
   (when it has no tone of its own) is a light compressor that glues the kit.
 - Playback sends the part chains when a sequence is loaded (`send_drum_parts`).
@@ -3908,13 +3903,13 @@ needed for a much larger font); owner listening check.
     synthesizer's thread. Playback now remembers what each part was given and sends only
     a changed chain, or only its knobs.
   - Drum tracks that have to share channel 10 (more tracks than channels) each played the
-    whole channel's parts (doubled); now only the channel's owner does, as for any shared
+    whole channel's parts (doubled); now only the channel's maintainer does, as for any shared
     channel.
   - `vendor/rustysynth/target` (7.7 MB of build output) and the vendored crate's own
     `Cargo.lock` had been committed (in `d902739`): removed, and ignored now. They stay in
     the branch's history.
   - The chorus joins the no-allocation test; two comments tidied.
-- Left for the owner: the song-notes block stores a tone's chain with the impulse
+- Left for the maintainer: the song-notes block stores a tone's chain with the impulse
   responses' absolute file paths (visible in Guitar Pro's Notices, useless on another
   machine; the earlier decision was name and checksum). And a seek while playing restarts
   a MIDI-out track at once, without the audio latency hold-back that Play has.
@@ -4189,7 +4184,7 @@ needed for a much larger font); owner listening check.
   it (test: the click is unchanged by a -30 dB master amp).
 - **Drum kit:** all built-in part tones and the drum-bus compressor are gone
   (`default_drum_part_chain` / `default_drum_bus_chain` return empty chains); the kit plays
-  exactly as the SoundFont renders it until the owner designs the defaults. Every part has
+  exactly as the SoundFont renders it until the maintainer designs the defaults. Every part has
   a level (square law, unity 127), mute and solo inside the kit, and a meter after its
   chain and level; all three travel in the song per drum track. Engine tests cover the
   chorus send, master chain versus click, and part level/mute/solo.
@@ -4211,7 +4206,7 @@ needed for a much larger font); owner listening check.
   every group. The filter is a magnifying-glass icon in the table's top-right corner (the
   size and look of the zoom icons); it opens a small field over the table, so the filter
   takes no row of its own.
-- **The owner's saved tones are the program defaults:** for each General MIDI guitar and
+- **The maintainer's saved tones are the program defaults:** for each General MIDI guitar and
   bass program, the default is the saved preset of the same kind whose name best matches
   the old built-in tone (so "Metal Guitar 1" starts the metal programs, "Lead Guitar 1"
   the lead, "Classical Guitar 1" nylon, "Natural Steel 1" steel, the first electric preset
@@ -4220,7 +4215,7 @@ needed for a much larger font); owner listening check.
   With no saved preset of a kind, the built-in library still answers.
   `Playback::default_tone_for` and the WAV export use the same choice.
 - **Default tones arrive at the mixer at the same loudness:** a saved preset keeps the
-  chain levels the owner dialed in (so an amp preset is not boosted past a clean one);
+  chain levels the maintainer dialed in (so an amp preset is not boosted past a clean one);
   only its string sound is set to the machine's level for its kind, which lifts the clean
   electric preset saved at 0.35 to the kind's 0.597. A built-in fallback has its chain's
   output trims cancelled as well, by adjusting one block's output level (amp, drive,
@@ -4249,16 +4244,16 @@ needed for a much larger font); owner listening check.
 ## 2026-11-07 — RSE mapping: the sound's name decides, and GM 34 is a picked bass
 
 - Guitar Pro's RSE sound **name** now decides the instrument and an explicit style before
-  the stored path and effect chain. `sad.gp`'s James track is named "Distortion Guitar" but
+  the stored path and effect chain. one song's rhythm guitar track is named "Distortion Guitar" but
   stored under `Stringed/Electric Guitars/Clean Guitar` with a British stack: it now starts
   on "Modern Metal Rhythm" instead of "British Crunch". Genre words such as "Blues" do not
   override a clean chain (`staff.gp` still maps to "Clean Single Coil").
-- The Jason bass in `sad.gp` is named "Electric Bass (pick)" with the same stale guitar
+- Its bass track is named "Electric Bass (pick)" with the same stale guitar
   path: the name makes it a bass, and "pick" makes it "Pick", so it no longer falls through
   to an electric-guitar tone.
 - GM program 34 (Electric Bass (pick)) now maps to the built-in **Pick** tone, not Clean
   Finger. A saved "Clean Bass 1" therefore stands in only for the finger/acoustic bass
-  programs; pick and slap programs keep their own built-in Pick and Slap until the owner
+  programs; pick and slap programs keep their own built-in Pick and Slap until the maintainer
   saves presets for them.
 
 ## 2026-11-08 — Built-in tones are data, and `cargo xtask tones` imports them
@@ -4393,12 +4388,12 @@ needed for a much larger font); owner listening check.
   low strings ringing longer); a new note on the string ends a palm-muted one (string and
   engine from a score); the shelf design. Engine tests that used a palm mute only as a short
   damped note now use staccato.
-- Open: the owner's listening check of the reference passages' chugs and power-chord riff,
+- Open: the maintainer's listening check of the reference passages' chugs and power-chord riff,
   clean and through the Lead amp with Tight; a palm-mute amount knob if wanted.
 
 ## 2026-11-10 — A Palm mute knob
 
-- The owner found the palm mute "merely improved" and asked for a knob. **Palm mute** (in
+- The maintainer found the palm mute "merely improved" and asked for a knob. **Palm mute** (in
   the string sound's Strike row, 0 light to 1 heavy, double-click for 0.5) is part of the
   string model and so of every tone, preset and track sound; sounds saved before it get
   0.5, which is yesterday's sound exactly. It moves the fundamental's decay (2.7 s to
@@ -4445,8 +4440,8 @@ needed for a much larger font); owner listening check.
   - With a real chord, "a drive in front tightens the low end" is false even on the old
     code. It is ignored, and the loudness test now checks an absolute bound.
   - The amp's input pad and the drive were tuned against that signal, which fits the
-    owner's findings (the drive kills the chug, gain 10 not metal). See
-    `docs/handoff-m22-rest.md` 2.7; the owner decides.
+    maintainer's findings (the drive kills the chug, gain 10 not metal). See
+    the M22 plan, 2.7; to be decided.
 
 ## 2026-11-11 — The amp recalibrated, a Tight knob on the drive
 
@@ -4467,7 +4462,7 @@ needed for a much larger font); owner listening check.
 - **Drive › Tight** (0 loose, 90 Hz, to 1 tight, 720 Hz, the old fixed value; default
   0.5): the low cut of the clipping path.
   - Measured through a lead at Drive 0.5 and 1, the low band (below about 250 Hz) against
-    the whole: amp alone 0.47; the old drive 0.27 and 0.23 (the chug the owner missed);
+    the whole: amp alone 0.47; the old drive 0.27 and 0.23 (the chug the maintainer missed);
     Tight 1 the same; Tight 0 0.43 and 0.51; the default 0.36 and 0.39.
   - In the chain window and stored with the block (older settings get 0.5).
 - Tests:
@@ -4482,7 +4477,7 @@ needed for a much larger font); owner listening check.
   Tight. Tones dialled in on the old Crunch or Lead may want less Gain.
 - Built-in tones with an amp or a drive: Texas Blues, British Crunch, Classic Rock Rhythm,
   80s Lead, Singing Sustain, Modern Metal Rhythm, Djent Tight. Their knobs are unchanged
-  (the owner's designs), so the Crunch ones are clearly dirtier now: for the owner's ear.
+  (the maintainer's designs), so the Crunch ones are clearly dirtier now: for the maintainer's ear.
 
 ## 2026-11-11 — A computed acoustic body (M22 rest, 2.3)
 
@@ -4511,7 +4506,7 @@ needed for a much larger font); owner listening check.
 
 ## 2026-11-11 — A tempo-synced digital delay block
 
-- Owner's wish for leads, with the acoustic body.
+- Maintainer's wish for leads, with the acoustic body.
 - **Delay** chain block (`gscore-guitar` `echo.rs`):
   - Time: **Sync** to a note value (1/2, 1/4., 1/4, 1/4T, 1/8., 1/8, 1/8T, 1/16., 1/16,
     1/16T; default 1/8) or **Free** (1 ms to 2.5 s; default 350 ms).
@@ -4540,9 +4535,9 @@ needed for a much larger font); owner listening check.
 
 ## 2026-11-11 — Drums: a hi-hat on one side, missing hits, ring, part pans
 
-The owner reported drum beats that sometimes do not play, a sound on one side only for a
+The maintainer reported drum beats that sometimes do not play, a sound on one side only for a
 few beats, drums too quiet and too short, and asked for a pan per drum part. Measured on
-FluidR3_GM (the owner's SoundFont):
+FluidR3_GM (the maintainer's SoundFont):
 
 - **One side only:**
   - FluidR3's hi-hats (and its snare) are stereo: two regions, panned left and right, in
@@ -4574,7 +4569,7 @@ FluidR3_GM (the owner's SoundFont):
   - Kept with the song (`pan` in the part's state, written only off centre), undoable as
     one step per drag, in WAV export too.
 - Louder: the fixes make the snare and hi-hats about 6 dB louder and every drum ring out.
-  The kit's default part tones are still the owner's to design (they stay dry).
+  The kit's default part tones are still the maintainer's to design (they stay dry).
 - Tests:
   - a stereo hit in a choke group on both sides, and the next hit of the group choking
     it;
@@ -4590,7 +4585,7 @@ FluidR3_GM (the owner's SoundFont):
 
 ## 2026-11-11 — The drum kit wandering left and right with the band
 
-The owner: cymbals wander from left to right in a song with all its tracks playing, not
+The maintainer: cymbals wander from left to right in a song with all its tracks playing, not
 with the drum track soloed (a band's cover, measured locally only, never in the repo).
 
 - Through the engine with FluidR3, every drum part's balance was the same with and
@@ -4619,7 +4614,7 @@ with the drum track soloed (a band's cover, measured locally only, never in the 
     its strip (a mixer unit test).
 
 
-## 2026-11-11 — Owner's review requests: grid click, Stop, gliding cursor, spacing, tuplets, speed
+## 2026-11-11 — Maintainer's review requests: grid click, Stop, gliding cursor, spacing, tuplets, speed
 
 Branch `review-ux-requests` (off main e9bfca9).
 
@@ -4638,20 +4633,19 @@ Branch `review-ux-requests` (off main e9bfca9).
 - **Cursor bar:** the cursor's bar gets a 5 % tint of the cursor color (also while
   playing; not while a selection is shown).
 - **Spacing for fast notes:** below a quarter every halving divides the space by 1.5
-  (`Spacing::halving_ratio`; was 1.3 both ways), min space 1.8 -> 1.5. In the owner's
+  (`Spacing::halving_ratio`; was 1.3 both ways), min space 1.8 -> 1.5. In the maintainer's
   solos the limit was collisions, though: columns kept apart by their widest fret number
   on any string. Now `measure/gaps.rs` checks string by string: same string keeps the gap,
   neighbouring strings may not overlap, others only the minimum space; notation is checked
-  on its own staff. Owner's Ballad.gp track 4 (local only): bars 77-80 went from one line
-  each to two per line (bar widths 48.6/46.4/48.2/56.7 spaces before).
+  on its own staff.
 - **Tuplets on the tab** (no notation staff): moved from a 0.9-size number above the staff
   to the first row under it, number 1.2 in a gap of the bracket, hooks up to the notes;
   P.M./let ring rows move down a row in those bars. Single-note groups get a bracket wider
   than the number. The reference picture (imgur) could not be fetched: done after
-  Guitar Pro's usual look, owner to compare.
+  Guitar Pro's usual look, maintainer to compare.
 - **Speed:** range 25-150 % (was 50-120), the speed list has a typed field on top, the
   trainer's "Up to" is a typed percentage (`TRAINER_TARGETS` removed).
-- Goldens and app snapshots rewritten (bar tint, spacing, tuplet row): owner to approve.
+- Goldens and app snapshots rewritten (bar tint, spacing, tuplet row): maintainer to approve.
 - Bench (release): layout note_lengths 0.070 ms, multi_staff all 6 tracks 0.362 ms. The
   strings bench is over its 250 ms budget as on main.
 
@@ -4659,7 +4653,7 @@ Branch `review-ux-requests` (off main e9bfca9).
 
 Branch `review-ux-requests`.
 
-- **Back to the start:** the owner stops with Space (play/pause). With the setting on,
+- **Back to the start:** the maintainer stops with Space (play/pause). With the setting on,
   Space while playing now stops and goes back as well (off: it pauses as before).
   Also: the synth's state lagged a Stop by one audio buffer, so the cursor could follow
   "playing" once more. A pause or stop the callback has not carried out yet (sent within
@@ -4673,31 +4667,31 @@ Branch `review-ux-requests`.
   carries it on to now, at most 250 ms, never back by jitter (< 0.1 s of play). Only the
   cursor uses it; loops and count-ins keep the exact position. The page glides the beat
   playing at the frame's own tick (no jump back when the cursor lags a frame).
-- **Squeezed lines:** "battery with intro.gp" (local only) bars 132-135 are one system
-  in the file but 4.4 spaces too wide here, so 135 stood alone on a line. Columns now
+- **Squeezed lines:** a line of bars that Guitar Pro keeps on one system came out a few
+  spaces too wide here, so its last bar stood alone on a line. Columns now
   keep a floor (what the notes need); a line may squeeze the room above the floors to
   60 % (`MIN_SQUEEZE`) to take another bar. Multi-track systems are not squeezed
   (aligned columns' floor = their space). The solo track went from 7 to 6 pages.
-- **Hammer-ons/pull-offs** (owner's reference picture): the slur goes over the two fret
+- **Hammer-ons/pull-offs** (maintainer's reference picture): the slur goes over the two fret
   numbers (under them on the lowest string), the H/P letter in a row above the tab staff,
   so the numbers can stand close.
 - **Tab tuplets** bolder: bold number 1.25, line 0.16.
 - **Speed field:** the number is a typed field (click to type, drag to change), a slim
   arrow beside it lists 30-150 % in 10 % steps; together as wide as the old dropdown (the
   toolbar's zoom group still fits at 1000 px).
-- Goldens and app snapshots rewritten: owner to approve.
+- Goldens and app snapshots rewritten: maintainer to approve.
 
 ## 2026-11-12 — An audible body, tabs for the strings, a window that keeps its size
 
 - **The body:**
-  - The owner heard no difference between None, Dreadnought and Classical. Measured: the
+  - The maintainer heard no difference between None, Dreadnought and Classical. Measured: the
     first body (eight narrow bells in series, each a few hertz wide) changed a strummed
     chord by under 2 dB in any octave band.
   - Rebuilt (`gscore-guitar` `body.rs`): a low cut, a broad radiation curve (eight
     filters), and sixteen narrow band-pass modes rung from the curve, each standing out
     of it by a few dB and ringing on briefly.
-  - At the owner's suggestion the Dreadnought is fitted to his reference tone's impulse
-    response, a Furch Vintage 1 dreadnought. Only its figures were taken: the
+  - At the maintainer's suggestion the Dreadnought is fitted to a reference impulse
+    response of a dreadnought. Only its figures were taken: the
     third-octave response, its narrow peaks and its decay (-20 dB after 16 ms).
   - It is now within 1.8 dB of the reference per third octave on average: the air near
     95 Hz up, a deep scoop at 400 Hz, the mids down, a notch near 2 kHz, a strong
@@ -4730,13 +4724,13 @@ Branch `review-ux-requests`.
   (`curve_tolerance`), still with no pixel allowed past it.
 - Snapshots: every Sound chain window (the fixed size), the strings' (tabs) and the
   mixer's stomp-box view were regenerated.
-- Open (owner, for later): in the clef selection window the clefs do not fit into their
+- Open (maintainer, for later): in the clef selection window the clefs do not fit into their
   selection boxes.
 
 ## 2026-11-12 — Kind tab with pictures, a divider, a smaller window
 
 - **Kind tab:** which strings play the track is now the strings' first tab, named Kind
-  (owner: not "Strings", not "Played by").
+  (maintainer: not "Strings", not "Played by").
   - Four large picture tiles (124 px, the pictures 92 px) in the instrument symbols'
     flat shape language, with their names below.
   - Nylon: a classical guitar with a rosette, a wide tie-block bridge and an open
@@ -4766,7 +4760,7 @@ Branch `review-ux-requests`.
 
 ## 2026-11-12 — Imported tones remember their saved tone; `cargo xtask tones update`
 
-- The owner imported a saved tone for program 28 and the list still said "own tone on
+- The maintainer imported a saved tone for program 28 and the list still said "own tone on
   this machine", while another imported program said "saved": the two notes were about
   this machine's settings, not about the import.
 - `import` now records on the built-in tone which saved tone it came from, with a
@@ -4783,7 +4777,7 @@ Branch `review-ux-requests`.
 
 ## 2026-11-12 — A program plays an imported tone or its plain strings, nothing else
 
-- The owner's model: a program's default is a built-in tone imported from one of his
+- The maintainer's model: a program's default is a built-in tone imported from one of the
   saved tones, or nothing. Three other mechanisms are gone:
   - **Per-program tones in the settings** (`preset_tones`), leftovers of the one day
     (7 November) when the Sound chain window wrote them. They overrode the default and
@@ -4807,7 +4801,7 @@ Branch `review-ux-requests`.
 
 ## 2026-11-12 — Generic icons for the kinds of strings
 
-- The owner found the instrument pictures on the Kind tab too busy ("not guitars"): the
+- The maintainer found the instrument pictures on the Kind tab too busy ("not guitars"): the
   tiles are small again (100 x 70 px, a 36 px icon and the name).
 - The icons are generic, a few strings lying across, showing what tells the kinds apart:
   - nylon: three smooth, fairly thick plain strings;
@@ -4820,7 +4814,7 @@ Branch `review-ux-requests`.
 
 - A Cabinet block without a file plays a computed cabinet (`gscore_guitar::
   built_in_cabinet`). Loading a WAV into the block replaces it, as before.
-- It is modelled after the owner's reference impulse response, a Marshall 1960A with
+- It is modelled after the maintainer's reference impulse response, a Marshall 1960A with
   G12M speakers and an MD 421 at the cap. Only its figures were taken: the third-octave
   response, the breakup peaks and the decay (-20 dB after 13 ms).
 - A chain of 17 filters, fitted within 2.0 dB per third octave on average:
@@ -4847,7 +4841,7 @@ Branch `review-ux-requests`.
 - Choosing a Cab no longer opens the file dialog: it starts on its built-in response.
   Only a Room still asks for its file.
 - The editor's dropdown offers:
-  - **Rock**, the 4×12 after the owner's Marshall 1960A / G12M impulse response;
+  - **Rock**, the 4×12 after the maintainer's Marshall 1960A / G12M impulse response;
   - **Acoustic**, the dreadnought body;
   - **Classical**, the classical body;
   - **Load file…**.
@@ -4855,7 +4849,7 @@ Branch `review-ux-requests`.
   A loaded file shows its name there; picking a built-in one drops the file. The choice is
   stored as `cabinet` (`rock`, `acoustic`, `classical`); older blocks read as Rock.
   Another built-in response is a structural change, so the chain is prepared again.
-- **The acoustic bodies moved into the Cab block** (owner's wish):
+- **The acoustic bodies moved into the Cab block** (maintainer's wish):
   - `body_response` renders each body once into a 0.4 s impulse response at unit
     energy.
   - The string sound's Body tab, `StringModel`'s and `StringSound`'s body fields and the
@@ -4863,9 +4857,9 @@ Branch `review-ux-requests`.
   - Saved sounds keep their old body fields, unread.
   - The body's Size knob is gone (a response is fixed); its Body knob is the block's
     Mix.
-- **Open for the owner:** the built-in acoustic tones in `data/tones.json` played through
+- **Open for the maintainer:** the built-in acoustic tones in `data/tones.json` played through
   the string sound's body. They need a Cab block on Acoustic or Classical to sound the same
-  again. The library was left alone: the owner has uncommitted changes in it.
+  again. The library was left alone: the maintainer has uncommitted changes in it.
 - Tests:
   - the bodies as shared responses at unit energy that fade to silence;
   - a steel track through an Acoustic cab (its 400 Hz scoop heard);
@@ -4880,7 +4874,7 @@ Branch `review-ux-requests`.
 
 A GP7 file names the RSE sound of every track. The made-up mapping from those sounds to
 made-up tones is gone; in its place the tone library (`data/tones.json`) has a table `rse`
-from a sound's name to one of its tones, filled by the owner:
+from a sound's name to one of its tones, filled by the maintainer:
 
 - The name is the instrument (the last part of the sound's path) and the sound's own name,
   `Distortion Guitar/Hard Rock` (`rse_sound::key`). Only the first sound of a track counts.
@@ -4946,7 +4940,7 @@ from a sound's name to one of its tones, filled by the owner:
 
 - Releases get a `SHA256SUMS` file (every asset's SHA-256, written by the release job);
   README says how to check a download with it on each system.
-- Update check (owner decisions: notify and link only, never download or replace itself;
+- Update check (maintainer decisions: notify and link only, never download or replace itself;
   asked once at the first start; `ureq` 3.5 with rustls/ring and Mozilla's roots, desktop
   only). `update.rs` asks `api.github.com/.../releases/latest` on a thread of its own
   (20 s timeout, answer capped at 1 MB, user agent `GuitarScore/<version>`, nothing else
@@ -4968,13 +4962,13 @@ from a sound's name to one of its tones, filled by the owner:
 
 - Since 9a0cb5b the built-in tones were named after the saved tone they were imported
   from (`tones import` took the preset's name unless `--name` was given), so the pickers
-  showed "Metal Guitar 1", "Clean Bass 1" and the like. Owner: the names are fixed, an
+  showed "Metal Guitar 1", "Clean Bass 1" and the like. Maintainer: the names are fixed, an
   import must not change them, and every tone stands on its own even when two have the
   same settings.
 - `tone_library::PROGRAM_TONES`: one tone per program 24-39 with a fixed name, family and
   description (the pre-9a0cb5b names: Nylon Classical, Steel Fingerpicked, Warm Jazz,
   Clean Single Coil, Classic Rock Rhythm, Modern Metal Rhythm, 80s Lead,
-  Clean Finger, Pick, Slap, Driven; 28 is Muted Overdriven Guitar (owner's name); new for the bass programs that had none: 32 Round
+  Clean Finger, Pick, Slap, Driven; 28 is Muted Overdriven Guitar (maintainer's name); new for the bass programs that had none: 32 Round
   Acoustic, 35 Smooth Fretless, 37 Bright Slap, 39 Deep Round). `import --program N`
   fills program N's tone and keeps its name; `--name`, `--family` and `--description`
   are refused; a saved tone of another kind of string than the program's is refused.
@@ -4992,7 +4986,7 @@ from a sound's name to one of its tones, filled by the owner:
   "Warm Jazz". `current_tone_choice` now prefers the track's default tone among equal
   ones. Still open: choosing a non-default tone with the same settings as the default
   shows the default (the song keeps a track's tone by its settings, not by name); it goes
-  away once the owner dials in their own sounds.
+  away once the maintainer dials in their own sounds.
 - `tones check`/`import`/`update` refuse a tone of another kind of string than its
   program's (`update` could copy a saved tone whose strings changed, and the tone would
   never play).
@@ -5003,7 +4997,7 @@ from a sound's name to one of its tones, filled by the owner:
 
 ## 2026-11-13 — A calmer vibrato
 
-- Owner: the vibrato was too strong and hectic. It swung ±50 cents (slight) and ±100
+- Maintainer: the vibrato was too strong and hectic. It swung ±50 cents (slight) and ±100
   cents (wide), a whole semitone and more, and its speed was a third and a half of a
   beat: 6 Hz at 120 BPM but 10 Hz at 200 BPM. Now ±25 and ±50 cents at 5 and 4 Hz,
   whatever the tempo (`effects::vibrato_period`, from the tempo where the note starts;
@@ -5013,7 +5007,7 @@ from a sound's name to one of its tones, filled by the owner:
 
 ## 2026-11-13 — Closer dynamics on the modelled strings
 
-- Owner: fff is too far from f. The strike's level followed `velocity ^ 1.3` and its
+- Maintainer: fff is too far from f. The strike's level followed `velocity ^ 1.3` and its
   hardness `0.4 + 0.6 × velocity`: fff measured 3.47 dB above f (RMS over a second, low
   E, electric) and much brighter. Now `velocity ^ 1.0` and `0.55 + 0.45 × velocity`:
   2.68 dB, and a smaller jump in brightness; ppp to fff spans about 18.5 dB instead of 24
@@ -5024,7 +5018,7 @@ from a sound's name to one of its tones, filled by the owner:
 
 ## 2026-11-13 — Gaps 6 to 9: pitched tracks, a limiter, performance, browser crashes
 
-- **Pitched tracks (gap 2, was "6" in the owner's list):** already fixed on 2026-11-06
+- **Pitched tracks (gap 2, was "6" in the maintainer's list):** already fixed on 2026-11-06
   (13d748d); the gap entry was older. Checked all 26 band files: every first-staff note's
   string and fret on the stand-in tuning gives its GP7 `Midi` pitch, `gscore-cli midi`
   skips no note, and a voice track draws as notation only (its clefs follow the file).
@@ -5071,10 +5065,9 @@ from a sound's name to one of its tones, filled by the owner:
 ## 2026-11-13 — Second staves kept and played; GP6 drums
 
 - **Data loss found:** saving a GP7 file dropped every track's second staff (a piano's
-  or synth's bass): `DrDr.gp` lost 426 synth and 61 piano notes, and the save check
-  could not see it because the staves were never read. Affected band files: Ballad,
-  NewBallad-Gerrit, DistortedDreams, DrDr and its two variants.
-- Owner chose a full staves model (every staff equal everywhere). Stage 1 (86478aa):
+  or synth's bass): hundreds of notes were lost, and the save check could not see it because
+  the staves were never read.
+- Maintainer chose a full staves model (every staff equal everywhere). Stage 1 (86478aa):
   `gscore-gp` `Track::staves`, GPIF read/write of every staff; `gscore-model`
   `StaffIndex`, `StaffView`, every measure edit and its undo on every staff, a new bar
   keeps its staff's clef, validation and the save comparison per staff. All 26 band
@@ -5083,7 +5076,7 @@ from a sound's name to one of its tones, filled by the owner:
 - Stage 3 (78116c9): `TrackView::on_staff`; playback walks every staff at its own
   tuning, a staff's strings numbered from 12 × its index so staves never cut each other.
 - Stages 2b (positions with a staff, editing) and 4 (drawing) are in
-  `docs/handoff-staves.md`.
+  the staves handoff (done since).
 - **GP6 drums** (78c9853): element and variation mapped to GP7 articulations, checked
   against `multi_staff.gpx` and its GP7 twin: its drum events now equal the GP7 file's
   (golden rewritten; one kick differs, edited in the GP7 file). Drum bars are written
@@ -5101,7 +5094,7 @@ from a sound's name to one of its tones, filled by the owner:
   keyboard. `LayoutCache` and `Places`/`TrackPlaces`/`Hit` carry the staff
   (`staff_places`, `hit_in_voice_on`). Fix on the way: `Notation::octave_up` is now set
   for string instruments only, so a piano's bass staff is written at pitch instead of an
-  octave high. New golden `two_staves.all.svg` (owner approval of the picture still
+  octave high. New golden `two_staves.all.svg` (maintainer approval of the picture still
   needed) and `tests/test_second_staff.rs`; no existing golden changed.
 - **Positions** (`gscore-model`, `gscore-edit`, `gscore-app`): `BeatPosition.staff`,
   `Song::beat`/`measure_at`/`staff`, `edit_measure_at`/`edit_measure_of` (every edit that
@@ -5132,7 +5125,7 @@ from a sound's name to one of its tones, filled by the owner:
 
 ## 2026-11-14 — Transposition: sound or notes, from the toolbar or a window; the tuner in Tools
 
-- **Transposition** (owner's design, in steps): the toolbar's control is the tuning fork, the
+- **Transposition** (maintainer's design, in steps): the toolbar's control is the tuning fork, the
   value in semitones (0 by default, click it to type one) and a small split pair (− over +).
   The fork switches the transposition on and off (A/B); it starts off and is only clickable
   once there is a value. The value is GuitarScore's own (`Track::transpose_sound`), *not* the
@@ -5562,7 +5555,7 @@ regenerated.
   macOS now): winit 0.30 (which egui 0.37 pins)
   reports `PinchGesture` only on macOS and iOS, on neither Wayland nor X11. Reading
   Wayland's pointer-gestures protocol ourselves needs the window's `wl_display` pointer,
-  which is `unsafe` (`Backend::from_foreign_display`); that is the owner's decision
+  which is `unsafe` (`Backend::from_foreign_display`); that is the maintainer's decision
   (AGENTS.md, no `unsafe`). Ctrl + two-finger scroll works.
 - A block added, bypassed or removed in the track panel's **Sound rows** on a MIDI-synth
   track started from the program's default tone, so adding one block brought that tone's
@@ -5952,13 +5945,12 @@ fits is not split; the split itself (between tracks only, first page shorter).
   keeps its first track.
 - A bar holding only a bar-repetition sign (%) counted as empty, so a track repeating its
   bars was hidden. It counts as music now (`MeasureLayout::has_notes`).
-- Looked at with Ballad.gp (21 tracks, locally only): hiding takes it from 204 pages to 94.
-  Each line holds one 6/4 bar of sixteenths, even for one drum track alone: our spacing,
+- With empty staves hidden, each line still holds one 6/4 bar of sixteenths, even for one drum track alone: our spacing,
   not the hiding (GP7's `ScoreSystemsDefaultLayout` asks for 4 bars per line; we read and
   keep it, the layout does not use it).
 - GP7's `Content/LayoutConfiguration` (binary; u32, a flag byte 01/03, 0x00, one 0xFFFF
   per track, a u32 that looks like the selected track) is dropped when we save a GP7 file.
-  The owner is checking what Guitar Pro keeps there (multitrack selection, hidden staves).
+  The maintainer is checking what Guitar Pro keeps there (multitrack selection, hidden staves).
 Tests: a repeating track stays and a resting one goes; an all-resting song keeps every
 bar on the page.
 
@@ -5970,9 +5962,6 @@ bar on the page.
   The layout now uses 1.5 mm at score size 100 % (`STAFF_SPACE_MM`, also the default).
 - The screen draws 6 points per staff space instead of 7, so the page keeps its size on
   screen and shows the music as it prints; zoom is unchanged.
-- Pages, one track each (locally only): Ballad guitar 6 → 5, bass 9 → 8, drums 9 → 7;
-  farewell drums 9 → 6 (Guitar Pro's own PDF of that track in the band folder has 6);
-  farewell guitar 3 → 2; Belarus 6 → 5; Ballad all tracks with empty staves hidden 94 → 67.
 - Still open: a 6/4 bar of unbeamed drum sixteenths keeps its line, as each flag is kept
   clear of the next column at any height; Guitar Pro beams drum sixteenths per beat across
   rests, which packs them tighter. GP's per-track bar count (`SystemsLayout`) stays a
@@ -5982,20 +5971,20 @@ Tests: golden SVGs and app snapshots regenerated (the music is smaller; nothing 
 ## 2026-11-15 — Guitar Pro's hidden tracks: read, kept and written
 
 - GP7 keeps which tracks are shown in its multi-track view (the eye in the track list) in
-  `Content/LayoutConfiguration`; we dropped that file on saving. Decoded from the owner's
+  `Content/LayoutConfiguration`; we dropped that file on saving. Decoded from the maintainer's
   two saves of one song (all tracks shown, six guitars hidden): one byte per track, `ff`
   or `00`; the rest (a header, a second byte per track, the selected track) is kept as
-  read. Our save of the owner's file writes it back byte for byte.
+  read. Our save of the maintainer's file writes it back byte for byte.
 - GP5's track flags were read from the wrong bits: every GP5 track came in invisible and
   the banjo flag came from the 12-string bit (the writer was right).
-- Not used yet: the score does not leave hidden tracks out. The owner wants our own views
+- Not used yet: the score does not leave hidden tracks out. The maintainer wants our own views
   of the score (a dialog to build them, saved with the song) rather than only GP's eye.
 Tests: GP5 flags round trip; Guitar Pro's bytes read and written back; wrong lengths
 ignored; hidden tracks of `multi_staff.gp` survive a save.
 
 ## 2026-11-15 — Score views: named selections of tracks, saved with the song
 
-The owner wanted more than Guitar Pro's one eye per track: views people build for their
+The maintainer wanted more than Guitar Pro's one eye per track: views people build for their
 part (strings only, percussion only, a rhythm section) and print.
 - Model: `ScoreView` (name, tracks in order with their staves, hide empty staves) kept on
   the song; tracks are referred to by a per-session key, so a view follows moved tracks,
@@ -6059,7 +6048,6 @@ Tests: settings migration; command set and undone, too long refused; the dialog 
 - The tab bar's view choice shows an eye before the view's name; its list is indented to
   the name, then "Hide empty staves" and "Multi-bar rests" (they stay open while ticked),
   then "Edit score views…". New flat eye icon.
-- Ballad.gp, the solo track (locally only): 5 pages to 3 (an 8-bar rest in the verse).
 Tests: runs and their counts, marks and double bars ending a run, a line break not, every
 track must rest, folded bars share the rest's place; glued bars in the line breaker; the
 choice's switches.
@@ -6086,7 +6074,7 @@ Tests: the menu's switches and views, the grid's eyes in all tracks and one trac
 Tests: dragging the edge widens the column and the settings keep it.
 - Multi-bar rests and playback: every bar of a run had the whole rest as its place, so
   the playback cursor crossed the rest once per bar (four times for a repeated two-bar
-  rest; the owner noticed). Each bar now has its own equal slice of the rest, its beats
+  rest; the maintainer noticed). Each bar now has its own equal slice of the rest, its beats
   spread across it, so the cursor crosses the rest once over all its bars at the music's
   pace. Test: the cursor's positions rise bar by bar and beat by beat through a run.
 
@@ -6094,11 +6082,11 @@ Tests: dragging the edge widens the column and the settings keep it.
 
 - The thick bar now keeps its visible room from the barline that closes the run: the
   inset is measured from the barline's ink, not its nominal position, so a final
-  (thin-thick) or double barline no longer crowds it (the owner saw it in the last bar
+  (thin-thick) or double barline no longer crowds it (the maintainer saw it in the last bar
   of a score).
 - The closing barline is drawn by the run's last bar alone. The leading bar and the
   bars folded into it drew their own plain thin barlines at the same position, so an
-  end repeat there showed an extra line cutting through its dots (the owner saw it at
+  end repeat there showed an extra line cutting through its dots (the maintainer saw it at
   the end of a run before a free-time bar). Plain runs look as before.
 - `RestRun::Leads` now carries the closing barline's kind (`RunEnd`), decided where the
   runs are planned.
@@ -6193,7 +6181,7 @@ Tests: dragging the edge widens the column and the settings keep it.
   rewinds to 0); the app's `poll_song_end` then takes the tab's `play_origin`, once.
   `PlayOrigin::played` makes it wait until the new run was seen playing: right after
   Play the player still reports the last run's stop at the end until the audio thread
-  takes the command, which used up the origin (found by the owner: a second Space from
+  takes the command, which used up the origin (found by the maintainer: a second Space from
   the same bar did not go back).
 - Test: `the_song_end_goes_back_to_where_playback_started` (two runs in a row, the
   setting on, then off).
@@ -6217,11 +6205,11 @@ Tests: dragging the edge widens the column and the settings keep it.
   snapshot `multi_staff_all_tracks` regenerated: the bass there is tab only.
 - The tab's tuplet brackets (`draw_tab_tuplets`) are now one per run of columns with
   the same tuplet, as the notation staff draws them, instead of one per beat: quarter
-  triplets cross beats, so six in a row were bracketed 2-1-2-1 (owner's report).
+  triplets cross beats, so six in a row were bracketed 2-1-2-1 (maintainer's report).
   `tab_only_shows_tuplet_numbers` now checks one bracket per run.
 - The stems now reach up to just under their beat's lowest fret number, across the
   staff lines, as Guitar Pro draws them (`MeasureLayout::rhythm_plan` gives each stem
-  its start); a half note keeps its short stem below the tab (owner's report). The
+  its start); a half note keeps its short stem below the tab (maintainer's report). The
   test checks a quarter's stem starts under its fret number.
 
 ## 2026-11-17 — Shift-click in the grid always grows the bar selection
@@ -6230,7 +6218,7 @@ Tests: dragging the edge widens the column and the settings keep it.
   existing selection to take in that bar: before it, the start moves; after it, the end;
   inside it, nothing changes. Before, it went from the first pressed bar (the anchor), so
   bar 5, shift bar 10, shift bar 2 gave 2-5 instead of 2-10; the anchor is invisible, so
-  that was surprising (owner's request). `MeasureSelection::extend_to` keeps the far end
+  that was surprising (maintainer's request). `MeasureSelection::extend_to` keeps the far end
   as the anchor and makes the clicked bar the focus, so Shift+arrows go on from there.
   Without a selection, shift-click still selects from the cursor's bar.
 - Test: `a_shift_click_always_grows_the_measure_selection` (unit, `state.rs`).
@@ -6239,7 +6227,7 @@ Tests: dragging the edge widens the column and the settings keep it.
 
 - A section lasts from its measure until the next one starts, but the master row only
   drew sections whose *start* measure was on screen: scrolling right hid the whole
-  section, its colored line and its title, in the visible measures (found by the owner).
+  section, its colored line and its title, in the visible measures (found by the maintainer).
   The row now walks the sections whose measures overlap the view, so one that began left
   of the left edge keeps its line there and its title is drawn from the view's edge
   (`max(start x, the clip's left)`), so it stays readable.
@@ -6251,7 +6239,7 @@ Tests: dragging the edge widens the column and the settings keep it.
 ## 2026-11-18 — A speed other than the written tempo shows in blue
 
 - The playback speed in the toolbar now turns blue while it is anything but 100 % (the
-  owner's request): the number and the arrow beside it take the theme's accent color, so
+  maintainer's request): the number and the arrow beside it take the theme's accent color, so
   a slowed-down or sped-up song is visible at a glance and not only by reading the number.
   The knob is the number as shown (whole percent): 99.9 % still shows and reads as 100 %
   and stays plain, so the color always matches what the control says.
@@ -6496,7 +6484,7 @@ Tests: dragging the edge widens the column and the settings keep it.
 
 ## 2026-11-18 — Beats paste as in Guitar Pro
 
-- Checked against Guitar Pro by the owner: pasted beats take the selection's place,
+- Checked against Guitar Pro by the maintainer: pasted beats take the selection's place,
   whatever its size. Pasted over as many beats as were copied, nothing changes; over
   fewer, the copied beats that do not fit are added (nothing after them is overwritten);
   over more, the selected beats beyond the copy are removed. A bar can so end up longer
@@ -6550,7 +6538,7 @@ Tests: dragging the edge widens the column and the settings keep it.
 
 ## 2026-11-18 — Playback turns the view over before the next line runs out
 
-- Found by the owner while practising: the view turned over only once the playing line
+- Found by the maintainer while practising: the view turned over only once the playing line
   left it, so the line coming next was never seen before it was played. As in Guitar
   Pro, the vertical views (pages, endless screen) now turn over as soon as the line after
   the playing one is not fully in view; the playing line goes to the top as before. The
@@ -6564,7 +6552,7 @@ Tests: dragging the edge widens the column and the settings keep it.
 
 - Every `.gp` GuitarScore saved failed to open in Guitar Pro 7 ("Failed to open file"),
   even without a change, and a song with a drum kit (testdata/basic/multi_staff.gp)
-  crashed it. Found by the owner swapping single parts between our files and Guitar Pro's
+  crashed it. Found by the maintainer swapping single parts between our files and Guitar Pro's
   own in Guitar Pro 7 (container entries, then the score's sections).
 - The archive lacked the `VERSION` entry (`7.0`): without it Guitar Pro refuses the
   file whatever is inside. The `Content/` folder entry is written too, as Guitar Pro's
@@ -6624,7 +6612,7 @@ egui's unused Ubuntu-Light (360 KiB).
 ## 2026-11-20 — M23: step entry, the fingering, MIDI input and monitoring
 
 - **Step entry** (`gscore-edit/src/step_entry.rs`): a mode of `TabEditor` (toggle_step_entry,
-  `N`, the owner's choice; a ♩› button right of the voices in the edit palette's Note input (owner's place), Tools › Step entry; Escape leaves it). Each
+  `N`, the maintainer's choice; a ♩› button right of the voices in the edit palette's Note input (maintainer's place), Tools › Step entry; Escape leaves it). Each
   note, chord or rest writes the cursor's beat at the entry length and moves on, adding
   beats and bars as Right does; each step, advance included, is one undo step (a chord
   note or correction undoes the step and writes it again).
@@ -6656,7 +6644,7 @@ egui's unused Ubuntu-Light (360 KiB).
   pitches on every test song with step entry on, journal replay), fingering, keymap layer,
   MIDI parsing, live notes in the engine, MIDI guitar mapping, alt+digit keys.
 
-- **Typed frets heard once complete** (owner, 2026-11-20): a first digit that a second may
+- **Typed frets heard once complete** (maintainer, 2026-11-20): a first digit that a second may
   still extend (1 and 2 on a 24-fret neck: `TabEditor::fret_complete_at`) is played when
   its window ends or the next key comes, so `1 2` sounds only 12; a step-entry chord held
   open with alt+digit sounds when it closes. On by default, Settings › Editor › "Wait for a
@@ -6706,7 +6694,7 @@ Open:
   sizes.
 - `localStorage` is small; IndexedDB would hold more songs (and the recovery journal).
 
-Second round (owner's look, same day): the controls follow the mockups. Each control is
+Second round (maintainer's look, same day): the controls follow the mockups. Each control is
 drawn in a rectangle of its own, so a row shares one centre line (the play button had
 pushed the buttons after it down; it is now as large as the others). Four arrangements
 by screen (`controls::Shape`): phone upright (header; speed pill and captioned switches,
@@ -6727,7 +6715,7 @@ both builds on one origin in headless Chromium, and `cargo xtask web --smoke` pa
 practice view's two checkboxes (speed trainer, keep the screen on) are switches on a
 finger-sized row.
 
-Fourth round, after the owner's iPhone check (preview deploy):
+Fourth round, after the maintainer's iPhone check (preview deploy):
 - No sound on iOS: Safari starts Web Audio only inside a tap, and the app handles a tap in
   its next frame. The page now resumes the player's AudioContext (`guitarscoreAudio`, set
   by `WebPlayer::start`) in its own `touchend`/`click`/`keydown` handler, plays one silent
@@ -6740,15 +6728,15 @@ Fourth round, after the owner's iPhone check (preview deploy):
   the title is drawn only where it clears the menus, the status bar keeps the zoom (and
   the cursor from 600 pt), and below 900 pt only one side panel shows (the one opened
   last; the palette at the start).
-- The practice view's bottom bar has a handle (as Songsterr has): a tap or a swipe up
+- The practice view's bottom bar has a handle: a tap or a swipe up
   shows the shown track's mute and solo, the transposition, the count-in's length, the
   score size, and the tuner, settings, saving (a download in the browser) and opening; two
   columns from 640 pt. The practice files are split by part (controls, header, drawer,
   widgets).
 
-## 2026-11-21: M22, the electric strings fitted to the owner's recordings
+## 2026-11-21: M22, the electric strings fitted to the maintainer's recordings
 
-2026-11-22: the playback cursor follows what is heard. The owner saw the web version's
+2026-11-22: the playback cursor follows what is heard. The maintainer saw the web version's
 cursor on an iPhone start far too late or run ahead, and the desktop's a little ahead.
 Desktop: the clock now carries the position from when each buffer will be heard (the
 callback's latency later; 231 ms measured through ALSA/PipeWire here), holding at a start or
@@ -6762,7 +6750,7 @@ of a report later (the app only kept repainting once it saw playing).
 
 Guitar Pro marks only the first bar of an alternative ending; the bars after it belong to
 the same pass ("the alternate endings are implicitly extended", GP's manual). Playback
-treated every unmarked bar as common, so the first ending of `holywars.gp` (bar 105, a
+treated every unmarked bar as common, so the first ending of a song (bar 105, a
 bracket through the repeat close at 117) replayed bars 106-116 on the second pass and never
 reached the second ending at 118. `gscore-play`'s repeat order now extends an ending over
 the following bars, through its repeat group's last repeat close (`Repeats` in `order.rs`,
@@ -6780,15 +6768,14 @@ piece of line per bar with no gaps where bars meet. `Song::repeat_groups()` (the
 also used by the playback order) gives each group's first and last bar, so layout and
 playback cannot disagree about where a group ends. The last ending, after the group's
 close, keeps a bracket of its own and now closes with a hook too (`multi_staff.*.svg`
-goldens updated for that one line). Checked on `holywars.gp` in the PDF render: ending 1
-runs from bar 105 across the page breaks to the repeat at 117, ending 2 covers bar 118.
+goldens updated for that one line).
 
-The owner's first reference recordings (DI and Quad Cortex reamps, outside the repo) were
+The maintainer's first reference recordings (DI and hardware-modeller reamps, outside the repo) were
 analysed: the DI is clean (-88 dBFS floor, no gate, dynamics apart); the clean reamp clips
-and the preset has a gate; 04 and 05 stopped early (a playback stop on the owner's Windows
+and the preset has a gate; 04 and 05 stopped early (a playback stop on the maintainer's Windows
 machine, not reproduced here: the headless app played 04 through bar 18, and offline
 renders at every rate and buffer size play through). A preview (the DI through
-GuitarScore's own amp and cab, and the same with an EQ matched to the Quad Cortex) showed
+GuitarScore's own amp and cab, and the same with an EQ matched to the modeller) showed
 the amp and cab are good enough; the strings were the gap.
 
 The string model was then fitted to the DI (see `docs/guitar-modelling.md`, "Fitted to the
@@ -6799,7 +6786,7 @@ Sound chain window's String tab has the two new knobs; the browser's wire format
 them. Three palm-mute tests asked for the old, too short and dark mute and now ask for the
 measured one.
 
-2026-11-22: the owner heard the mids still off. The DI's losses stop rising above about
+2026-11-22: the maintainer heard the mids still off. The DI's losses stop rising above about
 1.5 kHz, the model's kept rising (its top died 2-3 times too fast). New knob `treble_corner`
 (a one-section shelf as the ringing string's loss filter; 0 the old lowpass, which the other
 guitars keep), fitted at 1120 Hz with the brilliance at 2.7 s; the decay per band is now
@@ -6807,29 +6794,29 @@ within about 1 dB/s of the DI's. Three tests were loosened to the measured range
 palm mute's highs against an open note, the palm-mute knob's darkness steps).
 
 
-2026-11-22: the chugs. Against the owner's Quad Cortex on the same DI, GuitarScore's
+2026-11-22: the chugs. Against a hardware modeller on the same DI, GuitarScore's
 high-gain chain was 6-7 dB short at 60-100 Hz on palm mutes and right on chords: the amp's
 Lead voice cut its input at 160 Hz, which left a palm-muted low E little to drive. Now 90 Hz
 (see `docs/guitar-modelling.md`, "The chugs"). The modelled palm mute's highs still ring too
 long; that needs a steeper loss filter (constants alone were tried and dropped).
 
 2026-11-22: the steep palm shelf. The palm mute's loss filter is a second-order shelf
-(`SteepShelf`), fitted to the owner's single palm-muted notes. A fit to the chugs (softer,
-stronger strike) matched the dry DI better but was further from the Quad Cortex through the
+(`SteepShelf`), fitted to the maintainer's single palm-muted notes. A fit to the chugs (softer,
+stronger strike) matched the dry DI better but was further from the modeller through the
 amp, and was dropped. Most of the chugs' missing bass was the level: the DI came in 8 dB
 hotter than the preset's level (the amps' calibration, kept); the comparison tones set the
 string level to 0.88. Still missing: the DI's other strings ringing along and the thump
 below the note.
 
-2026-11-22: the palm mute fitted to how the chugs fade. On the owner's DI a chug's
+2026-11-22: the palm mute fitted to how the chugs fade. On the maintainer's DI a chug's
 fundamental holds and its harmonics fade one after the other; the model's fundamental fell
 three times too fast and its harmonics vanished at once. Fitted to the band envelopes the
 palm's shelf is first order again (the steep one fitted much worse), keeps about 6
 harmonics, its fundamental rings 3.5 s, and the palm-muted strike is darker. Through the
-amp the chugs' shape is closer to the DI's but 2-3 dB lighter in the bass; the owner found
+amp the chugs' shape is closer to the DI's but 2-3 dB lighter in the bass; the maintainer found
 it better by ear (see `docs/guitar-modelling.md`).
 
-2026-11-22: the palm-muted hit's thud. The single-note chugs lacked "oomph" (owner): the
+2026-11-22: the palm-muted hit's thud. The single-note chugs lacked "oomph" (maintainer): the
 DI's hit is a low-mid thud, some 8 dB over the note's body at 100-600 Hz for about 15 ms,
 the model's was thin and bright. A palm-muted pick on an electric now adds a 1.7 ms push
 to what the pickup hears and strikes darker; through the high-gain amp the chugs come
@@ -6837,7 +6824,7 @@ closer to the DI's (bars 27-28 2.6 dB rms against 3.2, the bass -1.9 dB against 
 
 ## 2026-11-22: a track's pan after solo and unsolo
 
-Owner report: a guitar panned right came back hard left after it was soloed and unsoloed.
+Maintainer report: a guitar panned right came back hard left after it was soloed and unsoloed.
 Solo rebuilds the sequence with only the soloed tracks, and a track's MIDI channel is its
 *position* in that sequence (the soloed guitar moves from channel 2 to 0), while the
 mixer's strips are keyed by song track and do not exist yet for the new sequence when the
@@ -6855,7 +6842,7 @@ unsolo: both keep their pan; without the fix the guitar reads 0). `cargo xtask c
 
 ## 2026-11-22: the practice view's opening hint and its corner menu
 
-Owner's look: the "Tap a bar to start there · tap another to loop" pill was unnecessary,
+Maintainer's look: the "Tap a bar to start there · tap another to loop" pill was unnecessary,
 the "⋯" menu in the header's corner should not be needed, and the drawer's icons can be
 smaller.
 
@@ -6872,10 +6859,10 @@ smaller.
   24 pt.
 - Checked at phone (390 × 844, open and shut), sideways phone (844 × 390) and tablet
   (1180 × 820) sizes with temporary `egui_kittest` snapshots (not committed; practice
-  snapshots still await the owner's approval). `cargo xtask ci` and
+  snapshots still await the maintainer's approval). `cargo xtask ci` and
   `cargo xtask web --smoke` pass.
 
-2026-11-22, owner's second look at the drawer: the first tile row (loop, speed, trainer)
+2026-11-22, maintainer's second look at the drawer: the first tile row (loop, speed, trainer)
 sat a little right of the five-tile rows under it, because its row width counted one gap
 between its three *tiles* instead of the four inside its speed tile's three columns. A
 row's width now counts every column and the gaps inside spans, so the columns line up
@@ -6883,7 +6870,7 @@ again. Added a printer tile to the last row: it asks for a file and writes the P
 (printed score), as File › Export › PDF does. Checked at a phone's width with a temporary
 snapshot (not committed); `cargo xtask ci` and `cargo xtask web --smoke` pass.
 
-2026-11-22: the clicked tone is the marked one. Owner report: a saved tone clicked in the
+2026-11-22: the clicked tone is the marked one. Maintainer report: a saved tone clicked in the
 track panel often was not highlighted. Two causes: a saved tone from before the newer string
 knobs (inharmonicity, fretted sustain, treble corner) plays with its kind's values for them,
 but the picker compared the file's empty ones, so it matched nothing ("Unsaved tone"); and
@@ -6897,7 +6884,7 @@ fretted sustain, treble corner or a pickup gets its kind's values when the setti
 the tone keeps its sound when the kind's defaults are fitted again. (`cargo xtask tones
 programs` already showed every imported tone's saved tone as changed before this.)
 
-2026-11-22: the chords refit. With H the chugs convinced the owner, the chords had "too
+2026-11-22: the chords refit. With H the chugs convinced the maintainer, the chords had "too
 many highs". H's chords are G's, its ring matches the DI through the same chain; its
 strike did not: thin (6-9 dB short in the bass in the first 50 ms) and fizzy (2-9 dB
 bright above 500 Hz, 15-30 through the clean amp), and its ring died too soon. Only the
@@ -6915,17 +6902,17 @@ preview-fitted/ I and tone files "Refit X" outside the repo (see `docs/guitar-mo
 beat 1 of every other bar, damped on beat 3 of the next): single notes with the fingers
 (p, mf, ff), pick and palm mute, lines (8ths, 16ths, a scale, dead notes; fingers and
 pick), techniques (slides, hammer-on and pull-off, vibrato, natural harmonics, slap and
-pop) and coupling; plus a riff of the owner's. `docs/reference-recordings.md` says how to record them (DI only).
+pop) and coupling; plus a riff of the maintainer's. `docs/reference-recordings.md` says how to record them (DI only).
 
 2026-11-23: tapping, slap and pop in GP7 files. The GP7 reader ignored them and the
 writer never wrote them, so a song with them could not be saved as .gp without losing
 them (the save asked first, the CLI refused), and opening a .gp file lost them without
 a word. Guitar Pro marks them as beat properties (`Tapped`, `Slapped`, `Popped`); they
 are read and written there (a first version put them on the notes, where Guitar Pro does
-not look: found by comparing the owner's files before and after a save).
+not look: found by comparing the maintainer's files before and after a save).
 
-2026-11-23: a Guitar Pro sound picks its tone by its instrument. Owner report: in a song
-from Guitar Pro (the owner's "The Shelter") every guitar started on the same tone. The
+2026-11-23: a Guitar Pro sound picks its tone by its instrument. Maintainer report: in a song
+from Guitar Pro (a band song) every guitar started on the same tone. The
 file keeps program 27 (clean electric) on all seven guitars, whatever sound each was
 given (Distortion, Lead, Fuzz, Clean Strat, Steel Guitar...), and the tone library maps
 no Guitar Pro sound yet, so each fell back to program 27's tone. Now a sound the library
@@ -6935,11 +6922,11 @@ bass 34, Crunch Bass 38, Slap Bass 36, ...); a mapping still wins, `tones rse` s
 which. Still open: the kind of string follows the program, so a Steel Guitar sound on
 program 27 plays electric strings.
 
-2026-11-23: a dark score tile in the practice view's drawer (owner's wish): a crescent
+2026-11-23: a dark score tile in the practice view's drawer (maintainer's wish): a crescent
 moon, lit while the score page is dark; a tap switches the page between light and dark,
 as the View menu does. It sits in the last row, beside the browser's own tiles.
 
-2026-11-23: a compact mixer for the practice view on a small screen (owner's wish).
+2026-11-23: a compact mixer for the practice view on a small screen (maintainer's wish).
 Below the width where the drawer floats, the strips are 96 points wide instead of 140:
 the fader has no meter scale, and the top row holds only the pan knob and a Sends button
 whose popup shows the whole row (pan, reverb, chorus, comp, a kit's room). The full
@@ -6958,7 +6945,7 @@ names the right family, a Leland PDF embeds both subsets, the settings choice is
 Still open: a font's glyphs in the palette tiles stay Bravura; no per-document font (it is
 an app setting).
 
-2026-11-24: the music font moved to Settings › Page layout (owner's wish), under the page
+2026-11-24: the music font moved to Settings › Page layout (maintainer's wish), under the page
 fields and beside the preview, which shows the chosen font at once. It stays the app's
 setting: it applies at once and to every song (Apply and Revert leave it alone), as the tab
 says. The Editor tab's copy and its wrong note ("the older parts of a score always keep their
@@ -6966,7 +6953,7 @@ layout") are gone.
 
 ## 2026-11-24 — Notation clashes: high notes, ties after a line break, accidentals, section frames
 
-On the music-fonts branch, four layout fixes the owner found in their scores:
+On the music-fonts branch, four layout fixes the maintainer found in their scores:
 - The rows of marks above a system (section names, endings, tempo, beat text, beat
   effects) move up when the notes reach higher than the room the rows always kept
   (`Rows::lifted`): only the excess, with half a space of clearance. A system without rows
@@ -6981,7 +6968,7 @@ On the music-fonts branch, four layout fixes the owner found in their scores:
 - Section frames are measured with Noto Sans Bold's own advances
   (`pdf::bold_text_width`) instead of an average letter width, so the frame fits the name.
 
-The music font cards no longer have a description (the owner found "lighter" for Leland
+The music font cards no longer have a description (the maintainer found "lighter" for Leland
 misleading); they show the name and a glyph sample.
 
 Goldens and app snapshots were regenerated: they move because systems with high notes are
@@ -6992,7 +6979,7 @@ label stands) goes 1.4 spaces higher, above the arrow and its label, and the gap
 notation and tab (or the rows over a tab-only staff) makes room for it. Vibrato strokes are
 bolder (0.22 spaces, as thick as the SMuFL wiggles; other lines stay 0.15).
 
-Tuplets (the owner's Ballad, "Gerrit Solo" bars 78 and 80): a tuplet group ends at a note
+Tuplets (a band song's solo, bars 78 and 80): a tuplet group ends at a note
 outside it (the notation staff skipped such notes and joined two triplets across a quarter)
 and once it is whole: its written lengths make `enters` of one of its notes
 (`notation::tuplet_groups`, shared by notation and tab), so twelve sixteenth triplets are
@@ -7008,7 +6995,7 @@ key a save loses has a verdict in `gscore-io/src/audit.rs`: rebuilt by Guitar Pr
 note's pitch copies, stem directions, default pickup values, a drum kit's notation table,
 empty lyrics lines, tuning and capo written on the track as Guitar Pro 6 does) or a known
 loss still to fix. `cargo xtask corpus` runs it over `testdata/` and `corpus/` and fails on
-a loss without a verdict; a test does the same for the test files. Over the owner's 69
+a loss without a verdict; a test does the same for the test files. Over the maintainer's 69
 files: 85 known losses, among them dead notes (written as `Dead`, Guitar Pro reads
 `Muted`), tapping (a note property in Guitar Pro), the flags of bends and harmonics, the
 note a hammer-on goes to, dynamics (Guitar Pro writes one on every beat), hairpins, wah,
@@ -7027,8 +7014,8 @@ on the notes (as Guitar Pro writes it), a section's letter, hairpins, wah, wah v
 held or flat whammy and a rasgueado's pattern (kept on the beat as written, `GpifBeatKept`),
 tempo changes inside a bar (on the beat that starts there, as GP3-5 keep them; playback
 already plays them; one at a bar's very end becomes the next bar's tempo), a rest's dynamic,
-and the typed lyrics of every track, not only the lyric track's. Over the owner's 69 files 64
-kinds of loss are left; `docs/save-audit-handover.md` lists them with an approach for each,
+and the typed lyrics of every track, not only the lyric track's. Over the maintainer's 69 files 64
+kinds of loss are left; the save-audit handover listed them with an approach for each,
 for whoever continues.
 
 2026-11-24: the save audit's kept-verbatim losses. A track's sound changing during the song
@@ -7039,9 +7026,9 @@ bypassed automations and automation points, so a master volume change mid-song a
 bar-0 value both survive), GP8's audio tracks, its score views, the page header and footer
 templates, the words-and-music credit, each track's systems layout (an empty one included),
 the channel strip's bypassed automations and the tempo's name are kept or written back.
-Over the owner's 59 band files the audit now reports 36 known losses (from 52) and the
+Over the maintainer's 59 band files the audit now reports 36 known losses (from 52) and the
 test files 28 (from 46), with no unexplained loss. `docs/guitarpro.md` change 52 has the
-code; `docs/save-audit-handover.md` marks what is done.
+code; the save-audit handover marked what was done.
 
 2026-11-24: the save audit reaches zero. The staff block is written for every track (tuning,
 capo and fret count from the model; a partial capo, a tuning's flats, instrument, label
@@ -7049,11 +7036,11 @@ visibility, name and the whole chord and diagram libraries kept as written), not
 their own Guitar Pro properties and the file's tie origin, a zero `Bended` marker stays a
 zero bend that plays and draws as none, a fermata keeps its length, a tempo automation at a
 bar's very end is kept, and a grace beat carrying a variation is no longer folded into the
-next note. Over the owner's 59 band files and the 6 test files the audit now reports no
+next note. Over the maintainer's 59 band files and the 6 test files the audit now reports no
 loss at all: 0 unexplained, 0 known (from 64 kinds). `docs/guitarpro.md` change 53 has the
 code. What a save writes that Guitar Pro should be checked against: the staff block for a
 one-staff track, the staff-level chord library beside the track-level collection beats use,
-and the end-of-bar tempo. `docs/save-audit-handover.md` lists the few items still worth a
+and the end-of-bar tempo. `docs/gaps.md` lists the few items still worth a
 look.
 
 2026-11-24 (review): two save details that could go wrong after an edit, fixed.
@@ -7072,7 +7059,7 @@ the 59 band files and the test files: 0 unexplained, 0 known.
 
 ## 2026-11-04 — No sound from the AppImage on Arch: libasound no longer bundled
 
-- The owner's `v0.1.0-rc.0` AppImage printed `Cannot open shared library
+- The maintainer's `v0.1.0-rc.0` AppImage printed `Cannot open shared library
   libasound_module_pcm_pipewire.so (/usr/lib/x86_64-linux-gnu/alsa-lib/...)` at start.
   The release workflow copied the build runner's (Ubuntu's) `libasound.so.2` into the
   AppImage, and that library looks for ALSA plugins in Ubuntu's folder. On Arch the
@@ -7084,7 +7071,7 @@ the 59 band files and the test files: 0 unexplained, 0 known.
   every desktop Linux has `libasound.so.2`), and the build fails if it ends up in the
   AppImage again. It was the only bundled library.
 - The SoundFont in Settings was `/usr/share/soundfonts/FluidR3_GM.sf2` because the
-  owner's settings name it; the bundled `FluidR3_GM.sf2` is in the AppImage beside the
+  maintainer's settings name it; the bundled `FluidR3_GM.sf2` is in the AppImage beside the
   program.
 - Open: a new pre-release to confirm sound from the AppImage on Arch (and Ubuntu, Fedora).
 
@@ -7093,14 +7080,14 @@ the 59 band files and the test files: 0 unexplained, 0 known.
 The rows above a system (section names, endings, tempo, beat text) are lifted by what reaches
 above the top staff; that reach now counts two more things. Over a tab without notation, the
 marks in the tab's lanes: a vibrato, trill or whammy line, a bend's arrow and label, and a
-vibrato over a bend (`MeasureLayout::tab_lane_reach`); the owner's Ballad, "Gerrit Solo"
+vibrato over a bend (`MeasureLayout::tab_lane_reach`); a band song's solo
 bar 77, had its vibrato through the "Solo" frame. With notation, a tuplet's bracket and
 number above the notes (`MeasureLayout::tuplet_reach`, which mirrors how tuplets are drawn:
 a group beamed on its own with its stems down has its number under the beam and needs no
 room above). Over a tab with beat effects, the rows already start above the beat lane, so
 only marks reaching beyond that lift them.
 
-Branches checked on the owner's question: `fix/recovery-scan-race` and `fix/windows-exe-icon`
+Branches checked on the maintainer's question: `fix/recovery-scan-race` and `fix/windows-exe-icon`
 are in main (cherry-picked). `fix-appimage-alsa` (stop bundling Ubuntu's libasound, which
 leaves the AppImage silent on Arch) and `fix/old-gp-signatures` (GP3-5 measures keep their
 time and key signature; main still shows a 6/8 GP5 file as 4/4, its test fails on main) are
@@ -7143,9 +7130,8 @@ into the same space, and the other notes' dots ran into the moved head.
 
 ## 2026-11-25 — No more "cannot be kept" alerts saving old files as GP7
 
-The owner's users saw the save check's alert ("Some of the song cannot be kept") when saving
-a tab. Over every GP3, GP4 and GP5 file on the owner's machine (Dropbox, Downloads, band
-folder) a GP7 save now reports no difference; before, four things showed up:
+The maintainer's users saw the save check's alert ("Some of the song cannot be kept") when saving
+a tab. Over every GP3, GP4 and GP5 file on a test machine a GP7 save now reports no difference; before, four things showed up:
 - Notes ending in an empty line lost it: the GP7 reader split the notices with `lines()`,
   which drops a last empty line. It splits on `\n` now. The check ignores empty lines at
   the very end (a single empty line is stored as no notes in GP7).
@@ -7164,12 +7150,12 @@ Save audit over the band files and test files: still 0 unexplained, 0 known.
 
 Later: the "All strings" step moved out of its own row into the tuning dialog's empty right
 side: a thin bracket over the string rows (a tick at each string) with an up chevron above
-and a down chevron below, "All strings / a semitone" between them (owner's wish: more
+and a down chevron below, "All strings / a semitone" between them (maintainer's wish: more
 visual, less like the per-string steppers).
 
 ## 2026-11-25 — Drum notation: heads on one place, typed sound numbers, no naturals
 
-From the owner's drum tabs:
+From the maintainer's drum tabs:
 - Typing a drum's number: a second digit only made a two-digit number up to the staff's
   fret count, 24 on a drum kit too, so only numbers starting with 1 or 2 could be typed.
   On a drum staff the limit is 99 (the number is the sound, not a fret).
@@ -7230,24 +7216,24 @@ at the next play falls back to the default with a notice. Changing it stops the 
 synthesizer, as changing the sample rate does.
 
 On Linux, cpal's ALSA host listed 31 entries on a test machine (resampler and mixing
-plugins, each card as `hw`, `plughw`, `sysdefault`...). With the owner's approval cpal's
+plugins, each card as `hw`, `plughw`, `sysdefault`...). With the maintainer's approval cpal's
 `pulseaudio` feature is on (Linux only; the `pulseaudio` crate, MIT, pure Rust): the list
 then has the real outputs (speakers, HDMI, Bluetooth), by name. Without a
 PulseAudio or PipeWire server the ALSA list is filtered (no plugins, no raw `hw` names).
 The default output deliberately stays on ALSA: with the feature built in, cpal's own
 `default_host()` would switch everyone to PulseAudio. Checked here: every listed device
 reopens by its id, and a synthesizer stream runs on the PulseAudio speaker (48 kHz, no
-error). Not heard: the owner's ear is the check.
+error). Not heard: the maintainer's ear is the check.
 ## 2026-11-26 — The page layout tab no longer grows the settings window
 
-Owner: the Page layout tab made the settings window taller instead of scrolling. It was
+Maintainer: the Page layout tab made the settings window taller instead of scrolling. It was
 the one tab outside a scroll area (its fields, preview, music fonts and buttons), and a
 resizable egui window grows to fit what it holds. Its contents now scroll in the room
 above the buttons (Apply, Revert, Guitar Pro defaults, Done), as the Song tab's do. A test
 compares the Done button on both tabs: 44 points lower on the page tab before the fix.
 ## 2026-11-26 — The page layout preview shows the score as it prints
 
-Owner: multi-rest bars were missing from the print preview (the Page layout tab's
+Maintainer: multi-rest bars were missing from the print preview (the Page layout tab's
 preview), which should look exactly like the score in the app. The preview laid out the
 shown track alone with the base options, so the view's choices were lost: multi-bar
 rests, the chosen score view's tracks and staves, hidden empty staves. The PDF export
@@ -7285,7 +7271,7 @@ panicking drawing shows its notice and the next frame draws.
 
 ## 2026-11-26 — M24 step 1: hosting a CLAP effect, headless
 
-M24 is the current milestone (owner). The owner approved `unsafe` for plugin hosting in
+M24 is the current milestone (maintainer). The maintainer approved `unsafe` for plugin hosting in
 one isolated crate, and the clack crates (now on crates.io). Plugin editors are in again,
 as floating windows of the host process (X11 through XWayland on Linux). Design note:
 `docs/plugin-hosting.md`.
@@ -7334,11 +7320,11 @@ parameter view, the blob with the tone, latency made up, offline WAV export).
   in `block_symbols.png`. Looked at offscreen with Dragonfly Room Reverb: list of the four
   Dragonfly reverbs, then 17 parameters.
 - Open: latency compensation, WAV export, the master, buses and drum parts, the plugin's
-  own value texts, and the owner's look and listen.
+  own value texts, and the maintainer's look and listen.
 
 ## 2026-11-27 — M24: plugin latency made up; box names fit
 
-- **Box names** (owner: the text did not fit the box): titles and details on the Sound
+- **Box names** (maintainer: the text did not fit the box): titles and details on the Sound
   chain board are cut to the box's drawn width instead of a character count, and a
   plugin's box leaves out a leading brand word its id names ("Room Reverb"). Snapshots
   changed only in the first box's second line.
@@ -7374,7 +7360,7 @@ parameter view, the blob with the tone, latency made up, offline WAV export).
 
 ## 2026-11-27 — M24 step 4: a plugin's own editor in a floating window
 
-Owner: plugin editors are needed before testing, and VST3. Dragonfly and LSP both offer a
+Maintainer: plugin editors are needed before testing, and VST3. Dragonfly and LSP both offer a
 floating X11 editor of their own, so GuitarScore draws none: the host asks for it and keeps
 it alive with the timers and file descriptors the plugin registers (`editor.rs`; host
 handlers in `host.rs`). The host process now has a reader, a main and an audio thread
@@ -7382,17 +7368,17 @@ handlers in `host.rs`). The host process now has a reader, a main and an audio t
 `State`. The editor's settings come back once a second when they changed, and on closing;
 the app writes them into the tone (one undo step) without making the chain again
 (`Playback::accept_plugin_state`). The Plugin block has Open/Close editor. Tested: a plugin
-without an editor answers why; the rest needs a display (owner).
+without an editor answers why; the rest needs a display (maintainer).
 VST3 decided: `vst3` bindings + own host code, its unsafe in the VST3 module.
 
-## 2026-11-28 — M22: the bass strings fitted to the owner's bass
+## 2026-11-28 — M22: the bass strings fitted to the maintainer's bass
 
-The owner's bass reference recordings (a five-string bass, DI and clean reamps, outside the
+The maintainer's bass reference recordings (a five-string bass, DI and clean reamps, outside the
 repo) were checked: all five tabs complete and on the click, the low B's passes added,
 floor -88 dBFS, no gate, no clipping, tuning within about ±12 cents. The bass preset was
 fitted to the 45 single notes (see `docs/guitar-modelling.md`, "The bass fitted"): the old
 preset's highs died 5-10 times too fast above 400 Hz; now each band decays within a few
-dB/s of the DI's. New knobs: a second pickup and its blend (both on, as the owner plays),
+dB/s of the DI's. New knobs: a second pickup and its blend (both on, as the maintainer plays),
 and fixed spots (the pick and the pickups stay put as frets shorten the string). Two fixes
 for every string: the strike now covers the loop's whole period (it was squeezed into the
 delay line's part, which filled in the pick position's nodes), and the stiffness search
@@ -7414,7 +7400,7 @@ tones on a bass track: each is marked and plays its own chain.
 
 ## 2026-11-28 — The bass refitted to its spectrum, a Bass amp voice, a picked bass tone
 
-The owner found the fitted bass thin and artificial. Measured against the DI (third-octave
+The maintainer found the fitted bass thin and artificial. Measured against the DI (third-octave
 levels over the lines and single-note tabs): the strings were 4-13 dB short from 80 to
 315 Hz and 6-12 dB too hot from 1.6 to 10 kHz (the first fit weighted the decays). Refitted
 on the levels with the decays kept: tone 1495 Hz without a peak, low cut 70 Hz, pick 0.134,
@@ -7422,21 +7408,21 @@ pickups 0.077 and 0.299, hardness 0.58, softness 0.64; the lines tab's error per
 2.3 dB. The pick spot no longer matches the measured 0.197: it shapes the spectrum.
 
 New amp voice **Bass** (one stage, no tight cut to speak of, a little push at 90 Hz, gain
-0 to 30 dB, its drive mostly taken back at the output). The owner's Quad Cortex bass preset
+0 to 30 dB, its drive mostly taken back at the output). A hardware modeller's bass amp preset
 was measured with the sweeps: linear over the DI's whole range (soft and hard notes get the
 same gain), clipping from about -20 dBFS peak in; the Bass voice at half gain starts near
--15 dBFS from the strings, which come in about 5 dB hotter than the DI. The owner's clean
+-15 dBFS from the strings, which come in about 5 dB hotter than the DI. The maintainer's clean
 bass tone is now this amp plus a cab response worked out so that the two together equal the
 measured amp and cab: against the real reamps within about 1 dB in every band.
 
 A picked tone fitted to the picked notes and palm mutes of tab 02 (outside the repo, as a
 saved tone): hardness 0.97, softness 0.35, pick 0.115, palm mute 0.36, palm bridge 0.31;
 error per band ringing 3.2 to 2.5 dB (attacks 3.2 to 1.9), palm mutes 3.6 to 2.1. The
-amp editor's snapshot (a fourth voice) waits for the owner's look.
+amp editor's snapshot (a fourth voice) waits for the maintainer's look.
 
 ## 2026-11-28 — Recorded plucks (commuted synthesis), engine side
 
-The owner's verdict on the modelled strings: the pluck sounds like noise exciting a string,
+The maintainer's verdict on the modelled strings: the pluck sounds like noise exciting a string,
 not like a pick or a finger; a real note has a build-up, a metallic pick attack and a
 non-metallic decay. Prototype, offline first: a real DI note divided by the string's own
 response (measured with a strong click) leaves the pluck that set the real string going;
@@ -7444,7 +7430,7 @@ the model is then struck with it instead of the computed shape and noise. Split 
 the part the string rings with (below about 1.2 kHz, where the model's overtones sit where
 the real ones do) goes into the loop; the rest of the real attack (the pick's own sound,
 the transient, 40 ms of build-up before the note) is heard once beside the string. The
-owner found both a note's own pluck and a pluck carried from the open string to frets 5
+maintainer found both a note's own pluck and a pluck carried from the open string to frets 5
 and 12 convincing (listening files outside the repo).
 
 Engine: `StringVoice::pluck_recorded(frequency, amplitude, excitation, direct)`. Two fixes
@@ -7458,8 +7444,8 @@ computed pluck stops it. Not yet in playback: the plucks themselves, chosen per 
 
 ## 2026-11-28 — Recorded plucks in playback
 
-The owner found the prototype convincing on the bass and the electric ("as soon as the
-amp starts, we're good"), and approved shipping the plucks. Now in playback
+The prototype was found convincing on the bass and the electric, through an amp above all,
+and the plucks were approved for shipping. Now in playback
 (`docs/guitar-modelling.md`, "Recorded plucks"): three sets made from the recordings by
 the `plucks` example, embedded (1.2 MB); a string model's pluck style (recorded fingers,
 recorded pick or computed; the bass preset plucks with the fingers, the electric with a
@@ -7499,7 +7485,7 @@ saved sounds get their kind's style.
   18 GP3, 23 GP4, 49 GP5, 36 GPX, 50 GP7 and 50 GP8 files. Every one opens and saves as
   GP7 with no song difference (`gscore-cli convert`); the GP7 and GP8 files also match
   their original `score.gpif` element for element (`gscore-cli audit`: 0 new losses, 0
-  known losses). The owner's `testdata/basic` files round trip in their own formats too.
+  known losses). The maintainer's `testdata/basic` files round trip in their own formats too.
 - Files that could not open before: GP8's empty `<PrimaryChannel />` (two files), GP8's
   `<Name>` between a staff's properties (the whole file failed as a duplicate `Property`
   field), a fractional note string in a damaged GP8 file, GP3's old-format chords (wrong
@@ -7538,11 +7524,11 @@ saved sounds get their kind's style.
   won over an edit; only what no beat can take is kept verbatim now. An unknown element
   inside `<Properties>` no longer makes a file unreadable. Tests for all three, and for
   the shape properties themselves (they had none).
-- Rechecked after the fixes: `gscore-cli audit` on the corpus's GP7/GP8 files, the owner's
+- Rechecked after the fixes: `gscore-cli audit` on the corpus's GP7/GP8 files, the maintainer's
   testdata and the band files (165 files): 0 losses; all 243 corpus and testdata files
   convert to GP7 without a song difference.
 
-## 2026-11-28 — M22: the acoustic fitted to the owner's recordings
+## 2026-11-28 — M22: the acoustic fitted to the maintainer's recordings
 
 - Recordings `acoustic1` (outside the repo) checked: all eight tabs, pickup and microphone
   sample-aligned, no clipping or gate; pickup floor -73 dBFS; one note missing (01, high E
@@ -7560,12 +7546,12 @@ saved sounds get their kind's style.
 - Fixed: the `plucks` example's measuring click was silenced by the pluck fade-in, so
   regenerated sets came out near silent; committed sets unaffected.
 - Open: chords' highs die 10-20 dB early after 2 s (string coupling); the air-borne pick
-  noise above 4 kHz; the owner's ear on `preview-acoustic`. Details in
+  noise above 4 kHz; the maintainer's ear on `preview-acoustic`. Details in
   `docs/guitar-modelling.md`.
 
 ## 2026-11-28 — M22: acoustic plucks brighter, strums lifted
 
-- Owner: C (recorded plucks + fitted strings + measured body) far better than before;
+- Maintainer: C (recorded plucks + fitted strings + measured body) far better than before;
   single notes good, chords and strums too dull. Measured: carried plucks (frets 1-3) and
   dynamics are not the cause; string coupling is worth 2-3 dB late; the model's strums had
   the real top but 5-7 dB more body. Recorded plucks get a `lift` (high shelf at 2 kHz):
@@ -7577,7 +7563,7 @@ saved sounds get their kind's style.
 ## 2026-11-28 — M22: the acoustic's stroke air
 
 - Each brush stroke on a steel track whose chain plays "Miked acoustic" brings recorded
-  air: what the owner's microphone heard of a strum beyond what the pickup explains, above
+  air: what the maintainer's microphone heard of a strum beyond what the pickup explains, above
   1.5 kHz, 16 clips (8 down, 8 up), kept divided by the measured body so the Cab block
   restores it. `StrokeAir` (file "GSAR"), `StringVoice::add_air`, `Chain::hears_air`,
   `SynthEngine::set_chain` tells the strings. Strumming through the engine within about
@@ -7601,7 +7587,7 @@ saved sounds get their kind's style.
 
 ## 2026-11-28 — M22: acoustic strumming without rattling takes
 
-- Owner: notes and chords great, strumming like paper between the strings, rustling.
+- Maintainer: notes and chords great, strumming like paper between the strings, rustling.
   Strums leave out takes whose attack is more than 8 dB brighter than the set's median
   (`RecordedPluck::attack_top`); the stroke air is the recorded residual with its phase,
   only its pitched lines flattened (noise synthesis had made the clicks hiss).
@@ -7613,7 +7599,7 @@ saved sounds get their kind's style.
   fitted acoustic: the fitted steel strings with recorded picked plucks; Cab "Miked
   acoustic" with its low cut at 60 Hz (the string block's low cut does not act on
   recorded plucks); EQ -3.5 dB at 220 Hz, -2.8 dB at 1020 Hz, +2.5 dB high shelf at
-  4 kHz (the owner's); Compressor attack 0.05 ms, release 300 ms, mix 0.9, ratio 4,
+  4 kHz (the maintainer's); Compressor attack 0.05 ms, release 300 ms, mix 0.9, ratio 4,
   input -12 dB. Levelled with `cargo xtask tones normalize --tone` (string level 0.6,
   output +1.4 dB); the other tones' levels untouched (the import writes their newer
   fields as nulls, which read as before).
@@ -7707,14 +7693,14 @@ saved sounds get their kind's style.
 
 ## 2026-11-29 — Mix balance: built-in tones, dynamics and drum bus levelled for 0 dB
 
-- Owner: with every track at 0 dB, gain guitars were far too loud, the drums too quiet, the
+- Maintainer: with every track at 0 dB, gain guitars were far too loud, the drums too quiet, the
   whole mix too quiet, and the bass's mf/f steps too big. New `cargo xtask tones mix
   SONG...`: renders each track alone as a fresh machine plays it (built-in tones, drum
   parts, room, buses; every track at 0 dB), then the whole mix, and prints the integrated
-  loudness (ITU-R BS.1770, LUFS) and peak. On the owner's band songs before: distorted
+  loudness (ITU-R BS.1770, LUFS) and peak. On the maintainer's band songs before: distorted
   guitars -20 to -21 LUFS, bass -24 to -26, drums -28 to -38 (peaking at -9 dBFS), mix
   -19 to -22.
-- The built-in electric and bass tones were still the owner's old saved presets' string
+- The built-in electric and bass tones were still the maintainer's old saved presets' string
   sounds (only their pluck fell back to the recordings; the basses had no pickup and a
   4.1 kHz tone). They now play the fitted kind sounds (recorded plucks); Clean Single Coil
   keeps a single coil (middle), Warm Jazz a neck humbucker, Muted Overdriven Guitar its
@@ -7740,7 +7726,7 @@ saved sounds get their kind's style.
 - After, whole songs: guitars -19.7 to -22 LUFS whatever their gain, bass -20, drums
   about -18 to -20, mix -12 to -14. Snapshots regenerated (drum strip's stomp box shows
   the compressor; the strings window of Clean Single Coil shows its pickup).
-- Next (owner): an opto-style compressor (LA-3A kind) for bass and drum glue, and an
+- Next (maintainer): an opto-style compressor (LA-3A kind) for bass and drum glue, and an
   SSL-style bus compressor on the master, so the mix can be loud without the safety
   limiter.
 
@@ -7757,7 +7743,7 @@ saved sounds get their kind's style.
 - Settings: `comp_model`, `comp_limit`, `comp_threshold_db`, `bus_ratio`, `bus_attack`,
   `bus_release` on a block. Sound wire format GSS2 (the compressor's new knobs).
 - Defaults: the drum bus is a GB-4 (4:1, threshold -24 dBFS, 10 ms, Auto, +3 dB make-up,
-  +3 dB output; kits measure -18.3 to -21 LUFS in the owner's songs, was -19.5 to -22
+  +3 dB output; kits measure -18.3 to -21 LUFS in the maintainer's songs, was -19.5 to -22
   with the CA-76). The master has a GB-4 at 2:1, threshold -14 dBFS, 30 ms, Auto, +2 dB
   (was empty). Round Acoustic, Clean Finger, Smooth Fretless, Driven and Deep Round run an
   OC-3 (Peak Reduction +10 dB) instead of the CA-76, levelled again to -20 LUFS; Pick,
@@ -7807,7 +7793,7 @@ saved sounds get their kind's style.
 
 - With the guitars, bass and drums levelled (and the master's GB-4), the tracks the
   SoundFont plays were hard to hear: a vocal line ("Voice Oohs") measured as loud as one
-  distorted guitar, and is masked at that level in the same range; in the owner's songs
+  distorted guitar, and is masked at that level in the same range; in the maintainer's songs
   the vocals came out at -22 to -25 LUFS beside guitars at -20.
 - A SoundFont track (not a drum kit) without a tone of its own now runs its program's
   built-in chain (`default_soundfont_chain`): an OC-3 that evens out its written dynamics,
@@ -7824,21 +7810,21 @@ saved sounds get their kind's style.
 
 ## 2026-11-29 — Acoustic: no pick noise on single notes, no 4 kHz shelf
 
-- Owner on "True Colors" (a fingerpicked acoustic at mp and p): a rattling "shh shh" and
+- On a fingerpicked acoustic song at mp and p: a rattling "shh shh" and
   very loud harmonics. Measured on the track rendered alone: the single notes' recorded
   pick-noise clips (`air.rs`'s single-note residuals) were most of the band above 4 kHz
   (without them it fell 12 dB); partials 13-16 (4.3-5.6 kHz) stood 8-9 dB over the ones
   below and rang about 5 s, two of them beating (a B-string F every 1.2 s).
 - A single note no longer plays a pick-noise clip (a strum keeps its stroke's);
   "Steel Fingerpicked" (program 25) has no +2.5 dB shelf at 4 kHz any more, levelled again
-  (output +4.7 dB). The owner chose this from a listening set (variant F). The owner's
+  (output +4.7 dB). The maintainer chose this from a listening set (variant F). The maintainer's
   "air" means the strings' natural overtones, which are kept.
 - Tone tool: `tones render --notes STRING:FRET,... --dynamic D` plays single notes,
   `tones mix --track N --out DIR` renders one track of a song and writes the WAVs.
 
 ## 2026-11-29 — Acoustic: pinches are no strums, quieter harmonics
 
-- The previous fix missed the owner's ear: "True Colors" opens with three-note pinches,
+- The previous fix missed the maintainer's ear: the song opens with three-note pinches,
   and three notes struck together counted as a strum, which plays the stroke's recorded
   pick-noise clip and the strum lift: a "shh" on every pinch (5-12 kHz 20 dB up). Without
   a written brush stroke a strum now needs four notes (`STRUM_NOTES`); written brush
@@ -7847,25 +7833,25 @@ saved sounds get their kind's style.
   hard as a plucked note with the pick's full click, within 9 dB of the loudest chords and
   their top only 6 dB under their body. A harmonic's strike is now -9 dB with a quarter of
   the click (`HARMONIC_LEVEL`, `HARMONIC_CLICK`).
-- The first fix had been checked on a passage at 120-160 s; the owner listened from the
+- The first fix had been checked on a passage at 120-160 s; the maintainer listened from the
   start. Intro before and after: `preview-acoustic/truecolors/intro-*.wav`.
 - Tone tool: `tones mix --machine` renders with this machine's settings (sounds, tones,
   buses, master chain).
 
 ## 2026-11-29 — Acoustic tones louder
 
-- Owner: the acoustic in "True Colors" far too quiet. Measured -25 to -27 LUFS against
-  guitars at -18 to -20 in the owner's songs: the reference phrase is chords at forte, a
+- The acoustic in that song far too quiet. Measured -25 to -27 LUFS against
+  guitars at -18 to -20 in the maintainer's songs: the reference phrase is chords at forte, a
   fingerpicked part at mp is 5-7 dB softer, and the tone's compressor (input -12 dB)
   hardly touched it.
 - Steel Fingerpicked's compressor input is +12 dB (soft and hard playing come out more
   even), and `tones normalize` levels acoustic tones (steel, nylon) 3.5 dB above the target
   (`ACOUSTIC_TARGET_LIFT_DB`). Steel Fingerpicked output +3.0 dB, Nylon Classical -2.1 dB.
-  The True Colors acoustic now measures -19.2 LUFS at 0 dB.
+  That acoustic now measures -19.2 LUFS at 0 dB.
 
 ## 2026-11-29 — Acoustic: the second vibration's highs fade sooner (open issue left)
 
-- Owner: a "resonation, like rattling" as acoustic notes ring out. Rendered long notes with
+- A rattling resonance as acoustic notes ring out. Rendered long notes with
   the computed strike showed each partial above the 4th dipping and swelling by 8-17 dB:
   the string's second vibration (share 0.75 on the steel strings) has its own decay, so
   its loss filter delays each partial a little differently and the two beat; on the
@@ -7873,11 +7859,11 @@ saved sounds get their kind's style.
   (dark top) showed nothing audible.
 - On strings heard at the bridge (no magnetic pickup: steel, nylon) the second
   vibration's highs now decay at 0.15 of the first's (was 0.6, kept for the others):
-  rendered, every partial decays smoothly. The owner heard it a bit better.
-- Open: on two natural harmonics let ring (True Colors bars 11-12) the owner still hears
+  rendered, every partial decays smoothly. The maintainer heard it a bit better.
+- Open: on two natural harmonics let ring (bars 11-12 of that song) the maintainer still hears
   a high rattle. Tried without effect to the ear: string detune off, half inharmonicity,
   top dying faster, a softer and darker harmonic (the harmonic's partials 6-8 down from
-  -12 to -30 dB, measured). Left for later at the owner's word.
+  -12 to -30 dB, measured). Left for later at the maintainer's word.
 - `tones render --notes` plays each note for a whole bar, so it rings out.
 
 ## 2026-11-29 — Plugins: settings and folders, the entry always listed, editors one click away, tones cleaned up, export offset
@@ -7902,7 +7888,7 @@ saved sounds get their kind's style.
 - WAV export starts with the song again: the frames the mix is held back (the largest
   track chain's plugin latency, plus the master chain's) are dropped at the front and
   rendered at the end instead. Test `a_late_plugin_does_not_shift_the_rendered_song` (a
-  300-frame late stand-in). The playing cursor still runs ahead of the compensation (owner
+  300-frame late stand-in). The playing cursor still runs ahead of the compensation (maintainer
   decision), and bus/drum-part plugins are not in the offset.
 - Still open from the handover: VST3 (P3), a plugin as a track's instrument (P4), scaling
   and release-package checks (P6), the mixer stomp box's editor entry (P5 remainder).
@@ -7958,7 +7944,7 @@ saved sounds get their kind's style.
   block of silence advances the expectation by exactly one block, the same rate the host
   sends). It jumps to the block that is current; `seq_turn` is unit-tested.
 
-## 2026-11-29 (plugins, session 4): the owner's approved UX list
+## 2026-11-29 (plugins, session 4): the maintainer's approved UX list
 
 - Shortcuts window: the table spans the window (header cells set the column widths).
 - Sound chain: a track played by modelled strings gets a taller knob area (320, every
@@ -7991,9 +7977,9 @@ saved sounds get their kind's style.
   before the master chain, gliding (0.4 s). WAV export and stems use it. Until measured,
   the last gain plays. Test binaries skip measuring unless a test asks.
 - `cargo xtask tones mix --mix-only` (new flag) also prints the mix as levelled:
-  True Colors V5 (own volumes) -22.1 → -13.3 LUFS (+10.0 dB); Ballad -16.7 → -13.8;
-  farewell -15.0 → -13.0; Hit21 -13.0 → -13.2. A full-song render takes ~20 s in release.
-- Open: items 2-4 of the owner's 2026-11-29 list (plugin editors on top on Wayland,
+  The acoustic song (own volumes) -22.1 → -13.3 LUFS (+10.0 dB); three band songs
+  -16.7 → -13.8, -15.0 → -13.0 and -13.0 → -13.2. A full-song render takes ~20 s in release.
+- Open: items 2-4 of the maintainer's 2026-11-29 list (plugin editors on top on Wayland,
   plugin chooser as a table, sortable/filterable Found plugins table).
 
 ## 2026-11-29 — A live spectrum behind the compressor
@@ -8100,7 +8086,7 @@ saved sounds get their kind's style.
   test opened Dragonfly Hall's editor in the host's X11 window and closed it.
 - Found plugins table: a **Format** column (snapshot `plugin_list_table` updated).
 - Open: Windows/macOS editors, VST3 instruments (with P4), a live restart when a plugin
-  changes its latency, a blocklist for bundles that crash while scanned, and the owner's
+  changes its latency, a blocklist for bundles that crash while scanned, and the maintainer's
   ear on a song through KVR VST3 effects.
 
 ## 2026-11-29 — The app and the CLI host plugins themselves
@@ -8151,7 +8137,7 @@ saved sounds get their kind's style.
 - A plugin now plays in the master chain and in each drum part's chain, not only on a
   track. `Owner` (the key of a plugin's control, parameters and editor) is an enum:
   `Track`, `DrumPart`, `Bus`, `Master`, so a slider or an editor reaches the right playing
-  instance; `ChainOwner` maps a chain's place to its owner when the chain is prepared.
+  instance; `ChainOwner` maps a chain's place to its maintainer when the chain is prepared.
 - The master window offers Plugin on its board, shows the same parameter view and editor,
   keeps the state with the song's master chain (one undo step), restarts a stopped plugin,
   and the export renders master plugins offline (the master's latency is already added to
@@ -8174,7 +8160,7 @@ saved sounds get their kind's style.
   track, a drum part, a bus and the master) can hold a plugin. Tests:
   `a_master_or_part_chain_runs_its_plugin_block` also prepares a bus block.
 - Open from step 2: a bus or master plugin's latency in the export offset (the master's is
-  added; a bus's is not), plugins on a drum part in the export offset, and the owner's ear.
+  added; a bus's is not), plugins on a drum part in the export offset, and the maintainer's ear.
 
 ## 2026-11-29 — Plugin instruments (M24 step 5, P4)
 
@@ -8211,14 +8197,14 @@ saved sounds get their kind's style.
   round trip; the export only while plugins are on; the `sound_chain_plugin_instrument`
   snapshot.
 - Snapshots changed by the fourth source segment: `sound_chain_window`, `_amp`, `_drive`,
-  `_reverb`, `_compressor`, `_midi_out` (the owner's look).
+  `_reverb`, `_compressor`, `_midi_out` (the maintainer's look).
 - Open: Surge XT's VST3 parameter list, a VST3 test instrument of our own, tempo and
   transport for plugins (VST3 still says 120 BPM), MIDI pitch bend for instruments without
-  note expressions, Windows/macOS editors, the owner's ear.
+  note expressions, Windows/macOS editors, the maintainer's ear.
 
 ## 2026-11-29 — The plugin table: sort, filter, resize, copy; the chooser is the table
 
-- Items 3 and 4 of the owner's 2026-11-29 list. `plugin_list::plugin_table` serves the
+- Items 3 and 4 of the maintainer's 2026-11-29 list. `plugin_list::plugin_table` serves the
   Found plugins window (`TableMode::Manage`, with the eye) and the plugin chooser of an
   effect block and of a track's instrument (`TableMode::Choose`, effects or instruments
   only, hidden ones left out, a click chooses).
@@ -8230,13 +8216,13 @@ saved sounds get their kind's style.
   its id.
 - Tests: ordering both ways, the filter, resizing, the chooser's kind, hiding and click;
   snapshots `plugin_list_table` (unchanged look), `plugin_chooser_table`,
-  `plugin_chooser_sorted` (new, for the owner's look).
+  `plugin_chooser_sorted` (new, for the maintainer's look).
 - Still open from that list: CLAP editors kept on top on Wayland (VST3's X11 window keeps
   itself above already).
 
 ## 2026-11-29 — The bass's low B plays its own recorded plucks
 
-- Owner: the 5th string (low B) sounded artificial. Its passes were recorded (bass1 01
+- Maintainer: the 5th string (low B) sounded artificial. Its passes were recorded (bass1 01
   after the tab from 298.49 s, 9 notes; 02 from 123.71 s, open and fret 5) but never put
   in `data/plucks/manifest.txt`, so a B note took the E string's pluck played 25 % slower
   (a smeared attack, its click a fourth down). Now `bass-finger` has the B at 0, 5, 12 x
@@ -8248,8 +8234,8 @@ saved sounds get their kind's style.
 - Measured ring (50 ms - 0.95 s, harmonics 2-10 against the DI): the B string is as close
   as the E string (both a few dB weak in places): the string model is unchanged.
 - Tests: `a_five_string_bass_low_b_plays_its_own_recorded_plucks`, the B string in
-  `every_recorded_pluck_has_its_attack_on_its_note`. Preview for the owner:
-  `~/Documents/Reference Recordings/preview-bass-lowb` (DI, now, before).
+  `every_recorded_pluck_has_its_attack_on_its_note`. Preview for the maintainer:
+  a preview folder outside the repo (DI, now, before).
 
 ## 2026-11-29 — VST3: controllers connected both ways; a VST3 test instrument; live notes recorded
 
@@ -8267,7 +8253,7 @@ saved sounds get their kind's style.
   and note-off in process; in a host process.
 - The test plugins mark the host side's dependencies used (CI's 1.99.1 reported them).
 - A note played live (MIDI input, monitoring) on a recorded variant is struck with its
-  recorded pluck too, as the song's notes are (owner: a variant sounds the same
+  recorded pluck too, as the song's notes are (maintainer: a variant sounds the same
   throughout); it starts 3 ms before its attack (`StringVoice::pluck_recorded_live`), not
   the 40 ms a look-ahead gives a song's note. Strings beyond the recordings (a 7-string's
   low B, a 6-string bass's high C) take the nearest recorded string's pluck, retuned:
@@ -8391,7 +8377,7 @@ saved sounds get their kind's style.
 
 ## 2026-11-30 — Low strings fretted high stay in tune
 
-- Owner: the bass in Belarus bar 6 (a drop A at its 12th fret, under a guitar's open A)
+- The bass in a band song (a drop A at its 12th fret, under a guitar's open A)
   sounded out of tune. The pitch was right; the overtones were not: a fretted note's
   stiffness grows with the square of how much shorter the string is, and on a string below
   the E that stretched the 4th partial 22 cents and the 8th 70 cents sharp (the E string
@@ -8399,13 +8385,13 @@ saved sounds get their kind's style.
 - A fretted note is now no stiffer than a bass's low E at its 12th fret, the stiffest
   fretted note fitted on recordings (`FRETTED_INHARMONICITY_CAP`, in multiples of the
   Inharmonicity knob). The drop A's 12th fret now measures 12 and 38 cents, as the E's
-  12th fret and the owner's bass do. Open strings and every note up to that point keep
+  12th fret and the maintainer's bass do. Open strings and every note up to that point keep
   their stiffness; a guitar's low E reaches the cap near its 20th fret.
 - Test: `a_drop_a_fretted_high_is_no_stiffer_than_the_low_e_at_its_12th_fret`.
 
 ## 2026-12-01 — Amp kinds with their channels; drive pedal kinds, a modern bass drive
 
-- Owner: an amp kind to choose instead of Clean / Crunch / Lead / Bass, guitar amps with up
+- Maintainer: an amp kind to choose instead of Clean / Crunch / Lead / Bass, guitar amps with up
   to three channels kept apart from bass amps (one channel each), drive pedals grouped the
   same way, and a modern bass drive. No real names.
 - `AmpKind` (gscore-guitar): guitar amps Modern High Gain (the amp so far, channels Clean,
@@ -8437,7 +8423,7 @@ saved sounds get their kind's style.
   `the_bass_drive_blends_a_growl_with_the_clean_low_end`, the settings' old names and
   defaults, the new codes on the sound wire.
 
-## 2026-12-01 — M22: the nylon-string classical guitar fitted to the owner's recordings
+## 2026-12-01 — M22: the nylon-string classical guitar fitted to the maintainer's recordings
 
 - Recordings `nylon1` (outside the repo) checked: all eight tabs, pickup and microphone
   together, no clipping or gate, pickup floor about -80 dBFS, all 54 single notes there;
@@ -8461,7 +8447,7 @@ saved sounds get their kind's style.
 
 ## 2026-12-01 — The acoustics' low strings without the rough noise at the start of the ring
 
-- Owner: on the steel acoustic (and maybe the nylon) a high, almost distorted noise like a
+- Maintainer: on the steel acoustic (and maybe the nylon) a high, almost distorted noise like a
   fret noise when a low note begins to ring, not changed by any string knob. Measured
   through the engine against the pickup, 0.06-0.5 s after the pluck: the steel's low E
   10-17 dB too strong at 3-12 kHz, the nylon's 12-17 dB between its overtones at 3-6 kHz.
@@ -8481,7 +8467,7 @@ saved sounds get their kind's style.
 
 ## 2026-12-01 — The acoustics' plucks tuned to their notes
 
-- Owner: on the steel sound, 01-single-notes bar 15 (the soft low E at fret 12) is out of
+- Maintainer: on the steel sound, 01-single-notes bar 15 (the soft low E at fret 12) is out of
   tune. That note plays its own recorded take, which was 16 cents sharp (the hard one 15,
   the A string's fret 12 takes 11-13: the guitar's own intonation). A pluck is played as if
   at its string's nominal pitch, so its recorded attack sounded that far off the string it
@@ -8491,11 +8477,11 @@ saved sounds get their kind's style.
   unchanged (their takes lie within about ±15 cents too).
 - The four acoustic sets made again; Nylon Classical levelled again (output +1.2 -> +0.1
   dB: the nylon was recorded about 10 cents flat, so its reference take moved); Steel
-  Fingerpicked 0.2 dB off, left as the owner set it.
+  Fingerpicked 0.2 dB off, left as the maintainer set it.
 
 ## 2026-12-01 — The plucks' pitch read from the fundamental
 
-- Owner: bar 15 still a little sharp after the retune. Measured through the app: the
+- Maintainer: bar 15 still a little sharp after the retune. Measured through the app: the
   retune had moved the take the wrong way. The `plucks` example read a take's pitch from
   the period of the whole wave (autocorrelation), which the stretched, bright upper
   overtones pull short: the steel's low E at fret 12 read +16, +4 and +15 cents, its
@@ -8505,8 +8491,8 @@ saved sounds get their kind's style.
   ringing's are (they lay 6-10 cents below). Tones' levels within 0.1 dB.
 - Left: the model's ringing itself, its stretch (overtones 6-8 of the steel's low E at
   fret 12: +27, +35, +43 cents against the real +23, +29, +35 from its fundamental), and
-  the owner's guitar tuned about 5 cents flat against the model's exact pitch.
-- The electric's and the bass's takes checked the same way (owner: fix them too if they have
+  the maintainer's guitar tuned about 5 cents flat against the model's exact pitch.
+- The electric's and the bass's takes checked the same way (maintainer: fix them too if they have
   it): they lie up to 18 cents off (one picked bass note 27), but their loop part ends at
   1.2 kHz and the string in tune carries their attack: the attack's overtones already
   within about 5 cents of the ringing, a re-cut moved them by at most 3 and made the clean
@@ -8514,7 +8500,7 @@ saved sounds get their kind's style.
 
 ## 2026-12-02 — Acoustic palm mutes without the full-scale clicks
 
-- Owner: `08-riff.gp` sounds good until bar 7, then crackles and breaks up. Bar 6 is a
+- A test riff sounds good until bar 7, then crackles and breaks up. Bar 6 is a
   whole-bar rest; bar 7 has the first palm-muted low-E notes. They alone fell back to the
   steel model's full computed strike, whose spike hit the limiter on every note.
 - Strings heard at the bridge now play a palm mute with their recorded pluck and the palm's
@@ -8522,7 +8508,7 @@ saved sounds get their kind's style.
   a ringing string. Magnetic-pickup palm mutes keep their fitted computed strike; dead
   notes and harmonics are unchanged. The Strike tab's recorded-pluck notes say so.
 - Regression test before: no recorded build-up, peak 0.938, one-sample jump 0.813; after:
-  passes. The owner's whole riff: the palm-muted bars' peaks 0.938 -> 0.127-0.145 and
+  passes. The maintainer's whole riff: the palm-muted bars' peaks 0.938 -> 0.127-0.145 and
   largest jumps 0.906-0.966 -> 0.012-0.014; everything before bar 7 and every later bar
   without palm mutes is sample-for-sample unchanged. Details:
   `docs/handoff-acoustic-clicks.md`.
@@ -8533,7 +8519,7 @@ saved sounds get their kind's style.
 
 ## 2026-12-02 — Block chords without recorded sweep air
 
-- Owner: the palm mutes are fixed, but the chords of `08-riff.gp` still sound broken. In
+- Maintainer: the palm mutes are fixed, but the riff's chords still sound broken. In
   the app's Steel Fingerpicked tone chain a chord attack jumped by 0.182 in one sample
   (peak 0.334); without the measured acoustic body's air it jumped by 0.017.
 - Cause: a four-note chord with no brush written was treated as a strum for the stroke
@@ -8566,9 +8552,9 @@ saved sounds get their kind's style.
 
 ## 2026-12-02 — Raised takes keep their pick sound; slide-ins a whole step
 
-- Owner: in `08-riff.gp` bar 3 the second note (high E fret 3, let ring over the A
+- In the riff's bar 3 the second note (high E fret 3, let ring over the A
   string's fret 7) sounds harsh as it starts, on every guitar model. Measured against the
-  owner's pickup recording of the same riff (`acoustic1/08 - DI Track.wav`), referenced to
+  maintainer's pickup recording of the same riff (`acoustic1/08 - DI Track.wav`), referenced to
   500 Hz: 45 ms after the note the model's 4-8 kHz stood 12-18 dB too high. Fret 3 takes
   the high E's fret-5 take; at mf that take plays quiet and is raised to the set's curve by
   the full 12 dB (steel; electric 9 dB), and the raise lifted its direct part (the pick's
@@ -8583,7 +8569,7 @@ saved sounds get their kind's style.
 - Still open there: 45 ms in, the steel's fret-5 high E take's string part still rings
   about 11 dB too strong at 3-4 kHz against the recording (its own excitation; every
   high-E steel take was played quiet, so its recording noise weighs more).
-- Owner: the slide in from below in measure 15 is too aggressive and loud, on every
+- Maintainer: the slide in from below in measure 15 is too aggressive and loud, on every
   model. A slide into a note started from the string's previous note, however far: the
   chord's strings swept 4, 7 and 8 semitones (and 7, 8, 9 on the repeat), each a different
   distance, over an eighth note. Its level was not higher (3 dB under the same chord
@@ -8593,7 +8579,7 @@ saved sounds get their kind's style.
 
 ## 2026-12-02 — Recorded plucks evened along the whole fretboard
 
-- Owner: the guitar must sound right on every fret, not only bar 3's fret 3. Every string,
+- Maintainer: the guitar must sound right on every fret, not only bar 3's fret 3. Every string,
   frets 0-15, mf and f, steel, nylon and electric, through the engine: the levels run
   evenly (within 1-3 dB a string), but the attack's brightness (3-8 kHz against 0.2-1.5
   kHz, first 80 ms) jumped where one recorded take hands over to the next (takes at
@@ -8607,7 +8593,7 @@ saved sounds get their kind's style.
   by a high shelf at 3 kHz (`PluckBank::tone`, `PluckColour::tone`, within 12 dB). Recorded
   frets keep their own sound. Steel B frets 5-12 now -21, -23, -24, -24, -25, -28, -31,
   -32 dB (were -21 rising to -16, then -35). Loading a set takes up to 0.26 s (release).
-- Bar 3's fret 3 against the owner's DI, 45 ms in: 3 kHz +3 dB (was +9), 4 kHz +8 (+12),
+- Bar 3's fret 3 against the maintainer's DI, 45 ms in: 3 kHz +3 dB (was +9), 4 kHz +8 (+12),
   6 kHz +5 (+16); 20 ms later within 2 dB.
 - Test `the_brightness_moves_evenly_along_every_string` (steel pick, nylon finger, electric
   pick; every string, frets 0-15, mf: neighbours within 6 dB; failed before with 7.7 dB).
@@ -8617,8 +8603,8 @@ saved sounds get their kind's style.
 
 ## 2026-12-02 — The rough fret-5 take; the fretboard evening measured properly
 
-- Owner, in the app: bar 3's fret 3 is still harsh (chords are fine). Rendered as the
-  owner's machine plays it (`cargo xtask tones mix --machine`): the note's own harmonics
+- Maintainer, in the app: bar 3's fret 3 is still harsh (chords are fine). Rendered as the
+  maintainer's machine plays it (`cargo xtask tones mix --machine`): the note's own harmonics
   10 and 11 (3926, 4324 Hz) stood at -10 and -17 dB against the fundamental, and a tone at
   11.4 times the note (4471 Hz) beat with harmonic 11. It came from the string part of
   the steel's high E fret-5 soft take (the mf notes take it too: the mf take at that fret
@@ -8648,7 +8634,7 @@ saved sounds get their kind's style.
 
 ## 2026-12-02 — Rough takes found on the low strings too
 
-- Owner on the fret-3 fix: "It sounds really good now. How it's supposed to be." Asked to
+- Maintainer on the fret-3 fix: "It sounds really good now. How it's supposed to be." Asked to
   apply it to other frets where needed.
 - The roughness measure could not see the low strings: 80 ms did not resolve their
   harmonics, and a stiff string's high partials sit several harmonics above n times the
@@ -8657,14 +8643,14 @@ saved sounds get their kind's style.
   (`StringModel::inharmonicity_at`). Low E and A takes now read -14 to -60 dB like the
   others. Newly found rough and skipped: the steel's open low E soft, the electric's open
   low E soft and open B ff, the nylon's D at fret 5 soft (besides the three found
-  before). The riff's fret 3 renders exactly as the owner approved.
+  before). The riff's fret 3 renders exactly as the maintainer approved.
 - Fretboard evenness at p, mf and ff (frets 0-15, ring 3-6 kHz against 0.2-1.5 kHz):
   nylon within 8 dB everywhere (mostly under 5); steel within 9 at mf and ff, and at p
   three single frets step 10-21 dB (D fret 9, low E fret 13, G fret 1). There the takes
   read 17-25 dB brighter one semitone off their own speed but not three, an erratic
   reading in a band 30-50 dB under the mids; the evening was not tuned further on it.
   The electric's low and B strings ring 50-87 dB under their mids, where the measure
-  says nothing. Places for the owner's ear: steel soft notes at D fret 9, low E fret 13,
+  says nothing. Places for the maintainer's ear: steel soft notes at D fret 9, low E fret 13,
   G fret 1; electric high E frets 14-15.
 
 ## 2026-12-02 — M26: craft-libs evaluated; an automation channel and an MCP server
@@ -8717,7 +8703,7 @@ saved sounds get their kind's style.
 - `gscore-cli control`/`mcp` send a relative `path` as an absolute one (the app's working
   folder is not the caller's). The MCP screenshot tool returns the PNG as an image block.
 - The automation crate's server test ends with its client (10 s to 0.3 s).
-- Live check (debug build, `--control`, one of the owner's songs, through `gscore-cli mcp`):
+- Live check (debug build, `--control`, one of the maintainer's songs, through `gscore-cli mcp`):
   open, play bars 11-12, state with meters, screenshot (2880x1747, 570 KB, also inline as
   an MCP image), WAV of bars 11-12 (4.5 s) and stop all answered. It found two bugs:
   `play` set only the grid's selection, so the page dropped it on the next frame and
@@ -8730,7 +8716,7 @@ saved sounds get their kind's style.
 
 ## 2026-12-02 — Low partials stretched as far as asked
 
-The owner heard farewell bar 10 (drop A: F on the 6th string's 8th fret, C on the 5th's, open
+A band song's bar 10 was heard out of tune (drop A: F on the 6th string's 8th fret, C on the 5th's, open
 A) out of tune with the modelled guitars under distortion; with MIDI guitars, or only the
 modelled bass, it was in tune. The fundamentals were exact; the overtones were stretched
 further than the inharmonicity asked: the stiffness allpasses' coefficient was fitted evenly
@@ -8738,7 +8724,7 @@ over 16 partials, which one coefficient cannot follow, so partials 2-8 came out 
 times as stretched (drop A fret 8: 4th partial +15 cents for +9, 8th +48 for +36). The fit
 now weights partial `n` by `1 / n⁴`: partials 2-8 lie within 2 cents of their target on the
 low A, E and A strings open and at fret 8 (new test); the high ones stretch less than asked.
-The palm mute's highs above 3 kHz moved by about 2 dB (its test's window 6 to 7 dB). Owner:
+The palm mute's highs above 3 kHz moved by about 2 dB (its test's window 6 to 7 dB). Maintainer:
 "definitely better".
 
 ## 2026-12-02 — Tuning audit; drop strings take the take nearest their pitch
@@ -8795,7 +8781,7 @@ of the shift on the guitars and not at all on the bass.
 
 ## 2026-12-02 — The rough check measures where the partials ring
 
-- Heard after the stretch fixes (farewell bar 14, the 8-8 power chord on the drop A and E
+- Heard after the stretch fixes (a power chord, frets 8-8, on the drop A and E
   strings, and bar 16): an unfamiliar fifth, a chord with one high note too many. The rough
   check looked for each partial at `n f sqrt(1 + B n^2)` up to 7 kHz, but the model's
   stiffness is fitted up to the 16th partial: an open low E's 40th sat about three spacings
@@ -8820,7 +8806,7 @@ ringing; a faster fretted top is being tried on its own branch.
 
 ## 2026-12-02 — A vibrato on a bend waits for the bend to arrive
 
-- The owner heard bent notes with vibrato (a solo's first note of a bar) shake while still
+- The maintainer heard bent notes with vibrato (a solo's first note of a bar) shake while still
   bending: "sounds really funny"; a guitarist bends, then shakes the held note. The vibrato's
   sine was added from the note's first tick. Now `PitchShape` leaves it out while a bend or
   slide ramp, a bend curve or a whammy curve moves the pitch; from where the pitch comes to
@@ -8833,11 +8819,11 @@ ringing; a faster fretted top is being tried on its own branch.
 
 - Released from main with the tuning fixes (stiffness cap per instrument, stretch tuning,
   the rough check at the ring's partials) and the vibrato that waits for a bend. The crates'
-  Cargo versions stay as they are: a release's version is its tag (owner: the software is
+  Cargo versions stay as they are: a release's version is its tag (maintainer: the software is
   one thing; `docs/development.md`, "Versions").
 - `test_tuning` holds every note within 5 cents but one, named with its limit: the
   electric's drop A at fret 8 played hard (+6.8 cents, its own open-E take strong in
-  partials 2-5 on a string this stiff). The owner heard its bar (farewell 14) in tune. The
+  partials 2-5 on a string this stiff). Its chord was heard in tune. The
   faster fretted top that brought it under 5 (branch `fretted-highs`) drained a held lead
-  note's fizz under gain (farewell bar 18, Denis Lead: 2-6 kHz from -8 to -50 dB against its
+  note's fizz under gain (a held lead note: 2-6 kHz from -8 to -50 dB against its
   lows within 1.5 s) and is not merged.

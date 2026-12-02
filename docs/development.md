@@ -5,7 +5,7 @@ This document provides guidelines for contributing to the GuitarScore project.
 ## Building
 
 `rust-toolchain.toml` pins the Rust version and installs `rustfmt`, `clippy` and the
-`wasm32-unknown-unknown` target. The pin follows the latest stable Rust (owner,
+`wasm32-unknown-unknown` target. The pin follows the latest stable Rust (maintainer,
 2026-11-29): when a new stable is out, raise it in `rust-toolchain.toml` and in every
 `toolchain:` line of `.github/workflows/` together. CI uses exactly that version, so a
 local build on another one may pass where CI fails (lints change between versions). With a distribution's Rust instead, install the wasm
@@ -96,7 +96,7 @@ the Rust is checked that way; the CI jobs are the real build.
 
 Changes to the model, editing, layout or the app's frame loop also run `cargo xtask bench`
 (release build) on large files, before and after; it fails when a budget is missed: from a
-key press to the new layout within 16 ms, opening within 2 s. Point it at the owner's files
+key press to the new layout within 16 ms, opening within 2 s. Point it at the maintainer's files
 with `GSCORE_BENCH_FILES=a.gp:b.gp` (they are not in the repository) and note the numbers
 in the devlog.
 
@@ -122,7 +122,7 @@ in the devlog.
   regression tests (one edits a test file, one undoes everything back to the input).
 - `gscore-cli render <file> -o out.svg [--track N] [--all-tracks] [--theme light|dark]`
   draws the score as SVG, or as PDF pages when the output ends in `.pdf`. `GSCORE_UPDATE_GOLDEN=1 cargo test -p gscore-layout --test test_golden`
-  regenerates the SVG references in `crates/gscore-layout/tests/golden/` (the owner reviews
+  regenerates the SVG references in `crates/gscore-layout/tests/golden/` (the maintainer reviews
   visual changes before they are committed).
 
 ### Looking at the app without a window
@@ -132,7 +132,7 @@ in the devlog.
 stealing) and saves a PNG. `crates/gscore-app/tests/test_app.rs` drives the app through its
 accessibility tree (clicking menus and buttons as a user would) and compares two
 snapshots with `crates/gscore-app/tests/snapshots/`; regenerate them with
-`UPDATE_SNAPSHOTS=1 cargo test -p gscore-app --test test_app` and have the owner review the
+`UPDATE_SNAPSHOTS=1 cargo test -p gscore-app --test test_app` and have the maintainer review the
 images.
 
 ### Hearing and checking playback
