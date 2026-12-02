@@ -73,13 +73,53 @@ pub(crate) fn run(method: &str, params: &str, target: &Target<'_>) -> Result<Str
             "--params must be a JSON object, such as '{\"measure\": 11}'\n".to_owned(),
         ));
     }
+    let params = absolute_paths(params);
     let mut client = target.connect()?;
     let result = client.call(method, params).map_err(CliError::Failed)?;
     let text = serde_json::to_string_pretty(&result).unwrap_or_else(|_| "null".to_owned());
     Ok(format!("{text}\n"))
 }
 
+/// `params` with a relative `"path"` made absolute against this process's folder: the app
+/// runs in a folder of its own, where `song.gp` or `shot.png` would mean another file.
+pub(crate) fn absolute_paths(mut params: Value) -> Value {
+    if let Some(path) = params.get_mut("path")
+        && let Some(text) = path.as_str()
+        && !text.is_empty()
+        && Path::new(text).is_relative()
+        && let Ok(absolute) = std::path::absolute(text)
+    {
+        *path = Value::String(absolute.to_string_lossy().into_owned());
+    }
+    params
+}
+
 /// Runs the MCP server until stdin closes.
 pub(crate) fn mcp(target: &Target<'_>) -> Result<String, CliError> {
     mcp::serve(target)
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_relative_path_is_sent_as_an_absolute_one() {
+        let sent = absolute_paths(json!({"path": "shot.png", "measure": 2}));
+        let path = Path::new(sent["path"].as_str().unwrap());
+        assert!(path.is_absolute(), "{}", path.display());
+        assert!(path.ends_with("shot.png"));
+        assert_eq!(sent["measure"], 2);
+
+        let absolute = std::env::temp_dir().join("x.wav");
+        let absolute = absolute.to_string_lossy().into_owned();
+        assert_eq!(
+            absolute_paths(json!({"path": absolute}))["path"],
+            absolute.as_str()
+        );
+        assert_eq!(absolute_paths(json!({}))["path"], Value::Null);
+    }
 }

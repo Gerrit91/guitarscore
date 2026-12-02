@@ -11,8 +11,7 @@ use serde_json::{Value, json};
 
 use super::super::GuitarScoreApp;
 use super::{
-    AUDIO_TAIL_SECONDS, Completion, MAX_INLINE_PNG, Pending, PendingKind, SCREENSHOT_TIMEOUT,
-    number, text,
+    AUDIO_TAIL_SECONDS, MAX_INLINE_PNG, Pending, PendingKind, SCREENSHOT_TIMEOUT, number, text,
 };
 
 impl GuitarScoreApp {
@@ -42,45 +41,22 @@ impl GuitarScoreApp {
                 .unwrap_or_else(crate::Instant::now),
             kind: PendingKind::Screenshot,
         });
-        let completion = control.completion_tx.clone();
+        let completer = control.completer();
         ctx.request_screenshot(move |image| {
-            let result = (|| -> Result<Value, String> {
-                let png = gscore_automation::png::encode_rgba(
-                    image.width(),
-                    image.height(),
-                    image.as_raw(),
-                )?;
-                let mut value = json!({
-                    "width": png.width,
-                    "height": png.height,
-                    "bytes": png.bytes.len(),
-                });
-                match path {
-                    Some(path) => {
-                        write_file_private(&path, &png.bytes)?;
-                        if let Some(object) = value.as_object_mut() {
-                            object.insert("path".to_owned(), json!(path.to_string_lossy()));
-                        }
-                    }
-                    None => {
-                        if png.bytes.len() > MAX_INLINE_PNG {
-                            return Err(format!(
-                                "the screenshot is {} bytes, too large to send inline; \
-                                 pass \"path\" to write it to a file",
-                                png.bytes.len()
-                            ));
-                        }
-                        if let Some(object) = value.as_object_mut() {
-                            object.insert(
-                                "png_base64".to_owned(),
-                                json!(gscore_automation::png::encode_base64(&png.bytes)),
-                            );
-                        }
-                    }
-                }
-                Ok(value)
-            })();
-            let _ = completion.send(Completion { id, result });
+            // The callback runs on the UI thread: deflating a large window takes longer
+            // than a frame, so the encoding and the file go to a worker.
+            let work = {
+                let completer = completer.clone();
+                let image = std::sync::Arc::clone(&image);
+                let path = path.clone();
+                move || completer.finish(id, encode_screenshot(&image, path.as_deref()))
+            };
+            let spawned = std::thread::Builder::new()
+                .name("gscore-control-screenshot".to_owned())
+                .spawn(work);
+            if spawned.is_err() {
+                completer.finish(id, encode_screenshot(&image, path.as_deref()));
+            }
         });
     }
 
@@ -126,13 +102,10 @@ impl GuitarScoreApp {
                 .unwrap_or_else(crate::Instant::now),
             kind: PendingKind::Audio,
         });
-        let completion = control.completion_tx.clone();
+        let completer = control.completer();
         let spawned = std::thread::Builder::new()
             .name("gscore-control-audio".to_owned())
-            .spawn(move || {
-                let result = render_bars(&song, &audio, from, to, &path);
-                let _ = completion.send(Completion { id, result });
-            });
+            .spawn(move || completer.finish(id, render_bars(&song, &audio, from, to, &path)));
         if spawned.is_err()
             && let Some(control) = self.control.as_mut()
             && let Some(index) = control.pending.iter().position(|pending| pending.id == id)
@@ -144,6 +117,40 @@ impl GuitarScoreApp {
                     .send(Reply::failed(id, "failed", "cannot start the audio render"));
         }
     }
+}
+
+/// The screenshot as a PNG: written to `path`, or base64 in the reply when it is small
+/// enough.
+fn encode_screenshot(image: &egui::ColorImage, path: Option<&Path>) -> Result<Value, String> {
+    let png = gscore_automation::png::encode_rgba(image.width(), image.height(), image.as_raw())?;
+    let mut value = json!({
+        "width": png.width,
+        "height": png.height,
+        "bytes": png.bytes.len(),
+    });
+    let Some(object) = value.as_object_mut() else {
+        return Err("the screenshot's reply could not be built".to_owned());
+    };
+    match path {
+        Some(path) => {
+            write_file_private(path, &png.bytes)?;
+            object.insert("path".to_owned(), json!(path.to_string_lossy()));
+        }
+        None => {
+            if png.bytes.len() > MAX_INLINE_PNG {
+                return Err(format!(
+                    "the screenshot is {} bytes, too large to send inline; \
+                     pass \"path\" to write it to a file",
+                    png.bytes.len()
+                ));
+            }
+            object.insert(
+                "png_base64".to_owned(),
+                json!(gscore_automation::png::encode_base64(&png.bytes)),
+            );
+        }
+    }
+    Ok(value)
 }
 
 /// Renders `song`'s `from`..=`to` bars (1-based) to `path`, through the app's own sound.
@@ -176,9 +183,34 @@ fn render_bars(
         .map_or(sequence.end, |span| span.start);
     let start = micros_to_seconds(sequence.tempo.micros_at(start_tick));
     let end = micros_to_seconds(sequence.tempo.micros_at(end_tick));
-    let (wav, rendered) = crate::tasks::render_wav(song, audio)?;
-    let sliced =
-        gscore_automation::wav::slice_16bit_pcm(&wav, start, Some(end), AUDIO_TAIL_SECONDS)?;
+    let sample_rate = audio
+        .sample_rate
+        .unwrap_or(gscore_audio::WAV_SAMPLE_RATE)
+        .max(1);
+    // The render starts at the song's beginning (the strings, effects and buses need what
+    // came before), but stops once the requested bars and their tail are written.
+    let wanted_frames = (end + AUDIO_TAIL_SECONDS) * f64::from(sample_rate);
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let wanted_frames = if wanted_frames.is_finite() && wanted_frames > 0.0 {
+        wanted_frames.ceil() as u64
+    } else {
+        0
+    };
+    let limit = usize::try_from(wanted_frames.saturating_add(1).saturating_mul(4))
+        .unwrap_or(usize::MAX)
+        .saturating_add(WAV_HEADER_BYTES);
+    let mut capture = Capture::new(limit);
+    if let Err(error) = crate::tasks::render_wav_to(&mut capture, song, audio)
+        && !capture.full
+    {
+        return Err(error);
+    }
+    let sliced = gscore_automation::wav::slice_16bit_pcm(
+        &capture.bytes,
+        start,
+        Some(end),
+        AUDIO_TAIL_SECONDS,
+    )?;
     write_file_private(path, &sliced)?;
     Ok(json!({
         "path": path.to_string_lossy(),
@@ -187,8 +219,48 @@ fn render_bars(
         "start_seconds": start,
         "end_seconds": end,
         "bytes": sliced.len(),
-        "sample_rate": rendered.sample_rate,
+        "sample_rate": sample_rate,
     }))
+}
+
+/// The header `gscore_audio`'s WAV writer puts before the samples.
+const WAV_HEADER_BYTES: usize = 44;
+
+/// A writer that keeps the first `limit` bytes of a render, then refuses more: the
+/// refusal ends the offline render (`full` tells it from a real failure).
+struct Capture {
+    bytes: Vec<u8>,
+    limit: usize,
+    full: bool,
+}
+
+impl Capture {
+    fn new(limit: usize) -> Self {
+        Capture {
+            // A few minutes of audio at most; the vector grows as the render writes.
+            bytes: Vec::new(),
+            limit,
+            full: false,
+        }
+    }
+}
+
+impl std::io::Write for Capture {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        let room = self.limit.saturating_sub(self.bytes.len());
+        if room == 0 {
+            self.full = true;
+            return Err(std::io::Error::other("the requested bars are rendered"));
+        }
+        let taken = buf.len().min(room);
+        self.bytes
+            .extend_from_slice(buf.get(..taken).unwrap_or_default());
+        Ok(taken)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
 }
 
 /// Microseconds as seconds, without a NaN or infinity.
@@ -263,6 +335,18 @@ mod tests {
         let left: Vec<_> = std::fs::read_dir(&dir).unwrap().collect();
         assert_eq!(left.len(), 1);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_capture_keeps_its_bytes_and_then_ends_the_render() {
+        use std::io::Write as _;
+        let mut capture = Capture::new(6);
+        capture.write_all(b"abcd").unwrap();
+        assert!(!capture.full);
+        // The rest of the limit is taken, then the writer refuses and says it is full.
+        assert!(capture.write_all(b"efgh").is_err());
+        assert!(capture.full);
+        assert_eq!(capture.bytes, b"abcdef");
     }
 
     #[test]

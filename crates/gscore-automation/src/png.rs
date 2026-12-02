@@ -1,12 +1,10 @@
 //! PNG encoding for screenshots, without an image crate.
 //!
 //! The renderer hands the control channel a `ColorImage`; this writes it as a PNG with an
-//! 8-bit RGBA colour type, one `IDAT` chunk compressed as a zlib stream of stored (not
-//! deflated) blocks. Stored blocks are larger on disk than deflate would be, but a text
-//! interface's screenshot is mostly flat colour and compresses well anyway; more
-//! importantly, the encoder is short, deterministic, allocation-bounded and has no
-//! dependency or unsafe code to review. The PNG is valid RGB or RGBA, which every viewer
-//! and every vision model accepts.
+//! 8-bit RGBA colour type and one `IDAT` chunk, deflated with `miniz_oxide` (already in
+//! the app's tree for its compressed state block). A window is mostly flat colour, so a
+//! screenshot shrinks to a small part of its raw size and fits a reply inline. Every
+//! viewer and every vision model reads the result.
 
 /// The bytes and pixel size of an encoded PNG.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -67,19 +65,9 @@ pub fn encode_rgba(width: usize, height: usize, rgba: &[u8]) -> Result<Png, Stri
     }
     push_chunk(&mut bytes, b"IHDR", &header)?;
 
-    let mut zlib = Vec::with_capacity(raw.len().saturating_add(16));
-    // zlib header: deflate, 32K window, no dictionary, fastest compression level.
-    zlib.extend_from_slice(&[0x78, 0x01]);
-    let mut chunks = raw.chunks(0xffff).peekable();
-    if chunks.peek().is_none() {
-        // An empty payload cannot happen (width and height are positive), but a stream
-        // still needs one final block.
-        push_stored_block(&mut zlib, &[], true);
-    }
-    while let Some(chunk) = chunks.next() {
-        push_stored_block(&mut zlib, chunk, chunks.peek().is_none());
-    }
-    zlib.extend_from_slice(&adler32(&raw).to_be_bytes());
+    // Level 6 (zlib's default): a flat-coloured window compresses to a few percent of its
+    // raw size, so an inline screenshot fits a reply.
+    let zlib = miniz_oxide::deflate::compress_to_vec_zlib(&raw, 6);
     push_chunk(&mut bytes, b"IDAT", &zlib)?;
     push_chunk(&mut bytes, b"IEND", &[])?;
 
@@ -88,16 +76,6 @@ pub fn encode_rgba(width: usize, height: usize, rgba: &[u8]) -> Result<Png, Stri
         width: width32,
         height: height32,
     })
-}
-
-/// One deflate stored block.
-fn push_stored_block(out: &mut Vec<u8>, data: &[u8], last: bool) {
-    out.push(u8::from(last));
-    let len = u16::try_from(data.len()).unwrap_or(u16::MAX);
-    let nlen = !len;
-    out.extend_from_slice(&len.to_le_bytes());
-    out.extend_from_slice(&nlen.to_le_bytes());
-    out.extend_from_slice(data);
 }
 
 /// A PNG chunk: length, type, data and the CRC of type and data.
@@ -165,18 +143,6 @@ impl Crc32 {
     }
 }
 
-/// The zlib checksum of `data`.
-fn adler32(data: &[u8]) -> u32 {
-    const MOD: u32 = 65_521;
-    let mut a = 1_u32;
-    let mut b = 0_u32;
-    for &byte in data {
-        a = (a.wrapping_add(u32::from(byte))) % MOD;
-        b = (b.wrapping_add(a)) % MOD;
-    }
-    b.wrapping_shl(16) | a
-}
-
 #[cfg(test)]
 mod tests {
     #![allow(
@@ -212,30 +178,8 @@ mod tests {
         found
     }
 
-    /// The stored deflate blocks of a zlib stream, joined.
-    fn inflate_stored(zlib: &[u8]) -> Vec<u8> {
-        assert_eq!(&zlib[0..2], &[0x78, 0x01]);
-        let mut at = 2;
-        let mut out = Vec::new();
-        loop {
-            let header = zlib[at];
-            at += 1;
-            assert_eq!(header & 0b110, 0, "a stored block");
-            let len = u16::from_le_bytes([zlib[at], zlib[at + 1]]);
-            at += 2;
-            let nlen = u16::from_le_bytes([zlib[at], zlib[at + 1]]);
-            at += 2;
-            assert_eq!(nlen, !len);
-            let len = len as usize;
-            out.extend_from_slice(&zlib[at..at + len]);
-            at += len;
-            if header & 1 == 1 {
-                break;
-            }
-        }
-        let checksum = u32::from_be_bytes(zlib[at..at + 4].try_into().unwrap());
-        assert_eq!(checksum, adler32(&out));
-        out
+    fn inflate(zlib: &[u8]) -> Vec<u8> {
+        miniz_oxide::inflate::decompress_to_vec_zlib(zlib).unwrap()
     }
 
     #[test]
@@ -254,24 +198,25 @@ mod tests {
         assert_eq!(chunks[1].0, *b"IDAT");
         assert_eq!(chunks[2].0, *b"IEND");
 
-        let raw = inflate_stored(&chunks[1].1);
+        let raw = inflate(&chunks[1].1);
         assert_eq!(raw.len(), 2 * (1 + 8));
         assert_eq!(&raw[0..9], &[0, 255, 0, 0, 255, 0, 255, 0, 255]);
         assert_eq!(&raw[9..18], &[0, 0, 0, 255, 255, 255, 255, 255, 255]);
     }
 
     #[test]
-    fn a_large_picture_is_split_into_stored_blocks() {
-        // Wider than one 65535-byte block.
-        let width = 200;
-        let height = 100;
+    fn a_flat_window_sized_picture_is_small() {
+        // A window's worth of one colour: far below the raw 1600x1000x4 bytes.
+        let width = 1600;
+        let height = 1000;
         let rgba = vec![7_u8; width * height * 4];
         let png = encode_rgba(width, height, &rgba).unwrap();
         let chunks = chunks(&png.bytes);
-        let raw = inflate_stored(&chunks[1].1);
+        let raw = inflate(&chunks[1].1);
         assert_eq!(raw.len(), height * (1 + width * 4));
         assert_eq!(raw[0], 0);
         assert_eq!(&raw[1..5], &[7, 7, 7, 7]);
+        assert!(png.bytes.len() < 100_000, "{} bytes", png.bytes.len());
     }
 
     #[test]
@@ -284,12 +229,10 @@ mod tests {
     }
 
     #[test]
-    fn the_checksums_match_their_reference_values() {
+    fn the_crc_matches_its_reference_value() {
         let mut crc = Crc32::new();
         crc.update(b"123456789");
         assert_eq!(crc.finish(), 0xcbf4_3926);
-        assert_eq!(adler32(b"Wikipedia"), 0x11e6_0398);
-        assert_eq!(adler32(&[]), 1);
     }
 
     #[test]

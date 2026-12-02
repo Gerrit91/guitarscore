@@ -1738,18 +1738,6 @@ pub(crate) fn render_wav_to(
     })
 }
 
-/// [`render_wav_to`] into memory, for a caller that needs the bytes (the control channel's
-/// bar slicing).
-#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-pub(crate) fn render_wav(
-    song: &Song,
-    audio: &AudioExport,
-) -> Result<(Vec<u8>, RenderedWav), String> {
-    let mut bytes = Vec::new();
-    let rendered = render_wav_to(&mut bytes, song, audio)?;
-    Ok((bytes, rendered))
-}
-
 /// The work of [`Tasks::export_wav`]: the status message, or why it failed.
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 fn export_wav(song: &Song, path: &std::path::Path, audio: &AudioExport) -> Result<String, String> {

@@ -11,6 +11,8 @@ repository.workspace = true
 # gains no new dependency tree.
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.149"
+# Deflate for screenshots (the PNG's IDAT); the app already depends on it.
+miniz_oxide = "0.8"
 
 [lints]
 workspace = true

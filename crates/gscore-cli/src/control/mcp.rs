@@ -106,7 +106,7 @@ fn tools() -> Vec<Tool> {
             name: "guitarscore_screenshot",
             method: "screenshot",
             description: "The app window as a PNG. With `path`, the file is written there and its name \
-                 returned; without it the PNG's bytes come back as base64.",
+                 returned; without it the picture comes back as an image.",
             schema: json!({
                 "type": "object",
                 "properties": {
@@ -243,22 +243,33 @@ fn handle_tool_call(
     if !arguments.is_object() {
         return rpc_error(id.clone(), -32602, "a tool's arguments must be an object");
     }
-    let outcome = call_app(tool.method, arguments, client, target);
-    let (text, failed) = match outcome {
-        Ok(value) => (
-            serde_json::to_string_pretty(&value).unwrap_or_else(|_| "null".to_owned()),
-            false,
-        ),
-        Err(message) => (message, true),
+    let (content, failed) = match call_app(tool.method, arguments, client, target) {
+        Ok(value) => (content_of(value), false),
+        Err(message) => (vec![json!({"type": "text", "text": message})], true),
     };
     json!({
         "jsonrpc": "2.0",
         "id": id,
         "result": {
-            "content": [{"type": "text", "text": text}],
+            "content": content,
             "isError": failed,
         },
     })
+}
+
+/// A tool result as MCP content: the result as pretty JSON, and an inline screenshot as an
+/// image block (so a vision model sees the picture, not a page of base64).
+fn content_of(mut value: Value) -> Vec<Value> {
+    let image = value
+        .as_object_mut()
+        .and_then(|object| object.remove("png_base64"))
+        .and_then(|data| data.as_str().map(str::to_owned));
+    let text = serde_json::to_string_pretty(&value).unwrap_or_else(|_| "null".to_owned());
+    let mut content = vec![json!({"type": "text", "text": text})];
+    if let Some(data) = image {
+        content.push(json!({"type": "image", "data": data, "mimeType": "image/png"}));
+    }
+    content
 }
 
 /// Calls the app, connecting on the first tool call.
@@ -274,7 +285,7 @@ fn call_app(
     let Some(connected) = client.as_mut() else {
         return Err("the app is not connected".to_owned());
     };
-    match connected.call(method, arguments) {
+    match connected.call(method, super::absolute_paths(arguments)) {
         Ok(value) => Ok(value),
         Err(message) => {
             // One error closes the connection either way: a transport failure needs a
@@ -310,6 +321,20 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
     use super::*;
+
+    #[test]
+    fn an_inline_screenshot_becomes_an_image_block() {
+        let content = content_of(json!({"width": 2, "height": 1, "png_base64": "iVBORw=="}));
+        assert_eq!(content.len(), 2);
+        assert_eq!(content[0]["type"], "text");
+        assert!(!content[0]["text"].as_str().unwrap().contains("iVBORw"));
+        assert_eq!(content[1]["type"], "image");
+        assert_eq!(content[1]["mimeType"], "image/png");
+        assert_eq!(content[1]["data"], "iVBORw==");
+
+        let plain = content_of(json!({"path": "/tmp/x.png"}));
+        assert_eq!(plain.len(), 1);
+    }
 
     #[test]
     fn initialize_names_the_protocol_and_the_server() {

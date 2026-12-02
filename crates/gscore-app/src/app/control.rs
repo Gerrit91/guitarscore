@@ -111,7 +111,32 @@ struct Completion {
     result: Result<Value, String>,
 }
 
+/// Where work off the UI thread reports: it sends its [`Completion`] and asks for a frame,
+/// since neither the renderer's screenshot callback nor a worker thread repaints an idle
+/// window, and the reply would otherwise wait for the next mouse move.
+#[derive(Debug, Clone)]
+struct Completer {
+    sender: Sender<Completion>,
+    waker: gscore_automation::server::Waker,
+}
+
+impl Completer {
+    /// Reports `result` for request `id` and wakes the app to answer it.
+    fn finish(&self, id: u64, result: Result<Value, String>) {
+        let _ = self.sender.send(Completion { id, result });
+        self.waker.wake();
+    }
+}
+
 impl Control {
+    /// A handle for work that finishes off the UI thread.
+    fn completer(&self) -> Completer {
+        Completer {
+            sender: self.completion_tx.clone(),
+            waker: self.link.waker().clone(),
+        }
+    }
+
     fn new(link: Link, connection_path: Option<PathBuf>) -> Self {
         let (completion_tx, completions) = mpsc::channel();
         Control {

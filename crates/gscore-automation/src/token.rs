@@ -1,16 +1,16 @@
 //! The shared secret of the control channel.
 //!
 //! The channel listens on loopback, but loopback is not a permission boundary: any process
-//! of the same user (and, on some systems, any process at all) can connect. A generated
-//! token is therefore required (unless the app was started with an explicit empty token for
-//! a throwaway test), is written to the connection file with mode 0600, and is compared in
-//! constant time.
+//! of the same user (and, on some systems, any process at all) can connect. A token of at
+//! least 16 characters is therefore always required, is written to the connection file with
+//! mode 0600, and is compared in constant time.
 //!
-//! The generator draws from [`std::collections::hash_map::RandomState`], which seeds its
-//! keys from the operating system's randomness. Four independent states give 256 bits;
-//! a shortened, hex-encoded 128-bit token is written. This is not a general-purpose
-//! cryptographic RNG, but it is enough for a secret that never leaves the machine and
-//! cannot be guessed by a browser page (which cannot read `/proc` or the connection file).
+//! The generator hashes with [`std::collections::hash_map::RandomState`], whose SipHash
+//! keys (128 bits) std seeds from the operating system's randomness once per thread and
+//! then steps for every new state. Four states, each fed a different word, give four
+//! 32-bit pieces of a 128-bit token that cannot be predicted without those keys. This is
+//! not a general-purpose cryptographic RNG, but it is enough for a secret that never leaves
+//! the machine and lives only as long as one app run.
 
 use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher as _, Hasher as _};

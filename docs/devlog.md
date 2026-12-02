@@ -8702,3 +8702,18 @@ saved sounds get their kind's style.
 - Open: no device-loopback recording (the audio is the offline render), no synthetic
   clicks/keys, no recorded actions, no browser channel. Not committed to a release: the
   release build refuses `--control`.
+
+## 2026-12-02 — M26 review: the channel on macOS/Windows, real screenshots, idle wakes
+
+- Accepted control sockets are set blocking: on macOS, the BSDs and Windows they inherit
+  the listener's non-blocking mode, so every handshake read would have failed at once.
+- Screenshots are deflated (`miniz_oxide`, already in the app's tree) instead of stored
+  blocks: a 1600x1000 window was 6.4 MB and always too large to send inline. They are
+  encoded on a worker, not in the renderer's callback on the UI thread.
+- The screenshot and audio completions wake the app: egui's screenshot callback and the
+  worker thread did not repaint, so on an idle window their replies waited for input.
+- `audio.render` stops the offline render after the last requested bar and its tail
+  instead of rendering the whole song into memory and slicing it.
+- `gscore-cli control`/`mcp` send a relative `path` as an absolute one (the app's working
+  folder is not the caller's). The MCP screenshot tool returns the PNG as an image block.
+- The automation crate's server test ends with its client (10 s to 0.3 s).

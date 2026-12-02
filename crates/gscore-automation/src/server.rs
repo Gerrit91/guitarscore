@@ -82,8 +82,9 @@ impl Waker {
         *slot = Some(Arc::new(wake));
     }
 
-    /// Asks for a frame, if the app set a callback.
-    fn wake(&self) {
+    /// Asks for a frame, if the app set a callback. Work that finishes off the UI thread
+    /// (a screenshot, a render) calls it too, so its reply does not wait for input.
+    pub fn wake(&self) {
         let callback = self
             .inner
             .lock()
@@ -244,6 +245,12 @@ fn serve(
     while !stop.load(Ordering::Relaxed) {
         match listener.accept() {
             Ok((stream, _)) => {
+                // The listener is non-blocking so it can notice `stop`; on macOS, the BSDs
+                // and Windows an accepted socket inherits that, and its read timeouts would
+                // then fail at once with `WouldBlock`. Connections block (with timeouts).
+                if stream.set_nonblocking(false).is_err() {
+                    continue;
+                }
                 if active.fetch_add(1, Ordering::Relaxed) >= MAX_CONNECTIONS {
                     active.fetch_sub(1, Ordering::Relaxed);
                     refuse_busy(stream);
@@ -397,13 +404,13 @@ mod tests {
     use super::*;
     use crate::client::Client;
     use serde_json::json;
-    use std::sync::atomic::{AtomicBool, AtomicUsize};
+    use std::sync::atomic::AtomicUsize;
     use std::time::Instant;
 
-    /// Answers every request until `stop`, as the app does between frames.
-    fn serve_for(link: &Link, stop: &AtomicBool, answered: &AtomicUsize) {
+    /// Answers every request until `done`, as the app does between frames.
+    fn serve_until(link: &Link, done: impl Fn() -> bool, answered: &AtomicUsize) {
         let started = Instant::now();
-        while !stop.load(Ordering::Relaxed) && started.elapsed() < Duration::from_secs(10) {
+        while !done() && started.elapsed() < Duration::from_secs(10) {
             if let Some(inbound) = link.try_recv() {
                 let reply = match inbound.request.method.as_str() {
                     "echo" => Reply::ok(inbound.request.id, inbound.request.params.clone()),
@@ -426,7 +433,6 @@ mod tests {
         let link = Link::start("127.0.0.1:0".parse().unwrap(), token::generate(), "test").unwrap();
         let addr = link.addr();
         let token = link.token().to_owned();
-        let stop = AtomicBool::new(false);
         let answered = AtomicUsize::new(0);
         let wakes = Arc::new(AtomicUsize::new(0));
         let woken = Arc::clone(&wakes);
@@ -450,11 +456,7 @@ mod tests {
             );
         });
 
-        let started = Instant::now();
-        while !client.is_finished() && started.elapsed() < Duration::from_secs(10) {
-            serve_for(&link, &stop, &answered);
-        }
-        stop.store(true, Ordering::Relaxed);
+        serve_until(&link, || client.is_finished(), &answered);
         client.join().unwrap();
         assert_eq!(answered.load(Ordering::Relaxed), 4);
         assert!(wakes.load(Ordering::Relaxed) >= 4, "the app was woken");

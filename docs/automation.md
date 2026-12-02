@@ -75,7 +75,7 @@ Measure, track and string numbers are **1-based** (as Guitar Pro shows them); a 
 | `app.state` | — | `songs` (index, path, title, measures, tracks, dirty), `active`, `cursor`, `selection`, `playback` (state, tick, measure, loop, speed), `audio` (output, soundfont, device, modelled_guitars, sample_rate, meters), `notice` |
 | `app.issues` | — | The active song's model issues (`text`, `track`, `measure`, `voice`, `beat`) and their count |
 | `song.open` | `path` | The state after opening; the song becomes the active tab. Reuses a tab that already has the file. |
-| `cursor.set` | Any of `measure`, `track`, `beat`, `string`; the values not given stay as they are | The state after the move; an out-of-range measure or track is an error |
+| `cursor.set` | Any of `measure`, `track`, `beat`, `string`; a measure, track or string not given stays as it is, the beat goes to 0 unless given | The state after the move; an out-of-range measure or track is an error |
 | `play` | `from_measure`, `to_measure` (optional), `track` (optional), `loop` (default `true` when `to_measure` is given) | The state after playback has started. The range is selected, and looped when `loop` is true. |
 | `stop` | — | The state (see the note below) |
 | `screenshot` | `path` (optional) | `width`, `height`, `bytes`, and either `path` or `png_base64` |
@@ -89,17 +89,21 @@ Notes:
   the output cannot be opened, playback stays stopped and `notice` says why; the call
   itself still succeeds.
 - **`screenshot`** asks the renderer for the frame it is drawing, so it shows the window as
-  it is (theme, zoom, panels). Without a `path` the PNG comes back base64-encoded — fine
-  for a vision model, but write it to a file for anything large: an inline PNG over 5 MiB
-  is refused (the reply line is capped at 8 MiB).
+  it is (theme, zoom, panels). The PNG is deflated (a window is a few hundred KiB). Without
+  a `path` it comes back base64-encoded (the MCP tool hands it over as an image); an
+  inline PNG over 5 MiB is refused (the reply line is capped at 8 MiB).
+- **Paths** are the app's: a relative one means the app's working folder. `gscore-cli
+  control` and `gscore-cli mcp` make a relative `path` absolute against their own folder
+  before sending it.
 - **`audio.render`** renders the song offline with the app's current sound settings (engine
   per track, modelled strings, tones, buses, sample rate) and keeps the requested bars plus
   0.25 s of tail. It is *not* a recording of the audio device: the audio thread has no
   capture tap, and the offline render is what the app would play from the same engine and
   settings. It needs the SoundFont the app uses (or one found on disk). `to_measure`
   defaults to `from_measure`; a bar behind a repeat ending cannot be rendered on its own.
-  Rendering the whole song takes longer than a frame but runs on a worker thread; the
-  request waits for it.
+  The render runs on a worker thread from the song's start (the strings and effects need
+  what came before) and stops after the last requested bar and its tail; the request
+  waits for it.
 - **`meters`** (inside `app.state.audio`) is present with the built-in synthesizer and
   reports `left`, `right`, `mark_left`, `mark_right` per track, for the master and the
   three buses. With MIDI output there is no meter.
@@ -168,15 +172,17 @@ The owner or a reviewing agent can open `/tmp/guitarscore.png` and play
 
 - `gscore-automation` (L2, native only) holds the transport: protocol types, bounded line
   reads, token, loopback listener with one thread per connection, the client, the
-  connection-file record, and the two small encoders the channel needs (PNG with stored
-  deflate blocks, and a 16-bit PCM WAV slicer). No new codec dependency.
+  connection-file record, and the two small encoders the channel needs (PNG deflated with
+  `miniz_oxide`, already in the app's tree, and a 16-bit PCM WAV slicer). No new codec
+  dependency.
 - `gscore-app`'s `app/control.rs` is the method table. Requests are drained at the top of
   the frame (`poll_control`); anything slower than a frame becomes a `Pending` entry
   (opening a song: wait for its tab or for the open to fail; screenshot: wait for the
   renderer's callback; audio: a worker thread) and is answered when it settles. Nothing
   blocks drawing beyond the request itself.
 - The listener holds a `Waker`; the app sets it to `egui::Context::request_repaint`, so an
-  idle window still answers.
+  idle window still answers. Work that finishes off the UI thread (the screenshot's
+  encoding, the audio render) wakes it too.
 - Audio: the app already has a complete offline renderer for WAV export
   (`tasks::render_wav_to`, shared by the export and the channel); the channel renders with
   the app's `AudioExport` and slices the bars, rather than adding a capture tap to the
