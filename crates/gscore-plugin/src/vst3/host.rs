@@ -19,8 +19,7 @@ use vst3::Steinberg::Vst::{
     IComponentHandlerTrait, IHostApplication, IHostApplicationTrait, IMessage, IMessageTrait,
     ParamID, ParamValue,
     RestartFlags_::{
-        kIoChanged, kLatencyChanged, kNoteExpressionChanged, kParamTitlesChanged,
-        kParamValuesChanged, kReloadComponent,
+        kIoChanged, kLatencyChanged, kParamTitlesChanged, kParamValuesChanged, kReloadComponent,
     },
 };
 use vst3::Steinberg::Vst::{String128, TChar};
@@ -389,8 +388,11 @@ impl IComponentHandlerTrait for Handler {
         if flags & (kParamValuesChanged | kParamTitlesChanged) != 0 {
             self.shared.params_changed.store(true, Ordering::Release);
         }
-        if flags & (kIoChanged | kLatencyChanged | kReloadComponent | kNoteExpressionChanged) != 0 {
+        if flags & (kIoChanged | kLatencyChanged | kReloadComponent) != 0 {
             // The plugin needs its sound made again around it (buses, latency, reload).
+            // Not for changed note expressions: they are only to be read again, and
+            // Padshop asks so with every preset (2026-12-02: each a restart, its sound
+            // cut off); established hosts restart only on these flags.
             self.shared.restart.store(true, Ordering::Release);
         }
         kResultOk
@@ -431,4 +433,29 @@ pub(crate) fn host_context() -> (ComWrapper<HostApp>, *mut FUnknown) {
         .map(|reference| reference.as_ptr())
         .unwrap_or(std::ptr::null_mut());
     (app, pointer)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[allow(clippy::unnecessary_cast)] // The bindings' enum types differ between platforms.
+    fn only_a_reload_new_buses_or_latency_restart_the_plugin() {
+        use vst3::Steinberg::Vst::RestartFlags_::kNoteExpressionChanged;
+        let shared = Arc::new(Shared::default());
+        let handler = Handler {
+            shared: Arc::clone(&shared),
+        };
+        // Changed note expressions are only read again (Padshop asks with every preset).
+        // SAFETY: a plain call on the host's own handler.
+        let _ = unsafe { handler.restartComponent(kNoteExpressionChanged as i32) };
+        assert!(!shared.restart.load(Ordering::Acquire));
+        for flag in [kIoChanged, kLatencyChanged, kReloadComponent] {
+            shared.restart.store(false, Ordering::Release);
+            // SAFETY: as above.
+            let _ = unsafe { handler.restartComponent(flag as i32) };
+            assert!(shared.restart.load(Ordering::Acquire), "{flag:#x}");
+        }
+    }
 }

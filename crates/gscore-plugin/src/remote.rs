@@ -732,8 +732,20 @@ impl Drop for RemoteEffect {
             std::thread::sleep(Duration::from_millis(5));
         }
         stop(&mut self.child.lock().unwrap_or_else(PoisonError::into_inner));
+        // The threads end once the host's pipes close. On Windows a plugin's own helper
+        // processes may hold them open after the host is gone (Steinberg's did: the app
+        // froze on quit, 2026-12-02), so they are waited for a moment, then let go: they
+        // end with the app, and the host itself is already stopped.
+        let deadline = Instant::now() + Duration::from_secs(1);
         for thread in self.threads.drain(..) {
-            let _ = thread.join();
+            while !thread.is_finished() && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            if thread.is_finished() {
+                let _ = thread.join();
+            } else {
+                crate::log::plog!("app: a plugin host's pipe stays open; its thread is let go");
+            }
         }
     }
 }

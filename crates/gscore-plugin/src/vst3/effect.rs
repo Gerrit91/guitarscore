@@ -59,7 +59,7 @@ use super::stream::MemoryStream;
 use super::{MAX_PENDING, Pending, ok, samples_i32, w_string, zeroed};
 
 /// A hostile plugin cannot make us allocate buffers without bounds.
-const MAX_BUSES: i32 = 16;
+const MAX_BUSES: i32 = 128;
 const MAX_CHANNELS: i32 = 32;
 /// The most parameters listed (a broken controller cannot run away).
 const MAX_PARAMS: i32 = 4096;
@@ -147,12 +147,21 @@ impl Effect {
         let class = module
             .class(id)
             .ok_or_else(|| PluginError::NotFound(id.to_owned()))?;
-        let component = component(module, &class).map_err(start)?;
+        // The factory has the host before it makes anything (as established hosts do): a
+        // plugin may ask it for the host while its component is being made.
         let (host, context) = host_context();
         module.set_host_context(context);
+        plog!("vst3 make '{id}': host context set; creating the component");
+        let component = component(module, &class).map_err(|why| {
+            plog!("vst3 make: no component: {why}");
+            start(why)
+        })?;
+        plog!("vst3 make: component made; initialize");
         // SAFETY: the component is a live VST3 object and `context` points at the host
         // application object kept in `host` (which lives as long as the effect).
-        if !ok(unsafe { component.initialize(context) }) {
+        let initialized = unsafe { component.initialize(context) };
+        plog!("vst3 make: component initialize -> {initialized}");
+        if !ok(initialized) {
             // SAFETY: the component was made; releasing it before initialization completed
             // is what the interface allows.
             unsafe {
@@ -169,11 +178,17 @@ impl Effect {
                 "the host's component handler could not be made".into(),
             ));
         };
-        let (controller, separate) = controller_for(module, &component).map_err(start)?;
+        let (controller, separate) = controller_for(module, &component).map_err(|why| {
+            plog!("vst3 make: no controller: {why}");
+            start(why)
+        })?;
+        plog!("vst3 make: controller found (separate {separate})");
         if separate {
             // SAFETY: the controller is a live VST3 object and `context` is the host
             // application object, still alive.
-            if !ok(unsafe { controller.initialize(context) }) {
+            let initialized = unsafe { controller.initialize(context) };
+            plog!("vst3 make: controller initialize -> {initialized}");
+            if !ok(initialized) {
                 // SAFETY: the controller was made; release it.
                 unsafe {
                     let _ = controller.terminate();
@@ -183,21 +198,31 @@ impl Effect {
         }
         // SAFETY: the controller is live and `handler_ptr` is a live handler; the
         // controller may keep a reference of it.
-        if !ok(unsafe { controller.setComponentHandler(handler_ptr.as_ptr()) }) {
+        let handled = unsafe { controller.setComponentHandler(handler_ptr.as_ptr()) };
+        plog!("vst3 make: setComponentHandler -> {handled}");
+        if !ok(handled) {
             return Err(start(
                 "it would not take the host's component handler".into(),
             ));
         }
         if separate {
-            // The controller must learn the component's settings (VST3's two-object
-            // split); a controller that keeps its own does not need it.
-            if let Ok(state) = component_state(&component)
-                && let Some(stream) = MemoryStream::reading(&state).to_com()
-            {
-                // SAFETY: `stream` is a live memory stream, and the controller is live.
-                let _ = unsafe { controller.setComponentState(stream.as_ptr()) };
-            }
+            // The two halves connected first, then the controller told the component's
+            // settings: the SDK's own host and established hosts do it in this order, and a
+            // plugin whose halves talk while the settings are set needs the connection
+            // (EZdrummer 3 crashed starting, the other way round, 2026-12-02).
             connect(&component, &controller);
+            plog!("vst3 make: connected");
+            match component_state(&component) {
+                Ok(state) => {
+                    plog!("vst3 make: component state {} bytes", state.len());
+                    if let Some(stream) = MemoryStream::reading(&state).to_com() {
+                        // SAFETY: `stream` is a live memory stream, and the controller is live.
+                        let synced = unsafe { controller.setComponentState(stream.as_ptr()) };
+                        plog!("vst3 make: controller setComponentState -> {synced}");
+                    }
+                }
+                Err(why) => plog!("vst3 make: no component state: {why}"),
+            }
         }
         let Some(processor) = component.cast::<IAudioProcessor>() else {
             return Err(PluginError::Unsupported {
