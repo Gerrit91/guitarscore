@@ -300,3 +300,18 @@ fn a_point_on_a_repeated_pass_lands_in_that_pass() {
     // A third pass is not played.
     assert!(MediaSync::new(&song, &sequence, &[point(2, 500_000)]).is_err());
 }
+
+#[test]
+fn a_recording_is_matched_against_every_track_muted_or_not() {
+    let mut song = gscore_model::testing::song(
+        &[gscore_model::testing::GUITAR_6, gscore_model::testing::BASS_4],
+        2,
+    )
+    .unwrap();
+    let _ = song.set_track_mute(TrackIndex::new(0), true).unwrap();
+    let _ = song.set_track_solo(TrackIndex::new(1), true).unwrap();
+    // The player leaves the muted track out (and only plays the soloed one)...
+    assert_eq!(Sequence::new(&song, None).unwrap().tracks.len(), 1);
+    // ...the sync hears both, as the recording has them.
+    assert_eq!(sync_sequence(&song).unwrap().tracks.len(), 2);
+}

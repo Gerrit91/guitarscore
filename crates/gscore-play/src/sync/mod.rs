@@ -215,6 +215,19 @@ impl MediaSync {
     }
 }
 
+/// The sequence a recording is matched against: every track of `song`, muted and soloed
+/// ones alike. A recording holds the whole band whatever the mixer says (a track muted in
+/// the file, say the one that plays the intro alone, still sounds in it).
+pub fn sync_sequence(song: &Song) -> Result<Sequence, gscore_model::ModelError> {
+    let mut every = song.clone();
+    for index in 0..every.track_count() {
+        let track = TrackIndex::new(index);
+        let _ = every.set_track_mute(track, false)?;
+        let _ = every.set_track_solo(track, false)?;
+    }
+    Sequence::new(&every, None)
+}
+
 /// The played tick of `point`'s beat in `sequence` (its pass of a repeated measure), or why
 /// it has none. Ticks do not change when a sequence is synchronized, so either serves.
 pub fn resolve_point(

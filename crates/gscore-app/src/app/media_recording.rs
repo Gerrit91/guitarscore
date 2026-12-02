@@ -195,7 +195,21 @@ impl GuitarScoreApp {
         let cancel = Arc::new(AtomicBool::new(false));
         self.recording.syncing = Some(Arc::clone(&cancel));
         let song = tab.document.song().clone();
-        if let Err(error) = self.tasks.auto_sync(song, recording, path, cancel, ctx) {
+        // The bars placed by hand (on their first beat) guide the search and stay.
+        let guides = MediaState::of_song(&song)
+            .map(|state| {
+                state
+                    .points
+                    .iter()
+                    .filter(|point| !point.auto && point.beat == 0)
+                    .map(|point| (point.measure, point.occurrence, point.media_micros))
+                    .collect()
+            })
+            .unwrap_or_default();
+        if let Err(error) = self
+            .tasks
+            .auto_sync(song, recording, path, guides, cancel, ctx)
+        {
             self.recording.syncing = None;
             self.notice = Some(error);
         }
@@ -211,7 +225,7 @@ impl GuitarScoreApp {
     pub(super) fn auto_synced(
         &mut self,
         path: PathBuf,
-        result: Result<Vec<(usize, usize, u64)>, String>,
+        result: Result<Vec<(usize, usize, u64, bool)>, String>,
     ) {
         if self.recording.path.as_ref() != Some(&path) {
             return;
@@ -232,14 +246,16 @@ impl GuitarScoreApp {
             return;
         };
         let count = points.len();
+        let kept = points.iter().filter(|point| !point.3).count();
         state.points = points
             .into_iter()
             .map(
-                |(measure, occurrence, media_micros)| super::media::MediaPoint {
+                |(measure, occurrence, media_micros, auto)| super::media::MediaPoint {
                     measure,
                     beat: 0,
                     occurrence,
                     media_micros,
+                    auto,
                 },
             )
             .collect();
@@ -249,10 +265,17 @@ impl GuitarScoreApp {
             },
             false,
         );
-        self.notice = Some(format!(
-            "The song follows the recording: {count} bars placed. Drag a marker above the \
-             grid to correct one."
-        ));
+        self.notice = Some(if kept == 0 {
+            format!(
+                "The song follows the recording: {count} bars placed. Drag a marker to \
+                 correct one, then sync again: the bars you placed stay and guide it."
+            )
+        } else {
+            format!(
+                "The song follows the recording: {count} bars placed around the {kept} you \
+                 placed by hand."
+            )
+        });
     }
 
     /// The open song's decoded recording, once read (for the sync strip's waveform).

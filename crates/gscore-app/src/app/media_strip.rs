@@ -33,7 +33,7 @@ pub(super) const STRIP_HEIGHT: f32 = 96.0;
 /// The waveform's height.
 const WAVE_HEIGHT: f32 = 56.0;
 /// How close (in points) the pointer must be to a marker to take it.
-const MARKER_GRAB: f32 = 5.0;
+const MARKER_GRAB: f32 = 6.0;
 /// The closest zoom, in points per second of the recording.
 const MAX_ZOOM: f32 = 400.0;
 /// One zoom step.
@@ -441,8 +441,11 @@ impl GuitarScoreApp {
                     {
                         ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
                     }
+                    // Where the button went down: a drag starts only once the pointer has
+                    // moved a little, by then often off the thin marker.
+                    let pressed = ui.input(|input| input.pointer.press_origin()).or(pointer);
                     if response.drag_started()
-                        && let Some(at) = pointer
+                        && let Some(at) = pressed
                         && let Some(index) = near(at.x)
                         && let Some(point) = state.points.get(index)
                     {
@@ -472,6 +475,8 @@ impl GuitarScoreApp {
                             && point.media_micros != drag.micros
                         {
                             point.media_micros = drag.micros;
+                            // Placed by hand now: a new automatic sync keeps it.
+                            point.auto = false;
                             actions.push(Action::Write(MediaState {
                                 points,
                                 ..state.clone()
@@ -515,6 +520,7 @@ impl GuitarScoreApp {
                                 beat: 0,
                                 occurrence: occurrence(sequence, index),
                                 media_micros: micros,
+                                auto: false,
                             };
                             let mut points = state.points.clone();
                             place_point(&mut points, &ticks, point, tick);
@@ -798,6 +804,7 @@ mod tests {
             beat: 0,
             occurrence,
             media_micros,
+            auto: false,
         }
     }
 

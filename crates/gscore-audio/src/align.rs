@@ -113,6 +113,22 @@ pub fn align_recording(
     sample_rate: u32,
     cancel: &dyn Fn() -> bool,
 ) -> Result<AutoSync, AlignError> {
+    align_recording_near(sequence, samples, channels, sample_rate, &[], cancel)
+}
+
+/// Like [`align_recording`], guided by bars placed by hand: `guides` are (index into
+/// `sequence.measures`, time in the recording). The path passes through them, the other
+/// bars are searched for only within [`GUIDE_SECONDS`] of the path they give and are drawn
+/// toward it ([`GUIDE_PULL`]); the guides themselves only snap to the nearest onsets (up to
+/// [`REFINE_SECONDS`]). Without guides, the whole recording is searched.
+pub fn align_recording_near(
+    sequence: &Sequence,
+    samples: &[i16],
+    channels: usize,
+    sample_rate: u32,
+    guides: &[(usize, u64)],
+    cancel: &dyn Fn() -> bool,
+) -> Result<AutoSync, AlignError> {
     let analysis = Analysis::new(sample_rate);
     let mono = analysis.mono(samples, channels.max(1));
     let recording = analysis.recording_features(&mono, cancel)?;
@@ -131,33 +147,204 @@ pub fn align_recording(
     // A first path, free to change speed anywhere, gives the recording's overall tempo
     // against the score; the score is then stretched to it, so only changes of tempo
     // against it pay [`STEP_PENALTY`].
-    let free = warp(&first, &recording, 0.0, cancel)?;
-    let ratio = tempo_ratio(
-        sequence,
-        &bar_times(
+    let free_ratio = || -> Result<f64, AlignError> {
+        let free = warp(&first, &recording, 0.0, cancel)?;
+        Ok(tempo_ratio(
             sequence,
-            &recording_frame_of(&free, first.len()),
-            hop,
-            hop,
-            recording.len(),
-        ),
-    );
-    let score_hop = hop / ratio;
-    let score = score_features(sequence, score_hop);
-    let path = warp(&score, &recording, STEP_PENALTY, cancel)?;
+            &bar_times(
+                sequence,
+                &recording_frame_of(&free, first.len()),
+                hop,
+                hop,
+                recording.len(),
+            ),
+        ))
+    };
+    let mut guide = Guide::new(sequence, guides);
+    if let Some(guide) = guide.as_mut()
+        && !guide.measured
+    {
+        guide.ratio = free_ratio()?;
+    }
+    let (score_hop, score, path) = match &guide {
+        Some(guide) => {
+            // The guides give the tempo, and a band around their path the search.
+            let score_hop = hop / guide.ratio;
+            let score = score_features(sequence, score_hop);
+            let reach = (GUIDE_SECONDS / hop).ceil() as usize;
+            let columns = recording.len();
+            let guided: Vec<f64> = (0..score.len())
+                .map(|row| guide.media_seconds(row as f64 * score_hop) / hop)
+                .collect();
+            // The path passes through the placed bars themselves (a frame either way).
+            let pinned: Vec<usize> = guide
+                .points
+                .iter()
+                .map(|point| (point.0 / score_hop).round() as usize)
+                .collect();
+            let windows: Vec<(usize, usize)> = guided
+                .iter()
+                .enumerate()
+                .map(|(row, &at)| {
+                    let at = at.clamp(0.0, columns as f64) as usize;
+                    let reach = if pinned.contains(&row) { 1 } else { reach };
+                    let low = at.saturating_sub(reach).min(columns.saturating_sub(1));
+                    (low, (at + reach + 1).min(columns).max(low + 1))
+                })
+                .collect();
+            let pulls: Vec<f32> = (0..score.len())
+                .map(|row| GUIDE_PULL * guide.weight(row as f64 * score_hop) / reach as f32)
+                .collect();
+            let path = dtw(
+                score.len(),
+                &windows,
+                &|a, b| {
+                    let off = guided.get(a).map_or(0.0, |at| (b as f64 - at).abs()) as f32;
+                    cost(&score, &recording, a, b) + pulls.get(a).copied().unwrap_or(0.0) * off
+                },
+                STEP_PENALTY,
+                cancel,
+            )?;
+            (score_hop, score, path)
+        }
+        None => {
+            let score_hop = hop / free_ratio()?;
+            let score = score_features(sequence, score_hop);
+            let path = warp(&score, &recording, STEP_PENALTY, cancel)?;
+            (score_hop, score, path)
+        }
+    };
     let cost = path_cost(&score, &recording, &path);
-    if !cost.is_finite() || cost > WORST_COST {
+    // Bars placed by hand say the recording is this song, however poor the match.
+    if !cost.is_finite() || (guide.is_none() && cost > WORST_COST) {
         return Err(AlignError::NoMatch);
     }
     let along = recording_frame_of(&path, score.len());
     let mut bars = bar_times(sequence, &along, score_hop, hop, recording.len());
+    // Bars placed by hand take their place, then snap to the onsets like the others (they
+    // were placed roughly, by eye).
+    if guide.is_some() {
+        keep_guides(&mut bars, guides);
+    }
     let onsets = analysis.onset_curve(&mono, cancel)?;
     refine(sequence, &mut bars, &onsets, analysis.fine_seconds);
     keep_heard_bars(sequence, &mut bars);
+    if guide.is_some() {
+        let snapped: Vec<(usize, u64)> = bars
+            .iter()
+            .copied()
+            .filter(|bar| guides.iter().any(|guide| guide.0 == bar.0))
+            .collect();
+        keep_guides(&mut bars, &snapped);
+    }
     if bars.len() < 2 {
         return Err(AlignError::NoMatch);
     }
     Ok(AutoSync { bars, cost })
+}
+
+/// How far from the bars placed by hand the others are searched for.
+const GUIDE_SECONDS: f64 = 2.0;
+/// What lying [`GUIDE_SECONDS`] off the path the placed bars give costs a frame.
+const GUIDE_PULL: f32 = 0.3;
+/// How far from a placed bar its pull has halved: the path the guides give drifts away from
+/// them when the tempo is a little off.
+const GUIDE_FADE_SECONDS: f64 = 30.0;
+
+/// The path the bars placed by hand give: straight between them, and at their tempo before
+/// the first and after the last.
+struct Guide {
+    /// (written seconds, recording seconds), increasing in both.
+    points: Vec<(f64, f64)>,
+    /// The recording's overall tempo against the score (recording seconds per written).
+    ratio: f64,
+    /// Whether the guides span enough of the score to give that tempo (else it is found
+    /// by a free first pass).
+    measured: bool,
+}
+
+impl Guide {
+    fn new(sequence: &Sequence, guides: &[(usize, u64)]) -> Option<Self> {
+        let mut points: Vec<(f64, f64)> = guides
+            .iter()
+            .filter_map(|&(index, micros)| {
+                let span = sequence.measures.get(index)?;
+                Some((
+                    sequence.tempo.micros_at(span.start) as f64 / 1e6,
+                    micros as f64 / 1e6,
+                ))
+            })
+            .collect();
+        points.sort_by(|a, b| a.0.total_cmp(&b.0));
+        points.dedup_by(|b, a| b.0 <= a.0 || b.1 <= a.1);
+        let (first, last) = (*points.first()?, *points.last()?);
+        let measured = last.0 - first.0 >= 4.0;
+        let ratio = if measured {
+            ((last.1 - first.1) / (last.0 - first.0)).clamp(0.5, 2.0)
+        } else {
+            1.0
+        };
+        Some(Guide {
+            points,
+            ratio,
+            measured,
+        })
+    }
+
+    /// How strongly a frame `written` seconds into the score is drawn to the guides' path:
+    /// fully at a placed bar, less the farther from all of them.
+    fn weight(&self, written: f64) -> f32 {
+        let nearest = self
+            .points
+            .iter()
+            .map(|point| (point.0 - written).abs())
+            .fold(f64::INFINITY, f64::min);
+        (1.0 / (1.0 + nearest / GUIDE_FADE_SECONDS)) as f32
+    }
+
+    /// Where the score's `written` second lies in the recording, by the guides.
+    fn media_seconds(&self, written: f64) -> f64 {
+        let after = self.points.partition_point(|point| point.0 <= written);
+        match (
+            after.checked_sub(1).and_then(|i| self.points.get(i)),
+            self.points.get(after),
+        ) {
+            (Some(a), Some(b)) => a.1 + (b.1 - a.1) * (written - a.0) / (b.0 - a.0),
+            (Some(a), None) => a.1 + (written - a.0) * self.ratio,
+            (None, Some(b)) => b.1 - (b.0 - written) * self.ratio,
+            (None, None) => written * self.ratio,
+        }
+    }
+}
+
+/// The bars placed by hand replace what was found for them, and found bars that would now
+/// be out of order around them are left out.
+fn keep_guides(bars: &mut Vec<(usize, u64)>, guides: &[(usize, u64)]) {
+    let mut all: Vec<(usize, u64, bool)> = bars
+        .iter()
+        .filter(|bar| !guides.iter().any(|guide| guide.0 == bar.0))
+        .map(|&(index, micros)| (index, micros, false))
+        .chain(guides.iter().map(|&(index, micros)| (index, micros, true)))
+        .collect();
+    all.sort_by_key(|bar| bar.0);
+    let mut kept: Vec<(usize, u64, bool)> = Vec::with_capacity(all.len());
+    for bar in all {
+        let fits = |before: &(usize, u64, bool)| bar.1 >= before.1 + MIN_BAR_MICROS;
+        if kept.last().is_none_or(fits) {
+            kept.push(bar);
+        } else if bar.2 {
+            while kept.last().is_some_and(|before| !before.2 && !fits(before)) {
+                kept.pop();
+            }
+            if kept.last().is_none_or(fits) {
+                kept.push(bar);
+            }
+        }
+    }
+    *bars = kept
+        .into_iter()
+        .map(|(index, micros, _)| (index, micros))
+        .collect();
 }
 
 /// Feature frames: twelve pitch classes and an onset strength each.
@@ -659,34 +846,29 @@ fn dtw(
     Ok(path)
 }
 
-/// The recording's overall tempo against the score: the median ratio of the bars' lengths
-/// in the recording and as written (1 when there are too few), between a half and twice.
+/// The recording's overall tempo against the score: how long the recording takes from the
+/// first placed bar to the last, against the score (1 when they are too close), between a
+/// half and twice. The ends of a free path are reliable where its steps are not: on a dense
+/// mix it races and lags from bar to bar, so a median of the bars' tempos can be well off.
 fn tempo_ratio(sequence: &Sequence, bars: &[(usize, u64)]) -> f64 {
     let written = |index: usize| {
         sequence
             .measures
             .get(index)
-            .map(|span| sequence.tempo.micros_at(span.start) as f64 / 1e6)
+            .map(|span| sequence.tempo.micros_at(span.start) as f64)
     };
-    let mut ratios: Vec<f64> = bars
-        .windows(2)
-        .filter_map(|pair| {
-            let [(a, heard_a), (b, heard_b)] = pair else {
-                return None;
-            };
-            let span = written(*b)? - written(*a)?;
-            (span > 1e-3).then(|| (*heard_b as f64 - *heard_a as f64) / 1e6 / span)
-        })
-        .collect();
-    if ratios.len() < 3 {
+    let (Some(&(first, heard_first)), Some(&(last, heard_last))) = (bars.first(), bars.last())
+    else {
+        return 1.0;
+    };
+    let (Some(from), Some(to)) = (written(first), written(last)) else {
+        return 1.0;
+    };
+    let span = to - from;
+    if span < 4e6 || heard_last <= heard_first {
         return 1.0;
     }
-    ratios.sort_by(f64::total_cmp);
-    ratios
-        .get(ratios.len() / 2)
-        .copied()
-        .unwrap_or(1.0)
-        .clamp(0.5, 2.0)
+    ((heard_last - heard_first) as f64 / span).clamp(0.5, 2.0)
 }
 
 /// The mean cost along `path`.

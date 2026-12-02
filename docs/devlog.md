@@ -8927,3 +8927,20 @@ ringing; a faster fretted top is being tried on its own branch.
   mix: bar 1 within 40 ms of where the music starts, tempo ×1.00 ±1 %, a ritardando at the
   end kept. A drum stem of another song: ×1.00, its first hit placed within 10 ms.
 - `gscore-cli sync SONG RECORDING` prints the bars found (for checking real recordings).
+
+## 2026-12-03 — M27: bars placed by hand guide the sync
+
+- Muted tracks were left out of the sync (it used the player's sequence): a song whose intro
+  is played by a track muted in the file lost its first bars. `gscore_play::sync_sequence`
+  takes every track.
+- The overall tempo now comes from the ends of the free first pass, not the median of its
+  bar tempos: on a dense mix the median can be well off, which squeezed the whole song.
+- Sync points carry `auto` when the sync placed them. Dragging or pinning clears it; a new
+  automatic sync keeps those points, passes through them, searches within 2 s of the path
+  they give and is drawn toward it (fading with distance), and snaps them onto the onsets.
+  Earlier the maintainer's corrections were thrown away by the next sync.
+- A marker is grabbed where the button went down, not where the drag was recognised (it
+  took several tries to catch one).
+- `gscore-cli sync --pin BAR=SECONDS` for checking with hand-placed bars.
+- Note for later checks: separate stems of one song need not start in step, so one stem
+  is no reference for another.

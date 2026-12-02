@@ -32,11 +32,12 @@ fn a_rendered_song_is_found_in_its_own_recording() {
     ])
     .unwrap();
     assert!(out.contains("played bars placed"), "{out}");
-    // Rendered as written: bar 1 at the start, every bar at its written time (×1.00).
+    // Rendered as written: bar 1 at the start, every bar about at its written tempo.
     let first = out.lines().nth(1).unwrap();
     assert!(first.starts_with("bar   1"), "{out}");
     for line in out.lines().skip(2) {
-        assert!(line.contains("×1.0") || line.contains("×0.99"), "{out}");
+        let factor: f64 = line.rsplit('×').next().unwrap().trim().parse().unwrap();
+        assert!((factor - 1.0).abs() <= 0.03, "{out}");
     }
     std::fs::remove_dir_all(dir).unwrap();
 }

@@ -128,6 +128,10 @@ enum Command {
         file: PathBuf,
         /// The recording of it
         recording: PathBuf,
+        /// A bar placed by hand, as BAR=SECONDS (its first pass): it stays, and the other
+        /// bars are looked for near the path the placed ones give (repeatable)
+        #[arg(long = "pin", value_name = "BAR=SECONDS")]
+        pins: Vec<String>,
     },
     /// List the MIDI output ports `play` can use
     Ports,
@@ -495,7 +499,11 @@ where
                 "give --output <file.wav|.flac|.mp3|.ogg|.m4a> or --stems <DIR>\n".to_owned(),
             )),
         },
-        Command::Sync { file, recording } => sync::run(&file, &recording),
+        Command::Sync {
+            file,
+            recording,
+            pins,
+        } => sync::run(&file, &recording, &pins),
         Command::Ports => play::ports(),
         Command::Play {
             file,

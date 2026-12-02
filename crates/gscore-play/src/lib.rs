@@ -70,6 +70,7 @@ pub use sequence::{BeatSpan, MeasureSpan, Sequence, SequenceTrack, TimedEvent, s
 pub use smf::{SmfError, to_smf};
 pub use sync::{
     MAX_MEDIA_MICROS, MAX_SYNC_POINTS, MediaSync, SyncError, SyncPoint, TickAnchor, resolve_point,
+    sync_sequence,
 };
 pub use tempo::{PPQ, TempoMap, micros_per_quarter};
 pub use timeline::{Timeline, tempo_at};

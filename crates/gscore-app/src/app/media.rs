@@ -69,6 +69,10 @@ pub(crate) struct MediaPoint {
     pub occurrence: usize,
     /// The time in the media, in microseconds.
     pub media_micros: u64,
+    /// Placed by the automatic sync (not by hand): a new automatic sync may move it, while
+    /// the points placed by hand guide it and stay.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub auto: bool,
 }
 
 impl MediaPoint {
@@ -186,6 +190,14 @@ fn is_zero(value: &usize) -> bool {
     *value == 0
 }
 
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's skip_serializing_if"
+)]
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -196,6 +208,7 @@ mod tests {
             beat,
             occurrence: 0,
             media_micros,
+            auto: false,
         }
     }
 
@@ -213,6 +226,7 @@ mod tests {
                 point(0, 0, 1_500_000),
                 MediaPoint {
                     occurrence: 1,
+                    auto: true,
                     ..point(3, 2, 9_000_000)
                 },
             ],

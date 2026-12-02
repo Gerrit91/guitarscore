@@ -171,7 +171,12 @@ GuitarScore listens for the score's notes in the recording and pins every bar wh
 played (an intro before the song is fine). **Sync Automatically** does it again. To correct
 a bar, zoom in (Ctrl + mouse wheel over the waveform, or +) and drag its marker; it stays
 between its neighbours. Right-click the waveform to pin the cursor's bar there, or a marker
-to remove it. `gscore-cli sync song.gp recording.mp3` prints where each bar was found. Bars without notes are placed between their neighbours as written. Between pinned bars the
+to remove it. Bars you place by hand guide the next **Sync Automatically**: they stay
+(snapped onto the nearest notes), and the other bars are looked for near them. So when the
+sync goes wrong, place one or two bars roughly where they are heard and sync again; if a
+whole earlier sync is wrong, **Clear Sync Points** first. Muted tracks count too: the
+recording has them. `gscore-cli sync song.gp recording.mp3 [--pin BAR=SECONDS]...` prints
+where each bar was found. Bars without notes are placed between their neighbours as written. Between pinned bars the
 song speeds up or slows down to stay with the recording. Clicking the waveform plays from
 there. Every change can be undone and is saved with the song.
 

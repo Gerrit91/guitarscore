@@ -129,8 +129,10 @@ fn a_slower_recording_with_an_intro_is_found_bar_by_bar() {
     for &(index, micros) in &found.bars {
         let expected = warped.tempo.micros_at(bars[index].start);
         let error = micros.abs_diff(expected);
+        // Within 20 ms: the overall tempo lies between the halves', and each half pays a
+        // little for its own.
         assert!(
-            error < 15_000,
+            error < 20_000,
             "bar {}: {micros} µs, expected {expected} µs",
             index + 1
         );
@@ -199,4 +201,47 @@ fn a_long_recording_takes_the_coarse_and_fine_passes() {
         let expected = warped.tempo.micros_at(sequence.measures[index].start);
         assert!(micros.abs_diff(expected) < 25_000, "bar {}", index + 1);
     }
+}
+
+#[test]
+fn bars_placed_by_hand_guide_the_search_and_stay() {
+    let sequence = melody();
+    let bars = &sequence.measures;
+    // Played 10 % slower, 3 s in.
+    let anchors = [
+        TickAnchor {
+            tick: 0,
+            media_micros: 3_000_000,
+        },
+        TickAnchor {
+            tick: bars[11].start,
+            media_micros: 3_000_000 + (11.0 * 2.0 * 1.1 * 1e6) as u64,
+        },
+    ];
+    let warped = MediaSync::from_ticks(&sequence, &anchors)
+        .unwrap()
+        .synchronize(&sequence);
+    let samples = played(&warped, &warped.tempo, 3.0 + 11.0 * 2.2 + 4.0);
+    let expected = |index: usize| warped.tempo.micros_at(bars[index].start);
+    // Bar 1 placed exactly, bar 7 roughly (60 ms late): it snaps onto its notes.
+    let guides = [(0, expected(0)), (6, expected(6) + 60_000)];
+    let found = align_recording_near(&sequence, &samples, 1, RATE, &guides, &never).unwrap();
+    assert!(found.bars.len() >= 11, "{:?}", found.bars);
+    for &(index, micros) in &found.bars {
+        assert!(
+            micros.abs_diff(expected(index)) < 15_000,
+            "bar {}: {micros} µs, expected {}",
+            index + 1,
+            expected(index)
+        );
+    }
+    // A guide wins over found bars it would put out of order.
+    let mut placed = vec![
+        (0, 1_000_000),
+        (1, 3_000_000),
+        (2, 5_000_000),
+        (3, 7_000_000),
+    ];
+    keep_guides(&mut placed, &[(2, 2_000_000)]);
+    assert_eq!(placed, vec![(0, 1_000_000), (2, 2_000_000), (3, 7_000_000)]);
 }

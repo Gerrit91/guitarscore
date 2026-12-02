@@ -254,6 +254,59 @@ fn a_linked_recording_of_the_song_syncs_itself() {
             got.abs_diff(expected) < 40_000,
             "{point}: expected {expected}"
         );
+        assert_eq!(point["auto"], true, "{point}");
+    }
+
+    // Bar 3 dragged 50 ms late by hand, then synced again: it stays a point placed by
+    // hand, snaps back onto its notes, and the others are found around it.
+    let mut state = parsed.clone();
+    let third = state["points"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|point| point["measure"] == 2)
+        .expect("bar 3 was placed");
+    let placed = third["media_micros"].as_u64().unwrap();
+    third["media_micros"] = serde_json::json!(placed + 50_000);
+    third.as_object_mut().unwrap().remove("auto");
+    harness
+        .state_mut()
+        .document_mut()
+        .unwrap()
+        .editor_mut()
+        .execute_command(Command::SetSongMedia {
+            state: Some(state.to_string()),
+        })
+        .unwrap();
+    settle(&mut harness);
+    harness.get_by_label("Sync Automatically").click();
+    settle(&mut harness);
+    settle(&mut harness);
+    let media = harness
+        .state()
+        .document()
+        .unwrap()
+        .song()
+        .media_state()
+        .unwrap()
+        .to_owned();
+    let parsed: serde_json::Value = serde_json::from_str(&media).unwrap();
+    let points = parsed["points"].as_array().unwrap();
+    assert!(points.len() >= 5, "{media}");
+    for point in points {
+        let measure = point["measure"].as_u64().unwrap() as usize;
+        let index = sequence
+            .measures
+            .iter()
+            .position(|span| span.measure.get() == measure)
+            .unwrap();
+        let expected = 2_000_000 + played.tempo.micros_at(sequence.measures[index].start);
+        let got = point["media_micros"].as_u64().unwrap();
+        assert!(
+            got.abs_diff(expected) < 40_000,
+            "{point}: expected {expected}"
+        );
+        assert_eq!(point.get("auto").is_none(), measure == 2, "{point}");
     }
     let _ = std::fs::remove_dir_all(dir);
 }

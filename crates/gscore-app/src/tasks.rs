@@ -69,7 +69,7 @@ pub(crate) enum Event {
     AutoSynced {
         /// The recording's file.
         path: PathBuf,
-        result: Result<Vec<(usize, usize, u64)>, String>,
+        result: Result<Vec<(usize, usize, u64, bool)>, String>,
     },
     /// The export dialog closed; `None` if it was cancelled.
     PickedExport {

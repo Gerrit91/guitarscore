@@ -38,36 +38,57 @@ impl Tasks {
         })
     }
 
-    /// Finds where `song`'s bars lie in `recording` (the file at `path`) in the background;
-    /// setting `cancel` gives it up.
+    /// Finds where `song`'s bars lie in `recording` (the file at `path`) in the background,
+    /// near the bars placed by hand, `guides` (measure, which time it is played, time in
+    /// the recording); setting `cancel` gives it up.
     pub(crate) fn auto_sync(
         &mut self,
         song: gscore_model::Song,
         recording: Arc<gscore_audio::Recording>,
         path: PathBuf,
+        guides: Vec<(usize, usize, u64)>,
         cancel: Arc<AtomicBool>,
         ctx: &egui::Context,
     ) -> Result<(), String> {
         self.spawn("recording sync", ctx, move || {
-            let result = auto_sync_points(&song, &recording, &|| cancel.load(Ordering::Relaxed));
+            let result = auto_sync_points(&song, &recording, &guides, &|| {
+                cancel.load(Ordering::Relaxed)
+            });
             Event::AutoSynced { path, result }
         })
     }
 }
 
-/// The sync points that put `song`'s bars where they lie in `recording`: (measure, which
-/// time it is played, time in the recording).
+/// The sync points that put `song`'s bars where they lie in `recording`, near `guides`:
+/// (measure, which time it is played, time in the recording, whether found rather than a
+/// guide).
 fn auto_sync_points(
     song: &gscore_model::Song,
     recording: &gscore_audio::Recording,
+    guides: &[(usize, usize, u64)],
     cancel: &dyn Fn() -> bool,
-) -> Result<Vec<(usize, usize, u64)>, String> {
-    let sequence = gscore_play::Sequence::new(song, None).map_err(|error| error.to_string())?;
-    let found = gscore_audio::align_recording(
+) -> Result<Vec<(usize, usize, u64, bool)>, String> {
+    let sequence = gscore_play::sync_sequence(song).map_err(|error| error.to_string())?;
+    // Each guide's played bar: its measure's pass.
+    let guides: Vec<(usize, u64)> = guides
+        .iter()
+        .filter_map(|&(measure, occurrence, micros)| {
+            let index = sequence
+                .measures
+                .iter()
+                .enumerate()
+                .filter(|(_, span)| span.measure.get() == measure)
+                .nth(occurrence)?
+                .0;
+            Some((index, micros))
+        })
+        .collect();
+    let found = gscore_audio::align_recording_near(
         &sequence,
         recording.samples(),
         recording.channels(),
         recording.sample_rate(),
+        &guides,
         cancel,
     )
     .map_err(|error| error.to_string())?;
@@ -82,7 +103,8 @@ fn auto_sync_points(
                 .take(index)
                 .filter(|other| other.measure == span.measure)
                 .count();
-            Some((span.measure.get(), occurrence, micros))
+            let auto = !guides.iter().any(|guide| guide.0 == index);
+            Some((span.measure.get(), occurrence, micros, auto))
         })
         .collect())
 }

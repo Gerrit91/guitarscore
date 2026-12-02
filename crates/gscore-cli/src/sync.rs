@@ -4,24 +4,29 @@
 use std::fmt::Write as _;
 use std::path::Path;
 
-use gscore_play::Sequence;
+use gscore_play::sync_sequence;
 
 use crate::CliError;
 use crate::input::read_song;
 
 /// Prints each placed bar: its number (and which time it is played), its time in the
 /// recording, and the tempo factor against the bar before it.
-pub(crate) fn run(file: &Path, recording: &Path) -> Result<String, CliError> {
+pub(crate) fn run(file: &Path, recording: &Path, pins: &[String]) -> Result<String, CliError> {
     let song = read_song(file)?.song;
-    let sequence = Sequence::new(&song, None).map_err(|e| CliError::Failed(e.to_string()))?;
+    let sequence = sync_sequence(&song).map_err(|e| CliError::Failed(e.to_string()))?;
+    let guides = pins
+        .iter()
+        .map(|pin| guide(&sequence, pin))
+        .collect::<Result<Vec<_>, _>>()?;
     let decoded = gscore_audio::decode_recording(recording, &|| false)
         .map_err(|e| CliError::Failed(e.to_string()))?;
     let started = std::time::Instant::now();
-    let found = gscore_audio::align_recording(
+    let found = gscore_audio::align_recording_near(
         &sequence,
         decoded.samples(),
         decoded.channels(),
         decoded.sample_rate(),
+        &guides,
         &|| false,
     )
     .map_err(|e| CliError::Failed(e.to_string()))?;
@@ -65,4 +70,21 @@ pub(crate) fn run(file: &Path, recording: &Path) -> Result<String, CliError> {
         previous = Some((written, heard));
     }
     Ok(out)
+}
+
+/// A `--pin` (BAR=SECONDS, the bar one-based) as the played bar's index and its time.
+fn guide(sequence: &gscore_play::Sequence, pin: &str) -> Result<(usize, u64), CliError> {
+    let usage = || CliError::Usage(format!("--pin {pin}: give BAR=SECONDS, e.g. 5=12.3\n"));
+    let (bar, seconds) = pin.split_once('=').ok_or_else(usage)?;
+    let bar: usize = bar.trim().parse().map_err(|_| usage())?;
+    let seconds: f64 = seconds.trim().parse().map_err(|_| usage())?;
+    if !(0.0..1e6).contains(&seconds) {
+        return Err(usage());
+    }
+    let index = sequence
+        .measures
+        .iter()
+        .position(|span| span.measure.get() + 1 == bar)
+        .ok_or_else(|| CliError::Usage(format!("--pin {pin}: the song never plays bar {bar}\n")))?;
+    Ok((index, (seconds * 1e6) as u64))
 }
