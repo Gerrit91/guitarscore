@@ -7,7 +7,8 @@ Status 2026-12-02. Full history and measurements: `docs/handoff-acoustic-clicks.
 - Main checkout: `/home/gerrit/git/github.com/Gerrit91/guitarscore`
 - Branch: `fix-acoustic-palm-mute-clicks`, based on `main` at `b6f8b77a`
 - First fix: `0ef859c2 Acoustic palm mutes without the full-scale clicks`
-- The block-chord fix and this handover are the commits after it.
+- The block-chord fix and this handover are the commits after it, then the dead-note fix
+  (acoustic muted strums).
 - The branch is ready to merge; it has not been pushed or merged.
 - The old worktree at
   `/home/gerrit/.local/share/opencode/worktree/fcf145/acoustic-palm-mutes` is only a
@@ -49,8 +50,9 @@ example / `data/air/steel-air.gsar`) or use a targeted impulse repair that prese
 1.5 kHz-and-up band; do not disable air for explicit brush strokes. Add a regression test
 for a written brush chord as well as the implicit block chord.
 
-Also still open from the earlier handoff: dead notes and harmonics still use the steel's
-computed strike and must not reach the limiter.
+Dead notes are fixed (recorded pluck with the dead note's damping; muted strum peak
+0.938 -> 0.080). Harmonics and a track set to the computed strike still click on the steel;
+what was measured and ruled out is in `docs/handoff-acoustic-clicks.md` ("Still open").
 
 ## Reproduction
 
@@ -69,7 +71,7 @@ after the third chord, with a one-sample jump of 0.182.
 
 - `cargo test -p gscore-audio --test test_guitars repeated_four_note_chords_do_not_click`
 - `cargo test -p gscore-audio --test test_guitars a_strum_through_the_miked_body_brings_its_air`
-- `cargo test -p gscore-audio --test test_recorded_plucks`
+- `cargo test -p gscore-audio --test test_recorded_plucks` (palm mute and muted strum)
 - `cargo test -p gscore-guitar --test test_recorded_pluck`
 - `cargo xtask ci` must pass before any commit.
 - `cargo xtask bench`: the whole engine passes (352.4 ms of 500); the separate modelled

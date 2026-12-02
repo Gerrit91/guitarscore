@@ -457,7 +457,15 @@ impl Guitars {
         }));
         // Lined up on where its attack was measured to be.
         let colour = recorded::Recorded::colour(model_of(slot.kind), strummed);
-        if note.palm_mute {
+        if note.dead {
+            voice.pluck_recorded_onset_dead(
+                frequency(note.key, 0.0),
+                amplitude,
+                speed,
+                pluck,
+                colour,
+            );
+        } else if note.palm_mute {
             voice.pluck_recorded_onset_palm(
                 frequency(note.key, 0.0),
                 amplitude,

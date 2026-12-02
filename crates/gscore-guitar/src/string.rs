@@ -98,7 +98,8 @@ fn carry(
 struct Pending {
     frequency: f32,
     amplitude: f32,
-    palm_mute: bool,
+    /// How the string is damped as it is struck (ringing, palm-muted or dead).
+    damping: Damping,
     excitation_len: usize,
     direct_len: usize,
     /// How long it waits, and how long it has waited (whole blocks: it starts with the
@@ -642,7 +643,7 @@ impl StringVoice {
                 onset,
                 crate::plucks::LOOP_TOP,
                 PluckColour::default(),
-                false,
+                Damping::Ringing,
             ),
             (excitation, direct),
             crate::PRE_SECONDS,
@@ -666,7 +667,7 @@ impl StringVoice {
             frequency,
             amplitude,
             speed,
-            (pluck.onset, pluck.loop_top, colour, false),
+            (pluck.onset, pluck.loop_top, colour, Damping::Ringing),
             (&pluck.excitation, &pluck.direct),
             crate::PRE_SECONDS,
         );
@@ -688,7 +689,30 @@ impl StringVoice {
             frequency,
             amplitude,
             speed,
-            (pluck.onset, pluck.loop_top, colour, true),
+            (pluck.onset, pluck.loop_top, colour, Damping::PalmMuted),
+            (&pluck.excitation, &pluck.direct),
+            crate::PRE_SECONDS,
+        );
+    }
+
+    /// Like [`StringVoice::pluck_recorded_onset`], but a dead note: the recorded strike is
+    /// kept and the fretting hand lying on the string stops it at once (only the strike's
+    /// knock is heard). On an acoustic this avoids the computed strike's click, which a
+    /// muted strum stacks on every string; a magnetic pickup's dead notes keep the
+    /// computed strike through [`StringVoice::pluck`].
+    pub fn pluck_recorded_onset_dead(
+        &mut self,
+        frequency: f32,
+        amplitude: f32,
+        speed: f32,
+        pluck: &crate::RecordedPluck,
+        colour: PluckColour,
+    ) {
+        self.strike_recorded(
+            frequency,
+            amplitude,
+            speed,
+            (pluck.onset, pluck.loop_top, colour, Damping::Dead),
             (&pluck.excitation, &pluck.direct),
             crate::PRE_SECONDS,
         );
@@ -710,7 +734,7 @@ impl StringVoice {
             frequency,
             amplitude,
             speed,
-            (pluck.onset, pluck.loop_top, colour, false),
+            (pluck.onset, pluck.loop_top, colour, Damping::Ringing),
             (&pluck.excitation, &pluck.direct),
             LIVE_LEAD,
         );
@@ -745,14 +769,14 @@ impl StringVoice {
     }
 
     /// Starts a recorded pluck whose attack is `onset` samples in, its loop part the
-    /// recording's below `loop_top` Hz, coloured by `colour`, with the palm's damping when
-    /// `palm_mute` is set.
+    /// recording's below `loop_top` Hz, coloured by `colour`, the string damped as `damping`
+    /// says (ringing, the palm's or a dead note's).
     fn strike_recorded(
         &mut self,
         frequency: f32,
         amplitude: f32,
         speed: f32,
-        (onset, loop_top, colour, palm_mute): (f32, f32, PluckColour, bool),
+        (onset, loop_top, colour, damping): (f32, f32, PluckColour, Damping),
         (excitation, direct): (&[f32], &[f32]),
         lead_seconds: f32,
     ) {
@@ -858,7 +882,7 @@ impl StringVoice {
         let start = Pending {
             frequency,
             amplitude,
-            palm_mute,
+            damping,
             excitation_len,
             direct_len,
             wait,
@@ -924,14 +948,7 @@ impl StringVoice {
         self.bend = 0.0;
         self.frequency = start.frequency;
         self.design_dispersion();
-        self.set_damping(
-            if start.palm_mute {
-                Damping::PalmMuted
-            } else {
-                Damping::Ringing
-            },
-            true,
-        );
+        self.set_damping(start.damping, true);
         self.choose_mix();
         self.level = self.level_target;
         self.tension = Tension::default();

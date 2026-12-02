@@ -8545,3 +8545,21 @@ saved sounds get their kind's style.
   test `repeated_four_note_chords_do_not_click` (0.094 with air, 0.017 without, before).
 - Still open: the air clips' own spikes for real written brush strokes; a load-time
   de-click changed their low-band balance and was undone.
+
+## 2026-12-02 — Acoustic dead notes without the computed strike's spike
+
+- Found after the palm-mute fix: a steel dead note still took the computed strike. Through
+  the engine one dead note peaked at 0.243 with a one-sample jump of 0.249 (a recorded
+  plain note: 0.088, 0.030); a muted strum of six dead strings hit the limiter (0.938,
+  jump 0.424).
+- Dead notes on strings heard at the bridge now take the recorded pluck with the dead
+  note's damping (`StringVoice::pluck_recorded_onset_dead`; `Pending` carries a `Damping`
+  instead of a palm flag). Muted strum: peak 0.080, jump 0.018. Regression test
+  `an_acoustic_muted_strum_uses_recorded_plucks_without_a_spike` failed before. Nylon dead
+  notes take recorded plucks too; electric and bass unchanged. Strike tab texts say so.
+- Still open: steel harmonics (jump 0.15-0.17) and tracks set to the computed strike. The
+  spike is the bridge force reading a sharp edge going round the loop; the strike's
+  rounding is not the cause (measurements in `docs/handoff-acoustic-clicks.md`).
+- The stroke air's "one-sample spikes" are a few milliseconds of broadband pick burst at
+  each stroke's onset (clip 2: 0.15, -0.13, -0.27, +0.35, ... from 41 ms), recorded, not
+  lone synthesis samples; no change made to the air.

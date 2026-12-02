@@ -563,8 +563,8 @@ fn level_knob(ui: &mut egui::Ui, sound: &mut StringSound) -> bool {
 }
 
 /// What the Strike tab says while recorded plucks play the picked notes.
-const RECORDED_STRIKE_NOTE: &str = "Recorded plucks play the picked notes and acoustic palm \
-     mutes: the greyed knobs shape the remaining computed strikes.";
+const RECORDED_STRIKE_NOTE: &str = "Recorded plucks play the picked notes and the acoustic's \
+     muted ones: the greyed knobs shape the remaining computed strikes.";
 
 /// What the Output tab says while recorded plucks play the picked notes.
 const RECORDED_OUTPUT_NOTE: &str = "Recorded plucks bring their own tone: the greyed knobs \
@@ -868,16 +868,16 @@ pub(super) fn strike_table(ui: &mut egui::Ui, kind: StringKind, sound: &mut Stri
                 format!("{name} \u{b7} fingers"),
                 "recorded",
                 "Each picked note is set going by a real pluck with the fingers, recorded on \
-                 this instrument. Acoustic palm mutes use them too; dead notes, harmonics \
-                 and electric/bass palm mutes are computed.",
+                 this instrument. Acoustic palm mutes and dead notes use them too; \
+                 harmonics and electric/bass palm mutes and dead notes are computed.",
             ),
             PluckStyle::Pick => (
                 style,
                 format!("{name} \u{b7} pick"),
                 "recorded",
                 "Each picked note is set going by a real pluck with a pick, recorded on this \
-                 instrument. Acoustic palm mutes use them too; dead notes, harmonics and \
-                 electric/bass palm mutes are computed.",
+                 instrument. Acoustic palm mutes and dead notes use them too; harmonics \
+                 and electric/bass palm mutes and dead notes are computed.",
             ),
             PluckStyle::Computed => (
                 style,

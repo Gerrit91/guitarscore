@@ -647,6 +647,13 @@ and the air make of it.
   chords' jumps are 0.0045-0.0183 at the same peak. Strong recorded plucks and the strum
   brightness are unchanged. The clips' own spikes for real brush strokes are still open
   (`docs/handoff-acoustic-clicks.md`).
+- **Acoustic dead notes take the recorded pluck (2026-12-02).** Like the palm mutes, a dead
+  note on strings heard at the bridge is struck with its recorded pluck and the dead
+  note's damping (`StringVoice::pluck_recorded_onset_dead`). The computed steel strike
+  made each one a one-sample spike (jump 0.249 against a recorded note's 0.030) and a muted
+  strum of six stacked them into the limiter; now the strum peaks at 0.080 (jump 0.018).
+  Harmonics still take the computed strike; its spike comes from the bridge force reading
+  a sharp edge going round the loop (`docs/handoff-acoustic-clicks.md`).
 - **Single-note air, evened strums, brighter (owner: "something wrong in the strumming,
   especially the D chord: high frequencies that should not be there"; "a bit brighter to
   match the mic").** Found: the D chord's strings were 7-12 dB strong from 630 Hz up

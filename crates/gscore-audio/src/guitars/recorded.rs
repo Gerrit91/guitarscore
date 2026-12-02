@@ -84,10 +84,12 @@ impl Recorded {
         note: &PlayedNote,
         strum: Option<usize>,
     ) -> Option<(&RecordedPluck, f32, f32)> {
+        // A magnetic pickup's palm mutes and dead notes keep their fitted computed strike;
+        // on a string heard at the bridge that strike is a near full-scale click, so the
+        // acoustic's take the recorded pluck with the hand's damping.
         if note.attack != Attack::Picked
-            || note.dead
             || note.harmonic.is_some()
-            || (note.palm_mute && model.pickup != Pickup::None)
+            || ((note.palm_mute || note.dead) && model.pickup != Pickup::None)
         {
             return None;
         }

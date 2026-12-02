@@ -1,6 +1,6 @@
 # Handoff: high clicks on the steel-string acoustic (palm mutes, chords)
 
-Status 2026-12-02: the acoustic palm-mute and block-chord clicks are fixed and measured on
+Status 2026-12-02: the acoustic palm-mute, dead-note and block-chord clicks are fixed and measured on
 the owner's `08-riff.gp`. Reported by the owner: the first bars sounded good; from bar 7 the
 acoustic crackled and sounded broken, and after the palm fix the chords were still broken.
 Bar 6 is a whole-bar rest, so bar 7 is exactly where the first palm-muted low-E notes play.
@@ -84,10 +84,41 @@ Through the app's built-in Steel Fingerpicked tone chain, the owner's chord atta
 
 Every sample before bar 7 is unchanged, and so is every later bar without palm mutes.
 
+## Dead notes (muted strums)
+
+Through the engine, a single steel dead note on the computed strike peaked at 0.243 with a
+one-sample jump of 0.249 (a recorded plain note: 0.088 and 0.030). A muted strum (six dead
+strings at once, "x" chords) stacked them into the limiter: peak 0.938, jump 0.424.
+
+Dead notes on strings heard at the bridge now take the recorded pluck with the dead note's
+damping (`StringVoice::pluck_recorded_onset_dead`), as palm mutes do. A single steel dead
+note: peak 0.029, jump 0.010; the muted strum: peak 0.080, jump 0.018 (regression test
+`an_acoustic_muted_strum_uses_recorded_plucks_without_a_spike`, failed before). The nylon's
+dead notes take its recorded plucks too (they did not click before: peak 0.122 -> 0.130,
+jump 0.027 -> 0.026). Dead notes heard by a magnetic pickup keep the computed strike.
+
 ## Still open
 
-Whatever still uses the steel's computed strike (dead notes, harmonics, or an explicitly
-selected computed variant): its spike must not reach the limiter.
+The steel's computed strike, where it is still used: harmonics, and a track set to the
+computed strike (plain notes and palm mutes there still reach the limiter, peak 0.938).
+Through the engine a steel harmonic peaks at 0.13-0.16 with a jump of 0.15-0.17 (a plain
+recorded note: 0.030); the nylon's 0.015.
+
+What the spike is, measured on a raw steel string (harmonics of 82 and 196 Hz):
+
+- It is the bridge read-out: with `bridge` at 0 (the swing alone) the largest jump falls
+  from 0.243 to 0.031. The force is the swing's first difference, a rise of 6 dB an octave
+  up to the top, and the steel's tone (16 kHz) leaves it; at tone 5 kHz the jump is 0.054.
+- It recurs a period after the strike (6.10 ms on a 164.8 Hz harmonic, 1.31 and 2.58 ms
+  on 784 Hz), so a sharp edge is going round the loop.
+- Not the strike's rounding: hardness 0.2 instead of 0.9 leaves it (0.245), and so did
+  a second rounding pole, starting the rounding at the period's end value, and both
+  together (tried, undone). Pick noise, the stiffness and the brilliance knob changed
+  nothing either; softness 0.5 made it worse (0.579).
+
+The recorded plucks do not have it: their loop part is band-limited (below twice the set's
+loop top) before it goes in. Next to try: band-limit the computed strike's shape the same
+way on strings heard at the bridge, or a gentle low-pass on the force alone.
 
 Written brush strokes still use the air clips as recorded. They contain sparse one-sample
 spikes (up to 0.61 between neighbours near zero); a simple load-time de-click removed them
