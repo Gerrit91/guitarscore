@@ -304,6 +304,10 @@ pub struct Playback {
     /// Where the cursor was when playback paused: playing on from the same place resumes,
     /// from anywhere else starts there.
     paused_at: Option<BeatPosition>,
+    /// Stop was pressed since playback last started. The player acknowledges a stop on its
+    /// own thread, so for a moment it says Stopped with the old position: past a loop's
+    /// end, that must not read as the song ending there (which plays the loop again).
+    stopped: bool,
     /// Whether the metronome clicks on every beat while playing.
     metronome: bool,
     /// Whether guitar and bass tracks are played by the modelled strings.
@@ -430,6 +434,7 @@ impl Default for Playback {
             sequence: None,
             reported: None,
             paused_at: None,
+            stopped: false,
             metronome: false,
             modelled_guitars: true,
             track_engines: Vec::new(),
@@ -1212,7 +1217,7 @@ impl Playback {
                 }
                 self.seek_song(start)
             }
-            PlayState::Stopped if position >= end => {
+            PlayState::Stopped if position >= end && !self.stopped => {
                 // The song ended at the loop's end: play the loop again.
                 let _ = self.trainer_pass()?;
                 self.seek_song(start)?;
@@ -1416,6 +1421,7 @@ impl Playback {
         self.connect()?;
         self.connect_midi_outs();
         self.sync_midi_delay();
+        self.stopped = false;
         // An interrupted count-in starts again from its first click, at the place asked for
         // now (the cursor may have moved): half a bar of clicks is no count-in.
         if self.count_in_pending() && self.state() == PlayState::Paused {
@@ -1478,6 +1484,7 @@ impl Playback {
     /// Plays one bar of clicks, then the song from `from` (its start without), as one
     /// sequence so the song follows the last click exactly.
     fn start_count_in(&mut self, song: &Song, from: Option<BeatPosition>) -> Result<(), String> {
+        self.stopped = false;
         let at = from.unwrap_or_else(first_beat);
         let clicks = gscore_play::count_in(song, at, self.count_in_bars, self.click())
             .map(Arc::new)
@@ -1908,6 +1915,7 @@ impl Playback {
     /// Stops and goes back to the start.
     pub fn stop(&mut self) -> Result<(), String> {
         let _ = self.end_preview();
+        self.stopped = true;
         self.paused_at = None;
         self.lead = None;
         self.reset_trainer();

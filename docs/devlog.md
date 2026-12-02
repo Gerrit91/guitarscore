@@ -8667,3 +8667,63 @@ saved sounds get their kind's style.
   says nothing. Places for the owner's ear: steel soft notes at D fret 9, low E fret 13,
   G fret 1; electric high E frets 14-15.
 
+## 2026-12-02 — M26: craft-libs evaluated; an automation channel and an MCP server
+
+- `docs/craft-libs.md` (step 1, no code moved): crate by crate against ours. No
+  craft-libs dependency was added. `craft-automation`'s wire shape, token handshake,
+  connection file and frames-between-work model were adopted as ideas; its UI needs
+  egui 0.36 and a `WindowHost` we do not have. `craft-dialogs`' "blocking dialogs crash on
+  macOS" section confirms our `docs/gaps.md` item: moving our dialogs to its
+  queue-behind-a-wake model is a follow-up. `craft-print` is the one to evaluate for the
+  M21 printing backlog; `craft-keymap`'s layout matrix is a test checklist for ours.
+- Step 2, the channel (`docs/automation.md`): `gscore-automation` (L2, native only) with
+  JSON-lines requests/replies, bounded lines (8 MiB), loopback-only listener, 16-128
+  character token compared in constant time, a 0600 connection file next to the settings
+  (removed on exit), one thread per connection (max 8, 2 s handshake, 600 s per request),
+  a client, a PNG writer (stored deflate blocks; no codec dependency), a 16-bit PCM WAV
+  slicer and base64. `gscore-app` gets `--control [ADDR]`, `--control-token`,
+  `--control-file`, refused in release builds; `app/control.rs` is the method table
+  (app.info, app.state, app.issues, song.open, cursor.set, play, stop, screenshot,
+  audio.render), drained at the top of the frame, with pending entries for opens,
+  screenshots (the renderer's callback) and audio (a worker thread with the app's
+  `AudioExport`, sliced to the bars plus 0.25 s), and a waker that asks eframe for a
+  frame while the window is idle.
+  `tasks::render_wav_to` is the WAV export refactored so the export streams to its file
+  and the channel renders into memory to slice the bars.
+- Step 3: `gscore-cli control METHOD --params JSON` and `gscore-cli mcp` (MCP 2024-11-05
+  over stdio: initialize, tools/list, tools/call, ping; nine `guitarscore_*` tools; app
+  errors are `isError`; reconnect on the next call).
+- `gscore-session::default_control_path()` (`control.json` next to `settings.json`).
+- Tests: the automation crate's protocol/token/connection/PNG/WAV/server-client suite (33),
+  the MCP handler and tool list (6), CLI `control`/`mcp` against a real channel (6), flag
+  parsing in `main.rs` (6), and `tests/test_automation.rs` driving the headless app over
+  loopback: open a song, move the cursor, reject an out-of-range bar, play a looped range,
+  poll until stop, reject an unknown method (2).
+- Open: no device-loopback recording (the audio is the offline render), no synthetic
+  clicks/keys, no recorded actions, no browser channel. Not committed to a release: the
+  release build refuses `--control`.
+
+## 2026-12-02 — M26 review: the channel on macOS/Windows, real screenshots, idle wakes
+
+- Accepted control sockets are set blocking: on macOS, the BSDs and Windows they inherit
+  the listener's non-blocking mode, so every handshake read would have failed at once.
+- Screenshots are deflated (`miniz_oxide`, already in the app's tree) instead of stored
+  blocks: a 1600x1000 window was 6.4 MB and always too large to send inline. They are
+  encoded on a worker, not in the renderer's callback on the UI thread.
+- The screenshot and audio completions wake the app: egui's screenshot callback and the
+  worker thread did not repaint, so on an idle window their replies waited for input.
+- `audio.render` stops the offline render after the last requested bar and its tail
+  instead of rendering the whole song into memory and slicing it.
+- `gscore-cli control`/`mcp` send a relative `path` as an absolute one (the app's working
+  folder is not the caller's). The MCP screenshot tool returns the PNG as an image block.
+- The automation crate's server test ends with its client (10 s to 0.3 s).
+- Live check (debug build, `--control`, one of the owner's songs, through `gscore-cli mcp`):
+  open, play bars 11-12, state with meters, screenshot (2880x1747, 570 KB, also inline as
+  an MCP image), WAV of bars 11-12 (4.5 s) and stop all answered. It found two bugs:
+  `play` set only the grid's selection, so the page dropped it on the next frame and
+  playback ran on past bar 12; and Stop with the loop on could start the loop again
+  (the player acknowledges Stop on its own thread, and the stale position past the
+  loop's end read as "the song ended there"). `play` now sets the editor's measure
+  selection too; `Playback` remembers a Stop until the next start. Recorded from the
+  speaker monitor, live playback and the offline render of bars 11-12 agree within
+  3 cents.

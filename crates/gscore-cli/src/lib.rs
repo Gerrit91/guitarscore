@@ -7,6 +7,7 @@
 mod audit;
 mod bench;
 mod commands;
+mod control;
 mod convert;
 mod dump;
 mod edit;
@@ -295,6 +296,46 @@ enum Command {
         /// The Guitar Pro file to open
         file: Option<PathBuf>,
     },
+    /// Call one method of a running app's automation channel (M26, development tool)
+    ///
+    /// The app must have been started with `--control`. By default the address and token
+    /// are read from the app's connection file (next to its settings); `--addr` and
+    /// `--token` override them. The result is printed as JSON. `gscore-cli control
+    /// app.info` lists every method; docs/automation.md describes them.
+    Control {
+        /// The method to call, such as `app.state`, `song.open` or `play`
+        method: String,
+        /// The method's parameters, as one JSON object
+        #[arg(long, value_name = "JSON", default_value = "{}")]
+        params: String,
+        /// The app's control address (default: from the connection file)
+        #[arg(long, value_name = "ADDR")]
+        addr: Option<String>,
+        /// The app's control token (default: from the connection file)
+        #[arg(long, value_name = "TOKEN")]
+        token: Option<String>,
+        /// The connection file to read (default: next to the app's settings)
+        #[arg(long, value_name = "FILE")]
+        connection: Option<PathBuf>,
+    },
+    /// Run an MCP server over stdio that drives the running app (M26, development tool)
+    ///
+    /// Speaks the Model Context Protocol on stdin and stdout, so an agent can open a song,
+    /// move the cursor, play and stop, read the state and the meters, take a screenshot and
+    /// render a bar range's audio. Each tool call is one request on the app's automation
+    /// channel; the app must have been started with `--control`. Logs go to stderr, so
+    /// stdout carries only the protocol.
+    Mcp {
+        /// The app's control address (default: from the connection file)
+        #[arg(long, value_name = "ADDR")]
+        addr: Option<String>,
+        /// The app's control token (default: from the connection file)
+        #[arg(long, value_name = "TOKEN")]
+        token: Option<String>,
+        /// The connection file to read (default: next to the app's settings)
+        #[arg(long, value_name = "FILE")]
+        connection: Option<PathBuf>,
+    },
     /// Save GP7 files again and list what the saved files leave out
     ///
     /// Each `.gp` file (folders are searched through) is read, written as GP7 again in
@@ -467,6 +508,30 @@ where
         Command::Keymap { check } => keymap::run(check.as_deref()),
         Command::Plugins { paths, check } => plugins::run(&paths, check),
         Command::Gui { file } => gui::run(file.as_deref()),
+        Command::Control {
+            method,
+            params,
+            addr,
+            token,
+            connection,
+        } => control::run(
+            &method,
+            &params,
+            &control::Target {
+                addr: addr.as_deref(),
+                token: token.as_deref(),
+                connection: connection.as_deref(),
+            },
+        ),
+        Command::Mcp {
+            addr,
+            token,
+            connection,
+        } => control::mcp(&control::Target {
+            addr: addr.as_deref(),
+            token: token.as_deref(),
+            connection: connection.as_deref(),
+        }),
         Command::Audit {
             paths,
             check,

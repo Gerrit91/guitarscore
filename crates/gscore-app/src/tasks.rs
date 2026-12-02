@@ -1674,9 +1674,25 @@ fn write_stem(
     written
 }
 
-/// The work of [`Tasks::export_wav`]: the status message, or why it failed.
+/// What [`render_wav_to`] rendered: the sample rate, the frames and the tracks.
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-fn export_wav(song: &Song, path: &std::path::Path, audio: &AudioExport) -> Result<String, String> {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct RenderedWav {
+    pub(crate) sample_rate: u32,
+    pub(crate) frames: u64,
+    pub(crate) tracks: usize,
+}
+
+/// Renders `song` to `writer` as 16-bit stereo WAV audio, offline, with `audio`'s settings:
+/// the tracks' own sound and the mixer's buses, as `export_wav` writes them.
+///
+/// A failure says what the user can do about it (choose a SoundFont, for example).
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+pub(crate) fn render_wav_to(
+    writer: impl std::io::Write,
+    song: &Song,
+    audio: &AudioExport,
+) -> Result<RenderedWav, String> {
     let soundfont = audio
         .soundfont
         .clone()
@@ -1700,36 +1716,46 @@ fn export_wav(song: &Song, path: &std::path::Path, audio: &AudioExport) -> Resul
         &audio.engines,
     );
     let (track_models, chains) = audio.tones.resolve(&sequence);
+    let rate = audio.sample_rate.unwrap_or(gscore_audio::WAV_SAMPLE_RATE);
+    let info = gscore_audio::write_wav_with(
+        writer,
+        &sequence,
+        &bank,
+        rate,
+        &audio.models,
+        &track_models,
+        &chains,
+        &audio.trims,
+        &audio.rooms,
+        &audio.parts,
+        &audio.buses,
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(RenderedWav {
+        sample_rate: info.sample_rate,
+        frames: info.frames,
+        tracks: sequence.tracks.len(),
+    })
+}
+
+/// The work of [`Tasks::export_wav`]: the status message, or why it failed.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+fn export_wav(song: &Song, path: &std::path::Path, audio: &AudioExport) -> Result<String, String> {
     let temp = path.with_extension("wav.part");
-    let written = std::fs::File::create(&temp)
-        .map_err(|e| format!("cannot write {}: {e}", temp.display()))
-        .and_then(|file| {
-            let mut writer = std::io::BufWriter::new(file);
-            let rate = audio.sample_rate.unwrap_or(gscore_audio::WAV_SAMPLE_RATE);
-            gscore_audio::write_wav_with(
-                &mut writer,
-                &sequence,
-                &bank,
-                rate,
-                &audio.models,
-                &track_models,
-                &chains,
-                &audio.trims,
-                &audio.rooms,
-                &audio.parts,
-                &audio.buses,
-            )
-            .and_then(|info| {
-                std::io::Write::flush(&mut writer)
-                    .map_err(|e| {
-                        gscore_play::PlayError::Device(format!("cannot write the WAV file: {e}"))
-                    })
-                    .map(|()| info)
-            })
-            .map_err(|e| e.to_string())
-        });
-    let info = match written {
-        Ok(info) => info,
+    let rendered = (|| -> Result<RenderedWav, String> {
+        use std::io::Write as _;
+        let file = std::fs::File::create(&temp)
+            .map_err(|e| format!("cannot write {}: {e}", temp.display()))?;
+        let mut writer = std::io::BufWriter::new(file);
+        let rendered = render_wav_to(&mut writer, song, audio)?;
+        writer
+            .flush()
+            .and_then(|()| writer.get_ref().sync_all())
+            .map_err(|e| format!("cannot write {}: {e}", temp.display()))?;
+        Ok(rendered)
+    })();
+    let rendered = match rendered {
+        Ok(rendered) => rendered,
         Err(error) => {
             let _ = std::fs::remove_file(&temp);
             return Err(error);
@@ -1743,13 +1769,13 @@ fn export_wav(song: &Song, path: &std::path::Path, audio: &AudioExport) -> Resul
         || "export.wav".to_owned(),
         |name| name.to_string_lossy().into_owned(),
     );
-    let seconds = info.frames / u64::from(info.sample_rate.max(1));
+    let seconds = rendered.frames / u64::from(rendered.sample_rate.max(1));
     Ok(format!(
         "Exported {name} ({}:{:02}, {} track{})",
         seconds / 60,
         seconds % 60,
-        sequence.tracks.len(),
-        if sequence.tracks.len() == 1 { "" } else { "s" }
+        rendered.tracks,
+        if rendered.tracks == 1 { "" } else { "s" }
     ))
 }
 

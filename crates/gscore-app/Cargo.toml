@@ -64,6 +64,9 @@ gscore-plugin = { path = "../gscore-plugin" }
 # The app window's native id, which a plugin editor is kept above (the version eframe
 # already uses).
 raw-window-handle = "0.6"
+# The automation channel (M26): the JSON control channel an agent drives the app through.
+# Development only: the app refuses `--control` in a release build.
+gscore-automation = { path = "../gscore-automation" }
 
 # Browser APIs: the wasm entry point, dialogs, downloads and persistent storage.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
@@ -104,6 +107,8 @@ web-sys = { version = "0.3", features = [
 [dev-dependencies]
 # A command that panics on demand, for the panic-injection test.
 gscore-edit = { path = "../gscore-edit", features = ["test-support"] }
+# The automation channel's client and server, for the end-to-end test (M26).
+gscore-automation = { path = "../gscore-automation" }
 # A layout and a drawing that panic on demand, for the panic-injection tests.
 gscore-layout = { path = "../gscore-layout", features = ["test-support"] }
 # Small songs built in code, for unit tests of the page.
