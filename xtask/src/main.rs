@@ -104,7 +104,7 @@ fn ci(root: &std::path::Path, skip_wasm: bool) -> TaskResult {
             "-D",
             "warnings",
         ],
-        &["test", "--workspace"],
+        &["test", "--workspace", "--no-fail-fast"],
     ];
     for step in steps {
         println!("==> cargo {}", step.join(" "));

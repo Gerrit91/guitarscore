@@ -69,6 +69,20 @@ All changes must pass `cargo xtask ci`, which runs:
 
 Additionally, specific tests apply based on what's modified.
 
+### Tests as CI runs them
+
+The CI runner has no sound card, no SoundFont and no settings. To run the tests that way on
+Linux (`bwrap` from bubblewrap):
+
+```sh
+env -i PATH=/usr/bin:/bin HOME=/tmp/ci-home CARGO_HOME=$HOME/.cargo XDG_RUNTIME_DIR=/tmp/ci-run \
+  bwrap --dev-bind / / --tmpfs /usr/share/soundfonts --tmpfs /usr/share/sounds --tmpfs /dev/snd \
+  --chdir "$PWD" cargo test --workspace --no-fail-fast --target-dir target/ci
+```
+
+(Create `/tmp/ci-home` and `/tmp/ci-run` first.) A test that needs an audio device skips
+itself when none opens.
+
 ### Versions
 
 A release's version is its git tag (`v0.4.1`): the release workflow hands the tag to

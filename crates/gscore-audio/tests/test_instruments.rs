@@ -314,6 +314,15 @@ fn an_instrument_that_changed_its_own_settings_is_not_started_again() {
     let path = dir.join("sine.sf2");
     std::fs::write(&path, sine_soundfont("Test Sine")).unwrap();
     let player = gscore_audio::SynthPlayer::start(&path).unwrap();
+    // Instances are made by the synthesizer's thread, which runs only with an output.
+    let loading = Instant::now();
+    while player.is_loading() && loading.elapsed() < Duration::from_secs(30) {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    if let Some(error) = player.error() {
+        eprintln!("skipped: no usable audio device ({error})");
+        return;
+    }
     let made = Arc::new(AtomicUsize::new(0));
     let source = |key: &str| -> Arc<dyn gscore_audio::InstrumentSource> {
         Arc::new(Counting {
