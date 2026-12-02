@@ -584,6 +584,43 @@ impl PluckBank {
                     .map(|median| (strength, *median))
             })
             .collect();
+        self.quiet_direct();
+    }
+
+    /// A take that played quieter than its strength's median is raised to it (see
+    /// [`PluckBank::amplitude`]): its string, which the model plays, but not the pick's
+    /// own sound (its direct part), which then stood far above the string. The raise does
+    /// not depend on the velocity played, so the direct part is lowered by it once here.
+    /// (2026-12-02, the owner's `08-riff.gp`, bar 3: a high E at fret 3 took the steel's
+    /// quiet fret-5 take raised by 12 dB; 45 ms after the note its 4-8 kHz stood 12-18 dB
+    /// over the pickup's recording of the same note, measured against 500 Hz. The
+    /// electric's take, raised by 9 dB, the same from 2 kHz up.) A take lowered keeps its
+    /// direct part as it is.
+    fn quiet_direct(&mut self) {
+        let Some(&(strength, median)) = self.reference() else {
+            return;
+        };
+        for (_, recorded, pluck) in self
+            .strings
+            .iter_mut()
+            .flat_map(|string| &mut string.entries)
+        {
+            let raise = raise(pluck.loudness, median, *recorded, strength);
+            if raise > 1.0 {
+                for x in &mut pluck.direct {
+                    *x /= raise;
+                }
+            }
+        }
+    }
+
+    /// The set's reference strength and its median loudness (see [`REFERENCE_STRENGTH`]).
+    fn reference(&self) -> Option<&(f32, f32)> {
+        self.medians.iter().min_by(|a, b| {
+            (a.0 - REFERENCE_STRENGTH)
+                .abs()
+                .total_cmp(&(b.0 - REFERENCE_STRENGTH).abs())
+        })
     }
 
     /// The embedded `set` at `sample_rate`, shared: made the first time it is asked for at
@@ -689,19 +726,11 @@ impl PluckBank {
     /// evening out is held within [`EVEN_OUT_DB`] of that.
     fn amplitude(&self, pluck: &RecordedPluck, recorded: f32, velocity: f32) -> f32 {
         let by_label = velocity / recorded.max(0.01);
-        let reference = self.medians.iter().min_by(|a, b| {
-            (a.0 - REFERENCE_STRENGTH)
-                .abs()
-                .total_cmp(&(b.0 - REFERENCE_STRENGTH).abs())
-        });
-        match reference {
-            Some(&(strength, median)) if pluck.loudness > 0.0 && median > 0.0 => {
-                let target = median * velocity / strength.max(0.01);
-                let limit = 10.0_f32.powf(EVEN_OUT_DB / 20.0);
-                let wanted = target / pluck.loudness;
-                wanted.clamp(by_label / limit, by_label * limit)
+        match self.reference() {
+            Some(&(strength, median)) => {
+                by_label * raise(pluck.loudness, median, recorded, strength)
             }
-            _ => by_label,
+            None => by_label,
         }
     }
 
@@ -755,6 +784,18 @@ impl PluckBank {
         // alike; the recordings' single notes were not: the high E's soft, an open G's
         // medium take odd), see [`PluckBank::amplitude`].
         Some((pluck, self.amplitude(pluck, *recorded, velocity), speed))
+    }
+}
+
+/// How much a take recorded at strength `recorded` that plays at `loudness` is evened out
+/// to the set's curve (`median` at strength `strength`), within [`EVEN_OUT_DB`] (1 for a
+/// take not measured yet). The same at every velocity.
+fn raise(loudness: f32, median: f32, recorded: f32, strength: f32) -> f32 {
+    if loudness > 0.0 && median > 0.0 {
+        let limit = 10.0_f32.powf(EVEN_OUT_DB / 20.0);
+        (median * recorded.max(0.01) / (strength.max(0.01) * loudness)).clamp(1.0 / limit, limit)
+    } else {
+        1.0
     }
 }
 
@@ -965,6 +1006,8 @@ mod tests {
 mod dynamics_tests {
     #![allow(clippy::unwrap_used)]
 
+    use super::{PluckBank, PluckFile, PluckSet};
+
     /// Each dynamic from mp to ff is louder than the one below it, by a step a listener
     /// takes for one dynamic, on every string of every set (2026-11-29: f played softer
     /// than mf on the electric, and the bass and the acoustic jumped by up to 10 dB). The
@@ -973,8 +1016,8 @@ mod dynamics_tests {
     #[test]
     fn every_dynamic_is_a_little_louder_than_the_one_below() {
         let dynamics = [31_u8, 47, 63, 79, 95, 111];
-        for set in super::PluckSet::ALL {
-            let bank = super::PluckBank::load(set, 48_000).unwrap();
+        for set in PluckSet::ALL {
+            let bank = PluckBank::load(set, 48_000).unwrap();
             for string in &bank.strings {
                 let levels: Vec<f32> = dynamics
                     .iter()
@@ -995,6 +1038,38 @@ mod dynamics_tests {
                     );
                 }
             }
+        }
+    }
+
+    #[test]
+    fn a_take_raised_to_the_set_keeps_its_pick_sound_at_its_strength() {
+        // The owner's `08-riff.gp` (2026-12-02): a steel high E at fret 3 took the quiet
+        // fret-5 take raised by 12 dB, its pick sound with it, harsh on every model. A
+        // raised take's string comes up, its direct part stays where its label puts it.
+        let rms = |x: &[f32]| (x.iter().map(|v| v * v).sum::<f32>() / x.len().max(1) as f32).sqrt();
+        for set in [PluckSet::SteelPick, PluckSet::ElectricPick] {
+            let raw =
+                PluckBank::from_file(&PluckFile::decode(set.bytes()).unwrap(), 48_000).unwrap();
+            let bank = PluckBank::load(set, 48_000).unwrap();
+            let mut raised = 0;
+            for (string, raw_string) in bank.strings.iter().zip(&raw.strings) {
+                for ((fret, recorded, pluck), (_, _, raw_pluck)) in
+                    string.entries.iter().zip(&raw_string.entries)
+                {
+                    let velocity = *recorded;
+                    let by_label = 1.0;
+                    let amplitude = bank.amplitude(pluck, *recorded, velocity);
+                    let played = rms(&pluck.direct) * amplitude;
+                    let as_labelled = rms(&raw_pluck.direct) * by_label;
+                    assert!(
+                        played <= as_labelled * 1.001,
+                        "{set:?} {} Hz fret {fret} at {recorded}: direct {played} over {as_labelled}",
+                        string.open
+                    );
+                    raised += usize::from(amplitude > 1.5);
+                }
+            }
+            assert!(raised > 0, "{set:?}: the set has raised takes to check");
         }
     }
 }

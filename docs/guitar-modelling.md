@@ -654,6 +654,11 @@ and the air make of it.
   strum of six stacked them into the limiter; now the strum peaks at 0.080 (jump 0.018).
   Harmonics still take the computed strike; its spike comes from the bridge force reading
   a sharp edge going round the loop (`docs/handoff-acoustic-clicks.md`).
+- **Raised takes keep their pick sound (2026-12-02).** A take evened up to its set's
+  loudness curve raises its string, not its direct part: that is lowered by the raise as
+  the set loads (`PluckBank::quiet_direct`). The steel's quiet fret-5 high E take, raised
+  12 dB, made a high E at fret 3 harsh on its attack (4-8 kHz 12-18 dB over the owner's
+  pickup recording of `08`, 45 ms in).
 - **Single-note air, evened strums, brighter (owner: "something wrong in the strumming,
   especially the D chord: high frequencies that should not be there"; "a bit brighter to
   match the mic").** Found: the D chord's strings were 7-12 dB strong from 630 Hz up

@@ -125,3 +125,14 @@ spikes (up to 0.61 between neighbours near zero); a simple load-time de-click re
 but changed the air's low-band balance, so it was undone. No brush stroke in this riff, so
 its chords no longer take that path. A proper fix belongs in the air generation or its
 analysis, not in a generic smoother.
+
+## Bar 3's second note and measure 15's slide (owner, 2026-12-02)
+
+- Bar 3, high E fret 3 (let ring): harsh as it starts on every model. Cause: the quiet
+  fret-5 take raised 12 dB lifted its pick sound with it. Fixed (`PluckBank::quiet_direct`).
+  Still about 11 dB too much at 3-4 kHz 45 ms in, from the take's string part; compare
+  with `acoustic1/08 - DI Track.wav` (it lines up with song time) referenced to 500 Hz.
+- Measure 15, slide in from below on a three-string chord: swept 4-9 semitones from the
+  previous notes. Fixed: a whole step. The ramp is still an eighth note
+  (`SLIDE_IN_RAMP_TICKS`); shorten it if the owner still hears the slide as too slow.
+

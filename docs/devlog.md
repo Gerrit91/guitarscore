@@ -8563,3 +8563,31 @@ saved sounds get their kind's style.
 - The stroke air's "one-sample spikes" are a few milliseconds of broadband pick burst at
   each stroke's onset (clip 2: 0.15, -0.13, -0.27, +0.35, ... from 41 ms), recorded, not
   lone synthesis samples; no change made to the air.
+
+## 2026-12-02 — Raised takes keep their pick sound; slide-ins a whole step
+
+- Owner: in `08-riff.gp` bar 3 the second note (high E fret 3, let ring over the A
+  string's fret 7) sounds harsh as it starts, on every guitar model. Measured against the
+  owner's pickup recording of the same riff (`acoustic1/08 - DI Track.wav`), referenced to
+  500 Hz: 45 ms after the note the model's 4-8 kHz stood 12-18 dB too high. Fret 3 takes
+  the high E's fret-5 take; at mf that take plays quiet and is raised to the set's curve by
+  the full 12 dB (steel; electric 9 dB), and the raise lifted its direct part (the pick's
+  own sound) with the string. Without the direct part the electric's 2-8 kHz fell by 20-30
+  dB, the steel's 6-12 kHz by 10-37 dB.
+- A take raised to the set's curve now raises only its string: its direct part is lowered
+  by the raise once as the set loads (`PluckBank::quiet_direct`; the raise does not depend
+  on the velocity). A take lowered keeps its direct part. The steel's fret-3 note now has
+  a little less top than the recording at its attack (was 7-15 dB more). Regression test
+  `a_take_raised_to_the_set_keeps_its_pick_sound_at_its_strength` (failed before: a raised
+  take's direct 2.1 times its label's).
+- Still open there: 45 ms in, the steel's fret-5 high E take's string part still rings
+  about 11 dB too strong at 3-4 kHz against the recording (its own excitation; every
+  high-E steel take was played quiet, so its recording noise weighs more).
+- Owner: the slide in from below in measure 15 is too aggressive and loud, on every
+  model. A slide into a note started from the string's previous note, however far: the
+  chord's strings swept 4, 7 and 8 semitones (and 7, 8, 9 on the repeat), each a different
+  distance, over an eighth note. Its level was not higher (3 dB under the same chord
+  unslid). Slides in from below or above now start a whole step away
+  (`sounding::SLIDE_IN_SEMITONES`); goldens of `ornaments` regenerated (their slide-in
+  started 5 semitones away, now 2). Test `a_slide_in_starts_a_whole_step_away_whatever_came_before`.
+
