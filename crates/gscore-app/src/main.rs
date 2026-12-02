@@ -148,6 +148,9 @@ fn main() -> ExitCode {
             Ok(Box::new(app))
         }),
     );
+    // The window is closed and the app dropped: its plugin hosts stop together; none
+    // outlives the app (at most a few seconds, however many plugins played).
+    gscore_plugin::remote::wait_for_stopping_hosts(std::time::Duration::from_secs(4));
     match started {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {

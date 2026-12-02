@@ -718,34 +718,76 @@ impl Drop for RemoteEffect {
         self.health.closing.store(true, Ordering::Release);
         // Handles the app holds keep the channel open: the writer is told to stop.
         let _ = self.outgoing.try_send(Outgoing::Stop);
-        let deadline = Instant::now() + Duration::from_secs(2);
-        loop {
-            let done = self
-                .child
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .try_wait()
-                .map_or(true, |status| status.is_some());
-            if done || Instant::now() > deadline {
-                break;
+        // The waiting happens beside: every host dropped together (the app quitting, a
+        // chain made again) stops at once, not one after another, each up to its
+        // deadlines (owner, 2026-12-02: quitting took seconds and grew with the plugins).
+        let child = Arc::clone(&self.child);
+        let threads = std::mem::take(&mut self.threads);
+        let stopper = std::thread::Builder::new()
+            .name("plugin host stop".into())
+            .spawn({
+                let child = Arc::clone(&child);
+                move || finish_host(&child, threads)
+            });
+        match stopper {
+            Ok(stopper) => {
+                let mut stopping = STOPPING.lock().unwrap_or_else(PoisonError::into_inner);
+                stopping.retain(|stopper| !stopper.is_finished());
+                stopping.push(stopper);
             }
+            // No thread to spare: stopped here, as before.
+            Err(_) => finish_host(&child, Vec::new()),
+        }
+    }
+}
+
+/// The threads stopping hosts that were dropped (see [`wait_for_stopping_hosts`]).
+static STOPPING: Mutex<Vec<JoinHandle<()>>> = Mutex::new(Vec::new());
+
+/// Waits for a dropped host to end (stopping it after a while), then for its threads.
+fn finish_host(child: &Mutex<Child>, threads: Vec<JoinHandle<()>>) {
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        let done = child
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .try_wait()
+            .map_or(true, |status| status.is_some());
+        if done || Instant::now() > deadline {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    stop(&mut child.lock().unwrap_or_else(PoisonError::into_inner));
+    // The threads end once the host's pipes close. On Windows a plugin's own helper
+    // processes may hold them open after the host is gone (Steinberg's did: the app froze
+    // on quit, 2026-12-02), so they are waited for a moment, then let go: they end with
+    // the app, and the host itself is already stopped.
+    let deadline = Instant::now() + Duration::from_secs(1);
+    for thread in threads {
+        while !thread.is_finished() && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(5));
         }
-        stop(&mut self.child.lock().unwrap_or_else(PoisonError::into_inner));
-        // The threads end once the host's pipes close. On Windows a plugin's own helper
-        // processes may hold them open after the host is gone (Steinberg's did: the app
-        // froze on quit, 2026-12-02), so they are waited for a moment, then let go: they
-        // end with the app, and the host itself is already stopped.
-        let deadline = Instant::now() + Duration::from_secs(1);
-        for thread in self.threads.drain(..) {
-            while !thread.is_finished() && Instant::now() < deadline {
-                std::thread::sleep(Duration::from_millis(5));
-            }
-            if thread.is_finished() {
-                let _ = thread.join();
-            } else {
-                crate::log::plog!("app: a plugin host's pipe stays open; its thread is let go");
-            }
+        if thread.is_finished() {
+            let _ = thread.join();
+        } else {
+            crate::log::plog!("app: a plugin host's pipe stays open; its thread is let go");
+        }
+    }
+}
+
+/// Waits, at most `longest`, for the hosts dropped so far to be stopped (they stop
+/// together, each within about three seconds). The app calls it as it quits, so no host
+/// it started outlives it.
+pub fn wait_for_stopping_hosts(longest: Duration) {
+    let stoppers = std::mem::take(&mut *STOPPING.lock().unwrap_or_else(PoisonError::into_inner));
+    let deadline = Instant::now() + longest;
+    for stopper in stoppers {
+        while !stopper.is_finished() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        if stopper.is_finished() {
+            let _ = stopper.join();
         }
     }
 }

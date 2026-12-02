@@ -414,3 +414,34 @@ fn the_settings_come_when_asked_for_and_not_by_themselves() {
     assert!(status.state_answered(ticket), "answered");
     assert!(status.take_state().is_some(), "its settings");
 }
+
+#[test]
+fn hosts_dropped_together_stop_together() {
+    let mut effects: Vec<RemoteEffect> = (0..4)
+        .map(|_| RemoteEffect::start(&library_path(), ID, &[], CONFIG).unwrap())
+        .collect();
+    for effect in &mut effects {
+        let _ = play(effect, 5);
+    }
+    let statuses: Vec<_> = effects.iter().map(RemoteEffect::status).collect();
+    // Dropping does not wait for each host (the app quitting dropped them one by one, each
+    // waited for, and quitting grew with the plugins).
+    let start = Instant::now();
+    drop(effects);
+    let dropped = start.elapsed();
+    remote::wait_for_stopping_hosts(Duration::from_secs(10));
+    let stopped = start.elapsed();
+    assert!(
+        dropped < Duration::from_millis(200),
+        "dropped at once: {dropped:?}"
+    );
+    assert!(
+        stopped < Duration::from_secs(3),
+        "all stopped together: {stopped:?}"
+    );
+    assert!(statuses.iter().all(|status| !status.alive()));
+    assert!(
+        statuses.iter().all(|status| status.failure().is_none()),
+        "no crash"
+    );
+}
