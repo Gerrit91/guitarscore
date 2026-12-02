@@ -25,8 +25,12 @@ struct TempDir(PathBuf);
 
 impl TempDir {
     fn new() -> Self {
+        // The clock can give two parallel tests the same time; the counter keeps
+        // their folders apart.
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
         let unique = format!(
-            "gscore-cli-control-{}-{}",
+            "gscore-cli-control-{}-{}-{n}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
