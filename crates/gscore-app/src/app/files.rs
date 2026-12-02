@@ -352,13 +352,13 @@ impl GuitarScoreApp {
                     self.notice = Some(error);
                 }
             }
-            ExportFormat::Wav => {
+            ExportFormat::Audio(file_format) => {
                 let Some(tab) = self.tabs.get(self.active) else {
                     return;
                 };
                 let song = tab.document.song().clone();
                 let audio = self.audio_export();
-                if let Err(error) = self.tasks.export_wav(song, path, audio, ctx) {
+                if let Err(error) = self.tasks.export_audio(song, path, file_format, audio, ctx) {
                     self.notice = Some(error);
                 }
             }

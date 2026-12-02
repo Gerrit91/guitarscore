@@ -159,9 +159,10 @@ the written tempo. The gauge button left of it is the speed trainer: with Loop o
 raises the speed by a chosen step every few passes, up to 100, 110 or 120 %.
 Previous and next bar during a count-in count in again at the new bar.
 
-File › Export › Audio (WAV) renders the song with the chosen SoundFont (16-bit stereo,
-44.1 kHz); `gscore-cli wav song.gp -o song.wav --soundfont FluidR3_GM.sf2` does the same
-without the window. File › Export › Stems (WAV) writes one file per track (through its
+File › Export › Audio renders the song with the chosen SoundFont as WAV (16-bit stereo,
+44.1 kHz), FLAC (lossless, 24-bit), MP3, Ogg Vorbis or M4A (AAC; the lossy formats at
+256 kbit/s, 44.1 or 48 kHz); `gscore-cli wav song.gp -o song.mp3 --soundfont FluidR3_GM.sf2`
+does the same without the window, in the format the file's extension names. File › Export › Stems (WAV) writes one file per track (through its
 chain, fader and pan) and one per mixer bus (what the tracks send through it) into a
 folder, for mixing elsewhere; `gscore-cli wav song.gp --stems DIR` writes the tracks'
 files from the command line.

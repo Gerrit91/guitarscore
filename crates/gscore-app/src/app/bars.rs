@@ -85,8 +85,25 @@ impl GuitarScoreApp {
                 let mut stems = false;
                 ui.add_enabled_ui(has_document, |ui| {
                     ui.menu_button("Export", |ui| {
-                        let formats = crate::export::ExportFormat::ALL.into_iter();
+                        use crate::export::ExportFormat;
+                        let formats = ExportFormat::ALL.into_iter();
                         for format in formats.filter(|format| format.available()) {
+                            // The audio formats are one submenu, where the first of them is.
+                            if let ExportFormat::Audio(audio) = format {
+                                if audio == gscore_audio::AudioFileFormat::Wav {
+                                    ui.menu_button("Audio", |ui| {
+                                        for format in ExportFormat::ALL {
+                                            if matches!(format, ExportFormat::Audio(_))
+                                                && ui.button(format.short_label()).clicked()
+                                            {
+                                                export = Some(format);
+                                                ui.close();
+                                            }
+                                        }
+                                    });
+                                }
+                                continue;
+                            }
                             let mut entry = ui.button(format.label());
                             if let Some(tip) = format.loses_details() {
                                 entry = entry.on_hover_text(tip);
@@ -97,7 +114,7 @@ impl GuitarScoreApp {
                             }
                         }
                         // Audio export is not in the browser build yet.
-                        if !crate::export::ExportFormat::Wav.available() {
+                        if !ExportFormat::Audio(gscore_audio::AudioFileFormat::Wav).available() {
                             return;
                         }
                         ui.separator();

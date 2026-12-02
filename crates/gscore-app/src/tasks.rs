@@ -1110,24 +1110,25 @@ impl Tasks {
         }
     }
 
-    /// Renders every track of `song` to a WAV file at `path` as `audio` says, in the
-    /// background.
-    pub(crate) fn export_wav(
+    /// Renders every track of `song` to an audio file in `format` at `path` as `audio`
+    /// says, in the background.
+    pub(crate) fn export_audio(
         &mut self,
         song: Song,
         path: PathBuf,
+        format: gscore_audio::AudioFileFormat,
         audio: AudioExport,
         ctx: &egui::Context,
     ) -> Result<(), String> {
         #[cfg(target_arch = "wasm32")]
         {
-            let _ = (song, path, audio, ctx);
+            let _ = (song, path, format, audio, ctx);
             Err("exporting audio is not available in the browser build yet".to_owned())
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
-            self.spawn("WAV export", ctx, move || {
-                Event::Exported(export_wav(&song, &path, &audio))
+            self.spawn("audio export", ctx, move || {
+                Event::Exported(export_audio(&song, &path, format, &audio))
             })
         }
     }
@@ -1684,13 +1685,24 @@ pub(crate) struct RenderedWav {
 }
 
 /// Renders `song` to `writer` as 16-bit stereo WAV audio, offline, with `audio`'s settings:
-/// the tracks' own sound and the mixer's buses, as `export_wav` writes them.
+/// the tracks' own sound and the mixer's buses, as `export_audio` writes them.
 ///
 /// A failure says what the user can do about it (choose a SoundFont, for example).
-#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn render_wav_to(
     writer: impl std::io::Write,
     song: &Song,
+    audio: &AudioExport,
+) -> Result<RenderedWav, String> {
+    render_audio_to(writer, song, gscore_audio::AudioFileFormat::Wav, audio)
+}
+
+/// Like [`render_wav_to`] in `format`.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn render_audio_to(
+    writer: impl std::io::Write,
+    song: &Song,
+    format: gscore_audio::AudioFileFormat,
     audio: &AudioExport,
 ) -> Result<RenderedWav, String> {
     let soundfont = audio
@@ -1717,18 +1729,23 @@ pub(crate) fn render_wav_to(
     );
     let (track_models, chains) = audio.tones.resolve(&sequence);
     let rate = audio.sample_rate.unwrap_or(gscore_audio::WAV_SAMPLE_RATE);
-    let info = gscore_audio::write_wav_with(
+    let choices = gscore_audio::RenderChoices {
+        models: &audio.models,
+        track_models: &track_models,
+        chains: &chains,
+        trims: &audio.trims,
+        rooms: &audio.rooms,
+        parts: &audio.parts,
+        buses: &audio.buses,
+    };
+    let info = gscore_audio::write_audio_file(
+        format,
         writer,
         &sequence,
         &bank,
         rate,
-        &audio.models,
-        &track_models,
-        &chains,
-        &audio.trims,
-        &audio.rooms,
-        &audio.parts,
-        &audio.buses,
+        &choices,
+        gscore_audio::StemPart::Tracks,
     )
     .map_err(|e| e.to_string())?;
     Ok(RenderedWav {
@@ -1738,16 +1755,21 @@ pub(crate) fn render_wav_to(
     })
 }
 
-/// The work of [`Tasks::export_wav`]: the status message, or why it failed.
-#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-fn export_wav(song: &Song, path: &std::path::Path, audio: &AudioExport) -> Result<String, String> {
-    let temp = path.with_extension("wav.part");
+/// The work of [`Tasks::export_audio`]: the status message, or why it failed.
+#[cfg(not(target_arch = "wasm32"))]
+fn export_audio(
+    song: &Song,
+    path: &std::path::Path,
+    format: gscore_audio::AudioFileFormat,
+    audio: &AudioExport,
+) -> Result<String, String> {
+    let temp = path.with_extension(format!("{}.part", format.extension()));
     let rendered = (|| -> Result<RenderedWav, String> {
         use std::io::Write as _;
         let file = std::fs::File::create(&temp)
             .map_err(|e| format!("cannot write {}: {e}", temp.display()))?;
         let mut writer = std::io::BufWriter::new(file);
-        let rendered = render_wav_to(&mut writer, song, audio)?;
+        let rendered = render_audio_to(&mut writer, song, format, audio)?;
         writer
             .flush()
             .and_then(|()| writer.get_ref().sync_all())
@@ -1766,7 +1788,7 @@ fn export_wav(song: &Song, path: &std::path::Path, audio: &AudioExport) -> Resul
         return Err(format!("cannot write {}: {error}", path.display()));
     }
     let name = path.file_name().map_or_else(
-        || "export.wav".to_owned(),
+        || format!("export.{}", format.extension()),
         |name| name.to_string_lossy().into_owned(),
     );
     let seconds = rendered.frames / u64::from(rendered.sample_rate.max(1));
@@ -1840,9 +1862,10 @@ mod tests {
         let song =
             song_with_notes(&[(4, &[TestNote::new(1, 5)]), (4, &[]), (4, &[]), (4, &[])]).unwrap();
         let path = dir.join("song.wav");
-        let message = export_wav(
+        let message = export_audio(
             &song,
             &path,
+            gscore_audio::AudioFileFormat::Wav,
             &AudioExport {
                 soundfont: Some(soundfont.clone()),
                 ..AudioExport::default()
@@ -1854,12 +1877,35 @@ mod tests {
         assert_eq!(bytes.get(0..4), Some(&b"RIFF"[..]));
         assert_eq!(bytes.get(8..12), Some(&b"WAVE"[..]));
 
+        // The other formats go through craft-audio's encoders: an MP3 decodes again.
+        let mp3 = dir.join("song.mp3");
+        let message = export_audio(
+            &song,
+            &mp3,
+            gscore_audio::AudioFileFormat::Mp3,
+            &AudioExport {
+                soundfont: Some(soundfont.clone()),
+                ..AudioExport::default()
+            },
+        )
+        .unwrap();
+        assert!(message.contains("song.mp3"), "{message}");
+        let recording = gscore_audio::decode_recording(&mp3, &|| false).unwrap();
+        assert_eq!(recording.channels(), 2);
+        // Two seconds of song and the two-second tail, as the WAV.
+        assert!(
+            recording.duration_micros() >= 4_000_000,
+            "{}",
+            recording.duration_micros()
+        );
+
         // A SoundFont that is not there fails without leaving a file behind.
         let missing = dir.join("missing.wav");
         assert!(
-            export_wav(
+            export_audio(
                 &song,
                 &missing,
+                gscore_audio::AudioFileFormat::Wav,
                 &AudioExport {
                     soundfont: Some(dir.join("none.sf2")),
                     ..AudioExport::default()

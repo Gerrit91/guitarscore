@@ -47,6 +47,11 @@ pub use stem_names::{BUS_STEM_NAMES, stem_names};
 mod output_device;
 #[cfg(not(target_arch = "wasm32"))]
 mod plugin_block;
+// Audio export in FLAC, MP3, Ogg Vorbis and M4A (craft-audio's encoders) besides WAV.
+mod audio_file;
+pub use audio_file::AudioFileFormat;
+#[cfg(not(target_arch = "wasm32"))]
+pub use audio_file::write_audio_file;
 // Recordings to play along with (M27); the browser plays them with its own media element.
 #[cfg(not(target_arch = "wasm32"))]
 mod recording;

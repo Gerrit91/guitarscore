@@ -8858,3 +8858,18 @@ ringing; a faster fretted top is being tried on its own branch.
   playback.
 - craft-audio's README read for the decoder question (`docs/handoff-m27.md`, maintainer
   decisions); no dependency added.
+
+## 2026-12-02 — craft-audio: recordings decoded, audio exported in five formats
+
+- Maintainer decision: use craft-libs' craft-audio for decoding (and its encoders for the
+  export); its symphonia fallback (MPL-2.0) is accepted. Pinned to commit `092a2c6b`.
+- `gscore_audio::decode_recording`: streams craft-audio's decoder into 16-bit stereo with a
+  min/max overview per 512 frames; size, length and rate checked while decoding; malformed
+  input is an error. A 7.8-minute MP3 decodes in 0.9 s in a debug build once craft-audio
+  and craft-media are optimized there (34 s before); M4A, Ogg and WAV checked as well.
+- `AudioFileFormat` and `write_audio_file`: File › Export › Audio is a submenu (WAV, FLAC
+  24-bit, MP3, Ogg Vorbis, M4A/AAC, the lossy ones at 256 kbit/s); `gscore-cli wav` takes
+  the format from the output's extension. WAV keeps its streaming writer; the others
+  render into memory and encode as a whole. Stems stay WAV.
+- Tests: decoder (WAV stereo/mono/5.1, Ogg, broken input, limits, cancel), every export
+  format decoding back to the song, an MP3 export from the app's task, a FLAC from the CLI.
