@@ -173,7 +173,12 @@ pub(crate) fn write_gp_bytes(song: &crate::io::Song) -> GpResult<Vec<u8>> {
 
     let xml = gp7_gpif(&song.write_gpif_xml()?, song.gpif_audio_tracks.as_deref())?;
     let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-    let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    // Every entry dated 1980-01-01 (ZIP's earliest date), as Guitar Pro's own archives
+    // carry no date either: the same song saves to the same bytes. With the clock's time,
+    // two saves a moment apart differed whenever a 2-second step fell between them.
+    let options = SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated)
+        .last_modified_time(zip::DateTime::default());
     // GuitarScore addition: the `Content/` folder entry, as Guitar Pro's own archives have.
     zip.add_directory("Content/", options)
         .map_err(|e| format!("Zip write error: {e}"))?;
