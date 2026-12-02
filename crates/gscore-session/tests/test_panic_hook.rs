@@ -7,12 +7,16 @@
 use std::path::PathBuf;
 
 fn unique_temp_dir() -> PathBuf {
+    // The clock can give two parallel tests the same time; the counter keeps
+    // their folders apart.
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or_default();
     std::env::temp_dir().join(format!(
-        "gscore-panic-hook-test-{}-{nanos}",
+        "gscore-panic-hook-test-{}-{nanos}-{n}",
         std::process::id()
     ))
 }
