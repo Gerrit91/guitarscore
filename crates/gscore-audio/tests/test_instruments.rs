@@ -350,3 +350,21 @@ fn an_instrument_that_changed_its_own_settings_is_not_started_again() {
     assert_eq!(settle(2, 10.0), 2, "a real change starts it");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_plugin_instrument_on_a_drum_track_is_heard() {
+    // Groove Agent on a drum track got its notes, but the kit's SoundFont parts were mixed
+    // in its place (2026-12-02): the plugin is the whole kit.
+    let mut song = a3();
+    let _ = song
+        .set_track_drums(gscore_model::TrackIndex::new(0), true)
+        .unwrap();
+    let recorder = Recorder::default();
+    let notes = Arc::clone(&recorder.notes);
+    let mut engine = engine_with(recorder, plugin_sequence(&song));
+    let out = render(&mut engine, 3.0);
+    assert!(!notes.lock().unwrap().is_empty(), "it gets its notes");
+    let held = &out[4800..19_200];
+    let peak = held.iter().fold(0.0_f32, |m, s| m.max(s.abs()));
+    assert!(peak > 0.05, "and is heard: {peak}");
+}

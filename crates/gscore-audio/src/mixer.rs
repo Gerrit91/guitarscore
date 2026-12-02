@@ -975,7 +975,24 @@ impl Mixer {
         // more tracks than channels) gets nothing of its own, as any shared channel.
         let owns_channel =
             self.channel_strip.get(strip.channel).copied().flatten() == Some(position);
-        let stereo = if strip.drums && !owns_channel {
+        // A plugin instrument's sound first, a drum kit's too: the plugin is the whole kit
+        // (its own parts and mixer), then the track's chain and fader (2026-12-02: a drum
+        // track's SoundFont parts came first, and Groove Agent there was never heard).
+        let stereo = if let Some((from_left, from_right)) = strings.stereo(position) {
+            for (work, sample) in work_left
+                .iter_mut()
+                .zip(from_left.iter().chain(std::iter::repeat(&0.0)))
+            {
+                *work = *sample;
+            }
+            for (work, sample) in work_right
+                .iter_mut()
+                .zip(from_right.iter().chain(std::iter::repeat(&0.0)))
+            {
+                *work = *sample;
+            }
+            true
+        } else if strip.drums && !owns_channel {
             work_left.fill(0.0);
             work_right.fill(0.0);
             true
@@ -1199,20 +1216,6 @@ impl Mixer {
                     }
                 }
                 input.fill([0.0; BLOCK]);
-            }
-            true
-        } else if let Some((from_left, from_right)) = strings.stereo(position) {
-            for (work, sample) in work_left
-                .iter_mut()
-                .zip(from_left.iter().chain(std::iter::repeat(&0.0)))
-            {
-                *work = *sample;
-            }
-            for (work, sample) in work_right
-                .iter_mut()
-                .zip(from_right.iter().chain(std::iter::repeat(&0.0)))
-            {
-                *work = *sample;
             }
             true
         } else {
