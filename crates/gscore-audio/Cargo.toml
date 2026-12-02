@@ -29,6 +29,11 @@ midir = "0.11"
 cpal = "0.18.2"
 # Plugin hosting (M24): CLAP plugins as blocks of a sound chain.
 gscore-plugin = { path = "../gscore-plugin" }
+# Decoding a recording to play along with (M27): WAV, AIFF, MP3, AAC/M4A, ALAC, Opus
+# natively; Ogg Vorbis and FLAC through symphonia (MPL-2.0, unmodified). Pure Rust, no
+# `unsafe`, errors instead of panics on malformed input. Git only (craft-libs is not on
+# crates.io): pinned to a commit. Maintainer approval 2026-12-02.
+craft-audio = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a", features = ["decode"] }
 
 # Linux: cpal's PulseAudio host (a pure-Rust client of the PulseAudio protocol, which
 # PipeWire serves too) lists the real outputs for Settings › Audio I/O; ALSA alone lists

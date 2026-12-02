@@ -31,8 +31,9 @@ path/name, never its audio bytes in the JSON. A YouTube source stores its URL/vi
 
 ## Playback
 
-Desktop decodes bounded WAV PCM and Ogg Vorbis data in `gscore-audio` (no new dependency). The
-clip is mixed by the existing `SynthPlayer` callback. A small overlap-add time stretcher keeps
+Desktop decodes the recording with craft-audio in `gscore-audio` (`decode_recording`: WAV, AIFF,
+FLAC, MP3, Ogg Vorbis, Opus, AAC/M4A, ALAC; at most 1 GiB and 30 minutes, kept as 16-bit stereo
+with a waveform overview). The clip is mixed by the existing `SynthPlayer` callback. A small overlap-add time stretcher keeps
 pitch when practice speed changes; it performs no allocation, locking or I/O in the audio
 callback. Recording and score transport use the same audio-clock anchor and speed.
 
@@ -56,6 +57,6 @@ are ordinary undoable commands, with one undo step per drag.
 
 Input-derived audio, paths, URLs, sync points and times are bounded and validated. Decoder and
 media failures disable only the media link and leave editing and ordinary playback available.
-Unsupported desktop video embedding returns an actionable error. Local desktop formats are WAV
-and Ogg Vorbis; browser codec support is the browser's. This is an intentional first-version
+Unsupported desktop video embedding returns an actionable error. Local desktop formats are those
+craft-audio decodes; browser codec support is the browser's. This is an intentional first-version
 limit, recorded in `docs/gaps.md` if it remains when M27 lands.

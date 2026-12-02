@@ -562,6 +562,9 @@ Open:
 
 Decided:
 - The repository license is MIT.
+- Recordings for M27 are decoded with craft-audio (craft-libs, MIT OR Apache-2.0, git
+  commit pin); its symphonia fallback (MPL-2.0, unmodified) for Ogg Vorbis and FLAC is
+  accepted (2026-12-02).
 - Bravura (with its metadata) as the music font, Noto Sans as the text font, both SIL OFL
   1.1 in `assets/fonts/` (2026-11-01).
 - Performance budgets: from a key press to the new layout within 16 ms, opening a file

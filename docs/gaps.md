@@ -67,8 +67,8 @@ in AGENTS.md section 9.
   latency is made up for up to four kits.
 - **Play along with media (M27, 2026-12-02).** The headless sync map, GP8 sync-data exposure
   and undoable persisted media state are built (`docs/play-along.md`), but there is no recording
-  playback, sync editor, browser bridge or YouTube player yet. Desktop decoding is limited to
-  the planned existing WAV/Ogg route by maintainer decision (no new dependency); YouTube will be
+  playback, sync editor, browser bridge or YouTube player yet. Recordings decode with
+  craft-audio (WAV, AIFF, FLAC, MP3, Ogg, Opus, M4A, at most 30 minutes); YouTube will be
   media-only through the official IFrame player. Continuation: `docs/handoff-m27.md`.
 
 ## Files

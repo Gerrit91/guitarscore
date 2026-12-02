@@ -47,8 +47,16 @@ pub use stem_names::{BUS_STEM_NAMES, stem_names};
 mod output_device;
 #[cfg(not(target_arch = "wasm32"))]
 mod plugin_block;
+// Recordings to play along with (M27); the browser plays them with its own media element.
+#[cfg(not(target_arch = "wasm32"))]
+mod recording;
 #[cfg(not(target_arch = "wasm32"))]
 pub use plugin_block::{PluginControl, PluginSource, StateRequest};
+#[cfg(not(target_arch = "wasm32"))]
+pub use recording::{
+    MAX_RECORDING_BYTES, MAX_RECORDING_RATE, MAX_RECORDING_SECONDS, PEAK_FRAMES,
+    RECORDING_EXTENSIONS, Recording, RecordingError, decode_recording, decode_recording_bytes,
+};
 mod synth;
 #[cfg(not(target_arch = "wasm32"))]
 pub use output_device::{OutputDevice, output_devices};

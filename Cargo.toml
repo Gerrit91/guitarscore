@@ -54,6 +54,18 @@ opt-level = 3
 [profile.dev.package.rustysynth]
 opt-level = 3
 
+# Decoding a recording (M27): unoptimized, a seven-minute MP3 took 34 s.
+[profile.dev.package.craft-audio]
+opt-level = 3
+
+[profile.dev.package.craft-media]
+opt-level = 3
+
+# symphonia's FLAC decoder (craft-audio's FLAC path) wraps an i32 add on 32-bit LPC FLAC;
+# the wrapped value is correct, but a debug build would panic (craft-audio's README).
+[profile.dev.package.symphonia-bundle-flac]
+overflow-checks = false
+
 [profile.release]
 panic = "unwind"
 

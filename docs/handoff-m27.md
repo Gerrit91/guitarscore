@@ -41,7 +41,8 @@ then `crates/gscore-play/src/sync/mod.rs` and `crates/gscore-model/src/media.rs`
    pyramid, per-column RMS: the sync strip's waveform), no resampler and no time-stretch,
    and builds for wasm32 (a symphonia panic aborts there). Git-only, Rust 1.95+. Adopting it
    would bring symphonia in after all: the maintainer decides; WAV/Ogg via our own code
-   stays the plan until then.
+   stays the plan until then. **Decided 2026-12-02: use craft-audio** (`decode` feature,
+   symphonia accepted); `gscore_audio::decode_recording` is the bounded decoder.
 2. **YouTube is media-only.** Use the official visible IFrame player, never download/extract
    media or a waveform, and mute synthesized tab tracks during YouTube-linked playback. Local
    recordings are intended to mix recording + tab. Query actual available playback rates;
@@ -68,12 +69,14 @@ then `crates/gscore-play/src/sync/mod.rs` and `crates/gscore-model/src/media.rs`
   loop restarts start straight away. Previews and monitoring do not yet touch any recording
   transport (none exists); keep it that way in step 2.
 
-### 2. Native local recording (WAV/Ogg)
+### 2. Native local recording
 
-- Put bounded decode code in `gscore-audio` (reuse `lewton`; generalize WAV parsing rather
-  than using the six-second, normalizing impulse-response reader). Decode off UI/audio threads,
-  cap bytes/channels/rate/frames and fuzz malformed input. Keep MP3/FLAC/M4A unsupported until
-  the maintainer's craft-libs decision.
+- Done: `gscore_audio::decode_recording(_bytes)` (`recording.rs`) streams craft-audio's
+  `Decoder`, keeps two channels as interleaved `i16` (centre mixed in, LFE/surrounds left out),
+  builds a min/max overview per 512 frames, and checks size (1 GiB), length (30 min) and rate
+  (192 kHz) while decoding; `cancel` is asked per block. Debug builds optimize craft-audio and
+  craft-media (a 7.8-minute MP3: 34 s unoptimized, 0.9 s now). Try a file with
+  `cargo run -p gscore-audio --example decode_recording -- FILE`.
 - Add a recording voice to the existing `SynthPlayer`/`SynthEngine`, mixed before the final
   meter/limiter and with the same latency compensation as the score. No allocation, locking,
   I/O, decode, or large-buffer drop in the audio callback; use the existing retirement pattern.
