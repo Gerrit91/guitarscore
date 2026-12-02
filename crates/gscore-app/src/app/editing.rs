@@ -103,8 +103,18 @@ impl GuitarScoreApp {
             .tabs
             .get(self.active)
             .is_some_and(|tab| tab.document.editor().step_entry());
+        // Text selected in a window (an error, a plugin's message): copying takes it, not
+        // the score's bars (owner, 2026-12-02: an error could be selected but not copied
+        // for a report).
+        let text_selected = ctx
+            .plugin_opt::<egui::text_selection::LabelSelectionState>()
+            .is_some_and(|state| state.lock().has_selection());
         let mut finger = None;
         for event in events {
+            if text_selected && copies_text(&event) {
+                kept.push(event);
+                continue;
+            }
             if let Some(hand) = finger_hand {
                 let chosen = match &event {
                     egui::Event::Text(text) => super::edit_effects::finger_key(hand, text),
@@ -1347,6 +1357,19 @@ pub(super) fn preview_target(command: &Command) -> Option<BeatPosition> {
     }
 }
 
+/// Whether `event` copies what is selected: the desktop's copy, or Ctrl+C (Cmd+C) itself.
+fn copies_text(event: &egui::Event) -> bool {
+    match event {
+        egui::Event::Copy | egui::Event::Cut => true,
+        egui::Event::Key {
+            key: egui::Key::C | egui::Key::X,
+            modifiers,
+            ..
+        } => modifiers.command && !modifiers.shift && !modifiers.alt,
+        _ => false,
+    }
+}
+
 /// Whether `key` types one of `hand`'s finger characters (its key event is then no command).
 fn key_types_finger(hand: gscore_model::Hand, key: egui::Key) -> bool {
     let name = key.name().to_lowercase();
@@ -1416,8 +1439,28 @@ fn interface_zoom_step(key: egui::Key, physical: Option<egui::Key>) -> Option<In
 
 #[cfg(test)]
 mod interface_zoom_tests {
-    use super::{InterfaceZoom, interface_zoom_step};
+    use super::{InterfaceZoom, copies_text, interface_zoom_step};
     use egui::Key as K;
+
+    #[test]
+    fn copying_selected_text_is_the_desktops_copy_or_ctrl_c() {
+        let key = |key, modifiers| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers,
+        };
+        assert!(copies_text(&egui::Event::Copy));
+        assert!(copies_text(&key(K::C, egui::Modifiers::COMMAND)));
+        // Ctrl+Shift+C copies every track's bars: not the selected text.
+        assert!(!copies_text(&key(
+            K::C,
+            egui::Modifiers::COMMAND | egui::Modifiers::SHIFT
+        )));
+        assert!(!copies_text(&key(K::C, egui::Modifiers::NONE)));
+        assert!(!copies_text(&egui::Event::Paste("x".into())));
+    }
 
     #[test]
     fn plus_minus_and_zero_size_the_interface_on_qwerty_and_qwertz() {
