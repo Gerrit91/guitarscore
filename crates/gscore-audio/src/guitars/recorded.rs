@@ -29,14 +29,14 @@ const STEEL_PRESENCE: f32 = -6.0;
 /// How loud a stroke's air is against the recording's balance with its strings: the
 /// strummed strings play louder than they were recorded (their lift), so does their air.
 const AIR_GAIN: f32 = 2.5;
-/// A smaller stroke makes less air: measured on the owner's strums, a four-string D
+/// A smaller stroke makes less air: measured on the reference strums, a four-string D
 /// stroke's 2.8 dB under a six-string G's, its energy about as the strings' count to the
 /// power 1.5 (so its amplitude to this power).
 const AIR_STRINGS_POWER: f32 = 0.75;
 /// How many notes struck together make a strum even without a brush stroke written. Three
 /// are a fingerpicked pinch (thumb and two fingers), not a pick sweeping the strings: as a
 /// strum each played the stroke's recorded pick noise, a "shh" on every pinch of a
-/// fingerpicked intro (owner, 2026-11-29).
+/// fingerpicked intro (2026-11-29).
 pub(super) const STRUM_NOTES: usize = 4;
 
 /// The recorded plucks of one engine and the notes started early.
@@ -114,8 +114,8 @@ impl Recorded {
 
     /// The pluck a note played live (a monitored MIDI input) is struck with: its fret is
     /// not known, so it counts as an open string at its own pitch, as the strings play it.
-    /// So a live note sounds as the variant does in the song (owner, 2026-11-29: a variant
-    /// sounds the same throughout).
+    /// So a live note sounds as the variant does in the song (2026-11-29: a variant sounds
+    /// the same throughout).
     pub(super) fn live_pluck(
         &self,
         model: &StringModel,
@@ -132,7 +132,7 @@ impl Recorded {
     }
 
     /// How a recorded pluck on an `instrument` is coloured (see
-    /// [`gscore_guitar::PluckColour`]). On the acoustic, fitted to the owner's microphone
+    /// [`gscore_guitar::PluckColour`]). On the acoustic, fitted to the reference microphone
     /// (2026-11-28): its top lifted on every note, a little more on a strummed one
     /// (strumming puts more into the strings than an aimed note: the pick is not held
     /// back, and it leaves each string brighter; the extra energy is the acoustic's, its

@@ -22,8 +22,8 @@
 //!   higher modes), their strength falling with frequency.
 //!
 //! The first version (2026-11-11) was eight narrow bells in series: each lifted only a
-//! few hertz, so a strummed chord changed by under 2 dB in any octave and the owner heard
-//! no difference between the bodies.
+//! few hertz, so a strummed chord changed by under 2 dB in any octave and no difference
+//! was heard between the bodies.
 //!
 //! Size scales every frequency (a smaller body sounds higher, a jumbo lower).
 //!
@@ -88,8 +88,7 @@ impl BodyKind {
 
     fn tables(self) -> Tables {
         match self {
-            // Fitted to the owner's reference, an impulse response of a Furch Vintage 1
-            // dreadnought (measured 2026-11-12, only these figures taken from it): the air
+            // Fitted to a reference impulse response of a dreadnought (measured 2026-11-12, only these figures taken from it): the air
             // near 95 Hz and the top and back around 200-280 Hz up, a deep scoop at
             // 400 Hz, the mids well down, a notch near 2 kHz, a strong presence from 3 to
             // 9 kHz and little above 10 kHz; its narrow resonances, each standing a few dB

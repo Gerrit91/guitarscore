@@ -49,7 +49,7 @@ use std::sync::Arc;
 
 use gscore_model::{MeasureView, Song, SongTextField, StaffIndex, TrackIndex};
 
-// The golden tests open the owner's files with `gscore-io`; this marks the test-only
+// The golden tests open the files in `testdata/` with `gscore-io`; this marks the test-only
 // dependency for the library test target's unused-dependency check.
 #[cfg(test)]
 use gscore_io as _;

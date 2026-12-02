@@ -145,7 +145,7 @@ pub(crate) struct Installed {
     /// Libraries skipped because they crashed while scanned (the Found plugins window
     /// can allow one again).
     pub(crate) blocked: Vec<PathBuf>,
-    /// Libraries that crashed in this scan; the owner adds them to the settings once.
+    /// Libraries that crashed in this scan; the caller adds them to the settings once.
     pub(crate) crashed: Vec<PathBuf>,
 }
 
@@ -609,7 +609,7 @@ mod native {
             let installed = installed_of(scanned, &[]);
             assert!(installed.problems.is_empty(), "not a plain open problem");
             assert_eq!(installed.crashed, vec![path.clone()]);
-            // The owner adds it to the blocklist; the settings list is what the window
+            // The caller adds it to the blocklist; the settings list is what the window
             // shows next time.
             let shown = installed_of(Vec::new(), std::slice::from_ref(&path));
             assert_eq!(shown.blocked, vec![path]);
@@ -629,7 +629,7 @@ mod native {
                 installed: Some(Asked::Done(Found::Ready(installed_of(scanned, &[])))),
                 ..Plugins::default()
             };
-            // The scan completed: the owner is told once, and the window shows it blocked.
+            // The scan completed: the caller is told once, and the window shows it blocked.
             let shown = match plugins.installed() {
                 Found::Ready(installed) => installed.blocked.clone(),
                 _ => Vec::new(),

@@ -225,8 +225,8 @@ pub(crate) fn write_gp_bytes(song: &crate::io::Song) -> GpResult<Vec<u8>> {
 /// GuitarScore addition: the score as Guitar Pro 7 writes it into a `.gp` archive: the
 /// version header (`GPVersion`, `GPRevision`, `Encoding`) first, and the (empty) audio
 /// tracks before the tracks. Without the header Guitar Pro 7 reads the score as an older
-/// one and crashes on a song with a drum kit (testdata/basic/multi_staff.gp, checked by
-/// the owner, 2026-11-18). The `.gpx` writer keeps the GP6 score without them.
+/// one and crashes on a song with a drum kit (testdata/basic/multi_staff.gp, checked in
+/// Guitar Pro, 2026-11-18). The `.gpx` writer keeps the GP6 score without them.
 fn gp7_gpif(xml: &str, audio_tracks: Option<&str>) -> GpResult<String> {
     let header = format!(
         "<GPVersion>{GP7_GPIF_VERSION}</GPVersion>\

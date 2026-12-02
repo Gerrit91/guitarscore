@@ -483,8 +483,8 @@ impl Guitars {
         // string carries the stroke's recorded pick noise. A chord struck at once without a
         // brush is no sweep through the air; a single note plays none either (on a
         // fingerpicked part at mp and p its clip was heard as a rattling "shh" on every
-        // note, most of the sound above 4 kHz; owner, 2026-11-29: the strings' own
-        // overtones are the air wanted).
+        // note, most of the sound above 4 kHz, 2026-11-29; the strings' own overtones are the
+        // air wanted).
         if note.brushed
             && model_of(slot.kind) == GuitarModel::Steel
             && self.air_tracks.get(slot.tone).copied().unwrap_or(false)

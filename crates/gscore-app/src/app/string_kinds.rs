@@ -2,7 +2,7 @@
 //! electric guitar, bass), each an icon with its name. Bare on the panel, filled when hovered
 //! or chosen, as the palette's tiles.
 //!
-//! The icons are generic, not instruments (the owner found guitar pictures too busy): a few
+//! The icons are generic, not instruments (guitar pictures were too busy): a few
 //! strings lying across, flat in one colour, showing what tells the kinds apart. Nylon's
 //! are smooth and plain, steel's thinner with the lower ones wound, the electric's cross a
 //! pickup with its pole pieces, the bass has two heavy wound strings.

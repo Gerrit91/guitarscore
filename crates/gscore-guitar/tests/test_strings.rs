@@ -184,7 +184,7 @@ fn a_ringing_note_sustains_and_a_damped_one_stops() {
 
 #[test]
 fn a_high_note_keeps_the_sustain_its_model_asks_for() {
-    // The 80s Lead preset (owner, 2026-11-15): a long, even sustain with a very short
+    // The 80s Lead preset (2026-11-15): a long, even sustain with a very short
     // brilliance (the highs at 2 kHz dying in 0.3 s). On high notes the loss filter that
     // damps the highs that quickly took so much off the fundamental that the loop would
     // have had to amplify to keep the sustain, which the zero-frequency mode forbids; the
@@ -257,7 +257,7 @@ fn palm_mutes_and_dead_notes_are_short() {
         let out = render(&mut voice, 1.0, |_| {});
         let attack = rms(seconds(&out, 0.0, 0.05));
         assert!(attack > 1e-3, "the strike is heard");
-        // A dead note is gone; a palm-muted low E still hums a little (the owner's
+        // A dead note is gone; a palm-muted low E still hums a little (the reference
         // recordings, 2026-11-21: its fundamental is 25-35 dB down after a second).
         let left = if dead { 0.01 } else { 0.1 };
         assert!(
@@ -589,12 +589,12 @@ fn a_palm_muted_note_keeps_its_strength_pitch_and_low_end() {
         // BPM): not even 40 dB down by 0.3 seconds.
         let fall = db(fundamental(&muted, 0.1, 0.2) / fundamental(&muted, 0.3, 0.4));
         assert!(fall < 40.0, "{case}: the fundamental falls {fall:.1} dB");
-        // But muted: the fundamental of the owner's chugs fades only some 2-3 dB in that
+        // But muted: the fundamental of the reference chugs fades only some 2-3 dB in that
         // time (2026-11-22), the harmonics above it much faster.
         assert!(fall > 2.0, "{case}: but it is muted ({fall:.1} dB)");
         falls.push(fall);
         // The hand takes some of the highs, but not the pick's bite: a real mute's attack
-        // stays bright, its highs gone within about 0.1 s (the owner's recordings,
+        // stays bright, its highs gone within about 0.1 s (the reference recordings,
         // 2026-11-21). Measured after a few periods even of a low bass note (the palm
         // damps the wave as it passes, so the first periods are as bright as an open
         // note's).
@@ -782,7 +782,7 @@ fn a_hard_pluck_starts_sharp_and_settles() {
 }
 
 /// Forte (velocity 95) and fortississimo (127) are not far apart: about 2.5 dB of level
-/// (owner, 2026-11-13: 3.3 dB and a much harder strike sounded like a jump).
+/// (2026-11-13: 3.3 dB and a much harder strike sounded like a jump).
 #[test]
 fn fortississimo_is_only_a_little_louder_than_forte() {
     let rms = |velocity: f32| {
@@ -957,7 +957,7 @@ fn a_palm_muted_note_is_heard_through_its_own_bridge_mix_as_loud() {
 
 #[test]
 fn the_electric_chugs_sound_as_fitted_before_the_ringing_mix_changed() {
-    // The owner liked the chugs as fitted on 2026-11-22, heard through the bridge mix
+    // The chugs as fitted on 2026-11-22 were approved, heard through the bridge mix
     // 0.93 at level 0.35: the ringing mix (0.3, level 0.23) leaves them as they were.
     let electric = GuitarModel::Electric.strings();
     let before = StringModel {
@@ -974,7 +974,7 @@ fn the_electric_chugs_sound_as_fitted_before_the_ringing_mix_changed() {
 
 #[test]
 fn a_palm_muted_electric_chug_hits_with_a_low_mid_thud() {
-    // The owner's chugs (2026-11-22): within the first 15 ms the hit carries some 8 dB more
+    // The reference chugs (2026-11-22): within the first 15 ms the hit carries some 8 dB more
     // at 100-600 Hz, against the note's body, than it does later on. Measured as the mean
     // power density there in the first 15 ms over the fundamental's in 60-250 ms.
     let hz = frequency(40, 0.0);
@@ -992,7 +992,7 @@ fn a_palm_muted_electric_chug_hits_with_a_low_mid_thud() {
         / 51.0;
     let body = density(seconds(&out, 0.06, 0.25), hz);
     let db = 10.0 * (thud / body).log10();
-    // (The owner's: +3 to +9 dB by band; without the thud the model made -2.5.)
+    // (The reference: +3 to +9 dB by band; without the thud the model made -2.5.)
     assert!(db > 3.0, "the hit's 100-600 Hz {db:.1} dB against the body");
 }
 
@@ -1023,7 +1023,7 @@ fn a_low_b_gets_its_whole_inharmonicity() {
 
 #[test]
 fn a_drop_a_fretted_high_is_no_stiffer_than_the_low_e_at_its_12th_fret() {
-    // 2026-11-30 (owner, Belarus bar 6): a drop A at its 12th fret sounded out of tune
+    // 2026-11-30: a drop A at its 12th fret sounded out of tune
     // against a guitar's open A; its overtones were stretched twice as far as the E
     // string's 12th fret. The fretted stiffness stops at the E's 12th fret; open strings
     // and the notes below that keep theirs.
@@ -1051,7 +1051,7 @@ fn the_pick_positions_node_holds_on_a_stiff_low_string() {
     // Plucked a fifth of the way along, the fifth overtone has a node at the pick. The
     // strike is one whole period of the loop: on a stiff low string the stiffness
     // allpasses hold part of it, and a strike squeezed into the delay line alone filled
-    // the node in (2026-11-28, measured on the owner's bass: the DI keeps it).
+    // the node in (2026-11-28, measured on a reference bass: the DI keeps it).
     let low_e = frequency(28, 0.0);
     let model = StringModel {
         pick_position: 0.2,
@@ -1129,7 +1129,7 @@ fn stretch_errors(open: f32, hz: f32, model: StringModel) -> Vec<f64> {
 
 #[test]
 fn the_low_partials_are_stretched_as_far_as_asked() {
-    // 2026-12-02 (owner, farewell bar 10, drop A): a drop A at its 8th fret, the E at its
+    // 2026-12-02: a drop A at its 8th fret, the E at its
     // 8th and the open A under distortion sounded out of tune against each other. The
     // stiffness allpasses were fitted on 16 partials, and the low ones, which the ear
     // follows, came out up to twice as stretched as asked (the drop A's 4th partial +15

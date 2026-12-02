@@ -1,8 +1,8 @@
-//! Import tests over the owner's files in `testdata/`.
+//! Import tests over the files in `testdata/`.
 //!
-//! Expected values come from the owner's Guitar Pro session (`testdata/basic/*.png` and
+//! Expected values come from a Guitar Pro session (`testdata/basic/*.png` and
 //! `*.pdf` show the score). The same song is exported as GP7, GP6 and GP5; all must import
-//! to the same music. Change expected values only together with the owner.
+//! to the same music. Change expected values only after checking them in Guitar Pro.
 
 // This whole crate is test code: failing loudly (panic, unwrap, indexing) is how tests
 // report problems. clippy's in-test allowances only cover `#[test]` functions, not helpers.

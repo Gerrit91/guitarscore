@@ -3,7 +3,7 @@
 //! and note-off events and retuned by the tuning note expression, so plugin instruments can
 //! be tested without any plugin installed. One parameter, "Level" (0 to 1).
 //!
-//! UNSAFE EXCEPTION (owner's approval, 2026-11-26, design note `docs/plugin-hosting.md`):
+//! UNSAFE EXCEPTION (project decision, 2026-11-26, design note `docs/plugin-hosting.md`):
 //! a CLAP library must export its entry symbol `clap_entry` unmangled, which Rust counts as
 //! unsafe code. The symbol comes from clack's `clack_export_entry!`; nothing else here is
 //! unsafe. Built by `cargo test` as a cdylib example, never shipped.

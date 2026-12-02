@@ -1,4 +1,4 @@
-//! The workspace's one exception to `unsafe_code = "forbid"` (owner's approval,
+//! The workspace's one exception to `unsafe_code = "forbid"` (project decision,
 //! 2026-11-26; `docs/plugin-hosting.md`): `gscore-plugin` loads native plugin libraries.
 //!
 //! It cannot take `[workspace.lints]` as they are (a `forbid` cannot be allowed locally),

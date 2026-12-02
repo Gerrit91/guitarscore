@@ -401,7 +401,7 @@ fn a_changed_string_model_is_heard_at_once() {
 #[test]
 fn two_tracks_of_one_kind_keep_their_own_sound_and_chain() {
     use gscore_guitar::{BLOCKS, BlockKind, BlockSettings, ChainSpec};
-    // Two steel-string tracks playing the same note (the owner's bug: two electric
+    // Two steel-string tracks playing the same note (a reported bug: two electric
     // tracks shared one sound, so dialing in the second changed the first).
     let song = testing::song_with_notes_on_tracks(2, &[(1, &[TestNote::new(3, 2)])]).unwrap();
     let sequence = Arc::new(Sequence::new(&song, None).unwrap().with_modelled_guitars());

@@ -1,4 +1,4 @@
-//! The MIDI events playback sends, for the owner's test files and a small song per
+//! The MIDI events playback sends, for the test files and a small song per
 //! effect, compared with the reference files in `tests/golden/`. They pin down what the
 //! SoundFont and MIDI path plays, so a change in how sequences are built (M22: the
 //! engine-neutral performance the MIDI is derived from) cannot change the sound unnoticed.

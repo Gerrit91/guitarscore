@@ -1,4 +1,4 @@
-//! Sequencing the owner's test files, compared with Guitar Pro's own MIDI export of the same
+//! Sequencing the test files, compared with Guitar Pro's own MIDI export of the same
 //! songs (`testdata/basic/*.mid`), plus repeats, ties, bends and slides on borrowed channels,
 //! and the `.mid` writer.
 
@@ -858,7 +858,7 @@ fn a_shift_slide_bends_to_the_next_note() {
 #[test]
 fn a_slide_in_starts_a_whole_step_away_whatever_came_before() {
     // The string's previous note lies eight frets below: a slide in from below still
-    // starts only a whole step under its note (owner, `08-riff.gp` measure 15: slid from
+    // starts only a whole step under its note (2026-12-02, a riff: slid from
     // the previous notes, a chord's strings swept 4-9 semitones, too aggressive).
     let song = testing::song_with_notes(&[
         (2, &[TestNote::new(6, 0)]),

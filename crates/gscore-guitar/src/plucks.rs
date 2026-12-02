@@ -1,4 +1,4 @@
-//! Recorded plucks: how real strings were set going, taken from the owner's DI recordings
+//! Recorded plucks: how real strings were set going, taken from reference DI recordings
 //! (commuted synthesis, `docs/guitar-modelling.md`, "Recorded plucks").
 //!
 //! A real note divided by the string model's own response leaves the pluck that set the
@@ -468,7 +468,7 @@ impl PluckBank {
     /// first point from [`ONSET_SEARCH`] before its nominal one where its sound reaches
     /// [`ONSET_SHARE`] of its peak in the time after. (2026-11-28: cut from the recordings
     /// by a plain threshold, many plucks came 5 to 40 ms after their nominal attack, soft
-    /// ones most: straight sixteenths sounded uneven, the owner heard.) Renders every
+    /// ones most: straight sixteenths sounded uneven.) Renders every
     /// pluck once: done with the loading, never on the audio thread.
     pub fn measure_onsets(&mut self, model: crate::StringModel, sample_rate: u32) {
         let rate = sample_rate as f32;
@@ -677,7 +677,7 @@ impl PluckBank {
         // A take far rougher than its string's others was not played cleanly or did not
         // come out of the recording cleanly (2026-12-02: the steel's high E at fret 5,
         // soft, its partials beating with a tone at 11.4 times the note, heard harsh at
-        // fret 3 of the owner's `08-riff.gp`; the electric's high E fret 5 soft and the
+        // fret 3 in a riff; the electric's high E fret 5 soft and the
         // nylon's open high E medium the same).
         for string in &mut self.strings {
             let mut values: Vec<f32> = string
@@ -699,8 +699,8 @@ impl PluckBank {
     /// a few frets only (0, 5, 12), each as bright as it was played, and a take borrowed
     /// for a fret above its own plays brighter (sped up, its spectrum moves up): along a
     /// string the tone jumped by up to 19 dB where one take handed over to the next, and
-    /// rose by about 1 dB a fret between (2026-12-02, after the owner heard bar 3 of
-    /// `08-riff.gp` harsh at fret 3 on every model). The brightness wanted runs in a
+    /// rose by about 1 dB a fret between (2026-12-02, after a riff's high E at fret 3
+    /// was heard harsh on every model). The brightness wanted runs in a
     /// straight line between the takes on either side of the fret (the same strength's),
     /// so every recorded fret keeps its own sound and the frets between move evenly.
     pub fn tone(&self, fret: u8, velocity: f32, pluck: &RecordedPluck, speed: f32) -> f32 {
@@ -773,7 +773,7 @@ impl PluckBank {
     /// [`PluckBank::amplitude`]): its string, which the model plays, but not the pick's
     /// own sound (its direct part), which then stood far above the string. The raise does
     /// not depend on the velocity played, so the direct part is lowered by it once here.
-    /// (2026-12-02, the owner's `08-riff.gp`, bar 3: a high E at fret 3 took the steel's
+    /// (2026-12-02, a riff: a high E at fret 3 took the steel's
     /// quiet fret-5 take raised by 12 dB; 45 ms after the note its 4-8 kHz stood 12-18 dB
     /// over the pickup's recording of the same note, measured against 500 Hz. The
     /// electric's take, raised by 9 dB, the same from 2 kHz up.) A take lowered keeps its
@@ -1043,7 +1043,7 @@ fn raise(loudness: f32, median: f32, recorded: f32, strength: f32) -> f32 {
 
 /// How much brighter than the set's middle a take's attack may be and still be strummed
 /// (dB, see [`RecordedPluck::attack_top`]): a rattling take on every other stroke sounded
-/// like a strip of paper between the strings (the owner, 2026-11-28).
+/// like a strip of paper between the strings (2026-11-28).
 const NOISY_TOP_DB: f32 = 8.0;
 
 /// `direct`'s top (3-12 kHz) against its middle (0.2-1.5 kHz), dB.
@@ -1073,8 +1073,8 @@ fn band_energy(samples: &[f32], rate: f32, low: f32, high: f32) -> f32 {
 }
 
 /// When after its attack a pluck's brightness is measured (seconds): what rings on once
-/// the attack has passed, where the owner heard a borrowed take harsh ("when the second
-/// note starts ringing").
+/// the attack has passed, where a borrowed take was heard harsh (as the
+/// second note starts ringing).
 const TONE_WINDOW: (f32, f32) = (0.03, 0.10);
 /// How far a take is sped up (or, below 0, slowed down) to measure how its brightness moves
 /// (semitones): a take one semitone off its own speed already rang up to 10 dB apart from
@@ -1571,7 +1571,7 @@ mod dynamics_tests {
 
     #[test]
     fn a_take_raised_to_the_set_keeps_its_pick_sound_at_its_strength() {
-        // The owner's `08-riff.gp` (2026-12-02): a steel high E at fret 3 took the quiet
+        // A riff (2026-12-02): a steel high E at fret 3 took the quiet
         // fret-5 take raised by 12 dB, its pick sound with it, harsh on every model. A
         // raised take's string comes up, its direct part stays where its label puts it.
         let rms = |x: &[f32]| (x.iter().map(|v| v * v).sum::<f32>() / x.len().max(1) as f32).sqrt();
@@ -1636,9 +1636,9 @@ mod dynamics_tests {
     }
 
     /// Along the acoustics' strings the ring's brightness moves evenly from fret to fret,
-    /// with no step where one recorded take hands over to the next (2026-12-02: the owner
-    /// heard a high E at fret 3 harsh on every model; on the steel the ring stepped by up
-    /// to 24 dB between neighbouring frets). The owner's string, the steel's high E,
+    /// with no step where one recorded take hands over to the next (2026-12-02: a high E
+    /// at fret 3 was heard harsh on every model; on the steel the ring stepped by up
+    /// to 24 dB between neighbouring frets). The string heard, the steel's high E,
     /// within 6 dB a fret; every other string within 10.
     #[test]
     fn the_ring_moves_evenly_along_the_acoustics_strings() {

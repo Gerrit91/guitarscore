@@ -1,7 +1,7 @@
 //! A plugin library file (`.clap`) opened, and the plugins it offers.
 //!
 //! UNSAFE EXCEPTION: this file holds the only `unsafe` code of GuitarScore's application
-//! code (besides the test plugin). Approved by the owner on 2026-11-26 for plugin hosting
+//! code (besides the test plugin). A project decision of 2026-11-26 for plugin hosting
 //! (M24), design note `docs/plugin-hosting.md`, checked by `cargo xtask layers`.
 //!
 //! Why it is needed: a plugin is native code in a dynamic library. Opening the library runs

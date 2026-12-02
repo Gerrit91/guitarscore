@@ -20,7 +20,7 @@ use std::fmt;
 
 use crate::action::{Action, ActionId, Letter};
 
-/// The built-in keymap, in the keymap file format. Keys are the owner's (AGENTS.md
+/// The built-in keymap, in the keymap file format. Keys are the project's (AGENTS.md
 /// section 7); actions without a key there stay unbound.
 pub const DEFAULT_KEYMAP: &str = "\
 # GuitarScore keymap: one binding per line, `<key> = <action id>`.

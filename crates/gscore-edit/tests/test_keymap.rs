@@ -30,7 +30,7 @@ fn press(key: Key, modifiers: Modifiers) -> Option<Action> {
 }
 
 #[test]
-fn the_built_in_keymap_parses_and_has_the_owners_keys() {
+fn the_built_in_keymap_parses_and_has_the_default_keys() {
     let keymap = Keymap::parse(DEFAULT_KEYMAP).expect("the built-in keymap is valid");
     assert_eq!(keymap, Keymap::default());
     let bound = |key: &str| keymap.action(KeyCombo::parse(key).unwrap());

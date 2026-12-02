@@ -1,7 +1,7 @@
 //! Guitar Pro's own RSE sound of a track (`<Sounds>` in a GP7 file), read only for its
 //! name. The RSE presets themselves are Arobas's material and are never used: the name is
 //! a placeholder the tone library can map to one of its tones (`cargo xtask tones rse`),
-//! so a track made with that sound starts on the tone the owner dialed in for it.
+//! so a track made with that sound starts on the tone dialed in for it.
 
 use gscore_model::{InstrumentKind, Song, TrackIndex};
 

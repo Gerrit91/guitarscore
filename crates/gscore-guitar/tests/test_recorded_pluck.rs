@@ -146,7 +146,7 @@ fn a_pluck_played_faster_keeps_its_note_on_time() {
     // (PRE_SECONDS in, 1920 samples): twice as fast, a click 920 samples before the note
     // goes in 460 before it, the same as a click recorded there; the direct part alike.
     // (Not lined up, a carried pluck's note came early or late by up to 15 ms: uneven fast
-    // runs, the owner heard, 2026-11-28.)
+    // runs, 2026-11-28.)
     let frames = 24_000;
     let mut voice = StringVoice::new(RATE, 25.0, model());
     voice.set_open(LOW_E);
@@ -228,7 +228,7 @@ fn sequence(frets: &[u8], gap: usize, damp_at: Option<usize>, frames: usize) -> 
 
 #[test]
 fn a_ringing_string_struck_again_does_not_click() {
-    // 2026-11-28 (the owner: recorded bass notes crackle): a strike scaled the loop's line
+    // 2026-11-28 (recorded bass notes crackled): a strike scaled the loop's line
     // at once but not its filters, and the loop's length jumped to the new pitch under
     // the wave; both left a step going round the string, a click every period.
     let gap = 9_600;
@@ -307,7 +307,7 @@ fn a_live_recorded_pluck_is_heard_at_once() {
 
 #[test]
 fn every_string_of_a_variant_takes_a_recorded_pluck_never_a_computed_one() {
-    // Owner, 2026-11-29: a variant sounds the same throughout, on a 7-string guitar's low B
+    // 2026-11-29: a variant sounds the same throughout, on a 7-string guitar's low B
     // or a 6-string bass's high C as well: their notes take the nearest recorded string's
     // pluck, retuned (never cut off by the room a pluck has).
     use gscore_guitar::{PluckBank, PluckSet};
@@ -338,7 +338,7 @@ fn every_string_of_a_variant_takes_a_recorded_pluck_never_a_computed_one() {
 
 #[test]
 fn a_five_string_bass_low_b_plays_its_own_recorded_plucks() {
-    // 2026-11-29 (owner): the low B sounded artificial. Its passes were recorded (after the
+    // 2026-11-29: the low B sounded artificial. Its passes were recorded (after the
     // tab in bass1 01 and 02) but not cut into the sets, so a B note took the E string's
     // pluck slowed down by a fourth. Now each set has the B string itself.
     use gscore_guitar::{PluckBank, PluckSet};

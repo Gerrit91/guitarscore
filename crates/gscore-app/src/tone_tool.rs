@@ -159,7 +159,7 @@ const DEFAULT_TARGET_DB: f32 = -20.0;
 /// How much higher an acoustic tone (steel or nylon strings) is levelled than the target:
 /// the reference phrase is chords at forte, but an acoustic part is mostly played softer
 /// (fingerpicked, at mp), and came out 5-7 dB under the electric guitars in a song at 0 dB
-/// (owner, 2026-11-29: "way too low volume, I need to crank up the speakers").
+/// (2026-11-29: far too quiet beside the electric guitars).
 const ACOUSTIC_TARGET_LIFT_DB: f32 = 3.5;
 
 /// What `normalize` was asked to do.
@@ -567,8 +567,8 @@ fn validate(file: &ToneLibraryFile) -> Result<(), String> {
                 entry.name, entry.kind
             ));
         }
-        // An impulse response path is allowed for now (the owner is still collecting the
-        // files); `ir_warnings` reports them and the chain skips a missing one.
+        // An impulse response path is allowed for now (the files are still being
+        // collected); `ir_warnings` reports them and the chain skips a missing one.
     }
     for (program, name) in &file.programs {
         if !names.contains(name.as_str()) {
@@ -634,8 +634,8 @@ fn validate(file: &ToneLibraryFile) -> Result<(), String> {
     Ok(())
 }
 
-/// The impulse responses the library still points at. They are allowed for now (the owner
-/// is still collecting the files); a machine without one skips that block.
+/// The impulse responses the library still points at. They are allowed for now (the files
+/// are still being collected); a machine without one skips that block.
 fn ir_warnings(file: &ToneLibraryFile) -> Vec<String> {
     let mut warnings = Vec::new();
     for entry in &file.tones {

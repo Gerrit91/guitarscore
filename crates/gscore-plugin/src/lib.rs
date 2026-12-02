@@ -5,8 +5,8 @@
 //! ([`PluginInfo`]), makes one an effect ([`Effect`]) and runs its sound through it
 //! ([`Processor`]).
 //!
-//! **This crate is the workspace's one exception to `unsafe_code = "forbid"`** (owner's
-//! approval, 2026-11-26; VST3 added 2026-11-29): opening a native library cannot be
+//! **This crate is the workspace's one exception to `unsafe_code = "forbid"`** (project
+//! decision, 2026-11-26; VST3 added 2026-11-29): opening a native library cannot be
 //! written in safe Rust, and every VST3 call goes through a COM interface. The `unsafe` is
 //! confined to `src/clap/library.rs`, `src/clap/editor.rs`, `src/vst3/` and the test
 //! plugins; everything else goes through clack's safe wrappers or the VST3 module's own

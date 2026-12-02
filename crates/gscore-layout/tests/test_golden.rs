@@ -1,10 +1,10 @@
-//! SVG output for the owner's test files and a few synthetic songs, compared with the
+//! SVG output for the test files and a few synthetic songs, compared with the
 //! reference files in `tests/golden/`.
 //!
 //! If the output changes on purpose, regenerate the references with
 //! `GSCORE_UPDATE_GOLDEN=1 cargo test -p gscore-layout --test test_golden`, look at them
-//! (for example with `rsvg-convert`, see docs/development.md) and have the owner review the
-//! visual change before committing.
+//! (for example with `rsvg-convert`, see docs/development.md) and have a maintainer review
+//! the visual change before committing.
 
 #![allow(clippy::panic, clippy::unwrap_used, clippy::expect_used)]
 // Integration tests are separate crates and see all of the library's dependencies.

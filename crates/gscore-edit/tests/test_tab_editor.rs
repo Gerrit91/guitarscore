@@ -292,7 +292,7 @@ fn random_actions_never_panic_and_undo_restores_the_song() {
         usize::try_from(seed >> 33).unwrap() % bound
     };
     let actions: Vec<ActionId> = gscore_edit::ACTIONS.iter().map(|a| a.action).collect();
-    // The owner's files add several voices, tuplets, ties and placeholder beats.
+    // The test files add several voices, tuplets, ties and placeholder beats.
     let mut songs = test_songs();
     for file in ["note_lengths.gp", "ornaments.gp", "steel_guitar_dadgad.gp"] {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

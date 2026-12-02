@@ -1,12 +1,12 @@
-//! Makes the recorded pluck sets (`data/plucks/*.gspk`) from the owner's DI recordings,
+//! Makes the recorded pluck sets (`data/plucks/*.gspk`) from reference DI recordings,
 //! which stay outside the repo:
 //!
 //! ```text
 //! cargo run --release -p gscore-guitar --example plucks -- RECORDINGS [OUT]
 //! ```
 //!
-//! `RECORDINGS` is the folder the manifest's paths start from (the owner's
-//! `~/Documents/Reference Recordings`); `OUT` defaults to `crates/gscore-guitar/data/plucks`.
+//! `RECORDINGS` is the folder the manifest's paths start from (a folder of
+//! reference recordings); `OUT` defaults to `crates/gscore-guitar/data/plucks`.
 //! The notes are listed in `data/plucks/manifest.txt`.
 //!
 //! For each note: its onset (the first sample above 5 % of its peak and above the noise
@@ -63,7 +63,7 @@ const HOLD_FROM: f64 = 16.0;
 
 /// Whether `set`'s takes are tuned to their nominal pitches. A take keeps the instrument's
 /// own intonation otherwise, and its recorded attack plays that far off the string it
-/// starts (owner, 2026-12-01: the steel's soft low E at fret 12, 01 bar 15, a little sharp;
+/// starts (2026-12-01: the steel's soft low E at fret 12, 01 bar 15, a little sharp;
 /// that take's fundamental lay 4 cents flat, others up to 13 off). The acoustics only: the
 /// electric's and the bass's takes lie as far off (up to 18 cents, one picked bass note
 /// 27), but their loop part ends at 1.2 kHz, so the string in tune carries their attack;
@@ -80,8 +80,8 @@ fn retunes(set: PluckSet) -> bool {
 /// overtone, fully from twice it): a share of the response's power averaged over one
 /// overtone's spacing around each frequency. Only the acoustics' loop parts reach that
 /// high. Their low strings' plucks rang a rough, noisy burst for about 0.1-0.5 s after the
-/// direct part (owner, 2026-12-01: "almost distorted, like an unpleasant fret noise", on a
-/// low E above all): the steel's low E 10-17 dB over its pickup at 3-12 kHz, the nylon's
+/// direct part (2026-12-01: an unpleasant, nearly distorted fret noise, on a low E above
+/// all): the steel's low E 10-17 dB over its pickup at 3-12 kHz, the nylon's
 /// 12-17 dB between its overtones at 3-6 kHz. Held so, the steel's low E is within about
 /// 5 dB of its pickup and keeps its A string's ringing at 1-3 kHz; the nylon's noise is
 /// down 6-12 dB (its A string's faint overtones above 3 kHz go with it).

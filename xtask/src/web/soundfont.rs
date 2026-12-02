@@ -93,7 +93,7 @@ pub(crate) fn report_size(out: &Path) {
     }
 }
 
-/// A local file the owner chose.
+/// A local file the user chose.
 fn local(path: &Path, dir: &Path) -> Result<(String, String, Vec<u8>), String> {
     let bytes = std::fs::read(path)
         .map_err(|e| format!("cannot read the SoundFont {}: {e}", path.display()))?;

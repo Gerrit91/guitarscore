@@ -10,7 +10,7 @@ repository.workspace = true
 gscore-model = { path = "../gscore-model" }
 
 [dev-dependencies]
-# Sequencing the owner's test files and songs built without fixture files.
+# Sequencing the test files and songs built without fixture files.
 gscore-io = { path = "../gscore-io" }
 gscore-model = { path = "../gscore-model", features = ["test-support"] }
 

@@ -236,7 +236,7 @@ fn a_drive_in_front_keeps_the_chug_unless_tight() {
         low_share(&out)
     };
     // With some Drive: the classic tight pedal (what the drive was until 2026-11-11)
-    // thins the chug, the way the owner heard it; loose keeps it as full as the amp alone.
+    // thins the chug, the way it was heard; loose keeps it as full as the amp alone.
     for drive in [0.5, 1.0] {
         let (loose, middle, tight) = (
             pushed_at(drive, 0.0),

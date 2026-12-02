@@ -77,8 +77,8 @@ mod tests {
             (&[28, 33, 38, 43], "E standard"),             // 4-string bass
             (&[23, 28, 33, 38, 43], "B standard"),         // 5-string bass
             (&[38, 45, 50, 55, 59, 64], "Drop D"),
-            (&[33, 40, 45, 50, 54, 59], "Drop A"), // owner's guitars
-            (&[21, 28, 33, 38, 43], "Drop A"),     // owner's 5-string bass
+            (&[33, 40, 45, 50, 54, 59], "Drop A"), // 6-string guitar
+            (&[21, 28, 33, 38, 43], "Drop A"),     // 5-string bass
             (&[38, 45, 50, 55, 59, 62], "Double drop D"),
             (&[38, 43, 50, 55, 59, 62], "Open G"),
             (&[38, 45, 50, 54, 57, 62], "Open D"),

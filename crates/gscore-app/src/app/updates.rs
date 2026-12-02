@@ -1,7 +1,7 @@
 //! The update check in the app: at the first start the user is asked whether the app may
 //! look for a new version once a day; Help › Check for updates asks GitHub at once. A
 //! newer release is shown with its notes and a button that opens its download page. The
-//! app never downloads or installs anything itself (owner decision, 2026-11-13).
+//! app never downloads or installs anything itself (project decision, 2026-11-13).
 //!
 //! Only the desktop binary checks on its own (`enable_automatic_update_check`): tests,
 //! examples and the snapshot tool never contact anyone unless told to.

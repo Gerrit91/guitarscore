@@ -1,4 +1,4 @@
-//! An acoustic guitar's body as a microphone in front of it hears it, measured: the owner's
+//! An acoustic guitar's body as a microphone in front of it hears it, measured: a reference
 //! steel-string guitar (2026-11-28) and nylon-string classical guitar (2026-12-01), each
 //! its under-saddle pickup and a large-diaphragm microphone recorded together on the same
 //! notes, chords and strums (`docs/reference-recordings.md`).

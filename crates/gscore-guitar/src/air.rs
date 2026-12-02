@@ -1,16 +1,16 @@
 //! Air: what a microphone in front of an acoustic guitar hears of a strum or a picked note
-//! besides the strings it hears through the body. On the owner's acoustic (2026-11-28) most of the
+//! besides the strings it hears through the body. On the reference acoustic (2026-11-28) most of the
 //! microphone's top on strums (84-96 % of its energy above 5 kHz) is not in the pickup at
 //! all: a burst 10-50 ms after each stroke, fading over about 150 ms, the pick sweeping
 //! the strings, heard through the air. No filter of the strings can make it.
 //!
-//! So it is recorded: for each stroke of the owner's strumming (and each of a set of his
+//! So it is recorded: for each stroke of the reference strumming (and each of a set of
 //! single picked notes), the microphone less what the pickup explains of it (the pickup
 //! through the measured ratio of the two, phase and all), above 1.5 kHz, from
 //! [`crate::PRE_SECONDS`] before the stroke or note. Made pitch-free (the same short-time
 //! spectrum, smoothed over a sixth of an octave, with random phase): the residual still
 //! held the recorded chord's own overtones, heard through the air, which on another chord
-//! were overtones that do not belong (the owner heard them on a D chord, 2026-11-28).
+//! were overtones that do not belong (heard on a D chord, 2026-11-28).
 //! Kept divided by the
 //! measured body ([`crate::measured_body_response`]): it goes in beside the strings (a
 //! stroke's first string carries it, as a recorded pluck's direct part) and comes out of a

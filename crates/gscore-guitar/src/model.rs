@@ -106,7 +106,7 @@ pub struct StringModel {
     /// its shorter string, measured on a bass, 2026-11-28), rather than at the same share
     /// of every note's string.
     pub fixed_spots: bool,
-    /// How the notes are set going: struck as the owner's recorded plucks of this kind of
+    /// How the notes are set going: struck as the reference recordings' plucks of this kind of
     /// instrument (the fingers or a pick, where there are recordings: see
     /// [`crate::PluckSet`]), or by the computed strike.
     pub pluck: PluckStyle,
@@ -144,7 +144,7 @@ impl GuitarModel {
     /// The string model of this guitar.
     pub fn strings(self) -> StringModel {
         match self {
-            // The loop fitted to the owner's nylon-string classical guitar (2026-12-01: its
+            // The loop fitted to a reference nylon-string classical guitar (2026-12-01: its
             // under-saddle pickup against these strings, the 18 medium notes played with the
             // fingers, open, fret 5 and fret 12, struck with their own recorded plucks: each
             // overtone's level 0.03-0.2 s, 0.3-1.5 s and 1.5-4 s after the pluck, and the
@@ -185,7 +185,7 @@ impl GuitarModel {
                 treble_corner: 0.0,
                 lowest_string: GUITAR_LOW_E,
             },
-            // The loop fitted to the owner's steel-string acoustic (2026-11-28: its under-saddle
+            // The loop fitted to a reference steel-string acoustic (2026-11-28: its under-saddle
             // pickup against these strings, note by note: the decay of each partial, open,
             // fret 5 and fret 12, and the inharmonicity). The strike's knobs are the
             // computed pluck's, as before; the preset plays the recorded picked plucks.
@@ -220,13 +220,13 @@ impl GuitarModel {
                 treble_corner: 1_440.0,
                 lowest_string: GUITAR_LOW_E,
             },
-            // Fitted to the owner's reference recordings (2026-11-21: a Schecter with a
+            // Fitted to reference recordings (2026-11-21: an electric guitar with a
             // high-output bridge humbucker, its DI against these strings note by note:
             // the spectrum and decay of each partial, open, fretted and palm-muted).
             GuitarModel::Electric => StringModel {
                 sustain: 15.3,
                 sustain_exponent: 0.43,
-                // Refitted with the bridge mix to the owner's strummed chords (2026-11-22).
+                // Refitted with the bridge mix to the reference strummed chords (2026-11-22).
                 brilliance: 4.0,
                 stiffness: -0.06,
                 stiffness_stages: 2,
@@ -237,14 +237,14 @@ impl GuitarModel {
                 // 1.4 kHz, then a steep roll-off.
                 tone: 1_400.0,
                 resonance: 1.43,
-                // The level the amps' input is calibrated for. (The owner's DI came in
+                // The level the amps' input is calibrated for. (The reference DI came in
                 // 8 dB hotter, 2026-11-22: its preamp's setting; the tones compared with
                 // it raise their string level to 0.58.) Lower than the 0.35 it was with
                 // the force alone, since the swing brings more body: a palm-muted note,
                 // levelled to the ringing mix, plays as loud as it did at 0.35.
                 level: 0.23,
                 // Mostly the string's swing, some of its force at the bridge: fitted to
-                // the owner's chords (their strike and ring against the DI, through the
+                // the reference chords (their strike and ring against the DI, through the
                 // clean, high-gain and lead amps). The force alone (0.93, fitted to single
                 // notes) made a chord's strike thin and fizzy and its ring die too soon.
                 bridge: 0.3,
@@ -270,7 +270,7 @@ impl GuitarModel {
                 treble_corner: TREBLE_CORNER,
                 lowest_string: GUITAR_LOW_E,
             },
-            // Fitted to the owner's five-string bass (2026-11-28: a five-string bass with two
+            // Fitted to a reference five-string bass (2026-11-28: a five-string bass with two
             // active humbuckers, both on, played with the fingers 17 cm from the saddle; its DI
             // against these strings note by note: the spectrum by band and by overtone,
             // open and fretted, and the decay of each band early and late).
@@ -322,7 +322,7 @@ const PALM_MUTE: f32 = 0.5;
 /// bass's click softer and duller).
 const PICK_NOISE: f32 = 0.5;
 const ATTACK_PITCH: f32 = 4.0;
-/// The electric guitar's inharmonicity and fretted sustain, measured on the owner's
+/// The electric guitar's inharmonicity and fretted sustain, measured on the
 /// reference recordings (2026-11-21, `docs/reference-recordings.md`).
 const INHARMONICITY: f32 = 1.0e-4;
 const FRETTED_SUSTAIN: f32 = 0.58;
@@ -336,11 +336,11 @@ const INHARMONICITY_EXPONENT: f32 = 1.4;
 /// ([`StringModel::lowest_string`]). The strings below it (a five-string's low B, a drop A)
 /// fretted high up would stretch their overtones further: a drop A at its 12th fret had
 /// its 4th partial 22 cents and its 8th 70 cents sharp, sour against a guitar's open A
-/// in the same bar (owner, 2026-11-30: "really out of tune", Belarus bar 6). Physical, but
+/// in the same bar (2026-11-30, heard clearly out of tune). Physical, but
 /// not what a part should sound like; such a note sounds no stiffer than the E's 12th
 /// fret. Until 2026-12-02 that was the bass's E on every instrument, 2.6 times the
 /// guitar's own: the electric's drop strings rang more than 5 cents sharp on 49 of 73
-/// notes, up to 28 at fret 15 (the tuning audit; farewell bar 10 under distortion).
+/// notes, up to 28 at fret 15 (the tuning audit; chords under distortion heard out of tune).
 pub const GUITAR_LOW_E: f32 = 82.406_89;
 pub const BASS_LOW_E: f32 = 41.203_45;
 
@@ -348,7 +348,7 @@ pub const BASS_LOW_E: f32 = 41.203_45;
 /// string's partials lie ever sharper of its harmonics, and its fundamental, which the
 /// tuning used to keep exact, is not what the ear follows. A drop A at its 8th fret rang
 /// 8 cents above its note where an open A rang 1.5 above its own (2026-12-02, the tuning
-/// audit: partials 1-6 by power; owner, farewell bar 10 out of tune under distortion). The
+/// audit: partials 1-6 by power; chords heard out of tune under distortion). The
 /// recorded electric takes centre about on the 4th partial, the computed strike and the
 /// darker bass and acoustic takes nearer the 2nd and 3rd; tuned down by the stretch at the
 /// 3rd, every note of every set rings within 4 cents of its own (the way a piano is

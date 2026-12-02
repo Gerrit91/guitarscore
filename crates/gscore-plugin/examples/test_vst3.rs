@@ -5,7 +5,7 @@
 //! connected it to its component, as JUCE's do. So VST3 hosting can be tested without any
 //! plugin installed. Built by `cargo test` as a cdylib example, never shipped.
 //!
-//! UNSAFE EXCEPTION (owner's approval for VST3, design note `docs/plugin-hosting.md`): a
+//! UNSAFE EXCEPTION (project decision for VST3, design note `docs/plugin-hosting.md`): a
 //! VST3 library must export `GetPluginFactory` and its module entry points unmangled, and
 //! every plugin method is a COM vtable call. The symbols are declared at the bottom; the
 //! COM classes use the `vst3` crate's wrappers.

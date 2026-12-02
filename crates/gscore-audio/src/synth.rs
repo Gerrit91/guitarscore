@@ -54,7 +54,7 @@ const RESET_CONTROLLERS: u8 = 121;
 const MASTER_VOLUME: f32 = 0.5;
 /// How many SoundFont voices sound at once, the synthesizer's most. A stereo sample takes
 /// two, and drums ring out (a cymbal for seconds): at RustySynth's default of 64 the
-/// owner's band songs ran out in busy passages, and a stolen voice is a missing hit or
+/// band songs ran out in busy passages, and a stolen voice is a missing hit or
 /// one side of a stereo drum gone. Only sounding voices cost time.
 const POLYPHONY: usize = 256;
 /// The pitch bend wheel at rest, as MIDI data bytes (LSB, MSB).

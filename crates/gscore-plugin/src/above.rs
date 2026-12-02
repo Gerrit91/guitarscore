@@ -1,7 +1,7 @@
 //! Keeps a plugin's own floating editor above the app's window on Linux when the app gives
 //! no parent window: a native Wayland app has no X11 window id to make the editor a
 //! transient of, and the editor (an X11 window through XWayland) then fell behind the app
-//! at the first click into it (owner's list, 2026-11-29).
+//! at the first click into it (reported 2026-11-29).
 //!
 //! The host process looks for its own top-level windows among the window manager's
 //! clients (`_NET_CLIENT_LIST`): those whose `_NET_WM_PID` is this process, or, for a

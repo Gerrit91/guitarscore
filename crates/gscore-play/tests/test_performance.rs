@@ -196,7 +196,7 @@ fn a_vibrato_swings_around_the_pitch() {
 }
 
 /// A vibrato on a bent note starts once the bend has arrived: on the way up the pitch only
-/// rises (owner, 2026-12-02: bending and shaking at once "sounds really funny"), then it
+/// rises (2026-12-02: bending and shaking at once sounded wrong), then it
 /// swings around the bent pitch.
 #[test]
 fn a_vibrato_on_a_bend_waits_for_the_bend_to_arrive() {

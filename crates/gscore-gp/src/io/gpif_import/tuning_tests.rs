@@ -47,7 +47,7 @@ fn missing_tuning_is_marked_and_not_written() {
 #[test]
 fn instrument_set_is_read_and_drum_kits_are_percussion() {
     let xml = "<GPIF><Score></Score><MasterTrack></MasterTrack><Tracks>\
-               <Track id=\"0\"><Name>Fabi</Name><InstrumentSet><Name>Drums</Name>\
+               <Track id=\"0\"><Name>Drummer</Name><InstrumentSet><Name>Drums</Name>\
                <Type>drumKit</Type><LineCount>5</LineCount><Elements><Element>\
                <Name>Kick</Name><Type>kick</Type></Element></Elements></InstrumentSet>\
                </Track>\

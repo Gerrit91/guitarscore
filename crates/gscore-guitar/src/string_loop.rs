@@ -33,8 +33,8 @@ const MAX_LOOP_GAIN: f32 = 0.999_95;
 /// frequency, shortens the loop for each partial by what its target needs, fitted in the
 /// least squares over the first partials, each weighted by `1 / n⁴`: one coefficient cannot
 /// follow the stretch over 16 partials, and fitted evenly the low ones, which the ear
-/// follows, came out up to 1.5 times as stretched as asked (2026-12-02, owner: farewell bar
-/// 10 out of tune under distortion; a drop A's 4th partial +15 cents for +9). Now partials
+/// follows, came out up to 1.5 times as stretched as asked (2026-12-02: chords heard
+/// out of tune under distortion; a drop A's 4th partial +15 cents for +9). Now partials
 /// 2-8 lie within 2 cents of their target; the high ones stretch less than asked. 0 (no
 /// allpass) for no inharmonicity. A search,
 /// so made once per note (a bend keeps it). Allocates nothing.

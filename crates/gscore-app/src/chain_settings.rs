@@ -1254,8 +1254,8 @@ impl DrumPart {
     }
 }
 
-/// The built-in tone of one part of a drum kit: none. The owner designs the kit's
-/// defaults later; until then every part plays exactly as the SoundFont renders it, and a
+/// The built-in tone of one part of a drum kit: none. The kit's defaults are designed
+/// later; until then every part plays exactly as the SoundFont renders it, and a
 /// part can still be given a tone of its own.
 pub fn default_drum_part_chain(_part: DrumPart) -> ChainSetting {
     ChainSetting::default()
@@ -1266,7 +1266,7 @@ pub fn default_drum_part_chain(_part: DrumPart) -> ChainSetting {
 /// (a slow attack, so the sticks still come through; Auto release, so a fill does not
 /// pump), and the make-up that puts the kit a little above the built-in guitar and bass
 /// tones in a song with every track at 0 dB. As the SoundFont renders it, a kit came out
-/// 8 to 18 dB under them in the owner's songs (measured with `cargo xtask tones mix`,
+/// 8 to 18 dB under them in a set of band songs (measured with `cargo xtask tones mix`,
 /// 2026-11-29): its hits peaked high but carried little level.
 pub fn default_drum_bus_chain() -> ChainSetting {
     let mut compressor = BlockSetting::of(BlockChoice::Compressor);
@@ -1359,7 +1359,7 @@ impl SoundFontFamily {
 /// against the levelled guitars, bass and drums: a voice clearly over them (a line in the
 /// same range as distorted guitars is masked at the same loudness), a melody a little
 /// over, keys with them, strings and pads under them. Measured with `cargo xtask tones
-/// mix` on the owner's songs with every track at 0 dB (2026-11-29).
+/// mix` on a set of band songs with every track at 0 dB (2026-11-29).
 pub fn default_soundfont_chain(program: u8) -> ChainSetting {
     let (peak_reduction, output_db) = SoundFontFamily::of(program).levels();
     let mut compressor = BlockSetting::of(BlockChoice::Compressor);

@@ -1,6 +1,6 @@
 //! The computed acoustic body: a strummed chord audibly coloured (the boxy mids well down
 //! against the low end; a classical body darker than a dreadnought), the dreadnought close
-//! to the owner's reference impulse response, moved by its size, ringing on
+//! to the reference impulse response, moved by its size, ringing on
 //! briefly and then silent, about as loud as the strings alone, and no body at all
 //! changing nothing.
 
@@ -115,9 +115,9 @@ fn colour(kind: BodyKind, strings: &[f32]) -> [f32; 8] {
 
 #[test]
 fn a_body_audibly_colours_a_strummed_chord() {
-    // The first body (narrow bells in series) changed no octave by more than 2 dB: the
-    // owner heard no difference. A body is heard: the boxy mids well down against the low
-    // end (the dreadnought fitted to the owner's reference impulse response).
+    // The first body (narrow bells in series) changed no octave by more than 2 dB: no
+    // difference was heard. A body is heard: the boxy mids well down against the low
+    // end (the dreadnought fitted to the reference impulse response).
     for (model, kind) in [
         (GuitarModel::Steel, BodyKind::Dreadnought),
         (GuitarModel::Nylon, BodyKind::Classical),
@@ -212,9 +212,9 @@ fn no_body_or_no_mix_changes_nothing() {
 }
 
 #[test]
-fn the_dreadnought_follows_the_owners_reference_body() {
-    // The third-octave response of the owner's reference impulse response (a Furch
-    // Vintage 1 dreadnought, measured 2026-11-12, relative to its mean; only these numbers
+fn the_dreadnought_follows_the_reference_body() {
+    // The third-octave response of the reference impulse response (a dreadnought,
+    // measured 2026-11-12, relative to its mean; only these numbers
     // are taken from it), 40 Hz to 12.9 kHz.
     let reference = [
         -0.2_f32, -1.2, -1.1, 6.6, 10.1, 0.8, -0.2, 6.8, 6.7, -3.8, -15.6, -5.9, -8.7, -9.6, -12.5,

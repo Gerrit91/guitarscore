@@ -159,7 +159,7 @@ fn an_acoustic_palm_mute_uses_a_recorded_pluck_without_a_spike() {
         .windows(2)
         .map(|pair| (pair[1] - pair[0]).abs())
         .fold(0.0_f32, f32::max);
-    // The owner's 08 riff (bar 7, 2026-12-02): the computed steel strike hit the limiter
+    // A riff with palm-muted low E eighths (2026-12-02): the computed steel strike hit the limiter
     // and clicked on every palm-muted low E. A recorded pluck has a build-up before the
     // note and no near-full-scale one-sample jump.
     assert!(

@@ -4,7 +4,7 @@
 //! misbehave on purpose, for the crash tests: "Crash" ends the process as a faulty
 //! plugin would, "Hang" stops answering.
 //!
-//! UNSAFE EXCEPTION (owner's approval, 2026-11-26, design note `docs/plugin-hosting.md`):
+//! UNSAFE EXCEPTION (project decision, 2026-11-26, design note `docs/plugin-hosting.md`):
 //! a CLAP library must export its entry symbol `clap_entry` unmangled, which Rust counts as
 //! unsafe code. The symbol comes from clack's `clack_export_entry!`; nothing else here is
 //! unsafe. Built by `cargo test` as a cdylib example, never shipped.

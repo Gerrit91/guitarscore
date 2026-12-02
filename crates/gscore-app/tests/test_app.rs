@@ -3,8 +3,8 @@
 //!
 //! The snapshot test renders with wgpu and needs a GPU or a software Vulkan driver. If the
 //! picture changes on purpose, regenerate with
-//! `UPDATE_SNAPSHOTS=1 cargo test -p gscore-app --test test_app` and have the owner review
-//! the new images before committing.
+//! `UPDATE_SNAPSHOTS=1 cargo test -p gscore-app --test test_app` and have a maintainer
+//! review the new images before committing.
 
 #![allow(
     clippy::panic,

@@ -20,7 +20,7 @@ pub(super) const SLIDE_IN_RAMP_TICKS: u64 = PPQ as u64 / 2;
 /// How far an "into" slide starts from its note: a whole step. Guitar Pro's slide in from
 /// below or above names no note to come from; taken from the string's previous note, a
 /// chord's strings slid 4 to 9 semitones each, every string a different distance, a sweep
-/// the owner heard as aggressive and loud on every guitar model (`08-riff.gp`, measure 15,
+/// heard as aggressive and loud on every guitar model (a riff's chord slides,
 /// 2026-12-02).
 const SLIDE_IN_SEMITONES: i32 = 2;
 
@@ -245,8 +245,8 @@ pub(super) fn apply_slide_targets(notes: &mut [Sounding]) {
                 note.shape = Some(shape);
             }
             // The note slid to is reached by the sliding finger, not struck again: legato,
-            // like a hammer-on (Guitar Pro picks a shift slide's target; the owner hears it
-            // as a pick too many in a fast run, 2026-11-28).
+            // like a hammer-on (Guitar Pro picks a shift slide's target; heard as a
+            // pick too many in a fast run, 2026-11-28).
             if slide == SlideMove::To
                 && let Some(next) = next_index.and_then(|i| notes.get_mut(i))
                 && next.attack == Attack::Picked

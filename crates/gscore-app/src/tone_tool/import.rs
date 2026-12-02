@@ -88,8 +88,8 @@ pub(super) fn run_import(args: ImportArgs) -> Result<(), String> {
     let copied_level = tone.sound.level;
     let trim = chain_trim(&tone.chain);
 
-    // Impulse responses: a built-in tone may keep a path for now (the owner is still
-    // collecting them), but a machine without the file skips the block, so say so.
+    // Impulse responses: a built-in tone may keep a path for now (they are still being
+    // collected), but a machine without the file skips the block, so say so.
     let files: Vec<String> = tone
         .chain
         .blocks

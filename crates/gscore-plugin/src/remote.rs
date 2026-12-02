@@ -720,7 +720,7 @@ impl Drop for RemoteEffect {
         let _ = self.outgoing.try_send(Outgoing::Stop);
         // The waiting happens beside: every host dropped together (the app quitting, a
         // chain made again) stops at once, not one after another, each up to its
-        // deadlines (owner, 2026-12-02: quitting took seconds and grew with the plugins).
+        // deadlines (2026-12-02: quitting took seconds and grew with the plugins).
         let child = Arc::clone(&self.child);
         let threads = std::mem::take(&mut self.threads);
         let stopper = std::thread::Builder::new()

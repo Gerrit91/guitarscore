@@ -1,10 +1,10 @@
-//! `gscore-cli` output for the owner's test files in `testdata/`, compared with reference
+//! `gscore-cli` output for the test files in `testdata/`, compared with reference
 //! files in `tests/golden/` (`<file name>.<command>.txt`, e.g.
 //! `steel_guitar_dadgad.gp5.info.txt`), and the `dump` tab grid compared with Guitar Pro's
 //! own ASCII export of the same song.
 //!
 //! If the output changes on purpose, regenerate the references with
-//! `GSCORE_UPDATE_GOLDEN=1 cargo test -p gscore-cli --test test_golden` and have the owner
+//! `GSCORE_UPDATE_GOLDEN=1 cargo test -p gscore-cli --test test_golden` and have a maintainer
 //! review the diff before committing.
 
 // This whole crate is test code: failing loudly (panic, unwrap, indexing) is how tests

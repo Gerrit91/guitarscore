@@ -290,7 +290,7 @@ mod tests {
             groups(&twelve),
             vec![vec![0, 1, 2], vec![3, 4, 5], vec![6, 7, 8], vec![9, 10, 11]]
         );
-        // Bar 78 of the owner's solo: quarter, triplet, quarter, triplet.
+        // A bar of a solo: quarter, triplet, quarter, triplet.
         let quarter = (None, 0.25);
         let interrupted = [
             quarter,

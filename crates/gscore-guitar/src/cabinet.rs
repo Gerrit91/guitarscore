@@ -1,6 +1,6 @@
 //! The built-in cabinet: a computed impulse response for a Cabinet block without a file of
-//! its own, modelled after the owner's reference, a Marshall 1960A 4×12 with Celestion
-//! G12M speakers and an MD 421 at the cap (measured 2026-11-12; only its figures were
+//! its own, modelled after a reference impulse response of a Marshall 1960A 4×12 with
+//! Celestion G12M speakers and a dynamic microphone at the cap (measured 2026-11-12; only its figures were
 //! taken from it). A file loaded into the block replaces it.
 //!
 //! The response is a chain of filters fitted to the reference, rendered once into an
@@ -122,7 +122,7 @@ mod tests {
     }
 
     #[test]
-    fn it_follows_the_owners_reference_cabinet() {
+    fn it_follows_the_reference_cabinet() {
         // The reference's third-octave response (relative to its mean), 40 Hz to 12.9 kHz.
         let reference = [
             -11.1_f32, -7.5, -2.9, 0.3, 3.7, 6.4, 6.9, 8.9, 9.4, 7.9, 7.5, 6.0, 3.5, 1.4, -5.5,

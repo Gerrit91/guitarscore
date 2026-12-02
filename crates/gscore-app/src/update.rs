@@ -1,6 +1,6 @@
 //! The update check: asks GitHub for the latest release and compares its version with
 //! this build's. The app only tells the user and links to the release page; it never
-//! downloads or replaces itself (owner decision, 2026-11-13).
+//! downloads or replaces itself (project decision, 2026-11-13).
 //!
 //! What GitHub answers is untrusted: the version is parsed, the link must point at this
 //! project's releases, and the notes are cut to a size the window can show.

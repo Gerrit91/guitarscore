@@ -1,6 +1,6 @@
 //! A stereo chorus: two short delay lines whose delay swings slowly, one side a quarter
 //! cycle ahead of the other, mixed under the dry signal. A cheap chain block mounted per
-//! instrument (the owner's design: the chorus is not a mixer bus).
+//! instrument (by design: the chorus is not a mixer bus).
 //!
 //! Ring-buffer index arithmetic only, bounded by the buffer length: the module allows the
 //! arithmetic lint for that (no value can leave the buffer, and nothing panics).

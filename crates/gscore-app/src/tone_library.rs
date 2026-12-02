@@ -7,11 +7,11 @@
 //! A guitar or bass program may start on a tone from this library ([`for_program`]); a
 //! program without one plays the plain strings of its kind, with no effects. Every program
 //! has a tone of its own whose name, family and description are fixed here
-//! ([`PROGRAM_TONES`]); its sound was dialed in by the owner and imported with `cargo
+//! ([`PROGRAM_TONES`]); its sound was dialed in by hand and imported with `cargo
 //! xtask tones import`, which also remembers the saved tone it came from, but never
 //! renames it. The sounds and the program map live in `data/tones.json`, embedded at
 //! build time. A tone may point at an impulse response file, which is not bundled
-//! (the owner is still collecting them), and the chain skips a block whose file is
+//! (they are still being collected), and the chain skips a block whose file is
 //! missing. A bundled IR would have to travel with the program and be licensed for it.
 //!
 //! The user's own saved tones live in the settings (`ChainPreset`); the pickers show them
@@ -90,7 +90,7 @@ pub(crate) struct ProgramTone {
     pub(crate) description: &'static str,
 }
 
-/// Every built-in tone, one per guitar and bass program, with its fixed name (owner
+/// Every built-in tone, one per guitar and bass program, with its fixed name (project
 /// decision 2026-11-13: the names are the library's, not the saved tones'). `cargo xtask
 /// tones import --program N` fills program N's tone with a saved tone's sound and keeps
 /// the name; every tone stands on its own, even when two have the same settings. A new
@@ -399,7 +399,7 @@ impl Library {
 }
 
 /// Puts a default's string sound at `target_level` (the machine's level for its kind),
-/// leaving its chain exactly as it was dialed in: the chain levels are the owner's, but a
+/// leaving its chain exactly as it was dialed in: the chain levels are as dialed in, but a
 /// clean tone saved lower than the kind's level would sound weak beside the amp tones.
 pub(crate) fn normalize_string_level(tone: &mut Tone, target_level: f32) {
     tone.sound.level = if target_level.is_finite() {
@@ -543,7 +543,7 @@ mod tests {
 
     #[test]
     fn a_saved_default_keeps_its_chain_levels() {
-        // A saved preset's amp output is the owner's: only the string level is matched, so
+        // A saved preset's amp output is kept as dialed in: only the string level is matched, so
         // a clean preset saved quiet is not left weak beside the amp presets.
         let mut saved = Tone {
             kind: StringKind::Electric,
@@ -684,7 +684,7 @@ mod tests {
     #[test]
     fn a_guitar_pro_sound_stands_for_its_instruments_program() {
         use super::rse_program;
-        // The sounds of the owner's files (2026-11-23): one program, 27, on every guitar.
+        // The sounds of a set of Guitar Pro files (2026-11-23): one program, 27, on every guitar.
         for (key, program) in [
             ("Distortion Guitar/Distortion", Some(30)),
             ("Distortion Guitar/Rhythm", Some(30)),

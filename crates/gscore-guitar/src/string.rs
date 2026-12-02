@@ -173,9 +173,9 @@ const SECOND_HIGH_DECAY: f32 = 0.6;
 /// The two vibrations' loss filters delay each partial a little differently, so their
 /// partials sit a little apart and beat; on the acoustic's long, bright top that lasted
 /// the whole note, the partials swelling and dipping by 8-17 dB as it rang out: a
-/// "resonation, like rattling" (owner, 2026-11-29). Dying this soon, the beating stays in
-/// the attack, as a real string's shimmer. (The owner heard it a bit better; a rattle
-/// on two harmonics let ring in bars 11-12 of True Colors is still open.)
+/// resonance like a rattle (2026-11-29). Dying this soon, the beating stays in
+/// the attack, as a real string's shimmer. (Heard a bit better; a rattle on two
+/// harmonics let ring is still open.)
 const SECOND_HIGH_DECAY_AT_BRIDGE: f32 = 0.15;
 /// The bridge force is scaled to the swing's level at this frequency, Hz.
 const BRIDGE_AT: f32 = 1_000.0;
@@ -195,9 +195,9 @@ const PALM_DECAY_AT: f32 = 82.4;
 const PALM_DECAY_RANGE: (f32, f32) = (0.1, 6.0);
 const PALM_HIGH_DECAY: (f32, f32) = (0.1, 0.117);
 /// Fitted (2026-11-22) at the knob's middle, where a tab's palm mutes play, to how the
-/// owner's chugs fade after the hit (03, bar 27: low E eighths, per band): the fundamental
+/// reference chugs fade after the hit (03, bar 27: low E eighths, per band): the fundamental
 /// holds, the 2nd to 7th harmonics fade one after the other. The ends keep the spread of
-/// the owner's single palm-muted notes: a heavy mute keeps fewer harmonics and loses its
+/// the reference single palm-muted notes: a heavy mute keeps fewer harmonics and loses its
 /// body sooner, but its highs are no darker than a light one's.
 const PALM_KEEPS: (f32, f32) = (6.4, 4.4);
 /// The palm's shelf: first order (1) or the steep second order (2). The steep one, flat up
@@ -205,7 +205,7 @@ const PALM_KEEPS: (f32, f32) = (6.4, 4.4);
 /// long as the fundamental, then nothing): a hand at the bridge damps each harmonic a
 /// little more than the one below (see `docs/guitar-modelling.md`).
 const PALM_SECTIONS: usize = 1;
-/// A palm-muted pick on a string a magnetic pickup hears (the owner's electric; an
+/// A palm-muted pick on a string a magnetic pickup hears (the reference electric; an
 /// acoustic's recorded pluck gets the palm's damping instead): its strike this much as
 /// bright and its click this much as loud (the hand on the strings takes the edge off the
 /// hit at once).
@@ -213,7 +213,7 @@ const PALM_HARDNESS: f32 = 0.1;
 const PALM_CLICK: f32 = 0.19;
 /// And its thud, the pick shoving the damped string at the pickup: one push of this level
 /// (against the strike's amplitude) and width (seconds), most of it at 100-600 Hz. Fitted
-/// with the strike's brightness to the first 80 ms of the owner's chugs (2026-11-22): a
+/// with the strike's brightness to the first 80 ms of the reference chugs (2026-11-22): a
 /// chug's hit is a low-mid thud (some 8 dB over the note's body at 100-600 Hz within
 /// 15 ms), gone within about 40 ms.
 const PALM_THUD: (f32, f32) = (0.46, 0.0017);
@@ -225,7 +225,7 @@ const PALM_STRIKE: f32 = 1.4;
 /// palm's shelf; darker ones with their own loss filter, at the palm's decay times.
 const PALM_SHELF_BRILLIANCE: f32 = 0.5;
 /// How the strike's level follows the velocity (0 to 1): `velocity ^ this`. 1.3 made fff
-/// 3.3 dB louder than f, too far apart (owner, 2026-11-13); at 1.0 it is 2.5 dB, and ppp to
+/// 3.3 dB louder than f, too far apart (2026-11-13); at 1.0 it is 2.5 dB, and ppp to
 /// fff spans about 18.5 dB.
 const VELOCITY_LEVEL_EXPONENT: f32 = 1.0;
 
@@ -233,7 +233,7 @@ const VELOCITY_LEVEL_EXPONENT: f32 = 1.0;
 /// click it makes: the finger at the node lets only the harmonic's few partials ring, so a
 /// harmonic sounds far quieter and purer than the note at its fret. Struck at full
 /// strength, with the full click, the harmonics of a fingerpicked acoustic part stood out
-/// "way too loud" with a scratch (owner, 2026-11-29: within 9 dB of the loudest chords,
+/// far too loud with a scratch (2026-11-29: within 9 dB of the loudest chords,
 /// their top 6 dB under their body).
 const HARMONIC_LEVEL: f32 = 0.35;
 const HARMONIC_CLICK: f32 = 0.25;
@@ -815,7 +815,7 @@ impl StringVoice {
         // still comes on time, the wait taken from its build-up.
         // On a vibrating string the old note rings on until shortly before the new one: the
         // pluck starts [`RESTRIKE_LEAD`] before its attack, not the whole build-up before
-        // (from then on, the old note was cut short: choppy fast runs, the owner heard,
+        // (from then on, the old note was cut short: choppy fast runs,
         // 2026-11-28). A new pitch fades the old note out over the contact before that.
         let lead = lead_seconds.clamp(0.0, crate::PRE_SECONDS) * rate;
         let wait = if self.sounding || self.pending.is_some() {

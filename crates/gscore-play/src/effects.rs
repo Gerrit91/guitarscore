@@ -38,7 +38,7 @@ const RASGUEADO_THIRD_PERCENT: u32 = 70;
 /// Vibrato: how far the pitch swings either way (cents) and how fast (thousandths of a
 /// hertz), slight and wide. A hand shakes the string at about the same speed whatever the
 /// tempo, so the rate is in time, not in beats (it was a third and a half of a beat, ±50
-/// and ±100 cents: 10 Hz at 200 BPM and far too deep; owner, 2026-11-13).
+/// and ±100 cents: 10 Hz at 200 BPM and far too deep, 2026-11-13).
 const SLIGHT_DEPTH_CENTS: u16 = 25;
 const WIDE_DEPTH_CENTS: u16 = 50;
 const SLIGHT_RATE_MILLIHZ: u64 = 5_000;

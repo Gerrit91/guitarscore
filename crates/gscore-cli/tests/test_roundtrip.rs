@@ -1,4 +1,4 @@
-//! `gscore-cli roundtrip-check` on the owner's test files: write, read back, compare.
+//! `gscore-cli roundtrip-check` on the test files in `testdata/`: write, read back, compare.
 
 // This whole crate is test code: failing loudly (panic, unwrap, indexing) is how tests
 // report problems. clippy's in-test allowances only cover `#[test]` functions, not helpers.

@@ -182,7 +182,7 @@ impl AmpVoice {
             AmpVoice::Lead => VoiceShape {
                 // 160 Hz until 2026-11-22: it left a palm-muted low E (most of it its 82 Hz
                 // fundamental) little to drive, so chugs came out 6-7 dB short at 60-100 Hz
-                // against the owner's Quad Cortex on the same DI, while chords matched. At
+                // against a hardware amp modeller on the same DI, while chords matched. At
                 // 90 Hz both do.
                 tight: 90.0,
                 push: (750.0, 7.0),
@@ -195,11 +195,11 @@ impl AmpVoice {
                 trim_follow: 0.0,
                 stack: NEUTRAL_STACK,
             },
-            // Calibrated on the owner's Quad Cortex bass preset (G800K, 2026-11-28): its
+            // Calibrated on a hardware modeller's bass amp preset (2026-11-28): its
             // preamp stays clean up to about -20 dBFS peak in and then holds its output,
-            // and the bass strings come in about 5 dB hotter than the owner's DI. At half
+            // and the bass strings come in about 5 dB hotter than the reference DI. At half
             // gain (15 dB) this voice starts to clip near -15 dBFS from the strings: hard
-            // notes just touch it, as on the Quad Cortex; more gain growls.
+            // notes just touch it, as on the modeller; more gain growls.
             AmpVoice::Bass => VoiceShape {
                 tight: 25.0,
                 push: (90.0, 3.0),

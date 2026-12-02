@@ -25,7 +25,7 @@ const OUT_SLIDE_QUARTER_TONES: i32 = 4;
 /// The longest a slide to the next note (or out of its note) takes: a 32nd note. It comes
 /// at the end of the note, which is heard at its own pitch first, and arrives on the next
 /// note's beat (spread over the whole note, a fast lick's slide was one smear with neither
-/// end heard, the owner noticed, 2026-11-28).
+/// end heard, 2026-11-28).
 const SLIDE_RAMP_TICKS: u64 = PPQ as u64 / 8;
 /// How many messages approximate a pitch ramp.
 const RAMP_STEPS: u64 = 16;
@@ -322,8 +322,8 @@ impl PitchShape {
     }
 
     /// The vibrato's swing at `offset`, in cents. A guitarist shakes a bent note once the
-    /// bend has arrived, not on the way up (owner, 2026-12-02: bend and vibrato at once
-    /// "sounds really funny"): while the pitch moves there is none, and from where it comes
+    /// bend has arrived, not on the way up (2026-12-02: bending and shaking at once
+    /// sounded wrong): while the pitch moves there is none, and from where it comes
     /// to rest the swing starts from the middle and grows to its depth over
     /// [`VIBRATO_SWELL`] of a period. A vibrato on a note that does not move swings from
     /// its start, as before.

@@ -104,8 +104,8 @@ impl GuitarScoreApp {
             .get(self.active)
             .is_some_and(|tab| tab.document.editor().step_entry());
         // Text selected in a window (an error, a plugin's message): copying takes it, not
-        // the score's bars (owner, 2026-12-02: an error could be selected but not copied
-        // for a report).
+        // the score's bars (2026-12-02: an error could be selected but not copied for a
+        // report).
         let text_selected = ctx
             .plugin_opt::<egui::text_selection::LabelSelectionState>()
             .is_some_and(|state| state.lock().has_selection());

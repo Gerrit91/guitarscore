@@ -1997,7 +1997,7 @@ fn choose_chain_tone(harness: &mut Harness<'static, GuitarScoreApp>, name: &str)
     harness.run();
 }
 
-/// What the owner did: the strings' Stiffness strength turned with slow, small movements
+/// What a user did: the strings' Stiffness strength turned with slow, small movements
 /// (a knob in steps once never left its step that way), then A/B switched on and off.
 #[test]
 fn a_b_switches_to_the_tone_as_it_was_and_back() {

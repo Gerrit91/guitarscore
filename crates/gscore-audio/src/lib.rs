@@ -129,7 +129,7 @@ fn is_test_binary(path: &std::path::Path) -> bool {
 
 /// Whether this process is a test: the internal synthesizer then renders every callback
 /// exactly as the app does (the engine, clock, meters and timing stay exercised) but writes
-/// silence to the device, so a test run does not play through the owner's speakers.
+/// silence to the device, so a test run does not play through the speakers.
 /// Whether this process is a test binary (`cargo test`): the app then leaves out work
 /// that only a person needs and that would slow every test down (measuring each song's
 /// loudness), unless a test asks for it.
