@@ -439,7 +439,7 @@ impl Guitars {
         // arpeggio rolls it slowly: no strum).
         let strummed = note.brushed || (note.stroke.is_none() && chord >= recorded::STRUM_NOTES);
         let strum = strummed.then_some(self.strums);
-        let Some((pluck, amplitude, speed)) =
+        let Some((pluck, amplitude, speed, tone)) =
             self.recorded
                 .pluck_for(&model, model_of(slot.kind), note, strum)
         else {
@@ -456,7 +456,10 @@ impl Guitars {
             frequency(note.key, 0.0) / (f32::from(fret) / 12.0).exp2()
         }));
         // Lined up on where its attack was measured to be.
-        let colour = recorded::Recorded::colour(model_of(slot.kind), strummed);
+        let colour = gscore_guitar::PluckColour {
+            tone,
+            ..recorded::Recorded::colour(model_of(slot.kind), strummed)
+        };
         if note.dead {
             voice.pluck_recorded_onset_dead(
                 frequency(note.key, 0.0),

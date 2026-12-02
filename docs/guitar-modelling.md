@@ -654,6 +654,12 @@ and the air make of it.
   strum of six stacked them into the limiter; now the strum peaks at 0.080 (jump 0.018).
   Harmonics still take the computed strike; its spike comes from the bridge force reading
   a sharp edge going round the loop (`docs/handoff-acoustic-clicks.md`).
+- **Evened along the fretboard (2026-12-02).** The sets have takes at frets 0, 5 and 12;
+  a note between borrows the nearest one, sped up or slowed down. The attack's brightness
+  jumped by up to 19 dB where one take handed over to the next and rose about 1 dB a fret
+  within a take's reach. Each take's brightness is measured as the set loads (its own fret,
+  3 semitones either way), and a note is brought to the straight line between the takes
+  around its fret by a high shelf at 3 kHz (`PluckBank::tone`, `PluckColour::tone`).
 - **Raised takes keep their pick sound (2026-12-02).** A take evened up to its set's
   loudness curve raises its string, not its direct part: that is lowered by the raise as
   the set loads (`PluckBank::quiet_direct`). The steel's quiet fret-5 high E take, raised

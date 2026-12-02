@@ -73,7 +73,8 @@ impl Recorded {
     }
 
     /// The pluck `note` is struck with on strings of `model` (an `instrument`), its
-    /// amplitude and its speed, if it takes a recorded one.
+    /// amplitude, its speed and its tone ([`gscore_guitar::PluckColour::tone`]), if it
+    /// takes a recorded one.
     ///
     /// A strummed note (`strum`: the how-manyth strummed pluck this is) takes the strong
     /// plucks by turns (see [`PluckBank::choose_strong`]).
@@ -83,7 +84,7 @@ impl Recorded {
         instrument: GuitarModel,
         note: &PlayedNote,
         strum: Option<usize>,
-    ) -> Option<(&RecordedPluck, f32, f32)> {
+    ) -> Option<(&RecordedPluck, f32, f32, f32)> {
         // A magnetic pickup's palm mutes and dead notes keep their fitted computed strike;
         // on a string heard at the bridge that strike is a near full-scale click, so the
         // acoustic's take the recorded pluck with the hand's damping.
@@ -101,10 +102,14 @@ impl Recorded {
         let fret = note.fret?;
         let open = frequency(note.key, 0.0) / (f32::from(fret) / 12.0).exp2();
         let velocity = f32::from(note.velocity.min(127)) / 127.0;
-        match strum {
+        let (pluck, amplitude, speed) = match strum {
             Some(turn) => bank.choose_strong(open, fret, velocity, turn),
             None => bank.choose(open, fret, velocity),
-        }
+        }?;
+        // Evened along the fretboard: a take borrowed for another fret as bright as that
+        // fret should be (see [`PluckBank::tone`]).
+        let tone = bank.tone(fret, velocity, pluck, speed);
+        Some((pluck, amplitude, speed, tone))
     }
 
     /// The pluck a note played live (a monitored MIDI input) is struck with: its fret is
@@ -139,6 +144,7 @@ impl Recorded {
             GuitarModel::Steel => PluckColour {
                 lift: STEEL_LIFT + if strummed { STEEL_STROKE_LIFT } else { 0.0 },
                 presence: STEEL_PRESENCE,
+                tone: 0.0,
             },
             GuitarModel::Nylon | GuitarModel::Electric | GuitarModel::Bass => {
                 PluckColour::default()

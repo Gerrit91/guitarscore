@@ -462,7 +462,7 @@ fn a_lifted_pluck_rings_brighter_and_keeps_its_low_end() {
             pluck,
             gscore_guitar::PluckColour {
                 lift,
-                presence: 0.0,
+                ..Default::default()
             },
         );
         let mut out = vec![0.0_f32; 48_000];

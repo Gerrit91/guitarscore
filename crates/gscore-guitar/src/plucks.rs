@@ -137,6 +137,13 @@ pub struct RecordedPluck {
     /// kHz), dB (0 until measured). A take far brighter than the set's others rattled or
     /// clicked as it was played (a hard open high E's was 19 dB above the set's middle).
     pub attack_top: f32,
+    /// How bright it plays on its instrument's strings at its own fret: the top (above
+    /// [`crate::TONE_CORNER`]) of its first [`TONE_SECONDS`] after the attack against its
+    /// middle, dB (0 until measured, see [`PluckBank::tone`]).
+    pub brightness: f32,
+    /// How much brighter it plays for each semitone it is sped up, and for each semitone
+    /// it is slowed down (dB; see [`PluckBank::tone`]).
+    pub brightening: (f32, f32),
     /// Its set's loop top, Hz ([`PluckFile::loop_top`]).
     pub loop_top: f32,
 }
@@ -428,6 +435,9 @@ pub struct PluckBank {
     medians: Vec<(f32, f32)>,
     /// The set's median [`RecordedPluck::attack_top`].
     median_top: f32,
+    /// How much of a tone's gain the brightness measured shows (the shelf reaches only
+    /// part of the band; see [`PluckBank::tone`]).
+    tone_reach: f32,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -585,6 +595,129 @@ impl PluckBank {
             })
             .collect();
         self.quiet_direct();
+        self.measure_tone(model, sample_rate);
+    }
+
+    /// Measures how bright each pluck plays at its own fret ([`RecordedPluck::brightness`])
+    /// and how its brightness moves sped up and slowed down
+    /// ([`RecordedPluck::brightening`]): every pluck rendered at its own pitch and
+    /// [`TONE_SHIFT`] semitones either way; and how much of a tone the measure shows. With
+    /// the loading, never on the audio thread.
+    fn measure_tone(&mut self, model: crate::StringModel, sample_rate: u32) {
+        let rate = sample_rate as f32;
+        let length = ((PRE_SECONDS + TONE_SECONDS) * rate) as usize;
+        let played = |pluck: &RecordedPluck, open: f32, frequency: f32, speed: f32, tone: f32| {
+            let mut voice = crate::StringVoice::new(rate, 25.0, model);
+            voice.set_open(open);
+            let colour = crate::PluckColour {
+                tone,
+                ..crate::PluckColour::default()
+            };
+            voice.pluck_recorded_onset(frequency, 1.0, speed, pluck, colour);
+            let mut out = vec![0.0_f32; length];
+            for block in out.chunks_mut(64) {
+                voice.render(block);
+            }
+            brightness(
+                out.get((PRE_SECONDS * rate) as usize..).unwrap_or_default(),
+                rate,
+            )
+        };
+        let shift = (TONE_SHIFT / 12.0).exp2();
+        let mut reaches = Vec::new();
+        for string in &mut self.strings {
+            let open = string.open;
+            for (fret, _, pluck) in &mut string.entries {
+                let frequency = open * (f32::from(*fret) / 12.0).exp2();
+                pluck.brightness = played(pluck, open, frequency, 1.0, 0.0);
+                let higher = played(pluck, open, frequency * shift, shift, 0.0);
+                let lower = played(pluck, open, frequency / shift, 1.0 / shift, 0.0);
+                pluck.brightening = (
+                    (higher - pluck.brightness) / TONE_SHIFT,
+                    (pluck.brightness - lower) / TONE_SHIFT,
+                );
+                let lifted = played(pluck, open, frequency, 1.0, TONE_PROBE_DB);
+                reaches.push((lifted - pluck.brightness) / TONE_PROBE_DB);
+            }
+        }
+        reaches.sort_by(f32::total_cmp);
+        self.tone_reach = reaches
+            .get(reaches.len() / 2)
+            .copied()
+            .unwrap_or(1.0)
+            .clamp(0.3, 1.0);
+    }
+
+    /// The tone (dB above [`crate::TONE_CORNER`], [`crate::PluckColour::tone`]) that brings
+    /// `pluck`, chosen for a note at `fret` played at `velocity` and played at `speed` (as
+    /// [`PluckBank::choose`] gave them), to the brightness that fret should have. The set has takes at
+    /// a few frets only (0, 5, 12), each as bright as it was played, and a take borrowed
+    /// for a fret above its own plays brighter (sped up, its spectrum moves up): along a
+    /// string the tone jumped by up to 19 dB where one take handed over to the next, and
+    /// rose by about 1 dB a fret between (2026-12-02, after the owner heard bar 3 of
+    /// `08-riff.gp` harsh at fret 3 on every model). The brightness wanted runs in a
+    /// straight line between the takes on either side of the fret (the same strength's),
+    /// so every recorded fret keeps its own sound and the frets between move evenly.
+    pub fn tone(&self, fret: u8, velocity: f32, pluck: &RecordedPluck, speed: f32) -> f32 {
+        let Some(string) = self.strings.iter().find(|string| {
+            string
+                .entries
+                .iter()
+                .any(|(_, _, each)| std::ptr::eq(each, pluck))
+        }) else {
+            return 0.0;
+        };
+        let Some(own) = string
+            .entries
+            .iter()
+            .find(|(_, _, each)| std::ptr::eq(each, pluck))
+            .map(|(own, ..)| *own)
+        else {
+            return 0.0;
+        };
+        // The take at `at` of the strength nearest the note's, as `choose` takes it.
+        let take = |at: u8| {
+            string
+                .entries
+                .iter()
+                .filter(|(entry_fret, ..)| *entry_fret == at)
+                .min_by(|a, b| (a.1 - velocity).abs().total_cmp(&(b.1 - velocity).abs()))
+                .map(|(_, _, each)| each.brightness)
+        };
+        let frets = string.entries.iter().map(|(entry_fret, ..)| *entry_fret);
+        let below = frets.clone().filter(|at| *at <= fret).max();
+        let above = frets.filter(|at| *at >= fret).min();
+        let wanted = match (below, above) {
+            (Some(low), Some(high)) if high > low => match (take(low), take(high)) {
+                (Some(a), Some(b)) => {
+                    a + (b - a) * (f32::from(fret) - f32::from(low))
+                        / (f32::from(high) - f32::from(low))
+                }
+                _ => return 0.0,
+            },
+            (Some(at), _) | (None, Some(at)) => match take(at) {
+                Some(value) => value,
+                None => return 0.0,
+            },
+            (None, None) => return 0.0,
+        };
+        let shifted = if speed.is_finite() && speed > 0.0 {
+            12.0 * speed.log2()
+        } else {
+            f32::from(fret) - f32::from(own)
+        };
+        let slope = if shifted >= 0.0 {
+            pluck.brightening.0
+        } else {
+            pluck.brightening.1
+        };
+        let played = pluck.brightness + slope * shifted;
+        let tone = (wanted - played) / self.tone_reach;
+        if tone.is_finite() {
+            tone.clamp(-MAX_TONE_DB, MAX_TONE_DB)
+        } else {
+            0.0
+        }
     }
 
     /// A take that played quieter than its strength's median is raised to it (see
@@ -663,6 +796,8 @@ impl PluckBank {
                                 onset: PRE_SECONDS * sample_rate as f32,
                                 loudness: 0.0,
                                 attack_top: 0.0,
+                                brightness: 0.0,
+                                brightening: (0.0, 0.0),
                                 loop_top: file.loop_top,
                             },
                         )
@@ -675,6 +810,7 @@ impl PluckBank {
             strings,
             medians: Vec::new(),
             median_top: 0.0,
+            tone_reach: 1.0,
         })
     }
 
@@ -806,24 +942,46 @@ const NOISY_TOP_DB: f32 = 8.0;
 
 /// `direct`'s top (3-12 kHz) against its middle (0.2-1.5 kHz), dB.
 fn attack_top(direct: &[f32], rate: f32) -> f32 {
-    let band = |low: f32, high: f32| {
-        let mut filters = [
-            Biquad::highpass(rate, low, 0.707),
-            Biquad::highpass(rate, low, 0.707),
-            Biquad::lowpass(rate, high, 0.707),
-            Biquad::lowpass(rate, high, 0.707),
-        ];
-        direct
-            .iter()
-            .map(|x| {
-                let y = filters
-                    .iter_mut()
-                    .fold(*x, |value, filter| filter.process(value));
-                y * y
-            })
-            .sum::<f32>()
-    };
+    let band = |low: f32, high: f32| band_energy(direct, rate, low, high);
     10.0 * (band(3_000.0, 12_000.0).max(1e-20) / band(200.0, 1_500.0).max(1e-20)).log10()
+}
+
+/// The energy of `samples` between `low` and `high` Hz (two second-order sections each
+/// side).
+fn band_energy(samples: &[f32], rate: f32, low: f32, high: f32) -> f32 {
+    let mut filters = [
+        Biquad::highpass(rate, low, 0.707),
+        Biquad::highpass(rate, low, 0.707),
+        Biquad::lowpass(rate, high, 0.707),
+        Biquad::lowpass(rate, high, 0.707),
+    ];
+    samples
+        .iter()
+        .map(|x| {
+            let y = filters
+                .iter_mut()
+                .fold(*x, |value, filter| filter.process(value));
+            y * y
+        })
+        .sum::<f32>()
+}
+
+/// How long after its attack a pluck's brightness is measured (seconds): the attack and
+/// what rings on just after, where the owner heard a borrowed take harsh.
+const TONE_SECONDS: f32 = 0.08;
+/// How far a take is sped up to measure how much brighter that makes it (semitones).
+const TONE_SHIFT: f32 = 3.0;
+/// The tone a take is played with to see how much of it the brightness measured shows (dB).
+const TONE_PROBE_DB: f32 = 6.0;
+/// The most a take's tone is evened along the fretboard (dB either way).
+const MAX_TONE_DB: f32 = 12.0;
+
+/// `samples`' top (above [`crate::TONE_CORNER`], to 12 kHz) against their middle (0.2-1.5
+/// kHz), dB.
+fn brightness(samples: &[f32], rate: f32) -> f32 {
+    let top = band_energy(samples, rate, crate::TONE_CORNER, 12_000.0);
+    let middle = band_energy(samples, rate, 200.0, 1_500.0);
+    10.0 * (top.max(1e-20) / middle.max(1e-20)).log10()
 }
 
 /// How long after its attack a pluck's loudness is measured (seconds).
@@ -1006,7 +1164,7 @@ mod tests {
 mod dynamics_tests {
     #![allow(clippy::unwrap_used)]
 
-    use super::{PluckBank, PluckFile, PluckSet};
+    use super::{PRE_SECONDS, PluckBank, PluckFile, PluckSet, TONE_SECONDS, brightness};
 
     /// Each dynamic from mp to ff is louder than the one below it, by a step a listener
     /// takes for one dynamic, on every string of every set (2026-11-29: f played softer
@@ -1070,6 +1228,52 @@ mod dynamics_tests {
                 }
             }
             assert!(raised > 0, "{set:?}: the set has raised takes to check");
+        }
+    }
+
+    /// Along every string the attack's brightness moves evenly from fret to fret: no
+    /// step where one recorded take hands over to the next (2026-12-02: the owner heard a
+    /// high E at fret 3 harsh on every model; along the strings the brightness jumped by up
+    /// to 19 dB between frets 8 and 9 and rose by about 1 dB a fret between the takes).
+    #[test]
+    fn the_brightness_moves_evenly_along_every_string() {
+        let rate = 48_000.0_f32;
+        for set in [
+            PluckSet::SteelPick,
+            PluckSet::NylonFinger,
+            PluckSet::ElectricPick,
+        ] {
+            let model = set.instrument().strings();
+            let bank = PluckBank::load(set, 48_000).unwrap();
+            for open in [82.41_f32, 110.0, 146.83, 196.0, 246.94, 329.63] {
+                let along: Vec<f32> = (0..=15_u8)
+                    .map(|fret| {
+                        let (pluck, _, speed) = bank.choose(open, fret, 0.62).unwrap();
+                        let tone = bank.tone(fret, 0.62, pluck, speed);
+                        let frequency = open * (f32::from(fret) / 12.0).exp2();
+                        let mut voice = crate::StringVoice::new(rate, 25.0, model);
+                        voice.set_open(open);
+                        let colour = crate::PluckColour {
+                            tone,
+                            ..crate::PluckColour::default()
+                        };
+                        voice.pluck_recorded_onset(frequency, 1.0, speed, pluck, colour);
+                        let mut out = vec![0.0_f32; ((PRE_SECONDS + TONE_SECONDS) * rate) as usize];
+                        for block in out.chunks_mut(64) {
+                            voice.render(block);
+                        }
+                        brightness(&out[(PRE_SECONDS * rate) as usize..], rate)
+                    })
+                    .collect();
+                for (fret, pair) in along.windows(2).enumerate() {
+                    assert!(
+                        (pair[1] - pair[0]).abs() <= 6.0,
+                        "{set:?} {open} Hz: fret {fret} to {} goes {:.1} dB ({along:.1?})",
+                        fret + 1,
+                        pair[1] - pair[0]
+                    );
+                }
+            }
         }
     }
 }

@@ -135,4 +135,8 @@ analysis, not in a generic smoother.
 - Measure 15, slide in from below on a three-string chord: swept 4-9 semitones from the
   previous notes. Fixed: a whole step. The ramp is still an eighth note
   (`SLIDE_IN_RAMP_TICKS`); shorten it if the owner still hears the slide as too slow.
+- Whole fretboard (owner: "the guitar must sound well throughout the fretboard"): the
+  borrowed takes' brightness is now evened between the recorded frets (`PluckBank::tone`).
+  Sweep tool kept outside the repo; re-run it as a scratch test: every string, frets
+  0-15, velocity 79 and 100, bands 3-8 kHz vs 0.2-1.5 kHz in 0-80 ms and 40-100 ms.
 

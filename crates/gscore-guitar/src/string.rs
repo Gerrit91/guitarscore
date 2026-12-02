@@ -132,6 +132,9 @@ pub const LIFT_CORNER: f32 = 5_000.0;
 /// see [`PluckColour`]).
 pub const PRESENCE_AT: f32 = 4_200.0;
 const PRESENCE_Q: f32 = 1.2;
+/// Where a recorded pluck's tone is evened along the fretboard from (Hz, the corner of a
+/// high shelf; see [`PluckColour::tone`] and [`crate::PluckBank::tone`]).
+pub const TONE_CORNER: f32 = 3_000.0;
 
 /// How a recorded pluck's highs are coloured as it goes in, loop and direct part alike
 /// (see [`StringVoice::pluck_recorded_onset`]). The default plays it as recorded.
@@ -142,6 +145,9 @@ pub struct PluckColour {
     pub lift: f32,
     /// dB at [`PRESENCE_AT`] (a bell).
     pub presence: f32,
+    /// dB above [`TONE_CORNER`] (a high shelf): a take borrowed for another fret brought
+    /// to the brightness its fret should have (see [`crate::PluckBank::tone`]).
+    pub tone: f32,
 }
 
 /// Above this share of the sample rate a sped-up direct part is cut (anti-aliasing).
@@ -857,8 +863,8 @@ impl StringVoice {
                 0.0
             }
         };
-        let (lift, presence) = (db(colour.lift), db(colour.presence));
-        if lift.abs() > 0.01 || presence.abs() > 0.01 {
+        let (lift, presence, tone) = (db(colour.lift), db(colour.presence), db(colour.tone));
+        if lift.abs() > 0.01 || presence.abs() > 0.01 || tone.abs() > 0.01 {
             let direct = if wait > 0 {
                 &mut self.pending_direct
             } else {
@@ -873,8 +879,9 @@ impl StringVoice {
             {
                 let mut shelf = Biquad::shelf(rate, LIFT_CORNER, lift, true);
                 let mut bell = Biquad::peaking(rate, PRESENCE_AT, PRESENCE_Q, presence);
+                let mut even = Biquad::shelf(rate, TONE_CORNER, tone, true);
                 for x in part.iter_mut() {
-                    *x = bell.process(shelf.process(*x));
+                    *x = even.process(bell.process(shelf.process(*x)));
                 }
             }
         }

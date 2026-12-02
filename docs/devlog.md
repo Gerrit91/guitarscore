@@ -8591,3 +8591,27 @@ saved sounds get their kind's style.
   (`sounding::SLIDE_IN_SEMITONES`); goldens of `ornaments` regenerated (their slide-in
   started 5 semitones away, now 2). Test `a_slide_in_starts_a_whole_step_away_whatever_came_before`.
 
+## 2026-12-02 — Recorded plucks evened along the whole fretboard
+
+- Owner: the guitar must sound right on every fret, not only bar 3's fret 3. Every string,
+  frets 0-15, mf and f, steel, nylon and electric, through the engine: the levels run
+  evenly (within 1-3 dB a string), but the attack's brightness (3-8 kHz against 0.2-1.5
+  kHz, first 80 ms) jumped where one recorded take hands over to the next (takes at
+  frets 0, 5, 12 only): up to 19 dB between frets 8 and 9 (steel B), 18 dB (nylon A),
+  and rose about 1 dB a fret within a take's reach (a borrowed take is sped up, its
+  spectrum moves up).
+- Each take's brightness is measured as the set loads, at its own fret and sped up and
+  slowed down by 3 semitones, and how much of a tone the measure shows
+  (`PluckBank::measure_tone`). A note's brightness is wanted on the straight line between
+  the takes on either side of its fret (the note's strength), and its take is brought there
+  by a high shelf at 3 kHz (`PluckBank::tone`, `PluckColour::tone`, within 12 dB). Recorded
+  frets keep their own sound. Steel B frets 5-12 now -21, -23, -24, -24, -25, -28, -31,
+  -32 dB (were -21 rising to -16, then -35). Loading a set takes up to 0.26 s (release).
+- Bar 3's fret 3 against the owner's DI, 45 ms in: 3 kHz +3 dB (was +9), 4 kHz +8 (+12),
+  6 kHz +5 (+16); 20 ms later within 2 dB.
+- Test `the_brightness_moves_evenly_along_every_string` (steel pick, nylon finger, electric
+  pick; every string, frets 0-15, mf: neighbours within 6 dB; failed before with 7.7 dB).
+- Seen, open: 40-100 ms after the attack a few single frets still ring 6-8 dB brighter
+  than their neighbours; the open B and the high E's fret 2 in `08` are 15-20 dB darker
+  at 3-6 kHz than the DI (overall brightness, not the borrowed takes).
+
