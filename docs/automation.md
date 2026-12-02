@@ -1,0 +1,195 @@
+# The automation channel (M26)
+
+GuitarScore can be driven from tests and agents while it runs: open a song, move the
+cursor, play and stop, read the cursor, playback and the meters, take a screenshot, and
+render bars to a WAV file. This is how an agent can check what the owner hears and sees
+without the owner's help.
+
+It is a **development tool**. A release build refuses `--control`, and nothing listens
+unless the flag is given. The browser build has no channel.
+
+## Starting it
+
+```sh
+cargo build -p gscore-app -p gscore-cli          # a development (debug) build
+./target/debug/guitarscore --control -- some/song.gp
+# automation: listening on 127.0.0.1:4317 (token and port in ~/.config/guitarscore/control.json)
+```
+
+`--control [ADDR]` listens on loopback (default `127.0.0.1:4317`; `127.0.0.1:0` picks a
+free port). `--control-token TOKEN` sets the shared secret (or `GSCORE_CONTROL_TOKEN`);
+without one the app generates 128 random bits. `--control-file FILE` moves the connection
+file. On exit the app removes the file.
+
+The app writes the connection file next to `settings.json` (XDG config dir on Linux,
+`Application Support` on macOS, `%APPDATA%` on Windows) with mode **0600** on Unix. Tools
+read it to find the port and token; a file another user can read is refused.
+
+Security, in short: loopback only (a connection file with a non-loopback address is
+refused), a token compared in constant time, one connection = one token handshake, at most
+8 connections, 2 s to hand over the token, 8 MiB per line and one request in flight per
+connection. A misbehaving client only loses its own connection. The channel is compiled
+into the binary but cannot open a port in a release build.
+
+## Protocol
+
+One JSON object per line, both ways. A connection begins with
+
+```json
+{"token": "0123…cdef"}
+```
+
+and the app answers `{"ok": true, "message": "GuitarScore v0.4.0-…"}` (or `ok: false` and
+the reason, never repeating the token). Then every line is a request:
+
+```json
+{"id": 7, "method": "app.state", "params": {}}
+```
+
+and every request gets exactly one reply line:
+
+```json
+{"id": 7, "ok": true, "result": {…}}
+{"id": 7, "ok": false, "result": null, "error": {"code": "no-song", "message": "no song is open"}}
+```
+
+`code` is one of `bad-request`, `bad-params`, `no-song`, `unknown-method`, `failed` or
+`timeout`. A request the app cannot answer within 600 s gets a `timeout` reply and the
+connection closes. The app answers between frames; a request that arrives while the window
+is idle wakes it, so it does not wait for a mouse move.
+
+`app.info` lists every method:
+
+```sh
+gscore-cli control app.info
+```
+
+## Methods
+
+Measure, track and string numbers are **1-based** (as Guitar Pro shows them); a beat is
+**0-based**.
+
+| Method | Parameters | Result |
+| --- | --- | --- |
+| `app.info` | — | `protocol`, `version`, `release`, `methods` (name and description) |
+| `app.state` | — | `songs` (index, path, title, measures, tracks, dirty), `active`, `cursor`, `selection`, `playback` (state, tick, measure, loop, speed), `audio` (output, soundfont, device, modelled_guitars, sample_rate, meters), `notice` |
+| `app.issues` | — | The active song's model issues (`text`, `track`, `measure`, `voice`, `beat`) and their count |
+| `song.open` | `path` | The state after opening; the song becomes the active tab. Reuses a tab that already has the file. |
+| `cursor.set` | Any of `measure`, `track`, `beat`, `string`; the values not given stay as they are | The state after the move; an out-of-range measure or track is an error |
+| `play` | `from_measure`, `to_measure` (optional), `track` (optional), `loop` (default `true` when `to_measure` is given) | The state after playback has started. The range is selected, and looped when `loop` is true. |
+| `stop` | — | The state (see the note below) |
+| `screenshot` | `path` (optional) | `width`, `height`, `bytes`, and either `path` or `png_base64` |
+| `audio.render` | `from_measure`, `to_measure` (optional), `path` | `path`, `start_seconds`, `end_seconds`, `bytes`, `sample_rate` |
+
+Notes:
+
+- **`stop` is asynchronous.** The player's own thread acknowledges it, so the state in the
+  reply can still say `playing` for a moment. Poll `app.state` until it says `stopped`.
+- **`play` starts the app's real playback** (the same engine, and possibly a MIDI port). If
+  the output cannot be opened, playback stays stopped and `notice` says why; the call
+  itself still succeeds.
+- **`screenshot`** asks the renderer for the frame it is drawing, so it shows the window as
+  it is (theme, zoom, panels). Without a `path` the PNG comes back base64-encoded — fine
+  for a vision model, but write it to a file for anything large: an inline PNG over 5 MiB
+  is refused (the reply line is capped at 8 MiB).
+- **`audio.render`** renders the song offline with the app's current sound settings (engine
+  per track, modelled strings, tones, buses, sample rate) and keeps the requested bars plus
+  0.25 s of tail. It is *not* a recording of the audio device: the audio thread has no
+  capture tap, and the offline render is what the app would play from the same engine and
+  settings. It needs the SoundFont the app uses (or one found on disk). `to_measure`
+  defaults to `from_measure`; a bar behind a repeat ending cannot be rendered on its own.
+  Rendering the whole song takes longer than a frame but runs on a worker thread; the
+  request waits for it.
+- **`meters`** (inside `app.state.audio`) is present with the built-in synthesizer and
+  reports `left`, `right`, `mark_left`, `mark_right` per track, for the master and the
+  three buses. With MIDI output there is no meter.
+
+## CLI
+
+```sh
+# One method, printed as pretty JSON; the connection file is found automatically.
+gscore-cli control app.state
+gscore-cli control song.open --params '{"path": "/home/me/song.gp"}'
+gscore-cli control play      --params '{"from_measure": 11, "to_measure": 12}'
+gscore-cli control audio.render --params '{"from_measure": 11, "to_measure": 12, "path": "/tmp/bars11-12.wav"}'
+gscore-cli control screenshot   --params '{"path": "/tmp/app.png"}'
+gscore-cli control stop
+
+# Explicit address and token (no connection file), and another connection file.
+gscore-cli control app.state --addr 127.0.0.1:4317 --token 0123456789abcdef
+gscore-cli control app.state --connection /tmp/control.json
+```
+
+`--params` must be one JSON object. A bad one is a usage error (exit code 2); an error the
+app reports is a failure (exit code 1) with the app's message.
+
+## MCP server
+
+`gscore-cli mcp` speaks the Model Context Protocol on stdin/stdout (newline-delimited
+JSON-RPC 2.0, protocol `2024-11-05`) so an agent can call the channel as tools. It logs to
+stderr only. Point an MCP client at it:
+
+```json
+{
+  "mcpServers": {
+    "guitarscore": {
+      "command": "/path/to/gscore-cli",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+Tools: `guitarscore_info`, `guitarscore_state`, `guitarscore_issues`,
+`guitarscore_open_song`, `guitarscore_set_cursor`, `guitarscore_play`,
+`guitarscore_stop`, `guitarscore_screenshot`, `guitarscore_render_audio`. Each is one
+request on the channel; the text content is the pretty-printed result, and an app error is
+`isError: true` with the message. The server reconnects on the next call if the app was
+restarted. It is not shipped in releases (it talks to a channel that release builds do not
+open).
+
+## An agent's round trip (the M26 "done when")
+
+```sh
+cargo build -p gscore-app -p gscore-cli
+./target/debug/guitarscore --control &
+# Wait until ~/.config/guitarscore/control.json appears (the startup line says where).
+gscore-cli control song.open --params '{"path":"'$PWD'/testdata/basic/advanced_ornaments.gp"}'
+gscore-cli control play      --params '{"from_measure":1,"to_measure":2}'
+gscore-cli control screenshot --params '{"path":"/tmp/guitarscore.png"}'
+gscore-cli control audio.render --params '{"from_measure":1,"to_measure":2,"path":"/tmp/bars1-2.wav"}'
+gscore-cli control stop
+```
+
+The owner or a reviewing agent can open `/tmp/guitarscore.png` and play
+`/tmp/bars1-2.wav`; nothing was clicked by hand.
+
+## Design
+
+- `gscore-automation` (L2, native only) holds the transport: protocol types, bounded line
+  reads, token, loopback listener with one thread per connection, the client, the
+  connection-file record, and the two small encoders the channel needs (PNG with stored
+  deflate blocks, and a 16-bit PCM WAV slicer). No new codec dependency.
+- `gscore-app`'s `app/control.rs` is the method table. Requests are drained at the top of
+  the frame (`poll_control`); anything slower than a frame becomes a `Pending` entry
+  (opening a song: wait for its tab or for the open to fail; screenshot: wait for the
+  renderer's callback; audio: a worker thread) and is answered when it settles. Nothing
+  blocks drawing beyond the request itself.
+- The listener holds a `Waker`; the app sets it to `egui::Context::request_repaint`, so an
+  idle window still answers.
+- Audio: the app already has a complete offline renderer for WAV export
+  (`tasks::render_wav_to`, shared by the export and the channel); the channel renders with
+  the app's `AudioExport` and slices the bars, rather than adding a capture tap to the
+  audio callback. If a real capture of the
+  device is ever wanted (the milestone's "record what the device plays (loopback)"), it is
+  a separate change to `gscore-audio`.
+- The whole channel is native (`#[cfg(not(target_arch = "wasm32"))]`), so the browser build
+  and the wasm check are unaffected.
+
+## Not in this version
+
+- Real playback recording (loopback of the output device), and measuring loudness of it.
+- Synthetic input (clicks, keys) and named-control lookup through the accessibility tree;
+  `craft-automation` has these, ours does not (see `docs/craft-libs.md`).
+- Recorded action lists and replay.
+- A JSON control channel for the browser build.

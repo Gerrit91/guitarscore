@@ -21,7 +21,10 @@ gscore-play = { path = "../gscore-play" }
 gscore-guitar = { path = "../gscore-guitar" }
 gscore-audio = { path = "../gscore-audio" }
 gscore-plugin = { path = "../gscore-plugin" }
+gscore-automation = { path = "../gscore-automation" }
 clap = { version = "4.6.7", features = ["derive"] }
+# The control command's parameters and the MCP server's JSON.
+serde_json = "1.0.149"
 
 [dev-dependencies]
 # A SoundFont built in code, for the playback test.

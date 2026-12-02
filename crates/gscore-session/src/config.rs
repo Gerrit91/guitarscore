@@ -14,6 +14,8 @@ const APP_DIR: &str = "guitarscore";
 pub const KEYMAP_FILE: &str = "keymap.txt";
 /// The application settings' file name.
 pub const SETTINGS_FILE: &str = "settings.json";
+/// The file a running app with `--control` publishes, so tools find its port and token.
+pub const CONTROL_FILE: &str = "control.json";
 /// Keymap files larger than this are refused (a keymap is a few hundred bytes).
 const MAX_KEYMAP_BYTES: u64 = 256 * 1024;
 /// Settings files larger than this are refused.
@@ -114,6 +116,12 @@ pub fn load_user_keymap() -> LoadedKeymap {
 /// The settings file in the user's config directory, if there is one.
 pub fn default_settings_path() -> Option<PathBuf> {
     default_config_dir().map(|dir| dir.join(SETTINGS_FILE))
+}
+
+/// Where a running app publishes its control channel (M26): next to the settings, so
+/// `gscore-cli mcp` finds it without arguments. Written only with `--control`.
+pub fn default_control_path() -> Option<PathBuf> {
+    default_config_dir().map(|dir| dir.join(CONTROL_FILE))
 }
 
 /// A JSON settings file that was read, with the default value if it could not be used.

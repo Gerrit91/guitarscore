@@ -1,0 +1,16 @@
+[package]
+name = "gscore-automation"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+# The control channel's wire format. Both are already used by the app, so the workspace
+# gains no new dependency tree.
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.149"
+
+[lints]
+workspace = true

@@ -12,6 +12,7 @@ crates in lower layers; `cargo xtask layers` enforces this with the table in
 | 2 | `gscore-io` | bytes to model and back: format detection, size limits, `catch_unwind` around the reader |
 | 2 | `gscore-layout` | model to positioned draw operations: pages, systems, notation and tab; SVG and PDF output |
 | 2 | `gscore-play` | the sequencer: model to timed MIDI events, the metronome, SMF export, the `Player` trait |
+| 2 | `gscore-automation` | the local control channel (native only): JSON-lines protocol, token, loopback server and client, PNG and WAV helpers; `docs/automation.md` |
 | 3 | `gscore-edit` | cursor, selection, clipboard, commands with undo and redo, the keymap |
 | 3 | `gscore-audio` | `Player` backends: MIDI port (`midir`), SoundFont synthesizer (`rustysynth` + `cpal`), the browser worklet; the tuner |
 | 4 | `gscore-session` | opening, safe save and export, the recovery journal, autosave, settings files |

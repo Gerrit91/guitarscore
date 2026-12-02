@@ -128,7 +128,7 @@ impl GuitarScoreApp {
     }
 
     /// The tab that already has `path` open, if any (compared as files, not spellings).
-    fn find_open_tab(&self, path: &Path) -> Option<usize> {
+    pub(super) fn find_open_tab(&self, path: &Path) -> Option<usize> {
         self.tabs.iter().position(|tab| {
             tab.document
                 .reopen_path()

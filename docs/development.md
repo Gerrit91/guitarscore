@@ -44,7 +44,8 @@ crate does is in `docs/architecture.md`:
 
 0. `gscore-version`, `gscore-gp`: build version; Guitar Pro song data and reading/writing
 1. `gscore-model`: document model wrapping the Guitar Pro song
-2. `gscore-io`, `gscore-layout`, `gscore-play`: file entry point, layout, sequencer
+2. `gscore-io`, `gscore-layout`, `gscore-play`, `gscore-automation`: file entry point,
+   layout, sequencer, the automation channel (native only)
 3. `gscore-edit`, `gscore-audio`: editing commands, audio output
 4. `gscore-session`, `gscore-worklet`: files, recovery and settings; the browser's synth
 5. `gscore-cli`, `gscore-app`: command-line tool, desktop and browser application
@@ -94,6 +95,11 @@ in the devlog.
 
 ## Developer tools
 
+- `gscore-cli control METHOD --params JSON` calls a running app's automation channel
+  (`docs/automation.md`): open a song, move the cursor, play/stop, read the state and the
+  meters, take a screenshot, render bars to WAV. The app must be a development build
+  started with `--control`. `gscore-cli mcp` is the same channel as an MCP server on
+  stdio, for agents.
 - `gscore-cli gui [FILE]` starts the desktop application (from the directory of the
   `gscore-cli` executable, so `target/<profile>/guitarscore` after a workspace build, or
   from `PATH`) and waits for it to exit. Build both with

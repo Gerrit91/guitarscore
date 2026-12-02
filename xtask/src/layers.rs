@@ -27,6 +27,7 @@ pub(crate) const LAYERS: &[(&str, u8)] = &[
     ("gscore-play", 2),
     ("gscore-guitar", 2),
     ("gscore-plugin", 2),
+    ("gscore-automation", 2),
     ("gscore-edit", 3),
     ("gscore-audio", 3),
     ("gscore-worklet", 4),

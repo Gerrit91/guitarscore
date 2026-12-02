@@ -15,6 +15,8 @@ mod chord_editor;
 mod chorus_bus_window;
 mod circle_of_fifths;
 mod compressor_bus_window;
+#[cfg(not(target_arch = "wasm32"))]
+mod control;
 mod delay_knobs;
 mod design;
 #[cfg(not(target_arch = "wasm32"))]
@@ -156,6 +158,9 @@ pub struct GuitarScoreApp {
     /// The MIDI input notes are entered from (M23).
     #[cfg(not(target_arch = "wasm32"))]
     midi_inputs: midi_input::MidiInputs,
+    /// The automation channel (M26), while `--control` asked for one.
+    #[cfg(not(target_arch = "wasm32"))]
+    control: Option<control::Control>,
     keymap: Keymap,
     keys: KeyReader,
     /// A typed fret (or step-entry beat) held back until no second digit can change it.
@@ -402,6 +407,8 @@ impl GuitarScoreApp {
             playback: Playback::default(),
             #[cfg(not(target_arch = "wasm32"))]
             midi_inputs: midi_input::MidiInputs::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            control: None,
             keymap,
             keys: KeyReader::default(),
             deferred_audition: None,
@@ -1087,6 +1094,10 @@ impl eframe::App for GuitarScoreApp {
         }
         self.handle_events(&ctx);
         self.track_pointer(&ctx);
+        // Requests from the automation channel (M26): drained before anything is drawn,
+        // so what they change shows in this frame.
+        #[cfg(not(target_arch = "wasm32"))]
+        self.poll_control(&ctx);
         #[cfg(target_arch = "wasm32")]
         self.mark_browser_sound(&ctx);
         // The page asks before it is left while a song has unsaved edits: its stored

@@ -1918,6 +1918,7 @@ dependencies = [
  "egui",
  "egui_kittest",
  "gscore-audio",
+ "gscore-automation",
  "gscore-edit",
  "gscore-guitar",
  "gscore-io",
@@ -1961,11 +1962,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "gscore-automation"
+version = "0.4.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "gscore-cli"
 version = "0.4.0"
 dependencies = [
  "clap",
  "gscore-audio",
+ "gscore-automation",
  "gscore-edit",
  "gscore-guitar",
  "gscore-io",
@@ -1975,6 +1985,7 @@ dependencies = [
  "gscore-plugin",
  "gscore-session",
  "gscore-version",
+ "serde_json",
 ]
 
 [[package]]
