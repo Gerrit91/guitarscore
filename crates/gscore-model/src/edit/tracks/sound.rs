@@ -16,9 +16,11 @@ const DRUM_KIT: &str = "drumKit";
 /// The name the track panel shows for a drum kit that had no instrument type.
 const DRUMS: &str = "Drums";
 
-/// Longest sound-state payload accepted for one track. Ours is a few kilobytes; this
-/// bounds a hostile file or a hand-edited notes block.
-const MAX_TRACK_SOUND_STATE_BYTES: usize = 256 * 1024;
+/// Longest sound-state payload accepted for one track. It holds the settings of the
+/// track's plugins as they saved them: a drum sampler's are hundreds of kilobytes (Groove
+/// Agent's 570 kB, 2026-12-02: 256 kB made the song "invalid"), some instruments' several
+/// megabytes. This still bounds a hostile file or a hand-edited notes block.
+const MAX_TRACK_SOUND_STATE_BYTES: usize = 16 * 1024 * 1024;
 
 impl Song {
     /// Sets the track's General MIDI program (0-127).

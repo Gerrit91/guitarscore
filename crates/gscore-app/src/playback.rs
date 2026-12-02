@@ -1533,6 +1533,17 @@ impl Playback {
             .map(|sequence| self.engines(sequence))
             .map(Arc::new)
             .map_err(|e| e.to_string())?;
+        #[cfg(not(target_arch = "wasm32"))]
+        if gscore_plugin::log::enabled() {
+            for (position, track) in sequence.performance.tracks.iter().enumerate() {
+                gscore_plugin::log::line(&format!(
+                    "app: sequence track {position}: song track {}, engine {:?}, drums {}",
+                    track.track.get(),
+                    track.engine,
+                    track.sound.percussion
+                ));
+            }
+        }
         let (primary, midi) = self.route_sequences(&sequence);
         self.sync_chains(&primary);
         self.primary_sequence = Some(primary);

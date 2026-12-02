@@ -773,12 +773,19 @@ fn a_tracks_sound_state_follows_insert_delete_duplicate_and_move() {
         song.set_track_sound_state(TrackIndex::new(9), None)
             .is_err()
     );
-    let huge = "x".repeat(300 * 1024);
+    let huge = "x".repeat(17 * 1024 * 1024);
     assert!(
         song.set_track_sound_state(TrackIndex::new(0), Some(huge))
             .is_err()
     );
     assert_unchanged(&before, &song);
+    assert_eq!(sound_states(&song), before_states);
+    // A plugin's settings in it may be hundreds of kilobytes (Groove Agent's 570 kB).
+    let plugin = "x".repeat(1024 * 1024);
+    let change = song
+        .set_track_sound_state(TrackIndex::new(0), Some(plugin))
+        .unwrap();
+    song.revert(&change).unwrap();
     assert_eq!(sound_states(&song), before_states);
 }
 
@@ -809,9 +816,13 @@ fn the_songs_own_sound_state_is_an_undoable_edit() {
     song.revert(&change).unwrap();
     assert_unchanged(&set, &song);
 
-    // A payload beyond the bound is refused without a change.
-    let huge = "x".repeat(300 * 1024);
+    // A payload beyond the bound is refused without a change; one with a plugin's
+    // settings in it (hundreds of kilobytes) is not.
+    let huge = "x".repeat(17 * 1024 * 1024);
     assert!(song.set_sound_state(Some(huge)).is_err());
+    assert_unchanged(&set, &song);
+    let change = song.set_sound_state(Some("x".repeat(1024 * 1024))).unwrap();
+    song.revert(&change).unwrap();
     assert_unchanged(&set, &song);
 }
 

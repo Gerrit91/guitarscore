@@ -1053,6 +1053,65 @@ mod tests {
     }
 
     #[test]
+    fn a_plugins_large_settings_survive_every_format_we_write() {
+        use gscore_io::{FileFormat, export_to_bytes, import_guitar_pro_from_bytes};
+
+        // Groove Agent saved 570 kB of settings (2026-12-02): the block took more lines
+        // than it was allowed, and the state was not saved at all. Settings barely
+        // compress: these do not.
+        let mut seed = 0x9E37_79B9_u32;
+        let settings: Vec<u8> = (0..600_000)
+            .map(|_| {
+                seed ^= seed << 13;
+                seed ^= seed >> 17;
+                seed ^= seed << 5;
+                seed.to_le_bytes()[0]
+            })
+            .collect();
+        let song =
+            gscore_model::testing::song(&[gscore_model::testing::GUITAR_6], 1).expect("a song");
+        let state = SongState::new(
+            vec![TrackState {
+                track: 0,
+                identity: TrackIdentity::of(&song, 0),
+                sound: TrackSound {
+                    instrument: Some(Box::new(crate::chain_settings::PluginBlock {
+                        name: "Groove Agent".into(),
+                        state: crate::base64::encode(&settings),
+                        ..crate::chain_settings::PluginBlock::default()
+                    })),
+                    ..TrackSound::default()
+                },
+            }],
+            Buses::default(),
+            Vec::new(),
+        )
+        .expect("a state");
+        let song = song.with_notes(encode(Vec::new(), Some(&state)));
+        for format in [
+            FileFormat::Gp,
+            FileFormat::Gpx,
+            FileFormat::Gp5,
+            FileFormat::Gp4,
+            FileFormat::Gp3,
+        ] {
+            let bytes = export_to_bytes(&song, format).expect("written");
+            let reread = import_guitar_pro_from_bytes(&bytes).expect("read").song;
+            let (_, back) = split(reread.notes().map(str::to_owned));
+            let back = back.unwrap_or_else(|| panic!("{format:?} lost the block"));
+            let kept = back
+                .tracks
+                .first()
+                .and_then(|track| track.sound.instrument.as_ref());
+            assert_eq!(
+                kept.map(|plugin| plugin.state_bytes()),
+                Some(settings.clone()),
+                "{format:?} kept the plugin's settings"
+            );
+        }
+    }
+
+    #[test]
     fn a_track_keeps_its_state_when_an_older_format_cuts_or_recodes_its_name() {
         use gscore_io::{FileFormat, export_to_bytes, import_guitar_pro_from_bytes};
 

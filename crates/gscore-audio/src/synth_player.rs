@@ -824,9 +824,16 @@ fn run(
         }
         // Plugin instruments: starting one may take a while (a host process).
         while let Ok((track, source)) = house.instruments.try_recv() {
+            let asked = source.as_ref().map(|source| source.key().to_owned());
             let player = source
                 .and_then(|source| source.instance(rate))
                 .map(crate::Player::new);
+            if gscore_plugin::log::enabled() {
+                gscore_plugin::log::line(&format!(
+                    "app: the synthesizer's instrument for track {track}: {asked:?}, made {}",
+                    player.is_some()
+                ));
+            }
             if house
                 .commands
                 .send(Command::Instrument(track, player))

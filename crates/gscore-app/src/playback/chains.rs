@@ -532,6 +532,14 @@ impl Playback {
                 let source = self
                     .plugins
                     .instrument_source(block, Some(Owner::instrument(track)));
+                if gscore_plugin::log::enabled() {
+                    gscore_plugin::log::line(&format!(
+                        "app: instrument for track {track}: '{}' ({}), plugins on {}",
+                        block.name,
+                        block.id,
+                        source.is_some()
+                    ));
+                }
                 sources.push((track, source));
             }
             let gone: Vec<usize> = self
