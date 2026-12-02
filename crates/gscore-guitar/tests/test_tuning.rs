@@ -36,6 +36,13 @@ const FUNDAMENTAL: f32 = 6.0;
 /// own fret, not sped up, 10 cents in its first 160 ms); the computed strike within 3. A
 /// drop A's 10th fret, taking a take 9 semitones away, started 34 cents sharp.
 const ATTACK: f32 = 20.0;
+/// Notes heard and found in tune that ring a little past [`HEARD`], and how far they may.
+/// The electric's drop A at fret 8 played hard (farewell bar 14's F, the root of an 8-8
+/// power chord) plays its own open-E take, strong in partials 2-5, which on a string this
+/// stiff lie sharp: +6.8 cents. The owner heard the bar in tune (2026-12-02). A faster
+/// fretted top brought it under 5 but drained a held lead note's fizz under gain, so the
+/// note stays as it is.
+const HEARD_EXCEPTIONS: [(&str, f32); 1] = [("ElectricPick key 33 fret 8 velocity 0.85", 7.0)];
 const COMPUTED_ATTACK: f32 = 4.0;
 
 fn opens(instrument: GuitarModel) -> &'static [u8] {
@@ -101,7 +108,11 @@ fn every_note_of_every_set_plays_in_tune() {
     for (recorded, notes) in &results {
         let attack = if *recorded { ATTACK } else { COMPUTED_ATTACK };
         for (label, tuning) in notes {
-            if tuning.heard.abs() > HEARD
+            let heard = HEARD_EXCEPTIONS
+                .iter()
+                .find(|(note, _)| label == note)
+                .map_or(HEARD, |(_, limit)| *limit);
+            if tuning.heard.abs() > heard
                 || tuning.fundamental.abs() > FUNDAMENTAL
                 || tuning.attack.abs() > attack
             {

@@ -69,6 +69,13 @@ All changes must pass `cargo xtask ci`, which runs:
 
 Additionally, specific tests apply based on what's modified.
 
+### Versions
+
+A release's version is its git tag (`v0.4.1`): the release workflow hands the tag to
+`crates/gscore-version` (`GSCORE_VERSION`), and a local build shows `git describe`. The
+crates' own Cargo versions are not bumped for a release; they are only the fallback for a
+build outside a git checkout.
+
 ### Windows and macOS
 
 The release also builds for Windows and macOS (`.github/workflows/release.yml`), where code

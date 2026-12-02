@@ -8828,3 +8828,16 @@ ringing; a faster fretted top is being tried on its own branch.
   (`VIBRATO_SWELL`). The modelled strings (`cents_at`) and the MIDI pitch bends
   (`sampled_events`) share it. A vibrato on a note that does not move swings from its start,
   as before.
+
+## 2026-12-02 — v0.4.1
+
+- Released from main with the tuning fixes (stiffness cap per instrument, stretch tuning,
+  the rough check at the ring's partials) and the vibrato that waits for a bend. The crates'
+  Cargo versions stay as they are: a release's version is its tag (owner: the software is
+  one thing; `docs/development.md`, "Versions").
+- `test_tuning` holds every note within 5 cents but one, named with its limit: the
+  electric's drop A at fret 8 played hard (+6.8 cents, its own open-E take strong in
+  partials 2-5 on a string this stiff). The owner heard its bar (farewell 14) in tune. The
+  faster fretted top that brought it under 5 (branch `fretted-highs`) drained a held lead
+  note's fizz under gain (farewell bar 18, Denis Lead: 2-6 kHz from -8 to -50 dB against its
+  lows within 1.5 s) and is not merged.
