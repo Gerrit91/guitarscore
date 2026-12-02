@@ -659,7 +659,8 @@ and the air make of it.
   1.5-7 kHz, 30-110 ms in) gives way to a clean one: the note's own strength at the
   nearest fret within 7, then any clean take (`RecordedPluck::rough`,
   `PluckBank::take_for`). The steel's soft high E at fret 5 rang with a tone at 11.4
-  times the note, heard harsh at fret 3 of the owner's `08-riff.gp`.
+  times the note, heard harsh at fret 3 of the owner's `08-riff.gp`. Measured over 30
+  periods of the note at its stretched partials, so the low strings are judged too.
 - **Evened along the fretboard (2026-12-02).** The sets have takes at frets 0, 5 and 12;
   a note between borrows the nearest one, sped up or slowed down. The attack's brightness
   jumped by up to 19 dB where one take handed over to the next and rose about 1 dB a fret

@@ -145,7 +145,7 @@ pub struct RecordedPluck {
     /// faster (dB; see [`PluckBank::tone`]).
     pub brightening: [f32; TONE_SHIFTS.len()],
     /// How much of what it rings with lies between its note's harmonics against what lies
-    /// on them (dB, 1.5-7 kHz, [`ROUGH_WINDOW`] after the attack; 0 until measured).
+    /// on them (dB, 1.5-7 kHz, over [`rough_window`] after the attack; 0 until measured).
     pub roughness: f32,
     /// How much of a tone's gain its brightness shows (see [`PluckBank::tone`]; 1 until
     /// measured).
@@ -611,7 +611,7 @@ impl PluckBank {
     /// the loading, never on the audio thread.
     fn measure_tone(&mut self, model: crate::StringModel, sample_rate: u32) {
         let rate = sample_rate as f32;
-        let length = ((PRE_SECONDS + TONE_WINDOW.1.max(ROUGH_WINDOW.1)) * rate) as usize;
+        let length = ((PRE_SECONDS + TONE_WINDOW.1.max(ROUGH_LONGEST)) * rate) as usize;
         let render = |pluck: &RecordedPluck, open: f32, frequency: f32, speed: f32, tone: f32| {
             let mut voice = crate::StringVoice::new(rate, 25.0, model);
             voice.set_open(open);
@@ -638,10 +638,11 @@ impl PluckBank {
                 let own = render(pluck, open, frequency, 1.0, 0.0);
                 pluck.brightness = brightness_of(&own);
                 let window = |seconds: f32| attack.saturating_add((seconds * rate) as usize);
+                let (from, to) = rough_window(frequency);
                 pluck.roughness = roughness(
-                    own.get(window(ROUGH_WINDOW.0)..window(ROUGH_WINDOW.1))
-                        .unwrap_or_default(),
+                    own.get(window(from)..window(to)).unwrap_or_default(),
                     frequency,
+                    model.inharmonicity_at(open, frequency),
                     rate,
                 );
                 let own = pluck.brightness;
@@ -1073,19 +1074,45 @@ fn brightening_at(brightening: &[f32; TONE_SHIFTS.len()], shifted: f32) -> f32 {
 const STAND_IN_FRETS: u8 = 7;
 /// Where a take's roughness is measured: seconds after its attack (what rings on once the
 /// attack's own noise has passed).
-const ROUGH_WINDOW: (f32, f32) = (0.03, 0.11);
+const ROUGH_START: f32 = 0.03;
+/// How many periods of its note a take's roughness is measured over (at least 80 ms, at
+/// most to [`ROUGH_LONGEST`] after the attack): fewer could not tell a low string's
+/// harmonics from what lies between them.
+const ROUGH_PERIODS: f32 = 30.0;
+const ROUGH_LONGEST: f32 = 0.4;
+
+/// When after its attack a take of a note at `frequency` is measured for roughness
+/// (seconds).
+fn rough_window(frequency: f32) -> (f32, f32) {
+    let periods = if frequency.is_finite() && frequency > 0.0 {
+        ROUGH_PERIODS / frequency
+    } else {
+        0.0
+    };
+    (
+        ROUGH_START,
+        (ROUGH_START + periods.max(0.08)).min(ROUGH_LONGEST),
+    )
+}
 /// How much rougher than its string's median a take may be and still be played (dB): the
 /// clean takes of a string lie within about 10 dB of each other, the three found rough 30-50
 /// dB above.
 const ROUGH_DB: f32 = 15.0;
 
-/// What of `samples` (a note at `frequency`) lies between its harmonics against what lies
-/// on them, 1.5-7 kHz, dB: probed every sixteenth of a harmonic (Goertzel, Hann window);
-/// within 0.07 of a harmonic counts as on it, 0.3 or more away as between.
-fn roughness(samples: &[f32], frequency: f32, rate: f32) -> f32 {
+/// What of `samples` (a note at `frequency` on a string of inharmonicity `stretch`, the
+/// `B` of [`crate::StringModel::inharmonicity_at`]) lies between its partials against
+/// what lies on them, 1.5-7 kHz, dB (Goertzel, Hann window). Partial `n` sits at
+/// `n f sqrt(1 + B n^2)`: a low string's high partials are stretched by several
+/// harmonics, and counted at the plain harmonics they read as rough on every take.
+fn roughness(samples: &[f32], frequency: f32, stretch: f32, rate: f32) -> f32 {
     if samples.is_empty() || !(frequency.is_finite() && frequency > 0.0) {
         return 0.0;
     }
+    let stretch = if stretch.is_finite() {
+        stretch.max(0.0)
+    } else {
+        0.0
+    };
     let length = samples.len() as f32;
     let power = |at: f32| {
         let w = std::f32::consts::TAU * at / rate;
@@ -1099,16 +1126,21 @@ fn roughness(samples: &[f32], frequency: f32, rate: f32) -> f32 {
         }
         last * last + before * before - coefficient * last * before
     };
+    let partial = |n: f32| n * frequency * (1.0 + stretch * n * n).sqrt();
     let (mut on, mut between) = (0.0_f32, 0.0_f32);
-    let mut harmonic = 1_500.0 / frequency;
-    while harmonic * frequency < 7_000.0 {
-        let off = (harmonic - harmonic.round()).abs();
-        if off < 0.07 {
-            on += power(harmonic * frequency);
-        } else if off > 0.3 {
-            between += power(harmonic * frequency);
+    let mut n = 1.0_f32;
+    while partial(n + 1.0) < 7_000.0 && n < 400.0 {
+        let (here, next) = (partial(n), partial(n + 1.0));
+        if here >= 1_500.0 {
+            // Its peak (a little either side, as the window smears it), and what lies a
+            // third and two thirds of the way to the next.
+            let near = 0.03 * frequency;
+            on += power(here).max(power(here - near)).max(power(here + near));
+            for share in [1.0 / 3.0, 2.0 / 3.0] {
+                between += power(here + (next - here) * share);
+            }
         }
-        harmonic += 0.0625;
+        n += 1.0;
     }
     10.0 * (between.max(1e-30) / on.max(1e-30)).log10()
 }
@@ -1119,8 +1151,7 @@ const TONE_PROBE_DB: f32 = 6.0;
 const MAX_TONE_DB: f32 = 12.0;
 
 /// The brightness of a pluck rendered from its start (its attack [`PRE_SECONDS`] in) over
-/// [`TONE_WINDOW`].
-/// Its top (from [`crate::TONE_CORNER`] to 6 kHz, where a borrowed take's ring was heard
+/// [`TONE_WINDOW`]: its top (from [`crate::TONE_CORNER`] to 6 kHz, where a borrowed take's ring was heard
 /// harsh) against its middle (0.2-1.5 kHz), dB, from the spectrum of the window
 /// (Hann-windowed): the middle stands up to 60 dB over the top, more than band filters
 /// keep apart (their leak hid the top, 2026-12-02).

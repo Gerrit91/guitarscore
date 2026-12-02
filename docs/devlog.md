@@ -8646,3 +8646,24 @@ saved sounds get their kind's style.
   18 dB at frets 9 and 15, its ring there 50-75 dB under its mids, where the measure is
   not reliable); a few single frets on the steel around fret 9 and 13 (7-9 dB).
 
+## 2026-12-02 — Rough takes found on the low strings too
+
+- Owner on the fret-3 fix: "It sounds really good now. How it's supposed to be." Asked to
+  apply it to other frets where needed.
+- The roughness measure could not see the low strings: 80 ms did not resolve their
+  harmonics, and a stiff string's high partials sit several harmonics above n times the
+  note (the low E's 40th about 3 higher), so every low-string take read rough alike. It
+  now measures over 30 periods of the note (80 ms to 0.4 s) at the stretched partials
+  (`StringModel::inharmonicity_at`). Low E and A takes now read -14 to -60 dB like the
+  others. Newly found rough and skipped: the steel's open low E soft, the electric's open
+  low E soft and open B ff, the nylon's D at fret 5 soft (besides the three found
+  before). The riff's fret 3 renders exactly as the owner approved.
+- Fretboard evenness at p, mf and ff (frets 0-15, ring 3-6 kHz against 0.2-1.5 kHz):
+  nylon within 8 dB everywhere (mostly under 5); steel within 9 at mf and ff, and at p
+  three single frets step 10-21 dB (D fret 9, low E fret 13, G fret 1). There the takes
+  read 17-25 dB brighter one semitone off their own speed but not three, an erratic
+  reading in a band 30-50 dB under the mids; the evening was not tuned further on it.
+  The electric's low and B strings ring 50-87 dB under their mids, where the measure
+  says nothing. Places for the owner's ear: steel soft notes at D fret 9, low E fret 13,
+  G fret 1; electric high E frets 14-15.
+
