@@ -631,21 +631,33 @@ impl PluckBank {
         let played = |pluck: &RecordedPluck, open: f32, frequency: f32, speed: f32, tone: f32| {
             brightness_of(&render(pluck, open, frequency, speed, tone))
         };
+        // Where a note's partials ring on these strings, found once per string and fret on
+        // the computed pluck (clean, the same loop): see [`ring_partials`].
+        let mut partials: Vec<(f32, u8, Vec<f32>)> = Vec::new();
         for string in &mut self.strings {
             let open = string.open;
             for (fret, _, pluck) in &mut string.entries {
                 let frequency = open * (f32::from(*fret) / 12.0).exp2();
                 let own = render(pluck, open, frequency, 1.0, 0.0);
                 pluck.brightness = brightness_of(&own);
-                let window = |seconds: f32| attack.saturating_add((seconds * rate) as usize);
                 let (from, to) = rough_window(frequency);
-                // Where the partials ring: the stretch tuning puts the note a little flat.
-                let b = model.inharmonicity_at(open, frequency);
-                let ringing = frequency * (model.stretch_tuning(b) / 1200.0).exp2();
+                let span = |start: usize| {
+                    let at = |seconds: f32| start.saturating_add((seconds * rate) as usize);
+                    at(from)..at(to)
+                };
+                if !partials.iter().any(|(o, f, _)| *o == open && f == fret) {
+                    let found = ring_partials(model, open, frequency, span(0), rate);
+                    partials.push((open, *fret, found));
+                }
+                let ringing = partials
+                    .iter()
+                    .find(|(o, f, _)| *o == open && f == fret)
+                    .map(|(_, _, found)| found.as_slice())
+                    .unwrap_or_default();
                 pluck.roughness = roughness(
-                    own.get(window(from)..window(to)).unwrap_or_default(),
+                    own.get(span(attack)).unwrap_or_default(),
                     ringing,
-                    b,
+                    frequency,
                     rate,
                 );
                 let own = pluck.brightness;
@@ -1131,53 +1143,142 @@ fn rough_window(frequency: f32) -> (f32, f32) {
         (ROUGH_START + periods.max(0.08)).min(ROUGH_LONGEST),
     )
 }
-/// How much rougher than its string's median a take may be and still be played (dB): the
-/// clean takes of a string lie within about 10 dB of each other, the three found rough 30-50
-/// dB above.
-const ROUGH_DB: f32 = 15.0;
+/// How much rougher than its string's median a take may be and still be played (dB):
+/// measured where the partials ring (see [`ring_partials`]), the clean takes lie at most
+/// 17 dB above their string's median, the three found rough 23-47 dB above.
+const ROUGH_DB: f32 = 20.0;
 
-/// What of `samples` (a note at `frequency` on a string of inharmonicity `stretch`, the
-/// `B` of [`crate::StringModel::inharmonicity_at`]) lies between its partials against
-/// what lies on them, 1.5-7 kHz, dB (Goertzel, Hann window). Partial `n` sits at
-/// `n f sqrt(1 + B n^2)`: a low string's high partials are stretched by several
-/// harmonics, and counted at the plain harmonics they read as rough on every take.
-fn roughness(samples: &[f32], frequency: f32, stretch: f32, rate: f32) -> f32 {
+/// The band a take's roughness is measured in, Hz.
+const ROUGH_BAND: (f32, f32) = (1_500.0, 7_000.0);
+/// How far from where the spacing so far puts it a partial is looked for, as a share of
+/// the spacing, and how far the spacing may change from one partial to the next.
+const PARTIAL_REACH: f32 = 0.3;
+const SPACING_CHANGE: (f32, f32) = (0.8, 1.25);
+
+/// The power spectrum of `samples` (Hann window, zero-padded to at least four times their
+/// length) and how many Hz its bins lie apart.
+fn power_spectrum(samples: &[f32], rate: f32) -> (Vec<f32>, f32) {
+    let fft = crate::fft::Fft::new(samples.len().saturating_mul(4));
+    let size = samples.len().saturating_mul(4).max(2).next_power_of_two();
+    let length = samples.len().max(1) as f32;
+    let mut data: Vec<crate::fft::Complex> = (0..size)
+        .map(|index| {
+            samples
+                .get(index)
+                .map_or_else(crate::fft::Complex::default, |x| {
+                    let window = 0.5 - 0.5 * (std::f32::consts::TAU * index as f32 / length).cos();
+                    crate::fft::Complex::new(x * window, 0.0)
+                })
+        })
+        .collect();
+    fft.forward(&mut data);
+    let power = data
+        .iter()
+        .take(size / 2)
+        .map(|bin| bin.re * bin.re + bin.im * bin.im)
+        .collect();
+    (power, rate / size as f32)
+}
+
+/// The power of `power` (bins `step` Hz apart) at `hz`, the nearest bin.
+fn power_at(power: &[f32], step: f32, hz: f32) -> f32 {
+    let bin = (hz / step).round();
+    if bin.is_finite() && bin >= 0.0 {
+        power.get(bin as usize).copied().unwrap_or(0.0)
+    } else {
+        0.0
+    }
+}
+
+/// Where the partials of a note at `frequency` on a string of `model` open at `open` ring,
+/// Hz, up to the top of [`ROUGH_BAND`]: found on the computed pluck over `span` (samples
+/// after its strike), clean and in the same loop as every take. Partial 1 is looked for
+/// near `frequency`, each next one where the spacing so far puts it (a stiff string's
+/// spacing grows). The model's high partials do not sit where the textbook's
+/// `n f sqrt(1 + B n^2)` puts them (its stiffness is fitted up to the 16th; the 40th of
+/// an open low E sat three spacings off), and a take measured at those places read rough
+/// or clean by chance (2026-12-02: a change of the stiffness fit turned the electric's
+/// and the steel's open low E takes rough, and a slowed fret-5 take played the open E).
+fn ring_partials(
+    model: crate::StringModel,
+    open: f32,
+    frequency: f32,
+    span: std::ops::Range<usize>,
+    rate: f32,
+) -> Vec<f32> {
+    if !(frequency.is_finite() && frequency > 0.0) {
+        return Vec::new();
+    }
+    let mut voice = crate::StringVoice::new(rate, 25.0, model);
+    voice.set_open(open);
+    voice.pluck(crate::Pluck {
+        frequency,
+        velocity: 0.8,
+        attack: crate::Attack::Pick,
+        palm_mute: false,
+        dead: false,
+        harmonic: false,
+    });
+    let mut out = vec![0.0_f32; span.end.div_ceil(64).saturating_mul(64)];
+    for block in out.chunks_mut(64) {
+        voice.render(block);
+    }
+    let (power, step) = power_spectrum(out.get(span).unwrap_or_default(), rate);
+    let peak_near = |at: f32, reach: f32| {
+        let first = ((at - reach) / step).max(1.0) as usize;
+        let last = ((at + reach) / step) as usize;
+        let best = (first..=last)
+            .filter_map(|bin| power.get(bin).map(|p| (bin, *p)))
+            .max_by(|a, b| a.1.total_cmp(&b.1));
+        best.map_or(at, |(bin, here)| {
+            // Between the bins: the parabola through the peak and its neighbours.
+            let before = power.get(bin.saturating_sub(1)).copied().unwrap_or(here);
+            let after = power.get(bin.saturating_add(1)).copied().unwrap_or(here);
+            let curve = before - 2.0 * here + after;
+            let offset = if curve.abs() > f32::MIN_POSITIVE {
+                (0.5 * (before - after) / curve).clamp(-0.5, 0.5)
+            } else {
+                0.0
+            };
+            (bin as f32 + offset) * step
+        })
+    };
+    let mut found: Vec<f32> = Vec::new();
+    let mut spacing = frequency;
+    let mut expected = frequency;
+    while expected < ROUGH_BAND.1 + spacing && found.len() < 400 {
+        let at = peak_near(expected, PARTIAL_REACH * spacing);
+        if let Some(last) = found.last() {
+            let (low, high) = SPACING_CHANGE;
+            spacing = (at - last).clamp(low * spacing, high * spacing);
+        }
+        found.push(at);
+        expected = at + spacing;
+    }
+    found
+}
+
+/// What of `samples` (a note at `frequency` whose partials ring at `partials`, Hz, see
+/// [`ring_partials`]) lies between its partials against what lies on them, in
+/// [`ROUGH_BAND`], dB (Hann window).
+fn roughness(samples: &[f32], partials: &[f32], frequency: f32, rate: f32) -> f32 {
     if samples.is_empty() || !(frequency.is_finite() && frequency > 0.0) {
         return 0.0;
     }
-    let stretch = if stretch.is_finite() {
-        stretch.max(0.0)
-    } else {
-        0.0
-    };
-    let length = samples.len() as f32;
-    let power = |at: f32| {
-        let w = std::f32::consts::TAU * at / rate;
-        let coefficient = 2.0 * w.cos();
-        let (mut last, mut before) = (0.0_f32, 0.0_f32);
-        for (index, x) in samples.iter().enumerate() {
-            let window = 0.5 - 0.5 * (std::f32::consts::TAU * index as f32 / length).cos();
-            let next = x * window + coefficient * last - before;
-            before = last;
-            last = next;
-        }
-        last * last + before * before - coefficient * last * before
-    };
-    let partial = |n: f32| n * frequency * (1.0 + stretch * n * n).sqrt();
+    let (power, step) = power_spectrum(samples, rate);
+    let at = |hz: f32| power_at(&power, step, hz);
     let (mut on, mut between) = (0.0_f32, 0.0_f32);
-    let mut n = 1.0_f32;
-    while partial(n + 1.0) < 7_000.0 && n < 400.0 {
-        let (here, next) = (partial(n), partial(n + 1.0));
-        if here >= 1_500.0 {
+    for pair in partials.windows(2) {
+        let [here, next] = pair else { continue };
+        if *here >= ROUGH_BAND.0 && *next < ROUGH_BAND.1 {
             // Its peak (a little either side, as the window smears it), and what lies a
             // third and two thirds of the way to the next.
             let near = 0.03 * frequency;
-            on += power(here).max(power(here - near)).max(power(here + near));
+            on += at(*here).max(at(here - near)).max(at(here + near));
             for share in [1.0 / 3.0, 2.0 / 3.0] {
-                between += power(here + (next - here) * share);
+                between += at(here + (next - here) * share);
             }
         }
-        n += 1.0;
     }
     10.0 * (between.max(1e-30) / on.max(1e-30)).log10()
 }
@@ -1599,6 +1700,37 @@ mod dynamics_tests {
         assert!(
             found >= 1,
             "the steel's soft high E at fret 5 is found rough"
+        );
+    }
+
+    /// Exactly the takes heard rough are passed over; every other take plays at its own
+    /// fret. (2026-12-02: a change of the stiffness fit made the rough check pass over the
+    /// electric's and the steel's open low E takes, and a fret-5 take slowed down played
+    /// the open E and the drop strings, its sharp high overtones heard as a wrong note
+    /// under distortion. The tuning test, measuring the low partials, passed.)
+    #[test]
+    fn only_the_takes_heard_rough_are_passed_over() {
+        let mut rough = Vec::new();
+        for set in PluckSet::ALL {
+            let bank = PluckBank::load(set, 48_000).unwrap();
+            for string in &bank.strings {
+                for (fret, velocity, pluck) in &string.entries {
+                    if pluck.rough {
+                        rough.push(format!(
+                            "{set:?} {:.0} Hz fret {fret} at {velocity:.2}",
+                            string.open
+                        ));
+                    }
+                }
+            }
+        }
+        assert_eq!(
+            rough,
+            [
+                "ElectricPick 330 Hz fret 5 at 0.37",
+                "SteelPick 330 Hz fret 5 at 0.62",
+                "NylonFinger 330 Hz fret 0 at 0.62",
+            ]
         );
     }
 }

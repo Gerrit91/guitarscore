@@ -8792,3 +8792,28 @@ drop A open): a hard-plucked low string starts sharp and settles as its swing di
 recordings too (a bass take at its own fret, not sped up, 10 cents). Retuning the takes by a
 measured table was tried and dropped: shifting a take's speed moved its attack by a quarter
 of the shift on the guitars and not at all on the bass.
+
+## 2026-12-02 — The rough check measures where the partials ring
+
+- Heard after the stretch fixes (farewell bar 14, the 8-8 power chord on the drop A and E
+  strings, and bar 16): an unfamiliar fifth, a chord with one high note too many. The rough
+  check looked for each partial at `n f sqrt(1 + B n^2)` up to 7 kHz, but the model's
+  stiffness is fitted up to the 16th partial: an open low E's 40th sat about three spacings
+  away, so on low notes the check measured at arbitrary places. The new stiffness fit
+  tipped the electric's and the steel pick's open low E takes (medium and hard) over its
+  limit, and a fret-5 take slowed down 5 semitones played the open E and the drop strings.
+  That take's overtones at 1-1.4 kHz came out 25 dB louder than in the DI and 40-60 cents
+  sharp; the tuning test, measuring partials 1-6 of single notes, passed.
+- Now each string and fret's partials are found on the computed pluck (clean, the same
+  loop), and a take is measured at those places (FFT, Hann window). The clean takes lie at
+  most 17 dB above their string's median, the three heard rough 23-47 dB: `ROUGH_DB` 20
+  (was 15). Only those three are passed over (on main also the electric's soft open E and
+  hard open B, and a nylon take); `only_the_takes_heard_rough_are_passed_over` holds the
+  list. The open E's spectrum is the DI's again (the pickup's dip at the 6th partial,
+  partials 12-14 at -16 to -29 dB).
+
+Open: `test_tuning` fails on one note, the electric's drop A at fret 8 played hard (its own
+open-E take again): heard +6.8 cents. Against the electric's DI, the model's overtones
+above about 800 Hz decay 3-5 times too slowly in the first second, fretted notes most
+(the two-stage decay noted on 2026-11-22), so a stiff note's sharp upper partials keep
+ringing; a faster fretted top is being tried on its own branch.
