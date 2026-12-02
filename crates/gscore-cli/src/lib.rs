@@ -22,6 +22,7 @@ mod plugins;
 mod render;
 mod report;
 mod roundtrip;
+mod sync;
 
 use std::ffi::OsString;
 use std::fmt;
@@ -117,6 +118,16 @@ enum Command {
         /// elsewhere); `--output` is not used then
         #[arg(long, value_name = "DIR", conflicts_with = "output")]
         stems: Option<PathBuf>,
+    },
+    /// Find where a song's bars lie in a recording of it (the app's automatic sync)
+    ///
+    /// Matches the song's notes with the recording (WAV, FLAC, MP3, Ogg, M4A, ...) and
+    /// prints each placed bar's time in the recording and its tempo against the bar before.
+    Sync {
+        /// The Guitar Pro file to read
+        file: PathBuf,
+        /// The recording of it
+        recording: PathBuf,
     },
     /// List the MIDI output ports `play` can use
     Ports,
@@ -484,6 +495,7 @@ where
                 "give --output <file.wav|.flac|.mp3|.ogg|.m4a> or --stems <DIR>\n".to_owned(),
             )),
         },
+        Command::Sync { file, recording } => sync::run(&file, &recording),
         Command::Ports => play::ports(),
         Command::Play {
             file,

@@ -4,7 +4,10 @@
 //! points as markers, and the playhead.
 //!
 //! - Dragging a marker moves its time in the recording (one undo step per drag; it stays
-//!   between its neighbours, so the points keep their order).
+//!   between its neighbours and a few points away from them on screen, so the points keep
+//!   their order and none hides another). The marker nearest the pointer is taken.
+//! - Ctrl + mouse wheel (or a pinch) zooms around the pointer; only the flags that have
+//!   room are labelled, the others are small handles.
 //! - Clicking the waveform moves playback there (stopped: the cursor).
 //! - Right-click: pin the cursor's bar at that place, or remove a marker.
 //! - Sync Automatically: the score is matched with the recording (`align_recording`) and
@@ -35,8 +38,9 @@ const MARKER_GRAB: f32 = 5.0;
 const MAX_ZOOM: f32 = 400.0;
 /// One zoom step.
 const ZOOM_STEP: f32 = 1.6;
-/// A dragged marker keeps this far from its neighbours.
+/// A dragged marker keeps this far from its neighbours, and at least this far on screen.
 const NEIGHBOUR_GAP_MICROS: u64 = 10_000;
+const MIN_GAP_POINTS: f32 = 8.0;
 
 /// What the strip remembers between frames (not part of the song).
 #[derive(Debug, Default)]
@@ -49,6 +53,10 @@ pub(super) struct StripView {
     volume: Option<f32>,
     /// Where the context menu was opened, in recording microseconds, and the marker there.
     menu: Option<(u64, Option<usize>)>,
+    /// How far the waveform is scrolled, and where to scroll it next frame (zooming keeps
+    /// the place under the pointer).
+    scrolled: f32,
+    scroll_to: Option<f32>,
     /// The song's sequence, synchronized to its points, for the song and revision it was
     /// built for (playback has none before the song is first played).
     sequence: Option<(SongRevision, Option<Arc<Sequence>>)>,
@@ -299,186 +307,239 @@ impl GuitarScoreApp {
                 let scale = if *zoom == 0.0 { fit } else { zoom.max(fit) };
                 let width = (seconds * scale).max(ui.available_width());
                 let view = &mut self.recording.view;
-                egui::ScrollArea::horizontal()
+                let mut area = egui::ScrollArea::horizontal()
                     .id_salt("media_strip")
-                    .auto_shrink([false, true])
-                    .show(ui, |ui| {
-                        let (rect, response) = ui
-                            .allocate_exact_size(vec2(width, WAVE_HEIGHT), Sense::click_and_drag());
-                        let x_of = |micros: u64| rect.left() + micros as f32 / 1e6 * scale;
-                        let micros_of = |x: f32| {
-                            (((x - rect.left()) / scale).max(0.0) * 1e6).min(length as f32) as u64
-                        };
-                        let painter = ui.painter_at(rect);
-                        painter.rect_filled(rect, 2.0, tokens.grid_line);
-                        draw_peaks(&painter, rect, ui.clip_rect(), &recording, scale, tokens);
-                        if let Some(sequence) = sequence.as_deref() {
-                            draw_bars(&painter, rect, sequence, &x_of, tokens);
-                        }
-                        // The markers (the dragged one where it is being dragged).
-                        let markers: Vec<(usize, f32)> = state
-                            .points
-                            .iter()
-                            .enumerate()
-                            .map(|(index, point)| {
-                                let micros = match view.drag {
-                                    Some(drag) if drag.index == index => drag.micros,
-                                    _ => point.media_micros,
-                                };
-                                (index, x_of(micros))
-                            })
-                            .collect();
-                        let near = |x: f32| {
-                            markers
-                                .iter()
-                                .filter(|(_, at)| (at - x).abs() <= MARKER_GRAB)
-                                .min_by(|a, b| (a.1 - x).abs().total_cmp(&(b.1 - x).abs()))
-                                .map(|(index, _)| *index)
-                        };
-                        for (index, x) in &markers {
-                            let Some(&point) = state.points.get(*index) else {
-                                continue;
+                    .auto_shrink([false, true]);
+                if let Some(offset) = view.scroll_to.take() {
+                    area = area.horizontal_scroll_offset(offset.max(0.0));
+                }
+                let scrolled = view.scrolled;
+                let shown = area.show(ui, |ui| {
+                    let (rect, response) =
+                        ui.allocate_exact_size(vec2(width, WAVE_HEIGHT), Sense::click_and_drag());
+                    let x_of = |micros: u64| rect.left() + micros as f32 / 1e6 * scale;
+                    let micros_of = |x: f32| {
+                        (((x - rect.left()) / scale).max(0.0) * 1e6).min(length as f32) as u64
+                    };
+                    // Ctrl + wheel (or a pinch) zooms around the pointer.
+                    let zoom_by = ui.input(|input| input.zoom_delta());
+                    if response.hovered()
+                        && (zoom_by - 1.0).abs() > 1e-3
+                        && let Some(at) = response.hover_pos()
+                    {
+                        let into = at.x - rect.left();
+                        let wanted = (scale * zoom_by).clamp(fit, MAX_ZOOM);
+                        view.zoom = if wanted <= fit * 1.01 { 0.0 } else { wanted };
+                        view.scroll_to = Some(scrolled + into * (wanted / scale - 1.0));
+                    }
+                    let painter = ui.painter_at(rect);
+                    painter.rect_filled(rect, 2.0, tokens.grid_line);
+                    draw_peaks(&painter, rect, ui.clip_rect(), &recording, scale, tokens);
+                    if let Some(sequence) = sequence.as_deref() {
+                        draw_bars(&painter, rect, sequence, &x_of, tokens);
+                    }
+                    // The markers (the dragged one where it is being dragged).
+                    let markers: Vec<(usize, f32)> = state
+                        .points
+                        .iter()
+                        .enumerate()
+                        .map(|(index, point)| {
+                            let micros = match view.drag {
+                                Some(drag) if drag.index == index => drag.micros,
+                                _ => point.media_micros,
                             };
-                            let resolved = ticks.get(*index).copied().flatten().is_some();
-                            let color = if resolved { tokens.accent } else { tokens.mute };
-                            painter.line_segment(
-                                [pos2(*x, rect.top()), pos2(*x, rect.bottom())],
-                                Stroke::new(1.5, color),
+                            (index, x_of(micros))
+                        })
+                        .collect();
+                    let near = |x: f32| {
+                        markers
+                            .iter()
+                            .filter(|(_, at)| (at - x).abs() <= MARKER_GRAB)
+                            .min_by(|a, b| (a.1 - x).abs().total_cmp(&(b.1 - x).abs()))
+                            .map(|(index, _)| *index)
+                    };
+                    // The one under the pointer (or being dragged) is drawn in full; of
+                    // the others a flag with its bar where there is room, else a handle.
+                    let hovered = view
+                        .drag
+                        .map(|drag| drag.index)
+                        .or_else(|| response.hover_pos().and_then(|at| near(at.x)));
+                    let mut free_from = f32::NEG_INFINITY;
+                    let mut flags = Vec::new();
+                    for (index, x) in &markers {
+                        let Some(&point) = state.points.get(*index) else {
+                            continue;
+                        };
+                        let resolved = ticks.get(*index).copied().flatten().is_some();
+                        let color = if resolved { tokens.accent } else { tokens.mute };
+                        let line = if hovered == Some(*index) {
+                            Stroke::new(2.0, tokens.text)
+                        } else {
+                            Stroke::new(1.0, color.gamma_multiply(0.7))
+                        };
+                        painter.line_segment([pos2(*x, rect.top()), pos2(*x, rect.bottom())], line);
+                        let galley = painter.layout_no_wrap(
+                            marker_label(point),
+                            FontId::proportional(11.0),
+                            tokens.on_accent,
+                        );
+                        let size = galley.size() + vec2(6.0, 2.0);
+                        if hovered == Some(*index) || *x >= free_from {
+                            if hovered != Some(*index) {
+                                free_from = *x + size.x + 2.0;
+                            }
+                            flags.push((
+                                Rect::from_min_size(pos2(*x, rect.top()), size),
+                                galley,
+                                color,
+                                hovered == Some(*index),
+                            ));
+                        } else {
+                            painter.rect_filled(
+                                Rect::from_center_size(pos2(*x, rect.top() + 3.0), vec2(5.0, 6.0)),
+                                1.0,
+                                color,
                             );
-                            let label = marker_label(point);
-                            let galley = painter.layout_no_wrap(
-                                label,
-                                FontId::proportional(11.0),
-                                tokens.on_accent,
-                            );
-                            let flag = Rect::from_min_size(
-                                pos2(*x, rect.top()),
-                                galley.size() + vec2(6.0, 2.0),
-                            );
-                            painter.rect_filled(flag, 2.0, color);
-                            painter.galley(flag.min + vec2(3.0, 1.0), galley, tokens.on_accent);
                         }
-                        // The playhead.
-                        if let Some(now) = now {
-                            let x = x_of(now);
-                            painter.line_segment(
-                                [pos2(x, rect.top()), pos2(x, rect.bottom())],
-                                Stroke::new(2.0, tokens.text),
-                            );
-                            if playing == PlayState::Playing && width > ui.clip_rect().width() {
-                                let visible = ui.clip_rect();
-                                if x < visible.left() || x > visible.right() - 20.0 {
-                                    ui.scroll_to_rect(
-                                        Rect::from_center_size(
-                                            pos2(x + visible.width() * 0.4, rect.center().y),
-                                            vec2(1.0, 1.0),
-                                        ),
-                                        None,
-                                    );
-                                }
+                    }
+                    // The hovered flag last, on top of the others.
+                    flags.sort_by_key(|flag| flag.3);
+                    for (flag, galley, color, on_top) in flags {
+                        let fill = if on_top { tokens.text } else { color };
+                        let text = if on_top {
+                            tokens.chrome
+                        } else {
+                            tokens.on_accent
+                        };
+                        painter.rect_filled(flag, 2.0, fill);
+                        painter.galley(flag.min + vec2(3.0, 1.0), galley, text);
+                    }
+                    // The playhead.
+                    if let Some(now) = now {
+                        let x = x_of(now);
+                        painter.line_segment(
+                            [pos2(x, rect.top()), pos2(x, rect.bottom())],
+                            Stroke::new(2.0, tokens.text),
+                        );
+                        if playing == PlayState::Playing && width > ui.clip_rect().width() {
+                            let visible = ui.clip_rect();
+                            if x < visible.left() || x > visible.right() - 20.0 {
+                                ui.scroll_to_rect(
+                                    Rect::from_center_size(
+                                        pos2(x + visible.width() * 0.4, rect.center().y),
+                                        vec2(1.0, 1.0),
+                                    ),
+                                    None,
+                                );
                             }
                         }
+                    }
 
-                        let pointer = response.interact_pointer_pos();
-                        if let Some(at) = response.hover_pos()
-                            && (near(at.x).is_some() || view.drag.is_some())
+                    let pointer = response.interact_pointer_pos();
+                    if let Some(at) = response.hover_pos()
+                        && (near(at.x).is_some() || view.drag.is_some())
+                    {
+                        ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+                    }
+                    if response.drag_started()
+                        && let Some(at) = pointer
+                        && let Some(index) = near(at.x)
+                        && let Some(point) = state.points.get(index)
+                    {
+                        // Never onto a neighbour: at least a few points apart on screen.
+                        let gap = ((MIN_GAP_POINTS / scale) as f64 * 1e6) as u64;
+                        let (low, high) = drag_bounds(
+                            &state.points,
+                            index,
+                            length,
+                            gap.max(NEIGHBOUR_GAP_MICROS),
+                        );
+                        view.drag = Some(Drag {
+                            index,
+                            micros: point.media_micros,
+                            low,
+                            high,
+                        });
+                    }
+                    if let (Some(drag), Some(at)) = (view.drag.as_mut(), pointer) {
+                        drag.micros = micros_of(at.x).clamp(drag.low, drag.high);
+                    }
+                    if response.drag_stopped()
+                        && let Some(drag) = view.drag.take()
+                    {
+                        let mut points = state.points.clone();
+                        if let Some(point) = points.get_mut(drag.index)
+                            && point.media_micros != drag.micros
                         {
-                            ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+                            point.media_micros = drag.micros;
+                            actions.push(Action::Write(MediaState {
+                                points,
+                                ..state.clone()
+                            }));
                         }
-                        if response.drag_started()
-                            && let Some(at) = pointer
-                            && let Some(index) = near(at.x)
-                            && let Some(point) = state.points.get(index)
+                    }
+                    if response.clicked()
+                        && let Some(at) = pointer
+                        && let Some(sequence) = sequence.as_deref()
+                    {
+                        actions.push(Action::Seek(sequence.tempo.tick_at(micros_of(at.x))));
+                    }
+                    if response.secondary_clicked()
+                        && let Some(at) = pointer
+                    {
+                        view.menu = Some((micros_of(at.x), near(at.x)));
+                    }
+                    let menu = view.menu;
+                    response.context_menu(|ui| {
+                        let Some((micros, marker)) = menu else {
+                            return;
+                        };
+                        let pin = sequence
+                            .as_deref()
+                            .and_then(|sequence| closest_pass(sequence, cursor_measure, micros));
+                        if ui
+                            .add_enabled(
+                                pin.is_some(),
+                                egui::Button::new(format!("Pin Bar {} Here", cursor_measure + 1)),
+                            )
+                            .on_hover_text(
+                                "The first beat of the cursor's bar plays at this place \
+                                     of the recording",
+                            )
+                            .clicked()
+                            && let (Some((index, tick)), Some(sequence)) =
+                                (pin, sequence.as_deref())
                         {
-                            let (low, high) = drag_bounds(&state.points, index, length);
-                            view.drag = Some(Drag {
-                                index,
-                                micros: point.media_micros,
-                                low,
-                                high,
-                            });
+                            let point = MediaPoint {
+                                measure: cursor_measure,
+                                beat: 0,
+                                occurrence: occurrence(sequence, index),
+                                media_micros: micros,
+                            };
+                            let mut points = state.points.clone();
+                            place_point(&mut points, &ticks, point, tick);
+                            actions.push(Action::Write(MediaState {
+                                points,
+                                ..state.clone()
+                            }));
+                            ui.close();
                         }
-                        if let (Some(drag), Some(at)) = (view.drag.as_mut(), pointer) {
-                            drag.micros = micros_of(at.x).clamp(drag.low, drag.high);
-                        }
-                        if response.drag_stopped()
-                            && let Some(drag) = view.drag.take()
+                        if let Some(index) = marker
+                            && ui.button("Remove This Sync Point").clicked()
                         {
                             let mut points = state.points.clone();
-                            if let Some(point) = points.get_mut(drag.index)
-                                && point.media_micros != drag.micros
-                            {
-                                point.media_micros = drag.micros;
-                                actions.push(Action::Write(MediaState {
-                                    points,
-                                    ..state.clone()
-                                }));
+                            if index < points.len() {
+                                points.remove(index);
                             }
+                            actions.push(Action::Write(MediaState {
+                                points,
+                                ..state.clone()
+                            }));
+                            ui.close();
                         }
-                        if response.clicked()
-                            && let Some(at) = pointer
-                            && let Some(sequence) = sequence.as_deref()
-                        {
-                            actions.push(Action::Seek(sequence.tempo.tick_at(micros_of(at.x))));
-                        }
-                        if response.secondary_clicked()
-                            && let Some(at) = pointer
-                        {
-                            view.menu = Some((micros_of(at.x), near(at.x)));
-                        }
-                        let menu = view.menu;
-                        response.context_menu(|ui| {
-                            let Some((micros, marker)) = menu else {
-                                return;
-                            };
-                            let pin = sequence.as_deref().and_then(|sequence| {
-                                closest_pass(sequence, cursor_measure, micros)
-                            });
-                            if ui
-                                .add_enabled(
-                                    pin.is_some(),
-                                    egui::Button::new(format!(
-                                        "Pin Bar {} Here",
-                                        cursor_measure + 1
-                                    )),
-                                )
-                                .on_hover_text(
-                                    "The first beat of the cursor's bar plays at this place \
-                                     of the recording",
-                                )
-                                .clicked()
-                                && let (Some((index, tick)), Some(sequence)) =
-                                    (pin, sequence.as_deref())
-                            {
-                                let point = MediaPoint {
-                                    measure: cursor_measure,
-                                    beat: 0,
-                                    occurrence: occurrence(sequence, index),
-                                    media_micros: micros,
-                                };
-                                let mut points = state.points.clone();
-                                place_point(&mut points, &ticks, point, tick);
-                                actions.push(Action::Write(MediaState {
-                                    points,
-                                    ..state.clone()
-                                }));
-                                ui.close();
-                            }
-                            if let Some(index) = marker
-                                && ui.button("Remove This Sync Point").clicked()
-                            {
-                                let mut points = state.points.clone();
-                                if index < points.len() {
-                                    points.remove(index);
-                                }
-                                actions.push(Action::Write(MediaState {
-                                    points,
-                                    ..state.clone()
-                                }));
-                                ui.close();
-                            }
-                        });
                     });
+                });
+                self.recording.view.scrolled = shown.state.clamped_offset().x;
             }
         }
 
@@ -614,7 +675,7 @@ fn closest_pass(sequence: &Sequence, measure: usize, micros: u64) -> Option<(usi
 }
 
 /// The times point `index` may be dragged to: between its neighbours in the recording.
-fn drag_bounds(points: &[MediaPoint], index: usize, length: u64) -> (u64, u64) {
+fn drag_bounds(points: &[MediaPoint], index: usize, length: u64, gap: u64) -> (u64, u64) {
     let Some(this) = points.get(index) else {
         return (0, length);
     };
@@ -625,12 +686,12 @@ fn drag_bounds(points: &[MediaPoint], index: usize, length: u64) -> (u64, u64) {
     let low = others
         .clone()
         .filter(|(_, point)| point.media_micros < this.media_micros)
-        .map(|(_, point)| point.media_micros.saturating_add(NEIGHBOUR_GAP_MICROS))
+        .map(|(_, point)| point.media_micros.saturating_add(gap))
         .max()
         .unwrap_or(0);
     let high = others
         .filter(|(_, point)| point.media_micros > this.media_micros)
-        .map(|(_, point)| point.media_micros.saturating_sub(NEIGHBOUR_GAP_MICROS))
+        .map(|(_, point)| point.media_micros.saturating_sub(gap))
         .min()
         .unwrap_or(length);
     (low.min(this.media_micros), high.max(this.media_micros))
@@ -813,9 +874,18 @@ mod tests {
             point(2, 0, 3_000_000),
             point(4, 0, 6_000_000),
         ];
-        assert_eq!(drag_bounds(&points, 1, 9_000_000), (1_010_000, 5_990_000));
-        assert_eq!(drag_bounds(&points, 0, 9_000_000), (0, 2_990_000));
-        assert_eq!(drag_bounds(&points, 2, 9_000_000), (3_010_000, 9_000_000));
+        assert_eq!(
+            drag_bounds(&points, 1, 9_000_000, NEIGHBOUR_GAP_MICROS),
+            (1_010_000, 5_990_000)
+        );
+        assert_eq!(
+            drag_bounds(&points, 0, 9_000_000, NEIGHBOUR_GAP_MICROS),
+            (0, 2_990_000)
+        );
+        assert_eq!(
+            drag_bounds(&points, 2, 9_000_000, NEIGHBOUR_GAP_MICROS),
+            (3_010_000, 9_000_000)
+        );
     }
 
     #[test]

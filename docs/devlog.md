@@ -8913,3 +8913,17 @@ ringing; a faster fretted top is being tried on its own branch.
   intro, tempo changes, 48 bars) land within 5 ms; a rendered song in the app within 40 ms.
 - The app syncs a newly linked recording by itself once decoded (one undo step);
   **Sync Automatically** in the strip runs it again. Tap-along is gone.
+
+## 2026-12-03 — M27: automatic sync on real mixes
+
+- The maintainer could not sync a song: markers on every bar covered each other at the
+  whole-recording zoom (bars 1–4 hidden under 5) and a dragged marker could land on its
+  neighbour. Flags are now labelled only where there is room (others are handles), the
+  marker nearest the pointer is taken, a drag keeps 8 points from the neighbours, and
+  Ctrl + wheel zooms around the pointer.
+- On a real band mix (distorted guitars, 16-track score) the warping path raced and lagged
+  (bar-to-bar tempo ×0.5–×1.4). Two passes now: a free path gives the overall tempo, the
+  score is stretched to it, and every change of speed against it costs 0.4. Result on that
+  mix: bar 1 within 40 ms of where the music starts, tempo ×1.00 ±1 %, a ritardando at the
+  end kept. A drum stem of another song: ×1.00, its first hit placed within 10 ms.
+- `gscore-cli sync SONG RECORDING` prints the bars found (for checking real recordings).

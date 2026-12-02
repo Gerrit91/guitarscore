@@ -169,8 +169,9 @@ While a recording is linked, a strip above the song grid shows its waveform with
 bars on it, where they play now. Once the recording is read, the song syncs itself to it:
 GuitarScore listens for the score's notes in the recording and pins every bar where it is
 played (an intro before the song is fine). **Sync Automatically** does it again. To correct
-a bar, drag its marker; right-click the waveform to pin the cursor's bar there, or a marker
-to remove it. Bars without notes are placed between their neighbours as written. Between pinned bars the
+a bar, zoom in (Ctrl + mouse wheel over the waveform, or +) and drag its marker; it stays
+between its neighbours. Right-click the waveform to pin the cursor's bar there, or a marker
+to remove it. `gscore-cli sync song.gp recording.mp3` prints where each bar was found. Bars without notes are placed between their neighbours as written. Between pinned bars the
 song speeds up or slows down to stay with the recording. Clicking the waveform plays from
 there. Every change can be undone and is saved with the song.
 

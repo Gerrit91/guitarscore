@@ -15,7 +15,8 @@
 //! difference. Dynamic time warping then finds the cheapest path through the score's frames
 //! along the recording's: the whole score is matched, but the recording may start and end
 //! anywhere (an intro, applause), and the path may run between half and twice the score's
-//! speed. To stay fast and small for long recordings, the path is first found on frames
+//! speed; each change of speed costs a little ([`STEP_PENALTY`]), so the tempo stays
+//! steady where the music does not clearly say otherwise. To stay fast and small for long recordings, the path is first found on frames
 //! averaged in groups, then refined at full resolution in a band around it.
 //!
 //! Bars in which no note starts are left out: the sync places them between their
@@ -49,6 +50,11 @@ const ONSET_LEAD: f64 = 0.008;
 /// The pitches the recording's chroma is taken from, in Hz.
 const LOWEST_HZ: f32 = 65.0;
 const HIGHEST_HZ: f32 = 2000.0;
+/// What a step that changes the speed costs: a steady tempo is likelier. Without it, a
+/// real mix (distorted guitars give weak chroma) made the path race and lag by up to half
+/// the speed from bar to bar; with it, a song recorded to a click keeps its tempo, and real
+/// changes (a ritardando) still show.
+const STEP_PENALTY: f32 = 0.4;
 /// How much the onset difference counts against the chroma distance.
 const ONSET_WEIGHT: f32 = 0.5;
 /// Most cells of the coarse matrix (frames are averaged in larger groups beyond).
@@ -115,19 +121,36 @@ pub fn align_recording(
             "the recording is too short to sync".to_owned(),
         ));
     }
-    let score = score_features(sequence, analysis.hop_seconds);
-    if score.len() < 4 || score.chroma.iter().all(|c| c.iter().all(|v| *v == 0.0)) {
+    let hop = analysis.hop_seconds;
+    let first = score_features(sequence, hop);
+    if first.len() < 4 || first.chroma.iter().all(|c| c.iter().all(|v| *v == 0.0)) {
         return Err(AlignError::Empty(
             "the score has no notes to sync with".to_owned(),
         ));
     }
-    let path = warp(&score, &recording, cancel)?;
+    // A first path, free to change speed anywhere, gives the recording's overall tempo
+    // against the score; the score is then stretched to it, so only changes of tempo
+    // against it pay [`STEP_PENALTY`].
+    let free = warp(&first, &recording, 0.0, cancel)?;
+    let ratio = tempo_ratio(
+        sequence,
+        &bar_times(
+            sequence,
+            &recording_frame_of(&free, first.len()),
+            hop,
+            hop,
+            recording.len(),
+        ),
+    );
+    let score_hop = hop / ratio;
+    let score = score_features(sequence, score_hop);
+    let path = warp(&score, &recording, STEP_PENALTY, cancel)?;
     let cost = path_cost(&score, &recording, &path);
     if !cost.is_finite() || cost > WORST_COST {
         return Err(AlignError::NoMatch);
     }
     let along = recording_frame_of(&path, score.len());
-    let mut bars = bar_times(sequence, &along, analysis.hop_seconds, recording.len());
+    let mut bars = bar_times(sequence, &along, score_hop, hop, recording.len());
     let onsets = analysis.onset_curve(&mono, cancel)?;
     refine(sequence, &mut bars, &onsets, analysis.fine_seconds);
     keep_heard_bars(sequence, &mut bars);
@@ -470,6 +493,7 @@ fn score_features(sequence: &Sequence, hop_seconds: f64) -> Features {
 fn warp(
     score: &Features,
     recording: &Features,
+    penalty: f32,
     cancel: &dyn Fn() -> bool,
 ) -> Result<Vec<(usize, usize)>, AlignError> {
     let (rows, columns) = (score.len(), recording.len());
@@ -480,7 +504,13 @@ fn warp(
     }
     if group == 1 {
         let windows = vec![(0, columns); rows];
-        return dtw(rows, &windows, &|a, b| cost(score, recording, a, b), cancel);
+        return dtw(
+            rows,
+            &windows,
+            &|a, b| cost(score, recording, a, b),
+            penalty,
+            cancel,
+        );
     }
     let coarse_score = score.coarse(group);
     let coarse_recording = recording.coarse(group);
@@ -490,6 +520,7 @@ fn warp(
         coarse_rows,
         &windows,
         &|a, b| cost(&coarse_score, &coarse_recording, a, b),
+        penalty,
         cancel,
     )?;
     // Fine: each row within a band around where the coarse path has it.
@@ -520,7 +551,13 @@ fn warp(
         // The band must reach the rows next to it (steps are at most two columns).
         window.1 = window.1.max(window.0 + 1);
     }
-    dtw(rows, &windows, &|a, b| cost(score, recording, a, b), cancel)
+    dtw(
+        rows,
+        &windows,
+        &|a, b| cost(score, recording, a, b),
+        penalty,
+        cancel,
+    )
 }
 
 /// Subsequence dynamic time warping with steps (1, 1), (2, 1) and (1, 2), each score row
@@ -531,6 +568,7 @@ fn dtw(
     rows: usize,
     windows: &[(usize, usize)],
     cost: &dyn Fn(usize, usize) -> f32,
+    penalty: f32,
     cancel: &dyn Fn() -> bool,
 ) -> Result<Vec<(usize, usize)>, AlignError> {
     // Accumulated cost and the step that reached each cell (0 diagonal, 1 two rows, 2 two
@@ -568,8 +606,9 @@ fn dtw(
                 at(&total, row.checked_sub(1), column.checked_sub(1)) + here,
                 at(&total, row.checked_sub(2), column.checked_sub(1))
                     + cost(row.saturating_sub(1), column)
-                    + here,
-                at(&total, row.checked_sub(1), column.checked_sub(2)) + here,
+                    + here
+                    + penalty,
+                at(&total, row.checked_sub(1), column.checked_sub(2)) + here + penalty,
             ];
             let (step, best) = options
                 .iter()
@@ -620,6 +659,36 @@ fn dtw(
     Ok(path)
 }
 
+/// The recording's overall tempo against the score: the median ratio of the bars' lengths
+/// in the recording and as written (1 when there are too few), between a half and twice.
+fn tempo_ratio(sequence: &Sequence, bars: &[(usize, u64)]) -> f64 {
+    let written = |index: usize| {
+        sequence
+            .measures
+            .get(index)
+            .map(|span| sequence.tempo.micros_at(span.start) as f64 / 1e6)
+    };
+    let mut ratios: Vec<f64> = bars
+        .windows(2)
+        .filter_map(|pair| {
+            let [(a, heard_a), (b, heard_b)] = pair else {
+                return None;
+            };
+            let span = written(*b)? - written(*a)?;
+            (span > 1e-3).then(|| (*heard_b as f64 - *heard_a as f64) / 1e6 / span)
+        })
+        .collect();
+    if ratios.len() < 3 {
+        return 1.0;
+    }
+    ratios.sort_by(f64::total_cmp);
+    ratios
+        .get(ratios.len() / 2)
+        .copied()
+        .unwrap_or(1.0)
+        .clamp(0.5, 2.0)
+}
+
 /// The mean cost along `path`.
 fn path_cost(score: &Features, recording: &Features, path: &[(usize, usize)]) -> f32 {
     let sum: f32 = path
@@ -663,6 +732,7 @@ fn recording_frame_of(path: &[(usize, usize)], rows: usize) -> Vec<f64> {
 fn bar_times(
     sequence: &Sequence,
     along: &[f64],
+    score_hop: f64,
     hop_seconds: f64,
     columns: usize,
 ) -> Vec<(usize, u64)> {
@@ -679,7 +749,7 @@ fn bar_times(
         .enumerate()
         .filter_map(|(index, span)| {
             let score_seconds = sequence.tempo.micros_at(span.start) as f64 / 1e6;
-            let column = lookup(score_seconds / hop_seconds)?;
+            let column = lookup(score_seconds / score_hop)?;
             (column < columns as f64).then_some((index, score_seconds, column * hop_seconds))
         })
         .collect();
