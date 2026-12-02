@@ -216,6 +216,8 @@ impl ExternalSource for PluginSource {
             remote,
             control: Arc::clone(&self.control),
             seen: u64::MAX,
+            log_blocks: 0,
+            log_lines: LOG_LINES,
         }))
     }
 }
@@ -231,6 +233,8 @@ impl crate::InstrumentSource for PluginSource {
             remote,
             control: Arc::clone(&self.control),
             seen: u64::MAX,
+            log_blocks: 0,
+            log_lines: LOG_LINES,
         }))
     }
 }
@@ -287,7 +291,17 @@ struct PluginBlock {
     control: Arc<PluginControl>,
     /// The parameter version played with now.
     seen: u64,
+    /// The host log (`GSCORE_PLUGIN_LOG`): blocks still to log after a note, and how many
+    /// lines are left (what the app gets back from an instrument's host, 2026-12-02:
+    /// Groove Agent sounded in its host and was not heard).
+    log_blocks: u32,
+    log_lines: u32,
 }
+
+/// The app's own log lines for one instrument: enough for a few dozen notes.
+const LOG_LINES: u32 = 400;
+/// Blocks logged after each note.
+const LOG_BLOCKS: u32 = 24;
 
 impl PluginBlock {
     /// Takes the parameter values changed since the last block.
@@ -326,6 +340,14 @@ impl crate::Instrument for PluginBlock {
     fn note(&mut self, at: usize, note: crate::InstrumentNote) {
         use crate::InstrumentEvent;
         use gscore_plugin::NoteKind;
+        if self.log_lines > 0 && gscore_plugin::log::enabled() {
+            self.log_lines -= 1;
+            self.log_blocks = LOG_BLOCKS;
+            gscore_plugin::log::line(&format!(
+                "app: instrument note {:?} key {} at {at}",
+                note.event, note.key
+            ));
+        }
         let kind = match note.event {
             InstrumentEvent::On { velocity } => NoteKind::On { velocity },
             InstrumentEvent::Off => NoteKind::Off,
@@ -351,6 +373,18 @@ impl crate::Instrument for PluginBlock {
             return;
         }
         self.remote.process(left, right);
+        if self.log_blocks > 0 && self.log_lines > 0 {
+            self.log_blocks -= 1;
+            self.log_lines -= 1;
+            let peak = |samples: &[f32]| samples.iter().fold(0.0_f32, |m, s| m.max(s.abs()));
+            gscore_plugin::log::line(&format!(
+                "app: instrument block back: {} frames, peak {:.4} / {:.4}, latency {}",
+                left.len(),
+                peak(left),
+                peak(right),
+                self.remote.latency()
+            ));
+        }
     }
 
     fn latency(&self) -> u32 {

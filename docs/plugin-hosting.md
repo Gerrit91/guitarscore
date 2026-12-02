@@ -230,7 +230,10 @@ parameter, unit and program list counts. What it asks of the host: the objects i
 made, `restartComponent` (with its flags; the host's restart follows in the log),
 `setDirty`, its first knob edits, `requestOpenEditor`. The host: start, editor, settings
 asked for, its end, any block that failed; the app's side: each start, why one could not
-start and why a host failed. One run should tell what a plugin needs. Off, nothing is
+start and why a host failed, each track's engine as the sequence is made (and whether it
+is a drum track), each instrument handed to the synthesizer and whether it was made, and
+for an instrument the notes it is given and the level of the blocks it gives back after
+each. One run should tell what a plugin needs. Off, nothing is
 formatted.
 
 ## Steps
