@@ -355,12 +355,14 @@ impl GuitarScoreApp {
             .and_then(|preset| preset.tone())
             .filter(|tone| tone.kind == kind);
         let player = self.track_player_in(tab, track);
+        let has_own = own.is_some();
         let mut tone = own.unwrap_or_else(|| match &player {
             Some(player) => self.playback.tone(track, player.program, kind),
             None => self.playback.default_tone_for(0, kind),
         });
-        // A drum track with no tone of its own runs the drum bus, as playback does.
-        if player.is_some_and(|player| player.drums) {
+        // A drum track with no tone of its own runs the drum bus, as playback does; one the
+        // song gives a chain runs that (a tone picked on the kit).
+        if !has_own && player.is_some_and(|player| player.drums) {
             tone.chain = self.playback.drum_bus_chain();
         }
         tone

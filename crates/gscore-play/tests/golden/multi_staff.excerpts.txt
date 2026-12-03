@@ -2610,6 +2610,7 @@ tempo 0 300000
 track 5 ch9 program 0 volume 77 pan 64 reverb 0 chorus 0 percussion true
 end 4320 skipped 0 degraded 0
 tempo 0 300000
+0 t0 program ch9 0
 0 t0 cc ch9 7 77
 0 t0 cc ch9 10 64
 0 t0 cc ch9 91 0
@@ -2621,6 +2622,7 @@ tempo 0 300000
 track 5 ch9 program 0 volume 77 pan 64 reverb 0 chorus 0 percussion true
 end 4320 skipped 0 degraded 0
 tempo 0 300000
+0 t0 program ch9 0
 0 t0 cc ch9 7 77
 0 t0 cc ch9 10 64
 0 t0 cc ch9 91 0
@@ -2634,6 +2636,7 @@ tempo 0 300000
 track 5 ch9 program 0 volume 77 pan 64 reverb 0 chorus 0 percussion true
 end 4320 skipped 0 degraded 0
 tempo 0 300000
+0 t0 program ch9 0
 0 t0 cc ch9 7 77
 0 t0 cc ch9 10 64
 0 t0 cc ch9 91 0
@@ -2645,6 +2648,7 @@ tempo 0 300000
 track 5 ch9 program 0 volume 77 pan 64 reverb 0 chorus 0 percussion true
 end 4320 skipped 0 degraded 0
 tempo 0 300000
+0 t0 program ch9 0
 0 t0 cc ch9 7 77
 0 t0 cc ch9 10 64
 0 t0 cc ch9 91 0
@@ -2658,6 +2662,7 @@ tempo 0 300000
 track 5 ch9 program 0 volume 77 pan 64 reverb 0 chorus 0 percussion true
 end 4320 skipped 0 degraded 0
 tempo 0 300000
+0 t0 program ch9 0
 0 t0 cc ch9 7 77
 0 t0 cc ch9 10 64
 0 t0 cc ch9 91 0
@@ -2669,6 +2674,7 @@ tempo 0 300000
 track 5 ch9 program 0 volume 77 pan 64 reverb 0 chorus 0 percussion true
 end 4320 skipped 0 degraded 0
 tempo 0 300000
+0 t0 program ch9 0
 0 t0 cc ch9 7 77
 0 t0 cc ch9 10 64
 0 t0 cc ch9 91 0
@@ -2680,6 +2686,7 @@ tempo 0 300000
 track 5 ch9 program 0 volume 77 pan 64 reverb 0 chorus 0 percussion true
 end 4320 skipped 0 degraded 0
 tempo 0 300000
+0 t0 program ch9 0
 0 t0 cc ch9 7 77
 0 t0 cc ch9 10 64
 0 t0 cc ch9 91 0
@@ -2693,6 +2700,7 @@ tempo 0 300000
 track 5 ch9 program 0 volume 77 pan 64 reverb 0 chorus 0 percussion true
 end 4320 skipped 0 degraded 0
 tempo 0 300000
+0 t0 program ch9 0
 0 t0 cc ch9 7 77
 0 t0 cc ch9 10 64
 0 t0 cc ch9 91 0
@@ -2704,6 +2712,7 @@ tempo 0 300000
 track 5 ch9 program 0 volume 77 pan 64 reverb 0 chorus 0 percussion true
 end 4320 skipped 0 degraded 0
 tempo 0 300000
+0 t0 program ch9 0
 0 t0 cc ch9 7 77
 0 t0 cc ch9 10 64
 0 t0 cc ch9 91 0
@@ -2717,6 +2726,7 @@ tempo 0 300000
 track 5 ch9 program 0 volume 77 pan 64 reverb 0 chorus 0 percussion true
 end 4320 skipped 0 degraded 0
 tempo 0 300000
+0 t0 program ch9 0
 0 t0 cc ch9 7 77
 0 t0 cc ch9 10 64
 0 t0 cc ch9 91 0
@@ -2728,6 +2738,7 @@ tempo 0 300000
 track 5 ch9 program 0 volume 77 pan 64 reverb 0 chorus 0 percussion true
 end 4320 skipped 0 degraded 0
 tempo 0 300000
+0 t0 program ch9 0
 0 t0 cc ch9 7 77
 0 t0 cc ch9 10 64
 0 t0 cc ch9 91 0
@@ -2741,6 +2752,7 @@ tempo 0 300000
 track 5 ch9 program 0 volume 77 pan 64 reverb 0 chorus 0 percussion true
 end 4320 skipped 0 degraded 0
 tempo 0 300000
+0 t0 program ch9 0
 0 t0 cc ch9 7 77
 0 t0 cc ch9 10 64
 0 t0 cc ch9 91 0
@@ -2752,6 +2764,7 @@ tempo 0 300000
 track 5 ch9 program 0 volume 77 pan 64 reverb 0 chorus 0 percussion true
 end 4320 skipped 0 degraded 0
 tempo 0 300000
+0 t0 program ch9 0
 0 t0 cc ch9 7 77
 0 t0 cc ch9 10 64
 0 t0 cc ch9 91 0
@@ -2765,6 +2778,7 @@ tempo 0 300000
 track 5 ch9 program 0 volume 77 pan 64 reverb 0 chorus 0 percussion true
 end 4320 skipped 0 degraded 0
 tempo 0 300000
+0 t0 program ch9 0
 0 t0 cc ch9 7 77
 0 t0 cc ch9 10 64
 0 t0 cc ch9 91 0
@@ -2776,6 +2790,7 @@ tempo 0 300000
 track 5 ch9 program 0 volume 77 pan 64 reverb 0 chorus 0 percussion true
 end 4320 skipped 0 degraded 0
 tempo 0 300000
+0 t0 program ch9 0
 0 t0 cc ch9 7 77
 0 t0 cc ch9 10 64
 0 t0 cc ch9 91 0
@@ -2787,6 +2802,7 @@ tempo 0 300000
 track 5 ch9 program 0 volume 77 pan 64 reverb 0 chorus 0 percussion true
 end 4320 skipped 0 degraded 0
 tempo 0 300000
+0 t0 program ch9 0
 0 t0 cc ch9 7 77
 0 t0 cc ch9 10 64
 0 t0 cc ch9 91 0
@@ -2798,6 +2814,7 @@ tempo 0 300000
 track 5 ch9 program 0 volume 77 pan 64 reverb 0 chorus 0 percussion true
 end 4320 skipped 0 degraded 0
 tempo 0 300000
+0 t0 program ch9 0
 0 t0 cc ch9 7 77
 0 t0 cc ch9 10 64
 0 t0 cc ch9 91 0
@@ -2811,6 +2828,7 @@ tempo 0 300000
 track 5 ch9 program 0 volume 77 pan 64 reverb 0 chorus 0 percussion true
 end 4320 skipped 0 degraded 0
 tempo 0 300000
+0 t0 program ch9 0
 0 t0 cc ch9 7 77
 0 t0 cc ch9 10 64
 0 t0 cc ch9 91 0
@@ -2822,6 +2840,7 @@ tempo 0 300000
 track 5 ch9 program 0 volume 77 pan 64 reverb 0 chorus 0 percussion true
 end 4320 skipped 0 degraded 0
 tempo 0 300000
+0 t0 program ch9 0
 0 t0 cc ch9 7 77
 0 t0 cc ch9 10 64
 0 t0 cc ch9 91 0
@@ -2835,6 +2854,7 @@ tempo 0 300000
 track 5 ch9 program 0 volume 77 pan 64 reverb 0 chorus 0 percussion true
 end 4320 skipped 0 degraded 0
 tempo 0 279069
+0 t0 program ch9 0
 0 t0 cc ch9 7 77
 0 t0 cc ch9 10 64
 0 t0 cc ch9 91 0
@@ -2848,6 +2868,7 @@ tempo 0 279069
 track 5 ch9 program 0 volume 77 pan 64 reverb 0 chorus 0 percussion true
 end 4320 skipped 0 degraded 0
 tempo 0 279069
+0 t0 program ch9 0
 0 t0 cc ch9 7 77
 0 t0 cc ch9 10 64
 0 t0 cc ch9 91 0
@@ -2859,6 +2880,7 @@ tempo 0 279069
 track 5 ch9 program 0 volume 77 pan 64 reverb 0 chorus 0 percussion true
 end 4320 skipped 0 degraded 0
 tempo 0 279069
+0 t0 program ch9 0
 0 t0 cc ch9 7 77
 0 t0 cc ch9 10 64
 0 t0 cc ch9 91 0
@@ -2870,6 +2892,7 @@ tempo 0 279069
 track 5 ch9 program 0 volume 77 pan 64 reverb 0 chorus 0 percussion true
 end 4320 skipped 0 degraded 0
 tempo 0 279069
+0 t0 program ch9 0
 0 t0 cc ch9 7 77
 0 t0 cc ch9 10 64
 0 t0 cc ch9 91 0
@@ -2883,6 +2906,7 @@ tempo 0 279069
 track 5 ch9 program 0 volume 77 pan 64 reverb 0 chorus 0 percussion true
 end 4320 skipped 0 degraded 0
 tempo 0 279069
+0 t0 program ch9 0
 0 t0 cc ch9 7 77
 0 t0 cc ch9 10 64
 0 t0 cc ch9 91 0
@@ -2894,6 +2918,7 @@ tempo 0 279069
 track 5 ch9 program 0 volume 77 pan 64 reverb 0 chorus 0 percussion true
 end 4320 skipped 0 degraded 0
 tempo 0 279069
+0 t0 program ch9 0
 0 t0 cc ch9 7 77
 0 t0 cc ch9 10 64
 0 t0 cc ch9 91 0
@@ -2905,6 +2930,7 @@ tempo 0 279069
 track 5 ch9 program 0 volume 77 pan 64 reverb 0 chorus 0 percussion true
 end 4320 skipped 0 degraded 0
 tempo 0 279069
+0 t0 program ch9 0
 0 t0 cc ch9 7 77
 0 t0 cc ch9 10 64
 0 t0 cc ch9 91 0
@@ -2916,6 +2942,7 @@ tempo 0 279069
 track 5 ch9 program 0 volume 77 pan 64 reverb 0 chorus 0 percussion true
 end 4320 skipped 0 degraded 0
 tempo 0 279069
+0 t0 program ch9 0
 0 t0 cc ch9 7 77
 0 t0 cc ch9 10 64
 0 t0 cc ch9 91 0
@@ -2929,6 +2956,7 @@ tempo 0 279069
 track 5 ch9 program 0 volume 77 pan 64 reverb 0 chorus 0 percussion true
 end 4320 skipped 0 degraded 0
 tempo 0 279069
+0 t0 program ch9 0
 0 t0 cc ch9 7 77
 0 t0 cc ch9 10 64
 0 t0 cc ch9 91 0
@@ -2940,6 +2968,7 @@ tempo 0 279069
 track 5 ch9 program 0 volume 77 pan 64 reverb 0 chorus 0 percussion true
 end 4320 skipped 0 degraded 0
 tempo 0 279069
+0 t0 program ch9 0
 0 t0 cc ch9 7 77
 0 t0 cc ch9 10 64
 0 t0 cc ch9 91 0
@@ -2951,6 +2980,7 @@ tempo 0 279069
 track 5 ch9 program 0 volume 77 pan 64 reverb 0 chorus 0 percussion true
 end 4320 skipped 0 degraded 0
 tempo 0 279069
+0 t0 program ch9 0
 0 t0 cc ch9 7 77
 0 t0 cc ch9 10 64
 0 t0 cc ch9 91 0
@@ -2962,6 +2992,7 @@ tempo 0 279069
 track 5 ch9 program 0 volume 77 pan 64 reverb 0 chorus 0 percussion true
 end 4320 skipped 0 degraded 0
 tempo 0 279069
+0 t0 program ch9 0
 0 t0 cc ch9 7 77
 0 t0 cc ch9 10 64
 0 t0 cc ch9 91 0
@@ -2975,6 +3006,7 @@ tempo 0 279069
 track 5 ch9 program 0 volume 77 pan 64 reverb 0 chorus 0 percussion true
 end 4320 skipped 0 degraded 0
 tempo 0 279069
+0 t0 program ch9 0
 0 t0 cc ch9 7 77
 0 t0 cc ch9 10 64
 0 t0 cc ch9 91 0
@@ -2988,6 +3020,7 @@ tempo 0 279069
 track 5 ch9 program 0 volume 77 pan 64 reverb 0 chorus 0 percussion true
 end 4320 skipped 0 degraded 0
 tempo 0 279069
+0 t0 program ch9 0
 0 t0 cc ch9 7 77
 0 t0 cc ch9 10 64
 0 t0 cc ch9 91 0
@@ -2999,6 +3032,7 @@ tempo 0 279069
 track 5 ch9 program 0 volume 77 pan 64 reverb 0 chorus 0 percussion true
 end 4320 skipped 0 degraded 0
 tempo 0 279069
+0 t0 program ch9 0
 0 t0 cc ch9 7 77
 0 t0 cc ch9 10 64
 0 t0 cc ch9 91 0
@@ -3012,6 +3046,7 @@ tempo 0 279069
 track 5 ch9 program 0 volume 77 pan 64 reverb 0 chorus 0 percussion true
 end 4320 skipped 0 degraded 0
 tempo 0 279069
+0 t0 program ch9 0
 0 t0 cc ch9 7 77
 0 t0 cc ch9 10 64
 0 t0 cc ch9 91 0
@@ -3023,6 +3058,7 @@ tempo 0 279069
 track 5 ch9 program 0 volume 77 pan 64 reverb 0 chorus 0 percussion true
 end 4320 skipped 0 degraded 0
 tempo 0 279069
+0 t0 program ch9 0
 0 t0 cc ch9 7 77
 0 t0 cc ch9 10 64
 0 t0 cc ch9 91 0
@@ -3034,6 +3070,7 @@ tempo 0 279069
 track 5 ch9 program 0 volume 77 pan 64 reverb 0 chorus 0 percussion true
 end 4320 skipped 0 degraded 0
 tempo 0 279069
+0 t0 program ch9 0
 0 t0 cc ch9 7 77
 0 t0 cc ch9 10 64
 0 t0 cc ch9 91 0
@@ -3045,6 +3082,7 @@ tempo 0 279069
 track 5 ch9 program 0 volume 77 pan 64 reverb 0 chorus 0 percussion true
 end 4320 skipped 0 degraded 0
 tempo 0 279069
+0 t0 program ch9 0
 0 t0 cc ch9 7 77
 0 t0 cc ch9 10 64
 0 t0 cc ch9 91 0
@@ -3058,6 +3096,7 @@ tempo 0 279069
 track 5 ch9 program 0 volume 77 pan 64 reverb 0 chorus 0 percussion true
 end 4320 skipped 0 degraded 0
 tempo 0 279069
+0 t0 program ch9 0
 0 t0 cc ch9 7 77
 0 t0 cc ch9 10 64
 0 t0 cc ch9 91 0
@@ -3069,6 +3108,7 @@ tempo 0 279069
 track 5 ch9 program 0 volume 77 pan 64 reverb 0 chorus 0 percussion true
 end 4320 skipped 0 degraded 0
 tempo 0 279069
+0 t0 program ch9 0
 0 t0 cc ch9 7 77
 0 t0 cc ch9 10 64
 0 t0 cc ch9 91 0
@@ -3080,6 +3120,7 @@ tempo 0 279069
 track 5 ch9 program 0 volume 77 pan 64 reverb 0 chorus 0 percussion true
 end 4320 skipped 0 degraded 0
 tempo 0 279069
+0 t0 program ch9 0
 0 t0 cc ch9 7 77
 0 t0 cc ch9 10 64
 0 t0 cc ch9 91 0
@@ -3091,6 +3132,7 @@ tempo 0 279069
 track 5 ch9 program 0 volume 77 pan 64 reverb 0 chorus 0 percussion true
 end 4320 skipped 0 degraded 0
 tempo 0 279069
+0 t0 program ch9 0
 0 t0 cc ch9 7 77
 0 t0 cc ch9 10 64
 0 t0 cc ch9 91 0
@@ -3104,6 +3146,7 @@ tempo 0 279069
 track 5 ch9 program 0 volume 77 pan 64 reverb 0 chorus 0 percussion true
 end 4320 skipped 0 degraded 0
 tempo 0 279069
+0 t0 program ch9 0
 0 t0 cc ch9 7 77
 0 t0 cc ch9 10 64
 0 t0 cc ch9 91 0
@@ -3117,6 +3160,7 @@ tempo 0 279069
 track 5 ch9 program 0 volume 77 pan 64 reverb 0 chorus 0 percussion true
 end 4320 skipped 0 degraded 0
 tempo 0 279069
+0 t0 program ch9 0
 0 t0 cc ch9 7 77
 0 t0 cc ch9 10 64
 0 t0 cc ch9 91 0
@@ -3128,6 +3172,7 @@ tempo 0 279069
 track 5 ch9 program 0 volume 77 pan 64 reverb 0 chorus 0 percussion true
 end 4320 skipped 0 degraded 0
 tempo 0 279069
+0 t0 program ch9 0
 0 t0 cc ch9 7 77
 0 t0 cc ch9 10 64
 0 t0 cc ch9 91 0
@@ -3139,6 +3184,7 @@ tempo 0 279069
 track 5 ch9 program 0 volume 77 pan 64 reverb 0 chorus 0 percussion true
 end 4320 skipped 0 degraded 0
 tempo 0 279069
+0 t0 program ch9 0
 0 t0 cc ch9 7 77
 0 t0 cc ch9 10 64
 0 t0 cc ch9 91 0
@@ -3152,6 +3198,7 @@ tempo 0 279069
 track 5 ch9 program 0 volume 77 pan 64 reverb 0 chorus 0 percussion true
 end 4320 skipped 0 degraded 0
 tempo 0 279069
+0 t0 program ch9 0
 0 t0 cc ch9 7 77
 0 t0 cc ch9 10 64
 0 t0 cc ch9 91 0
@@ -3165,6 +3212,7 @@ tempo 0 279069
 track 5 ch9 program 0 volume 77 pan 64 reverb 0 chorus 0 percussion true
 end 4320 skipped 0 degraded 0
 tempo 0 279069
+0 t0 program ch9 0
 0 t0 cc ch9 7 77
 0 t0 cc ch9 10 64
 0 t0 cc ch9 91 0
@@ -3178,6 +3226,7 @@ tempo 0 279069
 track 5 ch9 program 0 volume 77 pan 64 reverb 0 chorus 0 percussion true
 end 4320 skipped 0 degraded 0
 tempo 0 279069
+0 t0 program ch9 0
 0 t0 cc ch9 7 77
 0 t0 cc ch9 10 64
 0 t0 cc ch9 91 0
@@ -3189,6 +3238,7 @@ tempo 0 279069
 track 5 ch9 program 0 volume 77 pan 64 reverb 0 chorus 0 percussion true
 end 4320 skipped 0 degraded 0
 tempo 0 279069
+0 t0 program ch9 0
 0 t0 cc ch9 7 77
 0 t0 cc ch9 10 64
 0 t0 cc ch9 91 0
@@ -3202,6 +3252,7 @@ tempo 0 279069
 track 5 ch9 program 0 volume 77 pan 64 reverb 0 chorus 0 percussion true
 end 4320 skipped 0 degraded 0
 tempo 0 279069
+0 t0 program ch9 0
 0 t0 cc ch9 7 77
 0 t0 cc ch9 10 64
 0 t0 cc ch9 91 0
@@ -3213,6 +3264,7 @@ tempo 0 279069
 track 5 ch9 program 0 volume 77 pan 64 reverb 0 chorus 0 percussion true
 end 4320 skipped 0 degraded 0
 tempo 0 279069
+0 t0 program ch9 0
 0 t0 cc ch9 7 77
 0 t0 cc ch9 10 64
 0 t0 cc ch9 91 0
@@ -3226,6 +3278,7 @@ tempo 0 279069
 track 5 ch9 program 0 volume 77 pan 64 reverb 0 chorus 0 percussion true
 end 4320 skipped 0 degraded 0
 tempo 0 279069
+0 t0 program ch9 0
 0 t0 cc ch9 7 77
 0 t0 cc ch9 10 64
 0 t0 cc ch9 91 0
@@ -3237,6 +3290,7 @@ tempo 0 279069
 track 5 ch9 program 0 volume 77 pan 64 reverb 0 chorus 0 percussion true
 end 4320 skipped 0 degraded 0
 tempo 0 279069
+0 t0 program ch9 0
 0 t0 cc ch9 7 77
 0 t0 cc ch9 10 64
 0 t0 cc ch9 91 0
@@ -3250,6 +3304,7 @@ tempo 0 279069
 track 5 ch9 program 0 volume 77 pan 64 reverb 0 chorus 0 percussion true
 end 4320 skipped 0 degraded 0
 tempo 0 279069
+0 t0 program ch9 0
 0 t0 cc ch9 7 77
 0 t0 cc ch9 10 64
 0 t0 cc ch9 91 0
@@ -3263,6 +3318,7 @@ tempo 0 279069
 track 5 ch9 program 0 volume 77 pan 64 reverb 0 chorus 0 percussion true
 end 4320 skipped 0 degraded 0
 tempo 0 279069
+0 t0 program ch9 0
 0 t0 cc ch9 7 77
 0 t0 cc ch9 10 64
 0 t0 cc ch9 91 0
@@ -3274,6 +3330,7 @@ tempo 0 279069
 track 5 ch9 program 0 volume 77 pan 64 reverb 0 chorus 0 percussion true
 end 4320 skipped 0 degraded 0
 tempo 0 279069
+0 t0 program ch9 0
 0 t0 cc ch9 7 77
 0 t0 cc ch9 10 64
 0 t0 cc ch9 91 0
@@ -3287,6 +3344,7 @@ tempo 0 279069
 track 5 ch9 program 0 volume 77 pan 64 reverb 0 chorus 0 percussion true
 end 4320 skipped 0 degraded 0
 tempo 0 279069
+0 t0 program ch9 0
 0 t0 cc ch9 7 77
 0 t0 cc ch9 10 64
 0 t0 cc ch9 91 0
@@ -3298,6 +3356,7 @@ tempo 0 279069
 track 5 ch9 program 0 volume 77 pan 64 reverb 0 chorus 0 percussion true
 end 7680 skipped 0 degraded 0
 tempo 0 300000
+0 t0 program ch9 0
 0 t0 cc ch9 7 77
 0 t0 cc ch9 10 64
 0 t0 cc ch9 91 0

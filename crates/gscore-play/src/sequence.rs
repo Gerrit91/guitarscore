@@ -385,16 +385,19 @@ impl BeatSpan {
     }
 }
 
-/// The messages that give `channel` a track's sound: program (not for drums), volume, pan,
-/// reverb and chorus send, and full expression (a damped note may have left it at 0). Used for a sequence's setup and to change a sound while playing.
+/// The messages that give `channel` a track's sound: program, volume, pan, reverb and
+/// chorus send, and full expression (a damped note may have left it at 0). Used for a
+/// sequence's setup and to change a sound while playing.
+///
+/// A drum track's program is its kit: on the percussion channel a program change picks the
+/// kit from the SoundFont's percussion bank (General MIDI: 0 Standard, 8 Room, 24
+/// Electronic, 25 TR-808, 32 Jazz, ...), which is how a kit choice is heard.
 pub fn sound_events(channel: Channel, sound: TrackSound) -> Vec<MidiEvent> {
     let mut events = Vec::with_capacity(6);
-    if !sound.percussion {
-        events.push(MidiEvent::ProgramChange {
-            channel,
-            program: sound.program,
-        });
-    }
+    events.push(MidiEvent::ProgramChange {
+        channel,
+        program: sound.program,
+    });
     for (controller, value) in [
         (controller::VOLUME, sound.volume),
         (controller::PAN, sound.pan),

@@ -19,7 +19,7 @@ use gscore_model::{
     BeatIndex, BeatPosition, Feel, Fret, MeasureIndex, NoteValue, SlideKind, Song, StringNumber,
     TrackIndex, VoiceIndex,
 };
-use gscore_play::{Channel, MidiEvent, PPQ, Sequence, Timeline, to_smf};
+use gscore_play::{Channel, MidiEvent, PPQ, Sequence, Timeline, sound_events, to_smf};
 
 fn testdata(relative: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -692,6 +692,45 @@ fn pitch_bends(sequence: &Sequence) -> Vec<(u64, Channel, u16)> {
 
 /// A whole-step bend (2 semitones) with the six-semitone range.
 const WHOLE_STEP: u16 = 8192 + 2730;
+
+/// A drum track's kit is chosen by a program change on the percussion channel: the
+/// SoundFont's percussion bank holds one kit per program (0 Standard, 8 Room, 25 TR-808).
+#[test]
+fn a_drum_tracks_kit_is_a_program_change() {
+    let sound = gscore_model::TrackSound {
+        program: 8,
+        volume: 100,
+        pan: 64,
+        reverb: 0,
+        chorus: 0,
+        percussion: true,
+    };
+    let events = sound_events(Channel::PERCUSSION, sound);
+    assert!(
+        events.iter().any(|event| matches!(
+            event,
+            MidiEvent::ProgramChange {
+                channel,
+                program
+            } if *channel == Channel::PERCUSSION && *program == 8
+        )),
+        "{events:?}"
+    );
+    // A melodic track still gets its program, and the same setup otherwise.
+    let melodic = gscore_model::TrackSound {
+        program: 25,
+        volume: 100,
+        pan: 64,
+        reverb: 0,
+        chorus: 0,
+        percussion: false,
+    };
+    let events = sound_events(Channel::new(0).expect("channel 0"), melodic);
+    assert!(events.iter().any(|event| matches!(
+        event,
+        MidiEvent::ProgramChange { program, .. } if *program == 25
+    )));
+}
 
 #[test]
 fn a_bend_borrows_a_channel_and_moves_the_pitch() {

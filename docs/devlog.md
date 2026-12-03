@@ -9358,3 +9358,17 @@ a whole arrangement in one track) becomes one GuitarScore track per channel, eac
 program, name and placement — so a format-0 file's piano, bass and kit come out as three
 tracks rather than one with the loudest channel's instrument. Test:
 `a_file_that_keeps_its_channels_together_gets_a_track_each`.
+
+## 2026-12-03 — a drum track's kit choice is heard
+
+Choosing another drum kit (the percussion bank's programs, "0 Standard", "8 Room", "25
+TR-808", ...) changed nothing: `gscore_play::sound_events` deliberately skipped the program
+change for percussion tracks, so the synthesizer stayed on the SoundFont's standard kit
+(bank 128, program 0) and MIDI devices never saw the kit either. A kit is exactly a program
+change on the percussion channel — RustySynth's `set_patch` picks the percussion bank's
+preset by it — so the program is now sent for drums too. Second fix: the Sound chain
+window's tone showed a drum track's chain as the drum bus even when the song gave the track a
+tone of its own, so a chain chosen for the kit looked like it had not taken; the bus is now
+the fallback only when the track has no chain. `gscore-play`'s golden event lists gained the
+one `program ch9 0` line per excerpt (the standard kit, what the synth played anyway), and a
+new test `a_drum_tracks_kit_is_a_program_change` holds it.
