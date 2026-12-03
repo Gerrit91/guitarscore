@@ -13,6 +13,7 @@ use egui::{Align, Color32, Layout, Rect, RichText, Sense, Stroke, pos2, vec2};
 use super::GuitarScoreApp;
 use super::icons::{self, Icon};
 use super::style;
+use super::tiles;
 use crate::Instant;
 
 /// How many messages are kept.
@@ -34,6 +35,10 @@ pub(super) struct Message {
     pub(super) alert: bool,
     /// What its button does, if it has one.
     pub(super) action: Option<MessageAction>,
+    /// Seen in the window (it was open and then closed) or marked read.
+    pub(super) read: bool,
+    /// Tells it apart from the others (for its own buttons).
+    id: u64,
     at: Instant,
 }
 
@@ -52,36 +57,45 @@ impl MessageAction {
     }
 }
 
+/// Which notifications the window shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(super) enum Filter {
+    #[default]
+    All,
+    Unread,
+}
+
 /// The messages and whether their list is open.
 #[derive(Debug, Default)]
 pub(super) struct Inbox {
     messages: VecDeque<Message>,
-    /// How many came since the list was last seen.
-    unread: usize,
     /// Whether the list is shown.
     pub(super) open: bool,
+    /// Which messages the list shows.
+    pub(super) filter: Filter,
     /// The bell's place, for the list to hang from (none: the window's top right corner).
     anchor: Option<Rect>,
+    /// The last message's id.
+    next_id: u64,
 }
 
 impl Inbox {
-    /// Adds a message (the newest first); an alert opens the list.
+    /// Adds a message (the newest first, unread); an alert opens the list.
     pub(super) fn push(&mut self, text: String, alert: bool, action: Option<MessageAction>) {
         // The same message again (a retried action) is moved up, not repeated.
         self.messages.retain(|old| old.text != text);
+        self.next_id = self.next_id.wrapping_add(1);
         self.messages.push_front(Message {
             text,
             alert,
             action,
+            read: false,
+            id: self.next_id,
             at: Instant::now(),
         });
         self.messages.truncate(MAX_MESSAGES);
-        // A message that comes while the list is open (or opens it) is seen at once.
         if alert {
             self.open = true;
-        }
-        if !self.open {
-            self.unread = self.unread.saturating_add(1).min(self.messages.len());
         }
     }
 
@@ -95,10 +109,71 @@ impl Inbox {
         self.messages.iter()
     }
 
-    /// How many came since the list was last seen.
-    pub(super) fn unread(&self) -> usize {
-        self.unread
+    /// The messages the filter shows, newest first.
+    fn shown(&self) -> impl Iterator<Item = &Message> {
+        let unread_only = self.filter == Filter::Unread;
+        self.messages
+            .iter()
+            .filter(move |message| !unread_only || !message.read)
     }
+
+    /// How many are unread.
+    pub(super) fn unread(&self) -> usize {
+        self.messages.iter().filter(|message| !message.read).count()
+    }
+
+    /// Whether an unread one is an alert.
+    fn unread_alert(&self) -> bool {
+        self.messages
+            .iter()
+            .any(|message| !message.read && message.alert)
+    }
+
+    /// Closes the list: what it showed has been seen.
+    pub(super) fn close(&mut self) {
+        if self.open {
+            for id in self.shown_ids() {
+                self.set_read(id, true);
+            }
+        }
+        self.open = false;
+    }
+
+    fn shown_ids(&self) -> Vec<u64> {
+        self.shown().map(|message| message.id).collect()
+    }
+
+    fn set_read(&mut self, id: u64, read: bool) {
+        if let Some(message) = self.messages.iter_mut().find(|message| message.id == id) {
+            message.read = read;
+        }
+    }
+
+    fn mark_all_read(&mut self) {
+        for message in &mut self.messages {
+            message.read = true;
+        }
+    }
+
+    fn remove(&mut self, id: u64) {
+        self.messages.retain(|message| message.id != id);
+    }
+
+    fn clear_read(&mut self) {
+        self.messages.retain(|message| !message.read);
+    }
+}
+
+/// What was clicked in the window.
+enum Click {
+    Close,
+    Filter(Filter),
+    Toggle(u64),
+    Remove(u64),
+    Action(u64, MessageAction),
+    MarkAllRead,
+    ClearRead,
+    ClearAll,
 }
 
 impl GuitarScoreApp {
@@ -138,16 +213,16 @@ impl GuitarScoreApp {
         };
         let response = icons::toggle_button(ui, Icon::Bell, "Notifications", &tip, self.inbox.open);
         if response.clicked() {
-            self.inbox.open = !self.inbox.open;
+            if self.inbox.open {
+                self.inbox.close();
+            } else {
+                self.inbox.open = true;
+            }
         }
         self.inbox.anchor = Some(response.rect);
         if unread > 0 {
             let tokens = style::tokens(ui);
-            let alert = self
-                .inbox
-                .messages()
-                .take(unread)
-                .any(|message| message.alert);
+            let alert = self.inbox.unread_alert();
             let fill = if alert {
                 ui.visuals().error_fg_color
             } else {
@@ -177,13 +252,13 @@ impl GuitarScoreApp {
     }
 
     /// The notifications window under the bell, while it is open: the shared title bar
-    /// and close button, the messages and a footer to clear them. A click outside it (but
-    /// not on the bell) or Escape closes it; seeing it marks the messages read.
+    /// and close button, All/Unread tabs, the messages (each with its own clear button) and
+    /// a footer to clear them. A click outside it (but not on the bell) or Escape closes
+    /// it; what it showed then counts as read.
     pub(super) fn message_list(&mut self, ctx: &egui::Context) {
         if !self.inbox.open {
             return;
         }
-        self.inbox.unread = 0;
         let screen = ctx.content_rect();
         let right = self
             .inbox
@@ -194,10 +269,9 @@ impl GuitarScoreApp {
             .anchor
             .map_or(screen.top() + 8.0, |bell| bell.bottom() + 6.0);
         let left = (right - LIST_WIDTH).max(screen.left() + 8.0);
-        let tallest = (screen.bottom() - top - 120.0).clamp(LIST_MIN_HEIGHT, 520.0);
-        let mut clear = false;
-        let mut close = false;
-        let mut chosen = None;
+        let tallest = (screen.bottom() - top - 160.0).clamp(LIST_MIN_HEIGHT, 520.0);
+        let mut click = None;
+        let inbox = &self.inbox;
         let shown = egui::Area::new(egui::Id::unique(LIST_ID))
             .order(egui::Order::Foreground)
             .fixed_pos(pos2(left, top))
@@ -208,67 +282,13 @@ impl GuitarScoreApp {
                     .show(ui, |ui| {
                         ui.set_width(LIST_WIDTH);
                         if style::window_title_bar(ui, TITLE, &mut None) {
-                            close = true;
+                            click = Some(Click::Close);
                         }
-                        egui::Frame::new()
-                            .inner_margin(egui::Margin::symmetric(14, 10))
-                            .show(ui, |ui| {
-                                ui.set_min_height(LIST_MIN_HEIGHT);
-                                if self.inbox.messages.is_empty() {
-                                    ui.centered_and_justified(|ui| {
-                                        ui.label(RichText::new("No notifications").weak());
-                                    });
-                                    return;
-                                }
-                                // Inside a floating area the scroll area would take only its
-                                // least height; it gets its full height once it scrolls.
-                                egui::ScrollArea::vertical()
-                                    .max_height(tallest)
-                                    .min_scrolled_height(tallest)
-                                    .auto_shrink([false, true])
-                                    .show(ui, |ui| {
-                                        let now = Instant::now();
-                                        let count = self.inbox.messages.len();
-                                        for (index, message) in self.inbox.messages().enumerate() {
-                                            if let Some(action) = message_row(ui, message, now) {
-                                                chosen = Some(action);
-                                            }
-                                            if index + 1 < count {
-                                                ui.separator();
-                                            }
-                                        }
-                                    });
-                            });
-                        if !self.inbox.messages.is_empty() {
-                            ui.add(egui::Separator::default().spacing(0.0));
-                            egui::Frame::new()
-                                .inner_margin(egui::Margin::symmetric(14, 6))
-                                .show(ui, |ui| {
-                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                        if ui
-                                            .button("Clear all")
-                                            .on_hover_text("Forget every notification")
-                                            .clicked()
-                                        {
-                                            clear = true;
-                                        }
-                                    });
-                                });
+                        if let Some(chosen) = list_body(ui, inbox, tallest) {
+                            click = Some(chosen);
                         }
                     });
             });
-        if clear {
-            self.inbox.messages.clear();
-        }
-        if let Some(action) = chosen {
-            self.inbox
-                .messages
-                .retain(|message| message.action != Some(action));
-            close = true;
-            match action {
-                MessageAction::ShowUpdate => self.show_waiting_update(),
-            }
-        }
         let list = shown.response.rect;
         let (clicked_outside, escape) = ctx.input(|input| {
             let at = input.pointer.interact_pos();
@@ -278,16 +298,149 @@ impl GuitarScoreApp {
                 });
             (outside, input.key_pressed(egui::Key::Escape))
         });
-        if close || clicked_outside || escape {
-            self.inbox.open = false;
+        match click {
+            Some(Click::Close) => self.inbox.close(),
+            Some(Click::Filter(filter)) => self.inbox.filter = filter,
+            Some(Click::Toggle(id)) => {
+                let read = self
+                    .inbox
+                    .messages()
+                    .find(|message| message.id == id)
+                    .is_some_and(|message| message.read);
+                self.inbox.set_read(id, !read);
+            }
+            Some(Click::Remove(id)) => self.inbox.remove(id),
+            Some(Click::Action(id, action)) => {
+                self.inbox.remove(id);
+                self.inbox.close();
+                match action {
+                    MessageAction::ShowUpdate => self.show_waiting_update(),
+                }
+            }
+            Some(Click::MarkAllRead) => self.inbox.mark_all_read(),
+            Some(Click::ClearRead) => self.inbox.clear_read(),
+            Some(Click::ClearAll) => self.inbox.messages.clear(),
+            None => {}
+        }
+        if clicked_outside || escape {
+            self.inbox.close();
         }
     }
 }
 
-/// One message: a dot (red for an alert), its text, how long ago it came and its button.
-/// Returns the button's action when it is clicked.
-fn message_row(ui: &mut egui::Ui, message: &Message, now: Instant) -> Option<MessageAction> {
-    let mut chosen = None;
+/// Below the title bar: the All/Unread tabs, the messages and the footer.
+fn list_body(ui: &mut egui::Ui, inbox: &Inbox, tallest: f32) -> Option<Click> {
+    let mut click = None;
+    let unread = inbox.unread();
+    egui::Frame::new()
+        .inner_margin(egui::Margin {
+            left: 14,
+            right: 14,
+            top: 10,
+            bottom: 4,
+        })
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                let unread_tab = if unread > 0 {
+                    format!("Unread ({unread})")
+                } else {
+                    "Unread".to_owned()
+                };
+                let chosen = usize::from(inbox.filter == Filter::Unread);
+                if let Some(index) = tiles::segments_with_tips(
+                    ui,
+                    &[
+                        ("All", "All notifications", "Every notification"),
+                        (
+                            &unread_tab,
+                            "Unread notifications",
+                            "Only the ones not seen yet",
+                        ),
+                    ],
+                    chosen,
+                ) {
+                    click = Some(Click::Filter(if index == 1 {
+                        Filter::Unread
+                    } else {
+                        Filter::All
+                    }));
+                }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if unread > 0
+                        && ui
+                            .link("Mark all read")
+                            .on_hover_text("Count every notification as seen")
+                            .clicked()
+                    {
+                        click = Some(Click::MarkAllRead);
+                    }
+                });
+            });
+            ui.add_space(6.0);
+            ui.set_min_height(LIST_MIN_HEIGHT);
+            if inbox.shown().next().is_none() {
+                let empty = if inbox.messages.is_empty() {
+                    "No notifications"
+                } else {
+                    "No unread notifications"
+                };
+                ui.centered_and_justified(|ui| {
+                    ui.label(RichText::new(empty).weak());
+                });
+                return;
+            }
+            // Inside a floating area the scroll area would take only its least height; it
+            // gets its full height once it scrolls.
+            egui::ScrollArea::vertical()
+                .max_height(tallest)
+                .min_scrolled_height(tallest)
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    let now = Instant::now();
+                    let mut first = true;
+                    for message in inbox.shown() {
+                        if !first {
+                            ui.separator();
+                        }
+                        first = false;
+                        if let Some(chosen) = message_row(ui, message, now) {
+                            click = Some(chosen);
+                        }
+                    }
+                });
+        });
+    if !inbox.messages.is_empty() {
+        ui.add(egui::Separator::default().spacing(0.0));
+        egui::Frame::new()
+            .inner_margin(egui::Margin::symmetric(14, 6))
+            .show(ui, |ui| {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if ui
+                        .button("Clear all")
+                        .on_hover_text("Remove every notification")
+                        .clicked()
+                    {
+                        click = Some(Click::ClearAll);
+                    }
+                    let read = inbox.messages().any(|message| message.read);
+                    if ui
+                        .add_enabled(read, egui::Button::new("Clear read"))
+                        .on_hover_text("Remove the notifications already seen")
+                        .clicked()
+                    {
+                        click = Some(Click::ClearRead);
+                    }
+                });
+            });
+    }
+    click
+}
+
+/// One message: a dot (red for an alert, hollow once read; a click on it marks the message
+/// read or unread), its text (dimmed once read), how long ago it came, its action and a
+/// button to remove it.
+fn message_row(ui: &mut egui::Ui, message: &Message, now: Instant) -> Option<Click> {
+    let mut click = None;
     let tokens = style::tokens(ui);
     let color = if message.alert {
         ui.visuals().error_fg_color
@@ -295,11 +448,40 @@ fn message_row(ui: &mut egui::Ui, message: &Message, now: Instant) -> Option<Mes
         tokens.accent
     };
     ui.horizontal_top(|ui| {
-        let (dot, _) = ui.allocate_exact_size(vec2(10.0, 16.0), Sense::hover());
-        ui.painter()
-            .circle_filled(pos2(dot.center().x, dot.top() + 8.0), 3.5, color);
+        let (dot, response) = ui.allocate_exact_size(vec2(14.0, 18.0), Sense::click());
+        let center = pos2(dot.center().x, dot.top() + 9.0);
+        if message.read {
+            ui.painter()
+                .circle_stroke(center, 3.5, Stroke::new(1.2, tokens.text_weak));
+        } else {
+            ui.painter().circle_filled(center, 4.0, color);
+        }
+        if response.hovered() {
+            ui.painter()
+                .circle_stroke(center, 7.0, Stroke::new(1.0, tokens.line));
+        }
+        let tip = if message.read {
+            "Mark as unread"
+        } else {
+            "Mark as read"
+        };
+        ui.ctx().accesskit_node_builder(response.id, |node| {
+            node.set_label(tip);
+            node.set_role(egui::Role::Button);
+        });
+        if response.on_hover_text(tip).clicked() {
+            click = Some(Click::Toggle(message.id));
+        }
+        let text_width = ui.available_width() - icons::BUTTON.x - 6.0;
         ui.vertical(|ui| {
-            ui.add(egui::Label::new(message.text.as_str()).wrap());
+            ui.set_width(text_width);
+            let text = RichText::new(message.text.as_str());
+            let text = if message.read {
+                text.color(tokens.text_weak)
+            } else {
+                text.color(tokens.text)
+            };
+            ui.add(egui::Label::new(text).wrap());
             ui.horizontal(|ui| {
                 ui.label(
                     RichText::new(ago(now.saturating_duration_since(message.at).as_secs()))
@@ -309,12 +491,22 @@ fn message_row(ui: &mut egui::Ui, message: &Message, now: Instant) -> Option<Mes
                 if let Some(action) = message.action
                     && ui.small_button(action.label()).clicked()
                 {
-                    chosen = Some(action);
+                    click = Some(Click::Action(message.id, action));
                 }
             });
         });
+        if icons::button(
+            ui,
+            Icon::Delete,
+            "Clear this notification",
+            "Clear this notification",
+        )
+        .clicked()
+        {
+            click = Some(Click::Remove(message.id));
+        }
     });
-    chosen
+    click
 }
 
 /// "just now", "5 min ago", "2 h ago".
@@ -338,21 +530,54 @@ mod tests {
         assert_eq!(inbox.unread(), 1);
         inbox.push("Not saved: the disk is full".to_owned(), true, None);
         assert!(inbox.open);
-        assert_eq!(inbox.unread(), 1, "the alert is seen in the list it opened");
-        inbox.open = false;
+        assert!(inbox.unread_alert());
         assert_eq!(
             inbox.latest().map(|m| m.text.as_str()),
             Some("Not saved: the disk is full")
         );
-        // The same message again moves up instead of repeating.
+        // Closed, what it showed was seen.
+        inbox.close();
+        assert_eq!(inbox.unread(), 0);
+        // The same message again moves up, unread, instead of repeating.
         inbox.push("37 bars placed".to_owned(), false, None);
         assert_eq!(inbox.messages().count(), 2);
-        assert_eq!(inbox.latest().map(|m| m.alert), Some(false));
+        assert_eq!(inbox.unread(), 1);
+        assert!(!inbox.unread_alert());
         for n in 0..(MAX_MESSAGES + 5) {
             inbox.push(format!("message {n}"), false, None);
         }
         assert_eq!(inbox.messages().count(), MAX_MESSAGES);
         assert_eq!(inbox.unread(), MAX_MESSAGES);
+    }
+
+    #[test]
+    fn the_unread_filter_marks_and_clears_by_message() {
+        let mut inbox = Inbox::default();
+        for text in ["one", "two", "three"] {
+            inbox.push(text.to_owned(), false, None);
+        }
+        let id = |inbox: &Inbox, text: &str| {
+            inbox
+                .messages()
+                .find(|m| m.text == text)
+                .map_or(0, |m| m.id)
+        };
+        inbox.set_read(id(&inbox, "two"), true);
+        inbox.filter = Filter::Unread;
+        let shown: Vec<_> = inbox.shown().map(|m| m.text.as_str()).collect();
+        assert_eq!(shown, ["three", "one"]);
+        // Closing marks what the filter showed.
+        inbox.open = true;
+        inbox.close();
+        assert_eq!(inbox.unread(), 0);
+        inbox.set_read(id(&inbox, "one"), false);
+        let three = id(&inbox, "three");
+        inbox.remove(three);
+        inbox.clear_read();
+        let left: Vec<_> = inbox.messages().map(|m| m.text.as_str()).collect();
+        assert_eq!(left, ["one"]);
+        inbox.mark_all_read();
+        assert_eq!(inbox.unread(), 0);
     }
 
     #[test]

@@ -234,7 +234,7 @@ again.
 The bell left of the settings (Notifications) collects what GuitarScore has to say. Errors and warnings
 (a file that cannot be read, a save that failed) open its list by themselves; results (the
 bars a sync placed) and a newer release found by the daily check only put a count on the
-bell, red when an error is among them. The list keeps the last 50; Clear all forgets them.
+bell, red when an unread error is among them. What the window showed counts as read once it closes; its Unread tab shows the others, the dot beside a notification marks it read or unread, and its bin removes it. The window keeps the last 50; Clear read and Clear all remove more at once.
 
 ## Log and crash reports (desktop)
 
