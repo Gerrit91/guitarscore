@@ -10,10 +10,7 @@ pub(crate) mod part_configuration;
 pub(crate) mod stylesheet;
 mod write;
 
-use std::io::Cursor;
-
 use quick_xml::de::from_str;
-use zip::ZipArchive;
 
 use crate::io::error::GpResult;
 use crate::io::gpif::Gpif;
@@ -36,11 +33,7 @@ const ENTRY_BLOCKS: usize = 0x94;
 /// The longest file name in a directory entry.
 const ENTRY_NAME_LENGTH: usize = 127;
 
-/// GuitarScore addition: reads at most [`MAX_UNPACKED_BYTES`], failing beyond that.
-fn read_limited(reader: impl std::io::Read, what: &str) -> Result<Vec<u8>, String> {
-    read_limited_to(reader, what, MAX_UNPACKED_BYTES)
-}
-
+#[cfg(test)]
 fn read_limited_to(
     reader: impl std::io::Read,
     what: &str,
@@ -62,28 +55,41 @@ fn read_limited_to(
 /// GuitarScore addition: the per-track display flags in `Content/PartConfiguration`, if the
 /// archive has a readable one.
 pub(crate) fn read_gp_track_flags(data: &[u8]) -> Option<Vec<u8>> {
-    let mut zip = ZipArchive::new(Cursor::new(data)).ok()?;
-    let file = zip.by_name(part_configuration::PART_CONFIGURATION).ok()?;
-    let bytes = read_limited(file, "PartConfiguration").ok()?;
+    let mut archive = crate::io::archive::open(data, "GP7 file").ok()?;
+    let bytes = crate::io::archive::read(
+        &mut archive,
+        part_configuration::PART_CONFIGURATION,
+        MAX_UNPACKED_BYTES as u64,
+        "PartConfiguration",
+    )
+    .ok()??;
     part_configuration::read_track_flags(&bytes)
 }
 
 /// GuitarScore addition: the bytes of `Content/LayoutConfiguration`, if the archive has
 /// one.
 pub(crate) fn read_gp_layout_configuration(data: &[u8]) -> Option<Vec<u8>> {
-    let mut zip = ZipArchive::new(Cursor::new(data)).ok()?;
-    let file = zip
-        .by_name(layout_configuration::LAYOUT_CONFIGURATION)
-        .ok()?;
-    read_limited(file, "LayoutConfiguration").ok()
+    let mut archive = crate::io::archive::open(data, "GP7 file").ok()?;
+    crate::io::archive::read(
+        &mut archive,
+        layout_configuration::LAYOUT_CONFIGURATION,
+        MAX_UNPACKED_BYTES as u64,
+        "LayoutConfiguration",
+    )
+    .ok()?
 }
 
 /// GuitarScore addition: the style sheet in `Content/BinaryStylesheet`, if the archive has
 /// a readable one.
 pub(crate) fn read_gp_stylesheet(data: &[u8]) -> Option<crate::model::page::Stylesheet> {
-    let mut zip = ZipArchive::new(Cursor::new(data)).ok()?;
-    let file = zip.by_name(stylesheet::STYLESHEET).ok()?;
-    let bytes = read_limited(file, "BinaryStylesheet").ok()?;
+    let mut archive = crate::io::archive::open(data, "GP7 file").ok()?;
+    let bytes = crate::io::archive::read(
+        &mut archive,
+        stylesheet::STYLESHEET,
+        MAX_UNPACKED_BYTES as u64,
+        "BinaryStylesheet",
+    )
+    .ok()??;
     stylesheet::read(&bytes)
 }
 
@@ -93,13 +99,18 @@ pub(crate) fn read_gp_stylesheet(data: &[u8]) -> Option<crate::model::page::Styl
 type EmbeddedAudio = (String, Vec<u8>);
 
 pub(crate) fn read_gp_with_audio(data: &[u8]) -> GpResult<(Gpif, Option<EmbeddedAudio>)> {
-    let mut zip = ZipArchive::new(Cursor::new(data)).map_err(|e| format!("Zip error: {e}"))?;
-    let file = zip
-        .by_name("Content/score.gpif")
-        .map_err(|e| format!("Could not find score.gpif: {e}"))?;
-    // GuitarScore fix: bounded read (was `read_to_string` without a limit).
-    let contents = String::from_utf8(read_limited(file, "score.gpif")?)
-        .map_err(|e| format!("UTF-8 error in score.gpif: {e}"))?;
+    let mut archive = crate::io::archive::open(data, "GP7 file")?;
+    let contents = match crate::io::archive::read(
+        &mut archive,
+        "Content/score.gpif",
+        MAX_UNPACKED_BYTES as u64,
+        "score.gpif",
+    )? {
+        Some(bytes) => {
+            String::from_utf8(bytes).map_err(|e| format!("UTF-8 error in score.gpif: {e}"))?
+        }
+        None => return Err("Could not find score.gpif".to_owned().into()),
+    };
     let gpif: Gpif = from_str(&contents).map_err(|e| format!("XML Parse error: {e}"))?;
     let mut gpif = gpif;
     // GuitarScore addition: keep each track's `<Sounds>` and `<AudioEngineState>`
@@ -111,31 +122,31 @@ pub(crate) fn read_gp_with_audio(data: &[u8]) -> GpResult<(Gpif, Option<Embedded
     gpif.backing_track_raw = sections.backing_track;
     gpif.staff_libraries = crate::io::gpif::capture_staff_libraries(&contents);
 
-    // Embedded backing track: first audio asset under Content/Assets/.
-    // (zip entries can only be read once, so re-open the archive.)
-    let mut audio: Option<(String, Vec<u8>)> = None;
-    if let Ok(mut zip) = ZipArchive::new(Cursor::new(data)) {
-        for i in 0..zip.len() {
-            let Ok(entry) = zip.by_index(i) else {
-                continue;
-            };
-            let Ok(name) = entry.name().map(|name| name.into_owned()) else {
-                continue;
-            };
-            if name.starts_with("Content/Assets/")
-                && [".mp3", ".ogg", ".wav", ".m4a", ".flac"]
-                    .iter()
-                    .any(|extension| name.to_ascii_lowercase().ends_with(extension))
-            {
-                // GuitarScore fix: bounded read (was `read_to_end` without a limit).
-                if let Ok(buf) = read_limited(entry, "embedded audio") {
-                    audio = Some((name, buf));
-                }
-                break;
-            }
-        }
+    // Embedded backing track: the first audio asset under Content/Assets/.
+    let audio_name = archive
+        .names()
+        .find(|name| is_audio_asset(name))
+        .map(std::borrow::Cow::into_owned);
+    let mut audio: Option<EmbeddedAudio> = None;
+    if let Some(name) = audio_name
+        && let Ok(Some(buf)) = crate::io::archive::read(
+            &mut archive,
+            &name,
+            MAX_UNPACKED_BYTES as u64,
+            "embedded audio",
+        )
+    {
+        audio = Some((name, buf));
     }
     Ok((gpif, audio))
+}
+
+/// Whether `name` is a backing-track audio file under `Content/Assets/`.
+fn is_audio_asset(name: &str) -> bool {
+    name.starts_with("Content/Assets/")
+        && [".mp3", ".ogg", ".wav", ".m4a", ".flac"]
+            .iter()
+            .any(|extension| name.to_ascii_lowercase().ends_with(extension))
 }
 
 /// Bit-level reader for BCFZ decompression. Reads bits MSB-first within each byte; past
@@ -432,5 +443,34 @@ mod limit_tests {
         let disk = pack_bcfs("other.xml", b"<x/>").unwrap();
         let err = read_gpx(&disk).unwrap_err().to_string();
         assert!(err.contains("score.gpif not found"), "{err}");
+    }
+
+    /// `zip` keeps one of two entries with the same name without saying which, so a GP7 file
+    /// that has two is refused instead of read as one of them (M26, `craft-zip`). Written
+    /// with a distinct name of the same length and then renamed in place, since `zip` refuses
+    /// to write the duplicate itself.
+    #[test]
+    fn an_archive_with_two_entries_of_one_name_is_refused() {
+        use std::io::Write as _;
+
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let options = zip::write::SimpleFileOptions::default();
+        for name in ["Content/score.gpif", "Content/score.gpiX"] {
+            zip.start_file(name, options).unwrap();
+            zip.write_all(b"<GPIF></GPIF>").unwrap();
+        }
+        let mut bytes = zip.finish().unwrap().into_inner();
+        let from = b"Content/score.gpiX";
+        let to = b"Content/score.gpif";
+        for window in 0..=bytes.len().saturating_sub(from.len()) {
+            if bytes.get(window..window.saturating_add(from.len())) == Some(from.as_slice()) {
+                bytes
+                    .get_mut(window..window.saturating_add(to.len()))
+                    .unwrap_or_default()
+                    .copy_from_slice(to);
+            }
+        }
+        let err = read_gp_with_audio(&bytes).unwrap_err().to_string();
+        assert!(err.contains("two entries"), "{err}");
     }
 }

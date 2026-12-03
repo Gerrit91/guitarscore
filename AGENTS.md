@@ -141,7 +141,7 @@ Dependency restrictions enforced by the layers check: only `gscore-app` may use 
 4. **Theming from day one.** Light and dark palettes defined once. Icons are monochrome SVG recolored by the theme. (Black icons on a dark theme are unusable; do not ship that.)
 5. **The UI is thin and data-driven.** UI state is plain serializable data, so it can be saved, restored after a crash, and inspected by tests. All actions go through commands; UI code never mutates the model directly.
 6. **Every edit is a command.** Commands have an id, label, `enabled`, parameters, `apply`, and `undo`. They power undo/redo, the recovery journal, the keymap, the CLI, and the `panic_hunt` test.
-7. **Keymap is data.** Keys map to *command ids* via a config file (names in section 7). **A binding means a typed character, not a physical key position.** Letters, digits, and symbols are bound by the character the user's layout produces (for example `"c"`, `"+"`, `"5"`); non-character keys (arrows, Enter, Tab, Backspace, Escape, F-keys) are bound by name; modifiers combine with either. Rules:
+7. **Keymap is data.** Keys map to *command ids*: a built-in keymap (names in section 7) and the user's overrides in the settings, kept by `craft-keymap` (M26). **A binding means a typed character, not a physical key position.** Letters, digits, and symbols are bound by the character the user's layout produces (for example `C`, `+`, `5`); non-character keys (arrows, Enter, Tab, Backspace, Escape, F-keys) are bound by name; modifiers combine with either. One exception (maintainer, 2026-12-03): a digit-row key that types no digit (AZERTY's `&é"'(` row) enters its position's digit, unless what it types is bound itself (AZERTY `-`). Rules:
    - Use the logical key or text events the GUI toolkit provides; verify how egui reports them (it may offer both logical and physical key information).
    - Test the keymap on QWERTY, QWERTZ, and AZERTY layouts, including characters that need Shift or AltGr (on some layouts `+`, `-`, or even digits need Shift; fret entry must still work, and the numpad is an alternative).
    - Dead keys and IME composition must never be interpreted as commands; in note-entry mode ignore composition events.
@@ -489,6 +489,20 @@ commands. Details of every step are in `docs/devlog.md`; known shortfalls in
     app (development builds only; refused in a release build), `gscore-cli control` and
     `gscore-cli mcp`. Audio is the app's offline render of the bars (the same engine and
     settings), not a loopback recording of the device; no synthetic clicks or keys yet.
+  - *Re-evaluated 2026-12-03* from craft-libs' source (`docs/craft-libs.md`): its UI crates
+    are on egui 0.37 now, but on the fork `storytold/egui` (28 patches) that an app must
+    patch in too. Open (maintainer): adopt `craft-dialogs` + `craft-platform` (no egui;
+    main-thread dialogs for macOS, "changed on disk" before Save, owner-only token file on
+    Windows), synthetic input and named controls in our channel, and whether to move to
+    the fork. Accepted 2026-12-03 (all points, settings first, then keymap; MIDI import
+    added). `craft-settings` done: `config.toml`, imported from `settings.json`,
+    `GUITARSCORE_CONFIG_DIR`. `craft-keymap` done: chords per platform, step entry as a
+    context, digits by position, shortcuts in `config.toml` (old keymap file imported).
+  - *Closed 2026-12-03* (branch `m26-craft-libs`): dialogs, platform, atomic saves, zip,
+    testkit, MIDI import, synthetic input with `ui.find` (no fork needed), browser save and
+    export dialogs, and gate/tremolo/phaser/flanger blocks. Decided: stay on crates.io
+    egui; ⌘Q on macOS left as a known gap. What the maintainer still tries by hand:
+    `docs/handoff-craft-libs.md`, "M26 closed".
 
 - **M27: Play along with a recording or a video** (maintainer, 2026-11-29; written down, not
   scheduled). Align the tab's playback to an audio file or a YouTube video, as alphaTab
@@ -515,6 +529,11 @@ commands. Details of every step are in `docs/devlog.md`; known shortfalls in
     (with repeat pass) retiming playback, no count-in while linked. No media playback, sync
     editor or browser integration yet. Maintainer decisions: no new decoder dependency (WAV/Ogg first), YouTube is
     media-only. Continuation and acceptance checks: `docs/handoff-m27.md`.
+  - *Desktop steps 1-3 done 2026-12-03* (merged): recordings decoded with craft-audio and
+    played at practice speed, automatic sync (approved by ear), the sync strip and the
+    recording in the grid's Master row, markers chosen, moved and pinned with the keyboard
+    or a double-click, a GP8 file's own backing track and sync points opened and saved, a
+    linked recording embedded in the saved file (`docs/play-along.md`). Open: step 4 (browser, YouTube), `cargo xtask ci` and corpus.
   - **Done when:** the maintainer opens a band song with its recording, places a few markers,
     and the cursor and the tab's playback stay with the recording from start to end, also
     at 75 % speed.

@@ -14,7 +14,7 @@ mod common;
 
 use gscore_layout::{DrawOp, Fonts, LayoutCache, LayoutOptions, PAGE_GAP, Rect, layout_track};
 use gscore_model::TrackIndex;
-use gscore_model::testing::{self, GUITAR_6};
+use gscore_model::testing::{self, GUITAR_6, TestNote};
 
 fn paged() -> LayoutOptions {
     LayoutOptions::default().on_pages()
@@ -33,6 +33,29 @@ fn page_numbers(ops: &[DrawOp]) -> Vec<String> {
             _ => None,
         })
         .collect()
+}
+
+/// A very high note stands above its staff with ledger lines: the system (and so the page)
+/// must make room for it above the staff, or the note runs into the header, a row of marks
+/// or the system before.
+#[test]
+fn a_high_note_above_the_top_staff_takes_its_room() {
+    let fonts = Fonts::bundled().unwrap();
+    let options = LayoutOptions::default();
+    let layout = |fret: u8| {
+        let song = testing::song_with_notes(&[(4, &[TestNote::new(1, fret)])]).unwrap();
+        layout_track(&song, TrackIndex::new(0), &options, &fonts).unwrap()
+    };
+    // A note just above the staff (F4) needs no more room than the staff itself; E8, 48
+    // frets up, stands ten staff spaces above it.
+    let low = layout(1);
+    let high = layout(48);
+    assert!(
+        high.height > low.height + 5.0,
+        "the system grew from {} to {}",
+        low.height,
+        high.height
+    );
 }
 
 #[test]

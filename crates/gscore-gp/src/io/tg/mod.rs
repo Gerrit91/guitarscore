@@ -14,8 +14,6 @@
 //! shape or the surrounding beats, and what cannot be represented is reported by the
 //! normal save comparison rather than silently invented.
 
-use std::io::Read as _;
-
 use xml::*;
 
 use crate::io::{GpError, GpResult, Song};
@@ -56,21 +54,32 @@ impl Song {
 /// The `content.xml` of `data`, checking the zip's `version.txt` and the XML size.
 fn content(data: &[u8]) -> GpResult<String> {
     if data.starts_with(b"PK\x03\x04") {
-        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(data))
-            .map_err(|e| format!("TuxGuitar zip: {e}"))?;
+        let mut archive = crate::io::archive::open(data, "TuxGuitar zip")?;
         // TuxGuitar requires exactly its two files; an extra entry makes the archive
         // invalid there too (its own tests have `invalidContent` files that only add one).
-        if zip.len() != 2 {
+        if archive.len() != 2 {
             return Err(format!(
                 "a TuxGuitar file holds exactly version.txt and content.xml; this archive has {} entries",
-                zip.len()
+                archive.len()
             )
             .into());
         }
-        let version = read_entry(&mut zip, "version.txt")?;
+        let version = crate::io::archive::read(
+            &mut archive,
+            "version.txt",
+            MAX_CONTENT_BYTES as u64,
+            "TuxGuitar version.txt",
+        )?
+        .ok_or_else(|| "TuxGuitar file has no version.txt".to_owned())?;
         let version = String::from_utf8_lossy(&version);
         check_version(&version)?;
-        let xml = read_entry(&mut zip, "content.xml")?;
+        let xml = crate::io::archive::read(
+            &mut archive,
+            "content.xml",
+            MAX_CONTENT_BYTES as u64,
+            "TuxGuitar content.xml",
+        )?
+        .ok_or_else(|| "TuxGuitar file has no content.xml".to_owned())?;
         return String::from_utf8(xml)
             .map_err(|e| format!("TuxGuitar content.xml is not UTF-8: {e}").into());
     }
@@ -82,26 +91,6 @@ fn content(data: &[u8]) -> GpResult<String> {
             .into());
     }
     Ok(text.to_owned())
-}
-
-/// Reads one zip entry, bounded so a hostile archive cannot make us allocate forever.
-fn read_entry(zip: &mut zip::ZipArchive<std::io::Cursor<&[u8]>>, name: &str) -> GpResult<Vec<u8>> {
-    let entry = zip
-        .by_name(name)
-        .map_err(|_| format!("TuxGuitar file has no {name}"))?;
-    let mut bytes = Vec::new();
-    entry
-        .take(
-            u64::try_from(MAX_CONTENT_BYTES)
-                .unwrap_or(u64::MAX)
-                .saturating_add(1),
-        )
-        .read_to_end(&mut bytes)
-        .map_err(|e| format!("TuxGuitar {name}: {e}"))?;
-    if bytes.len() > MAX_CONTENT_BYTES {
-        return Err(format!("TuxGuitar {name} is larger than {MAX_CONTENT_BYTES} bytes").into());
-    }
-    Ok(bytes)
 }
 
 /// Refuses a file from an incompatible major version; a newer 2.x is read (its extra

@@ -168,63 +168,53 @@ pub(crate) fn write_gpx_bytes(song: &crate::io::Song) -> GpResult<Vec<u8>> {
 /// Serialize a `Song` to GP7+ (.gp) bytes (ZIP archive with `Content/score.gpif`).
 pub(crate) fn write_gp_bytes(song: &crate::io::Song) -> GpResult<Vec<u8>> {
     use crate::io::gpif_export::SongGpifExportOps;
-    use std::io::Write as _;
-    use zip::write::SimpleFileOptions;
+    use craft_zip::Compression;
 
     let xml = gp7_gpif(&song.write_gpif_xml()?, song.gpif_audio_tracks.as_deref())?;
-    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-    // Every entry dated 1980-01-01 (ZIP's earliest date), as Guitar Pro's own archives
-    // carry no date either: the same song saves to the same bytes. With the clock's time,
-    // two saves a moment apart differed whenever a 2-second step fell between them.
-    let options = SimpleFileOptions::default()
-        .compression_method(zip::CompressionMethod::Deflated)
-        .last_modified_time(zip::DateTime::default());
+    // `craft-zip` dates every entry 1980-01-01 (ZIP's earliest date), as Guitar Pro's own
+    // archives carry no date either: the same song saves to the same bytes, whatever the
+    // clock says. It also refuses a name the archive already has, which `zip` would keep
+    // twice.
+    let mut zip = craft_zip::Writer::new();
     // GuitarScore addition: the `Content/` folder entry, as Guitar Pro's own archives have.
-    zip.add_directory("Content/", options)
+    zip.add_directory("Content/")
         .map_err(|e| format!("Zip write error: {e}"))?;
-    zip.start_file("Content/score.gpif", options)
-        .map_err(|e| format!("Zip write error: {e}"))?;
-    zip.write_all(xml.as_bytes())
-        .map_err(|e| format!("Zip data write error: {e}"))?;
+    let mut add = |name: &str, bytes: &[u8]| -> GpResult<()> {
+        zip.add(name, bytes, Compression::Deflated)
+            .map_err(|e| format!("Zip write error: {e}").into())
+    };
+    add("Content/score.gpif", xml.as_bytes())?;
     // GuitarScore addition: which staves each track shows.
-    zip.start_file(super::part_configuration::PART_CONFIGURATION, options)
-        .map_err(|e| format!("Zip write error: {e}"))?;
-    zip.write_all(&super::part_configuration::write(&song.tracks))
-        .map_err(|e| format!("Zip data write error: {e}"))?;
+    add(
+        super::part_configuration::PART_CONFIGURATION,
+        &super::part_configuration::write(&song.tracks),
+    )?;
     // GuitarScore addition: which tracks are shown when all are shown together.
-    zip.start_file(super::layout_configuration::LAYOUT_CONFIGURATION, options)
-        .map_err(|e| format!("Zip write error: {e}"))?;
-    zip.write_all(&super::layout_configuration::write(
-        song.layout_configuration.as_ref(),
-        &song.tracks,
-    ))
-    .map_err(|e| format!("Zip data write error: {e}"))?;
+    add(
+        super::layout_configuration::LAYOUT_CONFIGURATION,
+        &super::layout_configuration::write(song.layout_configuration.as_ref(), &song.tracks),
+    )?;
     // GuitarScore addition: the page setup, in the file's own style sheet when it had one.
     if let Some(sheet) = super::stylesheet::for_saving(song.stylesheet.as_ref(), &song.page_setup) {
-        zip.start_file(super::stylesheet::STYLESHEET, options)
-            .map_err(|e| format!("Zip write error: {e}"))?;
-        zip.write_all(&super::stylesheet::write(&sheet))
-            .map_err(|e| format!("Zip data write error: {e}"))?;
+        add(
+            super::stylesheet::STYLESHEET,
+            &super::stylesheet::write(&sheet),
+        )?;
     }
     // GuitarScore addition: the embedded backing-track audio, written back to the path
     // their `<Assets>` entry names (checked, so a hostile file cannot escape `Content/`).
     if let (Some(bytes), Some(path)) = (&song.backing_track_audio, &song.backing_track_audio_path)
         && let Some(path) = safe_asset_path(path)
     {
-        zip.start_file(path, options)
-            .map_err(|e| format!("Zip write error: {e}"))?;
-        zip.write_all(bytes)
-            .map_err(|e| format!("Zip data write error: {e}"))?;
+        add(path, bytes)?;
     }
     // GuitarScore addition: the container's version. Guitar Pro refuses an archive without
     // it ("Failed to open file"), whatever the score inside (checked with Guitar Pro 7,
     // 2026-11-18).
-    zip.start_file(GP_VERSION_FILE, options)
-        .map_err(|e| format!("Zip write error: {e}"))?;
-    zip.write_all(GP_VERSION.as_bytes())
-        .map_err(|e| format!("Zip data write error: {e}"))?;
-    let cursor = zip.finish().map_err(|e| format!("Zip finish error: {e}"))?;
-    Ok(cursor.into_inner())
+    add(GP_VERSION_FILE, GP_VERSION.as_bytes())?;
+    drop(add);
+    zip.finish()
+        .map_err(|e| format!("Zip finish error: {e}").into())
 }
 
 /// GuitarScore addition: the score as Guitar Pro 7 writes it into a `.gp` archive: the
@@ -238,9 +228,9 @@ fn gp7_gpif(xml: &str, audio_tracks: Option<&str>) -> GpResult<String> {
          <GPRevision required=\"12021\" recommended=\"12023\">12025</GPRevision>\
          <Encoding><EncodingDescription>GP7</EncodingDescription></Encoding>"
     );
-    // Insert the header after `<GPIF>` and the audio tracks after `</MasterTrack>` (the
-    // first `<Tracks>` in the document is the one inside `<MasterTrack>`, not the score's,
-    // so it cannot be used as the insertion point).
+    // Insert the header after `<GPIF>` and the audio tracks after `</MasterTrack>` and its
+    // backing track (the first `<Tracks>` in the document is the one inside
+    // `<MasterTrack>`, not the score's, so it cannot be used as the insertion point).
     let (Some(root), Some(master_end)) = (
         xml.find("<GPIF>"),
         xml.find("</MasterTrack>")
@@ -251,6 +241,17 @@ fn gp7_gpif(xml: &str, audio_tracks: Option<&str>) -> GpResult<String> {
             .into());
     };
     let after_root = root.saturating_add("<GPIF>".len());
+    // A backing track stays right after the master track, before the audio tracks, as
+    // Guitar Pro 8 writes them.
+    let master_end = xml
+        .get(master_end..)
+        .filter(|rest| rest.starts_with("<BackingTrack>"))
+        .and_then(|rest| rest.find("</BackingTrack>"))
+        .map_or(master_end, |end| {
+            master_end
+                .saturating_add(end)
+                .saturating_add("</BackingTrack>".len())
+        });
     let mut out = String::with_capacity(xml.len().saturating_add(header.len()).saturating_add(32));
     out.push_str(xml.get(..after_root).unwrap_or_default());
     out.push_str(&header);

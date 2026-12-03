@@ -155,6 +155,43 @@ fn a_failed_save_leaves_no_files_and_the_original_untouched() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// Overwriting a file keeps the permissions the person gave it (`craft-atomic` stages
+/// privately and puts the old mode back, which the tap-to-open-and-edit case needs).
+#[cfg(unix)]
+#[test]
+fn an_overwrite_keeps_the_files_permissions() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir = temp_dir("permissions");
+    let target = dir.join("song.gp");
+    save(&song("basic/steel_guitar_dadgad.gp"), &target, gp7()).unwrap();
+    std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o640)).unwrap();
+
+    save(&song("basic/ornaments.gp"), &target, gp7()).unwrap();
+    let mode = std::fs::metadata(&target).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o640);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// A song reached through a symbolic link (a sync folder, a link into a library) is written
+/// through: the link stays a link and the file it names holds the song. Before `craft-atomic`
+/// the save replaced the link with a plain file.
+#[cfg(unix)]
+#[test]
+fn a_save_through_a_symbolic_link_keeps_the_link() {
+    let dir = temp_dir("symlink");
+    let real = dir.join("real.gp");
+    let link = dir.join("song.gp");
+    save(&song("basic/steel_guitar_dadgad.gp"), &real, gp7()).unwrap();
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+
+    save(&song("basic/ornaments.gp"), &link, gp7()).unwrap();
+    let metadata = std::fs::symlink_metadata(&link).unwrap();
+    assert!(metadata.file_type().is_symlink(), "the link stays a link");
+    assert_eq!(read_song(&real).title(), song("basic/ornaments.gp").title());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[test]
 fn mixer_and_track_settings_survive_a_save() {
     let dir = temp_dir("mixer");

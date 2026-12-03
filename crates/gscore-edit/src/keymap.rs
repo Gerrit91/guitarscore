@@ -1,54 +1,71 @@
-//! The keymap: which key runs which action (AGENTS.md section 5, decision 7).
+//! The keymap: which key runs which action (AGENTS.md section 5, decision 7), kept by
+//! `craft-keymap` (M26).
 //!
-//! A binding names a **typed character** (`"+"`, `"5"`, `"z"`), not a key position, so the
-//! same file works on QWERTY, QWERTZ and AZERTY layouts: whatever key produces `+` on the
-//! user's layout makes the note shorter. Keys that type nothing are bound by name (`Left`,
-//! `Insert`, `Space`, `F5`, ...). Modifiers combine with either: `ctrl+z`, `ctrl+Insert`.
+//! A binding is a chord in `craft-keymap`'s text form (`Cmd+Z`, `Shift+G`, `+`, `Left`).
+//! `Cmd` is ⌘ on macOS and Ctrl elsewhere; `Ctrl` is the Mac's Control key. Which chord a
+//! key press means on the user's layout is `craft-keymap`'s [`Layout`]: letters as the
+//! layout types them, **digits as typed, else by the key's position** (AZERTY's unshifted
+//! `&é"'(` row enters frets, and with Shift as typed), punctuation as typed without the Shift it needs (`+` is `+`
+//! on QWERTY and QWERTZ alike).
 //!
-//! Shift is part of a typed character (`+` may need Shift on one layout and not on another),
-//! so it is ignored for characters without Ctrl or Alt. AltGr cannot be bound.
+//! The built-in bindings are [`DEFAULT_KEYMAP`], one per line, `<chord> = <action id>`. The
+//! user's changes are `craft-keymap` [`Overrides`], kept in the settings file.
 //!
-//! The file format is one binding per line, `<key> = <action id>`; `#` starts a comment
-//! line. [`DEFAULT_KEYMAP`] is the built-in keymap in that format.
+//! Step entry (M23) is a context of its own: the actions it alone uses
+//! ([`ActionId::step_entry_only`]) are bound there, and while the mode is on its keys come
+//! before the others. So `A` enters the note A in step entry and an accent otherwise.
 //!
-//! Step entry (M23) has a layer of its own: the actions it alone uses
-//! ([`ActionId::step_entry_only`]) are bound in it, and while the mode is on its keys come
-//! before the others. So `a` enters the note A in step entry and an accent otherwise.
+//! The actions whose key is their parameter (a fret digit, a note's letter) are one command
+//! per value (`enter_fret {"digit":5}`), so each digit is matched by position on its own.
+//! Their keys are fixed.
 
 use std::collections::BTreeMap;
 use std::fmt;
 
-use crate::action::{Action, ActionId, Letter};
+use craft_keymap::{
+    Active, Binding, CommandDef, CommandRef, Lookup, Policy, PressKind, Problem, Scope, Scopes,
+};
+use serde_json::{Value, json};
 
-/// The built-in keymap, in the keymap file format. Keys are the project's (AGENTS.md
-/// section 7); actions without a key there stay unbound.
+pub use craft_keymap::keymap::overrides_list;
+pub use craft_keymap::{
+    Chord, Key as ChordKey, KeyInput, Layout, Matcher, Mods, Overrides, Platform,
+};
+
+use crate::action::{ACTIONS, Action, ActionId, Letter};
+
+/// The step-entry context: its bindings only work, and win, while step entry is on.
+pub const STEP_ENTRY: &str = "StepEntry";
+
+/// The built-in keymap, one binding per line. Keys are the project's (AGENTS.md section 7);
+/// actions without a key there stay unbound.
 pub const DEFAULT_KEYMAP: &str = "\
-# GuitarScore keymap: one binding per line, `<key> = <action id>`.
+# GuitarScore's built-in keymap: one binding per line, `<chord> = <action id>`.
 #
-# A key is a typed character (+, 5, z) or a key name (Left, Right, Up, Down, Home, End,
-# PageUp, PageDown, Insert, Delete, Backspace, Enter, Tab, Escape, Space, F1-F20),
-# optionally with modifiers: ctrl+z, ctrl+Insert, alt+Left. `ctrl` is Cmd on macOS.
-# Shift belongs to the character: bind `+`, not `shift+=`. AltGr cannot be bound.
-# `gscore-cli keymap` lists the action ids.
+# A chord is a key (A-Z, 0-9, + - . , = and other punctuation, Left, Right, Up, Down, Home,
+# End, PageUp, PageDown, Insert, Delete, Backspace, Enter, Tab, Escape, Space, F1-F24,
+# IntlBackslash) with modifiers: Cmd+Z, Shift+G, Alt+Left. Cmd is the Command key on macOS
+# and Ctrl elsewhere. Punctuation is the character typed (+ on QWERTY is Shift+=, on QWERTZ
+# its own key). `gscore-cli keymap` lists the action ids.
 
 Left = cursor_left
 Right = cursor_right
 Up = cursor_up_string
 Down = cursor_down_string
-shift+Left = select_left
-shift+Right = select_right
-shift+Up = select_line_up
-shift+Down = select_line_down
+Shift+Left = select_left
+Shift+Right = select_right
+Shift+Up = select_line_up
+Shift+Down = select_line_down
 Home = cursor_measure_start
 End = cursor_measure_end
-shift+Home = select_home
-shift+End = select_end
-ctrl+Home = cursor_home
-ctrl+End = cursor_end
-ctrl+Left = previous_measure
-ctrl+Right = next_measure
-ctrl+shift+Left = select_home
-ctrl+shift+Right = select_end
+Shift+Home = select_home
+Shift+End = select_end
+Cmd+Home = cursor_home
+Cmd+End = cursor_end
+Cmd+Left = previous_measure
+Cmd+Right = next_measure
+Cmd+Shift+Left = select_home
+Cmd+Shift+Right = select_end
 
 0 = enter_fret
 1 = enter_fret
@@ -60,332 +77,138 @@ ctrl+shift+Right = select_end
 7 = enter_fret
 8 = enter_fret
 9 = enter_fret
+# With Shift too: AZERTY types the digits with Shift (and without, by the key's position).
+Shift+0 = enter_fret
+Shift+1 = enter_fret
+Shift+2 = enter_fret
+Shift+3 = enter_fret
+Shift+4 = enter_fret
+Shift+5 = enter_fret
+Shift+6 = enter_fret
+Shift+7 = enter_fret
+Shift+8 = enter_fret
+Shift+9 = enter_fret
 
 + = duration_shorter
 - = duration_longer
 
 Insert = insert_beat
 Delete = delete
-ctrl+Insert = insert_measure
-ctrl+Delete = delete_measure
+Cmd+Insert = insert_measure
+Cmd+Delete = delete_measure
 
-ctrl+a = select_all
-ctrl+c = copy
-ctrl+shift+c = copy_all_tracks
-ctrl+x = cut
-ctrl+v = paste
-ctrl+shift+v = paste_around
-ctrl+shift+Insert = paste_around
-ctrl+z = undo
-ctrl+y = redo
+Cmd+A = select_all
+Cmd+C = copy
+Cmd+Shift+C = copy_all_tracks
+Cmd+X = cut
+Cmd+V = paste
+Cmd+Shift+V = paste_around
+Cmd+Shift+Insert = paste_around
+Cmd+Z = undo
+Cmd+Y = redo
 
 Space = play_pause
-ctrl+s = save
-ctrl+shift+s = save_as
-ctrl+n = new_song
-ctrl+o = open_file
-ctrl+, = open_settings
-ctrl+w = close_tab
-ctrl+q = quit
-H = show_history
-N = toggle_step_entry
+Cmd+S = save
+Cmd+Shift+S = save_as
+Cmd+N = new_song
+Cmd+O = open_file
+Cmd+, = open_settings
+Cmd+W = close_tab
+Cmd+Q = quit
+Shift+H = show_history
+Shift+N = toggle_step_entry
 
 # Palette: note values, rest and tie, techniques.
-ctrl+1 = note_whole
-ctrl+2 = note_half
-ctrl+3 = note_quarter
-ctrl+4 = note_eighth
-ctrl+5 = note_sixteenth
-ctrl+6 = note_thirty_second
-ctrl+7 = note_sixty_fourth
+Cmd+1 = note_whole
+Cmd+2 = note_half
+Cmd+3 = note_quarter
+Cmd+4 = note_eighth
+Cmd+5 = note_sixteenth
+Cmd+6 = note_thirty_second
+Cmd+7 = note_sixty_fourth
 . = toggle_dot
-r = make_rest
-l = toggle_tie
-x = toggle_dead_note
-g = toggle_ghost_note
-G = grace_note
-h = toggle_hammer
-s = toggle_shift_slide
-S = toggle_legato_slide
-b = toggle_bend
-v = toggle_vibrato
-V = toggle_wide_vibrato
-a = toggle_accent
-A = toggle_heavy_accent
-p = toggle_palm_mute
-i = toggle_let_ring
-n = toggle_natural_harmonic
-d = toggle_pick_down
-u = toggle_pick_up
-D = toggle_brush_down
-U = toggle_brush_up
-t = edit_beat_text
-L = edit_lyrics
-T = toggle_tapping
-< = toggle_fade_in
-w = toggle_whammy
+R = make_rest
+L = toggle_tie
+X = toggle_dead_note
+G = toggle_ghost_note
+Shift+G = grace_note
+H = toggle_hammer
+S = toggle_shift_slide
+Shift+S = toggle_legato_slide
+B = toggle_bend
+V = toggle_vibrato
+Shift+V = toggle_wide_vibrato
+A = toggle_accent
+Shift+A = toggle_heavy_accent
+P = toggle_palm_mute
+I = toggle_let_ring
+N = toggle_natural_harmonic
+D = toggle_pick_down
+U = toggle_pick_up
+Shift+D = toggle_brush_down
+Shift+U = toggle_brush_up
+T = edit_beat_text
+Shift+L = edit_lyrics
+Shift+T = toggle_tapping
+# `<`: its own key on ISO keyboards, Shift+, on US ones.
+IntlBackslash = toggle_fade_in
+Shift+, = toggle_fade_in
+W = toggle_whammy
 
-ctrl+= = zoom_in
-ctrl++ = zoom_in
-ctrl+- = zoom_out
-ctrl+0 = zoom_reset
+Cmd++ = zoom_in
+Cmd+= = zoom_in
+Cmd+- = zoom_out
+Cmd+0 = zoom_reset
 PageUp = scroll_page_up
 PageDown = scroll_page_down
 F11 = toggle_fullscreen
 F3 = toggle_mixer
 F2 = toggle_practice_view
 
-# Step entry: these keys only work while it is on (N switches it on and off).
-# Letters enter notes by name, capitals add them to the chord entered last, alt+digit
+# Step entry: these keys only work while it is on (Shift+N switches it on and off).
+# Letters enter notes by name, with Shift they add them to the chord entered last, Alt+digit
 # types a fret that keeps the beat open for the next note of a chord.
 Escape = leave_step_entry
-c = step_note
-d = step_note
-e = step_note
-f = step_note
-g = step_note
-a = step_note
-b = step_note
-C = step_chord_note
-D = step_chord_note
-E = step_chord_note
-F = step_chord_note
-G = step_chord_note
-A = step_chord_note
-B = step_chord_note
-alt+0 = enter_chord_fret
-alt+1 = enter_chord_fret
-alt+2 = enter_chord_fret
-alt+3 = enter_chord_fret
-alt+4 = enter_chord_fret
-alt+5 = enter_chord_fret
-alt+6 = enter_chord_fret
-alt+7 = enter_chord_fret
-alt+8 = enter_chord_fret
-alt+9 = enter_chord_fret
-r = step_rest
-alt+Up = step_semitone_up
-alt+Down = step_semitone_down
-ctrl+Up = step_octave_up
-ctrl+Down = step_octave_down
-ctrl+shift+Up = step_string_up
-ctrl+shift+Down = step_string_down
+C = step_note
+D = step_note
+E = step_note
+F = step_note
+G = step_note
+A = step_note
+B = step_note
+Shift+C = step_chord_note
+Shift+D = step_chord_note
+Shift+E = step_chord_note
+Shift+F = step_chord_note
+Shift+G = step_chord_note
+Shift+A = step_chord_note
+Shift+B = step_chord_note
+Alt+0 = enter_chord_fret
+Alt+1 = enter_chord_fret
+Alt+2 = enter_chord_fret
+Alt+3 = enter_chord_fret
+Alt+4 = enter_chord_fret
+Alt+5 = enter_chord_fret
+Alt+6 = enter_chord_fret
+Alt+7 = enter_chord_fret
+Alt+8 = enter_chord_fret
+Alt+9 = enter_chord_fret
+R = step_rest
+Alt+Up = step_semitone_up
+Alt+Down = step_semitone_down
+Cmd+Up = step_octave_up
+Cmd+Down = step_octave_down
+Cmd+Shift+Up = step_string_up
+Cmd+Shift+Down = step_string_down
 ";
 
-/// A key that types nothing, bound by name.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum NamedKey {
-    /// Arrow left.
-    Left,
-    /// Arrow right.
-    Right,
-    /// Arrow up.
-    Up,
-    /// Arrow down.
-    Down,
-    /// Home.
-    Home,
-    /// End.
-    End,
-    /// Page up.
-    PageUp,
-    /// Page down.
-    PageDown,
-    /// Insert.
-    Insert,
-    /// Delete.
-    Delete,
-    /// Backspace.
-    Backspace,
-    /// Enter (Return).
-    Enter,
-    /// Tab.
-    Tab,
-    /// Escape.
-    Escape,
-    /// The space bar (a key name, so typing a space in a text field is never a command).
-    Space,
-    /// A function key, F1 to F20.
-    F(u8),
-}
+/// The note letters, in the order the catalog lists them.
+const LETTERS: [char; 7] = ['c', 'd', 'e', 'f', 'g', 'a', 'b'];
 
-/// Names of the [`NamedKey`]s other than function keys, as the keymap file writes them.
-const NAMES: &[(&str, NamedKey)] = &[
-    ("Left", NamedKey::Left),
-    ("Right", NamedKey::Right),
-    ("Up", NamedKey::Up),
-    ("Down", NamedKey::Down),
-    ("Home", NamedKey::Home),
-    ("End", NamedKey::End),
-    ("PageUp", NamedKey::PageUp),
-    ("PageDown", NamedKey::PageDown),
-    ("Insert", NamedKey::Insert),
-    ("Delete", NamedKey::Delete),
-    ("Backspace", NamedKey::Backspace),
-    ("Enter", NamedKey::Enter),
-    ("Tab", NamedKey::Tab),
-    ("Escape", NamedKey::Escape),
-    ("Space", NamedKey::Space),
-];
+/// The step-entry context as `craft-keymap` reads what is active.
+const STEP_CONTEXTS: &[&str] = &[STEP_ENTRY];
 
-/// Highest function key that can be bound.
-const MAX_FUNCTION_KEY: u8 = 20;
-
-impl NamedKey {
-    /// The key called `name` (case does not matter).
-    pub fn from_name(name: &str) -> Option<NamedKey> {
-        if let Some((_, key)) = NAMES.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)) {
-            return Some(*key);
-        }
-        let number = name.strip_prefix('F').or_else(|| name.strip_prefix('f'))?;
-        let number: u8 = number.parse().ok()?;
-        (1..=MAX_FUNCTION_KEY)
-            .contains(&number)
-            .then_some(NamedKey::F(number))
-    }
-}
-
-impl fmt::Display for NamedKey {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if let NamedKey::F(number) = self {
-            return write!(f, "F{number}");
-        }
-        let name = NAMES
-            .iter()
-            .find(|(_, key)| key == self)
-            .map_or("?", |(name, _)| name);
-        f.write_str(name)
-    }
-}
-
-/// What was pressed: a typed character or a named key.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum Key {
-    /// A character, as the keyboard layout produced it.
-    Char(char),
-    /// A key that types nothing.
-    Named(NamedKey),
-}
-
-/// Modifier keys held with a key. `ctrl` is Cmd on macOS.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct Modifiers {
-    /// Ctrl (Cmd on macOS).
-    pub ctrl: bool,
-    /// Alt (Option on macOS).
-    pub alt: bool,
-    /// Shift.
-    pub shift: bool,
-}
-
-/// A key with its modifiers, normalized so equal presses compare equal (see
-/// [`KeyCombo::new`]).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct KeyCombo {
-    modifiers: Modifiers,
-    key: Key,
-}
-
-impl KeyCombo {
-    /// A key press. For a character without Ctrl or Alt, Shift is dropped: it only chose
-    /// the character. With Ctrl or Alt, letters are compared in lower case (`ctrl+Z` is
-    /// `ctrl+z`) and Shift counts.
-    pub fn new(key: Key, modifiers: Modifiers) -> Self {
-        match key {
-            Key::Char(c) if modifiers.ctrl || modifiers.alt => KeyCombo {
-                // Shift only chose a symbol (`+` needs it on QWERTY); for letters it is a
-                // real modifier (ctrl+Z), even though case is folded.
-                modifiers: Modifiers {
-                    shift: modifiers.shift && c.is_alphanumeric(),
-                    ..modifiers
-                },
-                key: Key::Char(c.to_lowercase().next().unwrap_or(c)),
-            },
-            Key::Char(_) => KeyCombo {
-                modifiers: Modifiers {
-                    shift: false,
-                    ..modifiers
-                },
-                key,
-            },
-            Key::Named(_) => KeyCombo { modifiers, key },
-        }
-    }
-
-    /// A typed character without modifiers.
-    pub fn char(c: char) -> Self {
-        KeyCombo::new(Key::Char(c), Modifiers::default())
-    }
-
-    /// A named key without modifiers.
-    pub fn named(key: NamedKey) -> Self {
-        KeyCombo::new(Key::Named(key), Modifiers::default())
-    }
-
-    /// The key.
-    pub fn key(&self) -> Key {
-        self.key
-    }
-
-    /// Parses `ctrl+z`, `Left`, `+`, `ctrl++`, ...
-    pub fn parse(text: &str) -> Result<Self, String> {
-        let text = text.trim();
-        if text.is_empty() {
-            return Err("no key given".to_owned());
-        }
-        // The key is after the last `+`, except that the key itself may be `+`.
-        let (modifier_text, key_text) = if text == "+" {
-            ("", "+")
-        } else if let Some(rest) = text.strip_suffix("++") {
-            (rest, "+")
-        } else {
-            text.rsplit_once('+').unwrap_or(("", text))
-        };
-        let mut modifiers = Modifiers::default();
-        for name in modifier_text
-            .split('+')
-            .map(str::trim)
-            .filter(|m| !m.is_empty())
-        {
-            match name.to_ascii_lowercase().as_str() {
-                "ctrl" | "control" | "cmd" | "command" => modifiers.ctrl = true,
-                "alt" | "option" => modifiers.alt = true,
-                "shift" => modifiers.shift = true,
-                "altgr" => return Err("AltGr cannot be bound".to_owned()),
-                _ => return Err(format!("unknown modifier `{name}`")),
-            }
-        }
-        let key_text = key_text.trim();
-        let mut chars = key_text.chars();
-        let key = match (chars.next(), chars.next()) {
-            (Some(c), None) => Key::Char(c),
-            _ => Key::Named(
-                NamedKey::from_name(key_text).ok_or_else(|| format!("unknown key `{key_text}`"))?,
-            ),
-        };
-        Ok(KeyCombo::new(key, modifiers))
-    }
-}
-
-impl fmt::Display for KeyCombo {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.modifiers.ctrl {
-            f.write_str("ctrl+")?;
-        }
-        if self.modifiers.alt {
-            f.write_str("alt+")?;
-        }
-        if self.modifiers.shift {
-            f.write_str("shift+")?;
-        }
-        match self.key {
-            Key::Char(c) => write!(f, "{c}"),
-            Key::Named(key) => write!(f, "{key}"),
-        }
-    }
-}
-
-/// A problem in a keymap file, with its 1-based line.
+/// A problem in a keymap text, with its 1-based line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KeymapError {
     /// The line it is on.
@@ -400,253 +223,583 @@ impl fmt::Display for KeymapError {
     }
 }
 
-/// Keys bound to actions.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// Keys bound to actions: the built-in bindings and the user's [`Overrides`].
+#[derive(Debug, Clone)]
 pub struct Keymap {
-    bindings: BTreeMap<KeyCombo, ActionId>,
-    /// The step-entry layer: [`ActionId::step_entry_only`] actions.
-    step: BTreeMap<KeyCombo, ActionId>,
+    inner: craft_keymap::Keymap,
 }
 
 impl Default for Keymap {
-    /// The built-in keymap ([`DEFAULT_KEYMAP`]).
+    /// The built-in keymap for the platform the app runs on.
     fn default() -> Self {
-        // The built-in text is tested to parse; an empty keymap is the harmless fallback.
-        Keymap::parse(DEFAULT_KEYMAP).unwrap_or_else(|_| Keymap {
-            bindings: BTreeMap::new(),
-            step: BTreeMap::new(),
-        })
+        Keymap::new(Platform::current())
     }
 }
 
-/// Whether `combo` can be one of `action`'s keys, for the actions whose key is their
-/// parameter (a digit or a note's letter). The error says what it needs.
-fn key_fits(action: ActionId, combo: KeyCombo) -> Result<(), String> {
-    let fits = match (action, combo.key) {
-        (ActionId::EnterFret | ActionId::EnterChordFret, Key::Char(c)) => c.is_ascii_digit(),
-        (ActionId::StepNote, Key::Char(c)) => {
-            Letter::from_char(c).is_some() && c.is_ascii_lowercase()
+impl PartialEq for Keymap {
+    /// Two keymaps are equal when they bind the same: same platform, same overrides.
+    fn eq(&self, other: &Keymap) -> bool {
+        self.inner.platform() == other.inner.platform()
+            && self.inner.overrides() == other.inner.overrides()
+    }
+}
+
+/// The value a key gives an action whose key is its parameter: the digit of a fret action,
+/// the letter of a note action. `None` for other actions, and for a key that does not fit.
+fn param_of(action: ActionId, key: ChordKey) -> Option<Value> {
+    match action {
+        ActionId::EnterFret | ActionId::EnterChordFret => {
+            digit_of(key).map(|digit| json!({ "digit": digit }))
         }
-        (ActionId::StepChordNote, Key::Char(c)) => {
-            Letter::from_char(c).is_some() && c.is_ascii_uppercase()
+        ActionId::StepNote | ActionId::StepChordNote => {
+            letter_of(key).map(|letter| json!({ "letter": letter.to_string() }))
         }
-        (action, _) if action.has_fixed_keys() => false,
+        _ => None,
+    }
+}
+
+/// The digit a digit key stands for.
+fn digit_of(key: ChordKey) -> Option<u8> {
+    if !key.is_digit() {
+        return None;
+    }
+    key.name().parse().ok()
+}
+
+/// The note letter (lower case) a letter key stands for.
+fn letter_of(key: ChordKey) -> Option<char> {
+    if !key.is_letter() {
+        return None;
+    }
+    let letter = key.name().chars().next()?.to_ascii_lowercase();
+    Letter::from_char(letter).map(|_| letter)
+}
+
+/// Whether `chord` can be a key of `action`, for the actions whose key is their parameter:
+/// the modifiers each needs and a digit or note letter. The error says what it needs.
+fn chord_fits(action: ActionId, chord: &Chord) -> Result<(), String> {
+    let mods = chord.mods;
+    let plain = !mods.cmd && !mods.ctrl && !mods.alt;
+    let fits = match action {
+        ActionId::EnterFret => plain && digit_of(chord.key).is_some(),
+        ActionId::EnterChordFret => {
+            mods.alt && !mods.cmd && !mods.ctrl && !mods.shift && digit_of(chord.key).is_some()
+        }
+        ActionId::StepNote => plain && !mods.shift && letter_of(chord.key).is_some(),
+        ActionId::StepChordNote => plain && mods.shift && letter_of(chord.key).is_some(),
         _ => true,
     };
     if fits {
         return Ok(());
     }
     let needs = match action {
-        ActionId::StepNote => "a letter from a to g",
-        ActionId::StepChordNote => "a capital letter from A to G",
+        ActionId::StepNote => "a letter from A to G",
+        ActionId::StepChordNote => "Shift with a letter from A to G",
+        ActionId::EnterChordFret => "Alt with a digit",
         _ => "a digit key",
     };
-    Err(format!("{action} needs {needs}, not `{combo}`"))
+    Err(format!("{action} needs {needs}, not `{chord}`"))
+}
+
+/// The scope `action`'s bindings work in.
+fn home_scope(action: ActionId) -> Scope {
+    if action.step_entry_only() {
+        // A fixed name that `Scope::new` accepts (tested).
+        Scope::new(STEP_ENTRY).unwrap_or_else(Scope::app)
+    } else {
+        Scope::app()
+    }
+}
+
+/// The command a binding of `action` with `key` runs.
+fn command_for(action: ActionId, key: ChordKey) -> CommandRef {
+    match param_of(action, key) {
+        Some(params) => CommandRef::with_params(action.id(), params),
+        None => CommandRef::new(action.id()),
+    }
+}
+
+/// The commands of `action`: one, or one per value of its parameter.
+fn commands_of(action: ActionId) -> Vec<(CommandRef, String)> {
+    let label = action.label();
+    match action {
+        ActionId::EnterFret | ActionId::EnterChordFret => (0..=9u8)
+            .map(|digit| {
+                (
+                    CommandRef::with_params(action.id(), json!({ "digit": digit })),
+                    format!("{label} {digit}"),
+                )
+            })
+            .collect(),
+        ActionId::StepNote | ActionId::StepChordNote => LETTERS
+            .iter()
+            .map(|letter| {
+                (
+                    CommandRef::with_params(action.id(), json!({ "letter": letter.to_string() })),
+                    format!("{label} {}", letter.to_ascii_uppercase()),
+                )
+            })
+            .collect(),
+        _ => vec![(CommandRef::new(action.id()), label.to_owned())],
+    }
+}
+
+/// Reads a keymap text, `<chord> = <action id>` per line (`#` starts a comment). Every
+/// problem is reported with its line.
+fn parse_text(text: &str) -> (Vec<(ActionId, Chord)>, Vec<KeymapError>) {
+    let mut bindings = Vec::new();
+    let mut errors = Vec::new();
+    // The chords bound per layer (the step-entry context or the rest), for the doubles check.
+    let mut seen: BTreeMap<(bool, Chord), ActionId> = BTreeMap::new();
+    for (index, line) in text.lines().enumerate() {
+        let number = index.saturating_add(1);
+        let mut error = |message: String| {
+            errors.push(KeymapError {
+                line: number,
+                message,
+            })
+        };
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        // The last `=` separates chord and action, so `=` itself can be bound.
+        let Some((key, id)) = line.rsplit_once('=') else {
+            error(format!("`{line}` is not `<chord> = <action>`"));
+            continue;
+        };
+        let id = id.trim();
+        let Some(action) = ActionId::from_id(id) else {
+            error(format!("unknown action `{id}`"));
+            continue;
+        };
+        let chord = match Chord::parse(key.trim()) {
+            Ok(chord) => chord,
+            Err(message) => {
+                error(format!("`{}`: {message}", key.trim()));
+                continue;
+            }
+        };
+        if let Err(message) = chord_fits(action, &chord) {
+            error(message);
+            continue;
+        }
+        match seen.get(&(action.step_entry_only(), chord)) {
+            Some(&existing) if existing != action => {
+                error(format!(
+                    "`{chord}` is bound to both {existing} and {action}"
+                ));
+            }
+            _ => {
+                seen.insert((action.step_entry_only(), chord), action);
+                bindings.push((action, chord));
+            }
+        }
+    }
+    (bindings, errors)
+}
+
+/// The catalog: every action with its built-in bindings.
+fn catalog(defaults: &[(ActionId, Chord)]) -> Vec<CommandDef> {
+    let mut catalog = Vec::new();
+    for info in ACTIONS {
+        let action = info.action;
+        for (command, label) in commands_of(action) {
+            let mut def = CommandDef::new(command.clone(), label, home_scope(action));
+            for (_, chord) in defaults.iter().filter(|(bound, chord)| {
+                *bound == action && command_for(action, chord.key) == command
+            }) {
+                def = def.with_default(Binding::new(*chord));
+            }
+            catalog.push(def);
+        }
+    }
+    catalog
+}
+
+/// What `active` is for step entry on or off.
+fn active(step_entry: bool) -> Active<'static> {
+    if step_entry {
+        Active {
+            contexts: STEP_CONTEXTS,
+            ..Active::NONE
+        }
+    } else {
+        Active::NONE
+    }
+}
+
+/// The action a command of the catalog runs.
+fn action_of(command: &CommandRef) -> Option<Action> {
+    let id = ActionId::from_id(&command.id)?;
+    let digit = || {
+        command
+            .params
+            .get("digit")
+            .and_then(Value::as_u64)
+            .and_then(|digit| u8::try_from(digit).ok())
+            .filter(|digit| *digit <= 9)
+    };
+    let letter = || {
+        command
+            .params
+            .get("letter")
+            .and_then(Value::as_str)
+            .and_then(|text| text.chars().next())
+            .and_then(Letter::from_char)
+    };
+    Some(match id {
+        ActionId::EnterFret => Action::Digit(digit()?),
+        ActionId::EnterChordFret => Action::ChordDigit(digit()?),
+        ActionId::StepNote => Action::Note {
+            letter: letter()?,
+            chord: false,
+        },
+        ActionId::StepChordNote => Action::Note {
+            letter: letter()?,
+            chord: true,
+        },
+        id => Action::Plain(id),
+    })
+}
+
+/// A stored override that could not be used, in words.
+fn describe(problem: &Problem) -> String {
+    match problem {
+        Problem::UnknownCommand { key } => format!("unknown action `{key}`"),
+        Problem::BadBinding { key, text, error } => format!("{key}: `{text}`: {error}"),
+        Problem::Reserved { key, text } => {
+            format!("{key}: `{text}` belongs to the operating system")
+        }
+        Problem::UnknownScope { key, text } => format!("{key}: `{text}` names an unknown scope"),
+        Problem::DuplicateKey { key } => format!("{key} is listed twice"),
+        Problem::TooManyCommands { ignored } => format!("{ignored} entries over the limit"),
+        other => format!("{other:?}"),
+    }
 }
 
 impl Keymap {
-    /// Reads a keymap file. Every problem is reported (unknown keys or action ids, a key
-    /// bound twice); the keymap is only returned if there are none.
-    pub fn parse(text: &str) -> Result<Self, Vec<KeymapError>> {
-        let mut bindings = BTreeMap::new();
-        let mut step = BTreeMap::new();
-        let mut errors = Vec::new();
-        for (index, line) in text.lines().enumerate() {
-            let number = index.saturating_add(1);
-            let mut error = |message: String| {
-                errors.push(KeymapError {
-                    line: number,
-                    message,
-                })
-            };
-            let line = line.trim();
-            if line.is_empty() || line.starts_with('#') {
-                continue;
-            }
-            // The last `=` separates key and action, so `=` itself can be bound.
-            let Some((key, id)) = line.rsplit_once('=') else {
-                error(format!("`{line}` is not `<key> = <action>`"));
-                continue;
-            };
-            let id = id.trim();
-            let Some(action) = ActionId::from_id(id) else {
-                error(format!("unknown action `{id}`"));
-                continue;
-            };
-            let combo = match KeyCombo::parse(key) {
-                Ok(combo) => combo,
-                Err(message) => {
-                    error(message);
-                    continue;
-                }
-            };
-            if let Err(message) = key_fits(action, combo) {
-                error(message);
-                continue;
-            }
-            let layer = if action.step_entry_only() {
-                &mut step
-            } else {
-                &mut bindings
-            };
-            match layer.get(&combo) {
-                Some(&existing) if existing != action => {
-                    error(format!(
-                        "`{combo}` is bound to both {existing} and {action}"
-                    ));
-                }
-                _ => {
-                    layer.insert(combo, action);
-                }
-            }
-        }
+    /// The built-in keymap on `platform` (labels, the system's reserved chords).
+    pub fn new(platform: Platform) -> Keymap {
+        // The built-in text is tested to read without problems.
+        let (defaults, _) = parse_text(DEFAULT_KEYMAP);
+        let scopes = Scopes::new().with_context(STEP_ENTRY);
+        let inner = craft_keymap::Keymap::new(catalog(&defaults), scopes, platform)
+            .with_reserved(craft_keymap::reserved::system(platform));
+        Keymap { inner }
+    }
+
+    /// Checks a keymap text in the built-in format: every problem, with its line.
+    pub fn check(text: &str) -> Result<(), Vec<KeymapError>> {
+        let (_, errors) = parse_text(text);
         if errors.is_empty() {
-            Ok(Keymap { bindings, step })
+            Ok(())
         } else {
             Err(errors)
         }
     }
 
-    /// The action `combo` runs outside step entry, if any. A digit bound to `enter_fret`
-    /// enters that digit.
-    pub fn action(&self, combo: KeyCombo) -> Option<Action> {
-        self.action_in(combo, false)
+    /// This keymap with the user's `overrides` applied.
+    pub fn with_overrides(mut self, overrides: Overrides) -> Keymap {
+        self.set_overrides(overrides);
+        self
     }
 
-    /// The action `combo` runs, with step entry on or off: in step entry its own keys come
-    /// first.
-    pub fn action_in(&self, combo: KeyCombo, step_entry: bool) -> Option<Action> {
-        let id = step_entry
-            .then(|| self.step.get(&combo))
-            .flatten()
-            .or_else(|| self.bindings.get(&combo))?;
-        let c = match combo.key {
-            Key::Char(c) => Some(c),
-            Key::Named(_) => None,
-        };
-        let digit = || {
-            c.and_then(|c| c.to_digit(10))
-                .and_then(|d| u8::try_from(d).ok())
-        };
-        let letter = || c.and_then(Letter::from_char);
-        Some(match id {
-            ActionId::EnterFret => Action::Digit(digit()?),
-            ActionId::EnterChordFret => Action::ChordDigit(digit()?),
-            ActionId::StepNote => Action::Note {
-                letter: letter()?,
-                chord: false,
-            },
-            ActionId::StepChordNote => Action::Note {
-                letter: letter()?,
-                chord: true,
-            },
-            id => Action::Plain(*id),
-        })
+    /// Applies the user's `overrides` in place of the current ones.
+    pub fn set_overrides(&mut self, overrides: Overrides) {
+        self.inner.set_overrides(overrides);
     }
 
-    fn layer(&self, action: ActionId) -> &BTreeMap<KeyCombo, ActionId> {
-        if action.step_entry_only() {
-            &self.step
-        } else {
-            &self.bindings
+    /// The user's changes to the built-in bindings, as the settings store them.
+    pub fn overrides(&self) -> &Overrides {
+        self.inner.overrides()
+    }
+
+    /// What is wrong with the stored overrides (unknown actions, chords that do not parse or
+    /// that the system takes); those entries are skipped.
+    pub fn problems(&self) -> Vec<String> {
+        self.inner.problems().iter().map(describe).collect()
+    }
+
+    /// The platform whose keys the keymap shows.
+    pub fn platform(&self) -> Platform {
+        self.inner.platform()
+    }
+
+    /// The action `chord` runs, with step entry on or off (its keys win while it is on).
+    pub fn action_in(&self, chord: &Chord, step_entry: bool) -> Option<Action> {
+        match self.inner.lookup(chord, false, &active(step_entry)) {
+            Lookup::Run(command) => action_of(&command),
+            Lookup::Cycle(commands) => commands.first().and_then(action_of),
+            _ => None,
         }
     }
 
-    fn layer_mut(&mut self, action: ActionId) -> &mut BTreeMap<KeyCombo, ActionId> {
-        if action.step_entry_only() {
-            &mut self.step
-        } else {
-            &mut self.bindings
-        }
+    /// The action `chord` runs outside step entry.
+    pub fn action(&self, chord: &Chord) -> Option<Action> {
+        self.action_in(chord, false)
     }
 
-    /// The other action that `combo` runs where `action` would (in the same layer), if
-    /// any: what binding `combo` to `action` takes the key from.
-    pub fn conflict(&self, action: ActionId, combo: KeyCombo) -> Option<ActionId> {
-        self.layer(action)
-            .get(&combo)
-            .copied()
-            .filter(|other| *other != action)
+    /// The action a key press runs on the user's layout, with step entry on or off. `now` is
+    /// the press's time in seconds and `repeat` whether a held key repeats.
+    pub fn press(
+        &self,
+        matcher: &mut Matcher,
+        layout: &Layout,
+        input: &KeyInput,
+        now: f64,
+        repeat: bool,
+        step_entry: bool,
+    ) -> Option<Action> {
+        let active = active(step_entry);
+        let press = craft_keymap::Press {
+            input,
+            repeat,
+            now,
+            active: &active,
+            outer: &[],
+        };
+        matcher
+            .press(layout, &self.inner, &press)
+            .and_then(|hit| action_of(&hit.command))
     }
 
-    /// The keys bound to `action`, for menus and help.
-    pub fn keys_for(&self, action: ActionId) -> Vec<KeyCombo> {
-        self.layer(action)
+    /// The chords bound to `action` (pressed once), for menus and help.
+    pub fn keys_for(&self, action: ActionId) -> Vec<Chord> {
+        commands_of(action)
             .iter()
-            .filter(|(_, a)| **a == action)
-            .map(|(combo, _)| *combo)
+            .flat_map(|(command, _)| self.inner.bindings(command))
+            .filter(|binding| binding.trigger.press == PressKind::Single)
+            .map(|binding| binding.trigger.chord)
             .collect()
     }
 
-    /// Every binding, as `(key, action)`, in key order: those outside step entry, then
-    /// the step-entry layer's.
-    pub fn bindings(&self) -> impl Iterator<Item = (KeyCombo, ActionId)> + '_ {
-        self.bindings
-            .iter()
-            .chain(&self.step)
-            .map(|(&combo, &action)| (combo, action))
+    /// `chord` as this platform writes it (`⇧⌘Z` on macOS, `Ctrl+Shift+Z` elsewhere).
+    pub fn label(&self, chord: &Chord) -> String {
+        chord.display(self.inner.platform())
     }
 
-    /// The actions whose keys differ from `base`, each with all of its keys here (empty
-    /// when it lost every key), in action order. This is what the app stores: a later
-    /// built-in shortcut still reaches a user who changed other ones.
-    pub fn overrides(&self, base: &Keymap) -> Vec<(ActionId, Vec<KeyCombo>)> {
-        crate::ACTIONS
+    /// The keys of `action` as this platform writes them, comma separated; empty if none.
+    pub fn keys_text(&self, action: ActionId) -> String {
+        self.keys_for(action)
             .iter()
-            .map(|info| info.action)
-            .filter_map(|action| {
-                let keys = self.keys_for(action);
-                (keys != base.keys_for(action)).then_some((action, keys))
+            .map(|chord| self.label(chord))
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+
+    /// Every binding, as `(chord, action)`, in catalog order.
+    pub fn bindings(&self) -> Vec<(Chord, ActionId)> {
+        ACTIONS
+            .iter()
+            .flat_map(|info| {
+                self.keys_for(info.action)
+                    .into_iter()
+                    .map(move |chord| (chord, info.action))
             })
             .collect()
     }
 
-    /// Applies stored [`Keymap::overrides`]: each action gets exactly the keys given (taking
-    /// them over from any other action). `enter_fret` keeps digit keys only.
-    pub fn apply_overrides(
-        &mut self,
-        overrides: impl IntoIterator<Item = (ActionId, Vec<KeyCombo>)>,
-    ) {
-        for (action, keys) in overrides {
-            self.unbind(action);
-            for combo in keys {
-                if key_fits(action, combo).is_err() {
-                    continue;
-                }
-                self.layer_mut(action).insert(combo, action);
-            }
-        }
+    /// The other action that `chord` runs where `action` would (in the same scope), if any:
+    /// what binding `chord` to `action` takes the key from.
+    pub fn conflict(&self, action: ActionId, chord: &Chord) -> Option<ActionId> {
+        let scope = home_scope(action);
+        self.inner.holders(chord).into_iter().find_map(|command| {
+            let def = self.inner.bindable(&command)?;
+            let other = ActionId::from_id(&command.id)?;
+            (other != action && def.scope == scope).then_some(other)
+        })
     }
 
-    /// Binds `action` to `combo`, replacing all of its old keys (a custom shortcut replacing
-    /// a default one). A combo that belonged to another action is taken over. Fails with a
-    /// message for `enter_fret`, whose digit keys are fixed (binding one digit would drop
-    /// the other nine).
-    pub fn bind(&mut self, action: ActionId, combo: KeyCombo) -> Result<(), String> {
+    /// Binds `action` to `chord`, replacing all of its old keys (a custom shortcut replacing
+    /// a built-in one); a chord another action had is taken over. Fails with a message for
+    /// the actions whose keys are fixed, and for a chord the system takes.
+    pub fn bind(&mut self, action: ActionId, chord: Chord) -> Result<(), String> {
         if action.has_fixed_keys() {
             return Err(format!(
-                "{action} always uses its own keys; `{combo}` cannot replace them"
+                "{action} always uses its own keys; `{}` cannot replace them",
+                self.label(&chord)
             ));
         }
-        let layer = self.layer_mut(action);
-        layer.retain(|_, bound| *bound != action);
-        layer.insert(combo, action);
-        Ok(())
+        self.inner
+            .set_bindings(
+                &CommandRef::new(action.id()),
+                vec![Binding::new(chord)],
+                Policy::Steal,
+            )
+            .map(|_| ())
+            .map_err(|error| format!("`{}`: {error}", self.label(&chord)))
     }
 
     /// Removes every key bound to `action`.
     pub fn unbind(&mut self, action: ActionId) {
-        self.layer_mut(action).retain(|_, bound| *bound != action);
+        for (command, _) in commands_of(action) {
+            self.inner.clear(&command);
+        }
     }
 
     /// Restores the built-in key(s) of `action`, dropping a custom one.
     pub fn revert_action(&mut self, action: ActionId) {
-        self.unbind(action);
-        let defaults = Keymap::default();
-        for combo in defaults.keys_for(action) {
-            self.layer_mut(action).insert(combo, action);
+        for (command, _) in commands_of(action) {
+            self.inner.reset(&command);
         }
     }
+
+    /// Restores every built-in key.
+    pub fn reset_all(&mut self) {
+        self.inner.reset_all();
+    }
+
+    /// Whether `action`'s keys differ from the built-in ones.
+    pub fn is_changed(&self, action: ActionId) -> bool {
+        commands_of(action).iter().any(|(command, _)| {
+            self.inner.bindings(command) != self.inner.default_bindings(command)
+        })
+    }
+}
+
+/// Reads a key in the keymap format before M26 (`ctrl+z`, `+`, `G`, `<`, `shift+Left`): the
+/// chords it stands for. Characters were bound as typed: a capital letter is the letter with
+/// Shift, `<` is the ISO key or Shift+, on US keyboards; `ctrl` was Cmd on macOS.
+pub fn legacy_chords(text: &str) -> Result<Vec<Chord>, String> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Err("no key given".to_owned());
+    }
+    // The key is after the last `+`, except that the key itself may be `+`.
+    let (modifier_text, key_text) = if text == "+" {
+        ("", "+")
+    } else if let Some(rest) = text.strip_suffix("++") {
+        (rest, "+")
+    } else {
+        text.rsplit_once('+').unwrap_or(("", text))
+    };
+    let mut mods = Mods::NONE;
+    for name in modifier_text
+        .split('+')
+        .map(str::trim)
+        .filter(|m| !m.is_empty())
+    {
+        match name.to_ascii_lowercase().as_str() {
+            "ctrl" | "control" | "cmd" | "command" => mods.cmd = true,
+            "alt" | "option" => mods.alt = true,
+            "shift" => mods.shift = true,
+            _ => return Err(format!("unknown modifier `{name}`")),
+        }
+    }
+    let key_text = key_text.trim();
+    let mut chars = key_text.chars();
+    let (Some(c), None) = (chars.next(), chars.next()) else {
+        let key = ChordKey::parse(key_text).ok_or_else(|| format!("unknown key `{key_text}`"))?;
+        return Ok(vec![Chord::new(mods, key)]);
+    };
+    // Shift chose the character, unless Ctrl or Alt made it a shortcut of a letter or digit.
+    if !(mods.cmd || mods.alt) || !c.is_alphanumeric() {
+        mods.shift = false;
+    }
+    let with_shift = Mods {
+        shift: true,
+        ..mods
+    };
+    Ok(match c {
+        '<' => vec![
+            Chord::new(mods, ChordKey::IntlBackslash),
+            Chord::new(with_shift, ChordKey::Comma),
+        ],
+        '>' => vec![
+            Chord::new(with_shift, ChordKey::IntlBackslash),
+            Chord::new(with_shift, ChordKey::Period),
+        ],
+        c if c.is_ascii_uppercase() && !(mods.cmd || mods.alt) => {
+            let key = ChordKey::from_char(c).ok_or_else(|| format!("unknown key `{c}`"))?;
+            vec![Chord::new(with_shift, key)]
+        }
+        c => {
+            let key = ChordKey::from_char(c).ok_or_else(|| format!("unknown key `{c}`"))?;
+            vec![Chord::new(mods, key)]
+        }
+    })
+}
+
+/// The user's shortcuts from before M26 as [`Overrides`]: a keymap `file` (a whole keymap in
+/// the old format: an action it does not list had no key), then the shortcut editor's
+/// `changed` actions with their keys on top. Returns the overrides and what could not be
+/// used (bad lines, unknown actions, keys that do not read).
+pub fn import_legacy(
+    file: Option<&str>,
+    changed: &[(String, Vec<String>)],
+) -> (Overrides, Vec<String>) {
+    let mut keymap = Keymap::default();
+    let mut problems = Vec::new();
+    let set = |keymap: &mut Keymap,
+               problems: &mut Vec<String>,
+               action: ActionId,
+               chords: Vec<Chord>,
+               policy| {
+        let bindings = chords.into_iter().map(Binding::new).collect();
+        if let Err(error) =
+            keymap
+                .inner
+                .set_bindings(&CommandRef::new(action.id()), bindings, policy)
+        {
+            problems.push(format!("{action}: {error}"));
+        }
+    };
+    if let Some(text) = file {
+        let mut keys: BTreeMap<&'static str, Vec<Chord>> = BTreeMap::new();
+        let mut bad = Vec::new();
+        for (index, line) in text.lines().enumerate() {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let number = index.saturating_add(1);
+            let parsed = line
+                .rsplit_once('=')
+                .ok_or_else(|| "not `<key> = <action>`".to_owned())
+                .and_then(|(key, id)| {
+                    let action = ActionId::from_id(id.trim())
+                        .ok_or_else(|| format!("unknown action `{}`", id.trim()))?;
+                    Ok((action, legacy_chords(key)?))
+                });
+            match parsed {
+                Ok((action, chords)) if !action.has_fixed_keys() => {
+                    keys.entry(action.id()).or_default().extend(chords);
+                }
+                Ok(_) => {}
+                Err(message) => bad.push(format!("keymap file line {number}: {message}")),
+            }
+        }
+        for info in ACTIONS.iter().filter(|info| !info.action.has_fixed_keys()) {
+            let chords = keys.remove(info.id).unwrap_or_default();
+            set(
+                &mut keymap,
+                &mut problems,
+                info.action,
+                chords,
+                Policy::Keep,
+            );
+        }
+        problems.extend(bad);
+    }
+    for (id, texts) in changed {
+        let Some(action) = ActionId::from_id(id) else {
+            problems.push(format!("unknown action `{id}`"));
+            continue;
+        };
+        if action.has_fixed_keys() {
+            continue;
+        }
+        let mut chords = Vec::new();
+        for text in texts {
+            match legacy_chords(text) {
+                Ok(more) => chords.extend(more),
+                Err(message) => problems.push(format!("{action}: `{text}`: {message}")),
+            }
+        }
+        set(&mut keymap, &mut problems, action, chords, Policy::Steal);
+    }
+    (keymap.overrides().clone(), problems)
 }
 
 #[cfg(test)]
@@ -655,153 +808,169 @@ mod tests {
 
     use super::*;
 
+    fn chord(text: &str) -> Chord {
+        Chord::parse(text).unwrap()
+    }
+
     #[test]
-    fn a_custom_binding_replaces_the_action_and_takes_over_the_combo() {
-        let mut keymap = Keymap::default();
-        let combo = KeyCombo::parse("ctrl+k").unwrap();
-        keymap.bind(ActionId::Copy, combo).unwrap();
-        assert_eq!(keymap.keys_for(ActionId::Copy), [combo]);
-        // No action keeps an old key.
-        assert!(
-            keymap
-                .bindings()
-                .all(|(key, action)| key != combo || action == ActionId::Copy)
-        );
-        // Rebinding the combo to another action takes it over.
-        keymap.bind(ActionId::Cut, combo).unwrap();
+    fn the_built_in_text_reads_without_problems_and_binds_every_line() {
+        let (bindings, errors) = parse_text(DEFAULT_KEYMAP);
+        assert!(errors.is_empty(), "{errors:?}");
+        let keymap = Keymap::new(Platform::Linux);
+        assert!(keymap.problems().is_empty());
+        for (action, chord) in bindings {
+            assert!(
+                keymap.keys_for(action).contains(&chord),
+                "{action}: {chord}"
+            );
+        }
+        assert!(Scope::new(STEP_ENTRY).is_some());
+    }
+
+    #[test]
+    fn a_custom_binding_replaces_the_action_and_takes_over_the_chord() {
+        let mut keymap = Keymap::new(Platform::Linux);
+        keymap.bind(ActionId::Copy, chord("Cmd+K")).unwrap();
+        assert_eq!(keymap.keys_for(ActionId::Copy), [chord("Cmd+K")]);
+        assert_eq!(keymap.action(&chord("Cmd+C")), None);
+        keymap.bind(ActionId::Cut, chord("Cmd+K")).unwrap();
         assert!(keymap.keys_for(ActionId::Copy).is_empty());
-        assert_eq!(keymap.keys_for(ActionId::Cut), [combo]);
-    }
-
-    #[test]
-    fn reverting_one_action_or_everything_restores_the_built_ins() {
-        let mut keymap = Keymap::default();
-        let default_copy = keymap.keys_for(ActionId::Copy);
-        let combo = KeyCombo::parse("ctrl+k").unwrap();
-        keymap.bind(ActionId::Copy, combo).unwrap();
+        assert_eq!(keymap.keys_for(ActionId::Cut), [chord("Cmd+K")]);
+        assert!(keymap.is_changed(ActionId::Copy));
         keymap.revert_action(ActionId::Copy);
-        assert_eq!(keymap.keys_for(ActionId::Copy), default_copy);
-
-        keymap.bind(ActionId::Save, combo).unwrap();
-        keymap = Keymap::default();
-        assert_eq!(keymap, Keymap::default());
+        assert_eq!(keymap.keys_for(ActionId::Copy), [chord("Cmd+C")]);
+        keymap.reset_all();
+        assert_eq!(keymap, Keymap::new(Platform::Linux));
     }
 
     #[test]
-    fn enter_fret_keeps_its_digit_keys() {
-        let mut keymap = Keymap::default();
-        let digits = keymap.keys_for(ActionId::EnterFret);
-        assert!(digits.len() >= 10, "{digits:?}");
-        assert!(
-            keymap
-                .bind(ActionId::EnterFret, KeyCombo::parse("k").unwrap())
-                .is_err()
-        );
-        assert!(
-            keymap
-                .bind(ActionId::EnterFret, KeyCombo::parse("7").unwrap())
-                .is_err()
-        );
-        assert_eq!(keymap.keys_for(ActionId::EnterFret), digits);
+    fn fixed_keys_and_system_chords_cannot_be_bound() {
+        let mut keymap = Keymap::new(Platform::Windows);
+        assert!(keymap.bind(ActionId::EnterFret, chord("K")).is_err());
+        assert!(keymap.bind(ActionId::Undo, chord("Alt+F4")).is_err());
+        assert_eq!(keymap.keys_for(ActionId::Undo), [chord("Cmd+Z")]);
     }
 
     #[test]
     fn step_entry_keys_only_work_in_step_entry() {
-        let keymap = Keymap::default();
-        let a = KeyCombo::char('a');
+        let keymap = Keymap::new(Platform::Linux);
+        let a = chord("A");
         assert_eq!(
-            keymap.action(a),
+            keymap.action_in(&a, false),
             Some(Action::Plain(ActionId::ToggleAccent))
         );
         assert_eq!(
-            keymap.action_in(a, true),
+            keymap.action_in(&a, true),
             Some(Action::Note {
                 letter: Letter::A,
                 chord: false
             })
         );
         assert_eq!(
-            keymap.action_in(KeyCombo::char('G'), true),
+            keymap.action_in(&chord("Shift+A"), true),
             Some(Action::Note {
-                letter: Letter::G,
+                letter: Letter::A,
                 chord: true
             })
         );
-        let alt_three = KeyCombo::parse("alt+3").unwrap();
-        assert_eq!(keymap.action(alt_three), None);
+        assert_eq!(keymap.action_in(&chord("Alt+3"), false), None);
         assert_eq!(
-            keymap.action_in(alt_three, true),
+            keymap.action_in(&chord("Alt+3"), true),
             Some(Action::ChordDigit(3))
         );
-        // Keys the layer does not bind still do what they do outside it.
+        // Keys of the rest still work in step entry.
         assert_eq!(
-            keymap.action_in(KeyCombo::char('5'), true),
-            Some(Action::Digit(5))
+            keymap.action_in(&chord("Cmd+Z"), true),
+            Some(Action::Plain(ActionId::Undo))
         );
-        // N switches step entry on, and off again from inside it.
-        for step_entry in [false, true] {
-            assert_eq!(
-                keymap.action_in(KeyCombo::char('N'), step_entry),
-                Some(Action::Plain(ActionId::ToggleStepEntry))
-            );
-        }
-        // A key can be in both layers: no conflict.
-        assert_eq!(keymap.conflict(ActionId::StepNote, a), None);
+        // A step key may take a key of the rest without a conflict (X is the dead note):
+        // step entry's wins while it is on; within step entry `A` is taken.
+        assert_eq!(keymap.conflict(ActionId::StepRest, &chord("X")), None);
         assert_eq!(
-            keymap.conflict(ActionId::StepRest, a),
+            keymap.conflict(ActionId::StepRest, &a),
             Some(ActionId::StepNote)
         );
         assert_eq!(
-            keymap.conflict(ActionId::Copy, a),
+            keymap.conflict(ActionId::Undo, &a),
             Some(ActionId::ToggleAccent)
         );
     }
 
     #[test]
-    fn note_keys_must_be_their_letters() {
-        assert!(Keymap::parse("h = step_note").is_err());
-        assert!(Keymap::parse("A = step_note").is_err());
-        assert!(Keymap::parse("a = step_chord_note").is_err());
-        assert!(Keymap::parse("alt+x = enter_chord_fret").is_err());
-        let mut keymap = Keymap::default();
-        assert!(
-            keymap
-                .bind(ActionId::StepNote, KeyCombo::char('h'))
-                .is_err()
-        );
-        // Rebinding a step-entry action stays in its layer.
-        let combo = KeyCombo::parse("ctrl+j").unwrap();
-        keymap.bind(ActionId::StepRest, combo).unwrap();
-        assert_eq!(keymap.action(combo), None);
+    fn keys_whose_value_is_their_parameter_must_fit() {
+        for bad in [
+            "H = step_note",
+            "Shift+A = step_note",
+            "A = step_chord_note",
+            "Alt+X = enter_chord_fret",
+            "Cmd+5 = enter_fret",
+        ] {
+            assert!(Keymap::check(bad).is_err(), "{bad}");
+        }
+        assert!(Keymap::check("A = step_note").is_ok());
+    }
+
+    #[test]
+    fn keymap_texts_report_every_problem_with_its_line() {
+        let text = "\
+# comment
+Left = cursor_left
+Right = no_such_action
+Hyper+E = undo
+Left = cursor_right
+X = enter_fret
+just text
+";
+        let errors = Keymap::check(text).unwrap_err();
+        let lines: Vec<usize> = errors.iter().map(|e| e.line).collect();
+        assert_eq!(lines, [3, 4, 5, 6, 7], "{errors:?}");
+        assert!(errors[2].to_string().contains("bound to both"));
+    }
+
+    #[test]
+    fn labels_follow_the_platform() {
+        assert_eq!(Keymap::new(Platform::Mac).keys_text(ActionId::Redo), "⌘Y");
         assert_eq!(
-            keymap.action_in(combo, true),
-            Some(Action::Plain(ActionId::StepRest))
+            Keymap::new(Platform::Windows).keys_text(ActionId::Redo),
+            "Ctrl+Y"
         );
     }
 
     #[test]
-    fn overrides_hold_only_the_changed_actions_and_restore_them() {
-        let defaults = Keymap::default();
-        let mut keymap = Keymap::default();
-        assert!(keymap.overrides(&defaults).is_empty());
-        // Copy takes over Paste's key: both actions differ from the built-ins now.
-        let paste = keymap.keys_for(ActionId::Paste);
-        let taken = *paste.first().unwrap();
-        keymap.bind(ActionId::Copy, taken).unwrap();
-        let overrides = keymap.overrides(&defaults);
-        let actions: Vec<ActionId> = overrides.iter().map(|(action, _)| *action).collect();
-        assert!(actions.contains(&ActionId::Copy), "{actions:?}");
-        assert!(actions.contains(&ActionId::Paste), "{actions:?}");
-        assert!(!actions.contains(&ActionId::Undo), "{actions:?}");
+    fn old_keys_read_as_the_chords_they_meant() {
+        let read = |text: &str| legacy_chords(text).unwrap();
+        assert_eq!(read("ctrl+z"), [chord("Cmd+Z")]);
+        assert_eq!(read("ctrl+shift+c"), [chord("Cmd+Shift+C")]);
+        assert_eq!(read("g"), [chord("G")]);
+        assert_eq!(read("G"), [chord("Shift+G")]);
+        assert_eq!(read("+"), [chord("+")]);
+        assert_eq!(read("ctrl++"), [chord("Cmd++")]);
+        assert_eq!(read("shift+Left"), [chord("Shift+Left")]);
+        assert_eq!(read("<"), [chord("IntlBackslash"), chord("Shift+,")]);
+        assert_eq!(read("alt+3"), [chord("Alt+3")]);
+        for bad in ["", "altgr+e", "F99", "Enterr"] {
+            assert!(legacy_chords(bad).is_err(), "{bad:?}");
+        }
+    }
 
-        let mut restored = Keymap::default();
-        restored.apply_overrides(overrides);
-        assert_eq!(restored, keymap);
-        assert_eq!(restored.keys_for(ActionId::Copy), [taken]);
-        // An action left out of the overrides keeps its built-in keys.
-        assert_eq!(
-            restored.keys_for(ActionId::Undo),
-            defaults.keys_for(ActionId::Undo)
-        );
+    #[test]
+    fn old_shortcuts_become_overrides() {
+        // The shortcut editor's changes alone.
+        let changed = vec![("copy".to_owned(), vec!["ctrl+k".to_owned()])];
+        let (overrides, problems) = import_legacy(None, &changed);
+        assert!(problems.is_empty(), "{problems:?}");
+        let keymap = Keymap::default().with_overrides(overrides);
+        assert_eq!(keymap.keys_for(ActionId::Copy), [chord("Cmd+K")]);
+        assert_eq!(keymap.keys_for(ActionId::Undo), [chord("Cmd+Z")]);
+
+        // A keymap file is a whole keymap: an action it leaves out has no key.
+        let file = "ctrl+z = undo\nF5 = play_pause\nnonsense\n";
+        let (overrides, problems) = import_legacy(Some(file), &[]);
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        let keymap = Keymap::default().with_overrides(overrides);
+        assert_eq!(keymap.keys_for(ActionId::PlayPause), [chord("F5")]);
+        assert!(keymap.keys_for(ActionId::Copy).is_empty());
+        // Fret digits keep their keys.
+        assert_eq!(keymap.action(&chord("5")), Some(Action::Digit(5)));
     }
 }

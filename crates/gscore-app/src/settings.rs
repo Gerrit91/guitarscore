@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use gscore_edit::{ActionId, KeyCombo, Keymap};
+use gscore_edit::{Keymap, Overrides};
 use gscore_session::{RecoveryOptions, SNAPSHOT_EVERY};
 use serde::{Deserialize, Serialize};
 
@@ -23,9 +23,6 @@ pub(crate) const MAX_PLUGIN_FOLDERS: usize = 64;
 pub(crate) const MAX_HIDDEN_PLUGINS: usize = 4096;
 /// Most plugin libraries the settings keep blocklisted after a crash while scanning.
 pub(crate) const MAX_BLOCKED_PLUGINS: usize = 512;
-/// Most changed actions accepted from the settings file, and keys per action.
-const MAX_SHORTCUT_OVERRIDES: usize = 1024;
-const MAX_KEYS_PER_ACTION: usize = 32;
 /// Default interval between recovery snapshots, in seconds.
 pub const DEFAULT_AUTOSAVE_SECONDS: u64 = 60;
 
@@ -114,18 +111,6 @@ impl WindowState {
         };
         state.is_valid().then_some(state)
     }
-}
-
-/// One action whose shortcuts the user changed, with all of its keys. Only changed actions
-/// are stored, so built-in shortcuts added later still reach the user. Plain data, so the
-/// keymap lives in the settings file instead of a separate text file.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ShortcutSetting {
-    /// The action id.
-    pub action: String,
-    /// Its key combinations as written (`ctrl+z`, `Left`, `+`, ...); empty when the action
-    /// has no shortcut any more.
-    pub keys: Vec<String>,
 }
 
 /// Most bend (or whammy) presets kept, and the longest preset name.
@@ -918,11 +903,11 @@ pub struct Settings {
     pub note_tools: Vec<NoteToolState>,
     /// The file to reopen at startup (written for older versions; see `open_files`).
     pub last_file: Option<PathBuf>,
-    /// The keymap file, if the user chose one.
-    pub keymap_path: Option<PathBuf>,
-    /// The actions whose shortcuts were changed in the shortcut editor (relative to the
-    /// built-in keymap), applied over the built-in keymap or a keymap file.
-    pub shortcut_overrides: Vec<ShortcutSetting>,
+    /// The shortcuts changed in the shortcut editor: each changed action with all of its
+    /// keys (`craft-keymap` overrides, a list of `{ command, keys }`). Only changed actions
+    /// are stored, so built-in shortcuts added later still reach the user.
+    #[serde(with = "gscore_edit::overrides_list")]
+    pub shortcuts: Overrides,
     /// Whether a fret typed into the score is played back at once.
     pub audition_notes: bool,
     /// Whether a typed fret that a second digit may still change (1 and 2 on a 24-fret
@@ -1077,8 +1062,7 @@ impl Default for Settings {
             file_positions: Vec::new(),
             note_tools: Vec::new(),
             last_file: None,
-            keymap_path: None,
-            shortcut_overrides: Vec::new(),
+            shortcuts: Overrides::default(),
             audition_notes: true,
             wait_for_whole_frets: true,
             grid_stripes: false,
@@ -1222,42 +1206,21 @@ impl Settings {
 
     /// Stores the shortcuts of `keymap` that differ from the built-in keymap.
     pub fn store_shortcuts(&mut self, keymap: &Keymap) {
-        self.shortcut_overrides = keymap
-            .overrides(&Keymap::default())
-            .into_iter()
-            .map(|(action, keys)| ShortcutSetting {
-                action: action.id().to_owned(),
-                keys: keys.iter().map(ToString::to_string).collect(),
-            })
-            .collect();
+        self.shortcuts = keymap.overrides().clone();
     }
 
     /// Applies the stored shortcut changes to `keymap`. Unusable entries (an unknown
-    /// action or key) are skipped, the rest still apply; the error names what was skipped.
+    /// action, a key that does not read or that the system takes) are skipped, the rest
+    /// still apply; the error names what was skipped. They stay stored, for a newer build.
     pub fn apply_shortcuts(&self, keymap: &mut Keymap) -> Result<(), String> {
-        let mut overrides = Vec::with_capacity(self.shortcut_overrides.len());
-        let mut errors = Vec::new();
-        for stored in &self.shortcut_overrides {
-            let Some(action) = ActionId::from_id(&stored.action) else {
-                errors.push(format!("unknown action `{}`", stored.action));
-                continue;
-            };
-            let mut keys = Vec::with_capacity(stored.keys.len());
-            for key in &stored.keys {
-                match KeyCombo::parse(key) {
-                    Ok(combo) => keys.push(combo),
-                    Err(error) => errors.push(format!("`{key}`: {error}")),
-                }
-            }
-            overrides.push((action, keys));
-        }
-        keymap.apply_overrides(overrides);
-        if errors.is_empty() {
+        keymap.set_overrides(self.shortcuts.clone());
+        let problems = keymap.problems();
+        if problems.is_empty() {
             Ok(())
         } else {
             Err(format!(
                 "Some stored shortcuts are not usable and were skipped: {}",
-                errors.join("; ")
+                problems.join("; ")
             ))
         }
     }
@@ -1377,14 +1340,6 @@ impl Settings {
         }
         blocked.truncate(MAX_BLOCKED_PLUGINS);
         self.blocked_plugin_libraries = blocked;
-        // A hostile or broken file cannot make the keymap huge.
-        self.shortcut_overrides.truncate(MAX_SHORTCUT_OVERRIDES);
-        self.shortcut_overrides
-            .retain(|stored| !stored.action.is_empty() && stored.action.len() <= 64);
-        for stored in &mut self.shortcut_overrides {
-            stored.keys.truncate(MAX_KEYS_PER_ACTION);
-            stored.keys.retain(|key| !key.is_empty() && key.len() <= 64);
-        }
         self.reverb_bus = std::mem::take(&mut self.reverb_bus).sanitized();
         self.compressor_bus = std::mem::take(&mut self.compressor_bus).sanitized();
         self.chorus_bus = std::mem::take(&mut self.chorus_bus).sanitized();
@@ -1850,21 +1805,19 @@ mod tests {
     fn only_changed_shortcuts_are_stored_and_bad_ones_are_skipped() {
         let mut settings = Settings::default();
         settings.store_shortcuts(&Keymap::default());
-        assert!(settings.shortcut_overrides.is_empty(), "nothing changed");
+        assert!(settings.shortcuts.is_empty(), "nothing changed");
 
         let mut keymap = Keymap::default();
-        let combo = KeyCombo::parse("ctrl+k").expect("a valid combo");
+        let chord = gscore_edit::Chord::parse("Cmd+K").expect("a valid chord");
         keymap
-            .bind(ActionId::Copy, combo)
+            .bind(gscore_edit::ActionId::Copy, chord)
             .expect("copy can be bound");
         settings.store_shortcuts(&keymap);
         assert_eq!(
-            settings.shortcut_overrides,
-            [ShortcutSetting {
-                action: "copy".to_owned(),
-                keys: vec!["ctrl+k".to_owned()],
-            }]
+            settings.shortcuts.get("copy"),
+            Some(&["Cmd+K".to_owned()][..])
         );
+        assert_eq!(settings.shortcuts.len(), 1);
         let mut loaded = Keymap::default();
         settings
             .apply_shortcuts(&mut loaded)
@@ -1872,13 +1825,12 @@ mod tests {
         assert_eq!(loaded, keymap);
 
         // A broken entry is reported; the usable ones still apply.
-        settings.shortcut_overrides.push(ShortcutSetting {
-            action: "no_such_action".to_owned(),
-            keys: vec!["ctrl+j".to_owned()],
-        });
+        settings
+            .shortcuts
+            .insert("no_such_action".to_owned(), vec!["Cmd+J".to_owned()]);
         let mut loaded = Keymap::default();
         assert!(settings.apply_shortcuts(&mut loaded).is_err());
-        assert_eq!(loaded.keys_for(ActionId::Copy), [combo]);
+        assert_eq!(loaded.keys_for(gscore_edit::ActionId::Copy), [chord]);
     }
 
     #[test]
@@ -2002,11 +1954,9 @@ mod tests {
     fn a_json_round_trip_keeps_every_field() {
         let mut settings = Settings::default();
         settings.add_recent(PathBuf::from("/tabs/song.gp"));
-        settings.keymap_path = Some(PathBuf::from("/keys/keymap.txt"));
-        settings.shortcut_overrides = vec![ShortcutSetting {
-            action: "copy".to_owned(),
-            keys: vec!["ctrl+k".to_owned()],
-        }];
+        settings
+            .shortcuts
+            .insert("copy".to_owned(), vec!["Cmd+K".to_owned()]);
         settings.grid_height_chosen = Some(180.0);
         settings.open_files = vec![PathBuf::from("/tabs/a.gp"), PathBuf::from("/tabs/b.gp")];
         settings.active_file = Some(PathBuf::from("/tabs/b.gp"));

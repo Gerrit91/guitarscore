@@ -701,7 +701,7 @@ fn a_score_view_is_built_in_its_dialog_and_shown() {
     harness.snapshot("score_views_dialog");
     // Each change is one undo step.
     click(&mut harness, "Edit");
-    harness.get_by_label_contains("Undo ctrl+z").click();
+    harness.get_by_label_contains("Undo Ctrl+Z").click();
     harness.run();
     assert_eq!(
         harness.state().document().unwrap().song().score_views()[0].name,

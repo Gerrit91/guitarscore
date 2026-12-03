@@ -12,14 +12,27 @@ pub enum ThemeChoice {
     Light,
     /// Light ink on a dark background.
     Dark,
+    /// Dark when the desktop asks for a dark appearance, light otherwise (M26).
+    System,
 }
 
 impl ThemeChoice {
-    /// The layout palette for this choice.
-    pub fn palette(self) -> &'static gscore_layout::Theme {
+    /// Whether the page is dark, with the desktop asking for a dark appearance
+    /// (`system_dark`) or not.
+    pub fn is_dark(self, system_dark: bool) -> bool {
         match self {
-            ThemeChoice::Light => &gscore_layout::Theme::LIGHT,
-            ThemeChoice::Dark => &gscore_layout::Theme::DARK,
+            ThemeChoice::Light => false,
+            ThemeChoice::Dark => true,
+            ThemeChoice::System => system_dark,
+        }
+    }
+
+    /// The layout palette for this choice, with the desktop dark (`system_dark`) or not.
+    pub fn palette(self, system_dark: bool) -> &'static gscore_layout::Theme {
+        if self.is_dark(system_dark) {
+            &gscore_layout::Theme::DARK
+        } else {
+            &gscore_layout::Theme::LIGHT
         }
     }
 }
@@ -398,8 +411,12 @@ mod tests {
 
     #[test]
     fn themes_map_to_layout_palettes() {
-        assert_eq!(ThemeChoice::Dark.palette().name, "dark");
-        assert_eq!(ThemeChoice::Light.palette().name, "light");
+        for system_dark in [false, true] {
+            assert_eq!(ThemeChoice::Dark.palette(system_dark).name, "dark");
+            assert_eq!(ThemeChoice::Light.palette(system_dark).name, "light");
+        }
+        assert_eq!(ThemeChoice::System.palette(false).name, "light");
+        assert_eq!(ThemeChoice::System.palette(true).name, "dark");
     }
 
     #[test]

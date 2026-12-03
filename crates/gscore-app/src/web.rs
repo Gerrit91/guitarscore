@@ -77,12 +77,12 @@ pub async fn start() -> Result<(), JsValue> {
         .dyn_into::<web_sys::HtmlCanvasElement>()
         .map_err(|_| JsValue::from_str("#guitarscore is not a canvas"))?;
 
-    // A broken or missing entry falls back to the defaults, and the problem is shown.
-    let loaded = gscore_session::load_web_json::<Settings>(gscore_session::WebKey::SETTINGS);
-    let mut settings = loaded.value;
+    // The settings in the browser's storage (`config.toml` under the app's key prefix;
+    // the JSON kept before is imported once). A value that does not fit is reset alone.
+    let (settings_store, mut problem) = crate::open_settings();
+    let mut settings: Settings = settings_store.get().clone();
     settings.sanitize();
-    let mut problem = loaded.problem;
-    let mut keymap = gscore_session::load_web_keymap().keymap;
+    let mut keymap = crate::Keymap::default();
     if let Err(error) = settings.apply_shortcuts(&mut keymap) {
         problem = Some(match problem {
             Some(earlier) => format!("{earlier}\n{error}"),
@@ -99,7 +99,7 @@ pub async fn start() -> Result<(), JsValue> {
             // songs in IndexedDB instead (`app/web_rescue.rs`, docs/web.md).
             None,
             settings,
-            None,
+            Some(settings_store),
         );
         // The notice bar is for problems (it is drawn as an error); the empty page
         // already says how to open a song.

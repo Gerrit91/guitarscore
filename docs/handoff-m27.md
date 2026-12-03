@@ -4,9 +4,10 @@ Date: 2026-12-02. Branch/worktree: `m27-play-along` (created from `main` at `b6f
 
 ## Scope of this handoff
 
-Steps 1 and 2 are implemented: synchronization, persistence, decoding and native playback of
-a linked local recording. There is **no sync editor, browser bridge, or YouTube player yet**. The tree is intended
-to be a clean starting commit, not a claim that M27 is done. Read `docs/play-along.md` first,
+Steps 1 to 3 are implemented on the desktop: synchronization, persistence, decoding and
+native playback of a linked local recording, automatic sync and the sync editor (merged into
+`main` 2026-12-03; the maintainer approved the sync by ear). There is **no browser bridge,
+YouTube player or GP8 sync-point import in the app yet** (step 4, below). Read `docs/play-along.md` first,
 then `crates/gscore-play/src/sync/mod.rs` and `crates/gscore-model/src/media.rs`.
 
 ## Landed in this slice
@@ -110,12 +111,21 @@ then `crates/gscore-play/src/sync/mod.rs` and `crates/gscore-model/src/media.rs`
   while the song has no points (chroma + onset DTW, coarse then banded, then each bar lined
   up with the recording's onsets; bars without a note start left out). Synthetic tests:
   within 5 ms; untested on real band recordings yet.
-- Maintainer idea (2026-12-03), next: draw the waveform in the grid's master row, bars as
-  columns (a repeated bar's column shows its first pass), so the grid shows sync points
-  and position; the repeat signs would move back to the grid's top. Not shared with the grid's
-  horizontal scroll: the strip's axis is the recording's time, the grid's is bars.
-  `gscore_play::resolve_point` is the tick resolution `MediaSync::new` uses. The count-in is
-  also off while a recording plays along without points.
+- Done 2026-12-03: the grid's Master row draws each bar's first pass of the recording in
+  its column with the sync points and the position; repeat signs and endings moved to the
+  measure ruler. The strip keeps its own axis (the recording's time). The count-in is also
+  off while a recording plays along without points.
+- Done 2026-12-03: the automatic sync on real band mixes. Landmarks (band entries, breaks)
+  are paired first; bars placed by hand are kept and correct only their neighbourhood;
+  Steady tempo for recordings made to a click. Both reference songs match their references.
+  `gscore-cli sync` (`--pin BAR=SECONDS`, `--steady`) checks the same without the app.
+- Done 2026-12-03 (`app/media_marks.rs`), after alphaTab's editor: every played bar's start
+  is a marker (each pass its own). A click chooses one and gives the strip the keyboard until
+  a press elsewhere or Escape. ← / → step through markers, Shift through sync points. Alt +
+  ← / → move the chosen one 10 ms (Shift: 100 ms; a row of moves is one undo step). Enter or
+  a double-click toggles a sync point, Delete removes one. Not taken over from alphaTab:
+  dragging a bar that is no sync point (only sync points drag).
+- `gscore_play::resolve_point` is the tick resolution `MediaSync::new` uses.
 - Poll media before loop/end handling and `follow_playback`. Linked position/display position
   use `MediaSync::tick_at(media_clock)`. Keep user seek (score + media) separate from sparse
   score-only drift correction; seeking silences notes, so never correct every frame.
@@ -123,7 +133,15 @@ then `crates/gscore-play/src/sync/mod.rs` and `crates/gscore-model/src/media.rs`
   add a separately bounded IndexedDB media store; do not put recording bytes in SongState or
   the existing small recent-song store.
 
-### 4. Browser local media and YouTube
+### 4. GP8 sync points, browser local media and YouTube
+
+- GP8: done 2026-12-03 (`app/media_gp8.rs`, `docs/play-along.md`): a file's own backing
+  track opens linked with its sync points; Save writes ours back as GP8 sync points, and
+  embeds a separately linked recording as a new backing track (maintainer decision
+  2026-12-03; `gscore-gp` `set_backing_track`, element layout from alphaTab's GP8 files).
+  Still unchecked against Guitar Pro 8 itself: the file keeps the GP7 version header.
+- The browser build has no strip: `app/media_strip_web.rs` stands in (no master wave, no
+  clicked place), so the web build compiles.
 
 - Implement local media with `HTMLAudioElement` (`playbackRate`, `preservesPitch`) beside the
   existing AudioWorklet. Reuse `globalThis.guitarscoreAudio` where useful. Poll roughly every
@@ -136,7 +154,7 @@ then `crates/gscore-play/src/sync/mod.rs` and `crates/gscore-model/src/media.rs`
 
 ## Verification still required
 
-- Final gate for this slice: `cargo xtask ci` green (including workspace tests, clippy,
+- Final gate: `cargo xtask ci` green (including workspace tests, clippy,
   layers and wasm) and `cargo xtask corpus` green: 6 GP7 files re-saved, 0 new losses and
   0 known outstanding losses.
 - Run `cargo test -p gscore-edit --test panic_hunt` after changing commands and

@@ -38,7 +38,8 @@ in AGENTS.md section 9.
    agrees with its `Midi`): such tracks play every note and show standard notation only,
    as Guitar Pro does (fixed 2026-11-06; this entry was older). Still open: notes are
    entered on those stand-in strings (a voice track's tab, if switched on, shows a fret
-   below the lowest string as "?").
+   below the lowest string as "?"). MIDI import makes such a track for every non-guitar,
+   non-bass program (2026-12-03), with tablature off and the pitches exact.
 3. **Playback controls.** Fermatas and D.C./D.S./coda are played now, and a speed
    dropdown (25-150 %, any value typed) with a speed trainer, WAV export and count-in navigation are in
    place. Audio export renders the modelled tracks, their chains and the buses as playback
@@ -151,8 +152,8 @@ so its ids can go stale when tracks are deleted.
     by name or from MIDI, not on the note just entered; MIDI input is desktop only (no Web
     MIDI), and a track played by a hardware MIDI out is monitored on the built-in
     synthesizer; no real-time recording against the metronome yet.
-13. **Platforms.** On macOS the file dialog must run on the main thread (rfd); it runs on
-    a background thread here, so Open… needs a change there. On Windows, egui turns
+13. **Platforms.** File dialogs run on the main thread through `craft-dialogs` since M26
+    (macOS Open… was broken before); not yet tried on a Mac. On Windows, egui turns
     Ctrl+Insert into Copy, so `insert_measure` needs another key. On Wayland the compositor
     may ignore a requested window position. The app snapshot tests need a GPU or software
     Vulkan. Releases are not signed (Gatekeeper, SmartScreen warnings). Opening a link

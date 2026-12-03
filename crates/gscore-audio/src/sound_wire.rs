@@ -11,8 +11,9 @@ use std::sync::Arc;
 use gscore_guitar::{
     AmpKnobs, AmpVoice, BANDS, BLOCKS, BandShape, BlockKind, BlockSettings, BusAttack, BusRatio,
     BusRelease, ChainSpec, ChorusKnobs, CompModel, CompRatio, CompressorKnobs, DelayKnobs,
-    DelayNote, DriveKind, DriveKnobs, EqKnobs, ImpulseKnobs, ImpulseResponse, Pickup, PluckStyle,
-    ReverbKnobs, RoomKnobs, StringModel,
+    DelayNote, DriveKind, DriveKnobs, EqKnobs, FlangerKnobs, GateKnobs, ImpulseKnobs,
+    ImpulseResponse, PhaserKnobs, Pickup, PluckStyle, ReverbKnobs, RoomKnobs, StringModel,
+    TremoloKnobs,
 };
 use gscore_play::StringKind;
 
@@ -21,7 +22,7 @@ use crate::SoundBank;
 use crate::{Bus, ChainKnobs, SynthEngine, prepare_chain};
 
 /// The first bytes of an encoded message, with the format's version.
-const MAGIC: &[u8; 4] = b"GSS2";
+const MAGIC: &[u8; 4] = b"GSS3";
 /// The longest impulse response taken, in samples per channel (far above a real one).
 const MAX_RESPONSE: usize = 4_000_000;
 
@@ -516,6 +517,10 @@ impl Writer {
                 Some(BlockKind::Chorus) => self.u8(8),
                 Some(BlockKind::Delay) => self.u8(9),
                 Some(BlockKind::Spectrum) => self.u8(10),
+                Some(BlockKind::Gate) => self.u8(11),
+                Some(BlockKind::Tremolo) => self.u8(12),
+                Some(BlockKind::Phaser) => self.u8(13),
+                Some(BlockKind::Flanger) => self.u8(14),
             }
         }
     }
@@ -539,6 +544,10 @@ impl Writer {
             eq,
             chorus,
             delay,
+            gate,
+            tremolo,
+            phaser,
+            flanger,
         } = *settings;
         self.bool(bypass);
         let ImpulseKnobs {
@@ -669,6 +678,35 @@ impl Writer {
         self.bool(sync);
         self.u8(code_of(&NOTES, &note));
         for value in [time_ms, feedback, level, low_cut, high_cut, ping_pong] {
+            self.f32(value);
+        }
+        let GateKnobs {
+            threshold_db,
+            release_ms,
+        } = gate;
+        for value in [threshold_db, release_ms] {
+            self.f32(value);
+        }
+        let TremoloKnobs { rate_hz, depth } = tremolo;
+        for value in [rate_hz, depth] {
+            self.f32(value);
+        }
+        let PhaserKnobs {
+            rate_hz,
+            depth,
+            feedback,
+            mix,
+        } = phaser;
+        for value in [rate_hz, depth, feedback, mix] {
+            self.f32(value);
+        }
+        let FlangerKnobs {
+            rate_hz,
+            depth_ms,
+            feedback,
+            mix,
+        } = flanger;
+        for value in [rate_hz, depth_ms, feedback, mix] {
             self.f32(value);
         }
     }
@@ -828,6 +866,10 @@ impl<'a> Reader<'a> {
                 8 => Some(BlockKind::Chorus),
                 9 => Some(BlockKind::Delay),
                 10 => Some(BlockKind::Spectrum),
+                11 => Some(BlockKind::Gate),
+                12 => Some(BlockKind::Tremolo),
+                13 => Some(BlockKind::Phaser),
+                14 => Some(BlockKind::Flanger),
                 other => return Err(format!("unknown block {other}")),
             };
         }
@@ -961,6 +1003,27 @@ impl<'a> Reader<'a> {
             high_cut,
             ping_pong,
         };
+        let [threshold_db, release_ms] = self.floats()?;
+        let gate = GateKnobs {
+            threshold_db,
+            release_ms,
+        };
+        let [rate_hz, depth] = self.floats()?;
+        let tremolo = TremoloKnobs { rate_hz, depth };
+        let [rate_hz, depth, feedback, mix] = self.floats()?;
+        let phaser = PhaserKnobs {
+            rate_hz,
+            depth,
+            feedback,
+            mix,
+        };
+        let [rate_hz, depth_ms, feedback, mix] = self.floats()?;
+        let flanger = FlangerKnobs {
+            rate_hz,
+            depth_ms,
+            feedback,
+            mix,
+        };
         Ok(BlockSettings {
             bypass,
             impulse,
@@ -972,6 +1035,10 @@ impl<'a> Reader<'a> {
             eq,
             chorus,
             delay,
+            gate,
+            tremolo,
+            phaser,
+            flanger,
         })
     }
 }
@@ -1145,6 +1212,52 @@ mod spectrum_wire_tests {
             blocks: [Some(BlockKind::Spectrum), None, None, None, None],
         };
         let message = SoundMessage::Chain(1, spec, ChainKnobs::default());
+        let back = decode_sound(&encode_sound(&message)).unwrap();
+        assert_eq!(format!("{back:?}"), format!("{message:?}"));
+    }
+}
+
+#[cfg(test)]
+mod modulation_wire_tests {
+    #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+
+    use super::*;
+
+    /// The gate, tremolo, phaser and flanger cross the wire with their knobs, as the
+    /// browser's worklet must hear them.
+    #[test]
+    fn the_modulation_blocks_cross_the_wire_with_their_knobs() {
+        let spec = ChainSpec {
+            blocks: [
+                Some(BlockKind::Gate),
+                Some(BlockKind::Tremolo),
+                Some(BlockKind::Phaser),
+                Some(BlockKind::Flanger),
+                None,
+            ],
+        };
+        let mut knobs = ChainKnobs::default();
+        knobs.settings[0].gate = GateKnobs {
+            threshold_db: -42.0,
+            release_ms: 120.0,
+        };
+        knobs.settings[1].tremolo = TremoloKnobs {
+            rate_hz: 7.5,
+            depth: 0.8,
+        };
+        knobs.settings[2].phaser = PhaserKnobs {
+            rate_hz: 1.5,
+            depth: 0.3,
+            feedback: 0.6,
+            mix: 0.4,
+        };
+        knobs.settings[3].flanger = FlangerKnobs {
+            rate_hz: 0.2,
+            depth_ms: 3.5,
+            feedback: -0.7,
+            mix: 0.6,
+        };
+        let message = SoundMessage::Chain(1, spec, knobs);
         let back = decode_sound(&encode_sound(&message)).unwrap();
         assert_eq!(format!("{back:?}"), format!("{message:?}"));
     }

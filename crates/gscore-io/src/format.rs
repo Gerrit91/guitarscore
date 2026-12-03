@@ -11,6 +11,8 @@ const LEGACY_MAGIC: &[u8] = b"FICHIER GUITAR PRO v";
 const ZIP_MAGIC: &[u8] = b"PK\x03\x04";
 /// GP6 files are BCFZ (compressed) or BCFS containers.
 const GPX_MAGICS: [&[u8]; 2] = [b"BCFZ", b"BCFS"];
+/// A Standard MIDI File starts with its header chunk.
+const MIDI_MAGIC: &[u8] = b"MThd";
 
 /// A Guitar Pro file format that can be read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -27,6 +29,8 @@ pub enum FileFormat {
     Gp,
     /// TuxGuitar 2.x (`.tg`), read only.
     Tg,
+    /// A Standard MIDI File (`.mid`, `.midi`), read only (M26).
+    Midi,
 }
 
 impl FileFormat {
@@ -39,6 +43,7 @@ impl FileFormat {
             FileFormat::Gpx => "gpx",
             FileFormat::Gp => "gp",
             FileFormat::Tg => "tg",
+            FileFormat::Midi => "mid",
         }
     }
 }
@@ -52,6 +57,7 @@ impl fmt::Display for FileFormat {
             FileFormat::Gpx => "Guitar Pro 6",
             FileFormat::Gp => "Guitar Pro 7+",
             FileFormat::Tg => "TuxGuitar 2.x",
+            FileFormat::Midi => "Standard MIDI File",
         };
         write!(f, "{name} (.{})", self.extension())
     }
@@ -71,6 +77,10 @@ pub fn detect_format(bytes: &[u8]) -> Result<FileFormat, IoError> {
     // The uncompressed TuxGuitar form TuxGuitar's own tests use.
     if bytes.contains(&b'<') && contains(bytes, b"<TuxGuitarFile") {
         return Ok(FileFormat::Tg);
+    }
+    // A Standard MIDI File (M26): its tracks and notes become a song on a guitar.
+    if bytes.starts_with(MIDI_MAGIC) {
+        return Ok(FileFormat::Midi);
     }
     // PowerTab (`ptab` and a two-byte version). Its binary format is not read yet.
     if bytes.starts_with(b"ptab") {
@@ -97,7 +107,7 @@ pub fn detect_format(bytes: &[u8]) -> Result<FileFormat, IoError> {
         };
     }
     Err(IoError::UnsupportedFormat(
-        "not a Guitar Pro or TuxGuitar file (unknown header); supported: .gp3, .gp4, .gp5, .gpx, .gp, .tg".to_owned(),
+        "not a Guitar Pro, TuxGuitar or MIDI file (unknown header); supported: .gp3, .gp4, .gp5, .gpx, .gp, .tg, .mid".to_owned(),
     ))
 }
 
@@ -141,6 +151,8 @@ mod tests {
                 b"<?xml version=\"1.0\"?><TuxGuitarFile><TGSong/>".to_vec(),
                 FileFormat::Tg,
             ),
+            // A Standard MIDI File (M26).
+            (b"MThd\x00\x00\x00\x06\x00\x00".to_vec(), FileFormat::Midi),
         ];
         for (bytes, expected) in cases {
             assert_eq!(detect_format(&bytes).unwrap(), expected);
@@ -170,6 +182,7 @@ mod tests {
     fn formats_display_name_and_extension() {
         assert_eq!(FileFormat::Gp.to_string(), "Guitar Pro 7+ (.gp)");
         assert_eq!(FileFormat::Gp5.extension(), "gp5");
+        assert_eq!(FileFormat::Midi.to_string(), "Standard MIDI File (.mid)");
         assert_eq!(FileFormat::Tg.to_string(), "TuxGuitar 2.x (.tg)");
     }
 }

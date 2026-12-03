@@ -19,9 +19,13 @@ use crate::echo::Echo;
 use crate::eq::Eq;
 use crate::external::{External, Instance};
 use crate::filters::Biquad;
+use crate::flanger::Flanger;
+use crate::gate::Gate;
 use crate::impulse::ImpulseResponse;
 use crate::knobs::BlockSettings;
+use crate::phaser::Phaser;
 use crate::reverb::Reverb;
+use crate::tremolo::Tremolo;
 
 /// The places for blocks after the strings.
 pub const BLOCKS: usize = 5;
@@ -62,6 +66,14 @@ pub enum BlockKind {
     Chorus,
     /// A digital delay, its time free or synced to the tempo ([`Chain::set_tempo`]).
     Delay,
+    /// A noise gate (see [`crate::GateKnobs`]): both sides one gain.
+    Gate,
+    /// A tremolo (see [`crate::TremoloKnobs`]): both sides alike.
+    Tremolo,
+    /// A phaser (see [`crate::PhaserKnobs`]): stereo from here on.
+    Phaser,
+    /// A flanger (see [`crate::FlangerKnobs`]): stereo from here on.
+    Flanger,
     /// A place to look at the signal: it passes the sound unchanged, and the mixer can
     /// capture the samples reaching it for a spectrum display ([`Chain::set_probe`]).
     Spectrum,
@@ -105,6 +117,10 @@ enum PreparedBlock {
     Eq,
     Chorus,
     Delay,
+    Gate,
+    Tremolo,
+    Phaser,
+    Flanger,
     Spectrum,
     External(External),
 }
@@ -143,6 +159,10 @@ impl ChainSpec {
                 BlockKind::Eq => PreparedBlock::Eq,
                 BlockKind::Chorus => PreparedBlock::Chorus,
                 BlockKind::Delay => PreparedBlock::Delay,
+                BlockKind::Gate => PreparedBlock::Gate,
+                BlockKind::Tremolo => PreparedBlock::Tremolo,
+                BlockKind::Phaser => PreparedBlock::Phaser,
+                BlockKind::Flanger => PreparedBlock::Flanger,
                 BlockKind::Spectrum => PreparedBlock::Spectrum,
                 BlockKind::External(external) => PreparedBlock::External(external),
             })
@@ -195,6 +215,18 @@ impl PreparedChain {
             }
             Some(PreparedBlock::Delay) => {
                 Block::Delay(Box::new(Echo::new(rate, crate::DelayKnobs::default())))
+            }
+            Some(PreparedBlock::Gate) => {
+                Block::Gate(Box::new(Gate::new(rate, crate::GateKnobs::default())))
+            }
+            Some(PreparedBlock::Tremolo) => {
+                Block::Tremolo(Box::new(Tremolo::new(rate, crate::TremoloKnobs::default())))
+            }
+            Some(PreparedBlock::Phaser) => {
+                Block::Phaser(Box::new(Phaser::new(rate, crate::PhaserKnobs::default())))
+            }
+            Some(PreparedBlock::Flanger) => {
+                Block::Flanger(Box::new(Flanger::new(rate, crate::FlangerKnobs::default())))
             }
             Some(PreparedBlock::Drive) => Block::Drive(Box::new(
                 [(); 2].map(|()| Drive::new(rate, crate::DriveKnobs::default())),
@@ -256,6 +288,14 @@ pub(crate) enum Block {
     Chorus(Box<Chorus>),
     /// Both sides at once.
     Delay(Box<Echo>),
+    /// Both sides, one gain.
+    Gate(Box<Gate>),
+    /// Both sides alike.
+    Tremolo(Box<Tremolo>),
+    /// Both sides at once (stereo from here on).
+    Phaser(Box<Phaser>),
+    /// Both sides at once (stereo from here on).
+    Flanger(Box<Flanger>),
     /// A plugin: whole buffers at once, stereo (see `chain_run`).
     External(Instance),
 }
@@ -367,6 +407,22 @@ impl Chain {
                 }
                 Block::Delay(echo) => {
                     echo.set_knobs(new.delay);
+                    (None, (0.0, 0.0))
+                }
+                Block::Gate(gate) => {
+                    gate.set_knobs(new.gate);
+                    (None, (0.0, 0.0))
+                }
+                Block::Tremolo(tremolo) => {
+                    tremolo.set_knobs(new.tremolo);
+                    (None, (0.0, 0.0))
+                }
+                Block::Phaser(phaser) => {
+                    phaser.set_knobs(new.phaser);
+                    (None, (0.0, 0.0))
+                }
+                Block::Flanger(flanger) => {
+                    flanger.set_knobs(new.flanger);
                     (None, (0.0, 0.0))
                 }
                 Block::Empty | Block::External(_) => (None, (0.0, 0.0)),
@@ -496,6 +552,10 @@ impl Chain {
                 }
                 Block::Chorus(chorus) => chorus.reset(),
                 Block::Delay(echo) => echo.clear(),
+                Block::Gate(gate) => gate.reset(),
+                Block::Tremolo(tremolo) => tremolo.reset(),
+                Block::Phaser(phaser) => phaser.reset(),
+                Block::Flanger(flanger) => flanger.reset(),
                 Block::Reverb(reverb) => {
                     reverb.reverb.clear();
                     for filter in reverb.cuts.iter_mut().flatten() {

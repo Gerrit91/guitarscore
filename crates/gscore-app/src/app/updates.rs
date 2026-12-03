@@ -4,7 +4,9 @@
 //! app never downloads or installs anything itself (project decision, 2026-11-13).
 //!
 //! Only the desktop binary checks on its own (`enable_automatic_update_check`): tests,
-//! examples and the snapshot tool never contact anyone unless told to.
+//! examples and the snapshot tool never contact anyone unless told to, and the browser
+//! always serves the latest build, so it only asks when the user does (Help › Check for
+//! updates).
 
 use std::sync::mpsc::{Receiver, TryRecvError, sync_channel};
 
@@ -85,19 +87,34 @@ impl GuitarScoreApp {
             return;
         }
         let repaint = ctx.clone();
-        let spawned = std::thread::Builder::new()
-            .name("update-check".to_owned())
-            .spawn(move || {
+        // The browser asks through its page's `fetch`, awaited on the UI thread's event
+        // loop; the desktop on a thread of its own, so the request never blocks a frame.
+        #[cfg(target_arch = "wasm32")]
+        {
+            wasm_bindgen_futures::spawn_local(async move {
+                let answer = update::fetch_latest_web().await;
                 // A send fails only once the app is gone; nobody is left to tell.
-                let _ = sender.send(update::fetch_latest());
+                let _ = sender.try_send(answer);
                 repaint.request_repaint();
             });
-        match spawned {
-            Ok(_) => self.updates.running = Some(Running { answer, manual }),
-            Err(error) if manual => {
-                self.notice = Some(format!("Could not check for updates: {error}"));
+            self.updates.running = Some(Running { answer, manual });
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let spawned = std::thread::Builder::new()
+                .name("update-check".to_owned())
+                .spawn(move || {
+                    // A send fails only once the app is gone; nobody is left to tell.
+                    let _ = sender.send(update::fetch_latest());
+                    repaint.request_repaint();
+                });
+            match spawned {
+                Ok(_) => self.updates.running = Some(Running { answer, manual }),
+                Err(error) if manual => {
+                    self.notice = Some(format!("Could not check for updates: {error}"));
+                }
+                Err(_) => {}
             }
-            Err(_) => {}
         }
     }
 

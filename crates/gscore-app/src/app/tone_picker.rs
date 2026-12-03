@@ -646,6 +646,15 @@ pub(super) fn general_midi_rows(program: u8, drums: bool) -> Vec<PickerRow> {
     rows
 }
 
+/// The name of the percussion bank's kit `program` ("Standard", "Room", ...), or "Drum kit"
+/// for a program the bank has no kit at.
+pub(super) fn drum_kit_name(program: u8) -> &'static str {
+    DRUM_KITS
+        .iter()
+        .find(|(kit, _)| *kit == program)
+        .map_or("Drum kit", |(_, name)| *name)
+}
+
 /// The percussion bank's kits, grouped as one family.
 fn drum_kit_rows(program: u8) -> Vec<PickerRow> {
     DRUM_KITS
@@ -848,6 +857,14 @@ mod tests {
             ),
             Some(saved_choice)
         );
+    }
+
+    #[test]
+    fn a_drum_kits_program_names_its_kit() {
+        assert_eq!(drum_kit_name(0), "Standard");
+        assert_eq!(drum_kit_name(8), "Room");
+        assert_eq!(drum_kit_name(25), "TR-808");
+        assert_eq!(drum_kit_name(1), "Drum kit", "a program without a kit");
     }
 
     #[test]

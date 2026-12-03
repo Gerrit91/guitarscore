@@ -19,7 +19,7 @@ use gscore_model::{
     BeatIndex, BeatPosition, Feel, Fret, MeasureIndex, NoteValue, SlideKind, Song, StringNumber,
     TrackIndex, VoiceIndex,
 };
-use gscore_play::{Channel, MidiEvent, PPQ, Sequence, Timeline, to_smf};
+use gscore_play::{Channel, MidiEvent, PPQ, Sequence, Timeline, sound_events, to_smf};
 
 fn testdata(relative: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -279,6 +279,38 @@ fn a_tie_across_a_barline_is_held() {
         .collect();
     assert_eq!(ons, [(3 * ppq, key)], "the note starts once");
     assert_eq!(offs, [(5 * ppq, key)], "held through the barline");
+}
+
+#[test]
+fn a_note_tied_from_far_back_is_held_through_the_filled_beats() {
+    let at = |measure: usize, beat: usize| BeatPosition {
+        staff: gscore_model::StaffIndex::new(0),
+        track: TrackIndex::new(0),
+        measure: MeasureIndex::new(measure),
+        voice: VoiceIndex::new(0),
+        beat: BeatIndex::new(beat),
+    };
+    let mut song = testing::song(&[GUITAR_6], 2).unwrap();
+    let string = StringNumber::new(1).unwrap();
+    // A note on beat 1 of bar 1, tied from beat 2 of bar 2: the rests in between become
+    // ties, as Guitar Pro writes it, so the note sounds once and is held to the end.
+    let _ = song
+        .set_note(at(0, 0), string, Fret::new(5).unwrap())
+        .unwrap();
+    let _ = song.set_note_tie(at(1, 1), string, true).unwrap();
+    let sequence = Sequence::new(&song, None).unwrap();
+    let ppq = u64::from(PPQ);
+    let key = 69; // string 1, fret 5 (A4)
+    let notes: Vec<(u64, bool)> = sequence
+        .events
+        .iter()
+        .filter_map(|event| match event.event {
+            MidiEvent::NoteOn { key: k, .. } if k == key => Some((event.tick, true)),
+            MidiEvent::NoteOff { key: k, .. } if k == key => Some((event.tick, false)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(notes, [(0, true), (6 * ppq, false)], "struck once, held");
 }
 
 #[test]
@@ -692,6 +724,45 @@ fn pitch_bends(sequence: &Sequence) -> Vec<(u64, Channel, u16)> {
 
 /// A whole-step bend (2 semitones) with the six-semitone range.
 const WHOLE_STEP: u16 = 8192 + 2730;
+
+/// A drum track's kit is chosen by a program change on the percussion channel: the
+/// SoundFont's percussion bank holds one kit per program (0 Standard, 8 Room, 25 TR-808).
+#[test]
+fn a_drum_tracks_kit_is_a_program_change() {
+    let sound = gscore_model::TrackSound {
+        program: 8,
+        volume: 100,
+        pan: 64,
+        reverb: 0,
+        chorus: 0,
+        percussion: true,
+    };
+    let events = sound_events(Channel::PERCUSSION, sound);
+    assert!(
+        events.iter().any(|event| matches!(
+            event,
+            MidiEvent::ProgramChange {
+                channel,
+                program
+            } if *channel == Channel::PERCUSSION && *program == 8
+        )),
+        "{events:?}"
+    );
+    // A melodic track still gets its program, and the same setup otherwise.
+    let melodic = gscore_model::TrackSound {
+        program: 25,
+        volume: 100,
+        pan: 64,
+        reverb: 0,
+        chorus: 0,
+        percussion: false,
+    };
+    let events = sound_events(Channel::new(0).expect("channel 0"), melodic);
+    assert!(events.iter().any(|event| matches!(
+        event,
+        MidiEvent::ProgramChange { program, .. } if *program == 25
+    )));
+}
 
 #[test]
 fn a_bend_borrows_a_channel_and_moves_the_pitch() {

@@ -1,8 +1,8 @@
 # The automation channel (M26)
 
 GuitarScore can be driven from tests and agents while it runs: open a song, move the
-cursor, play and stop, read the cursor, playback and the meters, take a screenshot, and
-render bars to a WAV file. This is how an agent can check what the maintainer hears and sees
+cursor, play and stop, read the cursor, playback and the meters, take a screenshot, render
+bars to a WAV file, and click or type as a person would. This is how an agent can check what the maintainer hears and sees
 without the maintainer's help.
 
 It is a **development tool**. A release build refuses `--control`, and nothing listens
@@ -21,9 +21,16 @@ free port). `--control-token TOKEN` sets the shared secret (or `GSCORE_CONTROL_T
 without one the app generates 128 random bits. `--control-file FILE` moves the connection
 file. On exit the app removes the file.
 
-The app writes the connection file next to `settings.json` (XDG config dir on Linux,
-`Application Support` on macOS, `%APPDATA%` on Windows) with mode **0600** on Unix. Tools
-read it to find the port and token; a file another user can read is refused.
+The app writes the connection file next to its settings (`config.toml`: XDG config dir
+on Linux, `Application Support` on macOS, `%APPDATA%` on Windows) with mode **0600** on
+Unix. Tools read it to find the port and token; a file another user can read is refused.
+
+**An agent's own settings.** `GUITARSCORE_CONFIG_DIR=<folder>` gives the app (and
+`gscore-cli control`/`mcp`, which find the connection file the same way) a settings folder
+of its own, so an agent driving the app never changes the user's settings (recent files,
+window, tones). Set but empty, nothing is read or written at all; the connection file then
+needs `--control-file`. Crash reports and the recovery journal still go to their usual
+folders.
 
 Security, in short: loopback only (a connection file with a non-loopback address is
 refused), a token compared in constant time, one connection = one token handshake, at most
@@ -80,6 +87,10 @@ Measure, track and string numbers are **1-based** (as Guitar Pro shows them); a 
 | `stop` | — | The state (see the note below) |
 | `screenshot` | `path` (optional) | `width`, `height`, `bytes`, and either `path` or `png_base64` |
 | `audio.render` | `from_measure`, `to_measure` (optional), `path` | `path`, `start_seconds`, `end_seconds`, `bytes`, `sample_rate` |
+| `ui.find` | `name`, `role` (an AccessKit role: `Button`, `CheckBox`, `TextInput`, ...), `within` (the name of an enclosing group or window), `index` (which match, in reading order) | `name`, `role`, `rect` (`[x, y, width, height]` in points), `enabled`, `focused`, `covered`, and `value`, `toggled` where the control has them |
+| `ui.click` | `x`, `y` (points) or a control as for `ui.find` (`name`, `role`, `within`, `index`: its centre), `button` (`left`, `right`, `middle`), `count` (1-3), `shift`/`alt`/`ctrl`/`command` or `modifiers` (names) | The state after the frame that saw the click |
+| `ui.key` | `key` (egui's name: `A`, `0`, `Enter`, `Left`, `F5`; `Esc` and `Return` too), `text` (what it types; from the key when absent), the same modifiers | The state after the frame that saw the key |
+| `ui.drag` | `from` and `to` (`{"x", "y"}` in points), `button`, `steps` (1-200), the same modifiers | The state after the frame that saw the drag |
 
 Notes:
 
@@ -104,6 +115,24 @@ Notes:
   The render runs on a worker thread from the song's start (the strings and effects need
   what came before) and stops after the last requested bar and its tail; the request
   waits for it.
+- **`ui.click`, `ui.key` and `ui.drag`** are a person's input: the events go into the next
+  frame through `eframe`'s raw-input hook, and the reply waits until that frame has drawn, so
+  it reports what the click or key produced (a moved cursor, an opened window). Positions are
+  egui points, not screenshot pixels: divide a screenshot's pixel by the scale factor
+  (screenshots are the window's pixels). One input at a time; a second while one waits is
+  `busy`. A key sends its text too (`Event::Text`), as a keyboard does; `Enter`, `Tab`, the
+  arrows and the other named keys type no text unless `text` is given.
+- **`ui.find`** reads egui's AccessKit tree, which the app turns on while a channel is
+  attached and copies at the end of every frame (egui takes it away when the frame ends), so
+  it answers for the last frame drawn. A name matches ignoring case, surrounding white space
+  and one trailing `:`. Without `index` exactly one control may match (otherwise
+  `no-control` or `ambiguous`); before the first frame with the tree it is `no-tree`.
+  Controls are in reading order: the window's panels, then windows and popups, each top to
+  bottom and left to right. `covered` says another window lies over the control's centre;
+  `ui.click` by name refuses such a control (`covered`) rather than clicking what covers it.
+  Only controls that report a name are listed (egui's buttons, checkboxes, labels, fields;
+  a custom-painted control needs a `widget_info` to be found). This is craft-automation's
+  target shape, on crates.io egui: no fork needed.
 - **`meters`** (inside `app.state.audio`) is present with the built-in synthesizer and
   reports `left`, `right`, `mark_left`, `mark_right` per track, for the master and the
   three buses. With MIDI output there is no meter.
@@ -146,7 +175,9 @@ stderr only. Point an MCP client at it:
 
 Tools: `guitarscore_info`, `guitarscore_state`, `guitarscore_issues`,
 `guitarscore_open_song`, `guitarscore_set_cursor`, `guitarscore_play`,
-`guitarscore_stop`, `guitarscore_screenshot`, `guitarscore_render_audio`. Each is one
+`guitarscore_stop`, `guitarscore_screenshot`, `guitarscore_render_audio`,
+`guitarscore_find_control` (`ui.find`), `guitarscore_click` (`ui.click`, by name or place)
+and `guitarscore_press_key` (`ui.key`). Each is one
 request on the channel; the text content is the pretty-printed result, and an app error is
 `isError: true` with the message. The server reconnects on the next call if the app was
 restarted. It is not shipped in releases (it talks to a channel that release builds do not
@@ -195,7 +226,5 @@ The maintainer or a reviewing agent can open `/tmp/guitarscore.png` and play
 ## Not in this version
 
 - Real playback recording (loopback of the output device), and measuring loudness of it.
-- Synthetic input (clicks, keys) and named-control lookup through the accessibility tree;
-  `craft-automation` has these, ours does not (see `docs/craft-libs.md`).
 - Recorded action lists and replay.
 - A JSON control channel for the browser build.

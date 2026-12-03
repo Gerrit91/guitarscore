@@ -38,7 +38,10 @@ pub use cursor::Cursor;
 pub use editor::{DEFAULT_HISTORY_BYTES, DEFAULT_HISTORY_LIMIT, EditError, Editor, HistoryEntry};
 pub use fingering::{FingeringError, Neck, Place, hand_before, pitch_name};
 pub use info::{COMMANDS, CommandInfo, ParamInfo, find_command};
-pub use keymap::{DEFAULT_KEYMAP, Key, KeyCombo, Keymap, KeymapError, Modifiers, NamedKey};
+pub use keymap::{
+    Chord, ChordKey, DEFAULT_KEYMAP, KeyInput, Keymap, KeymapError, Layout, Matcher, Mods,
+    Overrides, Platform, STEP_ENTRY, import_legacy, legacy_chords, overrides_list,
+};
 pub use parse::{ParseError, parse_line};
 pub use selection::{BeatSpot, Clipboard, MAX_PASTE_COPIES, PasteOptions, Selection};
 pub use step_entry::StepInput;

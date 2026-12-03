@@ -723,7 +723,7 @@ fn escape_closes_the_shared_windows() {
     // New song (the song behind it stays)
     harness.get_by_label("File").click();
     harness.run();
-    harness.get_by_label("New ctrl+n").click();
+    harness.get_by_label("New Ctrl+N").click();
     harness.run();
     harness.get_by_label("New song title");
     harness.key_press(egui::Key::Escape);
@@ -871,7 +871,7 @@ fn the_design_mode_reset_puts_a_lines_layout_back() {
     assert!(scale(&harness) > 1.0, "{}", scale(&harness));
     harness.get_by_label("Edit").click();
     harness.run();
-    harness.get_by_label_contains("Undo ctrl+z").click();
+    harness.get_by_label_contains("Undo Ctrl+Z").click();
     harness.run();
     assert!((scale(&harness) - 1.0).abs() < 1e-6);
     // The reset button clears a line's widths and offsets in one step.
@@ -1530,7 +1530,7 @@ fn play_and_stop_drive_the_built_in_synthesizer() {
     harness.get_by_label("Edit").click();
     harness.step();
     harness.step();
-    harness.get_by_label_contains("Undo ctrl+z").click();
+    harness.get_by_label_contains("Undo Ctrl+Z").click();
     harness.run();
     assert_eq!(
         harness.state().playback().state(),
@@ -2049,7 +2049,7 @@ fn the_settings_window_edits_song_information_and_undoes_it() {
     let mut harness = app_with(Some(testdata("basic/note_lengths.gp")));
     harness.get_by_label("File").click();
     harness.run();
-    harness.get_by_label("Settings… ctrl+,").click();
+    harness.get_by_label("Settings… Ctrl+,").click();
     harness.run();
     harness.get_by_label("Done");
 
@@ -2372,7 +2372,7 @@ fn the_edit_palette_sets_lengths_effects_and_the_measure_header() {
     assert_eq!(value(&harness), 8);
 
     // Enter a note on the cursor's string, then toggle an effect on it.
-    harness.event_modifiers(egui::Event::Text("4".to_owned()), egui::Modifiers::NONE);
+    harness.key_press(egui::Key::Num4);
     harness.run();
     harness.get_by_label("Palm mute").click_accesskit();
     harness.run();
@@ -3413,7 +3413,7 @@ fn the_new_song_dialog_creates_a_one_measure_score_in_a_new_tab() {
 fn closing_a_changed_tab_asks_before_closing_it() {
     let mut harness = app_with(Some(testdata("basic/note_lengths.gp")));
     // Make the single tab dirty.
-    harness.event_modifiers(egui::Event::Text("3".to_owned()), egui::Modifiers::NONE);
+    harness.key_press(egui::Key::Num3);
     harness.run();
     assert!(harness.state().document().unwrap().is_dirty());
 
@@ -3445,7 +3445,7 @@ fn the_audio_tab_is_last_and_named_audio_io() {
         .use_soundfont(PathBuf::from("/fonts/Test.sf2"));
     harness.get_by_label("File").click();
     harness.run();
-    harness.get_by_label("Settings… ctrl+,").click();
+    harness.get_by_label("Settings… Ctrl+,").click();
     harness.run();
     harness.get_by_label("Audio I/O").click();
     harness.run();
@@ -3458,7 +3458,7 @@ fn the_found_plugins_window_opens_from_the_settings() {
     let mut harness = app_with(Some(testdata("basic/note_lengths.gp")));
     harness.get_by_label("File").click();
     harness.run();
-    harness.get_by_label("Settings… ctrl+,").click();
+    harness.get_by_label("Settings… Ctrl+,").click();
     harness.run();
     harness.get_by_label("Audio I/O").click();
     harness.run();
@@ -3485,7 +3485,7 @@ fn the_song_grid_stripes_can_be_switched_on_in_the_settings() {
     assert!(!harness.state().settings().grid_stripes, "off by default");
     harness.get_by_label("File").click();
     harness.run();
-    harness.get_by_label("Settings… ctrl+,").click();
+    harness.get_by_label("Settings… Ctrl+,").click();
     harness.run();
     harness.get_by_label("Editor").click();
     harness.run();
@@ -3509,7 +3509,7 @@ fn the_music_font_can_be_chosen_in_the_page_layout_settings() {
     assert_eq!(harness.state().settings().music_font, "bravura", "default");
     harness.get_by_label("File").click();
     harness.run();
-    harness.get_by_label("Settings… ctrl+,").click();
+    harness.get_by_label("Settings… Ctrl+,").click();
     harness.run();
     harness.get_by_label("Page layout").click();
     harness.run();
@@ -3539,7 +3539,7 @@ fn the_page_layout_tab_scrolls_instead_of_growing_the_settings_window() {
     let mut harness = app_with(Some(testdata("basic/multi_staff.gp")));
     harness.get_by_label("File").click();
     harness.run();
-    harness.get_by_label("Settings… ctrl+,").click();
+    harness.get_by_label("Settings… Ctrl+,").click();
     harness.run();
     harness.get_by_label("Song").click();
     harness.run();
@@ -3566,7 +3566,7 @@ fn the_metronome_tab_sets_the_click_and_the_count_in() {
     let mut harness = app_with(Some(testdata("basic/note_lengths.gp")));
     harness.get_by_label("File").click();
     harness.run();
-    harness.get_by_label("Settings… ctrl+,").click();
+    harness.get_by_label("Settings… Ctrl+,").click();
     harness.run();
     // The tab (the toolbar's metronome switch has the same name).
     harness
@@ -3644,7 +3644,7 @@ fn a_loop_is_counted_in_again_each_time_it_starts_over() {
 }
 
 #[test]
-fn a_looped_note_selection_starts_at_its_first_bar() {
+fn a_looped_note_selection_starts_at_its_first_note() {
     // Plays a sine-wave SoundFont on the default audio device; skipped where there is none.
     let dir = temp_dir("loop-notes");
     let path = dir.join("sine.sf2");
@@ -3652,9 +3652,10 @@ fn a_looped_note_selection_starts_at_its_first_bar() {
     let mut harness = wide_app_with(Some(testdata("basic/note_lengths.gp")));
     harness.state_mut().playback_mut().use_soundfont(path);
     harness.state_mut().set_count_in(true);
-    // The third and fourth beat of the fourth bar (quarter notes), looped.
+    // The second half of the second bar: a half note, then two quarter notes, looped from
+    // the second quarter on (not from the bar's start).
     let spot = |beat: usize| gscore_edit::BeatSpot {
-        measure: gscore_model::MeasureIndex::new(3),
+        measure: gscore_model::MeasureIndex::new(1),
         beat: gscore_model::BeatIndex::new(beat),
     };
     let document = harness.state_mut().document_mut().unwrap();
@@ -3664,8 +3665,8 @@ fn a_looped_note_selection_starts_at_its_first_bar() {
             staff: gscore_model::StaffIndex::new(0),
             track: gscore_model::TrackIndex::new(0),
             voice: gscore_model::VoiceIndex::new(0),
-            anchor: spot(2),
-            focus: spot(3),
+            anchor: spot(1),
+            focus: spot(2),
         }));
     harness.run();
     harness.state_mut().set_loop_selection(true);
@@ -3674,11 +3675,15 @@ fn a_looped_note_selection_starts_at_its_first_bar() {
         eprintln!("skipped: no usable audio device ({why})");
         return;
     }
-    // While counting in, the readout shows the bar's start, not the selected note.
+    // While counting in, the readout shows the first selected note, not the bar's start.
     let bar = u64::from(gscore_play::PPQ).saturating_mul(4);
+    let quarter = u64::from(gscore_play::PPQ);
     assert!(harness.state().playback().count_in_pending());
-    assert_eq!(harness.state().playback().position(), bar.saturating_mul(3));
-    assert_eq!(harness.state().playback().current_measure(), Some(4));
+    assert_eq!(
+        harness.state().playback().position(),
+        bar.saturating_add(quarter.saturating_mul(2))
+    );
+    assert_eq!(harness.state().playback().current_measure(), Some(2));
     harness.state_mut().playback_mut().stop().unwrap();
 }
 
@@ -3698,7 +3703,7 @@ fn shortcuts_can_be_changed_and_reverted_from_the_editor() {
     let mut harness = app_with(Some(testdata("basic/note_lengths.gp")));
     harness.get_by_label("File").click();
     harness.run();
-    harness.get_by_label("Settings… ctrl+,").click();
+    harness.get_by_label("Settings… Ctrl+,").click();
     harness.run();
     harness.get_by_label("Editor").click();
     harness.run();
@@ -3719,7 +3724,7 @@ fn shortcuts_can_be_changed_and_reverted_from_the_editor() {
             .state()
             .keymap()
             .keys_for(gscore_edit::ActionId::Copy),
-        [gscore_edit::KeyCombo::parse("ctrl+k").unwrap()]
+        [gscore_edit::Chord::parse("Cmd+K").unwrap()]
     );
 
     harness.get_by_label("Revert shortcut").click();
@@ -3744,7 +3749,7 @@ fn shortcuts_can_be_changed_and_reverted_from_the_editor() {
             .state()
             .keymap()
             .keys_for(gscore_edit::ActionId::Copy),
-        [gscore_edit::KeyCombo::parse("ctrl+x").unwrap()]
+        [gscore_edit::Chord::parse("Cmd+X").unwrap()]
     );
     assert!(
         harness
@@ -3760,7 +3765,7 @@ fn the_shortcut_table_spans_the_window() {
     let mut harness = app_with(Some(testdata("basic/note_lengths.gp")));
     harness.get_by_label("File").click();
     harness.run();
-    harness.get_by_label("Settings… ctrl+,").click();
+    harness.get_by_label("Settings… Ctrl+,").click();
     harness.run();
     harness.get_by_label("Editor").click();
     harness.run();
@@ -3799,7 +3804,7 @@ fn the_history_window_lists_changes_and_undoes_them() {
 
     harness.get_by_label("Edit").click();
     harness.run();
-    harness.get_by_label("History… H").click();
+    harness.get_by_label("History… Shift+H").click();
     harness.run();
     // The newest change is where the song is; the one before it is a step back.
     harness.get_by_label_contains("Current point, change 1:");
@@ -4706,14 +4711,14 @@ fn the_view_menu_shows_one_key_per_entry() {
     harness.get_by_label("View").click();
     harness.run();
     // Zoom in has two keys (ctrl++ and ctrl+=); the menu shows the first.
-    harness.get_by_label("Zoom in ctrl++");
-    harness.get_by_label("Zoom out ctrl+-");
-    harness.get_by_label("Actual size ctrl+0");
+    harness.get_by_label("Zoom in Ctrl++");
+    harness.get_by_label("Zoom out Ctrl+-");
+    harness.get_by_label("Actual size Ctrl+0");
     harness.key_press(egui::Key::Escape);
     harness.run();
     harness.get_by_label("File").click();
     harness.run();
-    harness.get_by_label("Quit ctrl+q");
+    harness.get_by_label("Quit Ctrl+Q");
 }
 
 #[test]
@@ -5201,7 +5206,7 @@ fn an_open_song_is_measured_plays_levelled_and_the_setting_turns_it_off() {
     // The setting says what was measured, and turning it off plays the song as it is.
     harness.get_by_label("File").click();
     harness.run();
-    harness.get_by_label("Settings… ctrl+,").click();
+    harness.get_by_label("Settings… Ctrl+,").click();
     harness.run();
     harness.get_by_label("Audio I/O").click();
     harness.run();

@@ -170,7 +170,7 @@ pub(super) struct RenameTrack {
 impl GuitarScoreApp {
     /// The bottom panel: track headers and the measure matrix.
     pub(super) fn track_grid(&mut self, ui: &mut egui::Ui) {
-        // The linked recording, for the master row.
+        // The linked recording, for the master row (none yet in the browser).
         let wave = self.master_wave();
         // The first plugin of each track's chain, for the mixer strips' editor icons. Read
         // before the active tab is borrowed mutably below; only the mixer needs it.
@@ -385,12 +385,22 @@ impl GuitarScoreApp {
                 cursor_measure: cursor.measure.get(),
                 cursor_track: cursor.track.get(),
                 playing,
-                cursor_color: crate::canvas::color(self.view.theme.palette().cursor),
+                cursor_color: crate::canvas::color(
+                    self.view
+                        .theme
+                        .palette(self.applied_theme.is_some_and(|(_, dark)| dark))
+                        .cursor,
+                ),
                 // The grid shows the score's selection too (the bars a beat selection
                 // spans), in that track.
                 selection: tab.loop_measures(),
                 show_selection: self.playback.state() != gscore_play::PlayState::Playing,
-                selection_color: crate::canvas::color(self.view.theme.palette().selection),
+                selection_color: crate::canvas::color(
+                    self.view
+                        .theme
+                        .palette(self.applied_theme.is_some_and(|(_, dark)| dark))
+                        .selection,
+                ),
                 shown_track: tab.track,
                 mixer: self.view.grid_mixer,
                 zoom: self.view.grid_zoom,

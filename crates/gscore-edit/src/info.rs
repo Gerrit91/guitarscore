@@ -907,7 +907,8 @@ pub(crate) const SET_TIE: CommandInfo = CommandInfo {
     id: "set_tie",
     aliases: &[],
     label: "Tie or untie a note",
-    help: "Ties a note to the previous one on the same string, or removes the tie.",
+    help: "Ties a note to the last one on the same string, or removes the tie. Beats in \
+           between (rests, other bars) get the note as ties too, so it is held all the way.",
     params: &[TRACK, MEASURE, VOICE, BEAT, STRING, TIE],
 };
 
@@ -915,8 +916,9 @@ pub(crate) const SET_BEAT_TIE: CommandInfo = CommandInfo {
     id: "set_beat_tie",
     aliases: &[],
     label: "Tie or untie a whole beat",
-    help: "Ties every note of the beat to the note on its string in the previous beat, so a \
-           chord continues as one; removes those ties again.",
+    help: "Ties every note of the beat to the note on its string in the last chord before \
+           it, so a chord continues as one (beats in between get the chord as ties too); \
+           removes those ties again.",
     params: &[TRACK, MEASURE, VOICE, BEAT, TIE],
 };
 

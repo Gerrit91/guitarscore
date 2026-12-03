@@ -14,8 +14,8 @@
 use std::sync::Arc;
 
 use gscore_guitar::{
-    BLOCKS, BlockKind, BlockSettings, ChainSpec, CompRatio, CompressorKnobs, ImpulseKnobs,
-    ImpulseResponse, RoomKnobs,
+    BLOCKS, BlockKind, BlockSettings, ChainSpec, CompRatio, CompressorKnobs, GateKnobs,
+    ImpulseKnobs, ImpulseResponse, RoomKnobs, TremoloKnobs,
 };
 
 const RATE: u32 = 48_000;
@@ -477,4 +477,66 @@ fn any_blocks_input_can_be_probed_without_a_spectrum_block() {
     for (probe, expected) in probe_right.iter().zip(&expected_right) {
         assert!((probe - expected).abs() < 1e-6, "{probe} != {expected}");
     }
+}
+
+/// The gate, tremolo, phaser and flanger in one chain: their knobs reach them, a phaser or
+/// flanger makes a mono signal stereo, and nothing odd comes out, even with the most
+/// feedback.
+#[test]
+fn the_modulation_blocks_run_in_a_chain_with_their_knobs() {
+    let spec = ChainSpec {
+        blocks: [
+            Some(BlockKind::Gate),
+            Some(BlockKind::Tremolo),
+            Some(BlockKind::Phaser),
+            Some(BlockKind::Flanger),
+            None,
+        ],
+    };
+    let mut knobs = settings();
+    knobs[1].tremolo = TremoloKnobs {
+        rate_hz: 4.0,
+        depth: 1.0,
+    };
+    knobs[2].phaser.feedback = gscore_guitar::knob_ranges::PHASER_FEEDBACK.1;
+    knobs[3].flanger.feedback = gscore_guitar::knob_ranges::FLANGER_FEEDBACK.1;
+    let mut chain = spec.prepare(RATE).instance(&knobs, 0.0);
+    let input: Vec<f32> = (0..48_000)
+        .map(|i| 0.5 * (std::f32::consts::TAU * 330.0 * i as f32 / RATE as f32).sin())
+        .collect();
+    let (mut left, mut right) = (vec![0.0; 48_000], vec![0.0; 48_000]);
+    chain.process(&input, &mut left, &mut right);
+    assert!(
+        left.iter()
+            .chain(&right)
+            .all(|x| x.is_finite() && x.abs() < 20.0)
+    );
+    assert!(
+        left.iter().zip(&right).any(|(l, r)| (l - r).abs() > 0.05),
+        "stereo after the phaser and flanger"
+    );
+    // The full-depth tremolo dips to silence halfway through each quarter-second pulse.
+    let around = |at: usize| {
+        left[at - 200..at + 200]
+            .iter()
+            .fold(0.0_f32, |peak, x| peak.max(x.abs()))
+    };
+    // (The phaser's and flanger's notches take some of the level, so it is compared with
+    // the swell.)
+    let (dip, swell) = (around(6_000), around(12_000));
+    assert!(dip < 0.05 && swell > 4.0 * dip, "dip {dip}, swell {swell}");
+
+    // A gate set high shuts a quiet signal out.
+    let mut knobs = settings();
+    knobs[0].gate = GateKnobs {
+        threshold_db: -10.0,
+        release_ms: 5.0,
+    };
+    let gate_only = ChainSpec {
+        blocks: [Some(BlockKind::Gate), None, None, None, None],
+    };
+    let mut chain = gate_only.prepare(RATE).instance(&knobs, 0.0);
+    let quiet: Vec<f32> = input.iter().map(|x| x * 0.01).collect();
+    chain.process(&quiet, &mut left, &mut right);
+    assert!(left[24_000..].iter().all(|&x| x == 0.0), "gated");
 }

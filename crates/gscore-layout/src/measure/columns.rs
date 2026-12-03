@@ -70,10 +70,14 @@ pub(super) fn beat_starts<'a>(
     })
 }
 
-/// The fret numbers of a column's beats; a rest if no beat has notes. `first_column` marks
-/// the measure's first column, where a tie carried across a barline writes `(7)`.
+/// The fret numbers of a column's beats; a rest if no beat has notes. `earlier_lines` marks
+/// the staff lines an earlier column of the measure already draws a fret on (bit per line);
+/// `first_column` marks the measure's first column. A tie continuation shows its fret in
+/// parentheses when no tie curve can reach it: at the measure's first column, or when no
+/// earlier note of this measure is on its string.
 pub(super) fn column_items(
     beats: &[BeatView<'_>],
+    earlier_lines: u32,
     ctx: &Context<'_>,
     first_column: bool,
 ) -> Result<ColumnData, LayoutError> {
@@ -110,22 +114,6 @@ pub(super) fn column_items(
                     .map_or_else(|_| UNREADABLE.to_owned(), |f| f.get().to_string())
             };
             let fret_value = note.fret().ok().map(|f| f.get());
-            // A tie continuation is not written in tablature: the origin shows the number
-            // and a curve marks the tie. Its column stays so the curve has an endpoint.
-            let (base, tie_destination) = match note.kind() {
-                NoteKind::Normal => (fret(), false),
-                // A tie carried into a measure writes its fret in parentheses in the
-                // measure's first column; within the measure it stays hidden.
-                NoteKind::Tie => {
-                    if first_column {
-                        (format!("({})", fret()), true)
-                    } else {
-                        (String::new(), true)
-                    }
-                }
-                NoteKind::Dead => ("x".to_owned(), false),
-                NoteKind::Rest | NoteKind::Unknown => continue,
-            };
             // Notes on strings the staff does not have are issues too; there is no line to
             // draw them on.
             let Some(line) = note
@@ -135,6 +123,22 @@ pub(super) fn column_items(
                 .filter(|&line| line < ctx.staff.lines())
             else {
                 continue;
+            };
+            // A tie continuation is not written in tablature when the tab's tie curve joins
+            // it to an earlier note of the measure (that note shows the number); otherwise
+            // its fret is written in parentheses so the tie stays visible.
+            let (base, tie_destination) = match note.kind() {
+                NoteKind::Normal => (fret(), false),
+                NoteKind::Tie => {
+                    let drawn = line < 32 && earlier_lines & (1_u32 << line) != 0;
+                    if first_column || !drawn {
+                        (format!("({})", fret()), true)
+                    } else {
+                        (String::new(), true)
+                    }
+                }
+                NoteKind::Dead => ("x".to_owned(), false),
+                NoteKind::Rest | NoteKind::Unknown => continue,
             };
             if tie_destination {
                 let width = super::fret_text_width(&base, ctx.options.fret_size, ctx);

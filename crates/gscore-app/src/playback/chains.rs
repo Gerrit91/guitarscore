@@ -435,6 +435,10 @@ impl Playback {
                 (BlockChoice::Eq, _) => Some(BlockKind::Eq),
                 (BlockChoice::Chorus, _) => Some(BlockKind::Chorus),
                 (BlockChoice::Delay, _) => Some(BlockKind::Delay),
+                (BlockChoice::Gate, _) => Some(BlockKind::Gate),
+                (BlockChoice::Tremolo, _) => Some(BlockKind::Tremolo),
+                (BlockChoice::Phaser, _) => Some(BlockKind::Phaser),
+                (BlockChoice::Flanger, _) => Some(BlockKind::Flanger),
                 (BlockChoice::Spectrum, _) => Some(BlockKind::Spectrum),
                 // A cabinet without a file of its own plays the built-in one.
                 (BlockChoice::Cabinet, None) => block.built_in_cabinet().map(BlockKind::Impulse),
@@ -1129,13 +1133,17 @@ impl Playback {
                         None
                     }
                 }),
-            // A bus never runs an amp, a drive pedal, an EQ or a delay: `sanitized` keeps
-            // them out.
+            // A bus never runs an amp, a drive pedal, an EQ, a delay or a modulation
+            // block: `sanitized` keeps them out.
             BlockChoice::Amp
             | BlockChoice::Drive
             | BlockChoice::Eq
             | BlockChoice::Chorus
-            | BlockChoice::Delay => None,
+            | BlockChoice::Delay
+            | BlockChoice::Gate
+            | BlockChoice::Tremolo
+            | BlockChoice::Phaser
+            | BlockChoice::Flanger => None,
             BlockChoice::Plugin => block
                 .plugin
                 .as_ref()

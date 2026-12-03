@@ -49,12 +49,33 @@ crc32fast = "1.5"
 # `Instant` that also works in a browser (`performance.now()`); on native it is the
 # standard library's.
 web-time = "1.1"
+# The settings file (M26): `config.toml` with per-value repair, a backup, a broken file
+# moved aside, read-only for a newer build, merges with another running instance, and
+# `GUITARSCORE_CONFIG_DIR` (empty: nothing read or written). No egui. Git only, pinned to
+# the same craft-libs commit as craft-audio. Maintainer approval 2026-12-03.
+craft-settings = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a" }
+# The old `settings.json` turned into a TOML document on import, so its values are repaired
+# one by one like `config.toml`'s (the version craft-settings uses).
+toml_edit = { version = "0.25", features = ["serde"] }
 
 # Native file dialogs (XDG desktop portal on Linux, no GTK).
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 # The extra music fonts on the desktop only (the browser download stays small).
 gscore-layout = { path = "../gscore-layout", features = ["extra-music-fonts"] }
-rfd = "0.17"
+# Native file dialogs (M26): queued and shown at the end of the frame on the main thread
+# with the window as parent (macOS: a free-standing Open panel and a Save sheet, never a
+# modal loop inside winit's handler); a dialog that cannot be shown is an error, not a
+# Cancel. Brings rfd with the XDG portal. Maintainer approval 2026-12-03; the craft-libs
+# commit the other craft crates use.
+craft-dialogs = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a" }
+# Atomic writes for the files the app writes itself (the export in `tasks.rs`) (M26).
+craft-atomic = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a" }
+# The app log's records (M26, `craft-platform`'s `logs`); the version eframe already uses.
+log = "0.4"
+# Platform services (M26): the file stamp for "changed on disk" before a save, and
+# `appearance`, the desktop's light or dark preference through the XDG Settings portal for
+# a score page "like the system".
+craft-platform = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a", features = ["appearance"] }
 # The update check: one HTTPS request to GitHub's latest release (project decision
 # 2026-11-13). Blocking, run on a thread of its own; rustls (with ring) and Mozilla's root
 # certificates, no OpenSSL. No gzip: the answer is a few kilobytes.
@@ -69,6 +90,11 @@ raw-window-handle = "0.6"
 gscore-automation = { path = "../gscore-automation" }
 
 # Browser APIs: the wasm entry point, dialogs, downloads and persistent storage.
+[target.'cfg(target_os = "macos")'.dependencies]
+# Quitting on macOS through `NSApplication terminate:`, not by closing the window, which
+# can crash the app there (M26; without its `ui` feature, which needs craft-libs' egui).
+craft-quit = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a" }
+
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 rfd = { version = "0.17", default-features = false, features = ["file-handle-inner"] }
 wasm-bindgen = "0.2.130"

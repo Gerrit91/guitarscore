@@ -80,6 +80,21 @@ fn playing_strings_and_running_a_chain_never_allocate() {
     let chorus_knobs = [BlockSettings::default(); BLOCKS];
     let mut chorus = chorus_spec.prepare(48_000).instance(&chorus_knobs, 0.0);
 
+    // The gate, tremolo, phaser and flanger: the flanger's lines are made with it.
+    let modulation_spec = ChainSpec {
+        blocks: [
+            Some(BlockKind::Gate),
+            Some(BlockKind::Tremolo),
+            Some(BlockKind::Phaser),
+            Some(BlockKind::Flanger),
+            None,
+        ],
+    };
+    let mut modulation_knobs = [BlockSettings::default(); BLOCKS];
+    let mut modulation = modulation_spec
+        .prepare(48_000)
+        .instance(&modulation_knobs, 0.0);
+
     let region = Region::new(GLOBAL);
     for _ in 0..200 {
         let (mut left, mut right) = ([0.0_f32; 64], [0.0_f32; 64]);
@@ -108,6 +123,17 @@ fn playing_strings_and_running_a_chain_never_allocate() {
         right.copy_from_slice(&loud);
         compressor.process_stereo(&mut left, &mut right);
         let _ = compressor.take_gain_reduction();
+        if round % 50 == 0 {
+            let share = (round % 200) as f32 / 200.0;
+            modulation_knobs[0].gate.threshold_db = -80.0 + 60.0 * share;
+            modulation_knobs[1].tremolo.rate_hz = 1.0 + 10.0 * share;
+            modulation_knobs[2].phaser.depth = share;
+            modulation_knobs[3].flanger.depth_ms = 4.0 * share;
+            modulation.set_settings(&modulation_knobs);
+        }
+        let (mut left, mut right) = ([0.0_f32; 64], [0.0_f32; 64]);
+        left.copy_from_slice(&loud);
+        modulation.process_stereo(&mut left, &mut right);
     }
     for round in 0..2_000_usize {
         if round % 100 == 0 {

@@ -4,6 +4,7 @@
 
 #[cfg(not(target_arch = "wasm32"))]
 mod recording;
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) use recording::HandPlaced;
 
 #[cfg(target_arch = "wasm32")]
@@ -101,6 +102,8 @@ pub(crate) enum Event {
         revision: u64,
         /// A message for the status bar, or why nothing was saved.
         result: Result<String, SaveFailure>,
+        /// The file as the save left it.
+        disk: Option<DiskStamp>,
     },
     /// A file was read and imported, or failed to.
     Opened {
@@ -130,10 +133,6 @@ pub(crate) enum Event {
     },
     /// A job panicked (the panic hook wrote a crash report); the message says which.
     Failed(String),
-    /// A dialog job panicked: it unlocks the interface, then reaches the app as
-    /// [`Event::Failed`]. Its own variant, so another job failing while a dialog is open
-    /// does not unlock it.
-    DialogFailed(String),
 }
 
 impl Event {
@@ -157,9 +156,6 @@ impl Event {
                 | Event::PickedPluginFolder(_)
                 | Event::ExportedTone(_)
                 | Event::PickedTone(_)
-                // A dialog job that panicked never sends its own answer: unlock rather
-                // than leave the interface waiting forever.
-                | Event::DialogFailed(_)
         )
     }
 }
@@ -183,6 +179,74 @@ impl Picked {
     }
 }
 
+/// The largest recording a save embeds in the `.gp` file: the file must stay under the
+/// size a `.gp` file may have to open again (`gscore_io::MAX_INPUT_BYTES`).
+const MAX_EMBEDDED_RECORDING_BYTES: u64 = 48 * 1024 * 1024;
+
+/// A recording linked to the song, to embed in the saved file as its Guitar Pro 8 backing
+/// track. The save reads it (not the UI thread).
+#[derive(Debug, Clone)]
+pub(crate) struct EmbedRecording {
+    /// The recording's file.
+    pub path: PathBuf,
+    /// Whether the song plays along with it.
+    pub enabled: bool,
+    /// Its frame padding and the sync points counted from it.
+    pub padding: i64,
+    pub points: Vec<gscore_model::EmbeddedSyncPoint>,
+}
+
+impl EmbedRecording {
+    /// `song` with the recording embedded, and why it was not (then `song` keeps what it
+    /// embedded before, its sync points `fallback` when it has a backing track).
+    #[cfg_attr(
+        target_arch = "wasm32",
+        expect(dead_code, reason = "the browser links no recording yet")
+    )]
+    fn embedded(
+        &self,
+        song: Song,
+        fallback: Option<&[gscore_model::EmbeddedSyncPoint]>,
+    ) -> (Song, Option<String>) {
+        let read = std::fs::metadata(&self.path)
+            .map_err(|error| error.to_string())
+            .and_then(|meta| {
+                if meta.len() > MAX_EMBEDDED_RECORDING_BYTES {
+                    Err(format!(
+                        "{} MB, more than a .gp file can hold",
+                        meta.len() / 1_000_000
+                    ))
+                } else {
+                    std::fs::read(&self.path).map_err(|error| error.to_string())
+                }
+            });
+        match read {
+            Ok(bytes) => {
+                let extension = self
+                    .path
+                    .extension()
+                    .map(|extension| extension.to_string_lossy().into_owned());
+                let song = song
+                    .with_new_backing_track(bytes, extension.as_deref(), self.enabled, self.padding)
+                    .with_embedded_sync_points(&self.points);
+                (song, None)
+            }
+            Err(error) => {
+                let song = match fallback {
+                    Some(points) => song.with_embedded_sync_points(points),
+                    None => song,
+                };
+                (
+                    song,
+                    Some(format!(
+                        "the recording is not in the file ({error}); its link is saved"
+                    )),
+                )
+            }
+        }
+    }
+}
+
 /// An opened file.
 #[derive(Debug)]
 pub(crate) struct Opened {
@@ -192,6 +256,8 @@ pub(crate) struct Opened {
     pub(crate) format: FileFormat,
     /// Its recovery journal, or why there is none (`Ok(None)`: no recovery directory).
     pub(crate) journal: Result<Option<Journal>, String>,
+    /// The file as it was before it was read (`None` in a browser).
+    pub(crate) disk: Option<DiskStamp>,
 }
 
 /// A recovered document, with the new journal it is recorded in.
@@ -254,20 +320,45 @@ impl OpenProgress {
     }
 }
 
-/// A file or folder dialog starting in the folder the last one ended in (if it is still
-/// there).
+/// A file as it was on disk (length, times and, on Unix, its inode), told apart without
+/// reading it: taken before a file is read and after each save, compared before the next
+/// save so a file another program changed meanwhile is not overwritten unasked.
 #[cfg(not(target_arch = "wasm32"))]
-fn file_dialog(
-    base: &rfd::FileDialog,
-    last: &Arc<Mutex<Option<PathBuf>>>,
-    title: &str,
-) -> rfd::FileDialog {
-    let mut dialog = base.clone().set_title(title);
-    let remembered = last.lock().unwrap_or_else(PoisonError::into_inner).clone();
-    if let Some(dir) = remembered.filter(|dir| dir.is_dir()) {
-        dialog = dialog.set_directory(dir);
+pub(crate) type DiskStamp = craft_platform::watch::FileStamp;
+/// A browser has no files of its own to compare.
+#[cfg(target_arch = "wasm32")]
+pub(crate) type DiskStamp = ();
+
+/// Whether the file at `path` differs from `stamp` in content (not only in its metadata,
+/// which Finder tags or a permission change touch). A missing file does not: saving puts it
+/// back.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn changed_on_disk(path: &std::path::Path, stamp: DiskStamp) -> bool {
+    DiskStamp::at(path).is_some_and(|now| now != stamp && !stamp.metadata_only_change(now))
+}
+
+/// What to do with a dialog's answer: the chosen paths (none when it was cancelled) become
+/// the event the app handles, as a job's result does.
+#[cfg(not(target_arch = "wasm32"))]
+type Then = Box<dyn FnOnce(Vec<PathBuf>) -> Event>;
+
+/// The app's file dialogs (`craft-dialogs`): queued, shown at the end of the frame on the
+/// main thread with the window as parent, answered on a later frame. Made with the first
+/// dialog, which brings the context the answers wake.
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Default)]
+struct DialogQueue(Option<craft_dialogs::Dialogs<Then>>);
+
+#[cfg(not(target_arch = "wasm32"))]
+impl std::fmt::Debug for DialogQueue {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DialogQueue")
+            .field(
+                "open",
+                &self.0.as_ref().is_some_and(craft_dialogs::Dialogs::is_open),
+            )
+            .finish()
     }
-    dialog
 }
 
 /// Remembers the folder `path` is in (the folder itself for a folder dialog), so the next
@@ -305,10 +396,9 @@ pub(crate) struct Tasks {
     /// A file or folder dialog is open on its own thread: another one is not shown over
     /// it, and the app's own interface waits.
     dialog_open: bool,
-    /// What every dialog starts from: the app's window as its parent, once known, so
-    /// the dialog stays in front of the app (see [`Tasks::set_dialog_parent`]).
+    /// The file dialogs waiting, open or answered (see [`Tasks::show_dialogs`]).
     #[cfg(not(target_arch = "wasm32"))]
-    dialog_base: rfd::FileDialog,
+    dialogs: DialogQueue,
 }
 
 impl Default for Tasks {
@@ -326,13 +416,13 @@ impl Default for Tasks {
             last_dir: Arc::new(Mutex::new(None)),
             dialog_open: false,
             #[cfg(not(target_arch = "wasm32"))]
-            dialog_base: rfd::FileDialog::new(),
+            dialogs: DialogQueue::default(),
         }
     }
 }
 
 /// File name extensions offered by the file dialog.
-const EXTENSIONS: &[&str] = &["gp", "gpx", "gp5", "gp4", "gp3", "tg"];
+const EXTENSIONS: &[&str] = &["gp", "gpx", "gp5", "gp4", "gp3", "tg", "mid", "midi"];
 
 impl Tasks {
     /// Whether a job is still running.
@@ -345,16 +435,74 @@ impl Tasks {
         self.dialog_open
     }
 
-    /// Makes `window` (the app's) the parent of the dialogs shown from now on: the
-    /// desktop keeps a dialog in front of its parent, moves keyboard focus to it when the
-    /// parent is clicked, and on Wayland the portal's dialog is attached to it. Without a
-    /// window (tests), dialogs float on their own as before.
+    /// Shows the dialog asked for, if one waits; call at the end of every frame on the main
+    /// thread. `window` (the app's) is its parent: the desktop keeps it in front, and on
+    /// macOS Save is a sheet of the window and Open a free-standing panel, never a modal
+    /// loop inside the event handler (which aborted the app there). Without a window
+    /// (tests), dialogs float on their own.
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn set_dialog_parent<W>(&mut self, window: &W)
+    pub(crate) fn show_dialogs<W>(&mut self, window: Option<&W>)
     where
         W: raw_window_handle::HasWindowHandle + raw_window_handle::HasDisplayHandle,
     {
-        self.dialog_base = rfd::FileDialog::new().set_parent(window);
+        if let Some(dialogs) = &mut self.dialogs.0 {
+            dialogs.show_pending(window);
+        }
+    }
+
+    /// Asks for `dialog`, starting in the folder the last one ended in; `then` turns the
+    /// chosen paths into the event the app handles. Not over a dialog already open.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn ask(
+        &mut self,
+        ctx: &egui::Context,
+        mut dialog: craft_dialogs::FileDialog,
+        then: impl FnOnce(Vec<PathBuf>) -> Event + 'static,
+    ) -> Result<(), String> {
+        if !self.begin_dialog() {
+            return Ok(());
+        }
+        if let Some(dir) = self.last_dir() {
+            dialog = dialog.directory(dir);
+        }
+        let dialogs = self.dialogs.0.get_or_insert_with(|| {
+            let ctx = ctx.clone();
+            craft_dialogs::Dialogs::new(craft_dialogs::Wake::new(move || ctx.request_repaint()))
+        });
+        dialogs.ask(dialog, Box::new(then));
+        ctx.request_repaint();
+        Ok(())
+    }
+
+    /// The events of the dialogs answered since the last call. A dialog that could not be
+    /// shown is a failure, never a Cancel.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn dialog_answers(&mut self) -> Vec<Event> {
+        use craft_dialogs::Answer;
+        let Some(dialogs) = &mut self.dialogs.0 else {
+            return Vec::new();
+        };
+        let answers = dialogs.take_answers();
+        let mut events = Vec::with_capacity(answers.len());
+        for (then, answer) in answers {
+            self.dialog_open = false;
+            let paths = match answer {
+                Answer::Paths(paths) => paths,
+                Answer::Saved { path, .. } => vec![path],
+                Answer::Cancelled | Answer::Message(_) => Vec::new(),
+                Answer::Unavailable(why) => {
+                    events.push(Event::Failed(format!(
+                        "the file dialog could not be shown: {why}"
+                    )));
+                    continue;
+                }
+            };
+            if let Some(path) = paths.first() {
+                remember_path(&self.last_dir, path);
+            }
+            events.push(then(paths));
+        }
+        events
     }
 
     /// Marks a dialog as open or closed without showing one (tests of the locked app).
@@ -396,28 +544,6 @@ impl Tasks {
         true
     }
 
-    /// Starts a dialog job once (not over one already open). A job that cannot start
-    /// leaves no dialog open.
-    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-    fn spawn_dialog(
-        &mut self,
-        name: &str,
-        ctx: &egui::Context,
-        job: impl FnOnce() -> Event + Send + 'static,
-    ) -> Result<(), String> {
-        if !self.begin_dialog() {
-            return Ok(());
-        }
-        let failed = format!("the {name} failed unexpectedly; a crash report was written");
-        let job =
-            move || catch_unwind(AssertUnwindSafe(job)).unwrap_or(Event::DialogFailed(failed));
-        let result = self.spawn(name, ctx, job);
-        if result.is_err() {
-            self.dialog_open = false;
-        }
-        result
-    }
-
     /// Reads and imports `path` in the background.
     /// With `recovery`, the document's edits are journaled in that directory.
     #[cfg(not(target_arch = "wasm32"))]
@@ -436,6 +562,8 @@ impl Tasks {
             let shared = progress.clone();
             // A panic still reports as this open's failure, so the open is known to be over
             // (and the next waiting one can start).
+            // Before the read: a change while reading counts as a change too.
+            let disk = DiskStamp::at(&path);
             let result = catch_unwind(AssertUnwindSafe(|| {
                 gscore_session::open_with_progress(
                     &path,
@@ -450,6 +578,7 @@ impl Tasks {
                             Journal::start_with_options(&root, Some(&path), &bytes, options)
                         })
                         .transpose(),
+                    disk,
                 })
                 .map_err(|e| e.to_string())
             }))
@@ -504,6 +633,7 @@ impl Tasks {
                 song: Box::new(imported.song),
                 format: imported.format,
                 journal: Ok(None),
+                disk: None,
             })
         }))
         .map(|result| result.map_err(|error| error.to_string()))
@@ -587,6 +717,7 @@ impl Tasks {
                         song: Box::new(imported.song),
                         format: imported.format,
                         journal: Ok(None),
+                        disk: None,
                     })
                 })) {
                     Ok(Ok(opened)) => Event::Opened {
@@ -700,42 +831,23 @@ impl Tasks {
     /// Shows the file dialog in the background.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn pick_file(&mut self, ctx: &egui::Context) -> Result<(), String> {
-        let (base, last) = (self.dialog_base.clone(), Arc::clone(&self.last_dir));
-        self.spawn_dialog("file dialog", ctx, move || {
-            let dialog = file_dialog(&base, &last, "Open Guitar Pro files")
-                .add_filter("Guitar Pro", EXTENSIONS);
-            let files: Vec<Picked> = dialog
-                .pick_files()
-                .unwrap_or_default()
-                .into_iter()
-                .map(Picked::from_path)
-                .collect();
-            if let Some(picked) = files.first() {
-                remember_path(&last, &picked.path);
-            }
-            Event::Picked {
-                files,
-                problem: None,
-            }
+        let dialog = craft_dialogs::FileDialog::open_many()
+            .title("Open Guitar Pro files")
+            .filter("Guitar Pro", EXTENSIONS);
+        self.ask(ctx, dialog, |paths| Event::Picked {
+            files: paths.into_iter().map(Picked::from_path).collect(),
+            problem: None,
         })
     }
 
     /// Shows the dialog choosing a SoundFont for the synthesizer in the background.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn pick_soundfont(&mut self, ctx: &egui::Context) -> Result<(), String> {
-        let (base, last) = (self.dialog_base.clone(), Arc::clone(&self.last_dir));
-        self.spawn_dialog("SoundFont dialog", ctx, move || {
-            let dialog = file_dialog(
-                &base,
-                &last,
-                "Choose a SoundFont for the built-in synthesizer",
-            )
-            .add_filter("SoundFont 2", &["sf2"]);
-            let picked = dialog.pick_file().map(Picked::from_path);
-            if let Some(picked) = &picked {
-                remember_path(&last, &picked.path);
-            }
-            Event::PickedSoundFont(picked)
+        let dialog = craft_dialogs::FileDialog::open()
+            .title("Choose a SoundFont for the built-in synthesizer")
+            .filter("SoundFont 2", &["sf2"]);
+        self.ask(ctx, dialog, |paths| {
+            Event::PickedSoundFont(paths.into_iter().next().map(Picked::from_path))
         })
     }
 
@@ -750,21 +862,15 @@ impl Tasks {
         part: Option<usize>,
         ctx: &egui::Context,
     ) -> Result<(), String> {
-        let (base, last) = (self.dialog_base.clone(), Arc::clone(&self.last_dir));
-        self.spawn_dialog("impulse response dialog", ctx, move || {
-            let path = file_dialog(&base, &last, "Choose an impulse response (WAV)")
-                .add_filter("WAV audio", &["wav"])
-                .pick_file();
-            if let Some(path) = &path {
-                remember_path(&last, path);
-            }
-            Event::PickedImpulse {
-                track,
-                kind,
-                place,
-                part,
-                path,
-            }
+        let dialog = craft_dialogs::FileDialog::open()
+            .title("Choose an impulse response (WAV)")
+            .filter("WAV audio", &["wav"]);
+        self.ask(ctx, dialog, move |paths| Event::PickedImpulse {
+            track,
+            kind,
+            place,
+            part,
+            path: paths.into_iter().next(),
         })
     }
 
@@ -776,17 +882,15 @@ impl Tasks {
         bytes: Vec<u8>,
         ctx: &egui::Context,
     ) -> Result<(), String> {
-        let (base, last) = (self.dialog_base.clone(), Arc::clone(&self.last_dir));
-        self.spawn_dialog("tone export dialog", ctx, move || {
-            let extension = crate::tone_file::EXTENSION;
-            let Some(path) = file_dialog(&base, &last, "Export the tone")
-                .add_filter("GuitarScore tone (JSON)", &[extension])
-                .set_file_name(format!("{name}.{extension}"))
-                .save_file()
-            else {
+        let extension = crate::tone_file::EXTENSION;
+        let dialog = craft_dialogs::FileDialog::save()
+            .title("Export the tone")
+            .filter("GuitarScore tone (JSON)", &[extension])
+            .file_name(format!("{name}.{extension}"));
+        self.ask(ctx, dialog, move |paths| {
+            let Some(path) = paths.into_iter().next() else {
                 return Event::ExportedTone(None);
             };
-            remember_path(&last, &path);
             let path = if path
                 .extension()
                 .is_some_and(|given| given.eq_ignore_ascii_case(extension))
@@ -806,15 +910,13 @@ impl Tasks {
     /// Shows the open dialog for a tone file and reads it.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn import_tone(&mut self, ctx: &egui::Context) -> Result<(), String> {
-        let (base, last) = (self.dialog_base.clone(), Arc::clone(&self.last_dir));
-        self.spawn_dialog("tone import dialog", ctx, move || {
-            let Some(path) = file_dialog(&base, &last, "Import a tone")
-                .add_filter("GuitarScore tone (JSON)", &[crate::tone_file::EXTENSION])
-                .pick_file()
-            else {
+        let dialog = craft_dialogs::FileDialog::open()
+            .title("Import a tone")
+            .filter("GuitarScore tone (JSON)", &[crate::tone_file::EXTENSION]);
+        self.ask(ctx, dialog, |paths| {
+            let Some(path) = paths.into_iter().next() else {
                 return Event::PickedTone(None);
             };
-            remember_path(&last, &path);
             let read = std::fs::metadata(&path)
                 .map_err(|error| error.to_string())
                 .and_then(|metadata| {
@@ -849,15 +951,11 @@ impl Tasks {
     /// Shows the impulse response dialog for the mixer's reverb bus.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn pick_bus_impulse(&mut self, ctx: &egui::Context) -> Result<(), String> {
-        let (base, last) = (self.dialog_base.clone(), Arc::clone(&self.last_dir));
-        self.spawn_dialog("impulse response dialog", ctx, move || {
-            let path = file_dialog(&base, &last, "Choose a room's impulse response (WAV)")
-                .add_filter("WAV audio", &["wav"])
-                .pick_file();
-            if let Some(path) = &path {
-                remember_path(&last, path);
-            }
-            Event::PickedBusImpulse(path)
+        let dialog = craft_dialogs::FileDialog::open()
+            .title("Choose a room's impulse response (WAV)")
+            .filter("WAV audio", &["wav"]);
+        self.ask(ctx, dialog, |paths| {
+            Event::PickedBusImpulse(paths.into_iter().next())
         })
     }
 
@@ -874,15 +972,12 @@ impl Tasks {
         place: usize,
         ctx: &egui::Context,
     ) -> Result<(), String> {
-        let (base, last) = (self.dialog_base.clone(), Arc::clone(&self.last_dir));
-        self.spawn_dialog("impulse response dialog", ctx, move || {
-            let path = file_dialog(&base, &last, "Choose an impulse response (WAV)")
-                .add_filter("WAV audio", &["wav"])
-                .pick_file();
-            if let Some(path) = &path {
-                remember_path(&last, path);
-            }
-            Event::PickedMasterImpulse { place, path }
+        let dialog = craft_dialogs::FileDialog::open()
+            .title("Choose an impulse response (WAV)")
+            .filter("WAV audio", &["wav"]);
+        self.ask(ctx, dialog, move |paths| Event::PickedMasterImpulse {
+            place,
+            path: paths.into_iter().next(),
         })
     }
 
@@ -916,17 +1011,12 @@ impl Tasks {
         name: String,
         ctx: &egui::Context,
     ) -> Result<(), String> {
-        let (base, last) = (self.dialog_base.clone(), Arc::clone(&self.last_dir));
-        self.spawn_dialog("save dialog", ctx, move || {
-            let picked = file_dialog(&base, &last, "Save as Guitar Pro 7 (.gp)")
-                .add_filter("Guitar Pro 7", &["gp"])
-                .set_file_name(name)
-                .save_file()
-                .map(Picked::from_path);
-            if let Some(picked) = &picked {
-                remember_path(&last, &picked.path);
-            }
-            Event::PickedSave(picked)
+        let dialog = craft_dialogs::FileDialog::save()
+            .title("Save as Guitar Pro 7 (.gp)")
+            .filter("Guitar Pro 7", &["gp"])
+            .file_name(name);
+        self.ask(ctx, dialog, |paths| {
+            Event::PickedSave(paths.into_iter().next().map(Picked::from_path))
         })
     }
 
@@ -939,17 +1029,13 @@ impl Tasks {
         name: String,
         ctx: &egui::Context,
     ) -> Result<(), String> {
-        let (base, last) = (self.dialog_base.clone(), Arc::clone(&self.last_dir));
-        self.spawn_dialog("export dialog", ctx, move || {
-            let picked = file_dialog(&base, &last, &format!("Export as {}", format.label()))
-                .add_filter(format.label(), &[format.extension()])
-                .set_file_name(name)
-                .save_file()
-                .map(Picked::from_path);
-            if let Some(picked) = &picked {
-                remember_path(&last, &picked.path);
-            }
-            Event::PickedExport { format, picked }
+        let dialog = craft_dialogs::FileDialog::save()
+            .title(format!("Export as {}", format.label()))
+            .filter(format.label(), &[format.extension()])
+            .file_name(name);
+        self.ask(ctx, dialog, move |paths| Event::PickedExport {
+            format,
+            picked: paths.into_iter().next().map(Picked::from_path),
         })
     }
 
@@ -993,26 +1079,58 @@ impl Tasks {
         Err("choosing a SoundFont is not available in the browser build yet".to_owned())
     }
 
-    /// A browser has no save dialog: a save downloads the file under the suggested
-    /// name (the browser decides where, usually the downloads folder, and may ask).
+    /// Asks where to save the song. In a browser with the File System Access API this is a
+    /// real save dialog, shown while the person's gesture is active, whose file is kept for
+    /// the save that follows (and for later saves); elsewhere, or when the browser refuses
+    /// the dialog, the save downloads the file under the suggested name.
     #[cfg(target_arch = "wasm32")]
     pub(crate) fn pick_save_file(
         &mut self,
         name: String,
         ctx: &egui::Context,
     ) -> Result<(), String> {
-        self.deliver(
-            Event::PickedSave(Some(Picked {
-                path: PathBuf::from(name),
-                bytes: Vec::new(),
-            })),
-            ctx,
-        );
+        let Some(promise) = crate::browser_save::ask(&name, "gp", "GuitarScore file") else {
+            self.deliver(
+                Event::PickedSave(Some(Picked {
+                    path: PathBuf::from(name),
+                    bytes: Vec::new(),
+                })),
+                ctx,
+            );
+            return Ok(());
+        };
+        let sender = self.sender.clone();
+        let repaint = ctx.clone();
+        wasm_bindgen_futures::spawn_local(async move {
+            let picked = match wasm_bindgen_futures::JsFuture::from(promise).await {
+                Ok(handle) => {
+                    let file =
+                        crate::browser_save::file_name(&handle).unwrap_or_else(|| name.clone());
+                    let path = PathBuf::from(file);
+                    crate::browser_save::keep(&path, &handle);
+                    Some(Picked {
+                        path,
+                        bytes: Vec::new(),
+                    })
+                }
+                Err(error) if crate::browser_save::cancelled(&error) => None,
+                // Refused (not cancelled): save by downloading, as in other browsers.
+                Err(_) => Some(Picked {
+                    path: PathBuf::from(name.clone()),
+                    bytes: Vec::new(),
+                }),
+            };
+            let _ = sender.send(Event::PickedSave(picked));
+            repaint.request_repaint();
+        });
+        self.running = self.running.saturating_add(1);
         Ok(())
     }
 
-    /// A browser has no save dialog: an export downloads the file under the suggested
-    /// name, as a save does.
+    /// Asks where to put an export, as Save does: in a browser with the File System Access
+    /// API a save dialog, shown while the gesture is active, whose file the export writes
+    /// once its bytes are ready; elsewhere, or when the browser refuses the dialog, the
+    /// export downloads under the suggested name. A cancelled dialog exports nothing.
     #[cfg(target_arch = "wasm32")]
     pub(crate) fn pick_export_file(
         &mut self,
@@ -1020,16 +1138,47 @@ impl Tasks {
         name: String,
         ctx: &egui::Context,
     ) -> Result<(), String> {
-        self.deliver(
-            Event::PickedExport {
-                format,
-                picked: Some(Picked {
-                    path: PathBuf::from(name),
-                    bytes: Vec::new(),
-                }),
-            },
-            ctx,
-        );
+        let download = |name: &str| {
+            Some(Picked {
+                path: PathBuf::from(name),
+                bytes: Vec::new(),
+            })
+        };
+        let Some(promise) = crate::browser_save::ask(&name, format.extension(), format.label())
+        else {
+            self.deliver(
+                Event::PickedExport {
+                    format,
+                    picked: download(&name),
+                },
+                ctx,
+            );
+            return Ok(());
+        };
+        let sender = self.sender.clone();
+        let repaint = ctx.clone();
+        wasm_bindgen_futures::spawn_local(async move {
+            let picked = match wasm_bindgen_futures::JsFuture::from(promise).await {
+                Ok(handle) => {
+                    let file =
+                        crate::browser_save::file_name(&handle).unwrap_or_else(|| name.clone());
+                    // Kept under the name the export will write (the app adds a missing
+                    // extension), so the export finds the file.
+                    let path = crate::export::with_extension(PathBuf::from(file), format);
+                    crate::browser_save::keep(&path, &handle);
+                    Some(Picked {
+                        path,
+                        bytes: Vec::new(),
+                    })
+                }
+                Err(error) if crate::browser_save::cancelled(&error) => None,
+                // Refused (not cancelled): export by downloading, as in other browsers.
+                Err(_) => download(&name),
+            };
+            let _ = sender.send(Event::PickedExport { format, picked });
+            repaint.request_repaint();
+        });
+        self.running = self.running.saturating_add(1);
         Ok(())
     }
 
@@ -1079,13 +1228,9 @@ impl Tasks {
     /// in the background.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn pick_stems_folder(&mut self, ctx: &egui::Context) -> Result<(), String> {
-        let (base, last) = (self.dialog_base.clone(), Arc::clone(&self.last_dir));
-        self.spawn_dialog("stems folder dialog", ctx, move || {
-            let folder = file_dialog(&base, &last, "Export stems into").pick_folder();
-            if let Some(folder) = &folder {
-                remember_path(&last, folder);
-            }
-            Event::PickedStemsFolder(folder)
+        let dialog = craft_dialogs::FileDialog::folder().title("Export stems into");
+        self.ask(ctx, dialog, |paths| {
+            Event::PickedStemsFolder(paths.into_iter().next())
         })
     }
 
@@ -1098,13 +1243,9 @@ impl Tasks {
     /// Asks for a folder to look for plugins in (Settings › Audio I/O).
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn pick_plugin_folder(&mut self, ctx: &egui::Context) -> Result<(), String> {
-        let (base, last) = (self.dialog_base.clone(), Arc::clone(&self.last_dir));
-        self.spawn_dialog("plugin folder dialog", ctx, move || {
-            let folder = file_dialog(&base, &last, "Add a plugin folder").pick_folder();
-            if let Some(folder) = &folder {
-                remember_path(&last, folder);
-            }
-            Event::PickedPluginFolder(folder)
+        let dialog = craft_dialogs::FileDialog::folder().title("Add a plugin folder");
+        self.ask(ctx, dialog, |paths| {
+            Event::PickedPluginFolder(paths.into_iter().next())
         })
     }
 
@@ -1169,9 +1310,15 @@ impl Tasks {
         path: PathBuf,
         revision: u64,
         allow_losses: bool,
+        embed: Option<(EmbedRecording, Option<Vec<gscore_model::EmbeddedSyncPoint>>)>,
         ctx: &egui::Context,
     ) -> Result<(), String> {
         self.spawn("save", ctx, move || {
+            // A linked recording goes into the file (read here, not on the UI thread).
+            let (song, not_embedded) = match &embed {
+                Some((recording, fallback)) => recording.embedded(song, fallback.as_deref()),
+                None => (song, None),
+            };
             let options = SaveOptions {
                 format: FileFormat::Gp,
                 allow_losses,
@@ -1198,6 +1345,11 @@ impl Tasks {
                             report.losses.len()
                         ));
                     }
+                    match not_embedded {
+                        Some(why) => message.push_str(&format!("; {why}")),
+                        None if embed.is_some() => message.push_str(" with its recording"),
+                        None => {}
+                    }
                     Ok(message)
                 }
                 Err(SaveError::Losses(losses)) => Err(SaveFailure::Losses(
@@ -1205,10 +1357,12 @@ impl Tasks {
                 )),
                 Err(error) => Err(SaveFailure::Other(error.to_string())),
             };
+            let disk = DiskStamp::at(&path);
             Event::Saved {
                 path,
                 revision,
                 result,
+                disk,
             }
         })
     }
@@ -1222,6 +1376,8 @@ impl Tasks {
         path: PathBuf,
         revision: u64,
         allow_losses: bool,
+        // The browser links no recording to embed.
+        _embed: Option<(EmbedRecording, Option<Vec<gscore_model::EmbeddedSyncPoint>>)>,
         ctx: &egui::Context,
     ) -> Result<(), String> {
         let sender = self.sender.clone();
@@ -1236,23 +1392,31 @@ impl Tasks {
                 |name| name.to_string_lossy().into_owned(),
             );
             let result = match gscore_session::save_bytes(&song, options) {
-                Ok((bytes, losses)) => match download(&name, &bytes) {
-                    Ok(()) => {
-                        // The recent songs open what was saved last.
-                        crate::song_store::keep(&name, &bytes);
-                        let mut message = format!("Saved {name}");
-                        if !losses.is_empty() {
-                            message.push_str(&format!(
-                                "; {} detail(s) could not be kept",
-                                losses.len()
-                            ));
+                Ok((bytes, losses)) => {
+                    // The file the person picked in the save dialog, or a download.
+                    let written = match crate::browser_save::handle(&path) {
+                        Some(handle) => crate::browser_save::write(&handle, &bytes)
+                            .await
+                            .map_err(|error| format!("cannot write {name}: {error}")),
+                        None => download(&name, &bytes)
+                            .map_err(|error| format!("cannot download {name}: {error}")),
+                    };
+                    match written {
+                        Ok(()) => {
+                            // The recent songs open what was saved last.
+                            crate::song_store::keep(&name, &bytes);
+                            let mut message = format!("Saved {name}");
+                            if !losses.is_empty() {
+                                message.push_str(&format!(
+                                    "; {} detail(s) could not be kept",
+                                    losses.len()
+                                ));
+                            }
+                            Ok(message)
                         }
-                        Ok(message)
+                        Err(error) => Err(SaveFailure::Other(error)),
                     }
-                    Err(error) => Err(SaveFailure::Other(format!(
-                        "cannot download {name}: {error}"
-                    ))),
-                },
+                }
                 Err(SaveError::Losses(losses)) => Err(SaveFailure::Losses(
                     losses.iter().map(ToString::to_string).collect(),
                 )),
@@ -1262,6 +1426,7 @@ impl Tasks {
                 path,
                 revision,
                 result,
+                disk: None,
             });
             repaint.request_repaint();
         });
@@ -1272,6 +1437,9 @@ impl Tasks {
     /// The events of jobs that finished since the last call. A cancelled open's result is
     /// dropped here.
     pub(crate) fn poll(&mut self) -> Vec<Event> {
+        #[cfg(not(target_arch = "wasm32"))]
+        let mut events = self.dialog_answers();
+        #[cfg(target_arch = "wasm32")]
         let mut events = Vec::new();
         // Empty or disconnected both mean: nothing more for now.
         while let Ok(event) = self.receiver.try_recv() {
@@ -1279,10 +1447,6 @@ impl Tasks {
             if event.answers_dialog() {
                 self.dialog_open = false;
             }
-            let event = match event {
-                Event::DialogFailed(why) => Event::Failed(why),
-                event => event,
-            };
             events.push(event);
         }
         let opened = events
@@ -1404,24 +1568,29 @@ fn file_name(path: &std::path::Path, fallback: &str) -> String {
     )
 }
 
-/// Writes an exported file's `bytes` to `path`: next to it first and then moved there, so a
-/// failed export never leaves half a file.
+/// Writes an exported file's `bytes` to `path` atomically (`craft-atomic`), so a failed
+/// export never leaves half a file.
 #[cfg(not(target_arch = "wasm32"))]
 fn write_export(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
-    let name = file_name(path, "export");
-    let temp = path.with_file_name(format!(".{name}.gscore-tmp-{}", std::process::id()));
-    std::fs::write(&temp, bytes)
-        .and_then(|()| std::fs::rename(&temp, path))
-        .map_err(|e| {
-            let _ = std::fs::remove_file(&temp);
-            format!("cannot write {}: {e}", path.display())
-        })
+    craft_atomic::atomic_write(path, bytes).map_err(|e| e.to_string())
 }
 
-/// Hands an exported file's `bytes` to the browser as a download named after `path`.
+/// Writes an exported file's `bytes` to the file picked in the browser's save dialog, or
+/// hands them over as a download named after `path` where none was picked. The picked file
+/// is written in the background (the browser's API is asynchronous); should that fail, the
+/// file downloads instead, so the export still arrives.
 #[cfg(target_arch = "wasm32")]
 fn write_export(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
     let name = file_name(path, "export");
+    if let Some(handle) = crate::browser_save::take(path) {
+        let bytes = bytes.to_vec();
+        wasm_bindgen_futures::spawn_local(async move {
+            if crate::browser_save::write(&handle, &bytes).await.is_err() {
+                let _ = download(&name, &bytes);
+            }
+        });
+        return Ok(());
+    }
     download(&name, bytes).map_err(|error| format!("cannot download {name}: {error}"))
 }
 
@@ -1977,5 +2146,62 @@ mod tests {
         }
         tasks.set_last_dir(Some(PathBuf::from("/no/such/folder/here")));
         assert_eq!(tasks.last_dir(), None, "a folder that is gone is not used");
+    }
+
+    /// Answers the next dialogs with `answer` in place of a native dialog.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn answer_dialogs(tasks: &mut Tasks, answer: craft_dialogs::Answer) {
+        if let Some(dialogs) = &mut tasks.dialogs.0 {
+            dialogs.set_override(Some(Box::new(move |_| answer.clone())));
+        }
+        tasks.show_dialogs(None::<&eframe::Frame>);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn dialog_answers_come_back_as_events_and_unlock() {
+        let ctx = egui::Context::default();
+        let mut tasks = Tasks::default();
+        let dir = std::env::temp_dir();
+        let song = dir.join("song.gp");
+        tasks.pick_save_file("song.gp".to_owned(), &ctx).unwrap();
+        assert!(tasks.dialog_open());
+        // Asked again while one is open: nothing more is queued.
+        tasks.pick_save_file("other.gp".to_owned(), &ctx).unwrap();
+        answer_dialogs(
+            &mut tasks,
+            craft_dialogs::Answer::Saved {
+                path: song.clone(),
+                filter: None,
+            },
+        );
+        let events = tasks.poll();
+        assert!(
+            matches!(events.as_slice(), [Event::PickedSave(Some(picked))] if picked.path == song),
+            "{events:?}"
+        );
+        assert!(!tasks.dialog_open());
+        assert_eq!(tasks.last_dir(), Some(dir));
+
+        // Cancel answers with nothing picked.
+        tasks.pick_soundfont(&ctx).unwrap();
+        answer_dialogs(&mut tasks, craft_dialogs::Answer::Cancelled);
+        assert!(matches!(
+            tasks.poll().as_slice(),
+            [Event::PickedSoundFont(None)]
+        ));
+
+        // A dialog that could not be shown is an error, not a Cancel, and unlocks too.
+        tasks.pick_plugin_folder(&ctx).unwrap();
+        answer_dialogs(
+            &mut tasks,
+            craft_dialogs::Answer::Unavailable("no portal".to_owned()),
+        );
+        let events = tasks.poll();
+        assert!(
+            matches!(events.as_slice(), [Event::Failed(why)] if why.contains("no portal")),
+            "{events:?}"
+        );
+        assert!(!tasks.dialog_open());
     }
 }

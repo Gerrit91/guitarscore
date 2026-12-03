@@ -10,5 +10,11 @@ repository.workspace = true
 gscore-model = { path = "../gscore-model" }
 gscore-gp = { path = "../gscore-gp" }
 
+[dev-dependencies]
+# Hostile-input sweeps with a time limit per case, so a reader that hangs fails the test
+# instead of stalling it (M26). Test support only, not part of any build; the craft-libs
+# commit the other craft crates use. Maintainer approval 2026-12-03.
+craft-testkit = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a" }
+
 [lints]
 workspace = true

@@ -106,6 +106,10 @@ pub struct BlockSettings {
     pub eq: crate::EqKnobs,
     pub chorus: crate::ChorusKnobs,
     pub delay: crate::DelayKnobs,
+    pub gate: crate::GateKnobs,
+    pub tremolo: crate::TremoloKnobs,
+    pub phaser: crate::PhaserKnobs,
+    pub flanger: crate::FlangerKnobs,
 }
 
 /// The knob ranges, for user interfaces and for sanitizing: `(lowest, highest)`.
@@ -152,9 +156,26 @@ pub mod knob_ranges {
     pub const DELAY_MS: (f32, f32) = (1.0, 2_500.0);
     /// A delay's feedback: how much of each echo comes back.
     pub const FEEDBACK: (f32, f32) = (0.0, 0.95);
+    /// A gate's threshold, dBFS.
+    pub const GATE_THRESHOLD: (f32, f32) = (-90.0, -10.0);
+    /// A gate's release, ms.
+    pub const GATE_RELEASE: (f32, f32) = (5.0, 500.0);
+    /// A tremolo's speed, Hz.
+    pub const TREMOLO_RATE: (f32, f32) = (0.5, 15.0);
+    /// A tremolo's or a phaser's depth, 0 none to 1 all.
+    pub const DEPTH: (f32, f32) = (0.0, 1.0);
+    /// A phaser's or a flanger's sweep speed, Hz.
+    pub const MOD_RATE: (f32, f32) = (0.05, 5.0);
+    /// A phaser's feedback (kept below the howl).
+    pub const PHASER_FEEDBACK: (f32, f32) = (0.0, 0.85);
+    /// A flanger's sweep, ms above its shortest delay.
+    pub const FLANGER_DEPTH: (f32, f32) = (0.0, 5.0);
+    /// A flanger's feedback: negative for the hollow sound, positive for the ringing one.
+    pub const FLANGER_FEEDBACK: (f32, f32) = (-0.9, 0.9);
 }
 
-fn fit(value: f32, (low, high): (f32, f32), fallback: f32) -> f32 {
+/// `value` in its range; `fallback` when it is not a number.
+pub(crate) fn fit(value: f32, (low, high): (f32, f32), fallback: f32) -> f32 {
     if value.is_finite() {
         value.clamp(low, high)
     } else {
@@ -243,6 +264,10 @@ impl BlockSettings {
             eq: self.eq.sanitized(),
             chorus: self.chorus.sanitized(),
             delay: self.delay.sanitized(),
+            gate: self.gate.sanitized(),
+            tremolo: self.tremolo.sanitized(),
+            phaser: self.phaser.sanitized(),
+            flanger: self.flanger.sanitized(),
         }
     }
 }

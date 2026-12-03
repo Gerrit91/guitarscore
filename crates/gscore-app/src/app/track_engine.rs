@@ -355,12 +355,14 @@ impl GuitarScoreApp {
             .and_then(|preset| preset.tone())
             .filter(|tone| tone.kind == kind);
         let player = self.track_player_in(tab, track);
+        let has_own = own.is_some();
         let mut tone = own.unwrap_or_else(|| match &player {
             Some(player) => self.playback.tone(track, player.program, kind),
             None => self.playback.default_tone_for(0, kind),
         });
-        // A drum track with no tone of its own runs the drum bus, as playback does.
-        if player.is_some_and(|player| player.drums) {
+        // A drum track with no tone of its own runs the drum bus, as playback does; one the
+        // song gives a chain runs that (a tone picked on the kit).
+        if !has_own && player.is_some_and(|player| player.drums) {
             tone.chain = self.playback.drum_bus_chain();
         }
         tone
@@ -736,24 +738,28 @@ impl GuitarScoreApp {
     }
 
     /// Hands the open song's media sync points to playback (none when it links no media or
-    /// the link is off); a change retimes the sequence in place.
+    /// the link is off); a change retimes the sequence in place. The browser has no media
+    /// playback yet, so it has no sync points to hand over.
     pub(super) fn sync_song_media(&mut self) {
-        let Some(tab) = self.tabs.get(self.active) else {
-            return;
-        };
-        let song = tab.document.song();
-        let state = super::media::MediaState::of_song(song);
-        let points = state
-            .as_ref()
-            .map(super::media::MediaState::sync_points)
-            .unwrap_or_default();
-        let lead = state
-            .as_ref()
-            .filter(|state| state.enabled)
-            .map_or(0, super::media::MediaState::lead);
-        self.playback.set_recording_lead(lead);
-        if let Err(error) = self.playback.set_media_points(song, points) {
-            self.notice = Some(error);
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let Some(tab) = self.tabs.get(self.active) else {
+                return;
+            };
+            let song = tab.document.song();
+            let state = super::media::MediaState::of_song(song);
+            let points = state
+                .as_ref()
+                .map(super::media::MediaState::sync_points)
+                .unwrap_or_default();
+            let lead = state
+                .as_ref()
+                .filter(|state| state.enabled)
+                .map_or(0, super::media::MediaState::lead);
+            self.playback.set_recording_lead(lead);
+            if let Err(error) = self.playback.set_media_points(song, points) {
+                self.notice = Some(error);
+            }
         }
     }
 

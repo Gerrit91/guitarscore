@@ -114,14 +114,23 @@ impl GuitarScoreApp {
         let text_selected = ctx
             .plugin_opt::<egui::text_selection::LabelSelectionState>()
             .is_some_and(|state| state.lock().has_selection());
+        let now = ctx.input(|input| input.time);
         let mut finger = None;
-        for event in events {
-            if text_selected && copies_text(&event) {
-                kept.push(event);
+        // The text event of a key press that ran an action goes with it.
+        let mut skip_text = false;
+        for index in 0..events.len() {
+            let Some(event) = events.get(index) else {
+                break;
+            };
+            if std::mem::take(&mut skip_text) && matches!(event, egui::Event::Text(_)) {
+                continue;
+            }
+            if text_selected && copies_text(event) {
+                kept.push(event.clone());
                 continue;
             }
             if let Some(hand) = finger_hand {
-                let chosen = match &event {
+                let chosen = match event {
                     egui::Event::Text(text) => super::edit_effects::finger_key(hand, text),
                     egui::Event::Key {
                         key: egui::Key::Backspace | egui::Key::Delete,
@@ -136,7 +145,7 @@ impl GuitarScoreApp {
                     continue;
                 }
                 // The key press that typed a finger's character is not a command either.
-                if let egui::Event::Key { key, modifiers, .. } = &event
+                if let egui::Event::Key { key, modifiers, .. } = event
                     && !modifiers.command
                     && !modifiers.alt
                     && key_types_finger(hand, *key)
@@ -144,20 +153,19 @@ impl GuitarScoreApp {
                     continue;
                 }
             }
-            let combo = match &event {
-                egui::Event::Paste(_) if shift_paste => Some(gscore_edit::KeyCombo::new(
-                    gscore_edit::Key::Char('v'),
-                    gscore_edit::Modifiers {
-                        ctrl: true,
-                        shift: true,
-                        ..gscore_edit::Modifiers::default()
-                    },
-                )),
-                _ => self.keys.combo(&event),
-            };
-            match combo.and_then(|c| self.keymap.action_in(c, step_entry)) {
-                Some(action) if !without_song || needs_no_song(action) => actions.push(action),
-                _ => kept.push(event),
+            let action = self
+                .keys
+                .press(&events, index, shift_paste)
+                .and_then(|press| {
+                    let action = self.keys.action(&self.keymap, &press, now, step_entry)?;
+                    Some((action, press.typed_text))
+                });
+            match action {
+                Some((action, typed_text)) if !without_song || needs_no_song(action) => {
+                    actions.push(action);
+                    skip_text = typed_text;
+                }
+                _ => kept.push(event.clone()),
             }
         }
         ctx.input_mut(|input| {
@@ -412,7 +420,7 @@ impl GuitarScoreApp {
             )
             && let Some(text) = document.editor().clipboard_text()
         {
-            ctx.copy_text(text);
+            super::copy_text(ctx, text);
             self.copied = Some((document.editor().clipboard(), tab.id));
         }
         match performed {
@@ -907,7 +915,8 @@ impl GuitarScoreApp {
         tab.had_loop_selection = selected;
     }
 
-    /// Keeps the playing position inside the selected measures when looping is on.
+    /// Keeps the playing position inside the selected beats or measures when looping is
+    /// on. A beat selection that does not cover whole bars loops just those beats.
     pub(super) fn poll_loop(&mut self) {
         if !self.playback.loop_selection() {
             return;
@@ -915,28 +924,39 @@ impl GuitarScoreApp {
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
         };
-        // Nothing selected: looping plays the whole song again.
-        let selection = tab.loop_measures().or_else(|| {
-            let last = tab.document.song().measure_count().checked_sub(1)?;
-            Some(crate::state::MeasureSelection::new(0).to(last))
-        });
-        let Some(selection) = selection else {
-            // A song without measures has nothing to loop.
+        let timeline = tab.document.timeline();
+        let song = tab.document.song();
+        let Some(timeline) = timeline.as_deref() else {
             return;
         };
-        let timeline = tab.document.timeline();
-        let range = timeline
-            .as_deref()
-            .and_then(|timeline| timeline.measure_range(selection.start(), selection.end()));
-        // The loop's first beat, where a count-in leads each pass.
-        let first = BeatPosition {
-            staff: gscore_model::StaffIndex::new(0),
-            track: tab.document.editor().cursor().track,
-            measure: MeasureIndex::new(selection.start()),
-            voice: VoiceIndex::new(0),
-            beat: BeatIndex::new(0),
+        let (range, first) = if tab.loop_measures().is_some() {
+            // The loop range a selection makes: its beats, or its whole bars.
+            let Some(range) = tab.loop_range(song, timeline) else {
+                return;
+            };
+            let Some(first) = tab.loop_first() else {
+                return;
+            };
+            (range, first)
+        } else {
+            // Nothing selected: looping plays the whole song again.
+            let Some(last) = song.measure_count().checked_sub(1) else {
+                // A song without measures has nothing to loop.
+                return;
+            };
+            let Some(range) = timeline.measure_range(0, last) else {
+                return;
+            };
+            let first = BeatPosition {
+                staff: gscore_model::StaffIndex::new(0),
+                track: tab.document.editor().cursor().track,
+                measure: MeasureIndex::new(0),
+                voice: VoiceIndex::new(0),
+                beat: BeatIndex::new(0),
+            };
+            (range, first)
         };
-        if let Err(error) = self.playback.poll_loop(tab.document.song(), range, first) {
+        if let Err(error) = self.playback.poll_loop(song, Some(range), first) {
             self.notice = Some(error);
         }
     }
@@ -948,22 +968,19 @@ impl GuitarScoreApp {
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
         };
-        let looped = tab.loop_measures();
+        let loop_range = if self.playback.loop_selection() {
+            let timeline = tab.document.timeline();
+            timeline
+                .as_deref()
+                .and_then(|timeline| tab.loop_range(tab.document.song(), timeline))
+        } else {
+            None
+        };
         let document = &mut tab.document;
         let measure_count = document.song().measure_count();
         if measure_count == 0 {
             return;
         }
-        let timeline = document.timeline();
-        let loop_range = if self.playback.loop_selection() {
-            looped.and_then(|selection| {
-                timeline
-                    .as_deref()
-                    .and_then(|timeline| timeline.measure_range(selection.start(), selection.end()))
-            })
-        } else {
-            None
-        };
         let measure = measure.min(measure_count.saturating_sub(1));
         let cursor = document.editor().cursor();
         let at = Cursor {
@@ -1273,21 +1290,13 @@ impl GuitarScoreApp {
         }
     }
 
-    /// Where a loop starts: the first beat of its first bar, while looping is on. A loop
-    /// plays whole bars, so its first pass starts there too, not at the first selected note.
+    /// Where a loop starts: the first selected beat (a beat selection loops just those
+    /// beats), or the first beat of its first bar.
     fn loop_start(&self) -> Option<BeatPosition> {
         if !self.playback.loop_selection() {
             return None;
         }
-        let tab = self.tabs.get(self.active)?;
-        let measures = tab.loop_measures()?;
-        Some(BeatPosition {
-            staff: gscore_model::StaffIndex::new(0),
-            track: tab.document.editor().cursor().track,
-            measure: MeasureIndex::new(measures.start()),
-            voice: VoiceIndex::new(0),
-            beat: BeatIndex::new(0),
-        })
+        self.tabs.get(self.active)?.loop_first()
     }
 
     /// Starts playback of the open song at the cursor, or pauses it. Pausing leaves the
@@ -1329,7 +1338,7 @@ impl GuitarScoreApp {
         let from = started.unwrap_or_else(|| document.editor().cursor().position());
         let fresh = self.playback.state() == PlayState::Stopped;
         // A place clicked on the recording's waveform plays from exactly there (the cursor
-        // is only the nearest beat to it).
+        // is only the nearest beat to it). The browser has no strip to click yet.
         let clicked = self
             .clicked_tick()
             .filter(|_| started.is_none() && self.playback.state() != PlayState::Playing);

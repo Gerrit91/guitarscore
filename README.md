@@ -21,7 +21,7 @@
 <a href="https://gerrit91.github.io/guitarscore/"><img src="docs/media/editor.png" alt="GuitarScore editing a song: notation and tab, the edit palette, and the song grid with its tracks and sections"></a>
 
 - **Native and light.** One binary, no account, no cloud; on the desktop and in the browser. MIT licensed.
-- **Reads and writes Guitar Pro files.** Opens Guitar Pro 3 to 7+ and TuxGuitar 2.x files, saves `.gp`
+- **Reads and writes Guitar Pro files.** Opens Guitar Pro 3 to 7+, TuxGuitar 2.x and Standard MIDI files, saves `.gp`
 - **Never lose work.** A recovery journal brings your document back after unexpected closing.
 - **Playback.** Modelled guitars and basses with amp and effects, a mixer, a synthesizer for the rest.
 - **Your Plugins.** CLAP and VST3 effects and instruments, each safely in its own process (desktop).

@@ -13,6 +13,17 @@ serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.149"
 # Deflate for screenshots (the PNG's IDAT); the app already depends on it.
 miniz_oxide = "0.8"
+# The connection file's atomic, private write (M26): a rename a scanner holds on Windows is
+# waited out. Maintainer approval 2026-12-03; the craft-libs commit the other craft crates
+# use.
+craft-atomic = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a" }
+
+# Windows has no file mode: the connection file gets an access list of the user and SYSTEM
+# only from the moment it exists, and a file others could read is refused (`owner_only`,
+# through the tools Windows ships, no `unsafe`). M26, maintainer approval 2026-12-03; the
+# craft-libs commit the other craft crates use.
+[target.'cfg(windows)'.dependencies]
+craft-platform = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a" }
 
 [lints]
 workspace = true

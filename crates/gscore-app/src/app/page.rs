@@ -323,7 +323,11 @@ impl GuitarScoreApp {
             (page.saturating_add(1), layout.pages.len())
         });
         let scale = POINTS_PER_SPACE * zoom;
-        let theme = self.view.theme.palette();
+        // Fields, not `page_palette`: a tab is borrowed here.
+        let theme = self
+            .view
+            .theme
+            .palette(self.applied_theme.is_some_and(|(_, dark)| dark));
         let mut clicked: Option<Point> = None;
         let mut jumped = false;
         let mut drag_to: Option<Cursor> = None;

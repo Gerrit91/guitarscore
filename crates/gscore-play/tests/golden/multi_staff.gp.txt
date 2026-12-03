@@ -56,6 +56,7 @@ measure 9 76800..80640 pause 960
 0 t4 cc ch4 91 0
 0 t4 cc ch4 93 0
 0 t4 cc ch4 11 127
+0 t5 program ch9 0
 0 t5 cc ch9 7 77
 0 t5 cc ch9 10 64
 0 t5 cc ch9 91 0

@@ -8842,6 +8842,48 @@ ringing; a faster fretted top is being tried on its own branch.
   sync strip, browser bridge or YouTube player yet; continuation and maintainer decisions are in
   `docs/handoff-m27.md`.
 
+## 2026-12-03 — A tie from far back fills the beats in between, as Guitar Pro does
+
+- Review of the tie change: the editor tied a note to the last one on its string across
+  rests, but playback struck it again (it joins only a note that ends where the tie
+  starts) and the GP7 writer ended a tie's search at a rest. The maintainer: Guitar Pro
+  puts ties on every beat in between instead. `set_note_tie` and `set_beat_tie` now fill
+  the beats between the earlier note (or chord) and the tied one with ties on its strings
+  (`Song::fill_tie_gap`, one undo step; a failure halfway takes everything back), so a tie
+  never crosses a rest and playback, the tab and the writer need no special case. A held
+  note with nothing before it can still be tied. Tests: the model's three reach-back tests
+  check the filled beats; `a_note_tied_from_far_back_is_held_through_the_filled_beats`.
+
+## 2026-12-03 — Ties across rests, looping a beat selection, the browser's update check
+
+- Ties (model, palette, tab): `set_note_tie`/`set_beat_tie` now reach back to the last note
+  or chord in the voice, across rests and barlines, as Guitar Pro does. The Tie and Tie-beat
+  tiles stay available wherever such a note exists, and an empty beat gets the last note's
+  fret. Untying removes every tie of the beat, wherever it reaches. In tablature a tie
+  continuation now writes its fret in parentheses when its curve cannot reach it (a note
+  from an earlier bar, or the measure's first column), so the note stays visible; a tie
+  joined by the tab's own curve across rests stays hidden as before. Tests:
+  `a_tie_reaches_back_across_rests_and_bars`, `a_beat_tie_reaches_back_across_rests_and_bars`,
+  `a_tie_in_a_later_beat_of_a_bar_reaches_the_note_before_a_rest`,
+  `a_tie_at_an_impossible_position_fails_at_once` (a huge measure index must not walk down
+  to zero: the first version did and made `panic_hunt` crawl; the search now stops at the
+  first missing measure), the app test `a_tie_tile_reaches_back_across_rests_and_bars` and
+  the layout tests
+  `a_tie_from_an_earlier_bar_writes_its_fret_without_a_curve` and
+  `a_tie_across_a_rest_in_a_bar_stays_hidden_under_its_curve`. Still open: a tie curve is
+  not drawn across intervening bars (the parenthesized fret shows instead), because the
+  barline ties still pair adjacent measures.
+- Loop: a beat selection that does not cover whole bars now loops just those beats, from its
+  first selected beat (also where a count-in leads); whole bars keep the measure range
+  (repeats included). `Tab::loop_range`/`loop_first`, used by `poll_loop`, `loop_start` and
+  `goto_measure`. Test `a_looped_beat_selection_loops_just_those_beats`; the count-in test
+  now expects the selected note rather than the bar's start.
+- Browser: Help › Check for updates is available in the wasm build too. `update::fetch_latest_web`
+  uses the page's `fetch` (GitHub's API allows it), awaited on the event loop, with the same
+  answer checks as the desktop's thread. The browser still does not check automatically (it
+  always serves the latest build). The `updates` module and field are no longer desktop-only;
+  `midi_input` and the M27 media sync are gated out of the wasm build, which compiles again.
+
 ## 2026-12-02 — M27: the linked media's sync points drive playback
 
 - Rebased `m27-play-along` onto main (M26 is merged there).
@@ -9033,3 +9075,404 @@ ringing; a faster fretted top is being tried on its own branch.
   and the anchors (landmarks, other placed bars) next to it; the anchors and everything
   beyond keep the result without them. The landmarks are looked for along the first path
   either way, so they are paired the same.
+
+## 2026-12-03 — M26: craft-libs evaluated again, from the source
+
+`docs/craft-libs.md` rewritten from craft-libs `main` (`dd63284`, 250 crates): READMEs,
+manifests and code of the crates that touch us, dependency trees with `cargo tree`, and
+`craft-platform` + `craft-dialogs` compile-checked with Rust 1.100 (17 s; no egui in their
+tree). Findings: the UI crates are on egui 0.37 now, but on the fork `storytold/egui` (28
+patches, one pinned revision an app must patch in too). Toolkit-free crates work next to our
+crates.io egui; `craft-dialogs` + `craft-platform` cost about 25 new crates (ICU through
+`craft-i18n`). Proposal: those two (main-thread dialogs for macOS, a changed-on-disk check
+before Save, owner-only token file on Windows), synthetic input and named controls in our
+own channel, `craft-print` once printing is scheduled. Not tried: GuitarScore on the fork.
+No dependency added.
+
+## 2026-12-03 — M26: settings in `config.toml` through craft-settings
+
+The settings file is `config.toml`, kept by `craft-settings` (`settings_file.rs`). Before,
+one value that did not fit (or a typo) loaded all defaults, and the next save wrote them over
+the user's file; an older build dropped the keys a newer one had written. Now a bad value is
+reset alone and reported, a damaged file is moved aside (`config.broken-<time>.toml`) and
+`config.toml.bak` keeps the previous version, a file from a newer build opens read-only,
+unknown keys and comments survive, two instances merge (recent files as a recent list, saved
+tones and shapes by name, the window and open tabs whole), saves are debounced and retried.
+`GUITARSCORE_CONFIG_DIR` moves the whole settings folder (keymap and connection file too);
+empty keeps everything in memory. The browser keeps `config.toml` in `localStorage`.
+
+The old `settings.json` is imported on the first start, value by value (turned into a TOML
+document so the same repair applies), and left in place. Checked on a copy of a real
+206 KB settings file: imported with no value reset, read back equal, 123 KB of TOML;
+`tones list` reads either file. Lockfile: ICU 2.4 → 2.3 (`craft-i18n` pins `~2.3`; `idna`
+accepts it). Not checked here: the browser build of the app (it fails on `main` for reasons
+fixed on `m27-marker-keys`); `gscore-session` builds for wasm.
+
+## 2026-12-03 — M26: the keymap on craft-keymap
+
+`gscore-edit`'s keymap is now `craft-keymap` (without its egui feature; it builds for wasm
+and passes the layers check). The built-in keymap is written in its chord form (`Cmd+Z`,
+`Shift+G`, `+`, `IntlBackslash`); `Cmd` is ⌘ on macOS and Ctrl elsewhere, and menus and
+tooltips show the platform's labels (`⇧⌘Z` on macOS, `Ctrl+Shift+Z` elsewhere). Step entry is
+a context; fret digits and note letters are one command per value (`enter_fret
+{"digit":5}`). The system's chords (Alt+F4, ⌘Tab) cannot be bound.
+
+Key presses come from egui's `Key` events now, with the text they typed, through
+`craft-keymap`'s `Layout` and `Matcher`. Letters and punctuation keep the typed-character
+rule; digits also go by the key's position, so AZERTY's unshifted digit row enters frets
+(maintainer, 2026-12-03). Shift+digit enters the fret too, as AZERTY users typed it before.
+On AZERTY the 6 key types `-`, which stays "duration longer". `<` (fade in) is bound as the
+ISO key and as Shift+, for US keyboards. We do not call `Layout::adjust`: it takes the keys
+at the US bracket positions as brackets until one is typed, and German `+` is one of them.
+
+The user's shortcuts are `craft-keymap` overrides in `config.toml` (`shortcuts`). The old
+`shortcut_overrides`, and a `keymap.txt` (or the file the settings named; a whole keymap,
+so what it left out stays unbound), are imported once with `settings.json`. `gscore-cli
+keymap --check` is gone (no keymap file is read any more); `gscore-cli keymap` lists the
+keys as this platform writes them. Tests that typed a fret as a bare text event now send the
+key press and its text, as a keyboard does.
+
+## 2026-12-03 — M26: file dialogs through craft-dialogs
+
+The thirteen native file and folder dialogs no longer run a blocking rfd dialog on a worker
+thread. `Tasks::ask` queues a `craft_dialogs::FileDialog` with a continuation that turns the
+chosen paths into the `Event` the job used to send; `show_dialogs` at the end of `ui` shows
+it on the main thread with the window as parent, and `poll` takes the answers. On macOS this
+is what Open… needed (rfd's dialogs must run on the main thread; a modal loop inside winit's
+handler can abort the app). A dialog that cannot be shown is reported as an error instead of
+looking like a Cancel. The tone file read and write after a pick now run on the main thread
+(they are capped at a few hundred KB). `spawn_dialog` and `Event::DialogFailed` are gone.
+rfd comes only through craft-dialogs (XDG portal backend, no GTK fallback). Checked with
+craft-dialogs' override in a unit test; not yet tried on Windows or macOS.
+
+## 2026-12-03 — M26: ask before saving over a file changed on disk
+
+A tab now keeps its file's `craft_platform::watch::FileStamp`, taken before the open reads
+the file and after every save. Save compares it with the file on disk; if another program
+(Guitar Pro, a sync folder) wrote the file meanwhile, an in-app question offers Replace,
+Save as… or Cancel instead of overwriting it silently. Only content changes count (length,
+modification time, inode; not a Unix ctime-only change), and a deleted file is saved again
+without asking. Desktop only. Test: `saving_over_a_file_another_program_changed_asks_first`.
+
+## 2026-12-03 — M26: a score page like the system
+
+`ThemeChoice` has a third value, `System` ("Like the system" in the settings, "Score like the
+system" in the View menu): the page is dark when the desktop asks for a dark appearance. On
+Linux and the BSDs `craft_platform::appearance::Watcher` reads the XDG Settings portal
+(winit reports no theme on X11 and Wayland) and wakes a frame when it changes; it starts
+only once the choice is made. Windows, macOS and the browser use egui's `system_theme()`.
+The practice drawer's "Dark score" tile shows the page as drawn and sets Light or Dark.
+Default stays Light. Checked: the portal on the dev desktop answers "prefer dark".
+
+## 2026-12-03 — M26: a private control token file on Windows
+
+The control channel's connection file (address and token) was mode 0600 on Unix but on
+Windows inherited its folder's access list. `gscore-automation` now writes it through
+`craft_platform::owner_only::create_private_file` (owner and SYSTEM only from the moment it
+exists; Windows-only dependency) and refuses to read one another account could read
+(`read_with_sddl` + `foreign_access`). This runs Windows' own tools (PowerShell, whoami), so
+writing and reading the file takes a moment longer there. Compile- and lint-checked for
+Windows; not run on Windows yet.
+
+## 2026-12-03 — M26: an app log
+
+No logger was installed, so what eframe, winit and wgpu log (a GPU fallback, a lost device)
+went nowhere. `main` now installs `craft_platform::logs` (stderr plus a file, `RUST_LOG`
+directives, default `warn,gscore*=info`) and, after the arguments are read, attaches
+`gscore.log` in `gscore_session::default_log_dir()`: `logs` beside the crash reports, or
+inside `GUITARSCORE_CONFIG_DIR` when that is set (empty: no file). Each start keeps the
+two runs before as `gscore.1.log` and `gscore.2.log`. The first line names the version and
+the file; a failed start ("cannot start GuitarScore") is logged too. Checked by starting the
+binary without a display: the log holds both lines, and a second start rotated the first.
+
+## 2026-12-03 — M26: quitting through craft-quit; the close check in `logic`
+
+On macOS an eframe app that leaves by closing its window can crash at exit (AppKit's Touch
+Bar observer of the dropped view raises an Objective-C exception). `close_window` now runs
+the exit work and calls `craft_quit::quit()` there (`NSApplication terminate:`); other
+platforms send `ViewportCommand::Close` as before. `finish_exit` runs once (`exited`), since
+`on_exit` may still follow and would otherwise save "no open files".
+
+The close check (`handle_close_request`) moved from `ui` to `eframe::App::logic`, which also
+runs while the window is minimized or hidden. Before, a close then (logging out, the
+taskbar's Close) was not held, and `on_exit` removed the recovery folders of unsaved songs.
+When the check holds a close, it also unminimizes, shows and focuses the window so the
+question is seen. Tests: `a_close_with_unsaved_changes_is_held_and_shows_the_window`,
+`the_exit_work_runs_once_and_keeps_the_open_files`. macOS lint-checked only.
+
+## 2026-12-03 — M26: the safe save, settings and exports through craft-atomic
+
+`gscore-session::save`, `save_json` and `export`, and the app's `write_export` (PDF, MIDI
+and GP files) now write through `craft_atomic::atomic_write` instead of their own
+temp-file-and-rename. The read-back and the loss check of a save stay ours, and the `.bak`
+of the first overwrite is still taken by us (before the write; a failed write then only
+leaves a backup equal to the file). What the switch adds: on Windows a rename that an
+antivirus or indexer holds is retried with backoff (the app's exports and `save_json` gave
+up, and `save_json` even deleted the old file before a second rename); `F_FULLFSYNC` on
+macOS; a symlinked song is written through instead of being replaced by a plain file; the
+file's permissions and (macOS) extended attributes are kept; the directory flush is theirs.
+The connection file (`gscore-automation::connection::write`) uses it too on Unix, with the
+private 0600 mode restored after replacing a file a person or an older version left
+readable; on Windows its owner-only stage stays ours (`owner_only`) and only the rename is
+retried. Not done: sweeping stale `.craft_tmp` files at startup — we have no folder of our
+own that saves always land in (the recovery journal has its own checksummed writer), and
+sweeping the user's song folders is not ours to do.
+
+Tests: `an_overwrite_keeps_the_files_permissions` and
+`a_save_through_a_symbolic_link_keeps_the_link` (both failed on the old code),
+`a_rewrite_makes_a_readable_file_private_again` (gscore-automation);
+`gscore-session` wasm build checked. Windows and macOS clippy still to run for this step.
+
+## 2026-12-03 — M26: GP7 and TuxGuitar containers through craft-zip
+
+`gscore-gp` reads and writes ZIP containers through `craft-zip` now: GP7 `.gp` (score,
+`PartConfiguration`, `LayoutConfiguration`, `BinaryStylesheet`, the embedded backing track),
+TuxGuitar `.tg`, and the GP7 fingerprint. One new `io/archive.rs` holds the limits
+(`craft-zip`'s preflight of the end records and central directory, at most 4096 entries,
+8 MiB of central directory, 1024-byte names), the duplicate-name refusal and the read
+wrapper; every entry read is also charged to one 128 MiB total per file, the cap the BCFZ
+side already had (before, `score.gpif` and the audio each had their own 128 MiB). A GP7
+file with two entries of one name is refused rather than read as whichever one `zip` kept.
+Writes use `craft-zip`'s deterministic writer (1980-01-01 on every entry, deflate 6), so a
+song still saves to the same bytes; it also refuses duplicate names, so a hostile backing
+track path cannot shadow `Content/score.gpif`. `zip` stays a dependency of the tests only.
+Reads are still capped at 64 MiB of input in `gscore-io`. `cargo xtask corpus`: 6 GP7 files
+saved and compared, 0 new losses, 0 known losses left. Tests:
+`an_archive_with_two_entries_of_one_name_is_refused`, plus the existing 145 of
+`gscore-gp`, `gscore-io`'s hostile files and the CLI goldens.
+
+## 2026-12-03 — M26: craft-testkit for the hostile-input sweep, craft-xtask's SHA-256
+
+`gscore-io`'s `truncated_and_mutated_files_never_panic` now makes its damaged files with
+`craft_testkit::hostile::hammer`: every truncation of each DADGAD export (GP7, GPX, GP5),
+then 400 rounds per file of bit flips, random bytes, extreme values in either byte order and
+deletions, each case on a worker thread with a time limit, so a reader that hangs fails the
+test instead of stalling it; a failure names the edits and the length, and the seed makes it
+repeatable. The check for a panic caught inside `gscore-io` stays (it is still a bug, not a
+pass). The full sweep takes about 58 s, so `cargo xtask ci`'s runner sets
+`CRAFT_HOSTILE_DIVISOR=10` (craft-testkit's own knob) and the test runs 5.7 s; GitHub's
+`cargo test --workspace` keeps sweeping everything, and `CRAFT_HOSTILE_DIVISOR=1 cargo test
+-p gscore-io --test test_testdata` does so locally. `craft-testkit` is a dev-dependency only.
+
+`xtask`'s hand-written SHA-256 (173 lines, `xtask/src/sha256.rs`) is gone: the SoundFont
+check, the manifest and the hashed file name use `craft_xtask::fetch::sha256_hex`. `xtask`
+is no longer dependency-free: the `fetch` feature brings craft-atomic, flate2, sha2, tar and
+unicode-normalization, which is a build tool's cost, not the app's. `cargo test -p xtask`
+(15 tests) passes. Not taken: craft-xtask's layer check, which has no policy table for our
+extra rules (restricted crates, `std::fs` in the core crates, wasm).
+
+## 2026-12-03 — the browser build compiles and passes its smoke test again
+
+`cargo xtask web --smoke` failed on `main` and on this branch: the M27 work left three
+desktop-only pieces used by code that compiles for wasm. `tasks.rs` re-exported
+`recording::HandPlaced` ungated; `editing.rs` called `clicked_tick()` (the sync strip's
+clicked place); the grid called `master_wave()`. The strip and its recording do not exist in
+the browser (M27 is desktop only), so: the re-export is native-only, the clicked place is
+`None` there, and the grid has an empty `MasterWave` type and draws no wave (`master_wave`
+delegates to `master_wave_desktop`). `app/media.rs` allows dead code on wasm (the song keeps
+its media state as the opaque string it is saved as; the parsing helpers are never called).
+The stripe panel and `sync_recording` were already gated. Verified end to end: wasm 14.23 MiB
+raw (5.05 MiB gzip, 3.55 MiB brotli), the SoundFont loads, Space plays and stops, the crash
+screen and the next visit's restore work, a new build takes over, and the worklet sounds.
+Five older wasm-only dead-code warnings remain (plugin list, update question, export
+followers, plugin folders) and are left for now.
+
+## 2026-12-03 — M26: a real save dialog in the browser (File System Access API)
+
+Saving a song in Chrome or Edge now opens the browser's save dialog and writes the file where
+the person puts it; a second Save writes that same file without asking. The dialog must open
+during the person's gesture, so `Tasks::pick_save_file` opens it at once and keeps the chosen
+`FileSystemFileHandle` by name (`src/browser_save.rs`, wasm only); the background save writes
+the bytes through it when they are ready (`createWritable`/`write`/`close`, so a failed save
+leaves no half file). A browser without the API (Firefox, Safari), or one that refuses the
+dialog, downloads as before; a dialog the person cancels saves nothing. Exports still
+download. Not tried in a real browser yet (headless Chromium has no picker; the smoke test
+covers only the download path).
+
+`craft-platform`'s `browser_files` is **not** used, after measuring it: force-linking its
+picker and save grew the wasm by 17 KB (14.23 → 14.24 MiB raw; the ICU code is in the tree
+but not linked), so size was not the reason. Its `Files::save` needs the bytes when the
+picker opens, which a background save cannot give it (the same reason it must be called in
+the gesture), so the pick-now/write-later flow had to be written anyway; and its picker reads
+files through rfd's web `read`, which panics on a failed read — the panic our `read_web_file`
+was written to avoid, and a panic aborts the wasm instance.
+
+## 2026-12-03 — M26: synthetic clicks, keys and drags on the control channel
+
+`ui.click`, `ui.key` and `ui.drag` are new methods (docs/automation.md): the app turns the
+parameters into egui's own events (`PointerMoved`, `PointerButton`, `ModifiersChanged`,
+`Key` and `Text`) and hands them to the next frame in `eframe::App::raw_input_hook`, as a
+person's input arrives. The request is answered after that frame has drawn, so the reply is
+the state the click or key produced. Positions are egui points; the key names are egui's
+(`A`, `0`, `Enter`, `Left`, `F5`, with `Esc`/`Return` too), and a key sends its text like a
+keyboard does unless the key is named. One input in flight; hostile parameters (wrong types,
+an unknown key or button, a non-finite point, counts over 3 or steps over 200) are
+`bad-params` with the field named. Tests: the parameter and event tests in
+`app/control/input.rs`, and `an_injected_click_reaches_a_widget` (the events go through a
+real `egui::Context` and click a button). Not here: `ui.find` by accessible name — egui
+0.37 lets only the platform adapter read its access tree, which is one of craft-libs'
+fork patches; and `egui_kittest` 0.37 does not run `raw_input_hook`, so the app's frame
+cannot be driven by these in a test (only against a running app over the channel).
+
+## 2026-12-03 — M26: MIDI import with craft-midi
+
+A Standard MIDI File (`.mid`, `.midi`) now opens as a song (craft-midi reads it; the mapping
+is ours, `gscore-gp/src/io/smf.rs`): one track per MIDI track with notes (a track's channel-10
+notes become a separate percussion track), the first tempo and every time signature into the
+measure headers, and the notes on a standard-tuned six-string guitar — each note on the
+free string with the lowest fret, a chord's notes on different strings, an octave shifted into
+the guitar's range where none fits (counted, not reported yet) — or, on the drum channel, on
+the kit's strings with the MIDI note as the articulation. Starts and ends snap to a 16th-note
+grid; a beat takes the longest standard duration that fits (dots included), and notes
+crossing a beat or a barline are tied on. `FileFormat::Midi` is read-only (save as GP7); the
+open dialog offers `.mid`/`.midi`. Checked by importing Guitar Pro's own MIDI exports of the
+test songs (`testdata/basic/*.mid`: 1 to 18 measures, up to 6 tracks with a drum kit) and by
+unit tests with hand-built files (chords, whole notes, ties over the barline, 3/4, drums, a
+file without notes). Not yet: choosing the tuning or the quantization, pitch bends and
+controllers, lyrics, markers, and a notice for octave-shifted notes.
+
+## 2026-12-03 — M26: the browser save dialog, synthetic input, MIDI import; chain blocks looked at
+
+Three items of the accepted plan landed today after `craft-atomic` and `craft-zip` (each has
+its own entry above): the browser's real save dialog (`src/browser_save.rs`), `ui.click` /
+`ui.key` / `ui.drag` on the control channel, and MIDI import (`gscore-gp/src/io/smf.rs`).
+`craft-platform`'s browser files and `craft-audio-dsp`'s chain blocks were examined and not
+used as offered: the first wants the bytes at picker time and reads through rfd's panicking
+`read`; the second is block-based where our chain is per sample. Both reasons, and what to do
+instead, are in `docs/craft-libs.md` and `docs/handoff-craft-libs.md`.
+
+## 2026-12-03 — MIDI import: the right instrument, 24 frets, and no silent transposition
+
+The first MIDI import put every melodic track on a standard guitar with 22 frets, so a bass
+part was moved up an octave and a keyboard's high notes down, silently. Now a bass program
+(General MIDI 32-39) gets a five-string bass (string 1 = G2 down to B0), the guitar keeps 24
+frets (the model's default track), and any note outside the instrument's range is counted and
+said in the song's notices ("N note(s) … moved by an octave"), as is a keyboard or synth part
+being put on strings at all (GuitarScore has no pitched tracks without strings yet — the
+backlog item). Tests: `a_bass_keeps_its_low_notes`,
+`a_note_beyond_the_frets_is_moved_and_said_in_the_notice`.
+
+## 2026-12-03 — MIDI import: keyboard and synth parts become pitched tracks
+
+A MIDI track whose program is not a guitar or a bass is now a pitched track, as Guitar Pro
+keeps a voice's or piano's notes: on the stand-in guitar tuning, each note at the string
+whose open pitch is nearest below it (the smallest fret of 0 or more) and with a negative
+fret below the lowest string, so every pitch is exact — C7 stays 96 and C2 is fret −4 on the
+low E. The track carries GP7's `voice` instrument type and the program's name, with standard
+notation on and tablature off (`TrackSettings`), so it draws no tab and no "?" frets; layout
+and playback already compute a negative fret's pitch (`written_pitch`, since 2026-11-06; see
+`docs/gaps.md` item 2). Checked: the model's `written_pitch` on a hand-built MIDI file gives
+96 and the track is `InstrumentKind::Other` with no tablature; a GP7 write-and-read keeps
+both pitches and the type; `gscore-cli info`/`dump`/`render` on a C7 file show "Piano",
+"no tablature" and a treble staff. Guitar and bass programs are unchanged (octave shifts,
+now said in the notices). A MIDI track whose notes span several channels (a format-0 file keeps
+a whole arrangement in one track) becomes one GuitarScore track per channel, each with its own
+program, name and placement — so a format-0 file's piano, bass and kit come out as three
+tracks rather than one with the loudest channel's instrument. Test:
+`a_file_that_keeps_its_channels_together_gets_a_track_each`.
+
+## 2026-12-03 — a drum track's kit choice is heard
+
+Choosing another drum kit (the percussion bank's programs, "0 Standard", "8 Room", "25
+TR-808", ...) changed nothing: `gscore_play::sound_events` deliberately skipped the program
+change for percussion tracks, so the synthesizer stayed on the SoundFont's standard kit
+(bank 128, program 0) and MIDI devices never saw the kit either. A kit is exactly a program
+change on the percussion channel — RustySynth's `set_patch` picks the percussion bank's
+preset by it — so the program is now sent for drums too. Second fix: the Sound chain
+window's tone showed a drum track's chain as the drum bus even when the song gave the track a
+tone of its own, so a chain chosen for the kit looked like it had not taken; the bus is now
+the fallback only when the track has no chain. `gscore-play`'s golden event lists gained the
+one `program ch9 0` line per excerpt (the standard kit, what the synth played anyway), and a
+new test `a_drum_tracks_kit_is_a_program_change` holds it.
+
+## 2026-12-03 — MIDI import keeps the file's mix
+
+Opening a MIDI file set every channel to Guitar Pro's defaults (volume 104, centre pan,
+no sends), dropping the file's own mix. The first volume (controller 7), pan (10), reverb
+send (91) and chorus send (93) of each channel are now kept in its `MidiChannel`, so the
+mixer strips start where the file put them; a file that changes its mix during the song
+keeps the first value (a song holds one value per channel). Test:
+`the_files_volume_and_pan_are_kept`.
+
+## 2026-12-03 — room above a system for very high notes
+
+A very high note (a MIDI-imported keyboard's C7, a high fret) could run into the title, a
+section name or the system above: the system's room above its **top** staff was taken from
+its rows of marks only, and a system without marks (the common case) reserved none, so the
+note's ledger lines climbed past the system's top. The room is now the rows or the notes'
+reach, whichever is more, plus half a staff space for the beam over a beamed high note, for
+every staff including the top one. Verified on `note_lengths.gp` with a fret-48 note: it
+stood in the title before, and sits below the header now. Test:
+`a_high_note_above_the_top_staff_takes_its_room` (the system grows by the reach); the SVG
+goldens were regenerated (only y positions and the height change — 96.42 → 99.42 mm on
+`steel_guitar_dadgad`, every glyph the same).
+
+## 2026-12-03 — a drum track's kit in the sound chain window
+
+The chain window's first box named a drum track's source "MIDI 0: Piano": its program is a
+kit, not a melodic program. It now says "Drum kit / 0: Standard" (or the kit the track
+chose), and the tone combo's hover names the kit too (`tone_picker::drum_kit_name`). The
+percussion bank's presets themselves (Tone presets → "Drum kits": Standard, Room, Power,
+Electronic, TR-808, Jazz, Brush, Orchestra, Sound effects) were and are in the track panel;
+the snapshot `sound_chain_drum_kick` holds the new label. Noted for later (asked
+2026-12-03): the *sounds* of the kit — woodblock, steel drum, and the other General MIDI
+percussion notes — are not in that list; a percussion note is chosen on the track (the drum
+tab, the drum map window), not as a track program, so a list of them belongs in the note
+tools rather than the tone presets.
+
+## 2026-12-03 — M27: markers by keyboard and double-click; the web build compiles again
+
+Landed (`app/media_marks.rs`), after alphaTab's sync editor: every played bar's start on the
+strip is a marker (each pass of a repeated bar its own). A click chooses one and gives the
+strip the keyboard (a press elsewhere or Escape gives it back). ← / → step through markers,
+Shift + ← / → through sync points, Alt + ← / → move the chosen one 10 ms (with Shift 100 ms;
+a bar without a point becomes one; one undo step for a row of moves), Enter or a double-click
+pins or unpins it, Delete unpins it. App test drives all of it through egui events.
+
+Fixed: the Preview workflow failed on main since the Master row (`693aafd3`): the browser
+build referenced the native-only strip and recording task. `app/media_strip_web.rs` stands in.
+
+Open: GP8 sync points into the app, step 4 (browser, YouTube), `cargo xtask ci`, corpus.
+
+## 2026-12-03 — M27: Guitar Pro 8 backing tracks
+
+Landed (`app/media_gp8.rs`): a GP8 file that embeds a backing track opens linked to it, with
+its sync points (padding taken off, frames at 44,100 Hz, a point inside a beat moved to the
+beat's start, a different tempo after the last point as one more point at the last bar). It
+is part of the file as opened: not an edit, nothing to save. Save writes our points back as
+GP8 `SyncPoint` automations; a map built from them equals ours within 0.1 ms (unit test), and
+an app test opens such a file, moves a point, saves and reads the moved point back.
+
+Open: embedding a separately linked recording in a GP file; a check in Guitar Pro 8 itself.
+
+## 2026-12-03 — M27: a linked recording is saved into the file
+
+Landed: Save embeds a recording linked from its own file as the `.gp` file's Guitar Pro 8
+backing track (`gscore-gp` `set_backing_track`: `<BackingTrack>` after the master track,
+`<Assets>`, `Content/Assets/backing-track.<ext>`), with our sync points counted from where
+bar 1 is pinned. The save worker reads the recording; over 48 MiB it is left out and the
+save says so. The link stays in the notes; a missing linked file plays the copy in the song.
+The GP7 writer now puts `<AudioTracks>` after a backing track, as Guitar Pro 8 does.
+`cargo xtask ci` and corpus green.
+
+Open: opening such a file in Guitar Pro 8 (the file keeps the GP7 version header).
+
+## 2026-12-03 — M26 closed: ui.find, browser exports, four chain blocks
+
+Landed on `m26-craft-libs`:
+- Ties: a tie entered far from the last note fills every beat between with tied notes, as
+  Guitar Pro does (`gscore-model` `edit/beat_flags.rs`, one undo step); the earlier "hold
+  across a rest" change was reverted. Playback and the GP7 writer need no special case.
+- `ui.find` and `ui.click` by name, on crates.io egui (`app/control/access.rs`): the pass's
+  AccessKit nodes, matched by name (case, spaces and a trailing ':' ignored), role,
+  `within` an ancestor and `index`; covered controls refuse a click. MCP tools
+  `guitarscore_find_control`, `guitarscore_click`, `guitarscore_press_key`. A copy during
+  synthetic input stays off the system clipboard.
+- Browser exports ask where to save (Chrome, Edge), as Save does; a download otherwise.
+- Chain blocks: gate (linked, hold, hysteresis), tremolo, phaser (4 all-pass stages, stereo),
+  flanger (swept 0.3–5.3 ms, stereo). Wire format `GSS3`. Not on a bus.
+
+Decided: stay on crates.io egui; ⌘Q on macOS left as a known gap.
+
+Open: the maintainer listens to the blocks and tries the list in `docs/handoff-craft-libs.md`
+("M26 closed").

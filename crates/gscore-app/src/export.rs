@@ -123,9 +123,31 @@ impl ExportFormat {
     }
 }
 
+/// `path` with `format`'s extension: kept when it already has it (any case), added
+/// otherwise.
+pub(crate) fn with_extension(path: std::path::PathBuf, format: ExportFormat) -> std::path::PathBuf {
+    if path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case(format.extension()))
+    {
+        path
+    } else {
+        path.with_extension(format.extension())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_export_path_gets_its_extension_once() {
+        use std::path::PathBuf;
+        let pdf = |name: &str| with_extension(PathBuf::from(name), ExportFormat::Pdf);
+        assert_eq!(pdf("song"), PathBuf::from("song.pdf"));
+        assert_eq!(pdf("song.PDF"), PathBuf::from("song.PDF"));
+        assert_eq!(pdf("song.gp"), PathBuf::from("song.pdf"));
+    }
 
     #[test]
     fn every_export_has_a_unique_extension_and_the_score_formats_map_to_their_file_format() {

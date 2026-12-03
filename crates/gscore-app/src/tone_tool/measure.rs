@@ -36,6 +36,10 @@ fn chain_spec(
             (BlockChoice::Eq, _) => Some(BlockKind::Eq),
             (BlockChoice::Chorus, _) => Some(BlockKind::Chorus),
             (BlockChoice::Delay, _) => Some(BlockKind::Delay),
+            (BlockChoice::Gate, _) => Some(BlockKind::Gate),
+            (BlockChoice::Tremolo, _) => Some(BlockKind::Tremolo),
+            (BlockChoice::Phaser, _) => Some(BlockKind::Phaser),
+            (BlockChoice::Flanger, _) => Some(BlockKind::Flanger),
             (BlockChoice::Spectrum, _) => Some(BlockKind::Spectrum),
             // A cabinet without a file of its own plays the built-in one.
             (BlockChoice::Cabinet, None) => block.built_in_cabinet().map(BlockKind::Impulse),

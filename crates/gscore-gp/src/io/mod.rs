@@ -2,6 +2,7 @@
 //! import/export, GPX (BCFZ/BCFS) and GP7 (zip) containers, byte primitives and errors.
 //! The public entry points are methods on [`crate::Song`] (see `song.rs`).
 
+mod archive;
 pub(crate) mod error;
 pub(crate) mod gpif;
 pub(crate) mod gpif_export;
@@ -9,6 +10,7 @@ pub(crate) mod gpif_import;
 pub(crate) mod gpx;
 pub(crate) mod primitive;
 
+mod backing_track;
 mod beat;
 mod chord;
 #[cfg(test)]
@@ -26,6 +28,7 @@ mod mix_table;
 mod note;
 mod page;
 mod rse;
+mod smf;
 mod song;
 mod tg;
 mod track;

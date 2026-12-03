@@ -10,6 +10,8 @@
 //!   room are labelled, the others are small handles.
 //! - Clicking the waveform moves playback there (stopped: the cursor).
 //! - Right-click: pin the cursor's bar at that place, or remove a marker.
+//! - Double-click a bar's marker, or choose it with the keyboard and press Enter: it
+//!   becomes a sync point, or no longer one; Alt + ← / → move it (`media_marks`).
 //! - Sync Automatically: the score is matched with the recording (`align_recording`) and
 //!   every bar pinned where it is played; done by itself when a recording is linked.
 //!
@@ -25,6 +27,7 @@ use std::sync::Arc;
 
 use super::GuitarScoreApp;
 use super::media::{MAX_LEAD_MICROS, MediaPoint, MediaState};
+use super::media_marks::{self, Mark, MarkKey};
 use super::style;
 use super::tab::TabId;
 
@@ -39,7 +42,7 @@ const MAX_ZOOM: f32 = 400.0;
 /// One zoom step.
 const ZOOM_STEP: f32 = 1.6;
 /// A dragged marker keeps this far from its neighbours, and at least this far on screen.
-const NEIGHBOUR_GAP_MICROS: i64 = 10_000;
+pub(super) const NEIGHBOUR_GAP_MICROS: i64 = 10_000;
 const MIN_GAP_POINTS: f32 = 8.0;
 /// The strip shows this much before the recording's start (more when a bar starts earlier),
 /// so the first bar can go where a pickup's rests, not recorded, put it.
@@ -69,6 +72,18 @@ pub(super) struct StripView {
     /// cursor the click put on the nearest beat: while the cursor stays there, the position
     /// line shows that place and playing starts from it.
     clicked: Option<(TabId, gscore_edit::Cursor, u64)>,
+    /// The strip has the keyboard (a click on the waveform gave it; a press elsewhere
+    /// takes it away), for the song in this tab, and where the strip is on screen.
+    pub(super) keys: bool,
+    pub(super) keys_tab: Option<TabId>,
+    pub(super) rect: Option<Rect>,
+    /// The chosen marker, and the keys taken for the markers, not yet carried out.
+    pub(super) chosen: Option<Mark>,
+    pub(super) keys_taken: Vec<MarkKey>,
+    /// The marker the last Alt + arrow moved: moving it on is the same undo step.
+    pub(super) last_nudge: Option<Mark>,
+    /// Scroll the chosen marker into view (the keys moved it).
+    pub(super) reveal: bool,
 }
 
 /// A song as it was at one edit: its tab and its editor's revision.
@@ -85,8 +100,10 @@ struct Drag {
 }
 
 /// A change the strip asks for, carried out after drawing.
-enum Action {
+pub(super) enum Action {
     Write(MediaState),
+    /// The same undo step as the write before it.
+    WriteOn(MediaState),
     Gain(f32),
     Seek(u64),
     Relink,
@@ -241,12 +258,29 @@ impl GuitarScoreApp {
             Some(sequence.tempo.micros_at(tick) as i64 - lead)
         });
         let cursor_measure = tab.document.editor().cursor().measure.get();
+        let tab_id = tab.id;
         let ticks = sequence
             .as_deref()
             .map(|sequence| point_ticks(song, sequence, &state.points))
             .unwrap_or_default();
         let mut actions = Vec::new();
         let tokens = style::tokens(ui);
+        self.recording.view.rect = Some(ui.max_rect());
+        let marks = sequence
+            .as_deref()
+            .map(|sequence| media_marks::marks(sequence, &state.points, &ticks))
+            .unwrap_or_default();
+        if let Some(sequence) = sequence.as_deref() {
+            let now_tick = self.position_tick(sequence).unwrap_or(0);
+            let length = self
+                .loaded_recording()
+                .map_or(0, |recording| recording.duration_micros() as i64);
+            if let Some(action) =
+                self.mark_keys(&state, &marks, &ticks, sequence, (now_tick, lead, length))
+            {
+                actions.push(action);
+            }
+        }
 
         // The controls.
         ui.horizontal(|ui| {
@@ -256,6 +290,9 @@ impl GuitarScoreApp {
                     (if name.is_empty() { path } else { name }).clone()
                 }
                 Some(super::media::MediaSource::YouTube { video }) => format!("YouTube {video}"),
+                Some(super::media::MediaSource::Embedded { name }) => {
+                    format!("{name} (the file's backing track)")
+                }
                 None => String::new(),
             };
             ui.label(egui::RichText::new(name).strong()).on_hover_text(
@@ -532,12 +569,84 @@ impl GuitarScoreApp {
                             .min_by(|a, b| (a.1 - x).abs().total_cmp(&(b.1 - x).abs()))
                             .map(|(index, _)| *index)
                     };
+                    // Every marker's x (each played bar's start, and the sync points).
+                    let mark_xs: Vec<(Mark, f32)> = sequence
+                        .as_deref()
+                        .map(|sequence| {
+                            marks
+                                .iter()
+                                .map(|placed| {
+                                    let micros = sequence.tempo.micros_at(placed.tick) as i64;
+                                    (placed.mark, x_of(micros - lead))
+                                })
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    // The marker at `x`: a sync point's first, else a bar's.
+                    let mark_at = |x: f32| {
+                        near(x)
+                            .and_then(|index| state.points.get(index))
+                            .map(Mark::of_point)
+                            .or_else(|| {
+                                mark_xs
+                                    .iter()
+                                    .filter(|(_, at)| (at - x).abs() <= MARKER_GRAB)
+                                    .min_by(|a, b| (a.1 - x).abs().total_cmp(&(b.1 - x).abs()))
+                                    .map(|(mark, _)| *mark)
+                            })
+                    };
+                    let chosen = view
+                        .chosen
+                        .filter(|mark| mark_xs.iter().any(|(other, _)| other == mark));
+                    let chosen_point = chosen.and_then(|mark| {
+                        state.points.iter().position(|point| mark.pinned_by(point))
+                    });
                     // The one under the pointer (or being dragged) is drawn in full; of
                     // the others a flag with its bar where there is room, else a handle.
                     let hovered = view
                         .drag
                         .map(|drag| drag.index)
                         .or_else(|| response.hover_pos().and_then(|at| near(at.x)));
+                    let on_top =
+                        |index: usize| hovered == Some(index) || chosen_point == Some(index);
+                    // A chosen bar that is no sync point: a line and a flag of its own.
+                    if let Some(mark) = chosen.filter(|_| chosen_point.is_none())
+                        && let Some((_, x)) = mark_xs.iter().find(|(other, _)| *other == mark)
+                    {
+                        painter.line_segment(
+                            [pos2(*x, rect.top()), pos2(*x, rect.bottom())],
+                            Stroke::new(1.5, tokens.text),
+                        );
+                        let galley = painter.layout_no_wrap(
+                            media_marks::label(mark),
+                            FontId::proportional(11.0),
+                            tokens.text,
+                        );
+                        let flag = Rect::from_min_size(
+                            pos2(*x, rect.top()),
+                            galley.size() + vec2(6.0, 2.0),
+                        );
+                        painter.rect_stroke(
+                            flag,
+                            2.0,
+                            Stroke::new(1.0, tokens.text),
+                            egui::StrokeKind::Inside,
+                        );
+                        painter.galley(flag.min + vec2(3.0, 1.0), galley, tokens.text);
+                    }
+                    if view.keys
+                        && std::mem::take(&mut view.reveal)
+                        && let Some(mark) = chosen
+                        && let Some((_, x)) = mark_xs.iter().find(|(other, _)| *other == mark)
+                    {
+                        let visible = ui.clip_rect();
+                        if *x < visible.left() + EDGE_SCROLL || *x > visible.right() - EDGE_SCROLL {
+                            ui.scroll_to_rect(
+                                Rect::from_center_size(pos2(*x, rect.center().y), vec2(1.0, 1.0)),
+                                Some(Align::Center),
+                            );
+                        }
+                    }
                     let mut free_from = f32::NEG_INFINITY;
                     let mut flags = Vec::new();
                     for (index, x) in &markers {
@@ -546,7 +655,7 @@ impl GuitarScoreApp {
                         };
                         let resolved = ticks.get(*index).copied().flatten().is_some();
                         let color = if resolved { tokens.accent } else { tokens.mute };
-                        let line = if hovered == Some(*index) {
+                        let line = if on_top(*index) {
                             Stroke::new(2.0, tokens.text)
                         } else {
                             Stroke::new(1.5, color)
@@ -558,15 +667,15 @@ impl GuitarScoreApp {
                             tokens.on_accent,
                         );
                         let size = galley.size() + vec2(6.0, 2.0);
-                        if hovered == Some(*index) || *x >= free_from {
-                            if hovered != Some(*index) {
+                        if on_top(*index) || *x >= free_from {
+                            if !on_top(*index) {
                                 free_from = *x + size.x + 2.0;
                             }
                             flags.push((
                                 Rect::from_min_size(pos2(*x, rect.top()), size),
                                 galley,
                                 color,
-                                hovered == Some(*index),
+                                on_top(*index),
                             ));
                         } else {
                             painter.rect_filled(
@@ -623,6 +732,10 @@ impl GuitarScoreApp {
                         && let Some(index) = near(at.x)
                         && let Some(point) = state.points.get(index)
                     {
+                        view.chosen = Some(Mark::of_point(point));
+                        view.keys = true;
+                        view.keys_tab = Some(tab_id);
+                        view.last_nudge = None;
                         // Never onto a neighbour: at least a few points apart on screen.
                         let gap = ((MIN_GAP_POINTS / scale) as f64 * 1e6) as i64;
                         let (low, high) = drag_bounds(
@@ -670,6 +783,28 @@ impl GuitarScoreApp {
                                 ..state.clone()
                             }));
                         }
+                    }
+                    // A click chooses the marker there (or none) and gives the strip the
+                    // keyboard; a double-click pins or unpins it.
+                    if (response.clicked() || response.double_clicked())
+                        && let Some(at) = pointer
+                    {
+                        view.chosen = mark_at(at.x);
+                        view.keys = true;
+                        view.keys_tab = Some(tab_id);
+                        view.last_nudge = None;
+                    }
+                    if response.double_clicked()
+                        && let Some(at) = pointer
+                        && let Some(mark) = mark_at(at.x)
+                        && let Some(sequence) = sequence.as_deref()
+                        && let Some((tick, micros)) =
+                            media_marks::where_now(&marks, mark, sequence, lead)
+                    {
+                        actions.push(Action::Write(MediaState {
+                            points: media_marks::toggle(&state.points, &ticks, mark, tick, micros),
+                            ..state.clone()
+                        }));
                     }
                     if response.clicked()
                         && let Some(at) = pointer
@@ -746,6 +881,12 @@ impl GuitarScoreApp {
                     },
                     false,
                 ),
+                Action::WriteOn(state) => self.apply_command(
+                    Command::SetSongMedia {
+                        state: Some(state.to_json()),
+                    },
+                    true,
+                ),
                 Action::Gain(gain) => self.playback.set_media_gain(gain),
                 Action::Seek(tick) => self.seek_from_strip(tick),
                 Action::Relink => self.link_recording(ui.ctx()),
@@ -806,7 +947,11 @@ fn synchronized(song: &Song, state: &MediaState) -> Option<Arc<Sequence>> {
 }
 
 /// Each point's played tick, `None` for one that does not fit the score.
-fn point_ticks(song: &Song, sequence: &Sequence, points: &[MediaPoint]) -> Vec<Option<u64>> {
+pub(super) fn point_ticks(
+    song: &Song,
+    sequence: &Sequence,
+    points: &[MediaPoint],
+) -> Vec<Option<u64>> {
     points
         .iter()
         .map(|point| {
@@ -829,7 +974,12 @@ fn point_ticks(song: &Song, sequence: &Sequence, points: &[MediaPoint]) -> Vec<O
 /// the point of the same beat and pass, and those that would no longer be in order with it
 /// (earlier in the score but later in the recording, or the other way round) go. The
 /// points stay sorted by their time in the recording.
-fn place_point(points: &mut Vec<MediaPoint>, ticks: &[Option<u64>], new: MediaPoint, tick: u64) {
+pub(super) fn place_point(
+    points: &mut Vec<MediaPoint>,
+    ticks: &[Option<u64>],
+    new: MediaPoint,
+    tick: u64,
+) {
     let kept: Vec<MediaPoint> = points
         .iter()
         .zip(ticks.iter().copied().chain(std::iter::repeat(None)))
@@ -880,7 +1030,12 @@ fn closest_pass(sequence: &Sequence, measure: usize, micros: i64) -> Option<(usi
 
 /// The times point `index` may be dragged to: between its neighbours in the recording,
 /// inside `range`.
-fn drag_bounds(points: &[MediaPoint], index: usize, range: (i64, i64), gap: i64) -> (i64, i64) {
+pub(super) fn drag_bounds(
+    points: &[MediaPoint],
+    index: usize,
+    range: (i64, i64),
+    gap: i64,
+) -> (i64, i64) {
     let Some(this) = points.get(index) else {
         return range;
     };
@@ -903,7 +1058,7 @@ fn drag_bounds(points: &[MediaPoint], index: usize, range: (i64, i64), gap: i64)
 }
 
 /// A marker's flag: its bar (and beat), and which time the bar is played when repeated.
-fn marker_label(point: MediaPoint) -> String {
+pub(super) fn marker_label(point: MediaPoint) -> String {
     let mut label = (point.measure + 1).to_string();
     if point.beat > 0 {
         label.push_str(&format!(".{}", point.beat + 1));

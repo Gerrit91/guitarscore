@@ -218,6 +218,25 @@ fn sample(block: &mut Block, settings: &BlockSettings, signal: &mut [f32; 2], st
                 signal[0]
             };
         }
+        Block::Gate(gate) => {
+            let (left, right) = gate.process(signal[0], signal[1]);
+            *signal = [left, right];
+        }
+        Block::Tremolo(tremolo) => {
+            let (left, right) = tremolo.process(signal[0], signal[1]);
+            *signal = [left, right];
+        }
+        Block::Phaser(phaser) => {
+            // Its sides sweep apart: a mono signal becomes stereo.
+            let (left, right) = phaser.process(signal[0], signal[1]);
+            *signal = [left, right];
+            *stereo = true;
+        }
+        Block::Flanger(flanger) => {
+            let (left, right) = flanger.process(signal[0], signal[1]);
+            *signal = [left, right];
+            *stereo = true;
+        }
         Block::Delay(echo) => {
             let (left, right) = echo.process(signal[0], signal[1], *stereo);
             // Ping-pong makes the sides differ; without it a mono signal stays

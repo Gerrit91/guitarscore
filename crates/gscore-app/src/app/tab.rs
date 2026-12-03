@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use gscore_edit::Cursor;
+use gscore_model::{BeatIndex, BeatPosition, MeasureIndex, VoiceIndex};
 
 use crate::document::Document;
 use crate::state::MeasureSelection;
@@ -51,6 +52,9 @@ pub(super) struct SongSound {
 pub(super) struct Tab {
     pub(super) id: TabId,
     pub(super) document: Document,
+    /// The document's file as it was when opened or last saved here, for the "changed on
+    /// disk" question before a save (`None`: not known, nothing is asked).
+    pub(super) disk: Option<crate::tasks::DiskStamp>,
     /// The shown track (0-based).
     pub(super) track: usize,
     /// The selected measure range in the song grid, if any.
@@ -92,7 +96,7 @@ pub(super) struct Tab {
     /// A bar just added (inserted, appended, pasted) that the cursor is still in: it stays
     /// out of a multi-bar rest until the cursor leaves it, so it can be filled. Any other
     /// empty bar stays folded in its rest, also under the cursor.
-    pub(super) fresh_bar: Option<gscore_model::MeasureIndex>,
+    pub(super) fresh_bar: Option<MeasureIndex>,
     /// A bar was clicked in the song grid: the view turns to the cursor as playback turns
     /// it (its line to the top), even when the cursor was already there.
     pub(super) turn_to_cursor: bool,
@@ -153,6 +157,80 @@ impl Tab {
         })
     }
 
+    /// The tick range a loop plays, first and last tick: the selected beats when a beat
+    /// selection does not cover whole bars (so a half-bar riff loops as the riff, not its
+    /// bar), otherwise the selected bars, in the same measure-range sense as before.
+    pub(super) fn loop_range(
+        &self,
+        song: &gscore_model::Song,
+        timeline: &gscore_play::Timeline,
+    ) -> Option<(u64, u64)> {
+        if self.selection.is_none()
+            && let Some(gscore_edit::Selection::Beats {
+                track,
+                staff,
+                voice,
+                anchor,
+                focus,
+            }) = self.document.editor().selection()
+        {
+            let first = anchor.min(focus);
+            let last = anchor.max(focus);
+            if !covers_whole_bars(song, track, staff, voice, first, last) {
+                let spot = |spot: gscore_edit::BeatSpot| BeatPosition {
+                    staff,
+                    track,
+                    measure: spot.measure,
+                    voice,
+                    beat: spot.beat,
+                };
+                let start = timeline.tick_of(song, spot(first))?;
+                // The beat after the selection begins where it ends; past the voice's last
+                // beat, that is the measure's end.
+                let after = gscore_edit::BeatSpot {
+                    measure: last.measure,
+                    beat: BeatIndex::new(last.beat.get().checked_add(1)?),
+                };
+                let end = timeline.tick_of(song, spot(after))?;
+                return (end > start).then_some((start, end));
+            }
+        }
+        let measures = self.loop_measures()?;
+        timeline.measure_range(measures.start(), measures.end())
+    }
+
+    /// Where a loop starts: the first selected beat, or the first beat of the first
+    /// selected bar.
+    pub(super) fn loop_first(&self) -> Option<BeatPosition> {
+        if self.selection.is_none()
+            && let Some(gscore_edit::Selection::Beats {
+                track,
+                staff,
+                voice,
+                anchor,
+                focus,
+            }) = self.document.editor().selection()
+        {
+            let first = anchor.min(focus);
+            return Some(BeatPosition {
+                staff,
+                track,
+                measure: first.measure,
+                voice,
+                beat: first.beat,
+            });
+        }
+        let measures = self.loop_measures()?;
+        let cursor = self.document.editor().cursor();
+        Some(BeatPosition {
+            staff: gscore_model::StaffIndex::new(0),
+            track: cursor.track,
+            measure: MeasureIndex::new(measures.start()),
+            voice: VoiceIndex::new(0),
+            beat: BeatIndex::new(0),
+        })
+    }
+
     /// The tracks the score shows, top to bottom (the cursor's among them).
     pub(super) fn shown_tracks(&self) -> Vec<usize> {
         self.score.tracks(self.document.song(), self.track)
@@ -171,6 +249,7 @@ impl Tab {
         Tab {
             id: TabId(id),
             document,
+            disk: None,
             track: 0,
             selection: None,
             grid_reveal: None,
@@ -237,6 +316,39 @@ impl Tab {
             Some(gscore_edit::Selection::Measures { .. }) => true,
             None => false,
         }
+    }
+}
+
+/// Whether the selected beats `first` to `last` cover whole bars: they start no later than
+/// the first playable beat of the first bar and end no earlier than the last playable beat
+/// of the last bar. A loop of whole bars keeps its measure range, repeats included.
+fn covers_whole_bars(
+    song: &gscore_model::Song,
+    track: gscore_model::TrackIndex,
+    staff: gscore_model::StaffIndex,
+    voice: VoiceIndex,
+    first: gscore_edit::BeatSpot,
+    last: gscore_edit::BeatSpot,
+) -> bool {
+    let Some(staff_view) = song.staff(track, staff) else {
+        return true;
+    };
+    let playable = |measure: MeasureIndex| {
+        let view = staff_view.measure(measure)?.voice(voice)?;
+        let mut first = None;
+        let mut last = None;
+        for (index, beat) in view.beats().enumerate() {
+            if beat.kind() == gscore_model::BeatKind::Empty || beat.is_grace() {
+                continue;
+            }
+            first.get_or_insert(index);
+            last = Some(index);
+        }
+        first.zip(last)
+    };
+    match (playable(first.measure), playable(last.measure)) {
+        (Some((start, _)), Some((_, end))) => first.beat.get() <= start && last.beat.get() >= end,
+        _ => true,
     }
 }
 

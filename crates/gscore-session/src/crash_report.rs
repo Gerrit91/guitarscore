@@ -60,6 +60,23 @@ pub fn default_crash_dir() -> Option<PathBuf> {
     }
 }
 
+/// The folder for the app's log (M26, `craft-platform`'s `logs`), or `None` for no log file.
+/// With `GUITARSCORE_CONFIG_DIR` set (tests, agents driving the app) it is `logs` in that
+/// folder, and set but empty means none: such a run never rotates the user's log away.
+/// Otherwise `logs` beside the crash reports (on macOS the same folder,
+/// `~/Library/Logs/guitarscore`).
+pub fn default_log_dir() -> Option<PathBuf> {
+    if let Some(dir) = std::env::var_os("GUITARSCORE_CONFIG_DIR") {
+        return (!dir.is_empty()).then(|| PathBuf::from(dir).join("logs"));
+    }
+    let crashes = default_crash_dir()?;
+    if cfg!(target_os = "macos") {
+        Some(crashes)
+    } else {
+        crashes.parent().map(|dir| dir.join("logs"))
+    }
+}
+
 /// Renders the report text. Separate from I/O so it can be tested.
 fn format_report(info: &PanicHookInfo<'_>, backtrace: &Backtrace) -> String {
     let message = info

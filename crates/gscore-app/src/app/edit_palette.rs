@@ -148,10 +148,10 @@ pub(super) struct PaletteSnapshot {
     /// The note on the cursor's string: whether it exists and whether it is a tie.
     pub(super) note_exists: bool,
     pub(super) note_tie: bool,
-    /// The note is absent here but the previous beat plays its string, so a tie can create
-    /// it (an empty bar after a bar with a note).
+    /// The note is absent here but an earlier beat plays its string, so a tie can create it
+    /// (also across rests and bars).
     pub(super) can_tie_note: bool,
-    /// Whether every note of the cursor beat that continues the previous beat is tied;
+    /// Whether every note of the cursor beat that continues an earlier beat is tied;
     /// `None` when the beat has no note to tie.
     pub(super) beat_tie: Option<bool>,
     /// The cursor beat's text, if it has one.
@@ -1111,7 +1111,7 @@ fn beat_buttons(
                 .open_dialog(edit_staff::Dialog::Fermata, snapshot);
         }
         let tip = format!(
-            "Tie the note to the previous one on its string{}",
+            "Tie the note to the last one on its string, across rests and bars{}",
             hint(ActionId::ToggleTie)
         );
         let tie = tiles::tile(
@@ -1126,7 +1126,7 @@ fn beat_buttons(
             commands.extend(tie_commands(snapshot));
         }
         let tip = format!(
-            "Tie beat: tie every note of the beat to the previous beat{}",
+            "Tie beat: tie every note of the beat to the last chord before it{}",
             hint(ActionId::TieBeat)
         );
         let tie_beat = tiles::tile(

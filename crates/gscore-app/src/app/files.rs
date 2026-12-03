@@ -38,6 +38,9 @@ pub(super) enum Dialog {
     Unsaved(Then),
     /// Saving to `path` would lose `details`; save anyway?
     Losses { path: PathBuf, details: Vec<String> },
+    /// Another program changed `path` since it was opened or saved here; replace it?
+    #[cfg(not(target_arch = "wasm32"))]
+    ChangedOnDisk { path: PathBuf },
     /// A document was not closed normally; restore it?
     Recover(Box<FoundSession>),
     /// The browser kept a copy of a song whose page went with unsaved edits; restore it?
@@ -49,6 +52,38 @@ pub(super) enum Dialog {
 /// free-text notes ("Notices", which Guitar Pro keeps): it is taken out and put onto the
 /// tracks before the document exists, so every edit (and its undo) carries it from the
 /// start.
+/// The recording linked to `song` from a file of its own, to embed in the saved `.gp` file
+/// as its Guitar Pro 8 backing track with our sync points; and those points for the backing
+/// track it has already, should the recording not be readable.
+fn recording_to_embed(
+    song: &gscore_model::Song,
+) -> Option<(
+    crate::tasks::EmbedRecording,
+    Option<Vec<gscore_model::EmbeddedSyncPoint>>,
+)> {
+    let state = super::media::MediaState::of_song(song)?;
+    let Some(super::media::MediaSource::Local { path, .. }) = &state.source else {
+        return None;
+    };
+    if path.is_empty() {
+        return None;
+    }
+    let padding = super::media_gp8::new_padding(&state);
+    let points = super::media_gp8::gp8_points(song, &state, padding).unwrap_or_default();
+    let fallback = song
+        .embedded_audio()
+        .and_then(|audio| super::media_gp8::gp8_points(song, &state, audio.frame_padding));
+    Some((
+        crate::tasks::EmbedRecording {
+            path: PathBuf::from(path),
+            enabled: state.enabled,
+            padding,
+            points,
+        },
+        fallback,
+    ))
+}
+
 pub(super) fn with_song_state(mut song: gscore_model::Song) -> gscore_model::Song {
     let (notes, state) = super::song_state::split(song.notes().map(str::to_owned));
     if state.is_some() {
@@ -56,6 +91,13 @@ pub(super) fn with_song_state(mut song: gscore_model::Song) -> gscore_model::Son
     }
     if let Some(state) = state.as_ref() {
         state.apply_to_song(&mut song);
+    }
+    // A Guitar Pro 8 file's own backing track, when GuitarScore has not linked media to
+    // the song yet: part of the file as opened (no edit, nothing to save).
+    if song.media_state().is_none()
+        && let Some(media) = super::media_gp8::imported(&song)
+    {
+        let _ = song.set_media_state(Some(media.to_json()));
     }
     song
 }
@@ -225,6 +267,16 @@ impl GuitarScoreApp {
         self.after_save = then;
         if tab.document.saves_in_place() {
             let path = tab.document.path().to_path_buf();
+            // Another program (Guitar Pro, a sync folder) changed the file since it was
+            // opened or saved here: ask before overwriting it.
+            #[cfg(not(target_arch = "wasm32"))]
+            if tab
+                .disk
+                .is_some_and(|stamp| crate::tasks::changed_on_disk(&path, stamp))
+            {
+                self.dialog = Some(Dialog::ChangedOnDisk { path });
+                return;
+            }
             self.start_save(path, false, ctx);
         } else {
             self.save_as(ctx);
@@ -427,7 +479,13 @@ impl GuitarScoreApp {
     /// `tab`'s song as Save writes it: our own state travels in the song's free-text notes
     /// ("Notices"), which Guitar Pro shows and keeps when it saves the file again.
     pub(super) fn song_with_state(&self, tab: &Tab) -> gscore_model::Song {
-        let song = tab.document.song().clone();
+        let mut song = tab.document.song().clone();
+        // Our sync of the file's own backing track becomes its GP8 sync points.
+        if let Some(points) = super::media::MediaState::of_song(&song)
+            .and_then(|media| super::media_gp8::exported(&song, &media))
+        {
+            song = song.with_embedded_sync_points(&points);
+        }
         let state = self.song_state(tab);
         let notes = super::song_state::encode(song.notes().map(str::to_owned), state.as_ref());
         song.with_notes(notes)
@@ -447,13 +505,17 @@ impl GuitarScoreApp {
             return;
         };
         let song = self.song_with_state(tab);
+        let embed = recording_to_embed(&song);
         // Which state is written, so undoing back to it later counts as saved.
         let Some(tab) = self.tabs.get_mut(index) else {
             self.abandon_save();
             return;
         };
         let revision = tab.document.save_started();
-        if let Err(error) = self.tasks.save(song, path, revision, allow_losses, ctx) {
+        if let Err(error) = self
+            .tasks
+            .save(song, path, revision, allow_losses, embed, ctx)
+        {
             self.notice = Some(error);
             self.abandon_save();
         }
@@ -501,6 +563,9 @@ impl GuitarScoreApp {
                             ),
                         };
                         self.push_tab(document);
+                        if let Some(tab) = self.tabs.last_mut() {
+                            tab.disk = opened.disk;
+                        }
                         // Back to where the file was left last time (its cursor and
                         // selection), if the settings remember it.
                         self.restore_position(&recent);
@@ -559,15 +624,7 @@ impl GuitarScoreApp {
                 Event::PickedSave(None) => self.abandon_save(),
                 Event::PickedExport { format, picked } => {
                     if let Some(picked) = picked {
-                        let path = if picked
-                            .path
-                            .extension()
-                            .is_some_and(|e| e.eq_ignore_ascii_case(format.extension()))
-                        {
-                            picked.path
-                        } else {
-                            picked.path.with_extension(format.extension())
-                        };
+                        let path = crate::export::with_extension(picked.path, format);
                         self.start_export(format, path, ctx);
                     }
                 }
@@ -590,6 +647,7 @@ impl GuitarScoreApp {
                     path,
                     revision,
                     result,
+                    disk,
                 } => match result {
                     Ok(message) => {
                         self.settings.last_file = Some(path.clone());
@@ -598,6 +656,7 @@ impl GuitarScoreApp {
                             && let Some(tab) = self.tabs.get_mut(index)
                         {
                             tab.document.mark_saved(path, revision);
+                            tab.disk = disk;
                         }
                         self.status = Some(message);
                         if let Some(then) = self.after_save.take() {
@@ -612,7 +671,7 @@ impl GuitarScoreApp {
                         self.abandon_save();
                     }
                 },
-                Event::Failed(error) | Event::DialogFailed(error) => {
+                Event::Failed(error) => {
                     // A preview that panicked stops waiting for its page.
                     self.recent.stop_waiting();
                     self.notice = Some(error);
@@ -646,10 +705,32 @@ impl GuitarScoreApp {
             }
             self.closing_window = true;
             self.dialog = Some(Dialog::Unsaved(Then::CloseTab(id)));
+            // Asked while minimized or hidden: show the window, so the question is seen.
+            if ctx.input(|i| i.viewport().minimized == Some(true)) {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+            }
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+            ctx.request_repaint();
         } else {
-            self.may_close = true;
-            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            self.close_window(ctx);
         }
+    }
+
+    /// Closes the window for good (unsaved changes were asked about). On macOS the app
+    /// ends through `NSApplication terminate:` (`craft-quit`) after the exit work: an eframe
+    /// window closed there while AppKit's run loop still runs can crash the app (the Touch
+    /// Bar observer of the dropped view). Elsewhere the window closes and `on_exit` follows.
+    fn close_window(&mut self, ctx: &egui::Context) {
+        self.may_close = true;
+        #[cfg(target_os = "macos")]
+        {
+            self.finish_exit();
+            if craft_quit::quit() {
+                return;
+            }
+        }
+        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
     }
 
     /// The first tab with unsaved changes not asked about during this window close yet,
@@ -736,8 +817,7 @@ impl GuitarScoreApp {
                 self.dialog = Some(Dialog::Unsaved(Then::CloseTab(next)));
             } else {
                 self.closing_window = false;
-                self.may_close = true;
-                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                self.close_window(ctx);
             }
         } else if let Some(index) = self.tab_index(id) {
             self.remove_tab(index);
@@ -752,6 +832,8 @@ impl GuitarScoreApp {
         match dialog {
             Dialog::Unsaved(then) => self.unsaved_dialog(ctx, then),
             Dialog::Losses { path, details } => self.losses_dialog(ctx, path, &details),
+            #[cfg(not(target_arch = "wasm32"))]
+            Dialog::ChangedOnDisk { path } => self.changed_on_disk_dialog(ctx, path),
             Dialog::Recover(session) => self.recover_dialog(ctx, *session),
             #[cfg(target_arch = "wasm32")]
             Dialog::RecoverCopy(copy) => self.recover_copy_dialog(ctx, copy),
@@ -801,6 +883,57 @@ impl GuitarScoreApp {
                 // A cancelled or dismissed question about closing the window leaves it open;
                 // a fresh close asks again.
                 self.closing_window = false;
+            }
+            Reply::Open => {}
+        }
+    }
+
+    /// The file changed on disk since it was opened or saved here: replace it, save the
+    /// song elsewhere, or leave both alone.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn changed_on_disk_dialog(&mut self, ctx: &egui::Context, path: PathBuf) {
+        let name = path.file_name().map_or_else(
+            || path.display().to_string(),
+            |name| name.to_string_lossy().into_owned(),
+        );
+        let reply = alert(
+            ctx,
+            "File changed on disk",
+            AlertIcon::Warning,
+            &format!("“{name}” was changed by another program"),
+            |ui| {
+                ui.label(
+                    "It changed after you opened or last saved it here. Saving replaces \
+                     those changes with this song.",
+                );
+            },
+            &[
+                Answer {
+                    text: "Cancel",
+                    main: false,
+                },
+                Answer {
+                    text: "Replace",
+                    main: false,
+                },
+                Answer {
+                    text: "Save as…",
+                    main: true,
+                },
+            ],
+        );
+        match reply {
+            Reply::Answer(1) => {
+                self.dialog = None;
+                self.start_save(path, false, ctx);
+            }
+            Reply::Answer(2) => {
+                self.dialog = None;
+                self.save_as(ctx);
+            }
+            Reply::Answer(_) | Reply::Closed => {
+                self.dialog = None;
+                self.abandon_save();
             }
             Reply::Open => {}
         }
@@ -901,6 +1034,88 @@ mod tests {
         // Without an open tab there is nothing to save.
         let app = app_with_tabs(0);
         assert_eq!(app.save_as_target(), None);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn saving_over_a_file_another_program_changed_asks_first() {
+        let ctx = egui::Context::default();
+        let dir = std::env::temp_dir().join(format!("gscore-changed-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("song.gp");
+        std::fs::write(&path, b"as opened").unwrap();
+        let mut app = app_with_tabs(0);
+        let song = gscore_model::testing::song(&[gscore_model::testing::GUITAR_6], 1).unwrap();
+        app.push_tab(Document::new(
+            path.clone(),
+            song,
+            gscore_session::FileFormat::Gp,
+        ));
+        app.tabs.last_mut().unwrap().disk = crate::tasks::DiskStamp::at(&path);
+
+        // Unchanged: the save starts at once.
+        app.save_song(&ctx);
+        assert!(app.dialog.is_none());
+        assert!(app.tasks.busy());
+        while app.tasks.busy() {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            app.handle_events(&ctx);
+        }
+        assert_eq!(app.saving_tab, None);
+        let saved = app.tabs.last().unwrap().disk;
+        assert_eq!(
+            saved,
+            crate::tasks::DiskStamp::at(&path),
+            "the save's stamp is kept"
+        );
+
+        // Another program writes the file: Save asks and writes nothing yet.
+        std::fs::write(&path, b"changed elsewhere, longer").unwrap();
+        app.save_song(&ctx);
+        assert!(matches!(app.dialog, Some(Dialog::ChangedOnDisk { .. })));
+        assert!(!app.tasks.busy());
+        assert_eq!(std::fs::read(&path).unwrap(), b"changed elsewhere, longer");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_close_with_unsaved_changes_is_held_and_shows_the_window() {
+        let ctx = egui::Context::default();
+        let mut app = app_with_tabs(1);
+        app.tabs[0]
+            .document
+            .editor_mut()
+            .perform(gscore_edit::Action::Digit(5), 0)
+            .unwrap();
+        assert!(app.tabs[0].document.is_dirty());
+        let mut input = egui::RawInput::default();
+        let root = input.viewports.entry(egui::ViewportId::ROOT).or_default();
+        root.events.push(egui::ViewportEvent::Close);
+        root.minimized = Some(true);
+        let mut output = ctx.run_ui(input, |ui| app.handle_close_request(ui.ctx()));
+        output.textures_delta.clear();
+        assert!(matches!(app.dialog, Some(Dialog::Unsaved(_))));
+        assert!(!app.may_close);
+        let commands = &output.viewport_output[&egui::ViewportId::ROOT].commands;
+        for wanted in [
+            egui::ViewportCommand::CancelClose,
+            egui::ViewportCommand::Minimized(false),
+            egui::ViewportCommand::Focus,
+        ] {
+            assert!(commands.contains(&wanted), "{wanted:?} in {commands:?}");
+        }
+    }
+
+    #[test]
+    fn the_exit_work_runs_once_and_keeps_the_open_files() {
+        let mut app = app_with_tabs(2);
+        app.finish_exit();
+        assert_eq!(app.settings.open_files.len(), 2);
+        // A second run (on macOS `on_exit` after the quit's own) finds no tabs left and
+        // must not save that as "nothing open".
+        app.finish_exit();
+        assert_eq!(app.settings.open_files.len(), 2);
     }
 
     #[test]

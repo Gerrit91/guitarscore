@@ -5,6 +5,8 @@
 
 mod app;
 mod base64;
+#[cfg(target_arch = "wasm32")]
+mod browser_save;
 mod canvas;
 pub mod chain_settings;
 #[cfg(not(target_arch = "wasm32"))]
@@ -19,6 +21,7 @@ mod playback;
 mod plugins;
 mod rse_sound;
 mod settings;
+mod settings_file;
 mod song_store;
 mod state;
 mod tasks;
@@ -28,7 +31,6 @@ mod tone_file;
 mod tone_library;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod tone_tool;
-#[cfg(not(target_arch = "wasm32"))]
 mod update;
 #[cfg(target_arch = "wasm32")]
 pub mod web;
@@ -56,8 +58,9 @@ pub use playback::{Heard, Output, Playback, SPEED_CHOICES, SPEED_RANGE, SpeedTra
 pub use settings::{
     DEFAULT_AUTOSAVE_SECONDS, FilePosition, FileSelection, MAX_FILE_POSITIONS, MAX_OPEN_FILES,
     MAX_RECENT_FILES, MAX_SHAPE_PRESETS, NoteToolState, PresetTone, ReverbBus, Settings,
-    ShapePreset, ShortcutSetting, WindowState,
+    ShapePreset, WindowState,
 };
+pub use settings_file::{SettingsStore, open as open_settings};
 pub use state::{MeasureSelection, ScoreView, ThemeChoice, ViewState, ZOOM_RANGE};
 
 /// The app icon as a 256 px PNG (`packaging/guitarscore.svg` rendered): the window icon

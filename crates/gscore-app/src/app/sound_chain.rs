@@ -314,6 +314,10 @@ fn box_text(block: &BlockSetting) -> (String, String) {
         },
         BlockChoice::Eq => "4 bands".to_owned(),
         BlockChoice::Chorus => "stereo".to_owned(),
+        BlockChoice::Gate => format!("{:.0} dB", block.gate_threshold_db),
+        BlockChoice::Tremolo => format!("{:.1} Hz", block.tremolo_rate),
+        BlockChoice::Phaser => format!("{:.2} Hz", block.phaser_rate),
+        BlockChoice::Flanger => format!("{:.2} Hz", block.flanger_rate),
         BlockChoice::Delay if block.delay_sync => block.delay_note.note().label().to_owned(),
         BlockChoice::Delay => format!("{:.0} ms", block.delay_ms),
         BlockChoice::Spectrum => "live".to_owned(),
@@ -641,6 +645,9 @@ fn strings_editor(
 struct ShownPreset {
     program: u8,
     kind: StringKind,
+    /// Whether the track is a drum kit: its program then names a kit, not a melodic
+    /// program.
+    drums: bool,
     /// What the header's copy and paste buttons can do.
     clip: ClipState,
     /// Whether the tone differs from the one the window found (A/B has something to
@@ -1037,10 +1044,17 @@ fn preset_row(
                     })
             })
             .inner;
+        let preset = if shown.drums {
+            format!(
+                "{}: {}",
+                program,
+                super::tone_picker::drum_kit_name(program)
+            )
+        } else {
+            format!("{}: {}", program, gscore_model::program_name(program))
+        };
         combo.response.clone().on_hover_text(format!(
-            "The tone this track's preset ({}: {}) plays; {}",
-            program,
-            gscore_model::program_name(program),
+            "The tone this track's preset ({preset}) plays; {}",
             match default_tone {
                 Some(name) => format!("its built-in one is {name}"),
                 None => "it has no built-in one, so without a tone it plays its plain strings"
@@ -1385,8 +1399,14 @@ fn menu_row(
 }
 
 /// What an empty place can hold: the block, the name its menu shows, and what it does.
-pub(super) fn block_choices() -> [(BlockChoice, &'static str, &'static str); 10] {
+pub(super) fn block_choices() -> [(BlockChoice, &'static str, &'static str); 14] {
     [
+        (
+            BlockChoice::Gate,
+            "Gate",
+            "A noise gate: it closes in the pauses so an amp's hiss and hum do not fill them. \
+             Put it first, or before the amp",
+        ),
         (
             BlockChoice::Drive,
             "Drive",
@@ -1415,6 +1435,21 @@ pub(super) fn block_choices() -> [(BlockChoice, &'static str, &'static str); 10]
             BlockChoice::Chorus,
             "Chorus",
             "A stereo chorus: two short delays swinging slowly, mixed under the dry sound",
+        ),
+        (
+            BlockChoice::Tremolo,
+            "Tremolo",
+            "A tremolo: the volume swells and dips at a steady rate, as an amp's tremolo does",
+        ),
+        (
+            BlockChoice::Phaser,
+            "Phaser",
+            "A phaser: notches sweep slowly through the sound, a soft swirl (stereo)",
+        ),
+        (
+            BlockChoice::Flanger,
+            "Flanger",
+            "A flanger: a very short delay sweeping up and down, the jet sound (stereo)",
         ),
         (
             BlockChoice::Delay,
@@ -2391,6 +2426,14 @@ pub(super) fn block_knobs(
             BlockChoice::Chorus => {
                 moved.changed |= super::amp_knobs::chorus_knobs(ui, block, all_wet);
             }
+            BlockChoice::Gate => moved.changed |= super::amp_knobs::gate_knobs(ui, block),
+            BlockChoice::Tremolo => moved.changed |= super::amp_knobs::tremolo_knobs(ui, block),
+            BlockChoice::Phaser => {
+                moved.changed |= super::amp_knobs::phaser_knobs(ui, block, all_wet);
+            }
+            BlockChoice::Flanger => {
+                moved.changed |= super::amp_knobs::flanger_knobs(ui, block, all_wet);
+            }
             BlockChoice::Delay => moved.changed |= super::delay_knobs::delay_knobs(ui, block),
             // A plugin's parameters have a view of their own (`plugin_view`).
             BlockChoice::Plugin => {}
@@ -2941,11 +2984,7 @@ impl GuitarScoreApp {
     /// its name already) and, while the Sound chain window is open, plays on its track.
     /// Its impulse responses are kept in an `impulses` folder beside the settings file.
     pub fn import_tone_file(&mut self, bytes: &[u8]) {
-        let dir = self
-            .settings_path
-            .as_deref()
-            .and_then(std::path::Path::parent)
-            .map(|dir| dir.join("impulses"));
+        let dir = self.settings_store.dir().map(|dir| dir.join("impulses"));
         let imported = match crate::tone_file::read(bytes, dir.as_deref()) {
             Ok(imported) => imported,
             Err(error) => {
@@ -3414,6 +3453,7 @@ impl GuitarScoreApp {
                                         ShownPreset {
                                             program: player.program,
                                             kind,
+                                            drums: player.drums,
                                             clip,
                                             compare: can_compare,
                                             comparing,
@@ -3451,6 +3491,16 @@ impl GuitarScoreApp {
                                     TrackEngine::Modelled(kind) => {
                                         ("Strings".to_owned(), kind_name(kind).to_owned())
                                     }
+                                    // A drum track's program is its kit, not a melodic
+                                    // program: the box says which kit plays it.
+                                    TrackEngine::SoundFont if player.drums => (
+                                        "Drum kit".to_owned(),
+                                        format!(
+                                            "{}: {}",
+                                            player.program,
+                                            super::tone_picker::drum_kit_name(player.program)
+                                        ),
+                                    ),
                                     TrackEngine::SoundFont => (
                                         "MIDI".to_owned(),
                                         format!(

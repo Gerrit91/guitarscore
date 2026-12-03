@@ -13,7 +13,18 @@ fraction = "0.17.0"
 quick-xml = { version = "0.42", features = ["serialize"] }
 serde = { version = "1.0.228", features = ["derive"] }
 thiserror = "2.0.18"
+# ZIP containers through craft-zip (M26): the preflight, the duplicate-name refusal, bounded
+# reads that do not trust declared sizes, and the deterministic writer. It uses the same
+# `zip` 9, so nothing is built twice. Maintainer approval 2026-12-03; the craft-libs commit
+# the other craft crates use.
+craft-zip = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a" }
+# The tests build and inspect archives themselves.
 zip = "9.0.5"
+# Standard MIDI Files as songs (M26): reading only, hostile-input safe, wasm-safe. The
+# mapping to tracks, strings and frets is ours. Maintainer approval 2026-12-03 (MIDI import
+# is wanted: Guitar Pro opens MIDI files too); the craft-libs commit the other craft crates
+# use.
+craft-midi = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a" }
 
 [lints]
 workspace = true

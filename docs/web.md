@@ -68,8 +68,8 @@ The app crate is the same on both platforms. Native-only pieces are behind
   buttons and the File menu no Quit: the browser owns the tab.
 - Storage: settings and shortcuts live in `localStorage` (`gscore-session/src/web.rs`),
   with the same "missing or broken falls back to defaults, and says why" behaviour as the
-  files on the desktop. The settings window and keymap continue to work; a keymap file is
-  not read in the browser.
+  files on the desktop. The settings window and keymap continue to work; changed shortcuts
+  are part of the settings.
 - Recent songs: a song opened, dropped or saved is copied into `localStorage`
   (`gscore-app/src/song_store.rs`: up to 768 KiB each, 8 songs, 3 MiB together, the oldest
   go first), so the recent list opens it again without the file picker. Recent entries
@@ -192,6 +192,10 @@ dropped file) lets it take over at once and reloads, so the visit after a deploy
 new build. A page in use is never reloaded under the user: a bar offers "A new version of
 GuitarScore is ready" with Reload and Later; Later leaves the new build for the next visit.
 The smoke test checks both.
+
+Help › Check for updates works in the browser too (2026-12-02): it asks GitHub through the
+page's own `fetch` and shows the same release window as the desktop. The browser still does
+not check on its own, since the site already serves the latest build.
 
 The SoundFont manifest is part of each build's cached files: an app keeps getting the font
 of its own build until the new build takes over (an older app given a newer font it cannot

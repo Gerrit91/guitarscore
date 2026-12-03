@@ -15,6 +15,11 @@ use std::process::ExitCode;
 #[cfg(not(target_arch = "wasm32"))]
 use gscore_app::{APP_ICON, GuitarScoreApp, Settings};
 
+/// The log target of `main`'s records: the binary is `guitarscore`, which the default
+/// filter (`gscore*=info`) does not cover.
+#[cfg(not(target_arch = "wasm32"))]
+const LOG_TARGET: &str = "gscore_app";
+
 #[cfg(not(target_arch = "wasm32"))]
 fn main() -> ExitCode {
     // Started by GuitarScore itself to run one plugin apart from the app (M24): no window,
@@ -25,6 +30,10 @@ fn main() -> ExitCode {
         let code = gscore_plugin::serve(input, output);
         return ExitCode::from(u8::try_from(code).unwrap_or(1));
     }
+    // The app's log (M26): what eframe, winit and wgpu report (a GPU fallback, a lost
+    // device) and our own warnings, to stderr and, once the arguments are read, to a file a
+    // bug report can attach. `RUST_LOG` changes the levels (default: `warn,gscore*=info`).
+    let logger = craft_platform::logs::install(craft_platform::logs::LogNames::new("gscore"));
     if let Some(dir) = gscore_session::default_crash_dir() {
         gscore_session::install_panic_hook(dir);
     }
@@ -35,6 +44,20 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    if let Some(logger) = logger {
+        match gscore_session::default_log_dir() {
+            Some(dir) => match logger.attach_dir(&dir) {
+                Ok(path) => log::info!(
+                    target: LOG_TARGET,
+                    "GuitarScore {}, log file {}",
+                    gscore_version::VERSION,
+                    path.display()
+                ),
+                Err(error) => log::warn!(target: LOG_TARGET, "no log file: {error}"),
+            },
+            None => logger.stderr_only(),
+        }
+    }
     let file = options.file;
     // The automation channel (M26): a development tool, never in a release build, and
     // never listening unless asked for.
@@ -49,17 +72,10 @@ fn main() -> ExitCode {
         None => None,
     };
     // What the app remembers between runs: theme, zoom, panels, window, recent files,
-    // keymap file and autosave interval.
-    let settings_path = gscore_session::default_settings_path();
-    let loaded_settings = match settings_path.as_deref() {
-        Some(path) => gscore_session::load_json(path),
-        None => gscore_session::LoadedJson {
-            value: Settings::default(),
-            path: None,
-            problem: None,
-        },
-    };
-    let mut settings = loaded_settings.value;
+    // keymap file and autosave interval (`config.toml`; a value that does not fit is reset
+    // alone, a broken file kept aside).
+    let (settings_store, settings_problem) = gscore_app::open_settings();
+    let mut settings: Settings = settings_store.get().clone();
     settings.sanitize();
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("GuitarScore")
@@ -90,8 +106,6 @@ fn main() -> ExitCode {
         viewport,
         ..eframe::NativeOptions::default()
     };
-    let settings_problem = loaded_settings.problem;
-    let settings_path_for_app = settings_path.clone();
     let automation_connection = automation
         .as_ref()
         .and_then(|automation| automation.connection_path.clone());
@@ -99,20 +113,10 @@ fn main() -> ExitCode {
         "GuitarScore",
         options,
         Box::new(move |cc| {
-            // A broken keymap file never stops the app: the built-in keymap is used and
-            // the problem shown.
-            let mut loaded = match settings.keymap_path.as_deref() {
-                Some(path) => gscore_session::load_keymap(path),
-                None => gscore_session::load_user_keymap(),
-            };
-            // Shortcuts changed in the app live in the settings and are applied over the
-            // built-in keymap or the keymap file.
-            if let Err(problem) = settings.apply_shortcuts(&mut loaded.keymap) {
-                loaded.problem = Some(match loaded.problem.take() {
-                    Some(earlier) => format!("{earlier}\n{problem}"),
-                    None => problem,
-                });
-            }
+            // Shortcuts changed in the app live in the settings and apply over the built-in
+            // keymap; an unusable one is skipped and shown.
+            let mut keymap = gscore_app::Keymap::default();
+            let keymap_problem = settings.apply_shortcuts(&mut keymap).err();
             // Edits are journaled for crash recovery (AGENTS.md "Never lose work").
             let recovery = gscore_session::default_recovery_dir();
             let audio = (
@@ -123,10 +127,10 @@ fn main() -> ExitCode {
             let mut app = GuitarScoreApp::with_settings(
                 &cc.egui_ctx,
                 file,
-                loaded.keymap,
+                keymap,
                 recovery,
                 settings,
-                settings_path_for_app,
+                Some(settings_store),
             );
             // Asks once whether to look for updates daily (nothing is sent before a yes).
             app.enable_automatic_update_check();
@@ -143,7 +147,7 @@ fn main() -> ExitCode {
             if gscore_version::RELEASE || std::env::var_os("APPIMAGE").is_some() {
                 app.enable_file_association();
             }
-            if let Some(problem) = settings_problem.or(loaded.problem) {
+            if let Some(problem) = settings_problem.or(keymap_problem) {
                 app.set_notice(problem);
             }
             // The built-in synthesizer plays with the chosen (or found) SoundFont; if the
@@ -184,7 +188,9 @@ fn main() -> ExitCode {
     match started {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("Error: cannot start GuitarScore: {error}");
+            // To the log file too (the logger also writes stderr): a start from a desktop
+            // menu has no terminal to show it.
+            log::error!(target: LOG_TARGET, "cannot start GuitarScore: {error}");
             ExitCode::FAILURE
         }
     }

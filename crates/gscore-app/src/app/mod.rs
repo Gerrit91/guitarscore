@@ -42,9 +42,15 @@ mod kit_room;
 mod lyrics_editor;
 mod master_chain_window;
 mod media;
+mod media_gp8;
+#[cfg(not(target_arch = "wasm32"))]
+mod media_marks;
 #[cfg(not(target_arch = "wasm32"))]
 mod media_recording;
 #[cfg(not(target_arch = "wasm32"))]
+mod media_strip;
+#[cfg(target_arch = "wasm32")]
+#[path = "media_strip_web.rs"]
 mod media_strip;
 mod metronome;
 #[cfg(not(target_arch = "wasm32"))]
@@ -92,7 +98,6 @@ mod track_panel;
 mod transpose;
 mod tuner;
 mod tuplet_dialog;
-#[cfg(not(target_arch = "wasm32"))]
 mod updates;
 mod vector_icon;
 #[cfg(target_arch = "wasm32")]
@@ -154,7 +159,11 @@ pub struct GuitarScoreApp {
     /// A short confirmation (saved, ...) in the status bar.
     status: Option<String>,
     /// The theme applied to egui's own widgets, to apply a change once.
-    applied_theme: Option<ThemeChoice>,
+    applied_theme: Option<(ThemeChoice, bool)>,
+    /// The desktop's light or dark preference through the XDG Settings portal (Linux and
+    /// the BSDs; `None` elsewhere, where the window system reports it to egui).
+    #[cfg(not(target_arch = "wasm32"))]
+    appearance: SystemAppearance,
     /// The interface size applied to egui, to apply a change once.
     applied_interface_zoom: Option<f32>,
     /// The window title last sent, to send a change once.
@@ -188,6 +197,8 @@ pub struct GuitarScoreApp {
     close_handled: Vec<tab::TabId>,
     /// Unsaved changes were dealt with: the window may close.
     may_close: bool,
+    /// The exit work ran (see [`Self::finish_exit`]).
+    exited: bool,
     /// The copies of unsaved songs handed to the page, for its crash screen.
     #[cfg(target_arch = "wasm32")]
     rescue: web_rescue::Rescue,
@@ -259,10 +270,9 @@ pub struct GuitarScoreApp {
     master_chain_window: Option<master_chain_window::MasterChainWindow>,
     /// What the app remembers between runs.
     settings: Settings,
-    /// Where the settings are stored (`None` keeps them only in memory; a browser keeps
-    /// them in its own storage instead).
-    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-    settings_path: Option<PathBuf>,
+    /// The settings file (`config.toml`; in a browser, its storage), saved shortly after
+    /// a change and on exit. In memory only when the app was made without one (tests).
+    settings_store: crate::SettingsStore,
     /// Panel sizes, as last drawn, for the next run.
     panel_sizes: PanelSizes,
     /// The window's last position and size.
@@ -280,8 +290,8 @@ pub struct GuitarScoreApp {
     /// The browser's SoundFont state last written to the page (`loaded` or `error: …`).
     #[cfg(target_arch = "wasm32")]
     browser_sound: Option<String>,
-    /// The update check (desktop only: the browser always serves the latest build).
-    #[cfg(not(target_arch = "wasm32"))]
+    /// The update check: the desktop asks on its own once a day; the browser only when the
+    /// user does (it always serves the latest build).
     updates: updates::Updates,
     #[cfg(not(target_arch = "wasm32"))]
     desktop_menu: desktop_menu::DesktopMenu,
@@ -292,6 +302,26 @@ pub struct GuitarScoreApp {
 
 /// A side panel's width: the remembered one (or `default`), in 200..`room`, whatever a
 /// stored - or hand-edited - value says.
+/// The context-data key of the synthetic-input fence (M26): set while a frame runs input
+/// that came from the control channel.
+const SYNTHETIC_INPUT: &str = "gscore-synthetic-input";
+
+/// Marks whether the frame now running handles synthetic input from the control channel.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+fn set_synthetic_input(ctx: &egui::Context, synthetic: bool) {
+    ctx.data_mut(|data| data.insert_temp(egui::Id::unique(SYNTHETIC_INPUT), synthetic));
+}
+
+/// Puts `text` on the system clipboard, unless the frame handles synthetic input: an agent's
+/// Ctrl+C must not replace what the person copied (craft-platform's clipboard fence). The
+/// app's own clipboard still takes the copy, so a synthetic paste after it works.
+fn copy_text(ctx: &egui::Context, text: String) {
+    let synthetic = ctx.data(|data| data.get_temp::<bool>(egui::Id::unique(SYNTHETIC_INPUT)));
+    if synthetic != Some(true) {
+        ctx.copy_text(text);
+    }
+}
+
 fn panel_width(stored: Option<f32>, default: f32, room: f32) -> f32 {
     let room = room.max(200.0);
     match stored {
@@ -350,15 +380,17 @@ impl GuitarScoreApp {
     }
 
     /// A new app with the user's `settings` (theme, zoom, panels, recent files, autosave),
-    /// saved back to `settings_path` on exit; opens `file` in the background if given.
+    /// kept in `settings_store` (`None`: in memory only); opens `file` in the background if
+    /// given.
     pub fn with_settings(
         ctx: &egui::Context,
         file: Option<PathBuf>,
         keymap: Keymap,
         recovery_dir: Option<PathBuf>,
         mut settings: Settings,
-        settings_path: Option<PathBuf>,
+        settings_store: Option<crate::SettingsStore>,
     ) -> Self {
+        let settings_store = settings_store.unwrap_or_else(crate::settings_file::in_memory);
         crate::fonts::install(ctx);
         style::install(ctx);
         // egui's own Ctrl+-/Ctrl+=/Ctrl+0 zoom the whole interface, and part of them reached
@@ -410,6 +442,8 @@ impl GuitarScoreApp {
             notice_since: 0.0,
             status: None,
             applied_theme: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            appearance: SystemAppearance(None),
             applied_interface_zoom: None,
             applied_title: String::new(),
             playback: Playback::default(),
@@ -431,6 +465,7 @@ impl GuitarScoreApp {
             practice: practice::PracticeState::default(),
             seen_panels: (false, false),
             may_close: false,
+            exited: false,
             recovery_dir,
             recovery_searched: false,
             recoverable: Vec::new(),
@@ -459,7 +494,7 @@ impl GuitarScoreApp {
             chorus_bus_window: None,
             master_chain_window: None,
             settings,
-            settings_path,
+            settings_store,
             panel_sizes,
             last_window,
             pointer_held: false,
@@ -468,7 +503,6 @@ impl GuitarScoreApp {
             recording: media_recording::RecordingLink::default(),
             #[cfg(target_arch = "wasm32")]
             browser_sound: None,
-            #[cfg(not(target_arch = "wasm32"))]
             updates: updates::Updates::default(),
             #[cfg(not(target_arch = "wasm32"))]
             desktop_menu: desktop_menu::DesktopMenu::default(),
@@ -668,7 +702,6 @@ impl GuitarScoreApp {
                     .is_some_and(|name| crate::song_store::is_kept(&name.to_string_lossy()))
             });
             settings.window = None;
-            settings.keymap_path = None;
             settings.soundfont_path = None;
         }
         settings
@@ -685,23 +718,28 @@ impl GuitarScoreApp {
 
     pub fn save_settings(&mut self) {
         let settings = self.settings();
-        #[cfg(target_arch = "wasm32")]
-        {
-            match gscore_session::save_web_json(gscore_session::WebKey::SETTINGS, &settings) {
-                Ok(()) => self.settings = settings,
-                Err(error) => self.notice = Some(error),
-            }
+        self.settings_store.set(settings.clone());
+        self.settings = settings;
+    }
+
+    /// Writes the settings once a change has settled (half a second), retrying a failed
+    /// save; takes in what another running instance saved meanwhile.
+    fn tick_settings(&mut self, ctx: &egui::Context) {
+        let tick = self.settings_store.tick(web_time::Instant::now());
+        if let craft_settings::SaveStatus::Failed(error) = &tick.status {
+            self.notice = Some(format!("The settings were not saved: {error}"));
         }
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            let Some(path) = self.settings_path.clone() else {
-                return;
-            };
-            if let Err(error) = gscore_session::save_json(&path, &settings) {
-                self.notice = Some(error);
-            } else {
-                self.settings = settings;
-            }
+        if let Some(deadline) = tick.next_deadline {
+            ctx.request_repaint_after(deadline.saturating_duration_since(web_time::Instant::now()));
+        }
+        for moved in self.settings_store.take_moved_aside() {
+            self.notice = Some(format!(
+                "The settings file was damaged; it was kept as {} and saved again.",
+                moved.display()
+            ));
+        }
+        if self.settings_store.take_merged_change() {
+            self.settings = self.settings_store.get().clone();
         }
     }
 
@@ -847,10 +885,39 @@ impl GuitarScoreApp {
             ctx.set_zoom_factor(interface);
             self.applied_interface_zoom = Some(interface);
         }
-        if self.applied_theme != Some(self.view.theme) {
-            ctx.request_repaint();
-            self.applied_theme = Some(self.view.theme);
+        // "Like the system" watches the desktop's preference only while chosen; on Windows
+        // and macOS winit reports it to egui and the watcher would know no theme.
+        #[cfg(all(unix, not(target_os = "macos"), not(target_arch = "wasm32")))]
+        if self.view.theme == ThemeChoice::System && self.appearance.0.is_none() {
+            let ctx = ctx.clone();
+            self.appearance.0 =
+                craft_platform::appearance::Watcher::start(move || ctx.request_repaint());
         }
+        let applied = (self.view.theme, self.system_dark_from(ctx));
+        if self.applied_theme != Some(applied) {
+            ctx.request_repaint();
+            self.applied_theme = Some(applied);
+        }
+    }
+
+    /// Whether the desktop asks for a dark appearance (as last seen): the portal's answer
+    /// where there is one, else the window system's, else light.
+    fn system_dark_from(&self, ctx: &egui::Context) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(theme) = self
+            .appearance
+            .0
+            .as_ref()
+            .and_then(|watcher| watcher.current())
+        {
+            return theme == craft_platform::appearance::Theme::Dark;
+        }
+        ctx.system_theme() == Some(egui::Theme::Dark)
+    }
+
+    /// Whether the desktop asks for a dark appearance, as the last frame saw it.
+    pub(super) fn system_dark(&self) -> bool {
+        self.applied_theme.is_some_and(|(_, dark)| dark)
     }
 
     /// Writes the SoundFont's state to the page: its loading screen shows the download
@@ -911,8 +978,17 @@ impl GuitarScoreApp {
     }
 
     /// Saves the settings and closes the tabs (on the desktop, their recovery folders).
-    fn finish_exit(&mut self) {
+    /// Once: on macOS it runs before the app terminates, and a later `on_exit` would save
+    /// the open files as none.
+    pub(super) fn finish_exit(&mut self) {
+        if self.exited {
+            return;
+        }
+        self.exited = true;
         self.save_settings();
+        if let Err(error) = self.settings_store.flush() {
+            eprintln!("guitarscore: the settings were not saved: {error}");
+        }
         // A normal exit (unsaved changes were asked about): the recovery folders go.
         for tab in self.tabs.drain(..) {
             tab.document.close(true);
@@ -1089,14 +1165,47 @@ impl GuitarScoreApp {
     }
 }
 
+/// The desktop appearance watcher, once "Like the system" was chosen (Linux and the BSDs).
+#[cfg(not(target_arch = "wasm32"))]
+struct SystemAppearance(Option<craft_platform::appearance::Watcher>);
+
+#[cfg(not(target_arch = "wasm32"))]
+impl std::fmt::Debug for SystemAppearance {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("SystemAppearance")
+            .field(
+                &self
+                    .0
+                    .as_ref()
+                    .map(craft_platform::appearance::Watcher::current),
+            )
+            .finish()
+    }
+}
+
 impl eframe::App for GuitarScoreApp {
+    /// Runs before every `ui`, and also while the window is minimized or hidden, where no
+    /// `ui` runs: a close then (logging out, the taskbar's Close) must still be held for
+    /// unsaved changes (`craft-quit`'s rule).
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.handle_close_request(ctx);
+    }
+
+    /// A `ui.click`/`ui.key`/`ui.drag` from the automation channel becomes this frame's
+    /// input, as if a person had made it (M26).
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        #[cfg(not(target_arch = "wasm32"))]
+        self.inject_control_input(ctx, raw_input);
+        #[cfg(target_arch = "wasm32")]
+        let _ = (ctx, raw_input);
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         // The app's window, for file dialogs and plugin editors to stay in front of.
         #[cfg(not(target_arch = "wasm32"))]
         {
             use raw_window_handle::HasWindowHandle as _;
-            self.tasks.set_dialog_parent(&*frame);
             self.native_window = frame
                 .window_handle()
                 .ok()
@@ -1104,6 +1213,7 @@ impl eframe::App for GuitarScoreApp {
         }
         #[cfg(target_arch = "wasm32")]
         let _ = frame;
+        self.tick_settings(&ctx);
         // A notice starts its own lifetime, whether it replaces another or is new.
         let now = ctx.input(|input| input.time);
         if self.notice != self.notice_shown {
@@ -1157,7 +1267,6 @@ impl eframe::App for GuitarScoreApp {
             self.open(path, &ctx);
         }
         self.search_recoverable(&ctx);
-        self.handle_close_request(&ctx);
         self.apply_theme(&ctx);
         // Keys first, before any widget sees them (a focused button would take Space).
         // While a file dialog is open the app takes none: the dialog has the user's
@@ -1166,6 +1275,9 @@ impl eframe::App for GuitarScoreApp {
             self.interface_zoom_keys(&ctx);
             // The Sound chain board's keys first, while it has the keyboard.
             self.take_sound_chain_keys(&ctx);
+            // The sync strip's marker keys, while it has the keyboard (M27).
+            #[cfg(not(target_arch = "wasm32"))]
+            self.take_media_strip_keys(&ctx);
             self.share_clipboard();
             self.handle_keys(&ctx);
             self.step_entry_tick(&ctx);
@@ -1262,7 +1374,6 @@ impl eframe::App for GuitarScoreApp {
         self.show_shape_editors(&ctx);
         self.show_staff_dialogs(&ctx);
         self.show_tuplet_dialog(&ctx);
-        #[cfg(not(target_arch = "wasm32"))]
         self.show_updates(&ctx);
         #[cfg(not(target_arch = "wasm32"))]
         self.show_desktop_menu_question(&ctx);
@@ -1282,6 +1393,18 @@ impl eframe::App for GuitarScoreApp {
         if let Some(error) = journal_error {
             self.notice = Some(error);
         }
+        // A file dialog asked for this frame shows now, on the main thread, with the window
+        // as its parent (none in tests, which have no window).
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            use raw_window_handle::HasWindowHandle as _;
+            let window = frame.window_handle().is_ok().then_some(&*frame);
+            self.tasks.show_dialogs(window);
+        }
+        // A `ui.click`/`ui.key`/`ui.drag` from the automation channel is answered now that
+        // this frame has drawn, with the state it produced (M26).
+        #[cfg(not(target_arch = "wasm32"))]
+        self.answer_control_input(&ctx);
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -1320,9 +1443,8 @@ const DIALOG_LOCK_NOTE: &str =
 /// A native file dialog is a window of its own: while it is open, a sheet over the
 /// app takes clicks (its keys are skipped in `ui`) so nothing behind it changes, and a note
 /// near the bottom (where the dialog, centered on the app, does not cover it) says why.
-/// The dialog is the app window's child (`Tasks::set_dialog_parent`), so the desktop keeps
-/// it in front and hands it the keyboard when the app is clicked (rfd gives no handle to
-/// raise it ourselves).
+/// The dialog is the app window's child (`Tasks::show_dialogs`), so the desktop keeps it in
+/// front and hands it the keyboard when the app is clicked.
 #[cfg(not(target_arch = "wasm32"))]
 fn dialog_lock_sheet(ctx: &egui::Context) {
     let screen = ctx.content_rect();
@@ -1486,6 +1608,79 @@ mod tests {
             song,
             gscore_session::FileFormat::Gp,
         ));
+    }
+
+    #[test]
+    fn a_copy_during_synthetic_input_stays_off_the_system_clipboard() {
+        let ctx = egui::Context::default();
+        let copies = |synthetic: bool| {
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                set_synthetic_input(ui.ctx(), synthetic);
+                copy_text(ui.ctx(), "copied".to_owned());
+                set_synthetic_input(ui.ctx(), false);
+            });
+            output.textures_delta.clear();
+            output
+                .platform_output
+                .commands
+                .iter()
+                .filter(|command| matches!(command, egui::OutputCommand::CopyText(_)))
+                .count()
+        };
+        assert_eq!(copies(false), 1, "a person's copy reaches the system");
+        assert_eq!(copies(true), 0, "an agent's copy does not");
+    }
+
+    #[test]
+    fn a_looped_beat_selection_loops_just_those_beats() {
+        let ctx = egui::Context::default();
+        let mut app = GuitarScoreApp::with_settings(
+            &ctx,
+            None,
+            Keymap::default(),
+            None,
+            Settings::default(),
+            None,
+        );
+        guitar_tab(&mut app, "loop", false);
+        let active = app.active;
+        let tab = app.tabs.get_mut(active).expect("the tab");
+        let spot = |beat: usize| gscore_edit::BeatSpot {
+            measure: gscore_model::MeasureIndex::new(0),
+            beat: gscore_model::BeatIndex::new(beat),
+        };
+        let select = |tab: &mut Tab, anchor: usize, focus: usize| {
+            tab.document
+                .editor_mut()
+                .set_selection(Some(gscore_edit::Selection::Beats {
+                    staff: gscore_model::StaffIndex::new(0),
+                    track: gscore_model::TrackIndex::new(0),
+                    voice: gscore_model::VoiceIndex::new(0),
+                    anchor: spot(anchor),
+                    focus: spot(focus),
+                }));
+        };
+        let quarter = u64::from(gscore_play::PPQ);
+        // Beats 1 and 2 of a 4/4 bar: the loop is those beats, not their whole bar.
+        select(tab, 1, 2);
+        let timeline = tab.document.timeline().expect("a timeline");
+        assert_eq!(
+            tab.loop_range(tab.document.song(), &timeline),
+            Some((quarter, quarter.saturating_mul(3)))
+        );
+        assert_eq!(
+            tab.loop_first().map(|at| at.beat.get()),
+            Some(1),
+            "a loop starts on its first selected beat"
+        );
+        // The whole bar keeps its measure range.
+        select(tab, 0, 3);
+        let timeline = tab.document.timeline().expect("a timeline");
+        assert_eq!(
+            tab.loop_range(tab.document.song(), &timeline),
+            Some((0, quarter.saturating_mul(4)))
+        );
+        assert_eq!(tab.loop_first().map(|at| at.beat.get()), Some(0));
     }
 
     #[test]

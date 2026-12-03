@@ -280,17 +280,13 @@ enum Command {
     /// Prints what every marker after a fret or beat means, and what the rows under the
     /// staff (`PM`, `LR`) mark.
     Legend,
-    /// Show the app's key bindings, or check a keymap file
+    /// Show the app's key bindings
     ///
-    /// Without options: where the app reads its keymap file, every action id with its
-    /// keys, and the built-in keymap, which is a valid keymap file to start from. A binding
-    /// names the typed character (`+`, `5`), not the key's position, so it works on any
-    /// keyboard layout.
-    Keymap {
-        /// Check this keymap file and list its problems
-        #[arg(long)]
-        check: Option<PathBuf>,
-    },
+    /// Every action id with its keys on this platform, and the built-in keymap. Shortcuts
+    /// are changed in the app and kept in its settings. Letters and punctuation follow the
+    /// keyboard layout (`+` is `+` wherever the layout puts it); digits enter frets by the
+    /// key's position too, so AZERTY's digit row works without Shift.
+    Keymap,
     /// List the CLAP and VST3 plugins installed, or check them
     ///
     /// Without paths: the folders CLAP plugins are installed in (`CLAP_PATH`, then the
@@ -531,7 +527,7 @@ where
         ),
         Command::Bench { files, check } => bench::run(&files, check),
         Command::Legend => Ok(legend::run()),
-        Command::Keymap { check } => keymap::run(check.as_deref()),
+        Command::Keymap => keymap::run(),
         Command::Plugins { paths, check } => plugins::run(&paths, check),
         Command::Gui { file } => gui::run(file.as_deref()),
         Command::Control {

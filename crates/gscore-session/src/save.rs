@@ -5,18 +5,20 @@
 //! 2. The song is serialized and read back in memory; anything the format would lose is
 //!    refused unless the caller allows it ([`SaveOptions::allow_losses`]). Nothing has
 //!    touched the disk yet.
-//! 3. The bytes go to a temporary file next to the target, which is flushed to disk.
-//! 4. The first time an existing file is overwritten, it is copied to `<name>.bak`; an
+//! 3. The first time an existing file is overwritten, it is copied to `<name>.bak`; an
 //!    existing backup is kept as it is, so it always holds the original.
-//! 5. The temporary file atomically replaces the target, and the directory is flushed.
-//! 6. The saved file is read back from disk and compared with the bytes written.
+//! 4. `craft-atomic` writes the bytes to a temporary file next to the target, flushes it,
+//!    renames it over the target and flushes the directory. A Windows rename that a
+//!    scanner or indexer holds is waited out; a symbolic link is written through, keeping
+//!    the link; the file's permissions and (on macOS) its extended attributes are kept;
+//!    macOS uses `F_FULLFSYNC`.
+//! 5. The saved file is read back from disk and compared with the bytes written.
 //!
-//! A failure before step 5 leaves the target untouched and removes the temporary file.
+//! A failure before the rename leaves the target untouched and removes the temporary file.
 
 use std::ffi::OsString;
 use std::fmt;
-use std::fs::{self, File};
-use std::io::Write;
+use std::fs;
 use std::path::{Path, PathBuf};
 
 use gscore_io::{FileFormat, IoError, export_to_bytes, import_guitar_pro_from_bytes};
@@ -122,33 +124,13 @@ impl std::error::Error for SaveError {
 /// Saves `song` to `path` (see the module docs for the steps).
 pub fn save(song: &Song, path: &Path, options: SaveOptions) -> Result<SaveReport, SaveError> {
     let (bytes, losses) = save_bytes(song, options)?;
-
-    let temp = sibling(path, |name| {
-        let mut temp = OsString::from(".");
-        temp.push(name);
-        temp.push(format!(".gscore-tmp-{}", std::process::id()));
-        temp
+    let backup = back_up_once(path)?;
+    // The previous version is copied first, so a failure here still leaves everything as
+    // it was (and a failed write only leaves a backup equal to the target).
+    craft_atomic::atomic_write(path, &bytes).map_err(|source| SaveError::Io {
+        what: "the file could not be written".to_owned(),
+        source,
     })?;
-    if let Err(e) = write_synced(&temp, &bytes) {
-        // Best effort: the target is untouched either way.
-        let _ = fs::remove_file(&temp);
-        return Err(e);
-    }
-    let backup = match back_up_once(path) {
-        Ok(backup) => backup,
-        Err(e) => {
-            let _ = fs::remove_file(&temp);
-            return Err(e);
-        }
-    };
-    if let Err(source) = fs::rename(&temp, path) {
-        let _ = fs::remove_file(&temp);
-        return Err(SaveError::Io {
-            what: format!("cannot replace {}", path.display()),
-            source,
-        });
-    }
-    sync_directory(path);
 
     let on_disk = fs::read(path).map_err(|source| SaveError::Io {
         what: format!("cannot read back {}", path.display()),
@@ -210,17 +192,6 @@ pub(crate) fn sibling(
     Ok(path.with_file_name(rename(name)))
 }
 
-/// Writes `bytes` to a new file at `path` and flushes it to the disk.
-fn write_synced(path: &Path, bytes: &[u8]) -> Result<(), SaveError> {
-    let io = |what: &str| {
-        let what = format!("cannot {what} {}", path.display());
-        move |source| SaveError::Io { what, source }
-    };
-    let mut file = File::create(path).map_err(io("create"))?;
-    file.write_all(bytes).map_err(io("write"))?;
-    file.sync_all().map_err(io("flush"))
-}
-
 /// Copies an existing `path` to its backup, unless a backup already exists. Returns the
 /// backup it created.
 fn back_up_once(path: &Path) -> Result<Option<PathBuf>, SaveError> {
@@ -236,22 +207,4 @@ fn back_up_once(path: &Path) -> Result<Option<PathBuf>, SaveError> {
         source,
     })?;
     Ok(Some(backup))
-}
-
-/// Flushes the directory entry of a rename to disk, where the platform supports it. A
-/// failure is not an error: the file itself is already flushed.
-fn sync_directory(path: &Path) {
-    #[cfg(unix)]
-    if let Some(directory) = path.parent() {
-        let directory = if directory.as_os_str().is_empty() {
-            Path::new(".")
-        } else {
-            directory
-        };
-        if let Ok(handle) = File::open(directory) {
-            let _ = handle.sync_all();
-        }
-    }
-    #[cfg(not(unix))]
-    let _ = path;
 }

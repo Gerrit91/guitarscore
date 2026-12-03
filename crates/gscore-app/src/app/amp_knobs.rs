@@ -753,6 +753,168 @@ fn gain_reduction_meter(ui: &mut egui::Ui, reduction: f32) {
 
 /// A chorus's knobs: its speed, its swing and, unless it runs all wet (a bus), the mix
 /// under the dry sound.
+/// The knobs of a gate block: where it opens and how fast it closes.
+pub(super) fn gate_knobs(ui: &mut egui::Ui, block: &mut BlockSetting) -> bool {
+    let defaults = gscore_guitar::GateKnobs::default();
+    let mut changed = round_knob(
+        ui,
+        &mut block.gate_threshold_db,
+        knob_ranges::GATE_THRESHOLD,
+        "Threshold",
+        " dB",
+        defaults.threshold_db,
+        false,
+        "Where the gate opens: below it the pauses go quiet. Set it just above the hiss \
+         between notes, below the softest note you play.",
+    )
+    .changed;
+    changed |= round_knob(
+        ui,
+        &mut block.gate_release_ms,
+        knob_ranges::GATE_RELEASE,
+        "Release",
+        " ms",
+        defaults.release_ms,
+        true,
+        "How fast the gate closes once a note has died: short cuts off tails, long lets \
+         them fade.",
+    )
+    .changed;
+    changed
+}
+
+/// The knobs of a tremolo block.
+pub(super) fn tremolo_knobs(ui: &mut egui::Ui, block: &mut BlockSetting) -> bool {
+    let defaults = gscore_guitar::TremoloKnobs::default();
+    let mut changed = round_knob(
+        ui,
+        &mut block.tremolo_rate,
+        knob_ranges::TREMOLO_RATE,
+        "Rate",
+        " Hz",
+        defaults.rate_hz,
+        true,
+        "How fast the volume pulses.",
+    )
+    .changed;
+    changed |= round_knob(
+        ui,
+        &mut block.tremolo_depth,
+        knob_ranges::DEPTH,
+        "Depth",
+        "",
+        defaults.depth,
+        false,
+        "How deep the volume dips: 0 not at all, 1 down to silence.",
+    )
+    .changed;
+    changed
+}
+
+/// The knobs of a phaser block.
+pub(super) fn phaser_knobs(ui: &mut egui::Ui, block: &mut BlockSetting, all_wet: bool) -> bool {
+    let defaults = gscore_guitar::PhaserKnobs::default();
+    let mut changed = round_knob(
+        ui,
+        &mut block.phaser_rate,
+        knob_ranges::MOD_RATE,
+        "Rate",
+        " Hz",
+        defaults.rate_hz,
+        true,
+        "How fast the notches sweep up and down.",
+    )
+    .changed;
+    changed |= round_knob(
+        ui,
+        &mut block.phaser_depth,
+        knob_ranges::DEPTH,
+        "Depth",
+        "",
+        defaults.depth,
+        false,
+        "How far they sweep: 0 still, 1 from the lows to the upper mids.",
+    )
+    .changed;
+    changed |= round_knob(
+        ui,
+        &mut block.phaser_feedback,
+        knob_ranges::PHASER_FEEDBACK,
+        "Feedback",
+        "",
+        defaults.feedback,
+        false,
+        "How much goes round again: more is a deeper, more vocal sweep.",
+    )
+    .changed;
+    if !all_wet {
+        changed |= round_knob(
+            ui,
+            &mut block.mix,
+            knob_ranges::MIX,
+            "Mix",
+            "",
+            defaults.mix,
+            false,
+            "How much of the phased sound under the dry: 0.5 gives the deepest notches.",
+        )
+        .changed;
+    }
+    changed
+}
+
+/// The knobs of a flanger block.
+pub(super) fn flanger_knobs(ui: &mut egui::Ui, block: &mut BlockSetting, all_wet: bool) -> bool {
+    let defaults = gscore_guitar::FlangerKnobs::default();
+    let mut changed = round_knob(
+        ui,
+        &mut block.flanger_rate,
+        knob_ranges::MOD_RATE,
+        "Rate",
+        " Hz",
+        defaults.rate_hz,
+        true,
+        "How fast the sweep goes up and down.",
+    )
+    .changed;
+    changed |= round_knob(
+        ui,
+        &mut block.flanger_depth,
+        knob_ranges::FLANGER_DEPTH,
+        "Depth",
+        " ms",
+        defaults.depth_ms,
+        false,
+        "How far the short delay sweeps: more is a wider jet.",
+    )
+    .changed;
+    changed |= round_knob(
+        ui,
+        &mut block.flanger_feedback,
+        knob_ranges::FLANGER_FEEDBACK,
+        "Feedback",
+        "",
+        defaults.feedback,
+        false,
+        "How much comes back: up for a ringing, metallic jet, below 0 for a hollow one.",
+    )
+    .changed;
+    if !all_wet {
+        changed |= round_knob(
+            ui,
+            &mut block.mix,
+            knob_ranges::MIX,
+            "Mix",
+            "",
+            defaults.mix,
+            false,
+            "How much of the delayed sound under the dry: 0.5 gives the deepest sweep.",
+        )
+        .changed;
+    }
+    changed
+}
+
 pub(super) fn chorus_knobs(ui: &mut egui::Ui, block: &mut BlockSetting, all_wet: bool) -> bool {
     let mut changed = round_knob(
         ui,

@@ -50,10 +50,12 @@ sound-wave button): a reference tone for tuning by ear. The tuning dialog (Track
 Tuning) has a small play button beside every string that sounds its open note, and the same
 button stops it again.
 
-Change any key in Settings → Editor. The keymap can also live in a text file
-(`~/.config/guitarscore/keymap.txt` on Linux): `gscore-cli keymap` prints the built-in one
-and every action id, and `gscore-cli keymap --check <file>` checks a file. A broken keymap
-is reported and the built-in one is used.
+Change any key in Settings → Editor; the changes are kept in the settings (`config.toml`).
+Letters and punctuation follow your keyboard layout (`+` is `+` wherever the layout puts
+it); the digits enter frets by the key's position too, so on AZERTY the digit row works
+with and without Shift. On macOS the shortcuts use ⌘. `gscore-cli keymap` prints every
+action id with its keys and the built-in keymap. A `keymap.txt` from an older version is
+imported once.
 
 ## Sound
 
@@ -86,8 +88,10 @@ synthesis)", on by default). Every other instrument, and the drums, stay on the 
 - **Sound chain.** The track panel's "Sound chain" button (and the stomp box beside the
   mute and solo buttons of every mixer strip) opens the chain of the track: "Played by" chooses the strings or the SoundFont, the strings'
   tabs set how they are plucked and ring, and up to five blocks follow: Drive, Amp, Cab,
-  Room, Reverb, Comp, EQ, Chorus and Delay. The Amp plays direct; put a Cab block after it
-  for its speaker (a built-in cabinet, or an impulse response from a WAV file). "Save
+  Room, Reverb, Comp, EQ, Gate, Chorus, Tremolo, Phaser, Flanger and Delay. The Amp plays
+  direct; put a Cab block after it for its speaker (a built-in cabinet, or an impulse
+  response from a WAV file). A Gate goes first, before a Drive or the Amp, to close the
+  pauses on a hissy high-gain sound. "Save
   tone" and "Save as…" keep the sound under a name for other tracks and songs.
 - **Input trim and meters.** Under the chain's board, the "Input trim" knob sets how hard
   the first block is fed (−24 to +24 dB, starting at −6 dB so the strings do not pin it)
@@ -219,6 +223,16 @@ The technique matrix holds the chord diagram (`Ch`): a dialog sets the name, bas
 and a fret or `x` per string. Both are drawn in the score and can be edited or removed
 again.
 
+## Log and crash reports (desktop)
+
+GuitarScore writes a log, useful to attach to a bug report: `gscore.log` in
+`~/.local/state/guitarscore/logs` (Linux), `%LOCALAPPDATA%\guitarscore\logs` (Windows) or
+`~/Library/Logs/guitarscore` (macOS). The run before is kept as `gscore.1.log`, the one
+before that as `gscore.2.log`. Crash reports are in the `crashes` folder next to it (on
+macOS in the same folder). `RUST_LOG` changes what is logged (default
+`warn,gscore*=info`; for example `RUST_LOG=debug`). With `GUITARSCORE_CONFIG_DIR` set, the
+log is in `logs` inside that folder.
+
 ## Command line
 
 ```bash
@@ -252,7 +266,11 @@ D |--0-------------------------||
 ```
 
 - **`info`:** song information, tracks, instruments and tunings, and problems such as
-  unfilled measures. Reads Guitar Pro 3 to 7+ and TuxGuitar 2.x (`.tg`).
+  unfilled measures. Reads Guitar Pro 3 to 7+, TuxGuitar 2.x (`.tg`) and Standard MIDI
+  files (`.mid`, `.midi`; M26: one track per channel with its volume, pan and sends, notes on
+a 24-fret guitar or a five-string bass by the program, the drum kit for channel 10; a guitar or bass note out of range is moved by an octave and
+the notices say so; a keyboard or synth part keeps its own pitches on a notation-only pitched
+track).
 - **`dump`:** the tablature as ASCII tab.
 - **`convert`:** saves a file (Guitar Pro 3 to 7+ or TuxGuitar 2.x) as Guitar Pro 7+
   (`.gp`). The song is checked before

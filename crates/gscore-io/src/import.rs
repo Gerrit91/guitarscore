@@ -21,8 +21,8 @@ pub struct Imported {
     pub format: FileFormat,
 }
 
-/// Parses Guitar Pro bytes (GP3, GP4, GP5, GPX or GP7+) or a TuxGuitar file, detected from
-/// the content.
+/// Parses Guitar Pro bytes (GP3, GP4, GP5, GPX or GP7+), a TuxGuitar file or a Standard
+/// MIDI File (M26), detected from the content.
 ///
 /// Malformed input yields an error, never a panic: the parser runs inside `catch_unwind`,
 /// and songs that break the model's invariants are rejected.
@@ -43,6 +43,7 @@ pub fn import_guitar_pro_from_bytes(bytes: &[u8]) -> Result<Imported, IoError> {
             FileFormat::Gpx => gp_song.read_gpx(bytes),
             FileFormat::Gp => gp_song.read_gp(bytes),
             FileFormat::Tg => gp_song.read_tg(bytes),
+            FileFormat::Midi => gp_song.read_midi(bytes),
         };
         result.map(|()| gp_song)
     })?;
@@ -69,6 +70,70 @@ mod tests {
         assert_eq!(imported.format, FileFormat::Tg);
         assert_eq!(imported.song.track_count(), 1);
         assert_eq!(imported.song.measure_count(), 1);
+    }
+
+    #[test]
+    fn a_standard_midi_file_is_imported_as_a_song() {
+        // Guitar Pro's own MIDI export of the DADGAD test song (read at compile time: the
+        // core crate opens no files).
+        let bytes = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../testdata/basic/steel_guitar_dadgad.mid"
+        ));
+        let imported = import_guitar_pro_from_bytes(bytes).expect("a MIDI file opens");
+        assert_eq!(imported.format, FileFormat::Midi);
+        assert!(imported.song.track_count() >= 1);
+        assert!(imported.song.measure_count() >= 1);
+        let notes: usize = (0..imported.song.track_count())
+            .filter_map(|track| imported.song.track(gscore_model::TrackIndex::new(track)))
+            .map(|track| {
+                track
+                    .measures()
+                    .flat_map(|measure| measure.voices())
+                    .flat_map(|voice| voice.beats())
+                    .map(|beat| beat.notes().count())
+                    .sum::<usize>()
+            })
+            .sum();
+        assert!(notes > 0, "the song's notes came through");
+    }
+
+    /// A format-0 MIDI file: program 0 (piano), one C7 (96) an eighth long.
+    const KEYBOARD_MIDI: &[u8] = &[
+        b'M', b'T', b'h', b'd', 0, 0, 0, 6, 0, 0, 0, 1, 1, 0xE0, // 480 ticks per quarter
+        b'M', b'T', b'r', b'k', 0, 0, 0, 16, //
+        0, 0xC0, 0, // program 0
+        0, 0x90, 96, 100, // note on C7
+        0x81, 0x70, 0x80, 96, 64, // note off after 240 ticks
+        0, 0xFF, 0x2F, 0,
+    ];
+
+    #[test]
+    fn a_keyboard_midi_track_keeps_its_pitches_and_shows_notation_only() {
+        use gscore_model::{BeatIndex, BeatPosition, MeasureIndex, StaffIndex, VoiceIndex};
+        let imported = import_guitar_pro_from_bytes(KEYBOARD_MIDI).expect("a MIDI file opens");
+        assert_eq!(imported.format, FileFormat::Midi);
+        let song = &imported.song;
+        let track = song.track(gscore_model::TrackIndex::new(0)).unwrap();
+        assert_eq!(track.instrument_kind(), gscore_model::InstrumentKind::Other);
+        assert!(!track.staves().flags().1, "no tablature staff for a piano");
+        let note = song
+            .beat(BeatPosition {
+                staff: StaffIndex::new(0),
+                track: gscore_model::TrackIndex::new(0),
+                measure: MeasureIndex::new(0),
+                voice: VoiceIndex::new(0),
+                beat: BeatIndex::new(0),
+            })
+            .unwrap()
+            .notes()
+            .next()
+            .expect("the note");
+        assert_eq!(
+            track.written_pitch(&note).unwrap().get(),
+            96,
+            "C7 keeps its pitch"
+        );
     }
 
     #[test]

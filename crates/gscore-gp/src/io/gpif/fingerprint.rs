@@ -4,7 +4,6 @@
 //! picked up (which a comparison of the songs cannot see). GuitarScore addition.
 
 use std::collections::BTreeMap;
-use std::io::{Cursor, Read};
 
 use quick_xml::events::{BytesStart, Event};
 
@@ -35,15 +34,15 @@ const MAX_GPIF_BYTES: u64 = 256 * 1024 * 1024;
 /// `XProperty`), `Automation type Name`, `Beat dynamic Value` and `Lyrics text` (a lyrics
 /// line that holds text).
 pub fn gpif_fingerprint(data: &[u8]) -> Result<BTreeMap<String, usize>, String> {
-    let mut zip = zip::ZipArchive::new(Cursor::new(data))
-        .map_err(|error| format!("not a GP7 file: {error}"))?;
-    let file = zip
-        .by_name("Content/score.gpif")
-        .map_err(|error| format!("no score.gpif: {error}"))?;
-    let mut xml = String::new();
-    file.take(MAX_GPIF_BYTES)
-        .read_to_string(&mut xml)
-        .map_err(|error| format!("score.gpif: {error}"))?;
+    let mut archive = crate::io::archive::open(data, "not a GP7 file")?;
+    let bytes = crate::io::archive::read(
+        &mut archive,
+        "Content/score.gpif",
+        MAX_GPIF_BYTES,
+        "score.gpif",
+    )?
+    .ok_or_else(|| "no score.gpif in the archive".to_owned())?;
+    let xml = String::from_utf8(bytes).map_err(|error| format!("score.gpif: {error}"))?;
     xml_fingerprint(&xml)
 }
 

@@ -102,6 +102,47 @@ pub(super) fn paint(painter: &Painter, rect: Rect, choice: BlockChoice, color: C
             painter.add(Shape::line(wave(-0.44, 0.44, 0.2, 1.5, 0.0, -0.06), stroke));
             painter.add(Shape::line(wave(-0.44, 0.44, 0.2, 1.5, 0.9, 0.1), thin));
         }
+        BlockChoice::Gate => {
+            // A wave that stops dead: the note, then the gate shut on a flat line.
+            painter.add(Shape::line(wave(-0.44, 0.02, 0.26, 2.0, 0.0, 0.0), stroke));
+            painter.line_segment([at(0.02, 0.0), at(0.44, 0.0)], stroke);
+            painter.line_segment([at(0.02, -0.3), at(0.02, 0.3)], thin);
+        }
+        BlockChoice::Tremolo => {
+            // A wave whose height swells and dips: the volume pulsing.
+            let points: Vec<Pos2> = (0..=48)
+                .map(|step| {
+                    let share = step as f32 / 48.0;
+                    let swell = 0.06 + 0.26 * (0.5 - 0.5 * (share * TAU).cos());
+                    at(-0.44 + 0.88 * share, -swell * (share * 4.0 * TAU).sin())
+                })
+                .collect();
+            painter.add(Shape::line(points, stroke));
+        }
+        BlockChoice::Phaser => {
+            // A spectrum with two wide, soft notches sweeping through it.
+            let points: Vec<Pos2> = (0..=48)
+                .map(|step| {
+                    let share = step as f32 / 48.0;
+                    let notch = |centre: f32| (-((share - centre) / 0.09).powi(2)).exp();
+                    at(
+                        -0.44 + 0.88 * share,
+                        -0.18 + 0.5 * (notch(0.3) + notch(0.7)),
+                    )
+                })
+                .collect();
+            painter.add(Shape::line(points, stroke));
+        }
+        BlockChoice::Flanger => {
+            // A comb: narrow notches at even steps, the flanger's jet.
+            let mut points = vec![at(-0.44, -0.16)];
+            for index in 0..3 {
+                let x = -0.26 + index as f32 * 0.26;
+                points.extend([at(x - 0.05, -0.16), at(x, 0.3), at(x + 0.05, -0.16)]);
+            }
+            points.push(at(0.44, -0.16));
+            painter.add(Shape::line(points, stroke));
+        }
         BlockChoice::Compressor => {
             // The transfer curve: level out against level in, rising, then flattening
             // above the threshold.
@@ -155,6 +196,10 @@ mod tests {
             BlockChoice::Eq,
             BlockChoice::Compressor,
             BlockChoice::Chorus,
+            BlockChoice::Gate,
+            BlockChoice::Tremolo,
+            BlockChoice::Phaser,
+            BlockChoice::Flanger,
             BlockChoice::Delay,
             BlockChoice::Reverb,
             BlockChoice::Room,
