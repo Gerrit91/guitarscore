@@ -50,7 +50,8 @@ pub(super) struct Message {
 pub(super) enum MessageAction {
     /// Shows the newer release found by the daily check (its notes and download).
     ShowUpdate,
-    /// Reloads the page into the new build waiting in the browser.
+    /// Reloads the page into the new build waiting in the browser (only made there).
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     Reload,
 }
 
