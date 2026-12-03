@@ -7,7 +7,8 @@
     clippy::expect_used,
     clippy::arithmetic_side_effects,
     clippy::cast_possible_truncation,
-    clippy::cast_precision_loss
+    clippy::cast_precision_loss,
+    clippy::indexing_slicing
 )]
 #![allow(unused_crate_dependencies)]
 
@@ -366,5 +367,50 @@ fn the_first_marker_drags_to_the_recordings_start() {
     drag(&mut harness, egui::pos2(38.0, y), egui::pos2(9.0, y));
     let micros = point_micros(&harness, 0);
     assert!(micros < 100_000, "bar 1 at {micros} µs");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_marker_held_at_the_edge_scrolls_the_zoomed_waveform() {
+    let (mut harness, dir) = linked(false);
+    // Zoomed in about five seconds to the view: bar 5 (8.5 s) is out of sight.
+    for _ in 0..3 {
+        harness.get_by_label("+").click();
+        harness.run_steps(2);
+    }
+    let y = 560.0;
+    let scale = 1084.0 / 20.0 * 1.6_f32.powi(3);
+    let from = egui::pos2(8.0 + 0.5 * scale, y);
+    let edge = egui::pos2(1085.0, y);
+    harness.event(egui::Event::PointerMoved(from));
+    harness.step();
+    harness.event(egui::Event::PointerButton {
+        pos: from,
+        button: egui::PointerButton::Primary,
+        pressed: true,
+        modifiers: egui::Modifiers::NONE,
+    });
+    harness.step();
+    for step in 1..=10 {
+        harness.event(egui::Event::PointerMoved(
+            from + (edge - from) * (step as f32 / 10.0),
+        ));
+        harness.step();
+    }
+    // Held there: the view scrolls and the marker goes on, up to its neighbour.
+    for _ in 0..120 {
+        harness.event(egui::Event::PointerMoved(edge));
+        harness.step();
+    }
+    harness.event(egui::Event::PointerButton {
+        pos: edge,
+        button: egui::PointerButton::Primary,
+        pressed: false,
+        modifiers: egui::Modifiers::NONE,
+    });
+    harness.event(egui::Event::PointerGone);
+    harness.run_steps(4);
+    let micros = point_micros(&harness, 0);
+    assert!(micros > 7_000_000, "bar 1 at {micros} µs");
     let _ = std::fs::remove_dir_all(dir);
 }

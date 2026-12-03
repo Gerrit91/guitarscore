@@ -41,6 +41,8 @@ const ZOOM_STEP: f32 = 1.6;
 /// A dragged marker keeps this far from its neighbours, and at least this far on screen.
 const NEIGHBOUR_GAP_MICROS: u64 = 10_000;
 const MIN_GAP_POINTS: f32 = 8.0;
+/// Within this many points of the view's edge, a dragged marker scrolls the waveform.
+const EDGE_SCROLL: f32 = 24.0;
 
 /// What the strip remembers between frames (not part of the song).
 #[derive(Debug, Default)]
@@ -484,6 +486,20 @@ impl GuitarScoreApp {
                     }
                     if let (Some(drag), Some(at)) = (view.drag.as_mut(), pointer) {
                         drag.micros = micros_of(at.x).clamp(drag.low, drag.high);
+                        // Held near an edge of the view, the waveform scrolls on, so a
+                        // marker can go anywhere when zoomed in.
+                        let visible = ui.clip_rect();
+                        let step = if at.x < visible.left() + EDGE_SCROLL {
+                            -(visible.left() + EDGE_SCROLL - at.x).min(EDGE_SCROLL)
+                        } else if at.x > visible.right() - EDGE_SCROLL {
+                            (at.x - (visible.right() - EDGE_SCROLL)).min(EDGE_SCROLL)
+                        } else {
+                            0.0
+                        };
+                        if step != 0.0 && width > visible.width() {
+                            view.scroll_to = Some((scrolled + step).max(0.0));
+                            ui.ctx().request_repaint();
+                        }
                     }
                     if response.drag_stopped()
                         && let Some(drag) = view.drag.take()
