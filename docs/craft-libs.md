@@ -34,11 +34,12 @@ on crates.io. The v0.1.0 tag (2026-10-12, egui 0.36) is far behind `main`: pin a
    features compile next to our crates.io egui 0.37 without conflict.
    `craft-platform` and `craft-dialogs` (without `ui`) were checked: no egui in the tree,
    rfd 0.17.2 and raw-window-handle 0.6.2 as in our lockfile.
-3. **Their price is `craft-i18n`.** Both pull `craft-host` and `craft-i18n` unconditionally.
+3. **They bring `craft-i18n`.** Both pull `craft-host` and `craft-i18n` unconditionally.
    `craft-i18n` pulls ICU4X (numbers, plurals, dates, calendars) and its CLDR data (about
    1 MB in `data/`). Taken together, `craft-platform` + `craft-dialogs` add about 25 crates
    that are not in our lockfile yet, nearly all of them ICU, plus `chrono` and `postcard`.
-   Everything else they use is already there.
+   Everything else they use is already there. The maintainer is fine with that: translations
+   may come later, and `craft-i18n` would then be the base (2026-12-03).
 4. **Layers and wasm.** Only `gscore-app` may use rfd, egui and windows, so dialogs and
    platform services belong there. `craft-dialogs` is native only; `craft-platform`
    builds for wasm (its `browser` feature has downloads and the picker).
@@ -52,7 +53,7 @@ on crates.io. The v0.1.0 tag (2026-10-12, egui 0.36) is far behind `main`: pin a
 | Crate | What it gives | What we have | Verdict |
 | --- | --- | --- | --- |
 | `craft-dialogs` (no `ui`) | Native file and message dialogs that never block the event loop: queued, shown at the end of the frame on the main thread with the window as parent, answered on a later frame through a wake closure. `Unavailable(why)` instead of a fake Cancel (no portal, no parent, a panic inside rfd). Case-insensitive filters. `save::SaveFlow` (Save / Save As / Copy, "changed on disk since opened: replace, save elsewhere, cancel"). An `Override` for tests. | `Tasks::spawn_dialog`: blocking rfd on a worker thread, one-dialog lock in the app. `docs/gaps.md` item 13: **on macOS Open… does not work this way** (rfd needs the main thread), and a blocking dialog there can abort the app (their README explains the winit re-entry). | **Adopt** (M26). It fixes a known platform gap we would otherwise write ourselves, and its tests cover the macOS, portal and hung-dialog cases. Native only; the browser path stays ours. |
-| `craft-platform` (default features) | Comes with `craft-dialogs`. Useful parts: `watch::FileWatch` (an open file changed on disk: one worker thread, metadata compare every 250 ms, our own saves recognised; `disk_differs` at Save time); `owner_only` (Windows ACL "user and SYSTEM only", the Windows equivalent of mode 0600); `temp::TempDir`; `logs` (an app log with `RUST_LOG`-style filters, rotation, a size cap, and a crash hook). | No "changed on disk" check: a file edited meanwhile by Guitar Pro or replaced by a sync folder is silently overwritten on Save. Our control channel's token file is 0600 on Unix but has **no owner-only ACL on Windows**. Crash reports, session reopen and recovery autosave already exist (`gscore-session`). | **Adopt with `craft-dialogs`**, using `FileWatch` (with `SaveFlow`'s changed-on-disk question) and `owner_only` for the token file. Keep our crash report, recovery journal and session reopen: theirs would be a swap, not a gain. The `logs` service is optional: a general app log would help with reports from Windows and macOS. |
+| `craft-platform` (default features) | Comes with `craft-dialogs`. Useful parts: `watch::FileWatch` (an open file changed on disk: one worker thread, metadata compare every 250 ms, our own saves recognised; `disk_differs` at Save time); `owner_only` (Windows ACL "user and SYSTEM only", the Windows equivalent of mode 0600); `temp::TempDir`; `logs` (an app log with `RUST_LOG`-style filters, rotation, a size cap, and a crash hook). Feature `appearance`: the desktop's light/dark preference, high contrast and reduced motion, with change notices. On Linux and BSD it reads the XDG desktop portal (and the GNOME and KDE settings), on Windows and macOS the system settings, in the browser the media queries. It adds `craft-theme` (no egui; `ecolor` 0.37 from crates.io) and `zbus` (already in our lockfile through rfd). | No "changed on disk" check: a file edited meanwhile by Guitar Pro or replaced by a sync folder is silently overwritten on Save. Our control channel's token file is 0600 on Unix but has **no owner-only ACL on Windows**. Crash reports, session reopen and recovery autosave already exist (`gscore-session`). The light/dark choice is the score page's only (`ThemeChoice`; the chrome is always dark) and never follows the desktop. egui's own `system_theme()` comes from winit, which reports none on X11 and Wayland. | **Adopt with `craft-dialogs`**, using `FileWatch` (with `SaveFlow`'s changed-on-disk question) and `owner_only` for the token file. Keep our crash report, recovery journal and session reopen: theirs would be a swap, not a gain. Add `appearance` for a third choice for the page: *Follow the system*. The `logs` service is optional: a general app log would help with reports from Windows and macOS. |
 | `craft-print` (no `ui`) | Submit a PDF to CUPS or the Windows spooler: printers, driver options, copies, duplex, colour. No UI framework. | We write PDF (`gscore-layout`); printing goes through a PDF viewer (M21 backlog). | **Adopt when native printing is scheduled.** It takes exactly the PDF we already make. |
 
 **Toolkit-free, but ours is as good or better:**
@@ -61,14 +62,20 @@ on crates.io. The v0.1.0 tag (2026-10-12, egui 0.36) is far behind `main`: pin a
 | --- | --- |
 | `craft-control`, `craft-control-protocol` | The same JSON-lines wire, token and loopback server as `gscore-automation`, with more client machinery (waits, cancel, "busy" retries). Swapping would change nothing an agent sees. **Keep ours**; take `owner_only` (above) for Windows. |
 | `craft-mcp`, `craft-mcp-server` | MCP over stdio with resources, prompts and argument checks against tool schemas, one dependency (`serde_json`). Ours (`gscore-cli mcp`) is one file with tools only. **Keep ours**; switch if we want resources or prompts. |
-| `craft-audio-dsp` | No dependencies, wasm, no `unsafe`. Has a BS.1770 meter (we have `gscore_audio::loudness`), WSOLA stretch (we have our own for practice speed), effects (our chains are tuned to the reference recordings). Worth a look: `sync::find_offset` (GCC-PHAT lag between two recordings of one event, with a confidence figure) as a cross-check for M27's first-bar placement. **Not adopted; `sync` to try in M27.** |
 | `craft-midi`, `craft-sf2` | Bounded SMF reader and writer, and an SF2 reader that ignores modulators, filters and LFOs. `rustysynth` (vendored) plays SoundFonts fully; we write SMF ourselves. **Not needed.** `craft-midi`'s hostile-input reader is the candidate if MIDI import is ever wanted. |
 | `craft-atomic`, `craft-settings` | Unchanged from the first note: ideas taken (Windows rename retry, sweeping stale temporary files), the crates are not needed. `craft-atomic` comes in anyway through `craft-platform`; `gscore-session::save` can then call it for the rename retry. |
-| `craft-zip`, `craft-xml`, `craft-gzip`, `craft-png`, `craft-svg`, `craft-pdf`, `craft-pages` (no `ui`) | Bounded readers and writers around `zip`, `quick-xml`, `flate2`, `png`, usvg, hayro and krilla. `gscore-gp` already bounds its GP7 ZIP and XML reads (64 MiB input, 128 MiB unpacked), and our PDF/SVG export works. **Not needed.** |
+| `craft-zip`, `craft-xml` | Well made, and not worse than ours, but they guard against what our reader already refuses. Checked 2026-12-03 with hostile files built for the cases they name, run through `gscore-cli info` (release) under a 3 GB memory limit; each was refused at once with an error, no crash, no large allocation: a ZIP64 end record declaring 2^40 entries (`zip` 9 refuses "inconsistent number of files"), a `score.gpif` nested 1,000,000 elements deep, and one nested 200,000 deep inside a known element (we read GPIF with a streaming reader and serde into fixed structs, so the nesting is skipped, not recursed). Our writer is already deterministic (1980 dates). Entry reads are capped (`take`), input 64 MiB, unpacked 128 MiB. What `craft-zip` has that we lack: telling a ZIP with two entries of the same name (`has_duplicate_names`; `zip` keeps one silently) and a strict preflight. `craft-xml` is a tree API; moving GPIF reading to it would rewrite the importer for no gain. **Not adopted; copy the duplicate-name check** (a few lines, refuse such a file). |
+| `craft-gzip`, `craft-png`, `craft-svg`, `craft-pdf`, `craft-pages` (no `ui`) | Our PDF/SVG export works, and we read no PDF or SVG. **Not needed.** |
 | `craft-score` | 485 lines: MusicXML and SVG writers for a plain notes model without tablature. **Not useful.** |
 | `craft-time`, `craft-timeline` (no `ui`) | Video media time (frames, timecode). Our time is ticks and microseconds. **Not needed.** |
 | `craft-update` | Their suite's signed self-updater (ed25519, release channels). Our update check only links to the release. **Not now**; it becomes interesting if releases are ever signed and self-installing. |
 | `craft-i18n` | It arrives with `craft-platform` anyway. Translating the app would first mean extracting every string. **Not started.** |
+
+**Toolkit-free, and new sounds for the chains:**
+
+| Crate | What it gives | Verdict |
+| --- | --- | --- |
+| `craft-audio-dsp` | No dependencies, wasm, no `unsafe`; `process` does not allocate and does not depend on the block size; every effect has parameter specs (range, unit, default) and an id saved in files. 55 effects. Our chain blocks are Amp, Drive, Compressor, EQ, Chorus, Delay, Reverb, Room and Impulse (convolution), Spectrum and plugins. Theirs that we lack and a guitar or bass player uses: **noise gate** (`gate`, with hold), **tremolo**, **phaser** (2 to 12 all-pass stages, feedback), **flanger**, **vibrato**, **analog delay**, **multitap delay**, graphic EQ (10/20/30 bands), limiter, tube compressor, ring modulator, bitcrusher, distortion. Also: a BS.1770 meter (we have one), WSOLA stretch (we have one), `sync::find_offset` (the lag between two recordings of one event, with a confidence figure). | **Candidate for new blocks** (same repository as `craft-audio`, same pin). Their parameter specs let one generic block show any of them with knobs. Whether they sound good enough next to our tuned amp and drive models is for the maintainer to judge in the app; start with gate, tremolo, phaser and flanger. `find_offset` to try as a cross-check for M27's first-bar placement. |
 
 **Need the egui fork (constraint 1):**
 
@@ -90,7 +97,10 @@ audio and a screenshot back) is met by steps 1–3. What it still lacks for dail
    - "the file changed on disk since you opened it" before a Save overwrites it (`FileWatch`
      + `SaveFlow`);
    - the control token file owner-only on Windows (`owner_only`);
-   - the Windows rename retry in our safe save (`craft-atomic`).
+   - the Windows rename retry in our safe save (`craft-atomic`);
+   - *Follow the system* for the page's light/dark (feature `appearance`, which adds
+     `craft-theme`);
+   - refusing a GP file with two entries of the same name (the idea of `craft-zip`, our code).
 
    The browser keeps its own picker and download path.
 2. **Synthetic input and named controls in our automation channel**:
@@ -98,8 +108,11 @@ audio and a screenshot back) is met by steps 1–3. What it still lacks for dail
      shapes, built on `raw_input_hook` and the AccessKit tree;
    - with them, an agent can test a UI change end to end (press keys on the sync strip,
      open a dialog) instead of only reading state and screenshots.
-3. **Optional:** an app log (`craft-platform::logs`) for reports from Windows and macOS.
-4. **Decision, not work:** whether GuitarScore should move to craft-libs' egui fork to use
+3. **New chain blocks from `craft-audio-dsp`** (gate, tremolo, phaser, flanger first), shown
+   by one generic block over its parameter specs, kept only if they sound right in the app.
+   This could also become its own milestone with the sound work.
+4. **Optional:** an app log (`craft-platform::logs`) for reports from Windows and macOS.
+5. **Decision, not work:** whether GuitarScore should move to craft-libs' egui fork to use
    `craft-automation` and `craft-ui` directly. Before deciding, build GuitarScore on the fork
    on a branch and run the snapshot tests, to see what the 28 patches change.
 
