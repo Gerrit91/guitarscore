@@ -51,6 +51,16 @@ fn melody() -> Sequence {
 /// The score played as `sequence` with the tempo map `tempo`: plucked tones (a fundamental
 /// and two overtones, decaying) over a little noise, mono at 44.1 kHz, `length` seconds.
 fn played(sequence: &Sequence, tempo: &gscore_play::TempoMap, length: f64) -> Vec<i16> {
+    played_in_noise(sequence, tempo, length, 0.004)
+}
+
+/// [`played`] over noise of `noise` (peak to peak, 1 full scale).
+fn played_in_noise(
+    sequence: &Sequence,
+    tempo: &gscore_play::TempoMap,
+    length: f64,
+    noise: f32,
+) -> Vec<i16> {
     let mut out = vec![0.0_f32; (length * f64::from(RATE)) as usize];
     for timed in &sequence.events {
         let MidiEvent::NoteOn { key, velocity, .. } = timed.event else {
@@ -67,11 +77,11 @@ fn played(sequence: &Sequence, tempo: &gscore_play::TempoMap, length: f64) -> Ve
             *sample += (level * (-t / 0.35).exp() * tone) as f32;
         }
     }
-    let mut noise = 1_u32;
+    let mut state = 1_u32;
     out.iter()
         .map(|sample| {
-            noise = noise.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-            let hiss = ((noise >> 8) as f32 / (1 << 24) as f32 - 0.5) * 0.004;
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let hiss = ((state >> 8) as f32 / (1 << 24) as f32 - 0.5) * noise;
             ((sample + hiss).clamp(-1.0, 1.0) * 32_000.0) as i16
         })
         .collect()
@@ -274,4 +284,69 @@ fn a_pickup_bar_starts_before_the_recording() {
         let expected = sequence.tempo.micros_at(sequence.measures[index].start) as i64 - 1_500_000;
         assert!(micros.abs_diff(expected) < 20_000, "bar {}", index + 1);
     }
+}
+
+/// The melody four times (48 bars).
+fn long_melody() -> Sequence {
+    let mut sequence = melody();
+    let one = sequence.clone();
+    let length = one.end;
+    for copy in 1..4_u64 {
+        for event in &one.events {
+            sequence.events.push(TimedEvent {
+                tick: event.tick + copy * length,
+                ..*event
+            });
+        }
+        for span in &one.measures {
+            let mut span = *span;
+            span.start += copy * length;
+            span.end += copy * length;
+            sequence.measures.push(span);
+        }
+    }
+    sequence.events.sort_by_key(|event| event.tick);
+    sequence.end = length * 4;
+    sequence
+}
+
+#[test]
+fn a_band_without_a_click_is_followed_between_bars_placed_by_hand() {
+    // Every bar at its own tempo, drifting between 15 % slower and 15 % faster (no click),
+    // 1 s in; a bar placed by hand every eight bars. The bars between them follow the
+    // music, not a straight line between the placed ones.
+    let sequence = long_melody();
+    let mut state = 777_u32;
+    let mut factor = 1.0_f64;
+    let mut at = 1.0_f64;
+    let mut anchors = Vec::new();
+    for span in &sequence.measures {
+        anchors.push(TickAnchor {
+            tick: span.start,
+            media_micros: (at * 1e6) as u64,
+        });
+        state = state.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+        let step = ((state >> 16) % 1000) as f64 / 1000.0 - 0.5;
+        factor = (factor + step * 0.12).clamp(0.85, 1.15);
+        at += 2.0 * factor;
+    }
+    let warped = MediaSync::from_ticks(&sequence, &anchors)
+        .unwrap()
+        .synchronize(&sequence);
+    // Under loud noise, as the notes are in a dense mix.
+    let samples = played_in_noise(&warped, &warped.tempo, at + 3.0, 0.3);
+    let expected = |index: usize| warped.tempo.micros_at(sequence.measures[index].start) as i64;
+    let guides: Vec<(usize, i64)> = (0..48)
+        .step_by(8)
+        .map(|index| (index, expected(index)))
+        .collect();
+    let found = align_recording_near(&sequence, &samples, 1, RATE, &guides, &never).unwrap();
+    assert!(found.bars.len() >= 46, "{:?}", found.bars);
+    let errors: Vec<i64> = found
+        .bars
+        .iter()
+        .map(|&(index, micros)| micros - expected(index))
+        .collect();
+    let worst = errors.iter().map(|e| e.abs()).max().unwrap();
+    assert!(worst < 30_000, "errors {errors:?}");
 }

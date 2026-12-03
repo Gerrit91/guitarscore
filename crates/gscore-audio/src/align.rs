@@ -193,7 +193,14 @@ pub fn align_recording_near(
                 .enumerate()
                 .map(|(row, &at)| {
                     let at = at.clamp(0.0, columns as f64) as usize;
-                    let reach = if pinned.contains(&row) { 1 } else { reach };
+                    // Wider away from the placed bars: the path they give is less sure
+                    // there (an unsteady band drifts off it).
+                    let reach = if pinned.contains(&row) {
+                        1
+                    } else {
+                        let away = guide.distance(row as f64 * score_hop);
+                        reach + (away * GUIDE_WIDENING / hop) as usize
+                    };
                     let low = at.saturating_sub(reach).min(columns.saturating_sub(1));
                     (low, (at + reach + 1).min(columns).max(low + 1))
                 })
@@ -209,7 +216,7 @@ pub fn align_recording_near(
                     let off = guided.get(a).map_or(0.0, |at| (b as f64 - at).abs()) as f32;
                     cost(&score, &recording, a, b) + pulls.get(a).copied().unwrap_or(0.0) * off
                 },
-                STEP_PENALTY,
+                GUIDED_PENALTY,
                 cancel,
             )?;
             (score_hop, score, shifted(path, skip), skip)
@@ -325,9 +332,16 @@ fn from_start(mut along: Vec<f64>, skip: usize) -> Vec<f64> {
 const GUIDE_SECONDS: f64 = 2.0;
 /// What lying [`GUIDE_SECONDS`] off the path the placed bars give costs a frame.
 const GUIDE_PULL: f32 = 0.3;
-/// How far from a placed bar its pull has halved: the path the guides give drifts away from
-/// them when the tempo is a little off.
-const GUIDE_FADE_SECONDS: f64 = 30.0;
+/// How much wider the search around the guides' path gets per second away from them.
+const GUIDE_WIDENING: f64 = 0.2;
+/// How far from a placed bar its pull has halved. Short: between two placed bars the music
+/// says where the others are, not a straight line (a band without a click speeds up and
+/// slows down in between).
+const GUIDE_FADE_SECONDS: f64 = 2.0;
+/// What a change of speed costs when bars are placed by hand: less than without
+/// ([`STEP_PENALTY`]), as the placed bars hold the overall tempo and the music may move
+/// freely between them.
+const GUIDED_PENALTY: f32 = 0.2;
 
 /// The path the bars placed by hand give: straight between them, and at their tempo before
 /// the first and after the last.
@@ -369,14 +383,18 @@ impl Guide {
         })
     }
 
+    /// How far `written` seconds into the score are from the nearest placed bar.
+    fn distance(&self, written: f64) -> f64 {
+        self.points
+            .iter()
+            .map(|point| (point.0 - written).abs())
+            .fold(f64::INFINITY, f64::min)
+    }
+
     /// How strongly a frame `written` seconds into the score is drawn to the guides' path:
     /// fully at a placed bar, less the farther from all of them.
     fn weight(&self, written: f64) -> f32 {
-        let nearest = self
-            .points
-            .iter()
-            .map(|point| (point.0 - written).abs())
-            .fold(f64::INFINITY, f64::min);
+        let nearest = self.distance(written);
         (1.0 / (1.0 + nearest / GUIDE_FADE_SECONDS)) as f32
     }
 
@@ -932,30 +950,58 @@ fn dtw(
     Ok(path)
 }
 
-/// The recording's overall tempo against the score: how long the recording takes from the
-/// first placed bar to the last, against the score (1 when they are too close), between a
-/// half and twice. The ends of a free path are reliable where its steps are not: on a dense
-/// mix it races and lags from bar to bar, so a median of the bars' tempos can be well off.
+/// The recording's overall tempo against the score: the median of the tempos between bars
+/// at least [`TEMPO_SPAN_SECONDS`] (a third of a short song) apart as written (1 when there are too few), between a
+/// half and twice. Long spans hold where the free path does not: on a dense mix it races
+/// and lags from bar to bar, and its ends can be off (an intro taken for the first bar).
 fn tempo_ratio(sequence: &Sequence, bars: &[(usize, i64)]) -> f64 {
-    let written = |index: usize| {
-        sequence
-            .measures
-            .get(index)
-            .map(|span| sequence.tempo.micros_at(span.start) as f64)
+    let written: Vec<(f64, f64)> = bars
+        .iter()
+        .filter_map(|&(index, heard)| {
+            let span = sequence.measures.get(index)?;
+            Some((
+                sequence.tempo.micros_at(span.start) as f64 / 1e6,
+                heard as f64 / 1e6,
+            ))
+        })
+        .collect();
+    // A third of the song when it is short.
+    let whole = match (written.first(), written.last()) {
+        (Some(first), Some(last)) => last.0 - first.0,
+        _ => 0.0,
     };
-    let (Some(&(first, heard_first)), Some(&(last, heard_last))) = (bars.first(), bars.last())
-    else {
-        return 1.0;
-    };
-    let (Some(from), Some(to)) = (written(first), written(last)) else {
-        return 1.0;
-    };
-    let span = to - from;
-    if span < 4e6 || heard_last <= heard_first {
+    let span = TEMPO_SPAN_SECONDS.min(whole / 3.0).max(1.0);
+    let mut ratios = Vec::new();
+    let mut later = 0;
+    for (index, &(at, heard)) in written.iter().enumerate() {
+        later = later.max(index + 1);
+        while written
+            .get(later)
+            .is_some_and(|&(other, _)| other - at < span)
+        {
+            later += 1;
+        }
+        // Every pair from here to a span twice as long.
+        for &(other, other_heard) in written.get(later..).unwrap_or_default() {
+            if other - at > 2.0 * span {
+                break;
+            }
+            ratios.push((other_heard - heard) / (other - at));
+        }
+    }
+    if ratios.len() < 3 {
         return 1.0;
     }
-    ((heard_last - heard_first) as f64 / span).clamp(0.5, 2.0)
+    ratios.sort_by(f64::total_cmp);
+    ratios
+        .get(ratios.len() / 2)
+        .copied()
+        .unwrap_or(1.0)
+        .clamp(0.5, 2.0)
 }
+
+/// How far apart, as written, two bars are for their tempo to count in the overall one.
+const TEMPO_SPAN_SECONDS: f64 = 30.0;
 
 /// The mean cost along `path`.
 fn path_cost(score: &Features, recording: &Features, path: &[(usize, usize)]) -> f32 {

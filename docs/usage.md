@@ -174,7 +174,10 @@ played (an intro before the song is fine). **Sync Automatically** does it again.
 a bar, zoom in (Ctrl + mouse wheel over the waveform, or +) and drag its marker; it stays
 between its neighbours. Right-click the waveform to pin the cursor's bar there, or a marker
 to remove it. Bars you place by hand guide the next **Sync Automatically**: they stay
-(snapped onto the nearest notes), and the other bars are looked for near them. So when the
+(snapped onto the nearest notes), and the other bars are looked for near them, where the
+music puts them (not evenly between them: a band without a click speeds up and slows down).
+A bar may start before the recording does (a pickup bar whose rests are not recorded): the
+strip shows two seconds before the recording's start for it. So when the
 sync goes wrong, place one or two bars roughly where they are heard and sync again; if a
 whole earlier sync is wrong, **Clear Sync Points** first. Muting tracks makes no difference
 to the sync. `gscore-cli sync song.gp recording.mp3 [--pin BAR=SECONDS]...` prints

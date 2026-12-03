@@ -8944,3 +8944,20 @@ ringing; a faster fretted top is being tried on its own branch.
 - `gscore-cli sync --pin BAR=SECONDS` for checking with hand-placed bars.
 - Note for later checks: separate stems of one song need not start in step, so one stem
   is no reference for another.
+
+## 2026-12-03 — M27: bars between placed ones follow the music
+
+- The maintainer saw the bars between hand-placed ones spaced evenly; with a band that plays
+  without a click they are off. The pull toward the straight line between placed bars now
+  fades within about 2 s of them (it was 30 s, so it held all the way between bars placed
+  a few bars apart), and with placed bars a change of speed costs 0.2 instead of 0.4: they
+  hold the overall tempo, the music decides in between. The search also widens away from
+  them. Test: 48 bars, each at its own tempo (±15 %, drifting), under loud noise, a placed
+  bar every 8: all bars within 30 ms (were up to 0.6 s off).
+- The overall tempo is now the median of tempos over spans of 30 s or more (a third of a
+  short song): the free path's ends were wrong on a mix with a quiet intro, which put bar 1
+  in the intro.
+- A wider note search (a share of a beat) was tried and dropped: on a drum stem recorded to
+  a click it moved single bars onto fills.
+- Bars may start before the recording (pickup bars): signed sync times, a lead the piece's
+  clock runs ahead of the recording, two seconds before the recording in the strip.
