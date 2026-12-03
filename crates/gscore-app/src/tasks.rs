@@ -101,6 +101,8 @@ pub(crate) enum Event {
         revision: u64,
         /// A message for the status bar, or why nothing was saved.
         result: Result<String, SaveFailure>,
+        /// The file as the save left it.
+        disk: Option<DiskStamp>,
     },
     /// A file was read and imported, or failed to.
     Opened {
@@ -185,6 +187,8 @@ pub(crate) struct Opened {
     pub(crate) format: FileFormat,
     /// Its recovery journal, or why there is none (`Ok(None)`: no recovery directory).
     pub(crate) journal: Result<Option<Journal>, String>,
+    /// The file as it was before it was read (`None` in a browser).
+    pub(crate) disk: Option<DiskStamp>,
 }
 
 /// A recovered document, with the new journal it is recorded in.
@@ -245,6 +249,23 @@ impl OpenProgress {
     fn cancelled(&self) -> bool {
         self.cancel.load(Ordering::Relaxed)
     }
+}
+
+/// A file as it was on disk (length, times and, on Unix, its inode), told apart without
+/// reading it: taken before a file is read and after each save, compared before the next
+/// save so a file another program changed meanwhile is not overwritten unasked.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) type DiskStamp = craft_platform::watch::FileStamp;
+/// A browser has no files of its own to compare.
+#[cfg(target_arch = "wasm32")]
+pub(crate) type DiskStamp = ();
+
+/// Whether the file at `path` differs from `stamp` in content (not only in its metadata,
+/// which Finder tags or a permission change touch). A missing file does not: saving puts it
+/// back.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn changed_on_disk(path: &std::path::Path, stamp: DiskStamp) -> bool {
+    DiskStamp::at(path).is_some_and(|now| now != stamp && !stamp.metadata_only_change(now))
 }
 
 /// What to do with a dialog's answer: the chosen paths (none when it was cancelled) become
@@ -472,6 +493,8 @@ impl Tasks {
             let shared = progress.clone();
             // A panic still reports as this open's failure, so the open is known to be over
             // (and the next waiting one can start).
+            // Before the read: a change while reading counts as a change too.
+            let disk = DiskStamp::at(&path);
             let result = catch_unwind(AssertUnwindSafe(|| {
                 gscore_session::open_with_progress(
                     &path,
@@ -486,6 +509,7 @@ impl Tasks {
                             Journal::start_with_options(&root, Some(&path), &bytes, options)
                         })
                         .transpose(),
+                    disk,
                 })
                 .map_err(|e| e.to_string())
             }))
@@ -540,6 +564,7 @@ impl Tasks {
                 song: Box::new(imported.song),
                 format: imported.format,
                 journal: Ok(None),
+                disk: None,
             })
         }))
         .map(|result| result.map_err(|error| error.to_string()))
@@ -623,6 +648,7 @@ impl Tasks {
                         song: Box::new(imported.song),
                         format: imported.format,
                         journal: Ok(None),
+                        disk: None,
                     })
                 })) {
                     Ok(Ok(opened)) => Event::Opened {
@@ -1188,10 +1214,12 @@ impl Tasks {
                 )),
                 Err(error) => Err(SaveFailure::Other(error.to_string())),
             };
+            let disk = DiskStamp::at(&path);
             Event::Saved {
                 path,
                 revision,
                 result,
+                disk,
             }
         })
     }
@@ -1245,6 +1273,7 @@ impl Tasks {
                 path,
                 revision,
                 result,
+                disk: None,
             });
             repaint.request_repaint();
         });

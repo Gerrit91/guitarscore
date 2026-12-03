@@ -158,6 +158,12 @@ did not change. A dialog that cannot be shown (no portal, a panic in rfd) is an 
 longer a Cancel. Our one-dialog lock stays. rfd is now only theirs (XDG portal, no GTK
 fallback). Not used yet: `SaveFlow` and message boxes.
 
+**Done:** "changed on disk" before Save (2026-12-03, `craft-platform`'s `FileStamp`, the
+check PhotoCraft does): each tab keeps its file's stamp (length, times, inode) from before
+it was read and from its last save; Save compares it and, when another program changed the
+file, asks: Replace, Save as…, or Cancel. No watcher thread; a metadata-only change (Finder
+tags, permissions) does not count, and a missing file is simply written again.
+
 **Done:** `craft-keymap` (2026-12-03, `crates/gscore-edit/src/keymap.rs`, without its
 `egui` feature; `crates/gscore-app/src/keys.rs` reads egui's events into its `KeyInput`):
 chords in its text form (`Cmd+Z`, `Shift+G`), labels per platform (`⇧⌘Z` on macOS), the

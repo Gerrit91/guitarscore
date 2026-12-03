@@ -2223,6 +2223,7 @@ name = "gscore-app"
 version = "0.4.0"
 dependencies = [
  "craft-dialogs",
+ "craft-platform",
  "craft-settings",
  "crc32fast",
  "eframe",

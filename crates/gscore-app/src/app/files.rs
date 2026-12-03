@@ -38,6 +38,9 @@ pub(super) enum Dialog {
     Unsaved(Then),
     /// Saving to `path` would lose `details`; save anyway?
     Losses { path: PathBuf, details: Vec<String> },
+    /// Another program changed `path` since it was opened or saved here; replace it?
+    #[cfg(not(target_arch = "wasm32"))]
+    ChangedOnDisk { path: PathBuf },
     /// A document was not closed normally; restore it?
     Recover(Box<FoundSession>),
     /// The browser kept a copy of a song whose page went with unsaved edits; restore it?
@@ -225,6 +228,16 @@ impl GuitarScoreApp {
         self.after_save = then;
         if tab.document.saves_in_place() {
             let path = tab.document.path().to_path_buf();
+            // Another program (Guitar Pro, a sync folder) changed the file since it was
+            // opened or saved here: ask before overwriting it.
+            #[cfg(not(target_arch = "wasm32"))]
+            if tab
+                .disk
+                .is_some_and(|stamp| crate::tasks::changed_on_disk(&path, stamp))
+            {
+                self.dialog = Some(Dialog::ChangedOnDisk { path });
+                return;
+            }
             self.start_save(path, false, ctx);
         } else {
             self.save_as(ctx);
@@ -501,6 +514,9 @@ impl GuitarScoreApp {
                             ),
                         };
                         self.push_tab(document);
+                        if let Some(tab) = self.tabs.last_mut() {
+                            tab.disk = opened.disk;
+                        }
                         // Back to where the file was left last time (its cursor and
                         // selection), if the settings remember it.
                         self.restore_position(&recent);
@@ -590,6 +606,7 @@ impl GuitarScoreApp {
                     path,
                     revision,
                     result,
+                    disk,
                 } => match result {
                     Ok(message) => {
                         self.settings.last_file = Some(path.clone());
@@ -598,6 +615,7 @@ impl GuitarScoreApp {
                             && let Some(tab) = self.tabs.get_mut(index)
                         {
                             tab.document.mark_saved(path, revision);
+                            tab.disk = disk;
                         }
                         self.status = Some(message);
                         if let Some(then) = self.after_save.take() {
@@ -752,6 +770,8 @@ impl GuitarScoreApp {
         match dialog {
             Dialog::Unsaved(then) => self.unsaved_dialog(ctx, then),
             Dialog::Losses { path, details } => self.losses_dialog(ctx, path, &details),
+            #[cfg(not(target_arch = "wasm32"))]
+            Dialog::ChangedOnDisk { path } => self.changed_on_disk_dialog(ctx, path),
             Dialog::Recover(session) => self.recover_dialog(ctx, *session),
             #[cfg(target_arch = "wasm32")]
             Dialog::RecoverCopy(copy) => self.recover_copy_dialog(ctx, copy),
@@ -801,6 +821,57 @@ impl GuitarScoreApp {
                 // A cancelled or dismissed question about closing the window leaves it open;
                 // a fresh close asks again.
                 self.closing_window = false;
+            }
+            Reply::Open => {}
+        }
+    }
+
+    /// The file changed on disk since it was opened or saved here: replace it, save the
+    /// song elsewhere, or leave both alone.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn changed_on_disk_dialog(&mut self, ctx: &egui::Context, path: PathBuf) {
+        let name = path.file_name().map_or_else(
+            || path.display().to_string(),
+            |name| name.to_string_lossy().into_owned(),
+        );
+        let reply = alert(
+            ctx,
+            "File changed on disk",
+            AlertIcon::Warning,
+            &format!("“{name}” was changed by another program"),
+            |ui| {
+                ui.label(
+                    "It changed after you opened or last saved it here. Saving replaces \
+                     those changes with this song.",
+                );
+            },
+            &[
+                Answer {
+                    text: "Cancel",
+                    main: false,
+                },
+                Answer {
+                    text: "Replace",
+                    main: false,
+                },
+                Answer {
+                    text: "Save as…",
+                    main: true,
+                },
+            ],
+        );
+        match reply {
+            Reply::Answer(1) => {
+                self.dialog = None;
+                self.start_save(path, false, ctx);
+            }
+            Reply::Answer(2) => {
+                self.dialog = None;
+                self.save_as(ctx);
+            }
+            Reply::Answer(_) | Reply::Closed => {
+                self.dialog = None;
+                self.abandon_save();
             }
             Reply::Open => {}
         }
@@ -901,6 +972,49 @@ mod tests {
         // Without an open tab there is nothing to save.
         let app = app_with_tabs(0);
         assert_eq!(app.save_as_target(), None);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn saving_over_a_file_another_program_changed_asks_first() {
+        let ctx = egui::Context::default();
+        let dir = std::env::temp_dir().join(format!("gscore-changed-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("song.gp");
+        std::fs::write(&path, b"as opened").unwrap();
+        let mut app = app_with_tabs(0);
+        let song = gscore_model::testing::song(&[gscore_model::testing::GUITAR_6], 1).unwrap();
+        app.push_tab(Document::new(
+            path.clone(),
+            song,
+            gscore_session::FileFormat::Gp,
+        ));
+        app.tabs.last_mut().unwrap().disk = crate::tasks::DiskStamp::at(&path);
+
+        // Unchanged: the save starts at once.
+        app.save_song(&ctx);
+        assert!(app.dialog.is_none());
+        assert!(app.tasks.busy());
+        while app.tasks.busy() {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            app.handle_events(&ctx);
+        }
+        assert_eq!(app.saving_tab, None);
+        let saved = app.tabs.last().unwrap().disk;
+        assert_eq!(
+            saved,
+            crate::tasks::DiskStamp::at(&path),
+            "the save's stamp is kept"
+        );
+
+        // Another program writes the file: Save asks and writes nothing yet.
+        std::fs::write(&path, b"changed elsewhere, longer").unwrap();
+        app.save_song(&ctx);
+        assert!(matches!(app.dialog, Some(Dialog::ChangedOnDisk { .. })));
+        assert!(!app.tasks.busy());
+        assert_eq!(std::fs::read(&path).unwrap(), b"changed elsewhere, longer");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

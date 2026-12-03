@@ -51,6 +51,9 @@ pub(super) struct SongSound {
 pub(super) struct Tab {
     pub(super) id: TabId,
     pub(super) document: Document,
+    /// The document's file as it was when opened or last saved here, for the "changed on
+    /// disk" question before a save (`None`: not known, nothing is asked).
+    pub(super) disk: Option<crate::tasks::DiskStamp>,
     /// The shown track (0-based).
     pub(super) track: usize,
     /// The selected measure range in the song grid, if any.
@@ -171,6 +174,7 @@ impl Tab {
         Tab {
             id: TabId(id),
             document,
+            disk: None,
             track: 0,
             selection: None,
             grid_reveal: None,

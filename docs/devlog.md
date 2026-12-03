@@ -9102,3 +9102,12 @@ looking like a Cancel. The tone file read and write after a pick now run on the 
 (they are capped at a few hundred KB). `spawn_dialog` and `Event::DialogFailed` are gone.
 rfd comes only through craft-dialogs (XDG portal backend, no GTK fallback). Checked with
 craft-dialogs' override in a unit test; not yet tried on Windows or macOS.
+
+## 2026-12-03 — M26: ask before saving over a file changed on disk
+
+A tab now keeps its file's `craft_platform::watch::FileStamp`, taken before the open reads
+the file and after every save. Save compares it with the file on disk; if another program
+(Guitar Pro, a sync folder) wrote the file meanwhile, an in-app question offers Replace,
+Save as… or Cancel instead of overwriting it silently. Only content changes count (length,
+modification time, inode; not a Unix ctime-only change), and a deleted file is saved again
+without asking. Desktop only. Test: `saving_over_a_file_another_program_changed_asks_first`.

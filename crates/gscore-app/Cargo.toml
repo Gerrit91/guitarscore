@@ -68,6 +68,9 @@ gscore-layout = { path = "../gscore-layout", features = ["extra-music-fonts"] }
 # Cancel. Brings rfd with the XDG portal. Maintainer approval 2026-12-03; the craft-libs
 # commit the other craft crates use.
 craft-dialogs = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a" }
+# Platform services (M26), default features (comes with craft-dialogs): the file stamp for
+# "changed on disk" before a save.
+craft-platform = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a" }
 # The update check: one HTTPS request to GitHub's latest release (project decision
 # 2026-11-13). Blocking, run on a thread of its own; rustls (with ring) and Mozilla's root
 # certificates, no OpenSSL. No gzip: the answer is a few kilobytes.
