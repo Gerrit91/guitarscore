@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>YouTube practice check</title>
+<!--
+  M27 step 4 (YouTube), a test before building anything: how often do ads interrupt
+  practising with an embedded YouTube player, and how closely can the score follow it?
+
+  Serve it (YouTube refuses to play embeds opened as a file):
+      python3 -m http.server 8765 --bind 127.0.0.1 --directory docs/experiments
+  then open http://127.0.0.1:8765/youtube-check.html
+
+  Run it in the browsers in question:
+    A. a browser profile WITHOUT an ad blocker, not signed in to YouTube (the worst case);
+    B. the same, signed in with YouTube Premium (option 2, the desktop app);
+    C. your usual browser WITH uBlock Origin (option 1, the web version).
+  Press A whenever an ad shows (and A again when it is over); the page also guesses ads by
+  itself (the player plays, but the video's time stands still). "Copy report" puts the
+  result on the clipboard.
+-->
+<style>
+  :root { color-scheme: dark; --bg: #1f2125; --panel: #2a2d33; --line: #3a3e45; --text: #e6e6e6;
+          --weak: #9aa0a8; --accent: #4c9bf0; --bad: #e5534b; --good: #57ab5a; }
+  body { margin: 0; font: 14px/1.45 system-ui, sans-serif; background: var(--bg); color: var(--text); }
+  main { display: grid; grid-template-columns: minmax(480px, 1fr) 420px; gap: 16px; padding: 16px; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
+  h1 { font-size: 16px; margin: 0 0 8px; }
+  h2 { font-size: 13px; margin: 14px 0 6px; color: var(--weak); text-transform: uppercase; letter-spacing: .04em; }
+  label { display: inline-flex; gap: 6px; align-items: center; margin: 0 12px 6px 0; }
+  input[type=text] { width: 100%; box-sizing: border-box; }
+  input, button { font: inherit; background: var(--bg); color: var(--text); border: 1px solid var(--line);
+                  border-radius: 5px; padding: 4px 8px; }
+  input[type=number] { width: 70px; }
+  button { cursor: pointer; }
+  button.main { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.ad { background: var(--bad); border-color: var(--bad); color: #fff; }
+  #player { width: 100%; aspect-ratio: 16 / 9; background: #000; border-radius: 6px; }
+  .stats { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; }
+  .stats div:nth-child(odd) { color: var(--weak); }
+  #log { height: 300px; overflow: auto; font: 12px/1.4 ui-monospace, monospace; background: var(--bg);
+         border-radius: 5px; padding: 6px; white-space: pre-wrap; }
+  .hint { color: var(--weak); font-size: 12px; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 6px 0; }
+</style>
+</head>
+<body>
+<main>
+  <section>
+    <h1>YouTube practice check</h1>
+    <div id="player"></div>
+    <div class="row">
+      <button class="main" id="start">Start test</button>
+      <button id="jump">Jump somewhere</button>
+      <button class="ad" id="ad">Ad now (A)</button>
+      <button id="copy">Copy report</button>
+    </div>
+    <p class="hint">Start loads the video fresh (as opening a song would), plays the loop the
+      set number of times, then jumps around five times. Keep watching and press A at every
+      ad's start and end.</p>
+  </section>
+  <section>
+    <h2>Setup</h2>
+    <label style="display:block">Video (link or id)
+      <input type="text" id="video" placeholder="https://www.youtube.com/watch?v=…"></label>
+    <div class="row">
+      <label>Browser <input type="text" id="setup" style="width:220px"
+        placeholder="e.g. Chrome, no blocker, signed out"></label>
+    </div>
+    <div class="row">
+      <label>Loop from <input type="number" id="from" value="30" min="0"> s</label>
+      <label>to <input type="number" id="to" value="50" min="1"> s</label>
+      <label>passes <input type="number" id="passes" value="6" min="1" max="50"></label>
+    </div>
+    <h2>Result</h2>
+    <div class="stats">
+      <div>State</div><div id="state">–</div>
+      <div>Loads</div><div id="loads">0</div>
+      <div>Loop passes</div><div id="done">0</div>
+      <div>Jumps</div><div id="jumps">0</div>
+      <div>Ads marked (A)</div><div id="marked">0</div>
+      <div>Ads guessed</div><div id="guessed">0</div>
+      <div>Time lost to ads</div><div id="lost">0 s</div>
+      <div>Clock drift</div><div id="drift">–</div>
+    </div>
+    <p class="hint">Clock drift: how far the player's reported time strays from a steady clock
+      while it plays (median and worst, in milliseconds), the precision a score following
+      the video could have.</p>
+    <h2>Log</h2>
+    <div id="log"></div>
+  </section>
+</main>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const STATES = { "-1": "unstarted", 0: "ended", 1: "playing", 2: "paused", 3: "buffering", 5: "cued" };
+// The player plays (or says it buffers) but the video's time stands still this long: an ad.
+const STALL_SECONDS = 1.5;
+const t0 = performance.now();
+let player = null, ready = false;
+let run = null;            // the running test
+const stats = { loads: 0, done: 0, jumps: 0, marked: 0, guessed: 0, lost: 0 };
+let adMarkedSince = null;  // the A key's open ad
+let stall = null;          // { since, at } while the time stands still
+let guessedAd = false;
+const drifts = [];         // |reported - expected| in ms while playing steadily
+let anchor = null;         // { wall, time } of steady playback
+
+function now() { return (performance.now() - t0) / 1000; }
+function log(text) {
+  const line = `${now().toFixed(1).padStart(7)} s  ${text}\n`;
+  $("log").textContent += line;
+  $("log").scrollTop = $("log").scrollHeight;
+}
+function show() {
+  for (const key of ["loads", "done", "jumps", "marked", "guessed"]) $(key).textContent = stats[key];
+  $("lost").textContent = `${stats.lost.toFixed(1)} s`;
+  if (drifts.length > 10) {
+    const sorted = [...drifts].sort((a, b) => a - b);
+    $("drift").textContent = `${sorted[Math.floor(sorted.length / 2)].toFixed(0)} ms median, `
+      + `${sorted[Math.floor(sorted.length * 0.99)].toFixed(0)} ms worst (99 %)`;
+  }
+}
+function videoId(text) {
+  text = text.trim();
+  const match = text.match(/(?:v=|youtu\.be\/|embed\/|shorts\/)([\w-]{11})/);
+  return match ? match[1] : (/^[\w-]{11}$/.test(text) ? text : null);
+}
+
+// The IFrame API.
+const script = document.createElement("script");
+script.src = "https://www.youtube.com/iframe_api";
+document.head.append(script);
+window.onYouTubeIframeAPIReady = () => { log("player API loaded"); };
+
+function load(id) {
+  return new Promise((resolve) => {
+    if (player) player.destroy();
+    ready = false;
+    stats.loads++;
+    log(`loading ${id} (a fresh player, as opening a song)`);
+    player = new YT.Player("player", {
+      videoId: id,
+      playerVars: { playsinline: 1, rel: 0, start: Number($("from").value) },
+      events: {
+        onReady: () => { ready = true; log("ready"); resolve(); },
+        onStateChange: (event) => {
+          $("state").textContent = STATES[event.data] ?? event.data;
+          log(`state ${STATES[event.data] ?? event.data} at ${player.getCurrentTime().toFixed(2)} s`);
+          anchor = null;
+        },
+        onError: (event) => log(`ERROR ${event.data} (101/150: the uploader forbids embedding)`),
+      },
+    });
+    show();
+  });
+}
+
+function sleep(seconds) { return new Promise((r) => setTimeout(r, seconds * 1000)); }
+
+async function waitFor(test, seconds) {
+  const until = now() + seconds;
+  while (now() < until) { if (test()) return true; await sleep(0.1); }
+  return false;
+}
+
+async function startTest() {
+  const id = videoId($("video").value);
+  if (!id) { alert("Paste a YouTube link or video id first."); return; }
+  if (run) run.stop = true;
+  const me = run = { stop: false };
+  log(`--- test: ${$("setup").value || "(browser not described)"}`);
+  await load(id);
+  const from = Number($("from").value), to = Number($("to").value);
+  const passes = Number($("passes").value);
+  player.playVideo();
+  for (let pass = 0; pass < passes && !me.stop; pass++) {
+    // Wait for the loop's end (an ad holds the time back: the wait just gets longer).
+    await waitFor(() => me.stop || player.getCurrentTime() >= to, (to - from) * 4 + 120);
+    if (me.stop) return;
+    stats.done++;
+    log(`pass ${pass + 1} done, back to ${from} s`);
+    player.seekTo(from, true);
+    show();
+  }
+  for (let jump = 0; jump < 5 && !me.stop; jump++) {
+    await jumpSomewhere();
+    await sleep(8);
+  }
+  log("--- test done; press Copy report");
+  player.pauseVideo();
+}
+
+async function jumpSomewhere() {
+  if (!ready) return;
+  const length = player.getDuration() || 180;
+  const to = Math.random() * Math.max(10, length - 20);
+  stats.jumps++;
+  log(`jump to ${to.toFixed(1)} s`);
+  player.seekTo(to, true);
+  player.playVideo();
+  show();
+}
+
+// Every 100 ms: the guessed ads and the clock drift.
+setInterval(() => {
+  if (!ready || !player.getCurrentTime) return;
+  const state = player.getPlayerState();
+  const time = player.getCurrentTime();
+  const wall = now();
+  if (state === 1 || state === 3) {
+    if (!stall || Math.abs(time - stall.at) > 0.05) stall = { since: wall, at: time };
+    const stood = wall - stall.since;
+    if (stood > STALL_SECONDS && !guessedAd) {
+      guessedAd = true; stats.guessed++;
+      log(`AD? the player ${STATES[state]} but the time stands at ${time.toFixed(2)} s`);
+    }
+  } else {
+    stall = null;
+  }
+  if (guessedAd && stall && Math.abs(time - stall.at) > 0.05) {
+    const lost = wall - stall.since;
+    stats.lost += lost; guessedAd = false;
+    log(`ad over? the time moves again after ${lost.toFixed(1)} s`);
+  }
+  // Drift: while playing at rate r, the reported time should grow with the wall clock.
+  if (state === 1 && !guessedAd) {
+    const rate = player.getPlaybackRate() || 1;
+    if (!anchor) anchor = { wall, time };
+    else {
+      const expected = anchor.time + (wall - anchor.wall) * rate;
+      const off = Math.abs(time - expected) * 1000;
+      if (off > 500) anchor = null;  // a seek or a jump, not drift
+      else drifts.push(off);
+    }
+  } else {
+    anchor = null;
+  }
+  show();
+}, 100);
+
+function markAd() {
+  if (adMarkedSince === null) {
+    adMarkedSince = now(); stats.marked++;
+    log("AD marked (press A again when it is over)");
+  } else {
+    const lasted = now() - adMarkedSince;
+    log(`AD over (marked), ${lasted.toFixed(1)} s`);
+    adMarkedSince = null;
+  }
+  show();
+}
+
+function report() {
+  const lines = [
+    `YouTube practice check: ${$("setup").value || "(browser not described)"}`,
+    `video ${videoId($("video").value)}, loop ${$("from").value}–${$("to").value} s`,
+    `loads ${stats.loads}, passes ${stats.done}, jumps ${stats.jumps}`,
+    `ads marked ${stats.marked}, ads guessed ${stats.guessed}, time lost ${stats.lost.toFixed(1)} s`,
+    `clock drift ${$("drift").textContent}`,
+    "", "log:", $("log").textContent,
+  ];
+  return lines.join("\n");
+}
+
+$("start").onclick = startTest;
+$("jump").onclick = jumpSomewhere;
+$("ad").onclick = markAd;
+document.addEventListener("keydown", (event) => {
+  if (event.key.toLowerCase() === "a" && event.target.tagName !== "INPUT") markAd();
+});
+$("copy").onclick = async () => {
+  try { await navigator.clipboard.writeText(report()); log("report copied"); }
+  catch { log("the clipboard refused; select the log instead"); }
+};
+</script>
+</body>
+</html>
