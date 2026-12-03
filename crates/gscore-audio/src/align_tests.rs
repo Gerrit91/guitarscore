@@ -569,3 +569,50 @@ fn a_band_entering_is_placed_where_it_is_heard_though_the_tempo_drifts() {
         .unwrap();
     assert!(worst < 60_000, "{:?}", found.bars);
 }
+
+#[test]
+fn a_bar_placed_by_hand_does_not_move_the_bars_past_the_next_landmark() {
+    let sequence = band_entering();
+    let mut at = 1.5_f64;
+    let anchors: Vec<TickAnchor> = sequence
+        .measures
+        .iter()
+        .enumerate()
+        .map(|(index, span)| {
+            let anchor = TickAnchor {
+                tick: span.start,
+                media_micros: (at * 1e6) as u64,
+            };
+            at += if index < 12 { 2.0 * 1.12 } else { 2.0 * 0.94 };
+            anchor
+        })
+        .collect();
+    let warped = MediaSync::from_ticks(&sequence, &anchors)
+        .unwrap()
+        .synchronize(&sequence);
+    let samples = played_in_noise(&warped, &warped.tempo, at + 2.0, 0.1);
+    let without = align_recording(&sequence, &samples, 1, RATE, &never).unwrap();
+    // Bar 4 placed a little off: it stays there, and from the entry (bar 13) on nothing
+    // moves.
+    let placed = without.bars.iter().find(|bar| bar.0 == 3).unwrap().1 + 120_000;
+    let found = align_recording_near(
+        &sequence,
+        &samples,
+        1,
+        RATE,
+        &[(3, placed)],
+        Timing::Free,
+        &never,
+    )
+    .unwrap();
+    let bar = |bars: &[(usize, i64)], index: usize| bars.iter().find(|bar| bar.0 == index).copied();
+    assert!((bar(&found.bars, 3).unwrap().1 - placed).abs() <= 80_000);
+    for index in 12..24 {
+        assert_eq!(
+            bar(&found.bars, index),
+            bar(&without.bars, index),
+            "bar {}",
+            index + 1
+        );
+    }
+}

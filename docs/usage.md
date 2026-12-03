@@ -173,7 +173,9 @@ GuitarScore listens for the score's notes in the recording and pins every bar wh
 played (an intro before the song is fine). The moments that cannot be mistaken come
 first: where the band comes in after a quieter passage, or plays on after a stop, the tab
 and the recording are lined up exactly, and the bars in between are looked for from there
-(so a band without a click cannot drift far). **Sync Automatically** does it again. To correct
+(so a band without a click cannot drift far). **Sync Automatically** does it again; a
+bar you placed by hand changes only the bars up to the nearest such moment or other placed
+bar on each side, the rest stay where they were. To correct
 a bar, zoom in (Ctrl + mouse wheel over the waveform, or +) and drag its marker; it stays
 between its neighbours. Right-click the waveform to pin the cursor's bar there, or a marker
 to remove it. Bars you place by hand guide the next **Sync Automatically**: they stay

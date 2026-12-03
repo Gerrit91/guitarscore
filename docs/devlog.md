@@ -9025,3 +9025,11 @@ ringing; a faster fretted top is being tried on its own branch.
   drum stem half a beat early; with the landmarks the two reference songs match their
   references exactly, and the metal song keeps bar 80 on the crash with or without bars
   placed by hand.
+- Maintainer: correcting one marker and syncing again moved good bars far ahead, off the
+  landmarks. With a bar placed by hand, the whole song was searched again, near the line
+  through all guides, with a looser step penalty; one bar placed at the start moved bars
+  90 bars later by 0.24 s. Now a placed bar corrects its neighbourhood only: the sync runs
+  without the placed bars as well, and takes the guided bars only between each placed bar
+  and the anchors (landmarks, other placed bars) next to it; the anchors and everything
+  beyond keep the result without them. The landmarks are looked for along the first path
+  either way, so they are paired the same.

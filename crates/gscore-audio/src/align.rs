@@ -331,16 +331,75 @@ pub fn align_recording_near(
             space_between(sequence, &mut bars, &snapped);
         }
     }
+    // A bar placed by hand corrects its neighbourhood only: up to the nearest landmark or
+    // other placed bar on each side, the bars are where the search near it puts them;
+    // beyond, where they are without it (placing a bar must not move good bars far away).
+    if !placed.is_empty()
+        && let Ok(without) = align_recording_near(
+            sequence,
+            samples,
+            channels,
+            sample_rate,
+            &[],
+            timing,
+            cancel,
+        )
+    {
+        bars = near_placed(&bars, &without.bars, guides, placed);
+    }
     if bars.len() < 2 {
         return Err(AlignError::NoMatch);
     }
     Ok(AutoSync { bars, cost })
 }
 
+/// `guided` (the bars found near all `anchors`: the bars `placed` by hand and the
+/// landmarks) between each placed bar and the anchors next to it, `without` (found with
+/// no bar placed by hand) elsewhere; in order.
+fn near_placed(
+    guided: &[(usize, i64)],
+    without: &[(usize, i64)],
+    anchors: &[(usize, i64)],
+    placed: &[(usize, i64)],
+) -> Vec<(usize, i64)> {
+    let mut indices: Vec<usize> = anchors.iter().map(|anchor| anchor.0).collect();
+    indices.sort_unstable();
+    indices.dedup();
+    // Between the anchors next to each placed bar; the anchors themselves (landmarks) stay
+    // as they were.
+    let spans: Vec<(Option<usize>, Option<usize>)> = placed
+        .iter()
+        .map(|&(index, _)| {
+            let before = indices.iter().copied().filter(|i| *i < index).max();
+            let after = indices.iter().copied().filter(|i| *i > index).min();
+            (before, after)
+        })
+        .collect();
+    let near = |index: usize| {
+        placed.iter().any(|guide| guide.0 == index)
+            || spans.iter().any(|&(low, high)| {
+                low.is_none_or(|low| low < index) && high.is_none_or(|high| index < high)
+            })
+    };
+    let mut bars: Vec<(usize, i64)> = guided
+        .iter()
+        .copied()
+        .filter(|bar| near(bar.0))
+        .chain(without.iter().copied().filter(|bar| !near(bar.0)))
+        .collect();
+    bars.sort_by_key(|bar| bar.0);
+    let kept: Vec<(usize, i64)> = guided
+        .iter()
+        .copied()
+        .filter(|bar| placed.iter().any(|guide| guide.0 == bar.0))
+        .collect();
+    keep_guides(&mut bars, &kept);
+    bars
+}
+
 /// The bars the landmarks place (see [`landmarks`]): (index into `sequence.measures`,
 /// recording micros), none where `guides` (placed by hand) already place a bar. `free` is
-/// the first path, `ratio` the recording's tempo against `sequence` (as written); with
-/// bars placed by hand, they say where to look instead.
+/// the first path, `ratio` the recording's tempo against `sequence` (as written).
 fn landmark_guides(
     sequence: &Sequence,
     (mono, rate): (&[f32], f32),
@@ -364,11 +423,9 @@ fn landmark_guides(
         points
     };
     let placed = points(guides);
-    let path = if placed.is_empty() {
-        points(free)
-    } else {
-        placed.clone()
-    };
+    // Where to look: the first path, with or without bars placed by hand, so that placing
+    // one does not pair the landmarks anew far from it.
+    let path = points(free);
     let predict = |at: f64| {
         let after = path.partition_point(|point| point.0 <= at);
         match (
