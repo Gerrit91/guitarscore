@@ -38,6 +38,14 @@ pub enum BlockChoice {
     Chorus,
     /// The digital delay, free or synced to the tempo.
     Delay,
+    /// A noise gate.
+    Gate,
+    /// A tremolo.
+    Tremolo,
+    /// A phaser.
+    Phaser,
+    /// A flanger.
+    Flanger,
     /// A display of the signal reaching this place: it passes the sound unchanged.
     Spectrum,
     /// A CLAP plugin (M24, experimental): see [`PluginBlock`].
@@ -58,6 +66,10 @@ impl BlockChoice {
             BlockChoice::Eq => "EQ",
             BlockChoice::Chorus => "Chorus",
             BlockChoice::Delay => "Delay",
+            BlockChoice::Gate => "Gate",
+            BlockChoice::Tremolo => "Tremolo",
+            BlockChoice::Phaser => "Phaser",
+            BlockChoice::Flanger => "Flanger",
             BlockChoice::Spectrum => "Spectrum",
             BlockChoice::Plugin => "Plugin",
         }
@@ -600,6 +612,20 @@ pub struct BlockSetting {
     pub delay_note: DelayNoteSetting,
     pub delay_ms: f32,
     pub delay_feedback: f32,
+    /// A gate's threshold (dBFS) and release (ms).
+    pub gate_threshold_db: f32,
+    pub gate_release_ms: f32,
+    /// A tremolo's speed and depth.
+    pub tremolo_rate: f32,
+    pub tremolo_depth: f32,
+    /// A phaser's speed, sweep and feedback (its mix is `mix`).
+    pub phaser_rate: f32,
+    pub phaser_depth: f32,
+    pub phaser_feedback: f32,
+    /// A flanger's speed, sweep (ms) and feedback (its mix is `mix`).
+    pub flanger_rate: f32,
+    pub flanger_depth: f32,
+    pub flanger_feedback: f32,
     /// A Cab block's built-in response, played while no file is loaded.
     pub cabinet: CabinetSetting,
     /// A Plugin block's plugin and its settings (boxed: every other block is without).
@@ -701,6 +727,21 @@ impl BlockSetting {
                 let chorus = gscore_guitar::ChorusKnobs::default();
                 (chorus.mix, 0.0, 0.0, 0.0, 1.0)
             }
+            BlockChoice::Phaser => (
+                gscore_guitar::PhaserKnobs::default().mix,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+            ),
+            BlockChoice::Flanger => (
+                gscore_guitar::FlangerKnobs::default().mix,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+            ),
+            BlockChoice::Gate | BlockChoice::Tremolo => (1.0, 0.0, 0.0, 0.0, 1.0),
             BlockChoice::Delay => {
                 let delay = DelayKnobs::default();
                 (
@@ -776,6 +817,16 @@ impl BlockSetting {
             delay_note: DelayKnobs::default().note.into(),
             delay_ms: DelayKnobs::default().time_ms,
             delay_feedback: DelayKnobs::default().feedback,
+            gate_threshold_db: gscore_guitar::GateKnobs::default().threshold_db,
+            gate_release_ms: gscore_guitar::GateKnobs::default().release_ms,
+            tremolo_rate: gscore_guitar::TremoloKnobs::default().rate_hz,
+            tremolo_depth: gscore_guitar::TremoloKnobs::default().depth,
+            phaser_rate: gscore_guitar::PhaserKnobs::default().rate_hz,
+            phaser_depth: gscore_guitar::PhaserKnobs::default().depth,
+            phaser_feedback: gscore_guitar::PhaserKnobs::default().feedback,
+            flanger_rate: gscore_guitar::FlangerKnobs::default().rate_hz,
+            flanger_depth: gscore_guitar::FlangerKnobs::default().depth_ms,
+            flanger_feedback: gscore_guitar::FlangerKnobs::default().feedback,
             cabinet: CabinetSetting::default(),
             plugin: None,
         }
@@ -871,6 +922,26 @@ impl BlockSetting {
                 low_cut: self.low_cut,
                 high_cut: self.high_cut,
                 ping_pong: self.width,
+            },
+            gate: gscore_guitar::GateKnobs {
+                threshold_db: self.gate_threshold_db,
+                release_ms: self.gate_release_ms,
+            },
+            tremolo: gscore_guitar::TremoloKnobs {
+                rate_hz: self.tremolo_rate,
+                depth: self.tremolo_depth,
+            },
+            phaser: gscore_guitar::PhaserKnobs {
+                rate_hz: self.phaser_rate,
+                depth: self.phaser_depth,
+                feedback: self.phaser_feedback,
+                mix: self.mix,
+            },
+            flanger: gscore_guitar::FlangerKnobs {
+                rate_hz: self.flanger_rate,
+                depth_ms: self.flanger_depth,
+                feedback: self.flanger_feedback,
+                mix: self.mix,
             },
         }
         .sanitized()

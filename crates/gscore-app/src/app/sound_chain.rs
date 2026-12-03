@@ -314,6 +314,10 @@ fn box_text(block: &BlockSetting) -> (String, String) {
         },
         BlockChoice::Eq => "4 bands".to_owned(),
         BlockChoice::Chorus => "stereo".to_owned(),
+        BlockChoice::Gate => format!("{:.0} dB", block.gate_threshold_db),
+        BlockChoice::Tremolo => format!("{:.1} Hz", block.tremolo_rate),
+        BlockChoice::Phaser => format!("{:.2} Hz", block.phaser_rate),
+        BlockChoice::Flanger => format!("{:.2} Hz", block.flanger_rate),
         BlockChoice::Delay if block.delay_sync => block.delay_note.note().label().to_owned(),
         BlockChoice::Delay => format!("{:.0} ms", block.delay_ms),
         BlockChoice::Spectrum => "live".to_owned(),
@@ -1395,8 +1399,14 @@ fn menu_row(
 }
 
 /// What an empty place can hold: the block, the name its menu shows, and what it does.
-pub(super) fn block_choices() -> [(BlockChoice, &'static str, &'static str); 10] {
+pub(super) fn block_choices() -> [(BlockChoice, &'static str, &'static str); 14] {
     [
+        (
+            BlockChoice::Gate,
+            "Gate",
+            "A noise gate: it closes in the pauses so an amp's hiss and hum do not fill them. \
+             Put it first, or before the amp",
+        ),
         (
             BlockChoice::Drive,
             "Drive",
@@ -1425,6 +1435,21 @@ pub(super) fn block_choices() -> [(BlockChoice, &'static str, &'static str); 10]
             BlockChoice::Chorus,
             "Chorus",
             "A stereo chorus: two short delays swinging slowly, mixed under the dry sound",
+        ),
+        (
+            BlockChoice::Tremolo,
+            "Tremolo",
+            "A tremolo: the volume swells and dips at a steady rate, as an amp's tremolo does",
+        ),
+        (
+            BlockChoice::Phaser,
+            "Phaser",
+            "A phaser: notches sweep slowly through the sound, a soft swirl (stereo)",
+        ),
+        (
+            BlockChoice::Flanger,
+            "Flanger",
+            "A flanger: a very short delay sweeping up and down, the jet sound (stereo)",
         ),
         (
             BlockChoice::Delay,
@@ -2400,6 +2425,14 @@ pub(super) fn block_knobs(
             BlockChoice::Spectrum | BlockChoice::Eq => {}
             BlockChoice::Chorus => {
                 moved.changed |= super::amp_knobs::chorus_knobs(ui, block, all_wet);
+            }
+            BlockChoice::Gate => moved.changed |= super::amp_knobs::gate_knobs(ui, block),
+            BlockChoice::Tremolo => moved.changed |= super::amp_knobs::tremolo_knobs(ui, block),
+            BlockChoice::Phaser => {
+                moved.changed |= super::amp_knobs::phaser_knobs(ui, block, all_wet);
+            }
+            BlockChoice::Flanger => {
+                moved.changed |= super::amp_knobs::flanger_knobs(ui, block, all_wet);
             }
             BlockChoice::Delay => moved.changed |= super::delay_knobs::delay_knobs(ui, block),
             // A plugin's parameters have a view of their own (`plugin_view`).
