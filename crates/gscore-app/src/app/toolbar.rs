@@ -162,6 +162,7 @@ impl GuitarScoreApp {
                 .layout(Layout::left_to_right(Align::Center)),
             |ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
+                ui.set_row_height(row.height());
                 self.file_and_edit(ui);
                 self.panel_toggles(ui);
                 self.score_view_button(ui);
@@ -177,6 +178,9 @@ impl GuitarScoreApp {
                 .layout(Layout::right_to_left(Align::Center)),
             |ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
+                // The row's full height from the start: centred on a row that only grows
+                // with the framed transposition, the first buttons would sit higher.
+                ui.set_row_height(right_row.height());
                 if icons::toolbar_button(ui, Icon::Settings, "Settings", "Settings…").clicked() {
                     self.open_settings_window();
                 }

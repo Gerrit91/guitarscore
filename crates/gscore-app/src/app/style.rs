@@ -396,7 +396,7 @@ pub(crate) fn toolbar_group<R>(
     Frame::new()
         .fill(tokens.panel)
         .corner_radius(CornerRadius::same(6))
-        .inner_margin(Margin::symmetric(4, 2))
+        .inner_margin(Margin::symmetric(4, 1))
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
             ui.horizontal(add_contents).inner

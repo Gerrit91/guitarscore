@@ -647,7 +647,7 @@ fn files_that_cannot_be_opened_give_a_notice_not_a_crash() {
             harness.state().messages_open(),
             "an error opens the messages"
         );
-        harness.get_by_label("Close the messages");
+        harness.get_by_label("Close Notifications");
     }
 }
 
@@ -663,7 +663,7 @@ fn an_error_opens_the_messages_under_the_bell_and_stays_there() {
     assert!(harness.state().messages_open());
     harness.get_by_label_contains("Something went wrong");
     harness.snapshot("messages");
-    harness.get_by_label("Close the messages").click();
+    harness.get_by_label("Close Notifications").click();
     harness.run();
     assert!(!harness.state().messages_open());
     assert_eq!(
@@ -674,7 +674,7 @@ fn an_error_opens_the_messages_under_the_bell_and_stays_there() {
         "closed, the message is out of the way"
     );
     // The bell opens the list again; the message is still there.
-    harness.get_by_label("Messages").click();
+    harness.get_by_label("Notifications").click();
     harness.run();
     harness.get_by_label_contains("Something went wrong");
 }
@@ -4608,7 +4608,7 @@ fn the_mixer_sets_reverb_and_chorus_with_one_undo_per_drag() {
 fn dismissing_an_open_error_shows_the_empty_workspace() {
     let mut harness = app_with(Some(testdata("basic/README.md")));
     assert!(harness.state().notice().is_some());
-    harness.get_by_label("Close the messages").click();
+    harness.get_by_label("Close Notifications").click();
     settle(&mut harness);
     assert!(!harness.state().messages_open());
     harness.get_by_label("Open a song");

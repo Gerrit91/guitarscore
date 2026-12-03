@@ -17,8 +17,12 @@ use crate::Instant;
 
 /// How many messages are kept.
 pub(super) const MAX_MESSAGES: usize = 50;
-/// The list's width.
-const LIST_WIDTH: f32 = 380.0;
+/// The window's width.
+const LIST_WIDTH: f32 = 400.0;
+/// The least height of the window's body (an empty list or one message).
+const LIST_MIN_HEIGHT: f32 = 120.0;
+/// The window's title.
+const TITLE: &str = "Notifications";
 /// The list's id (an egui area).
 const LIST_ID: &str = "gscore_messages";
 
@@ -127,12 +131,12 @@ impl GuitarScoreApp {
     pub(super) fn bell(&mut self, ui: &mut egui::Ui) {
         let unread = self.inbox.unread();
         let tip = match unread {
-            0 if self.inbox.messages.is_empty() => "Messages: none yet".to_owned(),
-            0 => "Messages".to_owned(),
-            1 => "Messages: 1 new".to_owned(),
-            n => format!("Messages: {n} new"),
+            0 if self.inbox.messages.is_empty() => "Notifications: none yet".to_owned(),
+            0 => "Notifications".to_owned(),
+            1 => "Notifications: 1 new".to_owned(),
+            n => format!("Notifications: {n} new"),
         };
-        let response = icons::toggle_button(ui, Icon::Bell, "Messages", &tip, self.inbox.open);
+        let response = icons::toggle_button(ui, Icon::Bell, "Notifications", &tip, self.inbox.open);
         if response.clicked() {
             self.inbox.open = !self.inbox.open;
         }
@@ -172,8 +176,9 @@ impl GuitarScoreApp {
         }
     }
 
-    /// The list of messages under the bell, while it is open. A click outside it (but not
-    /// on the bell) or Escape closes it; seeing it marks the messages read.
+    /// The notifications window under the bell, while it is open: the shared title bar
+    /// and close button, the messages and a footer to clear them. A click outside it (but
+    /// not on the bell) or Escape closes it; seeing it marks the messages read.
     pub(super) fn message_list(&mut self, ctx: &egui::Context) {
         if !self.inbox.open {
             return;
@@ -189,6 +194,7 @@ impl GuitarScoreApp {
             .anchor
             .map_or(screen.top() + 8.0, |bell| bell.bottom() + 6.0);
         let left = (right - LIST_WIDTH).max(screen.left() + 8.0);
+        let tallest = (screen.bottom() - top - 120.0).clamp(LIST_MIN_HEIGHT, 520.0);
         let mut clear = false;
         let mut close = false;
         let mut chosen = None;
@@ -196,46 +202,60 @@ impl GuitarScoreApp {
             .order(egui::Order::Foreground)
             .fixed_pos(pos2(left, top))
             .show(ctx, |ui| {
-                egui::Frame::popup(ui.style()).show(ui, |ui| {
-                    ui.set_width(LIST_WIDTH - 16.0);
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new("Messages").strong());
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if icons::button(ui, Icon::WindowClose, "Close the messages", "Close")
-                                .clicked()
-                            {
-                                close = true;
-                            }
-                            if !self.inbox.messages.is_empty()
-                                && ui
-                                    .small_button("Clear")
-                                    .on_hover_text("Forget them all")
-                                    .clicked()
-                            {
-                                clear = true;
-                            }
-                        });
-                    });
-                    ui.separator();
-                    if self.inbox.messages.is_empty() {
-                        ui.label(RichText::new("No messages.").weak());
-                        return;
-                    }
-                    // Inside a floating area the scroll area would take only its least
-                    // height; it gets its full height once the messages need scrolling.
-                    let tallest = (screen.height() * 0.6).max(160.0);
-                    egui::ScrollArea::vertical()
-                        .max_height(tallest)
-                        .min_scrolled_height(tallest)
-                        .show(ui, |ui| {
-                            let now = Instant::now();
-                            for message in self.inbox.messages() {
-                                if let Some(action) = message_row(ui, message, now) {
-                                    chosen = Some(action);
+                style::window_frame(ui.ctx())
+                    .corner_radius(6)
+                    .shadow(ui.visuals().popup_shadow)
+                    .show(ui, |ui| {
+                        ui.set_width(LIST_WIDTH);
+                        if style::window_title_bar(ui, TITLE, &mut None) {
+                            close = true;
+                        }
+                        egui::Frame::new()
+                            .inner_margin(egui::Margin::symmetric(14, 10))
+                            .show(ui, |ui| {
+                                ui.set_min_height(LIST_MIN_HEIGHT);
+                                if self.inbox.messages.is_empty() {
+                                    ui.centered_and_justified(|ui| {
+                                        ui.label(RichText::new("No notifications").weak());
+                                    });
+                                    return;
                                 }
-                            }
-                        });
-                });
+                                // Inside a floating area the scroll area would take only its
+                                // least height; it gets its full height once it scrolls.
+                                egui::ScrollArea::vertical()
+                                    .max_height(tallest)
+                                    .min_scrolled_height(tallest)
+                                    .auto_shrink([false, true])
+                                    .show(ui, |ui| {
+                                        let now = Instant::now();
+                                        let count = self.inbox.messages.len();
+                                        for (index, message) in self.inbox.messages().enumerate() {
+                                            if let Some(action) = message_row(ui, message, now) {
+                                                chosen = Some(action);
+                                            }
+                                            if index + 1 < count {
+                                                ui.separator();
+                                            }
+                                        }
+                                    });
+                            });
+                        if !self.inbox.messages.is_empty() {
+                            ui.add(egui::Separator::default().spacing(0.0));
+                            egui::Frame::new()
+                                .inner_margin(egui::Margin::symmetric(14, 6))
+                                .show(ui, |ui| {
+                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                        if ui
+                                            .button("Clear all")
+                                            .on_hover_text("Forget every notification")
+                                            .clicked()
+                                        {
+                                            clear = true;
+                                        }
+                                    });
+                                });
+                        }
+                    });
             });
         if clear {
             self.inbox.messages.clear();
@@ -294,7 +314,6 @@ fn message_row(ui: &mut egui::Ui, message: &Message, now: Instant) -> Option<Mes
             });
         });
     });
-    ui.add_space(4.0);
     chosen
 }
 

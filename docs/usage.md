@@ -231,10 +231,10 @@ again.
 
 ## Messages
 
-The bell left of the settings collects what GuitarScore has to say. Errors and warnings
+The bell left of the settings (Notifications) collects what GuitarScore has to say. Errors and warnings
 (a file that cannot be read, a save that failed) open its list by themselves; results (the
 bars a sync placed) and a newer release found by the daily check only put a count on the
-bell, red when an error is among them. The list keeps the last 50; Clear forgets them.
+bell, red when an error is among them. The list keeps the last 50; Clear all forgets them.
 
 ## Log and crash reports (desktop)
 
