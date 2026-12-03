@@ -7,6 +7,10 @@
 //! or newer block never stops a song from opening. A payload that does not parse at all
 //! means no linked media.
 
+// The browser build has no media playback (M27 is desktop only): a song keeps its media
+// state as the opaque string it is saved as, so the helpers below are never called there.
+#![cfg_attr(target_arch = "wasm32", allow(dead_code))]
+
 use gscore_model::{BeatIndex, MeasureIndex, Song};
 use gscore_play::{MAX_MEDIA_MICROS, MAX_SYNC_POINTS, SyncPoint};
 

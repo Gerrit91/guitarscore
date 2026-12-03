@@ -1338,10 +1338,13 @@ impl GuitarScoreApp {
         let from = started.unwrap_or_else(|| document.editor().cursor().position());
         let fresh = self.playback.state() == PlayState::Stopped;
         // A place clicked on the recording's waveform plays from exactly there (the cursor
-        // is only the nearest beat to it).
+        // is only the nearest beat to it). The browser has no strip to click.
+        #[cfg(not(target_arch = "wasm32"))]
         let clicked = self
             .clicked_tick()
             .filter(|_| started.is_none() && self.playback.state() != PlayState::Playing);
+        #[cfg(target_arch = "wasm32")]
+        let clicked = None;
         self.playback.set_exact_start(clicked);
         let result = self.playback.play_pause(document.song(), Some(from));
         self.playback.set_exact_start(None);

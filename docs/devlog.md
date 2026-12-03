@@ -9248,3 +9248,19 @@ is no longer dependency-free: the `fetch` feature brings craft-atomic, flate2, s
 unicode-normalization, which is a build tool's cost, not the app's. `cargo test -p xtask`
 (15 tests) passes. Not taken: craft-xtask's layer check, which has no policy table for our
 extra rules (restricted crates, `std::fs` in the core crates, wasm).
+
+## 2026-12-03 — the browser build compiles and passes its smoke test again
+
+`cargo xtask web --smoke` failed on `main` and on this branch: the M27 work left three
+desktop-only pieces used by code that compiles for wasm. `tasks.rs` re-exported
+`recording::HandPlaced` ungated; `editing.rs` called `clicked_tick()` (the sync strip's
+clicked place); the grid called `master_wave()`. The strip and its recording do not exist in
+the browser (M27 is desktop only), so: the re-export is native-only, the clicked place is
+`None` there, and the grid has an empty `MasterWave` type and draws no wave (`master_wave`
+delegates to `master_wave_desktop`). `app/media.rs` allows dead code on wasm (the song keeps
+its media state as the opaque string it is saved as; the parsing helpers are never called).
+The stripe panel and `sync_recording` were already gated. Verified end to end: wasm 14.23 MiB
+raw (5.05 MiB gzip, 3.55 MiB brotli), the SoundFont loads, Space plays and stops, the crash
+screen and the next visit's restore work, a new build takes over, and the worklet sounds.
+Five older wasm-only dead-code warnings remain (plugin list, update question, export
+followers, plugin folders) and are left for now.
