@@ -121,6 +121,14 @@ pub(crate) enum Icon {
     Mute,
     /// Solo (headphones).
     Solo,
+    /// A recording heard (a waveform).
+    Waveform,
+    /// The song's own tracks heard (an eighth note).
+    SongNote,
+    /// Play along with the linked recording (two chain links).
+    Link,
+    /// Sync the bars to the recording by ear (bar markers dropped onto a waveform).
+    AutoSync,
 }
 
 /// The size of the compact icon buttons in the panels and the toolbar.
@@ -1220,6 +1228,80 @@ pub(crate) fn paint(painter: &Painter, rect: Rect, color: Color32, icon: Icon) {
                 [pos2(near, center.y + arm), pos2(far, center.y - arm)],
                 stroke,
             );
+        }
+        Icon::Waveform => {
+            // A recording's waveform: bars of different heights about a middle line.
+            let heights = [0.18, 0.42, 0.7, 0.36, 0.86, 0.52, 0.24, 0.6, 0.3];
+            let step = size * 0.9 / heights.len() as f32;
+            for (index, height) in heights.iter().enumerate() {
+                let x = center.x - size * 0.45 + step * (index as f32 + 0.5);
+                let half = size * 0.5 * height;
+                painter.line_segment([pos2(x, center.y - half), pos2(x, center.y + half)], stroke);
+            }
+        }
+        Icon::SongNote => {
+            // An eighth note: a filled head, a stem and a flag.
+            let head = center + vec2(-size * 0.14, size * 0.26);
+            painter.add(egui::epaint::EllipseShape::filled(
+                head,
+                vec2(size * 0.17, size * 0.13),
+                color,
+            ));
+            let foot = head + vec2(size * 0.15, -size * 0.02);
+            let top = pos2(foot.x, center.y - size * 0.44);
+            painter.line_segment([foot, top], stroke);
+            painter.add(egui::epaint::QuadraticBezierShape::from_points_stroke(
+                [
+                    top,
+                    top + vec2(size * 0.3, size * 0.12),
+                    top + vec2(size * 0.2, size * 0.4),
+                ],
+                false,
+                Color32::TRANSPARENT,
+                stroke,
+            ));
+        }
+        Icon::Link => {
+            // Two rounded links, overlapping on the diagonal.
+            let link = vec2(size * 0.52, size * 0.28);
+            for offset in [
+                vec2(-size * 0.17, size * 0.0),
+                vec2(size * 0.17, size * 0.0),
+            ] {
+                let rect = Rect::from_center_size(center + offset, link);
+                painter.rect_stroke(rect, size * 0.14, stroke, egui::StrokeKind::Middle);
+            }
+        }
+        Icon::AutoSync => {
+            // A flat wave along the bottom and two bar markers (a line with a head) on it.
+            let base = center.y + size * 0.24;
+            let wave: Vec<Pos2> = (0..=24)
+                .map(|step| {
+                    let share = step as f32 / 24.0;
+                    let x = center.x - size * 0.46 + size * 0.92 * share;
+                    pos2(
+                        x,
+                        base - size * 0.1 * (share * 4.0 * std::f32::consts::TAU).sin(),
+                    )
+                })
+                .collect();
+            painter.add(Shape::line(wave, stroke));
+            for x in [center.x - size * 0.2, center.x + size * 0.24] {
+                let top = center.y - size * 0.42;
+                painter.line_segment(
+                    [pos2(x, top + size * 0.14), pos2(x, base + size * 0.14)],
+                    stroke,
+                );
+                painter.add(Shape::convex_polygon(
+                    vec![
+                        pos2(x - size * 0.1, top),
+                        pos2(x + size * 0.1, top),
+                        pos2(x, top + size * 0.16),
+                    ],
+                    color,
+                    Stroke::NONE,
+                ));
+            }
         }
         Icon::Solo => {
             // Headphones: the band over the top and a cup at each end.

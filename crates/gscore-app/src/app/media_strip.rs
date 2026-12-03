@@ -26,15 +26,20 @@ use gscore_play::{PlayState, Sequence, SyncPoint, resolve_point};
 use std::sync::Arc;
 
 use super::GuitarScoreApp;
+use super::icons::{self, Icon};
 use super::media::{MAX_LEAD_MICROS, MediaPoint, MediaState};
 use super::media_marks::{self, Mark, MarkKey};
 use super::style;
 use super::tab::TabId;
 
-/// The strip's height: its controls and the waveform.
-pub(super) const STRIP_HEIGHT: f32 = 96.0;
-/// The waveform's height.
+/// The strip's height at first (and its least): its controls and the waveform.
+pub(super) const STRIP_HEIGHT: f32 = 104.0;
+/// The tallest the strip is dragged.
+pub(super) const STRIP_MAX_HEIGHT: f32 = 420.0;
+/// The waveform's least height.
 const WAVE_HEIGHT: f32 = 56.0;
+/// Room under the waveform for its scroll bar.
+const SCROLL_BAR_ROOM: f32 = 10.0;
 /// How close (in points) the pointer must be to a marker to take it.
 const MARKER_GRAB: f32 = 6.0;
 /// The closest zoom, in points per second of the recording.
@@ -299,36 +304,39 @@ impl GuitarScoreApp {
                 "The recording the song plays along with (File › Unlink the Recording takes \
                  it away)",
             );
-            let mut enabled = state.enabled;
-            if ui
-                .checkbox(&mut enabled, "Play along")
-                .on_hover_text("Off: the song plays at its own tempo, without the recording")
-                .changed()
+            if icons::toggle_button(
+                ui,
+                Icon::Link,
+                "Play along",
+                "Play along with the recording: the song follows its time. Off: the song \
+                 plays at its own tempo, without the recording",
+                state.enabled,
+            )
+            .clicked()
             {
                 actions.push(Action::Write(MediaState {
-                    enabled,
+                    enabled: !state.enabled,
                     ..state.clone()
                 }));
             }
             // Either the recording or the song is heard; the song keeps the recording's
             // time either way.
             ui.add_enabled_ui(state.enabled, |ui| {
-                for (muted, label, hint) in [
+                for (muted, icon, label, hint) in [
                     (
                         false,
-                        "Recording",
+                        Icon::Waveform,
+                        "Hear the recording",
                         "Hear the recording; the song's tracks are silent",
                     ),
                     (
                         true,
-                        "Song",
+                        Icon::SongNote,
+                        "Hear the song",
                         "Hear the song's tracks at the recording's time; the recording is silent",
                     ),
                 ] {
-                    if ui
-                        .selectable_label(state.muted == muted, label)
-                        .on_hover_text(hint)
-                        .clicked()
+                    if icons::toggle_button(ui, icon, label, hint, state.muted == muted).clicked()
                         && state.muted != muted
                     {
                         actions.push(Action::Write(MediaState {
@@ -364,46 +372,53 @@ impl GuitarScoreApp {
             ui.separator();
             let syncing = self.syncing();
             let can_sync = self.loaded_recording().is_some() && !syncing;
-            if ui
-                .add_enabled(
-                    can_sync,
-                    egui::Button::new(if syncing {
-                        "Syncing…"
-                    } else {
-                        "Sync Automatically"
-                    }),
-                )
-                .on_hover_text(
-                    "Listen to the recording and place the song's bars where they are played \
-                     (done by itself when a recording is linked; one undo step)",
-                )
-                .clicked()
-            {
+            let sync = ui
+                .add_enabled_ui(can_sync, |ui| {
+                    icons::toolbar_button(
+                        ui,
+                        Icon::AutoSync,
+                        "Sync Automatically",
+                        "Sync automatically: listen to the recording and place the song's bars \
+                         where they are played (done by itself when a recording is linked; \
+                         one undo step)",
+                    )
+                })
+                .inner;
+            if sync.clicked() {
                 actions.push(Action::AutoSync);
             }
-            let mut steady = state.steady;
-            if ui
-                .checkbox(&mut steady, "Steady tempo")
-                .on_hover_text(
-                    "The band played to a click: Sync Automatically spaces the bars between \
-                     the ones you placed evenly, by the written tempo. Off: they go where the \
-                     music puts them (a band without a click speeds up and slows down)",
-                )
-                .changed()
+            if syncing {
+                ui.add(egui::Spinner::new().size(14.0))
+                    .on_hover_text("Listening to the recording…");
+            }
+            if icons::toggle_button(
+                ui,
+                Icon::Metronome,
+                "Steady tempo",
+                "Steady tempo: the band played to a click, so Sync Automatically spaces the \
+                 bars between the ones you placed evenly, by the written tempo. Off: they go \
+                 where the music puts them (a band without a click speeds up and slows down)",
+                state.steady,
+            )
+            .clicked()
             {
                 actions.push(Action::Write(MediaState {
-                    steady,
+                    steady: !state.steady,
                     ..state.clone()
                 }));
             }
-            if ui
-                .add_enabled(
-                    !state.points.is_empty(),
-                    egui::Button::new("Clear Sync Points"),
-                )
-                .on_hover_text("The song plays at its own tempo from the recording's start")
-                .clicked()
-            {
+            let clear = ui
+                .add_enabled_ui(!state.points.is_empty(), |ui| {
+                    icons::toolbar_button(
+                        ui,
+                        Icon::Delete,
+                        "Clear Sync Points",
+                        "Clear the sync points: the song plays at its own tempo from the \
+                         recording's start",
+                    )
+                })
+                .inner;
+            if clear.clicked() {
                 actions.push(Action::Write(MediaState {
                     points: Vec::new(),
                     ..state.clone()
@@ -423,11 +438,12 @@ impl GuitarScoreApp {
                     );
                 }
                 let zoom = &mut self.recording.view.zoom;
-                if ui
-                    .add_enabled(*zoom < MAX_ZOOM, egui::Button::new("+"))
-                    .on_hover_text("Zoom in")
-                    .clicked()
-                {
+                let zoom_in = ui
+                    .add_enabled_ui(*zoom < MAX_ZOOM, |ui| {
+                        icons::toolbar_button(ui, Icon::ZoomIn, "Zoom the waveform in", "Zoom in")
+                    })
+                    .inner;
+                if zoom_in.clicked() {
                     // From fitting, the first step is relative to the fitting zoom (drawn
                     // below); a mark of -1 says so.
                     *zoom = if *zoom == 0.0 {
@@ -436,28 +452,42 @@ impl GuitarScoreApp {
                         (*zoom * ZOOM_STEP).min(MAX_ZOOM)
                     };
                 }
-                if ui
-                    .add_enabled(*zoom != 0.0, egui::Button::new("Fit"))
-                    .on_hover_text("Show the whole recording")
-                    .clicked()
-                {
+                let zoomed = *zoom != 0.0;
+                let fit = ui
+                    .add_enabled_ui(zoomed, |ui| {
+                        icons::toolbar_button(
+                            ui,
+                            Icon::FitWidth,
+                            "Fit the waveform",
+                            "Show the whole recording",
+                        )
+                    })
+                    .inner;
+                if fit.clicked() {
                     *zoom = 0.0;
                 }
-                if ui
-                    .add_enabled(*zoom != 0.0, egui::Button::new("−"))
-                    .on_hover_text("Zoom out")
-                    .clicked()
-                {
+                let zoom_out = ui
+                    .add_enabled_ui(zoomed, |ui| {
+                        icons::toolbar_button(
+                            ui,
+                            Icon::ZoomOut,
+                            "Zoom the waveform out",
+                            "Zoom out",
+                        )
+                    })
+                    .inner;
+                if zoom_out.clicked() {
                     *zoom = -(*zoom / ZOOM_STEP);
                 }
             });
         });
 
-        // The waveform.
+        // The waveform, as tall as the strip was dragged.
+        let wave_height = (ui.available_height() - SCROLL_BAR_ROOM).max(WAVE_HEIGHT);
         match self.loaded_recording().cloned() {
             None => {
                 let (rect, _) =
-                    ui.allocate_exact_size(vec2(ui.available_width(), WAVE_HEIGHT), Sense::hover());
+                    ui.allocate_exact_size(vec2(ui.available_width(), wave_height), Sense::hover());
                 ui.painter().rect_filled(rect, 2.0, tokens.grid_line);
                 let (text, relink) = match &self.recording.error {
                     Some(error) => (error.clone(), true),
@@ -512,7 +542,7 @@ impl GuitarScoreApp {
                 let scrolled = view.scrolled;
                 let shown = area.show(ui, |ui| {
                     let (rect, response) =
-                        ui.allocate_exact_size(vec2(width, WAVE_HEIGHT), Sense::click_and_drag());
+                        ui.allocate_exact_size(vec2(width, wave_height), Sense::click_and_drag());
                     // Recording time (negative before its start) and back.
                     let x_of = |micros: i64| rect.left() + (micros + pre) as f32 / 1e6 * scale;
                     let micros_of = |x: f32| {

@@ -36,12 +36,12 @@ pub(super) fn header(
         } else {
             (Icon::Mixer, "Mixer view", "Show the mixer")
         };
-        if icons::button(ui, icon, label, tip).clicked() {
+        if icons::toolbar_button(ui, icon, label, tip).clicked() {
             actions.push(GridAction::ToggleMixer);
         }
     });
     bar.scope_builder(egui::UiBuilder::new().max_rect(button_at(1.0)), |ui| {
-        if icons::button(
+        if icons::toolbar_button(
             ui,
             Icon::Add,
             "New track",
@@ -54,7 +54,7 @@ pub(super) fn header(
     });
     bar.scope_builder(egui::UiBuilder::new().max_rect(button_at(2.0)), |ui| {
         ui.add_enabled_ui(rows.len() > 1, |ui| {
-            if icons::button(
+            if icons::toolbar_button(
                 ui,
                 Icon::Delete,
                 "Delete the shown track",
@@ -73,7 +73,8 @@ pub(super) fn header(
     });
     bar.scope_builder(egui::UiBuilder::new().max_rect(button_at(3.0)), |ui| {
         ui.add_enabled_ui(shown > 0 && shown < rows.len(), |ui| {
-            if icons::button(ui, Icon::MoveUp, "Move track up", "Move the shown track up").clicked()
+            if icons::toolbar_button(ui, Icon::MoveUp, "Move track up", "Move the shown track up")
+                .clicked()
             {
                 let to = shown.saturating_sub(1);
                 actions.push(GridAction::CommandShowing {
@@ -88,7 +89,7 @@ pub(super) fn header(
     });
     bar.scope_builder(egui::UiBuilder::new().max_rect(button_at(4.0)), |ui| {
         ui.add_enabled_ui(after < rows.len(), |ui| {
-            if icons::button(
+            if icons::toolbar_button(
                 ui,
                 Icon::MoveDown,
                 "Move track down",
@@ -125,7 +126,7 @@ pub(super) fn header(
                 let step = crate::state::GRID_ZOOM_STEP;
                 let (min, max) = crate::state::GRID_ZOOM_RANGE;
                 ui.add_enabled_ui(view.zoom > min, |ui| {
-                    if icons::button(
+                    if icons::toolbar_button(
                         ui,
                         Icon::ZoomOut,
                         "Zoom the grid out",
@@ -151,7 +152,7 @@ pub(super) fn header(
                     actions.push(GridAction::SetGridZoom(1.0));
                 }
                 ui.add_enabled_ui(view.zoom < max, |ui| {
-                    if icons::button(
+                    if icons::toolbar_button(
                         ui,
                         Icon::ZoomIn,
                         "Zoom the grid in",

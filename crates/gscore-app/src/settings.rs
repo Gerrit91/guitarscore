@@ -883,6 +883,8 @@ pub struct Settings {
     pub grid_height_chosen: Option<f32>,
     /// Height the mixer view was dragged to; `None` uses its default.
     pub mixer_height_chosen: Option<f32>,
+    /// Height the recording's sync strip was dragged to; `None` uses its default.
+    pub sync_strip_height_chosen: Option<f32>,
     /// Width of the track panel, as last dragged.
     pub track_panel_width: Option<f32>,
     /// Width of the edit palette, as last dragged.
@@ -1052,6 +1054,7 @@ impl Default for Settings {
             grid_track_column: crate::state::GRID_TRACK_COLUMN,
             grid_height_chosen: None,
             mixer_height_chosen: None,
+            sync_strip_height_chosen: None,
             track_panel_width: None,
             edit_panel_width: None,
             window: None,
@@ -1266,6 +1269,11 @@ impl Settings {
             && !(height.is_finite() && height > 0.0)
         {
             self.mixer_height_chosen = None;
+        }
+        if let Some(height) = self.sync_strip_height_chosen
+            && !(height.is_finite() && height > 0.0)
+        {
+            self.sync_strip_height_chosen = None;
         }
         if let Some(width) = self.track_panel_width
             && !(width.is_finite() && width > 0.0)

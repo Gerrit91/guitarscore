@@ -419,7 +419,7 @@ fn a_marker_held_at_the_edge_scrolls_the_zoomed_waveform() {
     let (mut harness, dir) = linked(false);
     // Zoomed in about five seconds to the view: bar 5 (8.5 s) is out of sight.
     for _ in 0..3 {
-        harness.get_by_label("+").click();
+        harness.get_by_label("Zoom the waveform in").click();
         harness.run_steps(2);
     }
     let y = 560.0;

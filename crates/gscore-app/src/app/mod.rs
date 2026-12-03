@@ -345,6 +345,7 @@ fn one_side_panel(narrow: bool, shown: (bool, bool), seen: (bool, bool)) -> (boo
 struct PanelSizes {
     grid: Option<f32>,
     mixer: Option<f32>,
+    strip: Option<f32>,
     track_panel: Option<f32>,
     edit_panel: Option<f32>,
 }
@@ -413,6 +414,7 @@ impl GuitarScoreApp {
         let panel_sizes = PanelSizes {
             grid: settings.grid_height_chosen,
             mixer: settings.mixer_height_chosen,
+            strip: settings.sync_strip_height_chosen,
             track_panel: settings.track_panel_width,
             edit_panel: settings.edit_panel_width,
         };
@@ -611,6 +613,7 @@ impl GuitarScoreApp {
         settings.update_from_view(&self.view);
         settings.grid_height_chosen = self.panel_sizes.grid;
         settings.mixer_height_chosen = self.panel_sizes.mixer;
+        settings.sync_strip_height_chosen = self.panel_sizes.strip;
         settings.track_panel_width = self.panel_sizes.track_panel;
         settings.edit_panel_width = self.panel_sizes.edit_panel;
         settings.window = self.last_window;
@@ -1076,15 +1079,28 @@ impl GuitarScoreApp {
         }
         // The sync strip, above the grid, while the song links a recording (M27).
         if self.shows_media_strip() {
-            egui::Panel::bottom("media_strip")
-                .resizable(false)
-                .exact_size(media_strip::STRIP_HEIGHT)
+            // Its top edge drags it taller, for a larger waveform; the height is kept.
+            let default = media_strip::STRIP_HEIGHT;
+            let panel = egui::Panel::bottom("media_strip")
+                .resizable(true)
+                .min_size(default)
+                .max_size(media_strip::STRIP_MAX_HEIGHT)
+                .default_size(self.panel_sizes.strip.unwrap_or(default))
                 .frame(style::panel_frame(&ctx))
                 .show(ui, |ui| {
                     egui::Frame::new()
-                        .inner_margin(egui::Margin::symmetric(8, 4))
+                        .inner_margin(egui::Margin {
+                            left: 8,
+                            right: 8,
+                            top: 8,
+                            bottom: 4,
+                        })
                         .show(ui, |ui| self.media_strip(ui));
                 });
+            let height = panel.response.rect.height();
+            if self.panel_sizes.strip.is_some() || (height - default).abs() > 1.0 {
+                self.panel_sizes.strip = Some(height);
+            }
         }
         if self.notice.is_some() {
             egui::Panel::top("notice").show(ui, |ui| self.notice_bar(ui));
