@@ -588,21 +588,13 @@ fn shift_up_and_down_ask_the_page_for_the_neighbouring_line() {
     // The lines are the layout's: the editor hands the move to the app, which answers
     // with the beat it found there.
     let keymap = Keymap::default();
-    let shift = |key| {
-        gscore_edit::KeyCombo::new(
-            gscore_edit::Key::Named(key),
-            gscore_edit::Modifiers {
-                shift: true,
-                ..gscore_edit::Modifiers::default()
-            },
-        )
-    };
+    let chord = |text| gscore_edit::Chord::parse(text).unwrap();
     assert_eq!(
-        keymap.action(shift(gscore_edit::NamedKey::Down)),
+        keymap.action(&chord("Shift+Down")),
         Some(Action::Plain(ActionId::SelectLineDown))
     );
     assert_eq!(
-        keymap.action(shift(gscore_edit::NamedKey::Up)),
+        keymap.action(&chord("Shift+Up")),
         Some(Action::Plain(ActionId::SelectLineUp))
     );
     let mut e = editor(4);

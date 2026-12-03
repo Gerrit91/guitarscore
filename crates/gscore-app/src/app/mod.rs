@@ -669,7 +669,6 @@ impl GuitarScoreApp {
                     .is_some_and(|name| crate::song_store::is_kept(&name.to_string_lossy()))
             });
             settings.window = None;
-            settings.keymap_path = None;
             settings.soundfont_path = None;
         }
         settings

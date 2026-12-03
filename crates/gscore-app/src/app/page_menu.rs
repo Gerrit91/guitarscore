@@ -219,7 +219,7 @@ impl Menu<'_> {
             .keymap
             .keys_for(action)
             .iter()
-            .map(ToString::to_string)
+            .map(|chord| self.keymap.label(chord))
             .collect();
         let button = match action_is_on(action, self.snapshot) {
             Some(on) => egui::Button::selectable(on, label),

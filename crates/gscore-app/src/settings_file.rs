@@ -65,11 +65,16 @@ fn merge_rule(path: &[&str]) -> MergeRule {
     }
 }
 
-/// The old settings file, imported when there is no `config.toml` yet.
+/// The old settings file and keymap file, imported when there is no `config.toml` yet.
 #[cfg(not(target_arch = "wasm32"))]
 fn legacy_paths(dir: Option<&std::path::Path>) -> Vec<PathBuf> {
-    dir.map(|dir| vec![dir.join(gscore_session::LEGACY_SETTINGS_FILE)])
-        .unwrap_or_default()
+    dir.map(|dir| {
+        vec![
+            dir.join(gscore_session::LEGACY_SETTINGS_FILE),
+            dir.join(gscore_session::LEGACY_KEYMAP_FILE),
+        ]
+    })
+    .unwrap_or_default()
 }
 
 /// The browser kept the settings as JSON under one `localStorage` key.
@@ -147,17 +152,110 @@ fn report_text(report: &craft_settings::LoadReport) -> Option<String> {
 }
 
 /// Reads the old `settings.json`, value by value: a value that does not fit is reset to its
-/// default and reported, as `config.toml` values are. Not JSON at all: not imported.
+/// default and reported, as `config.toml` values are. Not JSON at all: not imported. The
+/// old shortcuts (a keymap file, the one in the settings folder or the one the settings
+/// named, and the shortcut editor's changes) become the `shortcuts` overrides.
 fn parse_legacy(inputs: &[LegacyInput<'_>]) -> Result<(Settings, Vec<SectionError>), String> {
-    let Some(Ok(Some(bytes))) = inputs.first() else {
-        return Err("no old settings file".to_owned());
+    let json = match inputs.first() {
+        Some(Ok(Some(bytes))) => Some(
+            serde_json::from_slice::<serde_json::Value>(bytes)
+                .map_err(|error| format!("the old settings file is not JSON: {error}"))?,
+        ),
+        _ => None,
     };
-    let value: serde_json::Value = serde_json::from_slice(bytes)
-        .map_err(|error| format!("the old settings file is not JSON: {error}"))?;
+    let keymap_file = match inputs.get(1) {
+        Some(Ok(Some(bytes))) => Some(String::from_utf8_lossy(bytes).into_owned()),
+        _ => None,
+    };
+    let Some(mut value) = json else {
+        let Some(file) = keymap_file else {
+            return Err("no old settings file".to_owned());
+        };
+        // Only a keymap file: the rest are the defaults.
+        let mut errors = Vec::new();
+        let settings = Settings {
+            shortcuts: legacy_shortcuts(Some(&file), &[], &mut errors),
+            ..Settings::default()
+        };
+        return Ok((settings, errors));
+    };
+    let mut errors = Vec::new();
+    // The old shortcut fields are read here, not kept as unknown keys of `config.toml`.
+    let (changed, keymap_path) = match value.as_object_mut() {
+        Some(object) => (
+            object.remove("shortcut_overrides"),
+            object.remove("keymap_path"),
+        ),
+        None => (None, None),
+    };
+    let changed = old_overrides(changed);
+    let mut file = keymap_file;
+    if let Some(path) = keymap_path.as_ref().and_then(serde_json::Value::as_str) {
+        file = read_keymap_file(std::path::Path::new(path), &mut errors).or(file);
+    }
     let document = toml_document(without_nulls(value))?;
-    Ok(craft_settings::document::deserialize_sections::<Settings>(
-        &document,
-    ))
+    let (mut settings, more) =
+        craft_settings::document::deserialize_sections::<Settings>(&document);
+    errors.extend(more);
+    settings.shortcuts = legacy_shortcuts(file.as_deref(), &changed, &mut errors);
+    Ok((settings, errors))
+}
+
+/// The shortcut editor's changes in the old settings: `[{ action, keys }]`.
+fn old_overrides(value: Option<serde_json::Value>) -> Vec<(String, Vec<String>)> {
+    let Some(serde_json::Value::Array(items)) = value else {
+        return Vec::new();
+    };
+    items
+        .iter()
+        .filter_map(|item| {
+            let action = item.get("action")?.as_str()?.to_owned();
+            let keys = item
+                .get("keys")?
+                .as_array()?
+                .iter()
+                .filter_map(|key| key.as_str().map(str::to_owned))
+                .collect();
+            Some((action, keys))
+        })
+        .collect()
+}
+
+/// A keymap file the old settings named (outside the settings folder).
+#[cfg(not(target_arch = "wasm32"))]
+fn read_keymap_file(path: &std::path::Path, errors: &mut Vec<SectionError>) -> Option<String> {
+    match gscore_session::read_legacy_keymap(path) {
+        Ok(text) => text,
+        Err(message) => {
+            errors.push(SectionError {
+                section: "shortcuts".to_owned(),
+                message,
+            });
+            None
+        }
+    }
+}
+
+/// A browser has no keymap files.
+#[cfg(target_arch = "wasm32")]
+fn read_keymap_file(_path: &std::path::Path, _errors: &mut Vec<SectionError>) -> Option<String> {
+    None
+}
+
+/// The old shortcuts as overrides; what could not be used is reported under `shortcuts`.
+fn legacy_shortcuts(
+    file: Option<&str>,
+    changed: &[(String, Vec<String>)],
+    errors: &mut Vec<SectionError>,
+) -> gscore_edit::Overrides {
+    let (overrides, problems) = gscore_edit::import_legacy(file, changed);
+    if !problems.is_empty() {
+        errors.push(SectionError {
+            section: "shortcuts".to_owned(),
+            message: problems.join("; "),
+        });
+    }
+    overrides
 }
 
 /// The JSON value as a TOML document (TOML has no null: a null field is left out, which

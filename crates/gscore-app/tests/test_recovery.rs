@@ -13,7 +13,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use egui::{Event, Modifiers};
+use egui::{Event, Key, Modifiers};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use gscore_app::GuitarScoreApp;
@@ -56,8 +56,27 @@ fn app(file: Option<&Path>, recovery: &Path) -> Harness<'static, GuitarScoreApp>
     harness
 }
 
+/// What a keyboard sends for the key that types `text` with `modifiers` held: the key
+/// press, then the text (none with Ctrl or Cmd held).
+fn key_events(text: &str, modifiers: Modifiers) -> Vec<Event> {
+    let key = Key::from_name(text).expect("a key for the character");
+    let mut events = vec![Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers,
+    }];
+    if !modifiers.command && !modifiers.ctrl {
+        events.push(Event::Text(text.to_owned()));
+    }
+    events
+}
+
 fn type_digit(harness: &mut Harness<'static, GuitarScoreApp>, digit: &str) {
-    harness.event_modifiers(Event::Text(digit.to_owned()), Modifiers::NONE);
+    for event in key_events(digit, Modifiers::NONE) {
+        harness.event(event);
+    }
     harness.run();
 }
 
@@ -248,11 +267,7 @@ fn a_crashed_document_comes_back_where_the_cursor_was() {
     let mut harness = app(Some(&file), &recovery);
     // An edit, then the cursor moves on: two measures right and a string down.
     type_digit(&mut harness, "7");
-    for key in [
-        egui::Key::ArrowRight,
-        egui::Key::ArrowRight,
-        egui::Key::ArrowDown,
-    ] {
+    for key in [Key::ArrowRight, Key::ArrowRight, Key::ArrowDown] {
         harness.key_press(key);
         harness.run();
     }

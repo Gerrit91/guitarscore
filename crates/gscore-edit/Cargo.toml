@@ -12,6 +12,13 @@ test-support = []
 
 [dependencies]
 gscore-model = { path = "../gscore-model" }
+# The keymap (M26): chords, the user's keyboard layout (digits by position on AZERTY),
+# scopes (step entry), cmd and ctrl apart on macOS, the system's reserved chords and the
+# overrides the settings store. Without its `egui` feature: no GUI here. Maintainer
+# approval 2026-12-03; pinned to the craft-libs commit the other craft crates use.
+craft-keymap = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a" }
+# Parameters of the fret and note commands (`enter_fret {"digit":5}`).
+serde_json = "1"
 
 [dev-dependencies]
 # Songs built without a fixture file for the command tests.

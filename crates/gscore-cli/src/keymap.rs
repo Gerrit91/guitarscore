@@ -1,46 +1,30 @@
-//! `keymap`: the app's key bindings. Prints the built-in keymap (a valid keymap file to
-//! start from) with the action ids, or checks a keymap file and lists its problems.
-
-use std::path::Path;
+//! `keymap`: the app's key bindings: every action id with its keys on this platform, and
+//! the built-in keymap. The user's changes live in the settings (`config.toml`).
 
 use gscore_edit::{ACTIONS, DEFAULT_KEYMAP, Keymap};
 
 use crate::CliError;
 
-/// Prints where the app reads its keymap, the action ids, and the built-in keymap; or, with
-/// `check`, validates that file.
-pub(crate) fn run(check: Option<&Path>) -> Result<String, CliError> {
-    if let Some(path) = check {
-        let loaded = gscore_session::load_keymap(path);
-        return match (loaded.path, loaded.problem) {
-            (None, _) => Err(CliError::Failed(format!(
-                "{} does not exist",
-                path.display()
-            ))),
-            (Some(_), Some(problem)) => Err(CliError::Failed(problem)),
-            (Some(path), None) => Ok(format!("{} is a valid keymap.\n", path.display())),
-        };
-    }
+/// Prints where the app keeps changed shortcuts, the action ids with their built-in keys,
+/// and the built-in keymap.
+pub(crate) fn run() -> Result<String, CliError> {
     let mut out = String::new();
     match gscore_session::default_config_dir() {
         Some(dir) => out.push_str(&format!(
-            "The app reads its keymap from {}\n(missing: the built-in keymap below is used).\n\n",
-            dir.join(gscore_session::KEYMAP_FILE).display()
+            "Shortcuts are changed in the app (Settings > Editor) and kept in {}\n\
+             (`shortcuts`); a keymap.txt from an older version is imported once.\n\n",
+            dir.join(gscore_session::SETTINGS_FILE).display()
         )),
         None => out.push_str("No config directory is known (HOME is not set).\n\n"),
     }
     out.push_str("Actions:\n");
     let keymap = Keymap::default();
     for action in ACTIONS {
-        let keys: Vec<String> = keymap
-            .keys_for(action.action)
-            .iter()
-            .map(ToString::to_string)
-            .collect();
+        let keys = keymap.keys_text(action.action);
         let keys = if keys.is_empty() {
             "(unbound)".to_owned()
         } else {
-            keys.join(", ")
+            keys
         };
         out.push_str(&format!(
             "  {:<20} {:<18} {keys}\n",
@@ -57,41 +41,12 @@ mod tests {
     use crate::run_cli;
 
     #[test]
-    fn keymap_lists_actions_and_checks_files() {
+    fn keymap_lists_actions_and_the_built_in_keys() {
         let out = run_cli(["keymap"]).unwrap();
         assert!(
-            out.contains("cursor_left") && out.contains("ctrl+z"),
+            out.contains("cursor_left") && out.contains("Cmd+Z = undo"),
             "{out}"
         );
         assert!(out.contains("Right = cursor_right"), "{out}");
-        let dir = std::env::temp_dir().join(format!("gscore-cli-keymap-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let file = dir.join("keymap.txt");
-        std::fs::write(
-            &file,
-            "F2 = undo
-",
-        )
-        .unwrap();
-        let path = file.to_str().unwrap();
-        assert!(
-            run_cli(["keymap", "--check", path])
-                .unwrap()
-                .contains("valid")
-        );
-        std::fs::write(
-            &file,
-            "F2 = nope
-",
-        )
-        .unwrap();
-        let error = run_cli(["keymap", "--check", path])
-            .unwrap_err()
-            .to_string();
-        assert!(
-            error.contains("line 1") && error.contains("nope"),
-            "{error}"
-        );
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -71,8 +71,9 @@ looking into the draw operations.
 - `Cursor` and `Selection`: where the user is (track, measure, voice, beat, string) and
   what is selected (beats in one voice, or whole measures); the clipboard copies and pastes
   either.
-- `ActionId` and `Keymap`: what a key asks for, by typed character or key name; the
-  built-in keymap is a text file, the user's overrides live in the settings.
+- `ActionId` and `Keymap`: what a key asks for, on `craft-keymap` (chords, the user's
+  layout, step entry as a context); the built-in keymap is a text, the user's overrides
+  live in the settings.
 - `TabEditor`: owns the `Editor`, cursor and selection, turns actions into commands, and
   hands playback and saving back to the app as requests.
 
@@ -115,7 +116,7 @@ the bus's and the master's peak for the interface (atomics, no locks).
 file, atomic rename, `.bak`, read back and compare); `export` writes other formats and lists
 what they drop; `recovery` keeps the journal of commands and periodic snapshots on a thread
 of its own and finds sessions to restore after a crash; `config` and `web` keep settings
-and the keymap (files on the desktop, `localStorage` in the browser); `crash_report` writes
+(files on the desktop, `localStorage` in the browser; the shortcuts are part of them); `crash_report` writes
 panic reports locally.
 
 ## The app (`gscore-app`)
@@ -130,7 +131,7 @@ builds for the desktop and the browser.
   back through a channel polled once per frame.
 - `playback`: the app's side of the player (output choice, metronome, count-in, loop,
   previews of a single beat).
-- `keys`: egui's key and text events to keymap combinations.
+- `keys`: egui's key events (with the text they typed) to the keymap's key presses.
 - `canvas`: paints `DrawOp`s, culling what is off screen.
 - `app/`: the window. `tab`, `tab_bar` (one tab per open song), `title_bar`, `toolbar`,
   `bars` (menus and status bar), `page` and `score_view` (the five score views, cursor,

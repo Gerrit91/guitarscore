@@ -1,6 +1,6 @@
 //! The open document and everything that keeps the user's work safe on disk: opening files,
 //! crash reports (a panic hook that logs diagnostics to a file), safe saving, the user's
-//! settings files (the keymap), and the recovery journal with crash recovery (AGENTS.md
+//! settings files, and the recovery journal with crash recovery (AGENTS.md
 //! "Never lose work").
 
 // The files and locks are dropped on purpose before a rename or a removal (Windows will
@@ -18,9 +18,9 @@ mod save;
 mod web;
 
 pub use config::{
-    APP_ID, CONTROL_FILE, KEYMAP_FILE, LEGACY_SETTINGS_FILE, LEGACY_WEB_SETTINGS_KEY, LoadedJson,
-    LoadedKeymap, SETTINGS_FILE, default_config_dir, default_control_path, load_json, load_keymap,
-    load_user_keymap, save_json,
+    APP_ID, CONTROL_FILE, LEGACY_KEYMAP_FILE, LEGACY_SETTINGS_FILE, LEGACY_WEB_SETTINGS_KEY,
+    LoadedJson, SETTINGS_FILE, default_config_dir, default_control_path, load_json,
+    read_legacy_keymap, save_json,
 };
 pub use crash_report::{default_crash_dir, install_panic_hook};
 pub use export::{ExportReport, export, export_bytes};
@@ -32,4 +32,4 @@ pub use recovery::{
 };
 pub use save::{SAVE_FORMATS, SaveError, SaveOptions, SaveReport, backup_path, save, save_bytes};
 #[cfg(target_arch = "wasm32")]
-pub use web::{WebKey, load_web_json, load_web_keymap, save_web_json};
+pub use web::{WebKey, load_web_json, save_web_json};

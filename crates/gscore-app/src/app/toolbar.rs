@@ -115,7 +115,7 @@ impl ToolbarRows {
 }
 
 impl GuitarScoreApp {
-    /// " (ctrl+z)": the keys bound to `action`, for a tooltip.
+    /// " (Ctrl+Z)": the keys bound to `action`, for a tooltip.
     pub(super) fn key_hint(&self, action: ActionId) -> String {
         key_hint(&self.keymap, action)
     }
@@ -943,12 +943,12 @@ fn time_readout(ui: &mut egui::Ui, elapsed: u64, total: u64) {
     response.on_hover_text("Position and total length; a measure selection sets the total");
 }
 
-/// " (ctrl+z)": the keys `keymap` binds to `action`, for a tooltip; empty if none.
+/// " (Ctrl+Z)": the keys `keymap` binds to `action`, for a tooltip; empty if none.
 pub(super) fn key_hint(keymap: &gscore_edit::Keymap, action: ActionId) -> String {
     let keys: Vec<String> = keymap
         .keys_for(action)
         .iter()
-        .map(ToString::to_string)
+        .map(|chord| keymap.label(chord))
         .collect();
     if keys.is_empty() {
         String::new()

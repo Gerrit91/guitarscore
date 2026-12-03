@@ -8,15 +8,23 @@ use super::page_menu::{self, Section};
 use crate::state::ThemeChoice;
 
 impl GuitarScoreApp {
+    /// A fixed chord (`Cmd+Shift++`) as this platform writes it, for keys the keymap does
+    /// not hold (the interface zoom).
+    fn chord_label(&self, chord: &str) -> String {
+        gscore_edit::Chord::parse(chord)
+            .map(|chord| self.keymap.label(&chord))
+            .unwrap_or_default()
+    }
+
     /// A menu entry for `action`, with its keys from the keymap as the shortcut text.
     fn action_button(&self, ui: &mut egui::Ui, action: ActionId, enabled: bool) -> bool {
-        // A menu shows one key, as menus do (zoom in has ctrl++ and ctrl+=, one key with
+        // A menu shows one key, as menus do (zoom in has Ctrl++ and Ctrl+=, one key with
         // and without Shift); the tooltips and the shortcut list show them all.
         let key = self
             .keymap
             .keys_for(action)
             .first()
-            .map(ToString::to_string)
+            .map(|chord| self.keymap.label(chord))
             .unwrap_or_default();
         let button = egui::Button::new(action.label()).shortcut_text(key);
         ui.add_enabled(enabled, button).clicked()
@@ -229,7 +237,7 @@ impl GuitarScoreApp {
                     .keymap
                     .keys_for(ActionId::ToggleMixer)
                     .first()
-                    .map(ToString::to_string)
+                    .map(|chord| self.keymap.label(chord))
                     .unwrap_or_default();
                 if ui
                     .add(egui::Button::selectable(self.view.grid_mixer, "Mixer").shortcut_text(key))
@@ -247,7 +255,7 @@ impl GuitarScoreApp {
                     .keymap
                     .keys_for(ActionId::TogglePracticeView)
                     .first()
-                    .map(ToString::to_string)
+                    .map(|chord| self.keymap.label(chord))
                     .unwrap_or_default();
                 if ui
                     .add(egui::Button::new("Practice view").shortcut_text(key))
@@ -287,21 +295,30 @@ impl GuitarScoreApp {
                 // The whole interface: Ctrl+Shift with +, - and 0 (read in
                 // `interface_zoom_keys`, not from the keymap).
                 if ui
-                    .add(egui::Button::new("Larger interface").shortcut_text("ctrl+shift++"))
+                    .add(
+                        egui::Button::new("Larger interface")
+                            .shortcut_text(self.chord_label("Cmd+Shift++")),
+                    )
                     .on_hover_text("Menus, panels and icons larger")
                     .clicked()
                 {
                     self.view.interface_larger();
                 }
                 if ui
-                    .add(egui::Button::new("Smaller interface").shortcut_text("ctrl+shift+-"))
+                    .add(
+                        egui::Button::new("Smaller interface")
+                            .shortcut_text(self.chord_label("Cmd+Shift+-")),
+                    )
                     .on_hover_text("Menus, panels and icons smaller")
                     .clicked()
                 {
                     self.view.interface_smaller();
                 }
                 if ui
-                    .add(egui::Button::new("Normal interface size").shortcut_text("ctrl+shift+0"))
+                    .add(
+                        egui::Button::new("Normal interface size")
+                            .shortcut_text(self.chord_label("Cmd+Shift+0")),
+                    )
                     .clicked()
                 {
                     self.view.set_interface_zoom(1.0);
@@ -409,7 +426,7 @@ impl GuitarScoreApp {
         end
     }
 
-    /// The keys bound to `action`, as a tooltip suffix: " (ctrl+s)".
+    /// The keys bound to `action`, as a tooltip suffix: " (Ctrl+S)".
     pub(super) fn status_bar(&mut self, ui: &mut egui::Ui) {
         // Opening shows in the status bar (always present) rather than a panel of its own,
         // so the page does not jump when it appears.

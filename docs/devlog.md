@@ -9065,3 +9065,27 @@ document so the same repair applies), and left in place. Checked on a copy of a 
 `tones list` reads either file. Lockfile: ICU 2.4 → 2.3 (`craft-i18n` pins `~2.3`; `idna`
 accepts it). Not checked here: the browser build of the app (it fails on `main` for reasons
 fixed on `m27-marker-keys`); `gscore-session` builds for wasm.
+
+## 2026-12-03 — M26: the keymap on craft-keymap
+
+`gscore-edit`'s keymap is now `craft-keymap` (without its egui feature; it builds for wasm
+and passes the layers check). The built-in keymap is written in its chord form (`Cmd+Z`,
+`Shift+G`, `+`, `IntlBackslash`); `Cmd` is ⌘ on macOS and Ctrl elsewhere, and menus and
+tooltips show the platform's labels (`⇧⌘Z` on macOS, `Ctrl+Shift+Z` elsewhere). Step entry is
+a context; fret digits and note letters are one command per value (`enter_fret
+{"digit":5}`). The system's chords (Alt+F4, ⌘Tab) cannot be bound.
+
+Key presses come from egui's `Key` events now, with the text they typed, through
+`craft-keymap`'s `Layout` and `Matcher`. Letters and punctuation keep the typed-character
+rule; digits also go by the key's position, so AZERTY's unshifted digit row enters frets
+(maintainer, 2026-12-03). Shift+digit enters the fret too, as AZERTY users typed it before.
+On AZERTY the 6 key types `-`, which stays "duration longer". `<` (fade in) is bound as the
+ISO key and as Shift+, for US keyboards. We do not call `Layout::adjust`: it takes the keys
+at the US bracket positions as brackets until one is typed, and German `+` is one of them.
+
+The user's shortcuts are `craft-keymap` overrides in `config.toml` (`shortcuts`). The old
+`shortcut_overrides`, and a `keymap.txt` (or the file the settings named; a whole keymap,
+so what it left out stays unbound), are imported once with `settings.json`. `gscore-cli
+keymap --check` is gone (no keymap file is read any more); `gscore-cli keymap` lists the
+keys as this platform writes them. Tests that typed a fret as a bare text event now send the
+key press and its text, as a keyboard does.

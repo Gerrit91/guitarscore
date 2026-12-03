@@ -68,8 +68,8 @@ The app crate is the same on both platforms. Native-only pieces are behind
   buttons and the File menu no Quit: the browser owns the tab.
 - Storage: settings and shortcuts live in `localStorage` (`gscore-session/src/web.rs`),
   with the same "missing or broken falls back to defaults, and says why" behaviour as the
-  files on the desktop. The settings window and keymap continue to work; a keymap file is
-  not read in the browser.
+  files on the desktop. The settings window and keymap continue to work; changed shortcuts
+  are part of the settings.
 - Recent songs: a song opened, dropped or saved is copied into `localStorage`
   (`gscore-app/src/song_store.rs`: up to 768 KiB each, 8 songs, 3 MiB together, the oldest
   go first), so the recent list opens it again without the file picker. Recent entries

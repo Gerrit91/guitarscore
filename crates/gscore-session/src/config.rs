@@ -1,19 +1,18 @@
 //! User settings files: where they live and how they are read. The app's settings file
 //! (`config.toml`) is kept by `craft-settings` in the app; the folder is decided here by the
-//! same rules, so the keymap and the control file sit beside it. A broken file never stops
+//! same rules, so the control file sits beside it. A broken file never stops
 //! the app: it falls back to the built-in settings and says why.
 
 use std::path::{Path, PathBuf};
 
-use gscore_edit::Keymap;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 /// The app's id: its folder in the platform's config directory, and the
 /// `GUITARSCORE_CONFIG_DIR` variable's name.
 pub const APP_ID: &str = "guitarscore";
-/// The keymap's file name in the config directory.
-pub const KEYMAP_FILE: &str = "keymap.txt";
+/// The keymap file before M26 (shortcuts are in the settings since): imported once.
+pub const LEGACY_KEYMAP_FILE: &str = "keymap.txt";
 /// The settings file, kept by `craft-settings` (M26).
 pub const SETTINGS_FILE: &str = "config.toml";
 /// The settings file before `config.toml` (M26): imported once, then left alone.
@@ -46,73 +45,23 @@ pub fn default_config_dir() -> Option<PathBuf> {
     .dir
 }
 
-/// The keymap in use and, if the user's file could not be used, why.
-#[derive(Debug, Clone)]
-pub struct LoadedKeymap {
-    /// The user's keymap, or the built-in one.
-    pub keymap: Keymap,
-    /// The file that was read, if there was one.
-    pub path: Option<PathBuf>,
-    /// Why the file was not used (it is then the built-in keymap), for the user.
-    pub problem: Option<String>,
-}
-
-/// Reads the keymap file at `path`. A missing file means the built-in keymap; an unreadable
-/// or invalid one also gives the built-in keymap, with the problem described.
-pub fn load_keymap(path: &Path) -> LoadedKeymap {
-    let fallback = |problem: String| LoadedKeymap {
-        keymap: Keymap::default(),
-        path: Some(path.to_path_buf()),
-        problem: Some(problem),
-    };
+/// Reads a keymap file from before M26, for the one import into the settings: `None` when
+/// there is none, an error when it cannot be read or is too large for a keymap.
+pub fn read_legacy_keymap(path: &Path) -> Result<Option<String>, String> {
     let size = match std::fs::metadata(path) {
         Ok(metadata) => metadata.len(),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return LoadedKeymap {
-                keymap: Keymap::default(),
-                path: None,
-                problem: None,
-            };
-        }
-        Err(error) => return fallback(format!("cannot read {}: {error}", path.display())),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(format!("cannot read {}: {error}", path.display())),
     };
     if size > MAX_KEYMAP_BYTES {
-        return fallback(format!(
+        return Err(format!(
             "{} is too large for a keymap ({size} bytes)",
             path.display()
         ));
     }
-    let text = match std::fs::read_to_string(path) {
-        Ok(text) => text,
-        Err(error) => return fallback(format!("cannot read {}: {error}", path.display())),
-    };
-    match Keymap::parse(&text) {
-        Ok(keymap) => LoadedKeymap {
-            keymap,
-            path: Some(path.to_path_buf()),
-            problem: None,
-        },
-        Err(errors) => {
-            let details: Vec<String> = errors.iter().map(ToString::to_string).collect();
-            fallback(format!(
-                "{} has errors, using the built-in keymap: {}",
-                path.display(),
-                details.join("; ")
-            ))
-        }
-    }
-}
-
-/// The keymap from the user's config directory, or the built-in one.
-pub fn load_user_keymap() -> LoadedKeymap {
-    match default_config_dir() {
-        Some(dir) => load_keymap(&dir.join(KEYMAP_FILE)),
-        None => LoadedKeymap {
-            keymap: Keymap::default(),
-            path: None,
-            problem: None,
-        },
-    }
+    std::fs::read_to_string(path)
+        .map(Some)
+        .map_err(|error| format!("cannot read {}: {error}", path.display()))
 }
 
 /// Where a running app publishes its control channel (M26): next to the settings, so

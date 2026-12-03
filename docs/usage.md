@@ -50,10 +50,12 @@ sound-wave button): a reference tone for tuning by ear. The tuning dialog (Track
 Tuning) has a small play button beside every string that sounds its open note, and the same
 button stops it again.
 
-Change any key in Settings → Editor. The keymap can also live in a text file
-(`~/.config/guitarscore/keymap.txt` on Linux): `gscore-cli keymap` prints the built-in one
-and every action id, and `gscore-cli keymap --check <file>` checks a file. A broken keymap
-is reported and the built-in one is used.
+Change any key in Settings → Editor; the changes are kept in the settings (`config.toml`).
+Letters and punctuation follow your keyboard layout (`+` is `+` wherever the layout puts
+it); the digits enter frets by the key's position too, so on AZERTY the digit row works
+with and without Shift. On macOS the shortcuts use ⌘. `gscore-cli keymap` prints every
+action id with its keys and the built-in keymap. A `keymap.txt` from an older version is
+imported once.
 
 ## Sound
 

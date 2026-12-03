@@ -82,7 +82,7 @@ pub async fn start() -> Result<(), JsValue> {
     let (settings_store, mut problem) = crate::open_settings();
     let mut settings: Settings = settings_store.get().clone();
     settings.sanitize();
-    let mut keymap = gscore_session::load_web_keymap().keymap;
+    let mut keymap = crate::Keymap::default();
     if let Err(error) = settings.apply_shortcuts(&mut keymap) {
         problem = Some(match problem {
             Some(earlier) => format!("{earlier}\n{error}"),

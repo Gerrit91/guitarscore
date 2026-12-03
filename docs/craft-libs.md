@@ -137,7 +137,7 @@ What stays ours: the command catalog (ids, labels, defaults), the shortcut edito
 | Crate | What it gives | Verdict |
 | --- | --- | --- |
 | `craft-automation` (`ui`) | On top of what we have: synthetic input (`ui.click`, `ui.move`, `ui.drag`, `ui.wheel`, `ui.key`, `ui.ime`), `ui.find` and clicks by accessible name over the window's access tree, recorded actions with playback and an Actions panel, a per-frame profiler and gesture traces. The server side needs `craft-ui`'s `WindowHost`. | **Not adopted** while we are on crates.io egui. The parts we want (synthetic keys and clicks, finding a control by its accessible name) can be built on eframe's `raw_input_hook` and egui's AccessKit output, which we already enable. Their wire shapes can be copied so an agent knows them (MIT/Apache, attributed). |
-| `craft-ui`, `craft-keymap`, `craft-menu`, `craft-window`, `craft-theme`, `craft-dialogs/ui`, `craft-print/ui`, `craft-pages/ui` | A whole design system and app shell. | **Not adopted.** It would restyle the app and bring the fork. `craft-keymap`'s layout rules (QWERTZ, AZERTY, AltGr) stay our test checklist for AGENTS §7. |
+| `craft-ui`, `craft-menu`, `craft-window`, `craft-theme`, `craft-dialogs/ui`, `craft-print/ui`, `craft-pages/ui` | A whole design system and app shell. | **Not adopted.** It would restyle the app and bring the fork. (`craft-keymap` is adopted without its UI, see above.) |
 
 ## Proposal for M26
 
@@ -150,6 +150,18 @@ folder of their own.
 in place, `GUITARSCORE_CONFIG_DIR` for the whole settings folder (keymap and connection file
 included). craft-libs pinned at `092a2c6` for every crate (the same as `craft-audio`);
 ICU went down from 2.4 to 2.3 in the lockfile, the version `craft-i18n` pins.
+
+**Done:** `craft-keymap` (2026-12-03, `crates/gscore-edit/src/keymap.rs`, without its
+`egui` feature; `crates/gscore-app/src/keys.rs` reads egui's events into its `KeyInput`):
+chords in its text form (`Cmd+Z`, `Shift+G`), labels per platform (`⇧⌘Z` on macOS), the
+system's reserved chords refused, step entry as a context, digits by key position
+(AZERTY's unshifted row enters frets; Shift+digit still does), the user's changes as
+`shortcuts` overrides in `config.toml`. The old `keymap.txt` (or the file the settings
+named) and the old `shortcut_overrides` are imported once with `settings.json`. Not used
+yet: shortcut sets, the board and the strip as scopes (their keys stay fixed), double
+presses. Upstream note: `Layout::adjust` takes the keys at the US bracket positions as `[`
+and `]` until a bracket is typed, and German `+` is one of them; the switch its docs name
+(`with_position_fallback`) is not public at `092a2c6`, so we do not call `adjust`.
 
 M26 is not done yet. Its "done when" (an agent opens a song, plays bars 11–12 and gets the
 audio and a screenshot back) is met by steps 1–3. What it still lacks for daily use:

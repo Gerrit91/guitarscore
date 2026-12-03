@@ -155,3 +155,50 @@ fn saved_tones_from_two_instances_are_both_kept() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn old_shortcuts_and_a_keymap_file_become_the_shortcuts() {
+    use gscore_edit::{ActionId, Chord, Keymap};
+    let dir = temp_dir("shortcuts");
+    let mut old = serde_json::to_value(Settings::default()).unwrap();
+    old["shortcut_overrides"] = serde_json::json!([{ "action": "copy", "keys": ["ctrl+k"] }]);
+    old["keymap_path"] = serde_json::Value::Null;
+    std::fs::write(
+        dir.join(gscore_session::LEGACY_SETTINGS_FILE),
+        serde_json::to_vec(&old).unwrap(),
+    )
+    .unwrap();
+    // A whole keymap: what it leaves out has no key; the editor's changes go on top.
+    std::fs::write(
+        dir.join(gscore_session::LEGACY_KEYMAP_FILE),
+        "ctrl+z = undo\nF5 = play_pause\nctrl+c = copy\n",
+    )
+    .unwrap();
+    let (mut store, problem) = open_in(&dir);
+    assert_eq!(problem, None);
+    let mut keymap = Keymap::default();
+    store.get().apply_shortcuts(&mut keymap).unwrap();
+    let chord = |text| Chord::parse(text).unwrap();
+    assert_eq!(keymap.keys_for(ActionId::Copy), [chord("Cmd+K")]);
+    assert_eq!(keymap.keys_for(ActionId::PlayPause), [chord("F5")]);
+    assert!(keymap.keys_for(ActionId::Cut).is_empty());
+    store.flush().unwrap();
+    // Written as the new list, and the old keys are not kept as unknown ones.
+    let text = std::fs::read_to_string(dir.join(gscore_session::SETTINGS_FILE)).unwrap();
+    assert!(text.contains("command = \"copy\", keys = [\"Cmd+K\"]"));
+    assert!(!text.contains("shortcut_overrides") && !text.contains("keymap_path"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_keymap_file_alone_is_imported_too() {
+    let dir = temp_dir("keymap-only");
+    std::fs::write(
+        dir.join(gscore_session::LEGACY_KEYMAP_FILE),
+        "F5 = play_pause\n",
+    )
+    .unwrap();
+    let (store, _) = open_in(&dir);
+    assert!(!store.get().shortcuts.is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -1,4 +1,4 @@
-//! Browser storage for a web build: settings and the keymap come from `localStorage`
+//! Browser storage for a web build: the settings come from `localStorage`
 //! instead of the config directory, and a missing or broken entry falls back to the
 //! defaults exactly like a broken file does on the desktop.
 //!
@@ -9,8 +9,7 @@
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::config::{LoadedJson, LoadedKeymap};
-use gscore_edit::Keymap;
+use crate::config::LoadedJson;
 
 /// Settings larger than this are refused (a broken or hostile value must not fill the
 /// origin's storage quota).
@@ -88,14 +87,4 @@ pub fn save_web_json<T: Serialize>(key: WebKey, value: &T) -> Result<(), String>
     storage()?
         .set_item(key.0, &text)
         .map_err(|_| "cannot write browser storage (it may be full)".to_owned())
-}
-
-/// The keymap in a browser: the built-in one. There is no keymap file to read; shortcuts
-/// changed in the settings still apply on top of it.
-pub fn load_web_keymap() -> LoadedKeymap {
-    LoadedKeymap {
-        keymap: Keymap::default(),
-        path: None,
-        problem: None,
-    }
 }

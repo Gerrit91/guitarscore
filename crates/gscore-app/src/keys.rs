@@ -1,34 +1,85 @@
-//! Turns egui's keyboard events into the keymap's [`KeyCombo`]s (AGENTS.md section 5,
-//! decision 7).
+//! Turns egui's keyboard events into key presses for the keymap (AGENTS.md section 5,
+//! decision 7; `craft-keymap`'s layout rules, M26).
 //!
-//! egui reports a key press twice: a `Key` event (the logical key, following the layout)
-//! and, if the press typed something, a `Text` event with the character. Characters come
-//! from `Text`, so `+` is `+` whether the layout needs Shift for it or not; named keys
-//! (arrows, Insert, Space, ...) come from `Key`. With Ctrl (Cmd on macOS) nothing is typed,
-//! so `ctrl+z` comes from the `Key` event's logical key. egui turns Ctrl+C/X/V into
-//! clipboard events, which map back to `ctrl+c`/`x`/`v`.
+//! egui reports a key press as a `Key` event (the logical key, following the layout, and
+//! the physical key, its US position) and, if the press typed something, a `Text` event
+//! with the character right after it. The press is the `Key` event; its text teaches the
+//! [`Layout`] what the user's keyboard types where, and a press that ran an action takes
+//! its text along. egui turns Ctrl+C/X/V into clipboard events, which map back to
+//! Cmd+C/X/V.
 //!
-//! While an input method composes text (IME), typed text is never a command.
-//!
-//! Alt with a digit (step entry's chord frets) comes from the `Key` event too; the
-//! character the same press types next (a digit, or `£` with Option+3 on a Mac) is then
-//! not a key of its own.
+//! While an input method composes text (IME), no key press is a command.
 
 use egui::{Event, ImeEvent};
-use gscore_edit::{Key, KeyCombo, Modifiers, NamedKey};
+use gscore_edit::{Action, Chord, ChordKey, KeyInput, Keymap, Layout, Matcher, Mods, Platform};
 
-/// Keyboard state that lasts across frames.
-#[derive(Debug, Default)]
+/// A key press read from the events, and whether the next event is the text it typed.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Press {
+    /// The key, as the keymap reads it.
+    pub(crate) input: KeyInput,
+    /// A held key repeating.
+    pub(crate) repeat: bool,
+    /// The next event is the text this press typed (taken along when it runs an action).
+    pub(crate) typed_text: bool,
+}
+
+/// Keyboard state that lasts across frames: the layout learnt from typing, the previous
+/// press (for double presses), and whether an input method is composing.
+#[derive(Debug)]
 pub(crate) struct KeyReader {
-    /// An input method is composing text.
+    /// An input method is composing.
     composing: bool,
-    /// The `Text` event of an Alt+digit press is still to come, and is not a key.
-    alt_digit_text: bool,
+    /// What the user's layout types where.
+    layout: Layout,
+    /// The previous press.
+    matcher: Matcher,
+    /// Whose modifiers egui reports (⌘ on macOS, Ctrl elsewhere).
+    platform: Platform,
+}
+
+impl Default for KeyReader {
+    fn default() -> Self {
+        KeyReader::new(Platform::current())
+    }
 }
 
 impl KeyReader {
-    /// The key combo of `event`, if it is a key press the keymap could bind.
-    pub(crate) fn combo(&mut self, event: &Event) -> Option<KeyCombo> {
+    /// A reader for `platform`'s modifier keys.
+    pub(crate) fn new(platform: Platform) -> Self {
+        KeyReader {
+            composing: false,
+            layout: Layout::new(),
+            matcher: Matcher::new(),
+            platform,
+        }
+    }
+
+    /// The key press `events[index]` is, if it is one the keymap could bind. `shift_held`
+    /// is whether Shift is down (for a paste event, which carries no modifiers).
+    pub(crate) fn press(
+        &mut self,
+        events: &[Event],
+        index: usize,
+        shift_held: bool,
+    ) -> Option<Press> {
+        let event = events.get(index)?;
+        let text = match events.get(index.saturating_add(1)) {
+            Some(Event::Text(text)) => Some(text.as_str()),
+            _ => None,
+        };
+        let clipboard = |key: ChordKey, shift: bool| {
+            let mods = Mods {
+                cmd: true,
+                shift,
+                ..Mods::NONE
+            };
+            Some(Press {
+                input: KeyInput::new(mods).with_typed(key).with_physical(key),
+                repeat: false,
+                typed_text: false,
+            })
+        };
         match event {
             Event::Ime(ime) => {
                 // A non-empty preedit means the input method is composing; a commit or an
@@ -40,225 +91,177 @@ impl KeyReader {
                 }
                 None
             }
-            Event::Text(_) if std::mem::take(&mut self.alt_digit_text) => None,
-            Event::Text(text) if !self.composing => {
-                let mut chars = text.chars();
-                match (chars.next(), chars.next()) {
-                    // A space is the named key Space (from its `Key` event).
-                    (Some(c), None) if c != ' ' => {
-                        Some(KeyCombo::new(Key::Char(c), Modifiers::default()))
-                    }
-                    _ => None,
-                }
-            }
             Event::Key {
                 key,
+                physical_key,
                 pressed: true,
+                repeat,
                 modifiers,
-                ..
-            } => {
-                // A key press after an Alt+digit means its text never came.
-                self.alt_digit_text = false;
-                let mods = Modifiers {
-                    ctrl: modifiers.command,
-                    alt: modifiers.alt,
-                    shift: modifiers.shift,
-                };
-                if let Some(named) = named_key(*key) {
-                    return Some(KeyCombo::new(Key::Named(named), mods));
+            } if !self.composing => {
+                let mods = mods_of(modifiers, self.platform);
+                let mut input = KeyInput::new(mods);
+                if let Some(typed) = chord_key(*key) {
+                    input = input.with_typed(typed);
                 }
-                if modifiers.alt
-                    && !modifiers.command
-                    && let Some(digit) = digit_key(*key)
-                {
-                    self.alt_digit_text = true;
-                    return Some(KeyCombo::new(Key::Char(digit), mods));
+                if let Some(physical) = physical_key.and_then(chord_key) {
+                    input = input.with_physical(physical);
+                    if let Some(text) = text {
+                        self.layout.observe(physical, mods, text);
+                    }
                 }
-                // Typed characters come from `Text`; only Ctrl combinations type nothing.
-                if !modifiers.command {
-                    return None;
-                }
-                // egui names the minus key with the typographic minus sign (U+2212); the
-                // keymap binds the ASCII `-` the key types (`ctrl+-` zooms out).
-                if *key == egui::Key::Minus {
-                    return Some(KeyCombo::new(Key::Char('-'), mods));
-                }
-                let mut chars = key.symbol_or_name().chars();
-                match (chars.next(), chars.next()) {
-                    (Some(c), None) => Some(KeyCombo::new(Key::Char(c), mods)),
-                    _ => None,
-                }
+                Some(Press {
+                    input,
+                    repeat: *repeat,
+                    typed_text: text.is_some(),
+                })
             }
-            Event::Copy => Some(ctrl_char('c')),
-            Event::Cut => Some(ctrl_char('x')),
-            Event::Paste(_) => Some(ctrl_char('v')),
+            Event::Copy => clipboard(ChordKey::C, false),
+            Event::Cut => clipboard(ChordKey::X, false),
+            Event::Paste(_) => clipboard(ChordKey::V, shift_held),
             _ => None,
+        }
+    }
+
+    /// The action `press` runs, with step entry on or off; `now` in seconds.
+    pub(crate) fn action(
+        &mut self,
+        keymap: &Keymap,
+        press: &Press,
+        now: f64,
+        step_entry: bool,
+    ) -> Option<Action> {
+        keymap.press(
+            &mut self.matcher,
+            &self.layout,
+            &press.input,
+            now,
+            press.repeat,
+            step_entry,
+        )
+    }
+
+    /// The chord `press` means, as the shortcut editor records it.
+    pub(crate) fn chord(&self, press: &Press) -> Option<Chord> {
+        self.layout.resolve(&press.input)
+    }
+}
+
+/// The modifiers egui reports, as the keymap reads them on `platform`: on macOS Cmd is ⌘ and
+/// Ctrl the Control key; elsewhere Ctrl is Cmd.
+fn mods_of(modifiers: &egui::Modifiers, platform: Platform) -> Mods {
+    if platform.is_mac() {
+        Mods {
+            cmd: modifiers.mac_cmd || modifiers.command,
+            ctrl: modifiers.ctrl,
+            alt: modifiers.alt,
+            shift: modifiers.shift,
+        }
+    } else {
+        Mods {
+            cmd: modifiers.ctrl || modifiers.command,
+            ctrl: false,
+            alt: modifiers.alt,
+            shift: modifiers.shift,
         }
     }
 }
 
-fn ctrl_char(c: char) -> KeyCombo {
-    KeyCombo::new(
-        Key::Char(c),
-        Modifiers {
-            ctrl: true,
-            ..Modifiers::default()
-        },
-    )
-}
-
-/// The digit a digit key (main row or numpad) types.
-fn digit_key(key: egui::Key) -> Option<char> {
-    use egui::Key as K;
-    Some(match key {
-        K::Num0 => '0',
-        K::Num1 => '1',
-        K::Num2 => '2',
-        K::Num3 => '3',
-        K::Num4 => '4',
-        K::Num5 => '5',
-        K::Num6 => '6',
-        K::Num7 => '7',
-        K::Num8 => '8',
-        K::Num9 => '9',
-        _ => return None,
-    })
-}
-
-/// The keymap name of a key that types nothing.
-fn named_key(key: egui::Key) -> Option<NamedKey> {
-    use egui::Key as K;
-    Some(match key {
-        K::ArrowLeft => NamedKey::Left,
-        K::ArrowRight => NamedKey::Right,
-        K::ArrowUp => NamedKey::Up,
-        K::ArrowDown => NamedKey::Down,
-        K::Home => NamedKey::Home,
-        K::End => NamedKey::End,
-        K::PageUp => NamedKey::PageUp,
-        K::PageDown => NamedKey::PageDown,
-        K::Insert => NamedKey::Insert,
-        K::Delete => NamedKey::Delete,
-        K::Backspace => NamedKey::Backspace,
-        K::Enter => NamedKey::Enter,
-        K::Tab => NamedKey::Tab,
-        K::Escape => NamedKey::Escape,
-        K::Space => NamedKey::Space,
-        K::F1 => NamedKey::F(1),
-        K::F2 => NamedKey::F(2),
-        K::F3 => NamedKey::F(3),
-        K::F4 => NamedKey::F(4),
-        K::F5 => NamedKey::F(5),
-        K::F6 => NamedKey::F(6),
-        K::F7 => NamedKey::F(7),
-        K::F8 => NamedKey::F(8),
-        K::F9 => NamedKey::F(9),
-        K::F10 => NamedKey::F(10),
-        K::F11 => NamedKey::F(11),
-        K::F12 => NamedKey::F(12),
-        K::F13 => NamedKey::F(13),
-        K::F14 => NamedKey::F(14),
-        K::F15 => NamedKey::F(15),
-        K::F16 => NamedKey::F(16),
-        K::F17 => NamedKey::F(17),
-        K::F18 => NamedKey::F(18),
-        K::F19 => NamedKey::F(19),
-        K::F20 => NamedKey::F(20),
-        _ => return None,
-    })
+/// The keymap's key for an egui key (egui's names, or its variant names).
+fn chord_key(key: egui::Key) -> Option<ChordKey> {
+    ChordKey::parse(key.name()).or_else(|| ChordKey::parse(&format!("{key:?}")))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gscore_edit::ActionId;
 
-    fn key(key: egui::Key, modifiers: egui::Modifiers) -> Event {
+    fn key(key: egui::Key, physical: egui::Key, modifiers: egui::Modifiers) -> Event {
         Event::Key {
             key,
-            physical_key: None,
+            physical_key: Some(physical),
             pressed: true,
             repeat: false,
             modifiers,
         }
     }
 
+    /// What `events` run, in order, with the built-in keymap on Linux.
+    fn run(events: &[Event]) -> Vec<Action> {
+        let keymap = Keymap::new(Platform::Linux);
+        let mut reader = KeyReader::new(Platform::Linux);
+        (0..events.len())
+            .filter_map(|index| {
+                let press = reader.press(events, index, false)?;
+                reader.action(&keymap, &press, 0.0, false)
+            })
+            .collect()
+    }
+
     #[test]
-    fn ctrl_minus_is_the_ascii_minus_the_keymap_binds() {
-        // egui names the key with U+2212; `ctrl+-` must still match.
-        let mut reader = KeyReader::default();
+    fn every_egui_key_the_keymap_binds_reads() {
+        for key in [
+            egui::Key::Minus,
+            egui::Key::Plus,
+            egui::Key::Num5,
+            egui::Key::ArrowLeft,
+            egui::Key::PageDown,
+            egui::Key::F11,
+            egui::Key::Period,
+            egui::Key::Comma,
+            egui::Key::Equals,
+            egui::Key::Insert,
+            egui::Key::Space,
+            egui::Key::Escape,
+        ] {
+            assert!(chord_key(key).is_some(), "{key:?}");
+        }
+    }
+
+    #[test]
+    fn key_events_run_actions_and_text_alone_does_not() {
+        use egui::Key as K;
+        let plain = Action::Plain;
+        // QWERTY `+`: Shift+`=`, then its text.
         assert_eq!(
-            reader.combo(&key(egui::Key::Minus, egui::Modifiers::COMMAND)),
-            Some(KeyCombo::parse("ctrl+-").unwrap())
+            run(&[
+                key(K::Plus, K::Equals, egui::Modifiers::SHIFT),
+                Event::Text("+".into())
+            ]),
+            [plain(ActionId::DurationShorter)]
+        );
+        assert_eq!(run(&[Event::Text("+".into())]), []);
+        assert_eq!(
+            run(&[key(K::Minus, K::Minus, egui::Modifiers::COMMAND)]),
+            [plain(ActionId::ZoomOut)]
+        );
+        assert_eq!(
+            run(&[key(K::ArrowLeft, K::ArrowLeft, egui::Modifiers::NONE)]),
+            [plain(ActionId::CursorLeft)]
+        );
+        assert_eq!(run(&[Event::Copy]), [plain(ActionId::Copy)]);
+        // AZERTY: the unshifted `(` key enters fret 5.
+        assert_eq!(
+            run(&[
+                key(K::Num5, K::Num5, egui::Modifiers::NONE),
+                Event::Text("(".into())
+            ]),
+            [Action::Digit(5)]
         );
     }
 
     #[test]
-    fn characters_come_from_text_and_named_keys_from_key_events() {
-        let mut reader = KeyReader::default();
-        // QWERTY `+`: Shift+`=`; the Key event is ignored, the text counts without Shift.
+    fn keys_pressed_while_an_input_method_composes_are_ignored() {
+        use egui::Key as K;
+        let composing = Event::Ime(ImeEvent::Preedit {
+            text: "´".into(),
+            active_range_chars: None,
+        });
+        let five = key(K::Num5, K::Num5, egui::Modifiers::NONE);
+        assert_eq!(run(&[composing, five.clone()]), []);
         assert_eq!(
-            reader.combo(&key(egui::Key::Equals, egui::Modifiers::SHIFT)),
-            None
-        );
-        assert_eq!(
-            reader.combo(&Event::Text("+".into())),
-            Some(KeyCombo::char('+'))
-        );
-        assert_eq!(
-            reader.combo(&key(egui::Key::ArrowLeft, egui::Modifiers::NONE)),
-            Some(KeyCombo::named(NamedKey::Left))
-        );
-        assert_eq!(reader.combo(&Event::Text(" ".into())), None);
-        assert_eq!(
-            reader.combo(&key(egui::Key::Z, egui::Modifiers::COMMAND)),
-            Some(KeyCombo::parse("ctrl+z").unwrap())
-        );
-        assert_eq!(
-            reader.combo(&Event::Copy),
-            Some(KeyCombo::parse("ctrl+c").unwrap())
-        );
-    }
-
-    #[test]
-    fn alt_with_a_digit_is_one_key_without_its_text() {
-        let mut reader = KeyReader::default();
-        assert_eq!(
-            reader.combo(&key(egui::Key::Num3, egui::Modifiers::ALT)),
-            Some(KeyCombo::parse("alt+3").unwrap())
-        );
-        // What the press typed (`3`, or `£` on a Mac) is not a key of its own.
-        assert_eq!(reader.combo(&Event::Text("£".into())), None);
-        assert_eq!(
-            reader.combo(&Event::Text("3".into())),
-            Some(KeyCombo::char('3'))
-        );
-        // A press that typed nothing does not swallow the next one's text.
-        reader.combo(&key(egui::Key::Num4, egui::Modifiers::ALT));
-        reader.combo(&key(egui::Key::ArrowUp, egui::Modifiers::NONE));
-        assert_eq!(
-            reader.combo(&Event::Text("4".into())),
-            Some(KeyCombo::char('4'))
-        );
-    }
-
-    #[test]
-    fn text_typed_while_an_input_method_composes_is_ignored() {
-        let mut reader = KeyReader::default();
-        assert_eq!(
-            reader.combo(&Event::Ime(ImeEvent::Preedit {
-                text: "´".into(),
-                active_range_chars: None,
-            })),
-            None
-        );
-        assert_eq!(reader.combo(&Event::Text("5".into())), None);
-        assert_eq!(
-            reader.combo(&Event::Ime(ImeEvent::Commit("é".into()))),
-            None
-        );
-        assert_eq!(
-            reader.combo(&Event::Text("5".into())),
-            Some(KeyCombo::char('5'))
+            run(&[Event::Ime(ImeEvent::Commit("é".into())), five]),
+            [Action::Digit(5)]
         );
     }
 }

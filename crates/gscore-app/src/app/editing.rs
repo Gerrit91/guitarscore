@@ -114,14 +114,23 @@ impl GuitarScoreApp {
         let text_selected = ctx
             .plugin_opt::<egui::text_selection::LabelSelectionState>()
             .is_some_and(|state| state.lock().has_selection());
+        let now = ctx.input(|input| input.time);
         let mut finger = None;
-        for event in events {
-            if text_selected && copies_text(&event) {
-                kept.push(event);
+        // The text event of a key press that ran an action goes with it.
+        let mut skip_text = false;
+        for index in 0..events.len() {
+            let Some(event) = events.get(index) else {
+                break;
+            };
+            if std::mem::take(&mut skip_text) && matches!(event, egui::Event::Text(_)) {
+                continue;
+            }
+            if text_selected && copies_text(event) {
+                kept.push(event.clone());
                 continue;
             }
             if let Some(hand) = finger_hand {
-                let chosen = match &event {
+                let chosen = match event {
                     egui::Event::Text(text) => super::edit_effects::finger_key(hand, text),
                     egui::Event::Key {
                         key: egui::Key::Backspace | egui::Key::Delete,
@@ -136,7 +145,7 @@ impl GuitarScoreApp {
                     continue;
                 }
                 // The key press that typed a finger's character is not a command either.
-                if let egui::Event::Key { key, modifiers, .. } = &event
+                if let egui::Event::Key { key, modifiers, .. } = event
                     && !modifiers.command
                     && !modifiers.alt
                     && key_types_finger(hand, *key)
@@ -144,20 +153,19 @@ impl GuitarScoreApp {
                     continue;
                 }
             }
-            let combo = match &event {
-                egui::Event::Paste(_) if shift_paste => Some(gscore_edit::KeyCombo::new(
-                    gscore_edit::Key::Char('v'),
-                    gscore_edit::Modifiers {
-                        ctrl: true,
-                        shift: true,
-                        ..gscore_edit::Modifiers::default()
-                    },
-                )),
-                _ => self.keys.combo(&event),
-            };
-            match combo.and_then(|c| self.keymap.action_in(c, step_entry)) {
-                Some(action) if !without_song || needs_no_song(action) => actions.push(action),
-                _ => kept.push(event),
+            let action = self
+                .keys
+                .press(&events, index, shift_paste)
+                .and_then(|press| {
+                    let action = self.keys.action(&self.keymap, &press, now, step_entry)?;
+                    Some((action, press.typed_text))
+                });
+            match action {
+                Some((action, typed_text)) if !without_song || needs_no_song(action) => {
+                    actions.push(action);
+                    skip_text = typed_text;
+                }
+                _ => kept.push(event.clone()),
             }
         }
         ctx.input_mut(|input| {

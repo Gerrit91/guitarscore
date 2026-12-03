@@ -1,10 +1,10 @@
 //! The shortcut editor: a window with one row per action, its keys and buttons to change
 //! or restore them. Clicking Change listens for the next key combination; a conflict asks
 //! whether the other action's shortcut should be replaced. Shortcuts live in the app
-//! settings (no keymap text file needed).
+//! settings (`shortcuts` in `config.toml`).
 
 use egui::Margin;
-use gscore_edit::{ACTIONS, ActionId, Key, KeyCombo, Keymap, NamedKey};
+use gscore_edit::{ACTIONS, ActionId, Chord, ChordKey, Mods};
 
 use super::GuitarScoreApp;
 use super::icons::{self, Icon};
@@ -34,7 +34,7 @@ fn column_widths(full: f32) -> [f32; 3] {
 #[derive(Debug, Clone, Copy)]
 struct PendingShortcut {
     action: ActionId,
-    combo: KeyCombo,
+    combo: Chord,
     other: ActionId,
 }
 
@@ -51,7 +51,7 @@ pub(super) struct ShortcutPanel {
     conflict: Option<PendingShortcut>,
     /// Why the last typed shortcut was not accepted.
     error: Option<String>,
-    /// Turns key events into key combinations (characters, named keys, modifiers).
+    /// Turns key events into chords on the user's keyboard layout.
     reader: KeyReader,
 }
 
@@ -72,7 +72,6 @@ impl GuitarScoreApp {
         let pos = panel
             .pos
             .unwrap_or_else(|| style::centered_window_pos(ctx, SHORTCUT_SIZE));
-        let defaults = Keymap::default();
         let mut close = false;
         let mut changed = false;
         let mut reset = false;
@@ -122,7 +121,7 @@ impl GuitarScoreApp {
                                     egui::Color32::from_rgb(0xF2, 0x55, 0x4D),
                                     format!(
                                         "“{combo}” is already used by “{other}”.",
-                                        combo = conflict.combo,
+                                        combo = self.keymap.label(&conflict.combo),
                                         other = conflict.other.label()
                                     ),
                                 );
@@ -162,12 +161,7 @@ impl GuitarScoreApp {
                                         let filter = panel.filter.to_lowercase();
                                         for info in ACTIONS {
                                             let action = info.action;
-                                            let keys = self.keymap.keys_for(action);
-                                            let key_text = keys
-                                                .iter()
-                                                .map(ToString::to_string)
-                                                .collect::<Vec<_>>()
-                                                .join(", ");
+                                            let key_text = self.keymap.keys_text(action);
                                             let text = if let Some(fixed) = fixed_keys(action) {
                                                 fixed.to_owned()
                                             } else if key_text.is_empty() {
@@ -201,8 +195,7 @@ impl GuitarScoreApp {
                                                     panel.conflict = None;
                                                     panel.error = None;
                                                 }
-                                                if self.keymap.keys_for(action)
-                                                    != defaults.keys_for(action)
+                                                if self.keymap.is_changed(action)
                                                     && icons::button(
                                                         ui,
                                                         Icon::Revert,
@@ -221,7 +214,7 @@ impl GuitarScoreApp {
                     });
             });
         if reset {
-            self.keymap = Keymap::default();
+            self.keymap.reset_all();
             panel.capturing = None;
             panel.conflict = None;
             changed = true;
@@ -246,16 +239,20 @@ impl GuitarScoreApp {
             close = true;
         }
         if let Some(action) = panel.capturing {
-            let events = ctx.input(|input| input.events.clone());
-            for event in events {
-                let Some(combo) = panel.reader.combo(&event) else {
+            let (events, shift) = ctx.input(|input| (input.events.clone(), input.modifiers.shift));
+            for index in 0..events.len() {
+                let Some(combo) = panel
+                    .reader
+                    .press(&events, index, shift)
+                    .and_then(|press| panel.reader.chord(&press))
+                else {
                     continue;
                 };
-                if matches!(combo.key(), Key::Named(NamedKey::Escape)) {
+                if combo == Chord::new(Mods::NONE, ChordKey::Escape) {
                     panel.capturing = None;
                     break;
                 }
-                let other = self.keymap.conflict(action, combo);
+                let other = self.keymap.conflict(action, &combo);
                 if let Some(other) = other {
                     panel.conflict = Some(PendingShortcut {
                         action,
@@ -294,9 +291,9 @@ impl GuitarScoreApp {
 fn fixed_keys(action: ActionId) -> Option<&'static str> {
     Some(match action {
         ActionId::EnterFret => "0–9",
-        ActionId::EnterChordFret => "alt+0–9 (step entry)",
-        ActionId::StepNote => "a–g (step entry)",
-        ActionId::StepChordNote => "A–G (step entry)",
+        ActionId::EnterChordFret => "Alt+0–9 (step entry)",
+        ActionId::StepNote => "A–G (step entry)",
+        ActionId::StepChordNote => "Shift+A–G (step entry)",
         _ => return None,
     })
 }

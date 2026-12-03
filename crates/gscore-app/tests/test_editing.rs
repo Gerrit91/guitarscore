@@ -63,15 +63,36 @@ fn app_with(file: &Path) -> Harness<'static, GuitarScoreApp> {
     harness
 }
 
+/// What a keyboard sends for the key that types `text` with `modifiers` held: the key
+/// press, then the text (none with Ctrl or Cmd held).
+fn key_events(text: &str, modifiers: Modifiers) -> Vec<Event> {
+    let key = Key::from_name(text).expect("a key for the character");
+    let mut events = vec![Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers,
+    }];
+    if !modifiers.command && !modifiers.ctrl {
+        events.push(Event::Text(text.to_owned()));
+    }
+    events
+}
+
 /// A typed character, as the layout produced it, with the modifiers held for it.
 fn type_char(harness: &mut Harness<'static, GuitarScoreApp>, text: &str, modifiers: Modifiers) {
-    harness.event_modifiers(Event::Text(text.to_owned()), modifiers);
+    for event in key_events(text, modifiers) {
+        harness.event(event);
+    }
     harness.run();
 }
 
 /// Types `text` and runs a single frame (no waiting for timed repaints).
 fn type_one_frame(harness: &mut Harness<'static, GuitarScoreApp>, text: &str) {
-    harness.event(Event::Text(text.to_owned()));
+    for event in key_events(text, Modifiers::NONE) {
+        harness.event(event);
+    }
     harness.step();
 }
 
@@ -402,8 +423,8 @@ fn the_edit_menu_undoes_and_shows_the_keys() {
     harness.get_by_label("Edit").click();
     harness.run();
     // The entry's label includes its keys from the keymap.
-    harness.get_by_label_contains("ctrl+z");
-    harness.get_by_label_contains("Undo ctrl+z").click();
+    harness.get_by_label_contains("Ctrl+Z");
+    harness.get_by_label_contains("Undo Ctrl+Z").click();
     harness.run();
     assert_ne!(fret_at_cursor(harness.state(), 1), Some(4));
     std::fs::remove_dir_all(&dir).unwrap();
@@ -976,7 +997,7 @@ fn an_entered_fret_is_heard_and_undo_is_not() {
     // With the setting off, nothing sounds.
     harness.get_by_label("File").click();
     harness.run();
-    harness.get_by_label("Settings… ctrl+,").click();
+    harness.get_by_label("Settings… Ctrl+,").click();
     harness.run();
     harness.get_by_label("Editor").click();
     harness.run();
@@ -1362,7 +1383,7 @@ fn the_score_and_the_menu_bar_edit_bars_and_tracks() {
             });
         }
         harness.run();
-        // Entries with keys carry them in their name ("Delete bar ctrl+Delete"). The menu
+        // Entries with keys carry them in their name ("Delete bar Ctrl+Delete"). The menu
         // bar has buttons of the same names; the open popup's come last.
         for label in path {
             harness
@@ -1680,7 +1701,7 @@ fn breaks_bars_per_line_and_the_page_setup_are_edited_from_the_menus() {
     // Landscape from the settings window's Page layout tab: one undo step.
     harness.get_by_label("File").click();
     harness.run();
-    harness.get_by_label("Settings… ctrl+,").click();
+    harness.get_by_label("Settings… Ctrl+,").click();
     harness.run();
     harness.get_by_label("Page layout").click();
     harness.run();
@@ -1694,7 +1715,7 @@ fn breaks_bars_per_line_and_the_page_setup_are_edited_from_the_menus() {
     harness.run();
     harness.get_by_label("Edit").click();
     harness.run();
-    harness.get_by_label_contains("Undo ctrl+z").click();
+    harness.get_by_label_contains("Undo Ctrl+Z").click();
     harness.run();
     assert!(
         !song(&harness).page_setup().is_landscape(),
@@ -2288,12 +2309,12 @@ fn the_edit_menu_copies_and_pastes_a_note_and_a_beat_selection() {
     type_char(&mut harness, "3", Modifiers::NONE);
     harness.get_by_label("Edit").click();
     harness.run();
-    harness.get_by_label_contains("Copy ctrl+c").click();
+    harness.get_by_label_contains("Copy Ctrl+C").click();
     harness.run();
     press(&mut harness, Key::ArrowDown);
     harness.get_by_label("Edit").click();
     harness.run();
-    harness.get_by_label_contains("Paste ctrl+v").click();
+    harness.get_by_label_contains("Paste Ctrl+V").click();
     harness.run();
     // The cursor's beat, copied whole, goes in after it.
     assert_eq!(notes_at(&harness, 0, 1), notes_at(&harness, 0, 0));
@@ -2307,13 +2328,13 @@ fn the_edit_menu_copies_and_pastes_a_note_and_a_beat_selection() {
     }
     harness.get_by_label("Edit").click();
     harness.run();
-    harness.get_by_label_contains("Copy ctrl+c").click();
+    harness.get_by_label_contains("Copy Ctrl+C").click();
     harness.run();
     put_cursor(&mut harness, 4, 0, 1);
     select_beats(&mut harness, 4, 0, 2);
     harness.get_by_label("Edit").click();
     harness.run();
-    harness.get_by_label_contains("Paste ctrl+v").click();
+    harness.get_by_label_contains("Paste Ctrl+V").click();
     harness.run();
     assert_eq!(notes_at(&harness, 1, 0), notes_at(&harness, 4, 0));
     assert_eq!(notes_at(&harness, 1, 1), notes_at(&harness, 4, 1));

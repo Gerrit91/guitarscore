@@ -90,20 +90,10 @@ fn main() -> ExitCode {
         "GuitarScore",
         options,
         Box::new(move |cc| {
-            // A broken keymap file never stops the app: the built-in keymap is used and
-            // the problem shown.
-            let mut loaded = match settings.keymap_path.as_deref() {
-                Some(path) => gscore_session::load_keymap(path),
-                None => gscore_session::load_user_keymap(),
-            };
-            // Shortcuts changed in the app live in the settings and are applied over the
-            // built-in keymap or the keymap file.
-            if let Err(problem) = settings.apply_shortcuts(&mut loaded.keymap) {
-                loaded.problem = Some(match loaded.problem.take() {
-                    Some(earlier) => format!("{earlier}\n{problem}"),
-                    None => problem,
-                });
-            }
+            // Shortcuts changed in the app live in the settings and apply over the built-in
+            // keymap; an unusable one is skipped and shown.
+            let mut keymap = gscore_app::Keymap::default();
+            let keymap_problem = settings.apply_shortcuts(&mut keymap).err();
             // Edits are journaled for crash recovery (AGENTS.md "Never lose work").
             let recovery = gscore_session::default_recovery_dir();
             let audio = (
@@ -114,7 +104,7 @@ fn main() -> ExitCode {
             let mut app = GuitarScoreApp::with_settings(
                 &cc.egui_ctx,
                 file,
-                loaded.keymap,
+                keymap,
                 recovery,
                 settings,
                 Some(settings_store),
@@ -134,7 +124,7 @@ fn main() -> ExitCode {
             if gscore_version::RELEASE || std::env::var_os("APPIMAGE").is_some() {
                 app.enable_file_association();
             }
-            if let Some(problem) = settings_problem.or(loaded.problem) {
+            if let Some(problem) = settings_problem.or(keymap_problem) {
                 app.set_notice(problem);
             }
             // The built-in synthesizer plays with the chosen (or found) SoundFont; if the
