@@ -140,6 +140,10 @@ What stays ours: the command catalog (ids, labels, defaults), the shortcut edito
 
 ## Proposal for M26
 
+Accepted by the maintainer on 2026-12-03, all points. Order: `craft-settings` (with
+`craft-atomic`) first, then `craft-keymap`, then the rest. Agents and tests get a settings
+folder of their own.
+
 M26 is not done yet. Its "done when" (an agent opens a song, plays bars 11–12 and gets the
 audio and a screenshot back) is met by steps 1–3. What it still lacks for daily use:
 
@@ -172,7 +176,7 @@ audio and a screenshot back) is met by steps 1–3. What it still lacks for dail
    and a second instance, an isolated profile for agents and tests, and a keymap with
    scopes (the board and the strip rebindable), a real macOS layout, reserved chords and
    shortcut sets. Moves `settings.json` and the keymap file to `config.toml` (imported on
-   first start). Open question for the maintainer: digits by key position on AZERTY.
+   first start). Digits by key position on AZERTY: yes (maintainer, 2026-12-03).
 6. **Small ones:** `craft-atomic` under the safe save, `craft-testkit` for the readers'
    hostile-input tests, `craft-xtask`'s SHA-256 in place of ours.
 7. **Decision, not work:** whether GuitarScore should move to craft-libs' egui fork to use
