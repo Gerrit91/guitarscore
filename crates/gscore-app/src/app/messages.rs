@@ -50,12 +50,15 @@ pub(super) struct Message {
 pub(super) enum MessageAction {
     /// Shows the newer release found by the daily check (its notes and download).
     ShowUpdate,
+    /// Reloads the page into the new build waiting in the browser.
+    Reload,
 }
 
 impl MessageAction {
     fn label(self) -> &'static str {
         match self {
             Self::ShowUpdate => "Show",
+            Self::Reload => "Reload",
         }
     }
 }
@@ -198,9 +201,19 @@ impl GuitarScoreApp {
     }
 
     /// At a frame's start: the bell places itself again if it is drawn (the practice view
-    /// has none; the list then hangs from the window's corner).
+    /// has none; the list then hangs from the window's corner). In the browser, a new build
+    /// that is ready is offered here, with the window opened for it.
     pub(super) fn begin_messages(&mut self) {
         self.collect_notice();
+        #[cfg(target_arch = "wasm32")]
+        if crate::web::take_update_offer() {
+            self.inform_with(
+                "A new version of GuitarScore is ready. Reload to use it (a song with \
+                 unsaved edits asks first).",
+                MessageAction::Reload,
+            );
+            self.inbox.open = true;
+        }
         self.inbox.anchor = None;
     }
 
@@ -320,6 +333,10 @@ impl GuitarScoreApp {
                 self.inbox.close();
                 match action {
                     MessageAction::ShowUpdate => self.show_waiting_update(),
+                    #[cfg(target_arch = "wasm32")]
+                    MessageAction::Reload => crate::web::take_update(),
+                    #[cfg(not(target_arch = "wasm32"))]
+                    MessageAction::Reload => {}
                 }
             }
             Some(Click::MarkAllRead) => self.inbox.mark_all_read(),

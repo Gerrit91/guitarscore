@@ -17,6 +17,31 @@ use crate::Settings;
 /// Whether a song has unsaved edits, as of the last frame.
 static UNSAVED: AtomicBool = AtomicBool::new(false);
 
+/// Whether the page has a new build waiting to take over (`guitarscoreUpdateWaiting`, set
+/// by `web/index.html`). Taking it tells the page the app offers it (its fallback bar stays
+/// hidden).
+pub(crate) fn take_update_offer() -> bool {
+    let global = js_sys::global();
+    let waiting = js_sys::Reflect::get(&global, &"guitarscoreUpdateWaiting".into())
+        .ok()
+        .and_then(|value| value.as_bool())
+        .unwrap_or(false);
+    if waiting {
+        let _ = js_sys::Reflect::set(&global, &"guitarscoreUpdateWaiting".into(), &false.into());
+        let _ = js_sys::Reflect::set(&global, &"guitarscoreUpdateOffered".into(), &"app".into());
+    }
+    waiting
+}
+
+/// Lets the waiting new build take over; the page then reloads into it (asking first if a
+/// song has unsaved edits).
+pub(crate) fn take_update() {
+    let taken = js_sys::Reflect::get(&js_sys::global(), &"guitarscoreTakeUpdate".into());
+    if let Ok(function) = taken.and_then(|value| value.dyn_into::<js_sys::Function>()) {
+        let _ = function.call0(&JsValue::NULL);
+    }
+}
+
 /// Tells the page whether a song has unsaved edits (the app calls it every frame).
 pub(crate) fn set_unsaved(unsaved: bool) {
     UNSAVED.store(unsaved, Ordering::Relaxed);

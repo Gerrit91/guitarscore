@@ -413,8 +413,11 @@
 
         // When a new build may take over. A page nobody has touched yet (a key, a click, a
         // dropped file) takes it at once: the visit after a deploy runs the new build. A
-        // page in use is not reloaded under the user: a bar offers the new version, and
-        // Reload (or the next visit) brings it in.
+        // page in use is not reloaded under the user: the app's Notifications offer the
+        // new version (it takes `guitarscoreUpdateWaiting` and calls
+        // `guitarscoreTakeUpdate` for Reload); the bar below is the fallback when the app
+        // does not take the offer (it did not start). Reload (or the next visit) brings
+        // the new build in.
         let touched = false;
         for (const type of ["keydown", "pointerdown", "drop"]) {
           window.addEventListener(type, () => (touched = true), { capture: true, once: true });
@@ -422,11 +425,18 @@
         const bar = document.getElementById("update");
         let waiting = null;
         const takeOver = () => waiting?.postMessage({ type: "skipWaiting" });
+        globalThis.guitarscoreTakeUpdate = takeOver;
         const offer = (worker) => {
           if (crashed) return;
           waiting = worker;
           if (touched) {
-            bar.hidden = false;
+            globalThis.guitarscoreUpdateWaiting = true;
+            setTimeout(() => {
+              if (globalThis.guitarscoreUpdateWaiting) {
+                globalThis.guitarscoreUpdateOffered = "bar";
+                bar.hidden = false;
+              }
+            }, 3000);
           } else {
             takeOver();
           }
@@ -467,6 +477,11 @@
               if (document.visibilityState === "visible" && Date.now() - checked > 10 * 60 * 1000) {
                 check();
               }
+            });
+            // Coming back to the window (from an editor or a terminal) looks again too, at
+            // most every two minutes.
+            window.addEventListener("focus", () => {
+              if (Date.now() - checked > 2 * 60 * 1000) check();
             });
             // For the smoke test: look for a new build now.
             globalThis.guitarscoreCheckForUpdate = check;
