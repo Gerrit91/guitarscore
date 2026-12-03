@@ -2,9 +2,7 @@
 //! reading and importing a file, and saving one. Each job runs on its own thread and reports back through a
 //! channel that the UI polls once per frame.
 
-#[cfg(not(target_arch = "wasm32"))]
 mod recording;
-#[cfg(not(target_arch = "wasm32"))]
 pub(crate) use recording::HandPlaced;
 
 #[cfg(target_arch = "wasm32")]
@@ -55,10 +53,8 @@ pub(crate) enum Event {
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     PickedMasterImpulse { place: usize, path: Option<PathBuf> },
     /// The dialog for a recording to play along with closed; `None` if cancelled.
-    #[cfg(not(target_arch = "wasm32"))]
     PickedRecording(Option<PathBuf>),
     /// A recording was decoded, or why it could not be.
-    #[cfg(not(target_arch = "wasm32"))]
     DecodedRecording {
         /// The file.
         path: PathBuf,
@@ -67,7 +63,6 @@ pub(crate) enum Event {
     },
     /// The score was matched with a recording: the sync points (measure, pass, time), or
     /// why there are none.
-    #[cfg(not(target_arch = "wasm32"))]
     AutoSynced {
         /// The recording's file.
         path: PathBuf,

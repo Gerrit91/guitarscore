@@ -1,5 +1,9 @@
 //! The recording played along with (M27): its file dialog, and decoding it on a worker
 //! thread (never the UI's or the audio's).
+//!
+//! In the browser the picked file is kept in the site's storage (`recording_store`) and
+//! decoded by the browser's own decoder, which works off the page's thread; only the
+//! automatic sync holds the page while it runs (a wasm instance has no threads).
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -7,6 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::{Event, Tasks};
 
+#[cfg(not(target_arch = "wasm32"))]
 impl Tasks {
     /// Shows the dialog for a recording to play along with, in the background.
     pub(crate) fn pick_recording(&mut self, ctx: &egui::Context) -> Result<(), String> {
@@ -54,7 +59,168 @@ impl Tasks {
             Event::DecodedRecording { path: key, result }
         })
     }
+}
 
+/// The sample rate the browser decodes recordings at (it resamples to it).
+#[cfg(target_arch = "wasm32")]
+const BROWSER_DECODE_RATE: f32 = 48_000.0;
+
+#[cfg(target_arch = "wasm32")]
+impl Tasks {
+    /// The browser's dialog for a recording: the file is kept in the site's storage and
+    /// linked by its size and name.
+    pub(crate) fn pick_recording(&mut self, ctx: &egui::Context) -> Result<(), String> {
+        let sender = self.sender.clone();
+        let repaint = ctx.clone();
+        wasm_bindgen_futures::spawn_local(async move {
+            let handle = rfd::AsyncFileDialog::new()
+                .set_title("Link a recording to play along with")
+                .add_filter("Audio", gscore_audio::RECORDING_EXTENSIONS)
+                .pick_file()
+                .await;
+            let event = match handle {
+                None => Event::PickedRecording(None),
+                Some(handle) => {
+                    let name = handle.file_name();
+                    match keep_picked(&handle, &name).await {
+                        Ok((path, kept)) => {
+                            if let Err(why) = kept {
+                                let _ = sender.send(Event::Exported(Err(format!(
+                                    "{name} plays, but will not be there after a reload: {why}."
+                                ))));
+                            }
+                            Event::PickedRecording(Some(path))
+                        }
+                        Err(error) => Event::Exported(Err(format!("{name}: {error}"))),
+                    }
+                }
+            };
+            let _ = sender.send(event);
+            repaint.request_repaint();
+        });
+        self.running = self.running.saturating_add(1);
+        Ok(())
+    }
+
+    /// Decodes the recording linked as `path` (kept in the site's storage) with the
+    /// browser's decoder; setting `cancel` drops the result.
+    pub(crate) fn decode_recording(
+        &mut self,
+        path: PathBuf,
+        cancel: Arc<AtomicBool>,
+        ctx: &egui::Context,
+    ) -> Result<(), String> {
+        let sender = self.sender.clone();
+        let repaint = ctx.clone();
+        wasm_bindgen_futures::spawn_local(async move {
+            let result = async {
+                let key = crate::recording_store::file_key(&path).ok_or_else(|| {
+                    "it was linked on a computer: link it again in the browser".to_owned()
+                })?;
+                let bytes = crate::recording_store::load(&key).await?;
+                decode_in_browser(bytes, &cancel).await
+            }
+            .await;
+            let _ = sender.send(Event::DecodedRecording { path, result });
+            repaint.request_repaint();
+        });
+        self.running = self.running.saturating_add(1);
+        Ok(())
+    }
+
+    /// Decodes a song's own backing track (`bytes`) with the browser's decoder, reported
+    /// under `key` as a file would be.
+    pub(crate) fn decode_embedded_recording(
+        &mut self,
+        key: PathBuf,
+        bytes: Vec<u8>,
+        _extension: Option<String>,
+        cancel: Arc<AtomicBool>,
+        ctx: &egui::Context,
+    ) -> Result<(), String> {
+        let sender = self.sender.clone();
+        let repaint = ctx.clone();
+        wasm_bindgen_futures::spawn_local(async move {
+            let result = decode_in_browser(bytes, &cancel).await;
+            let _ = sender.send(Event::DecodedRecording { path: key, result });
+            repaint.request_repaint();
+        });
+        self.running = self.running.saturating_add(1);
+        Ok(())
+    }
+}
+
+/// Reads the picked file and keeps it in the site's storage: the path it is linked by, and
+/// whether it was kept (or why it lives only in this page).
+#[cfg(target_arch = "wasm32")]
+async fn keep_picked(
+    handle: &rfd::FileHandle,
+    name: &str,
+) -> Result<(PathBuf, Result<(), String>), String> {
+    // The file's size before reading it, so a huge one is refused without the memory.
+    let announced = handle.inner().size();
+    if !announced.is_finite() || announced > gscore_audio::MAX_RECORDING_BYTES as f64 {
+        gscore_audio::check_recording_size(u64::MAX).map_err(|error| error.to_string())?;
+    }
+    let bytes = super::read_web_file(handle).await?;
+    let size = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
+    let path = crate::recording_store::link_path(size, name);
+    let key = crate::recording_store::file_key(&path)
+        .ok_or_else(|| "its name cannot be kept".to_owned())?;
+    let kept = crate::recording_store::keep(&key, bytes).await;
+    Ok((path, kept))
+}
+
+/// Decodes `bytes` with the browser's own decoder (at [`BROWSER_DECODE_RATE`]) into a
+/// recording.
+#[cfg(target_arch = "wasm32")]
+async fn decode_in_browser(
+    bytes: Vec<u8>,
+    cancel: &AtomicBool,
+) -> Result<Arc<gscore_audio::Recording>, String> {
+    use wasm_bindgen::JsCast;
+    gscore_audio::check_recording_size(u64::try_from(bytes.len()).unwrap_or(u64::MAX))
+        .map_err(|error| error.to_string())?;
+    let context =
+        web_sys::OfflineAudioContext::new_with_number_of_channels_and_length_and_sample_rate(
+            1,
+            1,
+            BROWSER_DECODE_RATE,
+        )
+        .map_err(|_| "the browser cannot decode audio".to_owned())?;
+    let buffer = js_sys::Uint8Array::from(&bytes[..]).buffer();
+    drop(bytes);
+    let promise = context
+        .decode_audio_data(&buffer)
+        .map_err(|_| "the browser cannot decode audio".to_owned())?;
+    let decoded = wasm_bindgen_futures::JsFuture::from(promise)
+        .await
+        .map_err(|_| {
+            "the browser cannot play this recording's format (WAV, MP3 and M4A play \
+             everywhere)"
+                .to_owned()
+        })?
+        .dyn_into::<web_sys::AudioBuffer>()
+        .map_err(|_| "the browser answered no audio".to_owned())?;
+    if cancel.load(Ordering::Relaxed) {
+        return Err(gscore_audio::RecordingError::Cancelled.to_string());
+    }
+    let planar: Vec<Vec<f32>> = (0..decoded.number_of_channels().min(3))
+        .filter_map(|channel| decoded.get_channel_data(channel).ok())
+        .collect();
+    let rate = decoded.sample_rate();
+    // A browser decodes at the context's rate; a sane one is whole hertz.
+    let rate = if rate.is_finite() && rate >= 1.0 {
+        rate.round().min(u32::MAX as f32) as u32
+    } else {
+        0
+    };
+    gscore_audio::recording_from_channels(rate, &planar)
+        .map(Arc::new)
+        .map_err(|error| error.to_string())
+}
+
+impl Tasks {
     /// Finds where `song`'s bars lie in `recording` (the file at `path`) in the background,
     /// near the bars placed by hand (`placed`); setting `cancel` gives it up.
     pub(crate) fn auto_sync(

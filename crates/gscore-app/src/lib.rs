@@ -19,6 +19,7 @@ mod fonts;
 mod keys;
 mod playback;
 mod plugins;
+mod recording_store;
 mod rse_sound;
 mod settings;
 mod settings_file;

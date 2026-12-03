@@ -43,14 +43,8 @@ mod lyrics_editor;
 mod master_chain_window;
 mod media;
 mod media_gp8;
-#[cfg(not(target_arch = "wasm32"))]
 mod media_marks;
-#[cfg(not(target_arch = "wasm32"))]
 mod media_recording;
-#[cfg(not(target_arch = "wasm32"))]
-mod media_strip;
-#[cfg(target_arch = "wasm32")]
-#[path = "media_strip_web.rs"]
 mod media_strip;
 mod metronome;
 #[cfg(not(target_arch = "wasm32"))]
@@ -285,7 +279,6 @@ pub struct GuitarScoreApp {
     /// unchanged song is not handed over again every frame.
     sound_synced: Option<(tab::TabId, u64)>,
     /// The open song's linked recording as playback was given it (M27).
-    #[cfg(not(target_arch = "wasm32"))]
     recording: media_recording::RecordingLink,
     /// The browser's SoundFont state last written to the page (`loaded` or `error: …`).
     #[cfg(target_arch = "wasm32")]
@@ -499,7 +492,6 @@ impl GuitarScoreApp {
             last_window,
             pointer_held: false,
             sound_synced: None,
-            #[cfg(not(target_arch = "wasm32"))]
             recording: media_recording::RecordingLink::default(),
             #[cfg(target_arch = "wasm32")]
             browser_sound: None,
@@ -1083,7 +1075,6 @@ impl GuitarScoreApp {
             }
         }
         // The sync strip, above the grid, while the song links a recording (M27).
-        #[cfg(not(target_arch = "wasm32"))]
         if self.shows_media_strip() {
             egui::Panel::bottom("media_strip")
                 .resizable(false)
@@ -1276,7 +1267,6 @@ impl eframe::App for GuitarScoreApp {
             // The Sound chain board's keys first, while it has the keyboard.
             self.take_sound_chain_keys(&ctx);
             // The sync strip's marker keys, while it has the keyboard (M27).
-            #[cfg(not(target_arch = "wasm32"))]
             self.take_media_strip_keys(&ctx);
             self.share_clipboard();
             self.handle_keys(&ctx);
@@ -1292,7 +1282,6 @@ impl eframe::App for GuitarScoreApp {
         // other mixer buses: hand them over when the open song is another or changed.
         self.sync_song_sound_if_changed();
         // The open song's recording, decoded in the background, plays along.
-        #[cfg(not(target_arch = "wasm32"))]
         self.sync_recording(&ctx);
         // Sync points that no longer fit the score (a bar deleted) are said once.
         if let Some(problem) = self.playback.take_media_problem() {

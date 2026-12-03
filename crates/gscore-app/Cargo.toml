@@ -101,6 +101,7 @@ wasm-bindgen = "0.2.130"
 wasm-bindgen-futures = "0.4"
 js-sys = "0.3"
 web-sys = { version = "0.3", features = [
+    "AudioBuffer",
     "AudioContext",
     "AudioContextOptions",
     "AudioDestinationNode",
@@ -123,6 +124,7 @@ web-sys = { version = "0.3", features = [
     "HtmlElement",
     "MessageEvent",
     "MessagePort",
+    "OfflineAudioContext",
     "Performance",
     "Response",
     "Storage",

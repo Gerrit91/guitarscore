@@ -117,10 +117,7 @@ impl Playback {
             return;
         }
         self.media.gain = gain;
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(super::Active::Synth(player)) = &self.player {
-            let _ = player.set_recording_gain(gain);
-        }
+        self.send_recording_mix();
     }
 
     /// Whether the recording is heard instead of the song's tracks (the synthesizer keeps
@@ -130,10 +127,7 @@ impl Playback {
             return;
         }
         self.media.instead = instead;
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(super::Active::Synth(player)) = &self.player {
-            let _ = player.set_tracks_silent(instead);
-        }
+        self.send_recording_mix();
     }
 
     /// How far into the piece the recording starts (the sync points' lead).
@@ -142,10 +136,7 @@ impl Playback {
             return;
         }
         self.media.lead = micros;
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(super::Active::Synth(player)) = &self.player {
-            let _ = player.set_recording_lead(micros);
-        }
+        self.send_recording_mix();
     }
 
     /// Whether the output can play a recording (the built-in synthesizer).
@@ -158,9 +149,26 @@ impl Playback {
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(super::Active::Synth(player)) = &self.player {
             let _ = player.set_recording(self.media.clip.clone());
+        }
+        #[cfg(target_arch = "wasm32")]
+        if let Some(super::Active::Web(player)) = &self.player {
+            player.set_recording(self.media.clip.as_deref());
+        }
+        self.send_recording_mix();
+    }
+
+    /// Gives the synthesizer how the recording is heard: its level, its lead, and whether
+    /// the tracks are silent meanwhile.
+    fn send_recording_mix(&self) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(super::Active::Synth(player)) = &self.player {
             let _ = player.set_recording_gain(self.media.gain);
             let _ = player.set_tracks_silent(self.media.instead);
             let _ = player.set_recording_lead(self.media.lead);
+        }
+        #[cfg(target_arch = "wasm32")]
+        if let Some(super::Active::Web(player)) = &self.player {
+            player.set_recording_mix(self.media.gain, self.media.lead, self.media.instead);
         }
     }
 

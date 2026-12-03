@@ -9476,3 +9476,21 @@ Decided: stay on crates.io egui; ⌘Q on macOS left as a known gap.
 
 Open: the maintainer listens to the blocks and tries the list in `docs/handoff-craft-libs.md`
 ("M26 closed").
+
+## 2026-12-03 — M27 step 4: a linked recording in the browser
+
+Landed (branch `m27-browser-recording`): File › Link a Recording… in the browser build. The
+picked file goes into the site's Origin Private File System (`recording_store.rs`, keyed
+by size and name, six recordings / 1.5 GB, index in `localStorage`; a browser without the
+storage keeps it for the page). `decodeAudioData` decodes it at 48 kHz into a
+`Recording` (`gscore_audio::recording_from_channels`); the 16-bit samples move to the
+worklet (`recording`, `recording-mix` messages), which plays them with the desktop's code.
+The sync strip, markers and master-row waveform now build for the web too
+(`media_strip_web.rs` is gone). A GP8 file's embedded backing track decodes the same way.
+
+Checked in headless Chromium (a scratch DevTools probe, not in the smoke test): link a WAV
+through the menu, the worklet gets 576,000 bytes for 3 s of 48 kHz stereo; after a reload
+the song finds its copy and plays it again.
+
+Open: automatic sync holds the page while it runs (no threads); the probe as a smoke check;
+Safari/Firefox by hand; YouTube (step 4b, placement to agree with the maintainer).

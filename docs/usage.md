@@ -171,6 +171,12 @@ song is heard (**Recording** / **Song** in the strip): with the recording, the s
 are silent but keep its time, so the cursor and the score follow along. There is no
 count-in while a recording is linked.
 
+In the browser, the browser decodes the recording (WAV, MP3 and M4A play everywhere; FLAC
+and Ogg in most browsers) and keeps a copy of it in the site's own storage, so the song
+plays along with it again after a reload without picking the file again. The browser keeps
+the six recordings linked last (at most 1.5 GB together). Sync Automatically holds the
+page while it listens.
+
 While a recording is linked, a strip above the song grid shows its waveform with the score's
 bars on it, where they play now. Once the recording is read, the song syncs itself to it:
 GuitarScore listens for the score's notes in the recording and pins every bar where it is

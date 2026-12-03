@@ -145,16 +145,18 @@ impl GuitarScoreApp {
                 if let Some(format) = export {
                     self.ask_export(format, ui.ctx());
                 }
-                // Playing along with a recording (M27): the browser has its own way, later.
-                #[cfg(not(target_arch = "wasm32"))]
+                // Playing along with a recording (M27).
                 {
                     let linked = self.links_recording();
                     if ui
                         .add_enabled(has_document, egui::Button::new("Link a Recording…"))
-                        .on_hover_text(
-                            "Play the song along with a recording of it (WAV, FLAC, MP3, Ogg, \
-                             M4A, …); the recording is kept with the song as a path",
-                        )
+                        .on_hover_text(if cfg!(target_arch = "wasm32") {
+                            "Play the song along with a recording of it (WAV, MP3, M4A, \
+                                 …); the browser keeps a copy, so it plays again after a reload"
+                        } else {
+                            "Play the song along with a recording of it (WAV, FLAC, MP3, \
+                                 Ogg, M4A, …); the recording is kept with the song as a path"
+                        })
                         .clicked()
                     {
                         self.link_recording(ui.ctx());

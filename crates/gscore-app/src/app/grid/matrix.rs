@@ -6,7 +6,6 @@ use std::sync::Arc;
 
 use egui::{Align2, Color32, FontId, Rect, Response, Sense, Stroke, pos2, vec2};
 
-#[cfg(not(target_arch = "wasm32"))]
 use crate::app::media_strip::draw_span_peaks;
 use crate::app::style;
 use crate::document::GridData;
@@ -574,10 +573,7 @@ pub(super) fn matrix(
     }
 
     // The linked recording in the master row, below every track: each bar's first pass of
-    // it in the bar's column (the browser build links none yet).
-    #[cfg(target_arch = "wasm32")]
-    let _ = wave;
-    #[cfg(not(target_arch = "wasm32"))]
+    // it in the bar's column.
     if let Some(wave) = wave {
         let master = Rect::from_min_max(
             pos2(rect.left(), rect.top() + rows.len() as f32 * ROW_HEIGHT),
@@ -761,28 +757,7 @@ fn ending_label(bits: u8) -> String {
 /// The recording in the master row (`master`): every shown bar's first pass squeezed into
 /// its column, a faint line between bars, the sync points as lines and the position (the
 /// playhead, or stopped the cursor) as a white line.
-#[cfg(not(target_arch = "wasm32"))]
 fn master_wave(
-    painter: &egui::Painter,
-    master: Rect,
-    shown: Rect,
-    wave: &MasterWave,
-    mw: f32,
-    (first, last): (usize, usize),
-    ui: &egui::Ui,
-) {
-    // The browser build never has a wave to draw (there is no recording strip there).
-    #[cfg(target_arch = "wasm32")]
-    {
-        let _ = (painter, master, shown, wave, mw, (first, last), ui);
-    }
-    #[cfg(not(target_arch = "wasm32"))]
-    master_wave_desktop(painter, master, shown, wave, mw, (first, last), ui);
-}
-
-/// The desktop's wave drawing: every shown bar's first pass, the sync points and the position.
-#[cfg(not(target_arch = "wasm32"))]
-fn master_wave_desktop(
     painter: &egui::Painter,
     master: Rect,
     shown: Rect,
