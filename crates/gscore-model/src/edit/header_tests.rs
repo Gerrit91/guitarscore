@@ -579,6 +579,27 @@ fn a_tie_reaches_back_across_rests_and_bars() {
     assert_eq!(note.kind(), crate::NoteKind::Tie);
     assert_eq!(note.fret().unwrap().get(), 5, "the last note's fret");
     assert_eq!(song.note_tie_state(at, string), Some(true));
+    // As in Guitar Pro, every beat in between holds the note as a tie: one chain, no tie
+    // across a rest.
+    for gap in [
+        at_measure(1, 0),
+        at_measure(1, 1),
+        at_measure(1, 2),
+        at_measure(1, 3),
+        at_measure(2, 0),
+        at_measure(2, 1),
+    ] {
+        let held = song
+            .beat(gap)
+            .unwrap()
+            .notes()
+            .next()
+            .expect("a tie fills it");
+        assert_eq!(
+            (held.kind(), held.fret().unwrap().get()),
+            (crate::NoteKind::Tie, 5)
+        );
+    }
     // Untying turns it back into a normal note.
     let untied = song.set_note_tie(at, string, false).unwrap();
     assert_eq!(song.note_tie_state(at, string), Some(false));
@@ -627,6 +648,20 @@ fn a_beat_tie_reaches_back_across_rests_and_bars() {
         vec![(1, crate::NoteKind::Tie, 3), (2, crate::NoteKind::Tie, 5)]
     );
     assert_eq!(song.beat_tie_state(at), Some(true));
+    // The whole chord is held through the rests in between.
+    for gap in [at_measure(0, 1), at_measure(1, 2), at_measure(2, 0)] {
+        let held: Vec<(u8, crate::NoteKind)> = song
+            .beat(gap)
+            .unwrap()
+            .notes()
+            .map(|note| (note.string().unwrap().get(), note.kind()))
+            .collect();
+        assert_eq!(
+            held,
+            vec![(1, crate::NoteKind::Tie), (2, crate::NoteKind::Tie)],
+            "{gap}"
+        );
+    }
     // The tile unties the whole chord again.
     let untied = song.set_beat_tie(at, false).unwrap();
     assert_eq!(
@@ -662,14 +697,21 @@ fn a_tie_in_a_later_beat_of_a_bar_reaches_the_note_before_a_rest() {
     let _ = song
         .set_note(at(0), string, crate::Fret::new(2).unwrap())
         .unwrap();
-    // Beats 1 to 2 are rests; beat 3 ties back to beat 0.
+    // Beats 1 to 2 are rests; beat 3 ties back to beat 0, and the rests become ties.
     let last = at(3);
     let change = song.set_note_tie(last, string, true).unwrap();
-    let note = song.beat(last).unwrap().notes().next().unwrap();
-    assert_eq!(note.kind(), crate::NoteKind::Tie);
-    assert_eq!(note.fret().unwrap().get(), 2);
+    for beat in 1..=3 {
+        let note = song.beat(at(beat)).unwrap().notes().next().unwrap();
+        assert_eq!(note.kind(), crate::NoteKind::Tie);
+        assert_eq!(note.fret().unwrap().get(), 2);
+    }
     song.revert(&change).unwrap();
-    assert!(song.beat(last).unwrap().notes().next().is_none());
+    for beat in 1..=3 {
+        assert!(
+            song.beat(at(beat)).unwrap().notes().next().is_none(),
+            "beat {beat}"
+        );
+    }
     // With no earlier note at all, the tie still fails as before.
     assert!(
         song.set_note_tie(at(3), StringNumber::new(4).unwrap(), true)

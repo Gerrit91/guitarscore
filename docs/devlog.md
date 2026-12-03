@@ -8842,6 +8842,18 @@ ringing; a faster fretted top is being tried on its own branch.
   sync strip, browser bridge or YouTube player yet; continuation and maintainer decisions are in
   `docs/handoff-m27.md`.
 
+## 2026-12-03 — A tie from far back fills the beats in between, as Guitar Pro does
+
+- Review of the tie change: the editor tied a note to the last one on its string across
+  rests, but playback struck it again (it joins only a note that ends where the tie
+  starts) and the GP7 writer ended a tie's search at a rest. The maintainer: Guitar Pro
+  puts ties on every beat in between instead. `set_note_tie` and `set_beat_tie` now fill
+  the beats between the earlier note (or chord) and the tied one with ties on its strings
+  (`Song::fill_tie_gap`, one undo step; a failure halfway takes everything back), so a tie
+  never crosses a rest and playback, the tab and the writer need no special case. A held
+  note with nothing before it can still be tied. Tests: the model's three reach-back tests
+  check the filled beats; `a_note_tied_from_far_back_is_held_through_the_filled_beats`.
+
 ## 2026-12-03 — Ties across rests, looping a beat selection, the browser's update check
 
 - Ties (model, palette, tab): `set_note_tie`/`set_beat_tie` now reach back to the last note
