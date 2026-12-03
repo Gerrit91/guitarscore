@@ -243,6 +243,17 @@ test_testdata` does locally. Dev-dependency only. `TempDir`: still no production
 unicode-normalization), a build tool's cost only. Its layer check is not taken (no policy
 table for our restricted crates, core `std::fs` ban or wasm list).
 
+**Browser file service: not adopted as offered (2026-12-03).** Measured first:
+force-linking `craft-platform`'s `browser`/`browser_files` grew the wasm by 17 KB (14.23 →
+14.24 MiB raw; craft-i18n and ICU are in the tree but the linker drops what is unreachable),
+so the bundle was not the obstacle. Two others were: `Files::save` takes the bytes when the
+picker opens, so it must run inside the person's gesture, while our save computes the bytes
+in the background (pick-now/write-later had to be written anyway: `src/browser_save.rs`,
+`showSaveFilePicker` → `createWritable`, with the download as the fallback), and its picker
+reads files through rfd's web `read`, which panics on a failed read and would abort the wasm
+instance — the panic our `read_web_file` exists for. Our picker and download stay. Exports
+still download.
+
 M26 is not done yet. Its "done when" (an agent opens a song, plays bars 11–12 and gets the
 audio and a screenshot back) is met by steps 1–3. What it still lacks for daily use:
 

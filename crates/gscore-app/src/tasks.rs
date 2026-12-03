@@ -1011,21 +1011,51 @@ impl Tasks {
         Err("choosing a SoundFont is not available in the browser build yet".to_owned())
     }
 
-    /// A browser has no save dialog: a save downloads the file under the suggested
-    /// name (the browser decides where, usually the downloads folder, and may ask).
+    /// Asks where to save the song. In a browser with the File System Access API this is a
+    /// real save dialog, shown while the person's gesture is active, whose file is kept for
+    /// the save that follows (and for later saves); elsewhere, or when the browser refuses
+    /// the dialog, the save downloads the file under the suggested name.
     #[cfg(target_arch = "wasm32")]
     pub(crate) fn pick_save_file(
         &mut self,
         name: String,
         ctx: &egui::Context,
     ) -> Result<(), String> {
-        self.deliver(
-            Event::PickedSave(Some(Picked {
-                path: PathBuf::from(name),
-                bytes: Vec::new(),
-            })),
-            ctx,
-        );
+        let Some(promise) = crate::browser_save::ask(&name, "gp") else {
+            self.deliver(
+                Event::PickedSave(Some(Picked {
+                    path: PathBuf::from(name),
+                    bytes: Vec::new(),
+                })),
+                ctx,
+            );
+            return Ok(());
+        };
+        let sender = self.sender.clone();
+        let repaint = ctx.clone();
+        wasm_bindgen_futures::spawn_local(async move {
+            let picked = match wasm_bindgen_futures::JsFuture::from(promise).await {
+                Ok(handle) => {
+                    let file =
+                        crate::browser_save::file_name(&handle).unwrap_or_else(|| name.clone());
+                    let path = PathBuf::from(file);
+                    crate::browser_save::keep(&path, &handle);
+                    Some(Picked {
+                        path,
+                        bytes: Vec::new(),
+                    })
+                }
+                Err(error) if crate::browser_save::cancelled(&error) => None,
+                // Refused (not cancelled): save by downloading, as in other browsers.
+                Err(_) => Some(Picked {
+                    path: PathBuf::from(name.clone()),
+                    bytes: Vec::new(),
+                }),
+            };
+            let _ = sender.send(Event::PickedSave(picked));
+            repaint.request_repaint();
+        });
+        self.running = self.running.saturating_add(1);
         Ok(())
     }
 
@@ -1248,23 +1278,31 @@ impl Tasks {
                 |name| name.to_string_lossy().into_owned(),
             );
             let result = match gscore_session::save_bytes(&song, options) {
-                Ok((bytes, losses)) => match download(&name, &bytes) {
-                    Ok(()) => {
-                        // The recent songs open what was saved last.
-                        crate::song_store::keep(&name, &bytes);
-                        let mut message = format!("Saved {name}");
-                        if !losses.is_empty() {
-                            message.push_str(&format!(
-                                "; {} detail(s) could not be kept",
-                                losses.len()
-                            ));
+                Ok((bytes, losses)) => {
+                    // The file the person picked in the save dialog, or a download.
+                    let written = match crate::browser_save::handle(&path) {
+                        Some(handle) => crate::browser_save::write(&handle, &bytes)
+                            .await
+                            .map_err(|error| format!("cannot write {name}: {error}")),
+                        None => download(&name, &bytes)
+                            .map_err(|error| format!("cannot download {name}: {error}")),
+                    };
+                    match written {
+                        Ok(()) => {
+                            // The recent songs open what was saved last.
+                            crate::song_store::keep(&name, &bytes);
+                            let mut message = format!("Saved {name}");
+                            if !losses.is_empty() {
+                                message.push_str(&format!(
+                                    "; {} detail(s) could not be kept",
+                                    losses.len()
+                                ));
+                            }
+                            Ok(message)
                         }
-                        Ok(message)
+                        Err(error) => Err(SaveFailure::Other(error)),
                     }
-                    Err(error) => Err(SaveFailure::Other(format!(
-                        "cannot download {name}: {error}"
-                    ))),
-                },
+                }
                 Err(SaveError::Losses(losses)) => Err(SaveFailure::Losses(
                     losses.iter().map(ToString::to_string).collect(),
                 )),

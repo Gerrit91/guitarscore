@@ -73,20 +73,18 @@ Open…, Save sheet, quit; the Windows token file).
   writer, TuxGuitar and the fingerprint use it). Preflight, 4096 entries, 8 MiB central
   directory, 128 MiB total per file, duplicate names refused; the deterministic writer keeps
   saves byte-stable. `cargo xtask corpus`: 0 new losses.
-- **Browser file service** (`craft-platform` features `browser`, `browser_files`).
-  - It replaces our `download` (blob, anchor, revoke) and the rfd picker in `web.rs` and
-    `tasks.rs` (wasm parts).
-  - It adds a real save dialog in Chrome and Edge (File System Access API).
-  - **Unblocked on this branch:** the wasm build's failures (MIDI input, the M27 media
-    sync) are fixed by `dde57676`, which came from the `fix/ties-rests-loop-browser-updates`
-    worktree; `cargo xtask layers` compiles the wasm crates again. Check any change with
-    `cargo xtask web --smoke`.
-  - **New cost to decide first:** `craft-platform`'s `browser`/`browser_files` need
-    `craft-host` and `craft-i18n`, and the latter embeds ICU4X with CLDR data
-    (`data/numbers.postcard` and `dates.postcard`, about 1.2 MB in the crate, plus the ICU
-    crates) in the **wasm** build too. For a page whose load time matters, measure the
-    bundle before adopting; the save dialog is otherwise the one gain over our 30 lines of
-    blob/anchor download.
+- **Browser file service — decided 2026-12-03, partly replaced.**
+  - The bundle was measured: force-linking `craft-platform`'s `browser` grew the wasm by
+    17 KB (14.23 → 14.24 MiB; ICU is in the tree but unreachable code is dropped). Size was
+    not the obstacle.
+  - `Files::save` wants the bytes at picker time, so it must run in the gesture; our save
+    computes bytes in the background. Pick-now/write-later is therefore ours
+    (`src/browser_save.rs`: `showSaveFilePicker`, then `createWritable` when the bytes are
+    ready, download as the fallback).
+  - Its picker reads through rfd's web `read`, which panics on a failed read and aborts the
+    wasm instance; our `read_web_file` exists to avoid that. Our picker and download stay.
+  - Left: try the dialog in Chrome and Edge by hand (headless Chromium has no picker), and
+    decide whether exports (PDF, MIDI, GP) should get the dialog too (they still download).
 - **Not used yet, optional:** `craft-dialogs`' `SaveFlow` and message boxes. Our in-app
   questions (`Dialog::Unsaved`, `Losses`, `ChangedOnDisk` in `app/files.rs`) already cover
   what they would.

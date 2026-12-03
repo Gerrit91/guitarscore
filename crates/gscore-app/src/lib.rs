@@ -5,6 +5,8 @@
 
 mod app;
 mod base64;
+#[cfg(target_arch = "wasm32")]
+mod browser_save;
 mod canvas;
 pub mod chain_settings;
 #[cfg(not(target_arch = "wasm32"))]

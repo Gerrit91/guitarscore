@@ -9264,3 +9264,23 @@ raw (5.05 MiB gzip, 3.55 MiB brotli), the SoundFont loads, Space plays and stops
 screen and the next visit's restore work, a new build takes over, and the worklet sounds.
 Five older wasm-only dead-code warnings remain (plugin list, update question, export
 followers, plugin folders) and are left for now.
+
+## 2026-12-03 — M26: a real save dialog in the browser (File System Access API)
+
+Saving a song in Chrome or Edge now opens the browser's save dialog and writes the file where
+the person puts it; a second Save writes that same file without asking. The dialog must open
+during the person's gesture, so `Tasks::pick_save_file` opens it at once and keeps the chosen
+`FileSystemFileHandle` by name (`src/browser_save.rs`, wasm only); the background save writes
+the bytes through it when they are ready (`createWritable`/`write`/`close`, so a failed save
+leaves no half file). A browser without the API (Firefox, Safari), or one that refuses the
+dialog, downloads as before; a dialog the person cancels saves nothing. Exports still
+download. Not tried in a real browser yet (headless Chromium has no picker; the smoke test
+covers only the download path).
+
+`craft-platform`'s `browser_files` is **not** used, after measuring it: force-linking its
+picker and save grew the wasm by 17 KB (14.23 → 14.24 MiB raw; the ICU code is in the tree
+but not linked), so size was not the reason. Its `Files::save` needs the bytes when the
+picker opens, which a background save cannot give it (the same reason it must be called in
+the gesture), so the pick-now/write-later flow had to be written anyway; and its picker reads
+files through rfd's web `read`, which panics on a failed read — the panic our `read_web_file`
+was written to avoid, and a panic aborts the wasm instance.
