@@ -105,10 +105,35 @@ impl GuitarScoreApp {
             .get(self.active)
             .and_then(|tab| MediaState::of_song(tab.document.song()))
             .filter(|state| state.enabled);
+        // A file is known by its path; a song's own backing track by the song's file and
+        // the asset's name (its bytes are read from the song).
         let wanted = state.as_ref().and_then(|state| match &state.source {
             Some(MediaSource::Local { path, .. }) if !path.is_empty() => Some(PathBuf::from(path)),
+            Some(MediaSource::Embedded { name }) => {
+                let tab = self.tabs.get(self.active)?;
+                Some(PathBuf::from(format!(
+                    "{}#{name}",
+                    tab.document.path().display()
+                )))
+            }
             _ => None,
         });
+        let embedded = state
+            .as_ref()
+            .filter(|state| matches!(state.source, Some(MediaSource::Embedded { .. })))
+            .and_then(|_| {
+                let audio = self
+                    .tabs
+                    .get(self.active)?
+                    .document
+                    .song()
+                    .embedded_audio()?;
+                let extension = audio
+                    .asset_path
+                    .and_then(|path| path.rsplit_once('.'))
+                    .map(|(_, extension)| extension.to_owned());
+                Some((audio.bytes.to_vec(), extension))
+            });
         let gain = state
             .as_ref()
             .map_or(1.0, |state| if state.muted { 0.0 } else { state.volume });
@@ -135,7 +160,13 @@ impl GuitarScoreApp {
         if let Some(path) = wanted {
             let cancel = Arc::new(AtomicBool::new(false));
             self.recording.decoding = Some(Arc::clone(&cancel));
-            if let Err(error) = self.tasks.decode_recording(path, cancel, ctx) {
+            let started = match embedded {
+                Some((bytes, extension)) => self
+                    .tasks
+                    .decode_embedded_recording(path, bytes, extension, cancel, ctx),
+                None => self.tasks.decode_recording(path, cancel, ctx),
+            };
+            if let Err(error) = started {
                 self.notice = Some(error);
             }
         }

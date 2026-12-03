@@ -9047,3 +9047,14 @@ Fixed: the Preview workflow failed on main since the Master row (`693aafd3`): th
 build referenced the native-only strip and recording task. `app/media_strip_web.rs` stands in.
 
 Open: GP8 sync points into the app, step 4 (browser, YouTube), `cargo xtask ci`, corpus.
+
+## 2026-12-03 — M27: Guitar Pro 8 backing tracks
+
+Landed (`app/media_gp8.rs`): a GP8 file that embeds a backing track opens linked to it, with
+its sync points (padding taken off, frames at 44,100 Hz, a point inside a beat moved to the
+beat's start, a different tempo after the last point as one more point at the last bar). It
+is part of the file as opened: not an edit, nothing to save. Save writes our points back as
+GP8 `SyncPoint` automations; a map built from them equals ours within 0.1 ms (unit test), and
+an app test opens such a file, moves a point, saves and reads the moved point back.
+
+Open: embedding a separately linked recording in a GP file; a check in Guitar Pro 8 itself.

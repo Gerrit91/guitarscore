@@ -26,7 +26,17 @@ the recording's own time is the start.
 The app's serializable media state is separate from the mixer's sound state. It is an opaque
 JSON payload on `gscore_model::Song`, edited transactionally with `Command::SetSongMedia`, and
 saved in the existing checksummed GuitarScore notes block, not in a Guitar Pro field. GP8 audio
-and sync data already preserved by `gscore-gp` remain in the GP file. A local source stores its
+and sync data already preserved by `gscore-gp` remain in the GP file.
+
+A GP8 file that embeds a backing track opens linked to it (`app/media_gp8.rs`): the source is
+the file's own track (`embedded`, decoded from the song's bytes), its sync points become ours
+(placed by hand; a point inside a beat moves to the beat's start by the written tempo), and a
+`ModifiedTempo` after the last point that differs from the last stretch's becomes one more
+point at the last bar. This is part of the file as opened: no edit, nothing to save. Saving
+writes our points back as GP8 `SyncPoint` automations (bar fraction, frame at 44,100 Hz plus
+the padding, written and modified tempo), so Guitar Pro 8 plays the same sync; the backing
+track element and audio stay as read. A recording linked from a separate file is not
+embedded in the GP file. A local source stores its
 path/name, never its audio bytes in the JSON. A YouTube source stores its URL/video id.
 
 ## Playback

@@ -685,3 +685,118 @@ fn markers_are_chosen_moved_and_pinned_with_the_keyboard() {
     assert_ne!(cursor(&harness), before);
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// A GP8 sync point on `bar` at `seconds` into the backing track.
+fn gp8_point(bar: i32, seconds: f64) -> gscore_model::EmbeddedSyncPoint {
+    gscore_model::EmbeddedSyncPoint {
+        bar,
+        position: 0.0,
+        bar_index: bar,
+        bar_occurrence: 0,
+        modified_tempo: None,
+        original_tempo: None,
+        frame_offset: Some((seconds * 44_100.0).round() as i64),
+    }
+}
+
+/// The song's GP8 sync points as (bar, seconds).
+fn gp8_times(song: &gscore_model::Song) -> Vec<(i32, f64)> {
+    song.embedded_sync_points()
+        .map(|point| {
+            (
+                point.bar_index,
+                point.frame_offset.unwrap() as f64 / 44_100.0,
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_gp8_backing_track_plays_along_and_its_edited_sync_is_saved_for_guitar_pro() {
+    // A GP8 file: note_lengths.gp with the take embedded, bar 1 at 0.5 s and bar 5 at 8.5 s.
+    let dir = std::env::temp_dir().join(format!("gscore-gp8-sync-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let wav = dir.join("take.wav");
+    beats_wav(&wav);
+    let source =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../testdata/basic/note_lengths.gp");
+    let song = gscore_session::open(&source).unwrap().song;
+    let song = gscore_model::testing::with_backing_track(
+        &song,
+        std::fs::read(&wav).unwrap(),
+        "Content/Assets/take.wav",
+        true,
+        0,
+        &[gp8_point(0, 0.5), gp8_point(4, 8.5)],
+    );
+    let path = dir.join("song.gp");
+    gscore_session::save(
+        &song,
+        &path,
+        gscore_session::SaveOptions {
+            format: gscore_session::FileFormat::Gp,
+            allow_losses: true,
+        },
+    )
+    .unwrap();
+
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1100.0, 720.0))
+        .build_eframe(|cc| GuitarScoreApp::new(&cc.egui_ctx, Some(path.clone())));
+    let settle = |harness: &mut Harness<'static, GuitarScoreApp>| {
+        let started = Instant::now();
+        harness.run_steps(4);
+        while harness.state().is_busy() {
+            assert!(started.elapsed() < Duration::from_secs(30), "timed out");
+            harness.step();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        harness.run_steps(4);
+    };
+    settle(&mut harness);
+    // Opened linked to its own backing track with its points, nothing to save.
+    assert!(
+        harness
+            .query_by_label_contains("the file's backing track")
+            .is_some()
+    );
+    assert!(!harness.state().document().unwrap().is_dirty());
+    assert_eq!(point_micros(&harness, 0), 500_000);
+    assert_eq!(point_micros(&harness, 4), 8_500_000);
+    // The track is decoded from the file: no "Find the File…".
+    assert!(harness.query_by_label("Find the File…").is_none());
+
+    // Bar 5 moved to 8.6 s here, then saved.
+    let media = harness
+        .state()
+        .document()
+        .unwrap()
+        .song()
+        .media_state()
+        .unwrap()
+        .to_owned();
+    let moved = media.replace("8500000", "8600000");
+    harness
+        .state_mut()
+        .document_mut()
+        .unwrap()
+        .editor_mut()
+        .execute_command(Command::SetSongMedia { state: Some(moved) })
+        .unwrap();
+    harness.run();
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::S);
+    harness.step();
+    settle(&mut harness);
+    assert!(!harness.state().document().unwrap().is_dirty());
+
+    // Guitar Pro 8 reads the moved point from its own sync points, the audio still there.
+    let saved = gscore_session::open(&path).unwrap().song;
+    assert!(saved.embedded_audio().is_some());
+    let times = gp8_times(&saved);
+    assert_eq!(times.len(), 2, "{times:?}");
+    assert_eq!(times[0].0, 0);
+    assert!((times[0].1 - 0.5).abs() < 1e-4, "{times:?}");
+    assert_eq!(times[1].0, 4);
+    assert!((times[1].1 - 8.6).abs() < 1e-4, "{times:?}");
+    let _ = std::fs::remove_dir_all(dir);
+}

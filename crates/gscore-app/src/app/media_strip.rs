@@ -290,6 +290,9 @@ impl GuitarScoreApp {
                     (if name.is_empty() { path } else { name }).clone()
                 }
                 Some(super::media::MediaSource::YouTube { video }) => format!("YouTube {video}"),
+                Some(super::media::MediaSource::Embedded { name }) => {
+                    format!("{name} (the file's backing track)")
+                }
                 None => String::new(),
             };
             ui.label(egui::RichText::new(name).strong()).on_hover_text(

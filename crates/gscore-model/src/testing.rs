@@ -545,3 +545,22 @@ fn quarter_rests() -> Vec<Beat> {
         })
         .collect()
 }
+
+/// `song` with an embedded GP8 backing track: `bytes` at `asset_path`, enabled or not, with
+/// `padding` frames and `points` as its sync points (as a GP8 file would bring them).
+pub fn with_backing_track(
+    song: &Song,
+    bytes: Vec<u8>,
+    asset_path: &str,
+    enabled: bool,
+    padding: i64,
+    points: &[crate::EmbeddedSyncPoint],
+) -> Song {
+    let mut song = song.clone();
+    let inner = song.inner_mut();
+    inner.backing_track_audio = Some(bytes);
+    inner.backing_track_audio_path = Some(asset_path.to_owned());
+    inner.backing_track_enabled = Some(enabled);
+    inner.backing_track_frame_padding = padding;
+    song.with_embedded_sync_points(points)
+}

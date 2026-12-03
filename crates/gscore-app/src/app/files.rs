@@ -57,6 +57,13 @@ pub(super) fn with_song_state(mut song: gscore_model::Song) -> gscore_model::Son
     if let Some(state) = state.as_ref() {
         state.apply_to_song(&mut song);
     }
+    // A Guitar Pro 8 file's own backing track, when GuitarScore has not linked media to
+    // the song yet: part of the file as opened (no edit, nothing to save).
+    if song.media_state().is_none()
+        && let Some(media) = super::media_gp8::imported(&song)
+    {
+        let _ = song.set_media_state(Some(media.to_json()));
+    }
     song
 }
 
@@ -427,7 +434,13 @@ impl GuitarScoreApp {
     /// `tab`'s song as Save writes it: our own state travels in the song's free-text notes
     /// ("Notices"), which Guitar Pro shows and keeps when it saves the file again.
     pub(super) fn song_with_state(&self, tab: &Tab) -> gscore_model::Song {
-        let song = tab.document.song().clone();
+        let mut song = tab.document.song().clone();
+        // Our sync of the file's own backing track becomes its GP8 sync points.
+        if let Some(points) = super::media::MediaState::of_song(&song)
+            .and_then(|media| super::media_gp8::exported(&song, &media))
+        {
+            song = song.with_embedded_sync_points(&points);
+        }
         let state = self.song_state(tab);
         let notes = super::song_state::encode(song.notes().map(str::to_owned), state.as_ref());
         song.with_notes(notes)

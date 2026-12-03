@@ -42,6 +42,7 @@ mod kit_room;
 mod lyrics_editor;
 mod master_chain_window;
 mod media;
+mod media_gp8;
 #[cfg(not(target_arch = "wasm32"))]
 mod media_marks;
 #[cfg(not(target_arch = "wasm32"))]
