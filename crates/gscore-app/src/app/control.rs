@@ -13,6 +13,7 @@
 //! Development only: [`GuitarScoreApp::attach_control`] is called by the binary only when
 //! `--control` was given, and the binary refuses that flag in a release build.
 
+mod input;
 mod media;
 mod navigation;
 
@@ -69,6 +70,18 @@ const METHODS: &[(&str, &str)] = &[
         "audio.render",
         "Render a bar range to a WAV file: {\"from_measure\": 11, \"to_measure\": 12, \"path\": \"...\"}.",
     ),
+    (
+        "ui.click",
+        "Click in the window: {\"x\": 100, \"y\": 60, \"button\": \"left\", \"count\": 1}.",
+    ),
+    (
+        "ui.key",
+        "Press a key: {\"key\": \"A\", \"text\": \"a\", \"shift\": true}; egui's key names.",
+    ),
+    (
+        "ui.drag",
+        "Drag with a button down: {\"from\": {\"x\": 10, \"y\": 10}, \"to\": {\"x\": 80, \"y\": 10}, \"steps\": 8}.",
+    ),
 ];
 
 /// The app's control channel, once one was attached.
@@ -81,6 +94,19 @@ pub(super) struct Control {
     /// What finished on another thread (audio, a screenshot).
     completions: Receiver<Completion>,
     completion_tx: Sender<Completion>,
+    /// Synthetic input waiting for the next frame to start.
+    queued_input: Option<QueuedInput>,
+    /// The input the running frame injected, and the request to answer when it has drawn.
+    injected_reply: Option<(u64, Sender<Reply>)>,
+}
+
+/// One `ui.*` request's events, before the next frame processes them.
+#[derive(Debug)]
+struct QueuedInput {
+    id: u64,
+    events: Vec<egui::Event>,
+    modifiers: egui::Modifiers,
+    reply: Sender<Reply>,
 }
 
 /// One request waiting for its answer.
@@ -145,6 +171,8 @@ impl Control {
             pending: Vec::new(),
             completions,
             completion_tx,
+            queued_input: None,
+            injected_reply: None,
         }
     }
 }
@@ -256,6 +284,15 @@ impl GuitarScoreApp {
                 self.start_control_audio(id, reply, params);
                 return;
             }
+            "ui.click" | "ui.key" | "ui.drag" => {
+                let input = match method {
+                    "ui.click" => input::click(params),
+                    "ui.key" => input::key(params),
+                    _ => input::drag(params),
+                };
+                self.queue_control_input(id, reply, input, ctx);
+                return;
+            }
             other => Err((
                 "unknown-method".to_owned(),
                 format!("{other} is not a method; app.info lists them"),
@@ -331,6 +368,81 @@ impl GuitarScoreApp {
         if let Some(control) = self.control.as_mut() {
             control.pending = staying;
         }
+    }
+
+    /// Parks a synthetic input for the next frame; a bad parameter is answered at once.
+    fn queue_control_input(
+        &mut self,
+        id: u64,
+        reply: Sender<Reply>,
+        input: Result<input::Injected, String>,
+        ctx: &egui::Context,
+    ) {
+        let input = match input {
+            Ok(input) => input,
+            Err(message) => {
+                let _ = reply.send(Reply::failed(id, "bad-params", message));
+                return;
+            }
+        };
+        let Some(control) = self.control.as_mut() else {
+            let _ = reply.send(Reply::failed(
+                id,
+                "failed",
+                "the control channel is not attached",
+            ));
+            return;
+        };
+        if control.queued_input.is_some() || control.injected_reply.is_some() {
+            let _ = reply.send(Reply::failed(
+                id,
+                "busy",
+                "another synthetic input is still waiting for its frame",
+            ));
+            return;
+        }
+        control.queued_input = Some(QueuedInput {
+            id,
+            events: input.events,
+            modifiers: input.modifiers,
+            reply,
+        });
+        // The window may be idle: ask for the frame the input goes into.
+        ctx.request_repaint();
+    }
+
+    /// Hands a waiting `ui.click`/`ui.key`/`ui.drag` to egui, at the start of the frame
+    /// (`eframe::App::raw_input_hook`), as a person's input would have arrived.
+    pub(super) fn inject_control_input(
+        &mut self,
+        _ctx: &egui::Context,
+        raw_input: &mut egui::RawInput,
+    ) {
+        let Some(control) = self.control.as_mut() else {
+            return;
+        };
+        let Some(queued) = control.queued_input.take() else {
+            return;
+        };
+        // The held modifiers, then the events that use them (egui tracks the modifiers
+        // from their own event).
+        raw_input
+            .events
+            .push(egui::Event::ModifiersChanged(queued.modifiers));
+        raw_input.events.extend(queued.events);
+        control.injected_reply = Some((queued.id, queued.reply));
+    }
+
+    /// Answers the request whose input this frame processed, after the frame has drawn, so
+    /// its reply describes the state the click or key produced.
+    pub(super) fn answer_control_input(&mut self) {
+        let Some(control) = self.control.as_mut() else {
+            return;
+        };
+        let Some((id, reply)) = control.injected_reply.take() else {
+            return;
+        };
+        let _ = reply.send(Reply::ok(id, self.control_state()));
     }
 
     /// The state `app.state` reports.

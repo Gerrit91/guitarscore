@@ -96,6 +96,9 @@ Open…, Save sheet, quit; the Windows token file).
 - Add the methods `ui.click`, `ui.key`, `ui.drag` and `ui.find` to `gscore-automation`.
   Use craft-automation's parameter shapes, built on egui's `raw_input_hook` and the
   AccessKit tree, so an agent can test a UI change end to end.
+- **Done 2026-12-03, partly:** `ui.click`, `ui.key` and `ui.drag` (positions in points,
+  egui's key names, text typed like a keyboard; answered after the frame that saw them).
+  `ui.find` remains, with the note below.
 - **Checked 2026-12-03 (upstream crates.io egui 0.37):** `eframe::App::raw_input_hook`
   exists and runs on native and web, so clicks and keys by coordinates can be injected
   without the fork. Two parts cannot: `ui.find` by accessible name needs the AccessKit tree,

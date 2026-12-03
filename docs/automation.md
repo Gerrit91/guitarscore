@@ -1,8 +1,8 @@
 # The automation channel (M26)
 
 GuitarScore can be driven from tests and agents while it runs: open a song, move the
-cursor, play and stop, read the cursor, playback and the meters, take a screenshot, and
-render bars to a WAV file. This is how an agent can check what the maintainer hears and sees
+cursor, play and stop, read the cursor, playback and the meters, take a screenshot, render
+bars to a WAV file, and click or type as a person would. This is how an agent can check what the maintainer hears and sees
 without the maintainer's help.
 
 It is a **development tool**. A release build refuses `--control`, and nothing listens
@@ -87,6 +87,9 @@ Measure, track and string numbers are **1-based** (as Guitar Pro shows them); a 
 | `stop` | — | The state (see the note below) |
 | `screenshot` | `path` (optional) | `width`, `height`, `bytes`, and either `path` or `png_base64` |
 | `audio.render` | `from_measure`, `to_measure` (optional), `path` | `path`, `start_seconds`, `end_seconds`, `bytes`, `sample_rate` |
+| `ui.click` | `x`, `y` (points), `button` (`left`, `right`, `middle`), `count` (1-3), `shift`/`alt`/`ctrl`/`command` or `modifiers` (names) | The state after the frame that saw the click |
+| `ui.key` | `key` (egui's name: `A`, `0`, `Enter`, `Left`, `F5`; `Esc` and `Return` too), `text` (what it types; from the key when absent), the same modifiers | The state after the frame that saw the key |
+| `ui.drag` | `from` and `to` (`{"x", "y"}` in points), `button`, `steps` (1-200), the same modifiers | The state after the frame that saw the drag |
 
 Notes:
 
@@ -111,6 +114,13 @@ Notes:
   The render runs on a worker thread from the song's start (the strings and effects need
   what came before) and stops after the last requested bar and its tail; the request
   waits for it.
+- **`ui.click`, `ui.key` and `ui.drag`** are a person's input: the events go into the next
+  frame through `eframe`'s raw-input hook, and the reply waits until that frame has drawn, so
+  it reports what the click or key produced (a moved cursor, an opened window). Positions are
+  egui points, not screenshot pixels: divide a screenshot's pixel by the scale factor
+  (screenshots are the window's pixels). One input at a time; a second while one waits is
+  `busy`. A key sends its text too (`Event::Text`), as a keyboard does; `Enter`, `Tab`, the
+  arrows and the other named keys type no text unless `text` is given.
 - **`meters`** (inside `app.state.audio`) is present with the built-in synthesizer and
   reports `left`, `right`, `mark_left`, `mark_right` per track, for the master and the
   three buses. With MIDI output there is no meter.
@@ -202,7 +212,8 @@ The maintainer or a reviewing agent can open `/tmp/guitarscore.png` and play
 ## Not in this version
 
 - Real playback recording (loopback of the output device), and measuring loudness of it.
-- Synthetic input (clicks, keys) and named-control lookup through the accessibility tree;
-  `craft-automation` has these, ours does not (see `docs/craft-libs.md`).
+- Named-control lookup (`ui.find` by accessible name): egui's access tree is readable only
+  from craft-libs' egui fork. Clicks, keys and drags are here (`ui.click`, `ui.key`,
+  `ui.drag`).
 - Recorded action lists and replay.
 - A JSON control channel for the browser build.

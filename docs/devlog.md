@@ -9284,3 +9284,20 @@ picker opens, which a background save cannot give it (the same reason it must be
 the gesture), so the pick-now/write-later flow had to be written anyway; and its picker reads
 files through rfd's web `read`, which panics on a failed read — the panic our `read_web_file`
 was written to avoid, and a panic aborts the wasm instance.
+
+## 2026-12-03 — M26: synthetic clicks, keys and drags on the control channel
+
+`ui.click`, `ui.key` and `ui.drag` are new methods (docs/automation.md): the app turns the
+parameters into egui's own events (`PointerMoved`, `PointerButton`, `ModifiersChanged`,
+`Key` and `Text`) and hands them to the next frame in `eframe::App::raw_input_hook`, as a
+person's input arrives. The request is answered after that frame has drawn, so the reply is
+the state the click or key produced. Positions are egui points; the key names are egui's
+(`A`, `0`, `Enter`, `Left`, `F5`, with `Esc`/`Return` too), and a key sends its text like a
+keyboard does unless the key is named. One input in flight; hostile parameters (wrong types,
+an unknown key or button, a non-finite point, counts over 3 or steps over 200) are
+`bad-params` with the field named. Tests: the parameter and event tests in
+`app/control/input.rs`, and `an_injected_click_reaches_a_widget` (the events go through a
+real `egui::Context` and click a button). Not here: `ui.find` by accessible name — egui
+0.37 lets only the platform adapter read its access tree, which is one of craft-libs'
+fork patches; and `egui_kittest` 0.37 does not run `raw_input_hook`, so the app's frame
+cannot be driven by these in a test (only against a running app over the channel).

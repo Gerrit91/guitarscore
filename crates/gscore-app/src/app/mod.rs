@@ -1165,6 +1165,15 @@ impl eframe::App for GuitarScoreApp {
         self.handle_close_request(ctx);
     }
 
+    /// A `ui.click`/`ui.key`/`ui.drag` from the automation channel becomes this frame's
+    /// input, as if a person had made it (M26).
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        #[cfg(not(target_arch = "wasm32"))]
+        self.inject_control_input(ctx, raw_input);
+        #[cfg(target_arch = "wasm32")]
+        let _ = (ctx, raw_input);
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         // The app's window, for file dialogs and plugin editors to stay in front of.
@@ -1363,6 +1372,10 @@ impl eframe::App for GuitarScoreApp {
             let window = frame.window_handle().is_ok().then_some(&*frame);
             self.tasks.show_dialogs(window);
         }
+        // A `ui.click`/`ui.key`/`ui.drag` from the automation channel is answered now that
+        // this frame has drawn, with the state it produced (M26).
+        #[cfg(not(target_arch = "wasm32"))]
+        self.answer_control_input();
     }
 
     #[cfg(not(target_arch = "wasm32"))]

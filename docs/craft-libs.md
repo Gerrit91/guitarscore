@@ -254,6 +254,13 @@ reads files through rfd's web `read`, which panics on a failed read and would ab
 instance — the panic our `read_web_file` exists for. Our picker and download stay. Exports
 still download.
 
+**Done (partly):** synthetic input on our own (2026-12-03, `crates/gscore-app/src/app/control/input.rs`,
+`control.rs`, `app/mod.rs`, `docs/automation.md`): `ui.click`, `ui.key` and `ui.drag` build
+egui's events and hand them to the next frame in `eframe::App::raw_input_hook`; the reply
+comes after that frame. `ui.find` stays out: egui 0.37 exposes the access tree only to the
+platform adapter (a fork patch), so a name lookup needs the fork decision. `egui_kittest`
+0.37 does not run the hook either, so the app's frame cannot be driven in a test.
+
 M26 is not done yet. Its "done when" (an agent opens a song, plays bars 11–12 and gets the
 audio and a screenshot back) is met by steps 1–3. What it still lacks for daily use:
 
