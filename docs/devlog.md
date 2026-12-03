@@ -9328,3 +9328,14 @@ its own entry above): the browser's real save dialog (`src/browser_save.rs`), `u
 used as offered: the first wants the bytes at picker time and reads through rfd's panicking
 `read`; the second is block-based where our chain is per sample. Both reasons, and what to do
 instead, are in `docs/craft-libs.md` and `docs/handoff-craft-libs.md`.
+
+## 2026-12-03 — MIDI import: the right instrument, 24 frets, and no silent transposition
+
+The first MIDI import put every melodic track on a standard guitar with 22 frets, so a bass
+part was moved up an octave and a keyboard's high notes down, silently. Now a bass program
+(General MIDI 32-39) gets a five-string bass (string 1 = G2 down to B0), the guitar keeps 24
+frets (the model's default track), and any note outside the instrument's range is counted and
+said in the song's notices ("N note(s) … moved by an octave"), as is a keyboard or synth part
+being put on strings at all (GuitarScore has no pitched tracks without strings yet — the
+backlog item). Tests: `a_bass_keeps_its_low_notes`,
+`a_note_beyond_the_frets_is_moved_and_said_in_the_notice`.
