@@ -664,10 +664,32 @@ impl GuitarScoreApp {
             }
             self.closing_window = true;
             self.dialog = Some(Dialog::Unsaved(Then::CloseTab(id)));
+            // Asked while minimized or hidden: show the window, so the question is seen.
+            if ctx.input(|i| i.viewport().minimized == Some(true)) {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+            }
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+            ctx.request_repaint();
         } else {
-            self.may_close = true;
-            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            self.close_window(ctx);
         }
+    }
+
+    /// Closes the window for good (unsaved changes were asked about). On macOS the app
+    /// ends through `NSApplication terminate:` (`craft-quit`) after the exit work: an eframe
+    /// window closed there while AppKit's run loop still runs can crash the app (the Touch
+    /// Bar observer of the dropped view). Elsewhere the window closes and `on_exit` follows.
+    fn close_window(&mut self, ctx: &egui::Context) {
+        self.may_close = true;
+        #[cfg(target_os = "macos")]
+        {
+            self.finish_exit();
+            if craft_quit::quit() {
+                return;
+            }
+        }
+        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
     }
 
     /// The first tab with unsaved changes not asked about during this window close yet,
@@ -754,8 +776,7 @@ impl GuitarScoreApp {
                 self.dialog = Some(Dialog::Unsaved(Then::CloseTab(next)));
             } else {
                 self.closing_window = false;
-                self.may_close = true;
-                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                self.close_window(ctx);
             }
         } else if let Some(index) = self.tab_index(id) {
             self.remove_tab(index);
@@ -1015,6 +1036,45 @@ mod tests {
         assert!(!app.tasks.busy());
         assert_eq!(std::fs::read(&path).unwrap(), b"changed elsewhere, longer");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_close_with_unsaved_changes_is_held_and_shows_the_window() {
+        let ctx = egui::Context::default();
+        let mut app = app_with_tabs(1);
+        app.tabs[0]
+            .document
+            .editor_mut()
+            .perform(gscore_edit::Action::Digit(5), 0)
+            .unwrap();
+        assert!(app.tabs[0].document.is_dirty());
+        let mut input = egui::RawInput::default();
+        let root = input.viewports.entry(egui::ViewportId::ROOT).or_default();
+        root.events.push(egui::ViewportEvent::Close);
+        root.minimized = Some(true);
+        let mut output = ctx.run_ui(input, |ui| app.handle_close_request(ui.ctx()));
+        output.textures_delta.clear();
+        assert!(matches!(app.dialog, Some(Dialog::Unsaved(_))));
+        assert!(!app.may_close);
+        let commands = &output.viewport_output[&egui::ViewportId::ROOT].commands;
+        for wanted in [
+            egui::ViewportCommand::CancelClose,
+            egui::ViewportCommand::Minimized(false),
+            egui::ViewportCommand::Focus,
+        ] {
+            assert!(commands.contains(&wanted), "{wanted:?} in {commands:?}");
+        }
+    }
+
+    #[test]
+    fn the_exit_work_runs_once_and_keeps_the_open_files() {
+        let mut app = app_with_tabs(2);
+        app.finish_exit();
+        assert_eq!(app.settings.open_files.len(), 2);
+        // A second run (on macOS `on_exit` after the quit's own) finds no tabs left and
+        // must not save that as "nothing open".
+        app.finish_exit();
+        assert_eq!(app.settings.open_files.len(), 2);
     }
 
     #[test]

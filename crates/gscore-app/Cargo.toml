@@ -88,6 +88,11 @@ raw-window-handle = "0.6"
 gscore-automation = { path = "../gscore-automation" }
 
 # Browser APIs: the wasm entry point, dialogs, downloads and persistent storage.
+[target.'cfg(target_os = "macos")'.dependencies]
+# Quitting on macOS through `NSApplication terminate:`, not by closing the window, which
+# can crash the app there (M26; without its `ui` feature, which needs craft-libs' egui).
+craft-quit = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a" }
+
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 rfd = { version = "0.17", default-features = false, features = ["file-handle-inner"] }
 wasm-bindgen = "0.2.130"

@@ -158,6 +158,15 @@ did not change. A dialog that cannot be shown (no portal, a panic in rfd) is an 
 longer a Cancel. Our one-dialog lock stays. rfd is now only theirs (XDG portal, no GTK
 fallback). Not used yet: `SaveFlow` and message boxes.
 
+**Done:** `craft-quit` (2026-12-03): on macOS the app ends through `quit()`
+(`NSApplication terminate:`) once the unsaved changes were asked about, after the exit work,
+which now runs once; elsewhere the window closes as before. The close check moved from `ui`
+to `App::logic`, so a close while the window is minimized or hidden is held too, and the
+window is brought back for the question (before, such a close went through and the
+recovery folders were removed). Without the `ui` feature (it needs craft-libs' egui), so
+our question dialog stays and `CloseGuard` is not used; the browser keeps our
+`beforeunload`. macOS-only dependency; not tried on a Mac.
+
 **Done:** the app log (2026-12-03, `craft-platform`'s `logs`, installed in
 `crates/gscore-app/src/main.rs`): `gscore.log` beside the crash reports, two older runs
 kept, `RUST_LOG` filters, attached after the arguments are read; a start failure is logged

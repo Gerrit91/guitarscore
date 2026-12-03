@@ -9142,3 +9142,18 @@ inside `GUITARSCORE_CONFIG_DIR` when that is set (empty: no file). Each start ke
 two runs before as `gscore.1.log` and `gscore.2.log`. The first line names the version and
 the file; a failed start ("cannot start GuitarScore") is logged too. Checked by starting the
 binary without a display: the log holds both lines, and a second start rotated the first.
+
+## 2026-12-03 — M26: quitting through craft-quit; the close check in `logic`
+
+On macOS an eframe app that leaves by closing its window can crash at exit (AppKit's Touch
+Bar observer of the dropped view raises an Objective-C exception). `close_window` now runs
+the exit work and calls `craft_quit::quit()` there (`NSApplication terminate:`); other
+platforms send `ViewportCommand::Close` as before. `finish_exit` runs once (`exited`), since
+`on_exit` may still follow and would otherwise save "no open files".
+
+The close check (`handle_close_request`) moved from `ui` to `eframe::App::logic`, which also
+runs while the window is minimized or hidden. Before, a close then (logging out, the
+taskbar's Close) was not held, and `on_exit` removed the recovery folders of unsaved songs.
+When the check holds a close, it also unminimizes, shows and focuses the window so the
+question is seen. Tests: `a_close_with_unsaved_changes_is_held_and_shows_the_window`,
+`the_exit_work_runs_once_and_keeps_the_open_files`. macOS lint-checked only.

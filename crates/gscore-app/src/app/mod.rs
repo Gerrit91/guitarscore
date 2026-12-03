@@ -192,6 +192,8 @@ pub struct GuitarScoreApp {
     close_handled: Vec<tab::TabId>,
     /// Unsaved changes were dealt with: the window may close.
     may_close: bool,
+    /// The exit work ran (see [`Self::finish_exit`]).
+    exited: bool,
     /// The copies of unsaved songs handed to the page, for its crash screen.
     #[cfg(target_arch = "wasm32")]
     rescue: web_rescue::Rescue,
@@ -438,6 +440,7 @@ impl GuitarScoreApp {
             practice: practice::PracticeState::default(),
             seen_panels: (false, false),
             may_close: false,
+            exited: false,
             recovery_dir,
             recovery_searched: false,
             recoverable: Vec::new(),
@@ -951,7 +954,13 @@ impl GuitarScoreApp {
     }
 
     /// Saves the settings and closes the tabs (on the desktop, their recovery folders).
-    fn finish_exit(&mut self) {
+    /// Once: on macOS it runs before the app terminates, and a later `on_exit` would save
+    /// the open files as none.
+    pub(super) fn finish_exit(&mut self) {
+        if self.exited {
+            return;
+        }
+        self.exited = true;
         self.save_settings();
         if let Err(error) = self.settings_store.flush() {
             eprintln!("guitarscore: the settings were not saved: {error}");
@@ -1151,6 +1160,13 @@ impl std::fmt::Debug for SystemAppearance {
 }
 
 impl eframe::App for GuitarScoreApp {
+    /// Runs before every `ui`, and also while the window is minimized or hidden, where no
+    /// `ui` runs: a close then (logging out, the taskbar's Close) must still be held for
+    /// unsaved changes (`craft-quit`'s rule).
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.handle_close_request(ctx);
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         // The app's window, for file dialogs and plugin editors to stay in front of.
@@ -1218,7 +1234,6 @@ impl eframe::App for GuitarScoreApp {
             self.open(path, &ctx);
         }
         self.search_recoverable(&ctx);
-        self.handle_close_request(&ctx);
         self.apply_theme(&ctx);
         // Keys first, before any widget sees them (a focused button would take Space).
         // While a file dialog is open the app takes none: the dialog has the user's
