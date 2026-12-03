@@ -302,6 +302,26 @@ pub struct GuitarScoreApp {
 
 /// A side panel's width: the remembered one (or `default`), in 200..`room`, whatever a
 /// stored - or hand-edited - value says.
+/// The context-data key of the synthetic-input fence (M26): set while a frame runs input
+/// that came from the control channel.
+const SYNTHETIC_INPUT: &str = "gscore-synthetic-input";
+
+/// Marks whether the frame now running handles synthetic input from the control channel.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+fn set_synthetic_input(ctx: &egui::Context, synthetic: bool) {
+    ctx.data_mut(|data| data.insert_temp(egui::Id::unique(SYNTHETIC_INPUT), synthetic));
+}
+
+/// Puts `text` on the system clipboard, unless the frame handles synthetic input: an agent's
+/// Ctrl+C must not replace what the person copied (craft-platform's clipboard fence). The
+/// app's own clipboard still takes the copy, so a synthetic paste after it works.
+fn copy_text(ctx: &egui::Context, text: String) {
+    let synthetic = ctx.data(|data| data.get_temp::<bool>(egui::Id::unique(SYNTHETIC_INPUT)));
+    if synthetic != Some(true) {
+        ctx.copy_text(text);
+    }
+}
+
 fn panel_width(stored: Option<f32>, default: f32, room: f32) -> f32 {
     let room = room.max(200.0);
     match stored {
@@ -1384,7 +1404,7 @@ impl eframe::App for GuitarScoreApp {
         // A `ui.click`/`ui.key`/`ui.drag` from the automation channel is answered now that
         // this frame has drawn, with the state it produced (M26).
         #[cfg(not(target_arch = "wasm32"))]
-        self.answer_control_input();
+        self.answer_control_input(&ctx);
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -1588,6 +1608,27 @@ mod tests {
             song,
             gscore_session::FileFormat::Gp,
         ));
+    }
+
+    #[test]
+    fn a_copy_during_synthetic_input_stays_off_the_system_clipboard() {
+        let ctx = egui::Context::default();
+        let copies = |synthetic: bool| {
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                set_synthetic_input(ui.ctx(), synthetic);
+                copy_text(ui.ctx(), "copied".to_owned());
+                set_synthetic_input(ui.ctx(), false);
+            });
+            output.textures_delta.clear();
+            output
+                .platform_output
+                .commands
+                .iter()
+                .filter(|command| matches!(command, egui::OutputCommand::CopyText(_)))
+                .count()
+        };
+        assert_eq!(copies(false), 1, "a person's copy reaches the system");
+        assert_eq!(copies(true), 0, "an agent's copy does not");
     }
 
     #[test]

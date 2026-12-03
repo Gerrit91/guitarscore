@@ -754,7 +754,7 @@ fn plugin_row(
             .on_hover_text(listed.library.display().to_string())
             .clicked()
         {
-            ui.ctx().copy_text(listed.library.display().to_string());
+            super::copy_text(ui.ctx(), listed.library.display().to_string());
             ui.close();
         }
         if ui
@@ -762,7 +762,7 @@ fn plugin_row(
             .on_hover_text(listed.id.clone())
             .clicked()
         {
-            ui.ctx().copy_text(listed.id.clone());
+            super::copy_text(ui.ctx(), listed.id.clone());
             ui.close();
         }
     });

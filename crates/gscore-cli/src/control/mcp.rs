@@ -130,6 +130,62 @@ fn tools() -> Vec<Tool> {
                 "required": ["from_measure", "path"],
             }),
         },
+        Tool {
+            name: "guitarscore_find_control",
+            method: "ui.find",
+            description: "Find a control of the app window by its accessible name (a button's or \
+                 checkbox's text, a field's label): its role, place (rect in points: x, y, \
+                 width, height), whether it is enabled, covered by a window, and its value or \
+                 on/off state. Several controls of the same name need `role`, `within` or `index`.",
+            schema: json!({
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string", "description": "The control's name; case and a trailing ':' are ignored."},
+                    "role": {"type": "string", "description": "An AccessKit role: Button, CheckBox, TextInput, ..."},
+                    "within": {"type": "string", "description": "The name of a group or window it is in."},
+                    "index": {"type": "integer", "minimum": 0, "description": "Which match, in reading order."},
+                },
+                "required": ["name"],
+            }),
+        },
+        Tool {
+            name: "guitarscore_click",
+            method: "ui.click",
+            description: "Click in the app window as a person would: on a control named like \
+                 guitarscore_find_control's `name` (with `role`, `within`, `index`), or at `x`, \
+                 `y` in points. Returns the app's state after the frame that saw the click.",
+            schema: json!({
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string"},
+                    "role": {"type": "string"},
+                    "within": {"type": "string"},
+                    "index": {"type": "integer", "minimum": 0},
+                    "x": {"type": "number"},
+                    "y": {"type": "number"},
+                    "button": {"type": "string", "enum": ["left", "right", "middle"]},
+                    "count": {"type": "integer", "minimum": 1, "maximum": 3},
+                },
+            }),
+        },
+        Tool {
+            name: "guitarscore_press_key",
+            method: "ui.key",
+            description: "Press a key in the app window (egui's key names: \"A\", \"5\", \"Enter\", \
+                 \"Left\", \"F5\"), with modifiers. Returns the app's state afterwards.",
+            schema: json!({
+                "type": "object",
+                "properties": {
+                    "key": {"type": "string"},
+                    "text": {"type": "string", "description": "What the key types, if not the key itself."},
+                    "shift": {"type": "boolean"},
+                    "alt": {"type": "boolean"},
+                    "ctrl": {"type": "boolean"},
+                    "command": {"type": "boolean"},
+                },
+                "required": ["key"],
+            }),
+        },
     ]
 }
 
@@ -388,6 +444,9 @@ mod tests {
             "guitarscore_play",
             "guitarscore_screenshot",
             "guitarscore_render_audio",
+            "guitarscore_find_control",
+            "guitarscore_click",
+            "guitarscore_press_key",
         ] {
             assert!(names.contains(&expected), "{expected} is missing");
         }

@@ -3,9 +3,8 @@
 //! just before the next frame is processed, so the reply describes the frame that saw them.
 //!
 //! Positions are egui points (the window's logical pixels), not screenshot pixels: a click
-//! on a control found in a screenshot is at `pixel / pixels_per_point`. `ui.find` by
-//! accessible name is not here yet: reading egui's access tree needs craft-libs' egui fork
-//! (`docs/handoff-craft-libs.md`, item 2).
+//! on a control found in a screenshot is at `pixel / pixels_per_point`. A click can also
+//! name its control instead (`access`, `ui.find`).
 //!
 //! Everything comes from the socket and is checked: finite coordinates, known buttons and
 //! keys, bounded counts and steps.

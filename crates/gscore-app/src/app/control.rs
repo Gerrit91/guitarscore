@@ -13,6 +13,7 @@
 //! Development only: [`GuitarScoreApp::attach_control`] is called by the binary only when
 //! `--control` was given, and the binary refuses that flag in a release build.
 
+mod access;
 mod input;
 mod media;
 mod navigation;
@@ -72,11 +73,15 @@ const METHODS: &[(&str, &str)] = &[
     ),
     (
         "ui.click",
-        "Click in the window: {\"x\": 100, \"y\": 60, \"button\": \"left\", \"count\": 1}.",
+        "Click in the window: {\"x\": 100, \"y\": 60, \"button\": \"left\", \"count\": 1}, or on a control: {\"name\": \"Play\", \"role\"?, \"within\"?, \"index\"?}.",
     ),
     (
         "ui.key",
         "Press a key: {\"key\": \"A\", \"text\": \"a\", \"shift\": true}; egui's key names.",
+    ),
+    (
+        "ui.find",
+        "Find a control by its accessible name: {\"name\": \"Play\", \"role\": \"Button\", \"within\": \"...\", \"index\": 0}; its rect is in points.",
     ),
     (
         "ui.drag",
@@ -98,6 +103,8 @@ pub(super) struct Control {
     queued_input: Option<QueuedInput>,
     /// The input the running frame injected, and the request to answer when it has drawn.
     injected_reply: Option<(u64, Sender<Reply>)>,
+    /// The named controls of the last frame drawn, for `ui.find` and clicks by name.
+    controls: Option<Vec<access::Named>>,
 }
 
 /// One `ui.*` request's events, before the next frame processes them.
@@ -173,6 +180,7 @@ impl Control {
             completion_tx,
             queued_input: None,
             injected_reply: None,
+            controls: None,
         }
     }
 }
@@ -217,6 +225,8 @@ impl GuitarScoreApp {
         let Some(control) = self.control.as_ref() else {
             return;
         };
+        // Named controls come from egui's AccessKit tree, built only while it is on.
+        ctx.enable_accesskit();
         let completed: Vec<Completion> = control.completions.try_iter().collect();
         let received: Vec<Inbound> = std::iter::from_fn(|| control.link.try_recv()).collect();
         for completion in completed {
@@ -284,9 +294,16 @@ impl GuitarScoreApp {
                 self.start_control_audio(id, reply, params);
                 return;
             }
+            "ui.find" => self.control_find(params).map(Some),
             "ui.click" | "ui.key" | "ui.drag" => {
                 let input = match method {
-                    "ui.click" => input::click(params),
+                    "ui.click" => match self.control_click_params(params) {
+                        Ok(params) => input::click(&params),
+                        Err((code, message)) => {
+                            let _ = reply.send(Reply::failed(id, code, message));
+                            return;
+                        }
+                    },
                     "ui.key" => input::key(params),
                     _ => input::drag(params),
                 };
@@ -415,7 +432,7 @@ impl GuitarScoreApp {
     /// (`eframe::App::raw_input_hook`), as a person's input would have arrived.
     pub(super) fn inject_control_input(
         &mut self,
-        _ctx: &egui::Context,
+        ctx: &egui::Context,
         raw_input: &mut egui::RawInput,
     ) {
         let Some(control) = self.control.as_mut() else {
@@ -431,17 +448,68 @@ impl GuitarScoreApp {
             .push(egui::Event::ModifiersChanged(queued.modifiers));
         raw_input.events.extend(queued.events);
         control.injected_reply = Some((queued.id, queued.reply));
+        // A copy this frame makes stays off the system clipboard.
+        super::set_synthetic_input(ctx, true);
+    }
+
+    /// `ui.find`: the control `params` name, from the last frame drawn.
+    fn control_find(&self, params: &Value) -> Result<Value, (String, String)> {
+        let target = access::Target::from_params(params)
+            .map_err(|message| ("bad-params".to_owned(), message))?
+            .ok_or_else(|| {
+                (
+                    "bad-params".to_owned(),
+                    "\"name\" must name the control".to_owned(),
+                )
+            })?;
+        let controls = self.control.as_ref().and_then(|c| c.controls.as_deref());
+        target
+            .find(controls)
+            .map(access::Named::describe)
+            .map_err(|missed| (missed.code.to_owned(), missed.message))
+    }
+
+    /// A `ui.click`'s parameters with a named control turned into its centre (`x`, `y`);
+    /// without a `name` they stay as they are.
+    fn control_click_params(&self, params: &Value) -> Result<Value, (String, String)> {
+        let target = access::Target::from_params(params)
+            .map_err(|message| ("bad-params".to_owned(), message))?;
+        let Some(target) = target else {
+            return Ok(params.clone());
+        };
+        if params.get("x").is_some() || params.get("y").is_some() {
+            return Err((
+                "bad-params".to_owned(),
+                "give either \"name\" or \"x\" and \"y\"".to_owned(),
+            ));
+        }
+        let controls = self.control.as_ref().and_then(|c| c.controls.as_deref());
+        let point = target
+            .find(controls)
+            .and_then(access::Named::click_point)
+            .map_err(|missed| (missed.code.to_owned(), missed.message))?;
+        let mut params = params.clone();
+        if let Some(object) = params.as_object_mut() {
+            object.insert("x".to_owned(), json!(point.x));
+            object.insert("y".to_owned(), json!(point.y));
+        }
+        Ok(params)
     }
 
     /// Answers the request whose input this frame processed, after the frame has drawn, so
-    /// its reply describes the state the click or key produced.
-    pub(super) fn answer_control_input(&mut self) {
+    /// its reply describes the state the click or key produced. Keeps the frame's named
+    /// controls first: egui takes its AccessKit tree away when the frame ends.
+    pub(super) fn answer_control_input(&mut self, ctx: &egui::Context) {
         let Some(control) = self.control.as_mut() else {
             return;
         };
+        if let Some(controls) = access::snapshot(ctx) {
+            control.controls = Some(controls);
+        }
         let Some((id, reply)) = control.injected_reply.take() else {
             return;
         };
+        super::set_synthetic_input(ctx, false);
         let _ = reply.send(Reply::ok(id, self.control_state()));
     }
 

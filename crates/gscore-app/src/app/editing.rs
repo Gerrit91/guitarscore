@@ -420,7 +420,7 @@ impl GuitarScoreApp {
             )
             && let Some(text) = document.editor().clipboard_text()
         {
-            ctx.copy_text(text);
+            super::copy_text(ctx, text);
             self.copied = Some((document.editor().clipboard(), tab.id));
         }
         match performed {

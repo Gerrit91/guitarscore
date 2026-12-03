@@ -87,7 +87,8 @@ Measure, track and string numbers are **1-based** (as Guitar Pro shows them); a 
 | `stop` | — | The state (see the note below) |
 | `screenshot` | `path` (optional) | `width`, `height`, `bytes`, and either `path` or `png_base64` |
 | `audio.render` | `from_measure`, `to_measure` (optional), `path` | `path`, `start_seconds`, `end_seconds`, `bytes`, `sample_rate` |
-| `ui.click` | `x`, `y` (points), `button` (`left`, `right`, `middle`), `count` (1-3), `shift`/`alt`/`ctrl`/`command` or `modifiers` (names) | The state after the frame that saw the click |
+| `ui.find` | `name`, `role` (an AccessKit role: `Button`, `CheckBox`, `TextInput`, ...), `within` (the name of an enclosing group or window), `index` (which match, in reading order) | `name`, `role`, `rect` (`[x, y, width, height]` in points), `enabled`, `focused`, `covered`, and `value`, `toggled` where the control has them |
+| `ui.click` | `x`, `y` (points) or a control as for `ui.find` (`name`, `role`, `within`, `index`: its centre), `button` (`left`, `right`, `middle`), `count` (1-3), `shift`/`alt`/`ctrl`/`command` or `modifiers` (names) | The state after the frame that saw the click |
 | `ui.key` | `key` (egui's name: `A`, `0`, `Enter`, `Left`, `F5`; `Esc` and `Return` too), `text` (what it types; from the key when absent), the same modifiers | The state after the frame that saw the key |
 | `ui.drag` | `from` and `to` (`{"x", "y"}` in points), `button`, `steps` (1-200), the same modifiers | The state after the frame that saw the drag |
 
@@ -121,6 +122,17 @@ Notes:
   (screenshots are the window's pixels). One input at a time; a second while one waits is
   `busy`. A key sends its text too (`Event::Text`), as a keyboard does; `Enter`, `Tab`, the
   arrows and the other named keys type no text unless `text` is given.
+- **`ui.find`** reads egui's AccessKit tree, which the app turns on while a channel is
+  attached and copies at the end of every frame (egui takes it away when the frame ends), so
+  it answers for the last frame drawn. A name matches ignoring case, surrounding white space
+  and one trailing `:`. Without `index` exactly one control may match (otherwise
+  `no-control` or `ambiguous`); before the first frame with the tree it is `no-tree`.
+  Controls are in reading order: the window's panels, then windows and popups, each top to
+  bottom and left to right. `covered` says another window lies over the control's centre;
+  `ui.click` by name refuses such a control (`covered`) rather than clicking what covers it.
+  Only controls that report a name are listed (egui's buttons, checkboxes, labels, fields;
+  a custom-painted control needs a `widget_info` to be found). This is craft-automation's
+  target shape, on crates.io egui: no fork needed.
 - **`meters`** (inside `app.state.audio`) is present with the built-in synthesizer and
   reports `left`, `right`, `mark_left`, `mark_right` per track, for the master and the
   three buses. With MIDI output there is no meter.
@@ -163,7 +175,9 @@ stderr only. Point an MCP client at it:
 
 Tools: `guitarscore_info`, `guitarscore_state`, `guitarscore_issues`,
 `guitarscore_open_song`, `guitarscore_set_cursor`, `guitarscore_play`,
-`guitarscore_stop`, `guitarscore_screenshot`, `guitarscore_render_audio`. Each is one
+`guitarscore_stop`, `guitarscore_screenshot`, `guitarscore_render_audio`,
+`guitarscore_find_control` (`ui.find`), `guitarscore_click` (`ui.click`, by name or place)
+and `guitarscore_press_key` (`ui.key`). Each is one
 request on the channel; the text content is the pretty-printed result, and an app error is
 `isError: true` with the message. The server reconnects on the next call if the app was
 restarted. It is not shipped in releases (it talks to a channel that release builds do not
@@ -212,8 +226,5 @@ The maintainer or a reviewing agent can open `/tmp/guitarscore.png` and play
 ## Not in this version
 
 - Real playback recording (loopback of the output device), and measuring loudness of it.
-- Named-control lookup (`ui.find` by accessible name): egui's access tree is readable only
-  from craft-libs' egui fork. Clicks, keys and drags are here (`ui.click`, `ui.key`,
-  `ui.drag`).
 - Recorded action lists and replay.
 - A JSON control channel for the browser build.
