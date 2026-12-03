@@ -6,6 +6,7 @@
 //! need no arguments. The file is removed when the app exits; a stale one is detected by
 //! the pid (best effort) or by the connection failing.
 
+#[cfg(not(windows))]
 use std::io::Write as _;
 use std::net::SocketAddr;
 use std::path::Path;
@@ -68,7 +69,8 @@ pub fn read(path: &Path) -> Result<Connection, String> {
     Ok(connection)
 }
 
-/// Writes `connection` to `path` atomically and privately (mode 0600 on Unix).
+/// Writes `connection` to `path` atomically and privately (mode 0600 on Unix; on Windows an
+/// access list of the user and SYSTEM only, set when the file is created).
 ///
 /// A tool reading the file never sees half of it, and another user cannot read the token.
 pub fn write(path: &Path, connection: &Connection) -> Result<(), String> {
@@ -78,6 +80,20 @@ pub fn write(path: &Path, connection: &Connection) -> Result<(), String> {
         std::fs::create_dir_all(dir).map_err(|e| format!("cannot make {}: {e}", dir.display()))?;
     }
     let temporary = path.with_extension("json.tmp");
+    #[cfg(windows)]
+    let write = || -> std::io::Result<()> {
+        use craft_platform::owner_only;
+        let _ = std::fs::remove_file(&temporary);
+        let me = owner_only::current_user_sid()?;
+        owner_only::create_private_file(&temporary, &me, &text)?;
+        // A move within the folder keeps the file's own access list.
+        if std::fs::rename(&temporary, path).is_err() {
+            let _ = std::fs::remove_file(path);
+            std::fs::rename(&temporary, path)?;
+        }
+        Ok(())
+    };
+    #[cfg(not(windows))]
     let write = || -> std::io::Result<()> {
         // Start fresh so the private mode applies even to a stale temporary file.
         let _ = std::fs::remove_file(&temporary);
@@ -140,7 +156,22 @@ fn check_private(path: &Path) -> Result<(), String> {
             ));
         }
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    {
+        use craft_platform::owner_only;
+        let unreadable =
+            |e: std::io::Error| format!("cannot check who may read {}: {e}", path.display());
+        let me = owner_only::current_user_sid().map_err(unreadable)?;
+        let (sddl, _) =
+            owner_only::read_with_sddl(path, MAX_CONNECTION_BYTES).map_err(unreadable)?;
+        if let Some(why) = owner_only::foreign_access(&sddl, &me) {
+            return Err(format!(
+                "{} may be read by other users ({why}); remove it and start the app again",
+                path.display()
+            ));
+        }
+    }
+    #[cfg(not(any(unix, windows)))]
     let _ = path;
     Ok(())
 }

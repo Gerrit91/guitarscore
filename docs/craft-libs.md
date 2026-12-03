@@ -158,6 +158,10 @@ did not change. A dialog that cannot be shown (no portal, a panic in rfd) is an 
 longer a Cancel. Our one-dialog lock stays. rfd is now only theirs (XDG portal, no GTK
 fallback). Not used yet: `SaveFlow` and message boxes.
 
+**Done:** `owner_only` for the control connection file on Windows (2026-12-03,
+`crates/gscore-automation/src/connection.rs`): created with an access list of the user and
+SYSTEM only, refused when another account could read it.
+
 **Done:** a score page "like the system" (2026-12-03, `craft-platform` feature
 `appearance`): a third theme choice (`ThemeChoice::System`, in the View menu and the
 settings). On Linux and the BSDs the portal watcher answers (started only once the choice is

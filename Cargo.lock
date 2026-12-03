@@ -2303,6 +2303,7 @@ dependencies = [
 name = "gscore-automation"
 version = "0.4.0"
 dependencies = [
+ "craft-platform",
  "miniz_oxide 0.8.9",
  "serde",
  "serde_json",

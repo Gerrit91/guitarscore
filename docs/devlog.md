@@ -9121,3 +9121,13 @@ Linux and the BSDs `craft_platform::appearance::Watcher` reads the XDG Settings 
 only once the choice is made. Windows, macOS and the browser use egui's `system_theme()`.
 The practice drawer's "Dark score" tile shows the page as drawn and sets Light or Dark.
 Default stays Light. Checked: the portal on the dev desktop answers "prefer dark".
+
+## 2026-12-03 — M26: a private control token file on Windows
+
+The control channel's connection file (address and token) was mode 0600 on Unix but on
+Windows inherited its folder's access list. `gscore-automation` now writes it through
+`craft_platform::owner_only::create_private_file` (owner and SYSTEM only from the moment it
+exists; Windows-only dependency) and refuses to read one another account could read
+(`read_with_sddl` + `foreign_access`). This runs Windows' own tools (PowerShell, whoami), so
+writing and reading the file takes a moment longer there. Compile- and lint-checked for
+Windows; not run on Windows yet.
