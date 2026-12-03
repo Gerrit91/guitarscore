@@ -643,23 +643,40 @@ fn files_that_cannot_be_opened_give_a_notice_not_a_crash() {
         let notice = harness.state().notice().expect("a notice");
         assert!(notice.contains(expected), "{notice}");
         assert!(harness.state().document().is_none());
-        harness.get_by_label("Dismiss");
+        assert!(
+            harness.state().messages_open(),
+            "an error opens the messages"
+        );
+        harness.get_by_label("Close the messages");
     }
 }
 
 #[test]
-fn a_notice_also_shows_in_the_status_bar_beside_the_spinner() {
-    let mut harness = app_with(None);
+fn an_error_opens_the_messages_under_the_bell_and_stays_there() {
+    let mut harness = app_with(Some(testdata("basic/note_lengths.gp")));
+    harness
+        .state_mut()
+        .set_notice("Not saved: the folder is read-only");
+    harness.run();
     harness.state_mut().set_notice("Something went wrong");
     harness.run();
-    // The notice bar at the top and the status bar at the bottom both carry it.
-    assert!(
+    assert!(harness.state().messages_open());
+    harness.get_by_label_contains("Something went wrong");
+    harness.snapshot("messages");
+    harness.get_by_label("Close the messages").click();
+    harness.run();
+    assert!(!harness.state().messages_open());
+    assert_eq!(
         harness
             .query_all_by_label_contains("Something went wrong")
-            .count()
-            >= 2
+            .count(),
+        0,
+        "closed, the message is out of the way"
     );
-    harness.get_by_label("Dismiss");
+    // The bell opens the list again; the message is still there.
+    harness.get_by_label("Messages").click();
+    harness.run();
+    harness.get_by_label_contains("Something went wrong");
 }
 
 #[test]
@@ -4591,9 +4608,9 @@ fn the_mixer_sets_reverb_and_chorus_with_one_undo_per_drag() {
 fn dismissing_an_open_error_shows_the_empty_workspace() {
     let mut harness = app_with(Some(testdata("basic/README.md")));
     assert!(harness.state().notice().is_some());
-    harness.get_by_label("Dismiss").click();
+    harness.get_by_label("Close the messages").click();
     settle(&mut harness);
-    assert_eq!(harness.state().notice(), None);
+    assert!(!harness.state().messages_open());
     harness.get_by_label("Open a song");
 }
 

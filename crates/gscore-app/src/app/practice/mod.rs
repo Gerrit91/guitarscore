@@ -227,9 +227,6 @@ impl GuitarScoreApp {
                 .frame(style::chrome_frame(&ctx, 6))
                 .show(ui, |ui| self.practice_header(ui));
         }
-        if self.notice.is_some() {
-            egui::Panel::top("notice").show(ui, |ui| self.notice_bar(ui));
-        }
         // From a tablet's width on, the drawer floats over the score's corner, with the
         // player in it; on a phone both are in the bar at the bottom.
         let floating = ctx.content_rect().width() >= drawer::FLOATING;

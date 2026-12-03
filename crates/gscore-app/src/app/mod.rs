@@ -46,6 +46,7 @@ mod media_gp8;
 mod media_marks;
 mod media_recording;
 mod media_strip;
+mod messages;
 mod metronome;
 #[cfg(not(target_arch = "wasm32"))]
 mod midi_input;
@@ -141,15 +142,13 @@ pub struct GuitarScoreApp {
     /// When the plugins with an open editor were last asked for their settings for the
     /// autosave (see [`Self::ask_plugin_states_for_autosave`]).
     plugin_states_asked: Option<crate::Instant>,
-    /// A message for the user (an error), shown in the notice bar and the status bar and
-    /// dismissed by itself after a while (or at once with its button).
+    /// A message for the user (an error or a warning), taken into the bell's messages
+    /// (`messages.rs`) as an alert at the next look; the list opens for it.
     notice: Option<String>,
+    /// The messages behind the toolbar's bell.
+    inbox: messages::Inbox,
     /// Page Up (-1) or Page Down (1) pressed: the score scrolls by one view next frame.
     page_scroll: Option<f32>,
-    /// The notice last shown, so a new one starts its own time.
-    notice_shown: Option<String>,
-    /// The egui time (seconds) when the current notice appeared.
-    notice_since: f64,
     /// A short confirmation (saved, ...) in the status bar.
     status: Option<String>,
     /// The theme applied to egui's own widgets, to apply a change once.
@@ -433,8 +432,7 @@ impl GuitarScoreApp {
             plugin_states_asked: None,
             notice: None,
             page_scroll: None,
-            notice_shown: None,
-            notice_since: 0.0,
+            inbox: messages::Inbox::default(),
             status: None,
             applied_theme: None,
             #[cfg(not(target_arch = "wasm32"))]
@@ -703,7 +701,7 @@ impl GuitarScoreApp {
     }
 
     /// Writes the settings where this platform keeps them (a JSON file on the desktop,
-    /// `localStorage` in a browser). Errors go to the notice bar.
+    /// `localStorage` in a browser). Errors go to the messages (the bell).
     /// Puts the side panels and the song grid back to their usual sizes (the way out of a
     /// layout a stored size made unusable).
     pub(super) fn reset_panel_sizes(&mut self) {
@@ -827,9 +825,17 @@ impl GuitarScoreApp {
         }
     }
 
-    /// The current message for the user, if any.
+    /// The newest message for the user, if any (one not yet taken into the bell's list
+    /// first).
     pub fn notice(&self) -> Option<&str> {
-        self.notice.as_deref()
+        self.notice
+            .as_deref()
+            .or_else(|| self.inbox.latest().map(|message| message.text.as_str()))
+    }
+
+    /// Whether the list of messages under the bell is open.
+    pub fn messages_open(&self) -> bool {
+        self.inbox.open
     }
 
     /// The status bar's last confirmation, if any.
@@ -1102,9 +1108,6 @@ impl GuitarScoreApp {
                 self.panel_sizes.strip = Some(height);
             }
         }
-        if self.notice.is_some() {
-            egui::Panel::top("notice").show(ui, |ui| self.notice_bar(ui));
-        }
         // A narrow window (a phone) has room for the score and one side panel only.
         let (edit, track) = one_side_panel(
             ui.available_width() < ONE_SIDE_PANEL_BELOW,
@@ -1221,12 +1224,7 @@ impl eframe::App for GuitarScoreApp {
         #[cfg(target_arch = "wasm32")]
         let _ = frame;
         self.tick_settings(&ctx);
-        // A notice starts its own lifetime, whether it replaces another or is new.
-        let now = ctx.input(|input| input.time);
-        if self.notice != self.notice_shown {
-            self.notice_shown = self.notice.clone();
-            self.notice_since = now;
-        }
+        self.begin_messages();
         // Wayland never tells the position; the size and the mode are kept regardless.
         if let Some(window) =
             ctx.input(|input| WindowState::of_viewport(input.viewport(), self.last_window))
@@ -1380,6 +1378,9 @@ impl eframe::App for GuitarScoreApp {
         self.show_staff_dialogs(&ctx);
         self.show_tuplet_dialog(&ctx);
         self.show_updates(&ctx);
+        // What was said this frame shows now, over the windows.
+        self.collect_notice();
+        self.message_list(&ctx);
         #[cfg(not(target_arch = "wasm32"))]
         self.show_desktop_menu_question(&ctx);
         #[cfg(not(target_arch = "wasm32"))]

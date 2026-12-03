@@ -229,6 +229,13 @@ The technique matrix holds the chord diagram (`Ch`): a dialog sets the name, bas
 and a fret or `x` per string. Both are drawn in the score and can be edited or removed
 again.
 
+## Messages
+
+The bell left of the settings collects what GuitarScore has to say. Errors and warnings
+(a file that cannot be read, a save that failed) open its list by themselves; results (the
+bars a sync placed) and a newer release found by the daily check only put a count on the
+bell, red when an error is among them. The list keeps the last 50; Clear forgets them.
+
 ## Log and crash reports (desktop)
 
 GuitarScore writes a log, useful to attach to a bug report: `gscore.log` in

@@ -129,6 +129,8 @@ pub(crate) enum Icon {
     Link,
     /// Sync the bars to the recording by ear (bar markers dropped onto a waveform).
     AutoSync,
+    /// The app's messages (a bell).
+    Bell,
 }
 
 /// The size of the compact icon buttons in the panels and the toolbar.
@@ -1302,6 +1304,34 @@ pub(crate) fn paint(painter: &Painter, rect: Rect, color: Color32, icon: Icon) {
                     Stroke::NONE,
                 ));
             }
+        }
+        Icon::Bell => {
+            // A bell: a dome flaring out to a rim, the rim's line, and the clapper below.
+            let rim_y = center.y + size * 0.22;
+            let mut outline = Vec::new();
+            for step in 0..=20 {
+                let angle = std::f32::consts::PI * (1.0 + step as f32 / 20.0);
+                outline.push(center + vec2(0.0, -size * 0.12) + Vec2::angled(angle) * size * 0.26);
+            }
+            let left = pos2(center.x - size * 0.26, center.y - size * 0.12);
+            let right = pos2(center.x + size * 0.26, center.y - size * 0.12);
+            let mut shape = vec![pos2(center.x - size * 0.4, rim_y)];
+            shape.push(pos2(left.x, rim_y - size * 0.12));
+            shape.push(left);
+            shape.extend(outline);
+            shape.push(right);
+            shape.push(pos2(right.x, rim_y - size * 0.12));
+            shape.push(pos2(center.x + size * 0.4, rim_y));
+            shape.push(pos2(center.x - size * 0.4, rim_y));
+            painter.add(Shape::line(shape, stroke));
+            painter.line_segment(
+                [
+                    pos2(center.x, center.y - size * 0.44),
+                    pos2(center.x, center.y - size * 0.38),
+                ],
+                stroke,
+            );
+            painter.circle_filled(pos2(center.x, rim_y + size * 0.12), size * 0.08, color);
         }
         Icon::Solo => {
             // Headphones: the band over the top and a cup at each end.

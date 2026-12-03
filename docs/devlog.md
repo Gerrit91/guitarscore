@@ -9494,3 +9494,17 @@ the song finds its copy and plays it again.
 
 Open: automatic sync holds the page while it runs (no threads); the probe as a smoke check;
 Safari/Firefox by hand; YouTube (step 4b, placement to agree with the maintainer).
+
+## 2026-12-03 — Messages behind a bell; the sync strip in icons
+
+The red notice bar over the score (it faded after 15 s, and the status bar repeated it) is
+gone. Every `notice` now goes into a list of messages behind a bell left of the settings
+(`app/messages.rs`): an alert opens the list, information (`inform`, `inform_with`) only
+counts on the bell (red with an alert among the new ones). The daily update check tells
+there instead of opening its window; the message's Show button opens it, a check asked
+for still opens it at once. The practice view has no bell: its list hangs from the
+window's corner when an alert opens it.
+
+The sync strip's controls are icon buttons with tooltips (new icons: link, waveform,
+note, auto sync), it has more room on top, and its top edge drags it taller (the height is
+kept as `sync_strip_height_chosen`). The grid bar's icons are drawn at the toolbar's size.

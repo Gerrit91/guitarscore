@@ -1,4 +1,4 @@
-//! Menus, the status bar and the notice bar (the toolbar is in `toolbar.rs`).
+//! Menus and the status bar (the toolbar is in `toolbar.rs`; the messages in `messages.rs`).
 
 use egui::{Align, Layout as UiLayout};
 use gscore_edit::{ActionId, Request};
@@ -484,19 +484,11 @@ impl GuitarScoreApp {
                             ui.separator();
                             ui.label(status);
                         }
-                        if let Some(notice) = &self.notice {
-                            ui.separator();
-                            notice_in_status(ui, notice);
-                        }
                     } else {
                         ui.label("No file open");
                         if self.tasks.busy() {
                             ui.add(egui::Spinner::new().size(14.0))
                                 .on_hover_text("Working…");
-                        }
-                        if let Some(notice) = &self.notice {
-                            ui.separator();
-                            notice_in_status(ui, notice);
                         }
                     }
                     if self.playback.is_loading()
@@ -569,48 +561,7 @@ impl GuitarScoreApp {
             self.tasks.cancel_open();
         }
     }
-
-    pub(super) fn notice_bar(&mut self, ui: &mut egui::Ui) {
-        let Some(notice) = self.notice.clone() else {
-            return;
-        };
-        // A notice goes away by itself after a while (its button dismisses it sooner); the
-        // status bar keeps showing it meanwhile.
-        let now = ui.input(|input| input.time);
-        // A notice set during this frame's event handling has not been seen by the update
-        // loop yet; without this its lifetime would start at 0 and it would vanish at once.
-        if self.notice != self.notice_shown {
-            self.notice_shown = self.notice.clone();
-            self.notice_since = now;
-        }
-        if now - self.notice_since > NOTICE_SECONDS {
-            self.notice = None;
-            self.notice_shown = None;
-            return;
-        }
-        // The button stays at the right edge and a long message wraps, so the button is
-        // never pushed out of the window.
-        ui.with_layout(UiLayout::right_to_left(Align::Center), |ui| {
-            if ui.small_button("Dismiss").clicked() {
-                self.notice = None;
-            }
-            ui.with_layout(
-                UiLayout::left_to_right(Align::Center).with_main_wrap(true),
-                |ui| {
-                    ui.add(
-                        egui::Label::new(
-                            egui::RichText::new(notice).color(ui.visuals().error_fg_color),
-                        )
-                        .wrap(),
-                    );
-                },
-            );
-        });
-    }
 }
-
-/// How long a notice stays before it goes away by itself, in seconds.
-const NOTICE_SECONDS: f64 = 15.0;
 
 /// The SoundFont loading progress, while the built-in synthesizer loads: "Loading
 /// sounds…", a slim progress bar (a spinner until the size is known) and a Cancel link.
@@ -637,15 +588,6 @@ fn sounds_loading(ui: &mut egui::Ui, progress: Option<(u64, u64)>) -> bool {
     ui.ctx()
         .request_repaint_after(std::time::Duration::from_millis(100));
     ui.link("Cancel").clicked()
-}
-
-/// A notice in the status bar, beside the working spinner and the file name: red, kept to
-/// one line (hover for the whole text).
-fn notice_in_status(ui: &mut egui::Ui, notice: &str) {
-    let response = ui.add(
-        egui::Label::new(egui::RichText::new(notice).color(ui.visuals().error_fg_color)).truncate(),
-    );
-    response.on_hover_text(notice);
 }
 
 /// "1 track", "3 tracks".

@@ -318,7 +318,7 @@ impl GuitarScoreApp {
             },
             false,
         );
-        self.notice = Some(if kept == 0 {
+        self.inform(if kept == 0 {
             format!(
                 "The song follows the recording: {count} bars placed. Drag a marker to \
                  correct one, then sync again: the bars you placed stay and guide it."

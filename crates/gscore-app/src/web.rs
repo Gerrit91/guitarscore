@@ -101,7 +101,7 @@ pub async fn start() -> Result<(), JsValue> {
             settings,
             Some(settings_store),
         );
-        // The notice bar is for problems (it is drawn as an error); the empty page
+        // The messages are for problems (one opens their list); the empty page
         // already says how to open a song.
         if let Some(problem) = problem {
             app.set_notice(problem);

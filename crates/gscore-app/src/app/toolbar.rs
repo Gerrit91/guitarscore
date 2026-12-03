@@ -169,7 +169,7 @@ impl GuitarScoreApp {
         );
         let left_end = left.response.rect.right();
 
-        // Right: settings rightmost, zoom before it (laid out right to left).
+        // Right: settings rightmost, the messages' bell before it (laid out right to left).
         let right_row = row_at(layout.right);
         let right = ui.scope_builder(
             UiBuilder::new()
@@ -180,6 +180,7 @@ impl GuitarScoreApp {
                 if icons::toolbar_button(ui, Icon::Settings, "Settings", "Settings…").clicked() {
                     self.open_settings_window();
                 }
+                self.bell(ui);
                 if icons::toolbar_button(ui, Icon::Tuner, "Tuner", "Tuner: a reference tone…")
                     .clicked()
                 {
