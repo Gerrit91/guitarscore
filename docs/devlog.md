@@ -9372,3 +9372,25 @@ tone of its own, so a chain chosen for the kit looked like it had not taken; the
 the fallback only when the track has no chain. `gscore-play`'s golden event lists gained the
 one `program ch9 0` line per excerpt (the standard kit, what the synth played anyway), and a
 new test `a_drum_tracks_kit_is_a_program_change` holds it.
+
+## 2026-12-03 — MIDI import keeps the file's mix
+
+Opening a MIDI file set every channel to Guitar Pro's defaults (volume 104, centre pan,
+no sends), dropping the file's own mix. The first volume (controller 7), pan (10), reverb
+send (91) and chorus send (93) of each channel are now kept in its `MidiChannel`, so the
+mixer strips start where the file put them; a file that changes its mix during the song
+keeps the first value (a song holds one value per channel). Test:
+`the_files_volume_and_pan_are_kept`.
+
+## 2026-12-03 — room above a system for very high notes
+
+A very high note (a MIDI-imported keyboard's C7, a high fret) could run into the title, a
+section name or the system above: the system's room above its **top** staff was taken from
+its rows of marks only, and a system without marks (the common case) reserved none, so the
+note's ledger lines climbed past the system's top. The room is now the rows or the notes'
+reach, whichever is more, plus half a staff space for the beam over a beamed high note, for
+every staff including the top one. Verified on `note_lengths.gp` with a fret-48 note: it
+stood in the title before, and sits below the header now. Test:
+`a_high_note_above_the_top_staff_takes_its_room` (the system grows by the reach); the SVG
+goldens were regenerated (only y positions and the height change — 96.42 → 99.42 mm on
+`steel_guitar_dadgad`, every glyph the same).

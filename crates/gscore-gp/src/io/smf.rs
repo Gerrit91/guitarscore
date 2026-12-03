@@ -157,13 +157,12 @@ fn from_smf(smf: &Smf) -> GpResult<Song> {
             let measures = measures(&layout, &placed, number);
             song.tracks
                 .push(track(number, name, placement, program, &tuning, measures));
+            let mix = channel_mix(source, channel);
             song.channels.push(MidiChannel {
                 channel: low_u8(i32::from(channel)),
                 effect_channel: low_u8(i32::from(channel).saturating_add(1)),
                 instrument: program,
-                volume: 104,
-                balance: 64,
-                ..Default::default()
+                ..mix
             });
         }
     }
@@ -183,6 +182,41 @@ fn from_smf(smf: &Smf) -> GpResult<Song> {
         ));
     }
     Ok(song)
+}
+
+/// A channel's mix as the file sets it: its first volume (controller 7), pan (10), reverb
+/// send (91) and chorus send (93), else Guitar Pro's defaults (104, centre, no sends).
+/// A song keeps one value per channel, so a mix that changes during the file keeps its
+/// first value; the notes' own dynamics are not touched.
+fn channel_mix(source: &craft_midi::SmfTrack, channel: u8) -> MidiChannel {
+    let mut mix = MidiChannel::default();
+    let mut heard = [false; 4];
+    for ctrl in &source.sequence.ctrls {
+        if ctrl.channel != channel {
+            continue;
+        }
+        let Ok(value) = i8::try_from(ctrl.value) else {
+            continue;
+        };
+        let CtrlKind::Cc(controller) = ctrl.kind else {
+            continue;
+        };
+        let (slot, target) = match controller {
+            7 => (0, &mut mix.volume),
+            10 => (1, &mut mix.balance),
+            91 => (2, &mut mix.reverb),
+            93 => (3, &mut mix.chorus),
+            _ => continue,
+        };
+        if heard.get(slot).copied() == Some(true) {
+            continue;
+        }
+        if let Some(flag) = heard.get_mut(slot) {
+            *flag = true;
+        }
+        *target = value;
+    }
+    mix
 }
 
 /// What a track is called: the MIDI track's own name, the program's when a track splits
@@ -929,6 +963,43 @@ mod tests {
         assert_eq!((beats[0].notes[0].string, beats[0].notes[0].value), (4, 0));
         assert_eq!((beats[1].notes[0].string, beats[1].notes[0].value), (4, 3));
         assert!(song.notice.is_empty(), "{:?}", song.notice);
+    }
+
+    #[test]
+    fn the_files_volume_and_pan_are_kept() {
+        let ctrl = |controller, value| craft_midi::CtrlEvent {
+            tick: 0,
+            channel: 0,
+            kind: CtrlKind::Cc(controller),
+            value,
+        };
+        let smf = Smf {
+            format: 1,
+            tracks: vec![craft_midi::SmfTrack {
+                name: "Band".to_owned(),
+                sequence: craft_midi::Sequence {
+                    notes: vec![note(60, 0, 960)],
+                    ctrls: vec![ctrl(7, 64), ctrl(10, 20), ctrl(91, 40), ctrl(93, 8)],
+                    sysex: Vec::new(),
+                },
+            }],
+            tempos: vec![(0, 120.0)],
+            meters: vec![(0, 4, 4)],
+            markers: Vec::new(),
+            key_sigs: Vec::new(),
+        };
+        let bytes = craft_midi::write_smf(&smf).expect("writes");
+        let song = read(&bytes);
+        let channel = song.channels.first().expect("a channel");
+        assert_eq!(channel.volume, 64);
+        assert_eq!(channel.balance, 20);
+        assert_eq!(channel.reverb, 40);
+        assert_eq!(channel.chorus, 8);
+
+        // A file that sets none keeps Guitar Pro's defaults.
+        let song = read(&smf_bytes(vec![note(60, 0, 960)], Vec::new()));
+        let channel = song.channels.first().expect("a channel");
+        assert_eq!((channel.volume, channel.balance), (104, 64));
     }
 
     #[test]

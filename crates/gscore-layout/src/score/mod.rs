@@ -43,6 +43,9 @@ const TRACK_GAP: f32 = 5.0;
 const STAFF_GAP: f32 = 4.0;
 /// Gap between a track's name and the start of its staves.
 const NAME_GAP: f32 = 1.2;
+/// Room kept between a note reaching high above its staff and what comes above it (a row of
+/// marks, the system before, the header): a high note's ledger lines never touch it.
+const HIGH_NOTE_CLEARANCE: f32 = 0.5;
 /// Font size of the track names before a system.
 pub(super) const NAME_SIZE: f32 = 1.2;
 
@@ -365,11 +368,10 @@ pub(crate) fn layout_with(
                         return None;
                     }
                     let (reach_above, reach_below) = part.reach(plan.measures.clone());
-                    let above = if index == first_shown(system) {
-                        rows.height()
-                    } else {
-                        rows.height().max(reach_above)
-                    };
+                    // Every staff's room above includes what its notes reach over it, the
+                    // system's top staff too: its rows may be empty (no marks), and a very
+                    // high note then stands above it into the header or the system before.
+                    let above = rows.height().max(reach_above + HIGH_NOTE_CLEARANCE);
                     // The next staff of the same track stays close.
                     let same_track = parts.get(index.saturating_add(1)).is_some_and(|next| {
                         next.track == part.track && next.staff.get() > part.staff.get()
