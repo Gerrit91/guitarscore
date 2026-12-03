@@ -641,6 +641,9 @@ fn strings_editor(
 struct ShownPreset {
     program: u8,
     kind: StringKind,
+    /// Whether the track is a drum kit: its program then names a kit, not a melodic
+    /// program.
+    drums: bool,
     /// What the header's copy and paste buttons can do.
     clip: ClipState,
     /// Whether the tone differs from the one the window found (A/B has something to
@@ -1037,10 +1040,17 @@ fn preset_row(
                     })
             })
             .inner;
+        let preset = if shown.drums {
+            format!(
+                "{}: {}",
+                program,
+                super::tone_picker::drum_kit_name(program)
+            )
+        } else {
+            format!("{}: {}", program, gscore_model::program_name(program))
+        };
         combo.response.clone().on_hover_text(format!(
-            "The tone this track's preset ({}: {}) plays; {}",
-            program,
-            gscore_model::program_name(program),
+            "The tone this track's preset ({preset}) plays; {}",
             match default_tone {
                 Some(name) => format!("its built-in one is {name}"),
                 None => "it has no built-in one, so without a tone it plays its plain strings"
@@ -3410,6 +3420,7 @@ impl GuitarScoreApp {
                                         ShownPreset {
                                             program: player.program,
                                             kind,
+                                            drums: player.drums,
                                             clip,
                                             compare: can_compare,
                                             comparing,
@@ -3447,6 +3458,16 @@ impl GuitarScoreApp {
                                     TrackEngine::Modelled(kind) => {
                                         ("Strings".to_owned(), kind_name(kind).to_owned())
                                     }
+                                    // A drum track's program is its kit, not a melodic
+                                    // program: the box says which kit plays it.
+                                    TrackEngine::SoundFont if player.drums => (
+                                        "Drum kit".to_owned(),
+                                        format!(
+                                            "{}: {}",
+                                            player.program,
+                                            super::tone_picker::drum_kit_name(player.program)
+                                        ),
+                                    ),
                                     TrackEngine::SoundFont => (
                                         "MIDI".to_owned(),
                                         format!(

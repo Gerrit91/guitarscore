@@ -9394,3 +9394,16 @@ stood in the title before, and sits below the header now. Test:
 `a_high_note_above_the_top_staff_takes_its_room` (the system grows by the reach); the SVG
 goldens were regenerated (only y positions and the height change — 96.42 → 99.42 mm on
 `steel_guitar_dadgad`, every glyph the same).
+
+## 2026-12-03 — a drum track's kit in the sound chain window
+
+The chain window's first box named a drum track's source "MIDI 0: Piano": its program is a
+kit, not a melodic program. It now says "Drum kit / 0: Standard" (or the kit the track
+chose), and the tone combo's hover names the kit too (`tone_picker::drum_kit_name`). The
+percussion bank's presets themselves (Tone presets → "Drum kits": Standard, Room, Power,
+Electronic, TR-808, Jazz, Brush, Orchestra, Sound effects) were and are in the track panel;
+the snapshot `sound_chain_drum_kick` holds the new label. Noted for later (asked
+2026-12-03): the *sounds* of the kit — woodblock, steel drum, and the other General MIDI
+percussion notes — are not in that list; a percussion note is chosen on the track (the drum
+tab, the drum map window), not as a track program, so a list of them belongs in the note
+tools rather than the tone presets.
