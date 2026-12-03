@@ -106,6 +106,10 @@ pub(crate) struct MediaState {
     pub muted: bool,
     /// The recording's level, 0 to 1.
     pub volume: f32,
+    /// The band kept to a click: Sync Automatically spaces the bars between those placed
+    /// by hand by the written tempo, instead of where the music puts them.
+    #[serde(skip_serializing_if = "is_false")]
+    pub steady: bool,
     /// The sync points, in score order.
     pub points: Vec<MediaPoint>,
 }
@@ -117,6 +121,7 @@ impl Default for MediaState {
             enabled: true,
             muted: false,
             volume: 1.0,
+            steady: false,
             points: Vec::new(),
         }
     }
@@ -267,6 +272,7 @@ mod tests {
             enabled: true,
             muted: true,
             volume: 0.5,
+            steady: true,
             points: vec![
                 point(0, 0, 1_500_000),
                 MediaPoint {

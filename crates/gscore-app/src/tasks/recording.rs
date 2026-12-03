@@ -39,24 +39,32 @@ impl Tasks {
     }
 
     /// Finds where `song`'s bars lie in `recording` (the file at `path`) in the background,
-    /// near the bars placed by hand, `guides` (measure, which time it is played, time in
-    /// the recording); setting `cancel` gives it up.
+    /// near the bars placed by hand (`placed`); setting `cancel` gives it up.
     pub(crate) fn auto_sync(
         &mut self,
         song: gscore_model::Song,
         recording: Arc<gscore_audio::Recording>,
         path: PathBuf,
-        guides: Vec<(usize, usize, i64)>,
+        placed: HandPlaced,
         cancel: Arc<AtomicBool>,
         ctx: &egui::Context,
     ) -> Result<(), String> {
         self.spawn("recording sync", ctx, move || {
-            let result = auto_sync_points(&song, &recording, &guides, &|| {
-                cancel.load(Ordering::Relaxed)
-            });
+            let result =
+                auto_sync_points(&song, &recording, &placed.guides, placed.timing, &|| {
+                    cancel.load(Ordering::Relaxed)
+                });
             Event::AutoSynced { path, result }
         })
     }
+}
+
+/// The bars placed by hand, for an automatic sync.
+pub(crate) struct HandPlaced {
+    /// (measure, which time it is played, time in the recording).
+    pub guides: Vec<(usize, usize, i64)>,
+    /// How the bars between them are placed.
+    pub timing: gscore_audio::Timing,
 }
 
 /// The sync points that put `song`'s bars where they lie in `recording`, near `guides`:
@@ -66,6 +74,7 @@ fn auto_sync_points(
     song: &gscore_model::Song,
     recording: &gscore_audio::Recording,
     guides: &[(usize, usize, i64)],
+    timing: gscore_audio::Timing,
     cancel: &dyn Fn() -> bool,
 ) -> Result<Vec<(usize, usize, i64, bool)>, String> {
     let sequence = gscore_play::sync_sequence(song).map_err(|error| error.to_string())?;
@@ -89,6 +98,7 @@ fn auto_sync_points(
         recording.channels(),
         recording.sample_rate(),
         &guides,
+        timing,
         cancel,
     )
     .map_err(|error| error.to_string())?;

@@ -8961,3 +8961,9 @@ ringing; a faster fretted top is being tried on its own branch.
   a click it moved single bars onto fills.
 - Bars may start before the recording (pickup bars): signed sync times, a lead the piece's
   clock runs ahead of the recording, two seconds before the recording in the strip.
+- Steady tempo (maintainer's idea): a per-song setting for bands that played to a click. With
+  it, the bars between placed ones are interpolated by the written tempo after the match
+  (the placed ones still snap to their onsets), and the match keeps the long pull and the
+  higher speed-change cost outside them. Test: a click band with seven bars played
+  otherwise than written; steady puts them within 5 ms, following the music does not.
+  `gscore-cli sync --steady`.

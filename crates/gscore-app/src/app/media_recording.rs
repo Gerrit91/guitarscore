@@ -199,7 +199,13 @@ impl GuitarScoreApp {
         self.recording.syncing = Some(Arc::clone(&cancel));
         let song = tab.document.song().clone();
         // The bars placed by hand (on their first beat) guide the search and stay.
-        let guides = MediaState::of_song(&song)
+        let state = MediaState::of_song(&song);
+        let timing = if state.as_ref().is_some_and(|state| state.steady) {
+            gscore_audio::Timing::Steady
+        } else {
+            gscore_audio::Timing::Free
+        };
+        let guides = state
             .map(|state| {
                 state
                     .points
@@ -209,10 +215,14 @@ impl GuitarScoreApp {
                     .collect()
             })
             .unwrap_or_default();
-        if let Err(error) = self
-            .tasks
-            .auto_sync(song, recording, path, guides, cancel, ctx)
-        {
+        if let Err(error) = self.tasks.auto_sync(
+            song,
+            recording,
+            path,
+            crate::tasks::HandPlaced { guides, timing },
+            cancel,
+            ctx,
+        ) {
             self.recording.syncing = None;
             self.notice = Some(error);
         }

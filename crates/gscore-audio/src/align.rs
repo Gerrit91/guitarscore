@@ -77,6 +77,19 @@ pub struct AutoSync {
     pub cost: f32,
 }
 
+/// How the band keeps time, for the bars between those placed by hand.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Timing {
+    /// Without a click: the bars between placed ones are where the music says (the band
+    /// speeds up and slows down in between).
+    #[default]
+    Free,
+    /// To a click: the bars between placed ones are spaced by the written tempo, a straight
+    /// line from one placed bar to the next. Exact when the band kept to the click, and
+    /// untroubled by a dense mix.
+    Steady,
+}
+
 /// Why no sync was found.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AlignError {
@@ -114,20 +127,30 @@ pub fn align_recording(
     sample_rate: u32,
     cancel: &dyn Fn() -> bool,
 ) -> Result<AutoSync, AlignError> {
-    align_recording_near(sequence, samples, channels, sample_rate, &[], cancel)
+    align_recording_near(
+        sequence,
+        samples,
+        channels,
+        sample_rate,
+        &[],
+        Timing::Free,
+        cancel,
+    )
 }
 
 /// Like [`align_recording`], guided by bars placed by hand: `guides` are (index into
 /// `sequence.measures`, time in the recording). The path passes through them, the other
 /// bars are searched for only within [`GUIDE_SECONDS`] of the path they give and are drawn
 /// toward it ([`GUIDE_PULL`]); the guides themselves only snap to the nearest onsets (up to
-/// [`REFINE_SECONDS`]). Without guides, the whole recording is searched.
+/// [`REFINE_SECONDS`]). Without guides, the whole recording is searched. `timing` says how
+/// the bars between two guides are placed.
 pub fn align_recording_near(
     sequence: &Sequence,
     samples: &[i16],
     channels: usize,
     sample_rate: u32,
     guides: &[(usize, i64)],
+    timing: Timing,
     cancel: &dyn Fn() -> bool,
 ) -> Result<AutoSync, AlignError> {
     let analysis = Analysis::new(sample_rate);
@@ -165,7 +188,7 @@ pub fn align_recording_near(
             ),
         ))
     };
-    let mut guide = Guide::new(sequence, guides);
+    let mut guide = Guide::new(sequence, guides, timing);
     if let Some(guide) = guide.as_mut()
         && !guide.measured
     {
@@ -216,7 +239,10 @@ pub fn align_recording_near(
                     let off = guided.get(a).map_or(0.0, |at| (b as f64 - at).abs()) as f32;
                     cost(&score, &recording, a, b) + pulls.get(a).copied().unwrap_or(0.0) * off
                 },
-                GUIDED_PENALTY,
+                match timing {
+                    Timing::Free => GUIDED_PENALTY,
+                    Timing::Steady => STEP_PENALTY,
+                },
                 cancel,
             )?;
             (score_hop, score, shifted(path, skip), skip)
@@ -252,6 +278,9 @@ pub fn align_recording_near(
             .filter(|bar| guides.iter().any(|guide| guide.0 == bar.0))
             .collect();
         keep_guides(&mut bars, &snapped);
+        if timing == Timing::Steady {
+            space_between(sequence, &mut bars, &snapped);
+        }
     }
     if bars.len() < 2 {
         return Err(AlignError::NoMatch);
@@ -338,6 +367,9 @@ const GUIDE_WIDENING: f64 = 0.2;
 /// says where the others are, not a straight line (a band without a click speeds up and
 /// slows down in between).
 const GUIDE_FADE_SECONDS: f64 = 2.0;
+/// [`GUIDE_FADE_SECONDS`] for a band that kept to a click ([`Timing::Steady`]): the path the
+/// placed bars give holds far from them (beyond the last one, say).
+const STEADY_FADE_SECONDS: f64 = 30.0;
 /// What a change of speed costs when bars are placed by hand: less than without
 /// ([`STEP_PENALTY`]), as the placed bars hold the overall tempo and the music may move
 /// freely between them.
@@ -353,10 +385,12 @@ struct Guide {
     /// Whether the guides span enough of the score to give that tempo (else it is found
     /// by a free first pass).
     measured: bool,
+    /// How far from a placed bar its pull has halved.
+    fade: f64,
 }
 
 impl Guide {
-    fn new(sequence: &Sequence, guides: &[(usize, i64)]) -> Option<Self> {
+    fn new(sequence: &Sequence, guides: &[(usize, i64)], timing: Timing) -> Option<Self> {
         let mut points: Vec<(f64, f64)> = guides
             .iter()
             .filter_map(|&(index, micros)| {
@@ -380,6 +414,10 @@ impl Guide {
             points,
             ratio,
             measured,
+            fade: match timing {
+                Timing::Free => GUIDE_FADE_SECONDS,
+                Timing::Steady => STEADY_FADE_SECONDS,
+            },
         })
     }
 
@@ -395,7 +433,7 @@ impl Guide {
     /// fully at a placed bar, less the farther from all of them.
     fn weight(&self, written: f64) -> f32 {
         let nearest = self.distance(written);
-        (1.0 / (1.0 + nearest / GUIDE_FADE_SECONDS)) as f32
+        (1.0 / (1.0 + nearest / self.fade)) as f32
     }
 
     /// Where the score's `written` second lies in the recording, by the guides.
@@ -409,6 +447,34 @@ impl Guide {
             (Some(a), None) => a.1 + (written - a.0) * self.ratio,
             (None, Some(b)) => b.1 - (b.0 - written) * self.ratio,
             (None, None) => written * self.ratio,
+        }
+    }
+}
+
+/// Every bar between two guides at the written tempo between them: their times in the
+/// recording in the proportion of their written times. Bars left out of `bars` (no note
+/// starts in them) stay out.
+fn space_between(sequence: &Sequence, bars: &mut [(usize, i64)], guides: &[(usize, i64)]) {
+    let written = |index: usize| {
+        sequence
+            .measures
+            .get(index)
+            .map(|span| sequence.tempo.micros_at(span.start) as f64)
+    };
+    let mut guides: Vec<(f64, f64)> = guides
+        .iter()
+        .filter_map(|&(index, micros)| Some((written(index)?, micros as f64)))
+        .collect();
+    guides.sort_by(|a, b| a.0.total_cmp(&b.0));
+    for bar in bars.iter_mut() {
+        let Some(at) = written(bar.0) else { continue };
+        let after = guides.partition_point(|guide| guide.0 <= at);
+        if let (Some(a), Some(b)) = (
+            after.checked_sub(1).and_then(|i| guides.get(i)),
+            guides.get(after),
+        ) && a.0 < at
+        {
+            bar.1 = (a.1 + (b.1 - a.1) * (at - a.0) / (b.0 - a.0)).round() as i64;
         }
     }
 }

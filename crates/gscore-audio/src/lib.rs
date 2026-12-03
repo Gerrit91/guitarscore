@@ -51,7 +51,7 @@ mod plugin_block;
 mod recording_voice;
 pub use recording_voice::Clip;
 mod align;
-pub use align::{AlignError, AutoSync, align_recording, align_recording_near};
+pub use align::{AlignError, AutoSync, Timing, align_recording, align_recording_near};
 // Audio export in FLAC, MP3, Ogg Vorbis and M4A (craft-audio's encoders) besides WAV.
 mod audio_file;
 pub use audio_file::AudioFileFormat;

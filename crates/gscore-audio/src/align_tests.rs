@@ -239,7 +239,8 @@ fn bars_placed_by_hand_guide_the_search_and_stay() {
     let expected = |index: usize| warped.tempo.micros_at(bars[index].start) as i64;
     // Bar 1 placed exactly, bar 7 roughly (60 ms late): it snaps onto its notes.
     let guides = [(0, expected(0)), (6, expected(6) + 60_000)];
-    let found = align_recording_near(&sequence, &samples, 1, RATE, &guides, &never).unwrap();
+    let found =
+        align_recording_near(&sequence, &samples, 1, RATE, &guides, Timing::Free, &never).unwrap();
     assert!(found.bars.len() >= 11, "{:?}", found.bars);
     for &(index, micros) in &found.bars {
         assert!(
@@ -340,7 +341,8 @@ fn a_band_without_a_click_is_followed_between_bars_placed_by_hand() {
         .step_by(8)
         .map(|index| (index, expected(index)))
         .collect();
-    let found = align_recording_near(&sequence, &samples, 1, RATE, &guides, &never).unwrap();
+    let found =
+        align_recording_near(&sequence, &samples, 1, RATE, &guides, Timing::Free, &never).unwrap();
     assert!(found.bars.len() >= 46, "{:?}", found.bars);
     let errors: Vec<i64> = found
         .bars
@@ -349,4 +351,50 @@ fn a_band_without_a_click_is_followed_between_bars_placed_by_hand() {
         .collect();
     let worst = errors.iter().map(|e| e.abs()).max().unwrap();
     assert!(worst < 30_000, "errors {errors:?}");
+}
+
+#[test]
+fn a_band_to_a_click_has_its_bars_spaced_evenly_between_bars_placed_by_hand() {
+    // A steady 10 % slower, 1 s in, but bars 9 to 15 sound nothing like the score (played
+    // otherwise than written: only noise there); a bar placed by hand every eight. Between
+    // them the bars are spaced by the written tempo, where the music cannot tell.
+    let sequence = long_melody();
+    let anchors: Vec<TickAnchor> = sequence
+        .measures
+        .iter()
+        .enumerate()
+        .map(|(index, span)| TickAnchor {
+            tick: span.start,
+            media_micros: 1_000_000 + index as u64 * 2_200_000,
+        })
+        .collect();
+    let warped = MediaSync::from_ticks(&sequence, &anchors)
+        .unwrap()
+        .synchronize(&sequence);
+    let expected = |index: usize| 1_000_000 + index as i64 * 2_200_000;
+    let mut samples = played(&warped, &warped.tempo, 1.0 + 48.0 * 2.2 + 3.0);
+    let sample_at = |micros: i64| (micros as f64 / 1e6 * f64::from(RATE)) as usize;
+    let mut state = 99_u32;
+    for sample in &mut samples[sample_at(expected(9))..sample_at(expected(16))] {
+        state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        *sample = ((state >> 16) as i16).wrapping_sub(i16::MAX / 2) / 3;
+    }
+    let guides: Vec<(usize, i64)> = (0..48)
+        .step_by(8)
+        .map(|index| (index, expected(index)))
+        .collect();
+    let error = |timing| {
+        let found =
+            align_recording_near(&sequence, &samples, 1, RATE, &guides, timing, &never).unwrap();
+        found
+            .bars
+            .iter()
+            .filter(|bar| (9..16).contains(&bar.0))
+            .map(|&(index, micros)| (micros - expected(index)).abs())
+            .max()
+    };
+    let steady = error(Timing::Steady);
+    assert!(steady.is_some_and(|worst| worst < 5_000), "{steady:?}");
+    let free = error(Timing::Free);
+    assert!(free.is_none_or(|worst| worst > 20_000), "{free:?}");
 }

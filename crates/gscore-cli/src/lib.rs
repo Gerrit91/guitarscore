@@ -132,6 +132,10 @@ enum Command {
         /// bars are looked for near the path the placed ones give (repeatable)
         #[arg(long = "pin", value_name = "BAR=SECONDS")]
         pins: Vec<String>,
+        /// The band kept to a click: the bars between pinned ones are spaced by the
+        /// written tempo, instead of where the music puts them
+        #[arg(long)]
+        steady: bool,
     },
     /// List the MIDI output ports `play` can use
     Ports,
@@ -503,7 +507,8 @@ where
             file,
             recording,
             pins,
-        } => sync::run(&file, &recording, &pins),
+            steady,
+        } => sync::run(&file, &recording, &pins, steady),
         Command::Ports => play::ports(),
         Command::Play {
             file,

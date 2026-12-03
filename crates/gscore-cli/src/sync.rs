@@ -11,7 +11,19 @@ use crate::input::read_song;
 
 /// Prints each placed bar: its number (and which time it is played), its time in the
 /// recording, and the tempo factor against the bar before it.
-pub(crate) fn run(file: &Path, recording: &Path, pins: &[String]) -> Result<String, CliError> {
+/// `steady`: the bars between pinned ones are spaced by the written tempo (a band that kept
+/// to a click).
+pub(crate) fn run(
+    file: &Path,
+    recording: &Path,
+    pins: &[String],
+    steady: bool,
+) -> Result<String, CliError> {
+    let timing = if steady {
+        gscore_audio::Timing::Steady
+    } else {
+        gscore_audio::Timing::Free
+    };
     let song = read_song(file)?.song;
     let sequence = sync_sequence(&song).map_err(|e| CliError::Failed(e.to_string()))?;
     let guides = pins
@@ -27,6 +39,7 @@ pub(crate) fn run(file: &Path, recording: &Path, pins: &[String]) -> Result<Stri
         decoded.channels(),
         decoded.sample_rate(),
         &guides,
+        timing,
         &|| false,
     )
     .map_err(|e| CliError::Failed(e.to_string()))?;

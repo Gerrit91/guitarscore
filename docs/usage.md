@@ -176,6 +176,10 @@ between its neighbours. Right-click the waveform to pin the cursor's bar there, 
 to remove it. Bars you place by hand guide the next **Sync Automatically**: they stay
 (snapped onto the nearest notes), and the other bars are looked for near them, where the
 music puts them (not evenly between them: a band without a click speeds up and slows down).
+If the band played to a click, tick **Steady tempo**: the bars between the ones you placed
+are then spaced evenly by the written tempo, which is exact for such a recording and is not
+thrown off by passages played differently from the tab (`gscore-cli sync --steady` does the
+same).
 A bar may start before the recording does (a pickup bar whose rests are not recorded): the
 strip shows two seconds before the recording's start for it. So when the
 sync goes wrong, place one or two bars roughly where they are heard and sync again; if a

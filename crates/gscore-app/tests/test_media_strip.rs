@@ -107,6 +107,29 @@ fn linked(gpu: bool) -> (Harness<'static, GuitarScoreApp>, PathBuf) {
 }
 
 #[test]
+fn steady_tempo_is_kept_with_the_song() {
+    let (mut harness, _dir) = linked(false);
+    let media = |harness: &Harness<'_, GuitarScoreApp>| {
+        harness
+            .state()
+            .document()
+            .unwrap()
+            .song()
+            .media_state()
+            .unwrap()
+            .to_owned()
+    };
+    assert!(!media(&harness).contains("steady"), "{}", media(&harness));
+    harness.get_by_label("Steady tempo").click();
+    harness.run();
+    assert!(
+        media(&harness).contains("\"steady\":true"),
+        "{}",
+        media(&harness)
+    );
+}
+
+#[test]
 fn a_linked_recording_shows_its_strip_and_clearing_unpins_it() {
     let (mut harness, dir) = linked(false);
     assert!(harness.query_by_label("Play along").is_some());

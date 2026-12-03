@@ -226,6 +226,21 @@ impl GuitarScoreApp {
             {
                 actions.push(Action::AutoSync);
             }
+            let mut steady = state.steady;
+            if ui
+                .checkbox(&mut steady, "Steady tempo")
+                .on_hover_text(
+                    "The band played to a click: Sync Automatically spaces the bars between \
+                     the ones you placed evenly, by the written tempo. Off: they go where the \
+                     music puts them (a band without a click speeds up and slows down)",
+                )
+                .changed()
+            {
+                actions.push(Action::Write(MediaState {
+                    steady,
+                    ..state.clone()
+                }));
+            }
             if ui
                 .add_enabled(
                     !state.points.is_empty(),
