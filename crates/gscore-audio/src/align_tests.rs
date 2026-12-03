@@ -437,3 +437,135 @@ fn a_band_whose_tempo_against_the_tab_changes_by_section_is_followed_past_the_ba
     let worst = errors.iter().map(|e| e.abs()).max().unwrap();
     assert!(worst < 40_000, "errors {errors:?}");
 }
+
+/// Twenty-four bars: one guitar alone and quiet for twelve, then the band (two guitars
+/// and a bass, loud) for twelve; the same one-bar riff of quarter notes throughout, so
+/// nothing but the entry tells one bar from the next.
+fn band_entering() -> Sequence {
+    use gscore_model::testing::{BASS_4, GUITAR_6};
+    let song = gscore_model::testing::song(&[GUITAR_6, GUITAR_6, BASS_4], 24).unwrap();
+    let mut sequence = Sequence::new(&song, None).unwrap();
+    let channels: Vec<Channel> = sequence.tracks.iter().map(|track| track.channel).collect();
+    let quarter = u64::from(PPQ);
+    let riff = [52_u8, 55, 59, 57];
+    let mut events = Vec::new();
+    for (bar, span) in sequence.measures.clone().into_iter().enumerate() {
+        for (beat, &key) in (0_u64..).zip(&riff) {
+            let tick = span.start + beat * quarter;
+            let parts: &[(usize, i8)] = if bar < 12 {
+                &[(0, 0)]
+            } else {
+                &[(0, 0), (1, 7), (2, -24)]
+            };
+            for &(track, interval) in parts {
+                let key = (i16::from(key) + i16::from(interval)) as u8;
+                let channel = channels[track];
+                let velocity = if bar < 12 { 35 } else { 120 };
+                events.push(TimedEvent {
+                    tick,
+                    track,
+                    event: MidiEvent::NoteOn {
+                        channel,
+                        key,
+                        velocity,
+                    },
+                });
+                events.push(TimedEvent {
+                    tick: tick + quarter * 9 / 10,
+                    track,
+                    event: MidiEvent::NoteOff { channel, key },
+                });
+            }
+        }
+    }
+    events.sort_by_key(|event| event.tick);
+    sequence.events = events;
+    sequence
+}
+
+#[test]
+fn the_band_entering_is_a_landmark_in_the_score_and_in_the_recording() {
+    let sequence = band_entering();
+    let entry = sequence.measures[12].start;
+    let found = landmarks::score_landmarks(&sequence);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].tick, entry);
+    assert_eq!(found[0].kind, landmarks::Kind::Entry);
+    // Played 2 s late; the recording is louder from then on.
+    let anchors = [
+        TickAnchor {
+            tick: 0,
+            media_micros: 2_000_000,
+        },
+        TickAnchor {
+            tick: sequence.measures[23].end,
+            media_micros: 50_000_000,
+        },
+    ];
+    let warped = MediaSync::from_ticks(&sequence, &anchors)
+        .unwrap()
+        .synchronize(&sequence);
+    let samples = played(&warped, &warped.tempo, 52.0);
+    let analysis = Analysis::new(RATE);
+    let mono = analysis.mono(&samples, 1);
+    let heard = landmarks::recording_landmarks(&mono, analysis.rate);
+    let at = warped.tempo.micros_at(entry) as f64 / 1e6;
+    assert!(
+        heard
+            .iter()
+            .any(|landmark| (landmark.seconds - at).abs() <= 0.06),
+        "{at} {heard:?}"
+    );
+}
+
+#[test]
+fn a_band_entering_is_placed_where_it_is_heard_though_the_tempo_drifts() {
+    // The quiet half 12 % slower than written, the band 6 % faster: one overall tempo is
+    // off in both halves, and a riff that repeats every bar does not say which bar is
+    // which; the entry is where it is heard.
+    let sequence = band_entering();
+    let mut at = 1.5_f64;
+    let anchors: Vec<TickAnchor> = sequence
+        .measures
+        .iter()
+        .enumerate()
+        .map(|(index, span)| {
+            let anchor = TickAnchor {
+                tick: span.start,
+                media_micros: (at * 1e6) as u64,
+            };
+            at += if index < 12 { 2.0 * 1.12 } else { 2.0 * 0.94 };
+            anchor
+        })
+        .collect();
+    let warped = MediaSync::from_ticks(&sequence, &anchors)
+        .unwrap()
+        .synchronize(&sequence);
+    let samples = played_in_noise(&warped, &warped.tempo, at + 2.0, 0.1);
+    let found = align_recording(&sequence, &samples, 1, RATE, &never).unwrap();
+    let expected = |index: usize| warped.tempo.micros_at(sequence.measures[index].start) as i64;
+    let entry = found.bars.iter().find(|bar| bar.0 == 12).unwrap();
+    eprintln!(
+        "ERR {:?}",
+        found
+            .bars
+            .iter()
+            .map(|&(i, m)| (i, (m - expected(i)) / 1000))
+            .collect::<Vec<_>>()
+    );
+    assert!(
+        (entry.1 - expected(12)).abs() < 30_000,
+        "entry at {} instead of {}",
+        entry.1,
+        expected(12)
+    );
+    // The bars around it follow (the first bar, after silence, has nothing to go by).
+    let worst = found
+        .bars
+        .iter()
+        .filter(|bar| bar.0 > 0)
+        .map(|&(index, micros)| (micros - expected(index)).abs())
+        .max()
+        .unwrap();
+    assert!(worst < 60_000, "{:?}", found.bars);
+}

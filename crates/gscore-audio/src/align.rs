@@ -19,6 +19,12 @@
 //! steady where the music does not clearly say otherwise. To stay fast and small for long recordings, the path is first found on frames
 //! averaged in groups, then refined at full resolution in a band around it.
 //!
+//! Every frame weighs alike, so on a dense riff that repeats every beat the path drifts,
+//! and the band entering after a quiet passage counts no more than any half second of
+//! riffing. So the moments that cannot be mistaken (an entry, a stop and on) are found in
+//! both first and paired (see [`landmarks`]); where the search on its own puts their bars
+//! elsewhere, they guide a second search as bars placed by hand do.
+//!
 //! Bars in which no note starts are left out: the sync places them between their
 //! neighbours as written. The path gives each played bar's time in the recording (between frames, linearly), kept
 //! in order. Every score frame pays for one cell, the one the step from two frames back
@@ -30,6 +36,9 @@
 //! and P. Chan, "FastDTW" (2007), for the coarse-to-fine band.
 
 use gscore_play::{Channel, MidiEvent, Sequence};
+
+#[path = "align_landmarks.rs"]
+mod landmarks;
 
 /// The time between two feature frames, about. The exact hop is a whole number of samples.
 const HOP_SECONDS: f64 = 0.05;
@@ -185,24 +194,58 @@ pub fn align_recording_near(
             recording.len(),
         )
     };
-    // The free path's overall tempo is a few per cent off on a dense mix, and the band's
-    // tempo against the written one changes from section to section: the tempo is heard
-    // instead, in windows (how the recording repeats itself bar by bar), and the score
-    // stretched to it, section by section. Only changes against that tempo then pay.
     let guess = tempo_ratio(sequence, &free);
-    let heard = heard_ratios(sequence, &free, &onsets, analysis.fine_seconds, guess);
-    let written = sequence;
-    let stretched = stretch(sequence, &heard, guess);
-    let sequence = &stretched;
     let first_note = first_note_seconds(sequence);
+    // The moments that cannot be mistaken (the band entering, a stop) are paired first and
+    // placed as if by hand; the bars in between are then searched for near them.
+    let found = landmark_guides(
+        sequence,
+        (&mono, analysis.rate),
+        (&onsets, analysis.fine_seconds),
+        &free,
+        guides,
+        guess,
+    );
+    // Without bars placed by hand, the search on its own goes first: where it agrees with
+    // every landmark, it stands (it follows a slowing ending better than a search bound to
+    // the landmarks would); where it does not, the landmarks guide a second search.
+    let unguided = if guides.is_empty() {
+        let score_hop = hop / guess;
+        let score = score_features(sequence, score_hop);
+        let skip = skip_rows(first_note, score_hop, score.len());
+        let path = shifted(
+            warp(&score.after(skip), &recording, STEP_PENALTY, cancel)?,
+            skip,
+        );
+        let along = from_start(recording_frame_of(&path, score.len()), skip);
+        let bars = bar_times(sequence, &along, score_hop, hop, recording.len());
+        let agrees = found.iter().all(|&(index, micros)| {
+            bars.iter()
+                .find(|bar| bar.0 == index)
+                .is_some_and(|bar| (bar.1 - micros).abs() <= LANDMARK_AGREEMENT_MICROS)
+        });
+        agrees.then_some((score_hop, score, path, skip))
+    } else {
+        None
+    };
+    let found = if unguided.is_some() {
+        Vec::new()
+    } else {
+        found
+    };
+    let mut all_guides: Vec<(usize, i64)> = guides.iter().copied().chain(found).collect();
+    all_guides.sort_by_key(|guide| guide.0);
+    let placed = guides;
+    let guides = all_guides.as_slice();
     let mut guide = Guide::new(sequence, guides, timing);
     if let Some(guide) = guide.as_mut()
         && !guide.measured
     {
-        guide.ratio = 1.0;
+        guide.ratio = guess;
     }
-    let (score_hop, score, path, skip) = match &guide {
-        Some(guide) => {
+    let (score_hop, score, path, skip) = match (unguided, &guide) {
+        (Some(unguided), _) => unguided,
+        (None, Some(guide)) => {
             // The guides give the tempo, and a band around their path the search.
             let score_hop = hop / guide.ratio;
             let score = score_features(sequence, score_hop);
@@ -247,15 +290,15 @@ pub fn align_recording_near(
                     cost(&score, &recording, a, b) + pulls.get(a).copied().unwrap_or(0.0) * off
                 },
                 match timing {
-                    Timing::Free => GUIDED_PENALTY,
-                    Timing::Steady => STEP_PENALTY,
+                    Timing::Free if !placed.is_empty() => GUIDED_PENALTY,
+                    _ => STEP_PENALTY,
                 },
                 cancel,
             )?;
             (score_hop, score, shifted(path, skip), skip)
         }
-        None => {
-            let score_hop = hop;
+        (None, None) => {
+            let score_hop = hop / guess;
             let score = score_features(sequence, score_hop);
             let skip = skip_rows(first_note, score_hop, score.len());
             let path = warp(&score.after(skip), &recording, STEP_PENALTY, cancel)?;
@@ -264,7 +307,7 @@ pub fn align_recording_near(
     };
     let cost = path_cost(&score, &recording, &path);
     // Bars placed by hand say the recording is this song, however poor the match.
-    if !cost.is_finite() || (guide.is_none() && cost > WORST_COST) {
+    if !cost.is_finite() || (placed.is_empty() && cost > WORST_COST) {
         return Err(AlignError::NoMatch);
     }
     let along = from_start(recording_frame_of(&path, score.len()), skip);
@@ -285,7 +328,7 @@ pub fn align_recording_near(
             .collect();
         keep_guides(&mut bars, &snapped);
         if timing == Timing::Steady {
-            space_between(written, &mut bars, &snapped);
+            space_between(sequence, &mut bars, &snapped);
         }
     }
     if bars.len() < 2 {
@@ -293,6 +336,142 @@ pub fn align_recording_near(
     }
     Ok(AutoSync { bars, cost })
 }
+
+/// The bars the landmarks place (see [`landmarks`]): (index into `sequence.measures`,
+/// recording micros), none where `guides` (placed by hand) already place a bar. `free` is
+/// the first path, `ratio` the recording's tempo against `sequence` (as written); with
+/// bars placed by hand, they say where to look instead.
+fn landmark_guides(
+    sequence: &Sequence,
+    (mono, rate): (&[f32], f32),
+    (curve, fine_seconds): (&[f32], f64),
+    free: &[(usize, i64)],
+    guides: &[(usize, i64)],
+    ratio: f64,
+) -> Vec<(usize, i64)> {
+    let written = |index: usize| {
+        sequence
+            .measures
+            .get(index)
+            .map(|span| sequence.tempo.micros_at(span.start) as f64 / 1e6)
+    };
+    let points = |bars: &[(usize, i64)]| -> Vec<(f64, f64)> {
+        let mut points: Vec<(f64, f64)> = bars
+            .iter()
+            .filter_map(|&(index, micros)| Some((written(index)?, micros as f64 / 1e6)))
+            .collect();
+        points.sort_by(|a, b| a.0.total_cmp(&b.0));
+        points
+    };
+    let placed = points(guides);
+    let path = if placed.is_empty() {
+        points(free)
+    } else {
+        placed.clone()
+    };
+    let predict = |at: f64| {
+        let after = path.partition_point(|point| point.0 <= at);
+        match (
+            after.checked_sub(1).and_then(|i| path.get(i)),
+            path.get(after),
+        ) {
+            (Some(a), Some(b)) if b.0 > a.0 => a.1 + (b.1 - a.1) * (at - a.0) / (b.0 - a.0),
+            (Some(a), _) => a.1 + (at - a.0) * ratio,
+            (None, Some(b)) => b.1 - (b.0 - at) * ratio,
+            (None, None) => at * ratio,
+        }
+    };
+    let pairs = landmarks::pair(
+        &landmarks::score_landmarks(sequence),
+        &landmarks::recording_landmarks(mono, rate),
+        &placed,
+        &predict,
+        ratio,
+    );
+    pairs
+        .into_iter()
+        .filter_map(|(tick, heard)| {
+            let index = sequence
+                .measures
+                .iter()
+                .position(|span| span.start <= tick && tick < span.end)?;
+            if guides.iter().any(|guide| guide.0 == index) {
+                return None;
+            }
+            let heard = settle(sequence, tick, heard, ratio, curve, fine_seconds);
+            // A landmark after the bar's start puts the start a little before it.
+            let into = sequence.tempo.micros_at(tick) as f64 / 1e6 - written(index)?;
+            Some((index, ((heard - into * ratio) * 1e6).round() as i64))
+        })
+        .collect()
+}
+
+/// Where the landmark at `tick` of `sequence`, paired with `heard` seconds of the
+/// recording, lies exactly: the shift within [`SETTLE_SECONDS`] at which the notes
+/// around it (the nearer, the more) best meet the recording's onset `curve`. A landmark is
+/// found to a twentieth of a second only, and the score's and the recording's kinds of it
+/// (more parts sounding, louder) need not rise at the same note.
+fn settle(
+    sequence: &Sequence,
+    tick: u64,
+    heard: f64,
+    ratio: f64,
+    curve: &[f32],
+    fine_seconds: f64,
+) -> f64 {
+    let seconds = |tick: u64| sequence.tempo.micros_at(tick) as f64 / 1e6;
+    let at = seconds(tick);
+    let near: Vec<(f64, f32)> = sequence
+        .events
+        .iter()
+        .filter_map(|timed| match timed.event {
+            MidiEvent::NoteOn { velocity, .. } if velocity > 0 => {
+                let offset = seconds(timed.tick) - at;
+                (offset.abs() <= SETTLE_REACH_SECONDS).then(|| {
+                    let nearness = (-offset.abs() / (SETTLE_REACH_SECONDS / 3.0)).exp();
+                    (offset, f32::from(velocity) / 127.0 * nearness as f32)
+                })
+            }
+            _ => None,
+        })
+        .collect();
+    let curve_at = |time: f64| -> f32 {
+        let position = time / fine_seconds;
+        if position < 0.0 {
+            return 0.0;
+        }
+        let low = position.floor() as usize;
+        let a = curve.get(low).copied().unwrap_or(0.0);
+        let b = curve.get(low + 1).copied().unwrap_or(a);
+        a + (b - a) * (position - low as f64) as f32
+    };
+    let steps = (SETTLE_SECONDS / fine_seconds).round() as i64;
+    let best = (-steps..=steps)
+        .map(|step| {
+            let shift = step as f64 * fine_seconds;
+            let fit: f32 = near
+                .iter()
+                .map(|(offset, weight)| {
+                    weight * curve_at(heard + shift + offset * ratio - ONSET_LEAD)
+                })
+                .sum();
+            (shift, fit)
+        })
+        .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.abs().total_cmp(&a.0.abs())));
+    match best {
+        Some((shift, fit)) if fit > 0.0 => heard + shift,
+        _ => heard,
+    }
+}
+
+/// How far the search on its own may place a landmark's bar from the landmark and still
+/// stand (see [`align_recording_near`]).
+const LANDMARK_AGREEMENT_MICROS: i64 = 40_000;
+
+/// How far [`settle`] moves a landmark at most: less than a beat at a usual tempo.
+const SETTLE_SECONDS: f64 = 0.25;
+/// The notes [`settle`] lines up, before and after the landmark.
+const SETTLE_REACH_SECONDS: f64 = 1.5;
 
 /// A first bar that starts with rests (a pickup) has too few notes near its start to be
 /// lined up with the onsets: it is put where the bar after it, lined up, says, at the
@@ -1071,163 +1250,6 @@ fn tempo_ratio(sequence: &Sequence, bars: &[(usize, i64)]) -> f64 {
         .unwrap_or(1.0)
         .clamp(0.5, 2.0)
 }
-
-/// The tempo against the score as heard, window by window: in windows along the free
-/// path's `bars`, the lag near a bar's length at `guess` at which the onset `curve` (one
-/// value every `fine_seconds`) best matches itself is a bar as played. Each window's bar
-/// (index into `Sequence::measures`) and ratio, within [`HEARD_RANGE`] of `guess`; none
-/// when too few windows tell. (On a dense mix the path keeps a few per cent off the band's
-/// tempo, which builds up to a beat within bars.)
-fn heard_ratios(
-    sequence: &Sequence,
-    bars: &[(usize, i64)],
-    curve: &[f32],
-    fine_seconds: f64,
-    guess: f64,
-) -> Vec<(usize, f64)> {
-    let written = |tick: u64| sequence.tempo.micros_at(tick) as f64 / 1e6;
-    let frames = (HEARD_WINDOW_SECONDS / fine_seconds) as usize;
-    let mut ratios = Vec::new();
-    let mut next_start = f64::NEG_INFINITY;
-    for &(index, micros) in bars {
-        let start = micros as f64 / 1e6;
-        if start < next_start || start < 0.0 {
-            continue;
-        }
-        let Some(span) = sequence.measures.get(index) else {
-            continue;
-        };
-        let bar = written(span.end) - written(span.start);
-        if bar <= 0.0 {
-            continue;
-        }
-        next_start = start + HEARD_WINDOW_SECONDS / 2.0;
-        let first = (start / fine_seconds) as usize;
-        let Some(window) = curve.get(first..first + frames) else {
-            break;
-        };
-        let expected = bar * guess / fine_seconds;
-        let low = (expected * (1.0 - HEARD_RANGE)).floor().max(1.0) as usize;
-        let high = (expected * (1.0 + HEARD_RANGE)).ceil() as usize;
-        let mean = window.iter().sum::<f32>() / window.len().max(1) as f32;
-        let centred: Vec<f32> = window.iter().map(|v| v - mean).collect();
-        let score = |lag: usize| -> f32 {
-            if lag >= centred.len() {
-                return f32::NEG_INFINITY;
-            }
-            let count = centred.len() - lag;
-            centred
-                .iter()
-                .zip(centred.get(lag..).unwrap_or_default())
-                .map(|(a, b)| a * b)
-                .sum::<f32>()
-                / count as f32
-        };
-        let scores: Vec<(usize, f32)> = (low.saturating_sub(1)..=high + 1)
-            .map(|lag| (lag, score(lag)))
-            .collect();
-        let Some(&(best, value)) = scores
-            .iter()
-            .filter(|(lag, _)| (low..=high).contains(lag))
-            .max_by(|a, b| a.1.total_cmp(&b.1))
-        else {
-            continue;
-        };
-        if value <= 0.0 {
-            continue;
-        }
-        // Between frames: the top of the parabola through the best and its neighbours.
-        let around = |lag: usize| {
-            scores
-                .iter()
-                .find(|(other, _)| *other == lag)
-                .map_or(value, |(_, v)| *v)
-        };
-        let (before, after) = (around(best.saturating_sub(1)), around(best + 1));
-        let bend = before - 2.0 * value + after;
-        let shift = if bend < 0.0 {
-            (0.5 * (before - after) / bend).clamp(-0.5, 0.5)
-        } else {
-            0.0
-        };
-        ratios.push((index, (best as f64 + f64::from(shift)) * fine_seconds / bar));
-    }
-    if ratios.len() < 3 {
-        return Vec::new();
-    }
-    // A window off on its own (a fill, a break) takes its neighbours' tempo: the median
-    // of three.
-    let values: Vec<f64> = ratios.iter().map(|ratio| ratio.1).collect();
-    ratios
-        .iter()
-        .enumerate()
-        .map(|(at, &(index, _))| {
-            let mut around: Vec<f64> = values
-                .get(at.saturating_sub(1)..(at + 2).min(values.len()))
-                .unwrap_or_default()
-                .to_vec();
-            around.sort_by(f64::total_cmp);
-            let middle = around.get(around.len() / 2).copied().unwrap_or(guess);
-            (index, middle)
-        })
-        .collect()
-}
-
-/// A copy of `sequence` stretched to the heard tempo: from each window's bar (`heard`,
-/// in order) on, the written tempo times that window's ratio (the first window's before
-/// it; `guess` throughout without windows).
-fn stretch(sequence: &Sequence, heard: &[(usize, f64)], guess: f64) -> Sequence {
-    let written = |tick: u64| sequence.tempo.micros_at(tick) as f64;
-    let ratio_of = |index: usize| {
-        heard
-            .iter()
-            .rev()
-            .find(|window| window.0 <= index)
-            .or(heard.first())
-            .map_or(guess, |window| window.1)
-    };
-    let mut anchors = vec![gscore_play::TickAnchor {
-        tick: 0,
-        media_micros: 0,
-    }];
-    let mut at = 0.0_f64;
-    let mut tick = 0_u64;
-    let step = sequence
-        .measures
-        .len()
-        .div_ceil(gscore_play::MAX_SYNC_POINTS / 2)
-        .max(1);
-    for (index, span) in sequence.measures.iter().enumerate() {
-        let next = sequence
-            .measures
-            .get(index + 1)
-            .map_or(sequence.end, |next| next.start);
-        if next <= span.start {
-            continue;
-        }
-        if span.start > tick {
-            at += (written(span.start) - written(tick)) * ratio_of(index);
-        }
-        at += (written(next) - written(span.start)) * ratio_of(index);
-        tick = next;
-        if index % step == 0 || index + 1 == sequence.measures.len() {
-            anchors.push(gscore_play::TickAnchor {
-                tick,
-                media_micros: at.round() as u64,
-            });
-        }
-    }
-    anchors.dedup_by(|b, a| b.tick <= a.tick || b.media_micros <= a.media_micros);
-    match gscore_play::MediaSync::from_ticks(sequence, &anchors) {
-        Ok(sync) => sync.synchronize(sequence),
-        Err(_) => sequence.clone(),
-    }
-}
-
-/// How long a window [`heard_ratios`] looks at, seconds.
-const HEARD_WINDOW_SECONDS: f64 = 20.0;
-/// How far from the free path's tempo the heard one may be.
-const HEARD_RANGE: f64 = 0.08;
 
 /// How far apart, as written, two bars are for their tempo to count in the overall one.
 const TEMPO_SPAN_SECONDS: f64 = 30.0;

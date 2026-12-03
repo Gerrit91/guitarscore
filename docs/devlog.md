@@ -8994,3 +8994,34 @@ ringing; a faster fretted top is being tried on its own branch.
   beat the path.
 - A drum-stem passage (bars 79-93 of a test song recorded to a click) can now land half a
   beat early in the free sync; Steady tempo keeps it.
+
+## 2026-12-03 — M27: landmarks (entries and stops) before the search
+
+- The maintainer's check of the windowed "ground truth" showed it a beat late from bar 49
+  on: its 20 s windows jumped by a beat where a riff repeats every beat. The numbers of
+  the section-by-section tempo (the previous entry) were measured against it; dropped as a
+  measure.
+- The maintainer's question: why is a moment as clear as the band crashing in (bar 80 of a
+  dense metal song, visible in the waveform) not found? The matcher weighs every frame
+  alike; on a riff that repeats, the path drifted 1.2 s past it. Now **landmarks** come
+  first (`align_landmarks.rs`): in the score, where more parts sound at once after a
+  stretch with fewer (a part count, not loudness: in a render one guitar's held chord in
+  the bar before is as loud as the band), or everything plays on after a gap of 0.25 s;
+  in the recording, where the level rises 5 dB or more against the 1.5 s before, or after
+  a dip of 20 dB. They are paired by a chain (dynamic programme) through the bars placed
+  by hand, each pair near where the first path expects it, the tempo between pairs
+  within 10 % of the overall one (estimated again from a long first chain: the first
+  path's was 4 % off). A run of four like entries near the end of that song is thereby
+  matched as a whole, not shifted by one. Each pair settles on the onsets (±0.25 s, the
+  notes around it weighted by nearness): a drum stem rises a beat before the score's part
+  count does.
+- Where the search on its own already places every landmark's bar within 40 ms, it
+  stands (a slowing last few bars of another song were straightened by a search bound to
+  a single landmark); else the landmarks guide a second search like bars placed by hand,
+  at the unguided step penalty.
+- Stops (everything ends) as landmarks were tried and dropped: endings ring out, fade, or
+  the recording goes on past the tab (an unfinished mix by 6 s).
+- The section-by-section tempo stretch is gone again: it put 15 bars of a click-based
+  drum stem half a beat early; with the landmarks the two reference songs match their
+  references exactly, and the metal song keeps bar 80 on the crash with or without bars
+  placed by hand.

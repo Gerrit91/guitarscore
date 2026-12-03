@@ -170,7 +170,10 @@ count-in while a recording is linked.
 While a recording is linked, a strip above the song grid shows its waveform with the score's
 bars on it, where they play now. Once the recording is read, the song syncs itself to it:
 GuitarScore listens for the score's notes in the recording and pins every bar where it is
-played (an intro before the song is fine). **Sync Automatically** does it again. To correct
+played (an intro before the song is fine). The moments that cannot be mistaken come
+first: where the band comes in after a quieter passage, or plays on after a stop, the tab
+and the recording are lined up exactly, and the bars in between are looked for from there
+(so a band without a click cannot drift far). **Sync Automatically** does it again. To correct
 a bar, zoom in (Ctrl + mouse wheel over the waveform, or +) and drag its marker; it stays
 between its neighbours. Right-click the waveform to pin the cursor's bar there, or a marker
 to remove it. Bars you place by hand guide the next **Sync Automatically**: they stay
