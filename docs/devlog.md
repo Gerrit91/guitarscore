@@ -9417,3 +9417,40 @@ the snapshot `sound_chain_drum_kick` holds the new label. Noted for later (asked
 percussion notes — are not in that list; a percussion note is chosen on the track (the drum
 tab, the drum map window), not as a track program, so a list of them belongs in the note
 tools rather than the tone presets.
+
+## 2026-12-03 — M27: markers by keyboard and double-click; the web build compiles again
+
+Landed (`app/media_marks.rs`), after alphaTab's sync editor: every played bar's start on the
+strip is a marker (each pass of a repeated bar its own). A click chooses one and gives the
+strip the keyboard (a press elsewhere or Escape gives it back). ← / → step through markers,
+Shift + ← / → through sync points, Alt + ← / → move the chosen one 10 ms (with Shift 100 ms;
+a bar without a point becomes one; one undo step for a row of moves), Enter or a double-click
+pins or unpins it, Delete unpins it. App test drives all of it through egui events.
+
+Fixed: the Preview workflow failed on main since the Master row (`693aafd3`): the browser
+build referenced the native-only strip and recording task. `app/media_strip_web.rs` stands in.
+
+Open: GP8 sync points into the app, step 4 (browser, YouTube), `cargo xtask ci`, corpus.
+
+## 2026-12-03 — M27: Guitar Pro 8 backing tracks
+
+Landed (`app/media_gp8.rs`): a GP8 file that embeds a backing track opens linked to it, with
+its sync points (padding taken off, frames at 44,100 Hz, a point inside a beat moved to the
+beat's start, a different tempo after the last point as one more point at the last bar). It
+is part of the file as opened: not an edit, nothing to save. Save writes our points back as
+GP8 `SyncPoint` automations; a map built from them equals ours within 0.1 ms (unit test), and
+an app test opens such a file, moves a point, saves and reads the moved point back.
+
+Open: embedding a separately linked recording in a GP file; a check in Guitar Pro 8 itself.
+
+## 2026-12-03 — M27: a linked recording is saved into the file
+
+Landed: Save embeds a recording linked from its own file as the `.gp` file's Guitar Pro 8
+backing track (`gscore-gp` `set_backing_track`: `<BackingTrack>` after the master track,
+`<Assets>`, `Content/Assets/backing-track.<ext>`), with our sync points counted from where
+bar 1 is pinned. The save worker reads the recording; over 48 MiB it is left out and the
+save says so. The link stays in the notes; a missing linked file plays the copy in the song.
+The GP7 writer now puts `<AudioTracks>` after a backing track, as Guitar Pro 8 does.
+`cargo xtask ci` and corpus green.
+
+Open: opening such a file in Guitar Pro 8 (the file keeps the GP7 version header).

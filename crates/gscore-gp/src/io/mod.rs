@@ -10,6 +10,7 @@ pub(crate) mod gpif_import;
 pub(crate) mod gpx;
 pub(crate) mod primitive;
 
+mod backing_track;
 mod beat;
 mod chord;
 #[cfg(test)]

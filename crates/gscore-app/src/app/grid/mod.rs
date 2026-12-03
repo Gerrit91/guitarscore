@@ -5,12 +5,7 @@
 //! copy/paste and looping later); the measure being played is highlighted. Track commands
 //! go through `gscore-edit`, so every change can be undone.
 
-#[cfg(not(target_arch = "wasm32"))]
 use super::media_strip::MasterWave;
-/// The browser build has no recording strip (M27 is desktop only): the grid names the type
-/// but never sees one.
-#[cfg(target_arch = "wasm32")]
-type MasterWave = ();
 use egui::{Align, Color32, Layout, Margin, RichText, vec2};
 use gscore_edit::Command;
 use gscore_model::TrackIndex;
@@ -175,11 +170,8 @@ pub(super) struct RenameTrack {
 impl GuitarScoreApp {
     /// The bottom panel: track headers and the measure matrix.
     pub(super) fn track_grid(&mut self, ui: &mut egui::Ui) {
-        // The linked recording, for the master row (the browser has no recording strip).
-        #[cfg(not(target_arch = "wasm32"))]
+        // The linked recording, for the master row (none yet in the browser).
         let wave = self.master_wave();
-        #[cfg(target_arch = "wasm32")]
-        let wave: Option<MasterWave> = None;
         // The first plugin of each track's chain, for the mixer strips' editor icons. Read
         // before the active tab is borrowed mutably below; only the mixer needs it.
         let plugin_editors: Vec<Option<(usize, String)>> = match self.tabs.get(self.active) {

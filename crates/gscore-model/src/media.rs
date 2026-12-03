@@ -66,6 +66,46 @@ impl Song {
             })
     }
 
+    /// A copy whose GP8 sync points are `points` (for saving: Guitar Pro 8 then plays the
+    /// embedded backing track with the sync GuitarScore edited). Only a song that embeds a
+    /// backing track takes them; any other comes back unchanged.
+    pub fn with_embedded_sync_points(&self, points: &[EmbeddedSyncPoint]) -> Self {
+        let mut song = self.clone();
+        if self.embedded_audio().is_none() {
+            return song;
+        }
+        song.inner_mut().sync_points = points
+            .iter()
+            .map(|point| gscore_gp::model::song::SyncPoint {
+                bar: point.bar,
+                position: point.position,
+                bar_index: point.bar_index,
+                bar_occurrence: point.bar_occurrence,
+                modified_tempo: point.modified_tempo,
+                original_tempo: point.original_tempo,
+                frame_offset: point.frame_offset,
+            })
+            .collect();
+        song
+    }
+
+    /// A copy with `audio` (a file of `extension`, such as `mp3`) as its embedded backing
+    /// track, enabled or not, its sync points' frames counted `frame_padding` after the
+    /// audio's start (as Guitar Pro 8 keeps them), replacing any it had. Set its sync
+    /// points afterwards ([`Song::with_embedded_sync_points`]).
+    pub fn with_new_backing_track(
+        &self,
+        audio: Vec<u8>,
+        extension: Option<&str>,
+        enabled: bool,
+        frame_padding: i64,
+    ) -> Self {
+        let mut song = self.clone();
+        song.inner_mut()
+            .set_backing_track(audio, extension, enabled, frame_padding);
+        song
+    }
+
     /// GuitarScore's own editable media state (source, volume and sync points), an opaque
     /// payload saved in the song's GuitarScore notes block rather than a Guitar Pro field.
     pub fn media_state(&self) -> Option<&str> {

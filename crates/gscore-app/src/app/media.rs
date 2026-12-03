@@ -44,6 +44,13 @@ pub(crate) enum MediaSource {
         /// The video's id (11 characters of `A-Z a-z 0-9 - _`).
         video: String,
     },
+    /// The backing track a Guitar Pro 8 file embeds (`media_gp8`): its own GP8 sync points
+    /// are written back from ours on Save.
+    Embedded {
+        /// The asset's file name, shown.
+        #[serde(default)]
+        name: String,
+    },
 }
 
 impl MediaSource {
@@ -59,6 +66,9 @@ impl MediaSource {
             MediaSource::YouTube { video } => {
                 youtube_id(&video).then_some(MediaSource::YouTube { video })
             }
+            MediaSource::Embedded { name } => Some(MediaSource::Embedded {
+                name: truncated(name, MAX_PATH_BYTES),
+            }),
         }
     }
 }
@@ -146,10 +156,6 @@ impl MediaState {
     }
 
     /// The payload saved for this state.
-    #[cfg_attr(
-        all(target_arch = "wasm32", not(test)),
-        expect(dead_code, reason = "the browser links no recording yet")
-    )]
     pub(crate) fn to_json(&self) -> String {
         // Serializing plain data cannot fail; an empty object reads back as the default.
         serde_json::to_string(self).unwrap_or_else(|_| "{}".to_owned())

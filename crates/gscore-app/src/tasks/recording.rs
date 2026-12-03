@@ -34,6 +34,27 @@ impl Tasks {
         })
     }
 
+    /// Decodes a song's own backing track (`bytes`, a file of `extension`) in the
+    /// background, reported under `key` as a file would be.
+    pub(crate) fn decode_embedded_recording(
+        &mut self,
+        key: PathBuf,
+        bytes: Vec<u8>,
+        extension: Option<String>,
+        cancel: Arc<AtomicBool>,
+        ctx: &egui::Context,
+    ) -> Result<(), String> {
+        self.spawn("recording decode", ctx, move || {
+            let result =
+                gscore_audio::decode_recording_bytes(&bytes, extension.as_deref(), &|| {
+                    cancel.load(Ordering::Relaxed)
+                })
+                .map(Arc::new)
+                .map_err(|error| error.to_string());
+            Event::DecodedRecording { path: key, result }
+        })
+    }
+
     /// Finds where `song`'s bars lie in `recording` (the file at `path`) in the background,
     /// near the bars placed by hand (`placed`); setting `cancel` gives it up.
     pub(crate) fn auto_sync(

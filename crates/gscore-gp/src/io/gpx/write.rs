@@ -228,9 +228,9 @@ fn gp7_gpif(xml: &str, audio_tracks: Option<&str>) -> GpResult<String> {
          <GPRevision required=\"12021\" recommended=\"12023\">12025</GPRevision>\
          <Encoding><EncodingDescription>GP7</EncodingDescription></Encoding>"
     );
-    // Insert the header after `<GPIF>` and the audio tracks after `</MasterTrack>` (the
-    // first `<Tracks>` in the document is the one inside `<MasterTrack>`, not the score's,
-    // so it cannot be used as the insertion point).
+    // Insert the header after `<GPIF>` and the audio tracks after `</MasterTrack>` and its
+    // backing track (the first `<Tracks>` in the document is the one inside
+    // `<MasterTrack>`, not the score's, so it cannot be used as the insertion point).
     let (Some(root), Some(master_end)) = (
         xml.find("<GPIF>"),
         xml.find("</MasterTrack>")
@@ -241,6 +241,17 @@ fn gp7_gpif(xml: &str, audio_tracks: Option<&str>) -> GpResult<String> {
             .into());
     };
     let after_root = root.saturating_add("<GPIF>".len());
+    // A backing track stays right after the master track, before the audio tracks, as
+    // Guitar Pro 8 writes them.
+    let master_end = xml
+        .get(master_end..)
+        .filter(|rest| rest.starts_with("<BackingTrack>"))
+        .and_then(|rest| rest.find("</BackingTrack>"))
+        .map_or(master_end, |end| {
+            master_end
+                .saturating_add(end)
+                .saturating_add("</BackingTrack>".len())
+        });
     let mut out = String::with_capacity(xml.len().saturating_add(header.len()).saturating_add(32));
     out.push_str(xml.get(..after_root).unwrap_or_default());
     out.push_str(&header);

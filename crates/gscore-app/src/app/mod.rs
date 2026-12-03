@@ -42,9 +42,15 @@ mod kit_room;
 mod lyrics_editor;
 mod master_chain_window;
 mod media;
+mod media_gp8;
+#[cfg(not(target_arch = "wasm32"))]
+mod media_marks;
 #[cfg(not(target_arch = "wasm32"))]
 mod media_recording;
 #[cfg(not(target_arch = "wasm32"))]
+mod media_strip;
+#[cfg(target_arch = "wasm32")]
+#[path = "media_strip_web.rs"]
 mod media_strip;
 mod metronome;
 #[cfg(not(target_arch = "wasm32"))]
@@ -1249,6 +1255,9 @@ impl eframe::App for GuitarScoreApp {
             self.interface_zoom_keys(&ctx);
             // The Sound chain board's keys first, while it has the keyboard.
             self.take_sound_chain_keys(&ctx);
+            // The sync strip's marker keys, while it has the keyboard (M27).
+            #[cfg(not(target_arch = "wasm32"))]
+            self.take_media_strip_keys(&ctx);
             self.share_clipboard();
             self.handle_keys(&ctx);
             self.step_entry_tick(&ctx);
