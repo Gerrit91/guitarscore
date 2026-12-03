@@ -66,20 +66,64 @@ on crates.io. The v0.1.0 tag (2026-10-12, egui 0.36) is far behind `main`: pin a
 | `clipboard` (one path for copy and paste with limits, rich flavours, `holds_ours`, a paste probe, and a fence so synthetic input never replaces what the user copied) | egui's `copy_text` for the copied notes as a line of text, paste through egui's events, and our own record of what we copied. | **Adopt together with synthetic input** (proposal point 2): the fence is what keeps an agent's Ctrl+C from replacing the user's clipboard. Until then it would change little. |
 | `autosave` (a timer that copies documents to a recovery folder every few minutes, with sidecars) | `gscore-session`'s recovery journal: every edit is appended as it happens (with snapshots), crash detection through a lock, restore on the next start. | **Keep ours.** Theirs can lose the minutes since the last copy; ours loses nothing that was applied. |
 
+**`craft-settings` in detail** (2026-12-03; compiles next to our crates.io egui):
+
+| What it does | What we have today | Gain |
+| --- | --- | --- |
+| A value that does not fit resets only its section; the rest is kept | `load_json`: one bad value or a JSON syntax error means **all** defaults, and the next `save_settings` writes them over the user's file. Recent files, plugin folders, audio device, everything is gone. | No lost settings |
+| A broken file is moved aside (`config.broken-<time>.toml`), never deleted; `config.toml.bak` holds the previous version | No backup; the broken file is overwritten | The user's edits survive |
+| A file from a newer build opens read-only, so an older build never overwrites it | An older build drops the keys it does not know on its next save (serde), so a release build next to a development build loses the newer build's settings | Builds side by side |
+| Unknown keys and comments survive a save | Dropped | Same |
+| Two running instances merge their changes per key (rules for recent lists and windows) under a lock | The last one to save wins whole | Same |
+| `GUITARSCORE_CONFIG_DIR` empty = settings in memory only; set = another folder; a `portable` marker next to the executable | None: an agent driving the app over `--control`, and a test, change the real settings (recent files, window) | Agents and tests never touch the user's profile; portable installs |
+| Schema versions with one migration step each | Ad hoc (`open_file` still written "for older versions") | Clean upgrades |
+| The browser's localStorage through the same store | A separate `save_web_json` path | One code path |
+| Imports a legacy file on first start (our `settings.json`), leaving it in place for a rollback | – | Moving over loses nothing |
+
+What stays ours: the settings types and their range checks (`sanitized`). The file becomes
+TOML (`config.toml`). **Adopt.**
+
+**`craft-keymap` in detail** (no egui by default; its `egui` feature compiles against our
+crates.io egui 0.37; the fork only adds the Latin letter on Russian, Greek and other
+non-Latin layouts):
+
+| What it does | What we have today | Gain |
+| --- | --- | --- |
+| Scopes: panel and context bindings that win over the app's while active (`Active`), and a typing rule for text fields | Step entry as a second layer; the sound-chain board and the sync strip take their keys by hand (`take_sound_chain_keys`, `take_media_strip_keys`) with fixed keys | The board's and strip's keys become ordinary bindings: shown in the shortcut editor, rebindable, checked for conflicts |
+| `cmd` and `ctrl` apart: ⌘ on macOS, Ctrl elsewhere; the Mac Control key bindable; labels `⇧⌘Z` on macOS | `ctrl` = egui's `command`; the Mac Control key cannot be bound; labels say Ctrl | A proper Mac keymap |
+| Reserved chords per platform (Alt+F4, ⌘Q, ⌘Tab) cannot be bound | Not checked | No broken bindings |
+| Editing policy Steal / Keep / Refuse; `conflicts()` lists every clash | `conflict()` for one binding | The editor can offer "take it from X" |
+| Named shortcut sets (built-in and the user's), export/import as JSON, import of another program's set through a reader we write | One keymap plus the user's overrides file | E.g. a built-in "Guitar Pro" set for users switching over, and sets to share |
+| Layouts: letters as typed on Latin layouts, **digits as typed, else by key position** (AZERTY's `&é"` row), punctuation as typed without the Shift it needs | Typed character only (AGENTS §7): on AZERTY a fret needs Shift or the numpad | Fret entry without Shift on AZERTY. This bends §7's rule for digits only; the maintainer decides |
+| Overrides stored in the settings (`craft-settings`) | Our own `<key> = <action>` file | One settings file |
+| Hostile input capped, loading never fails, `problems()` | Same idea (errors listed, default keymap) | – |
+
+What stays ours: the command catalog (ids, labels, defaults), the shortcut editor's look
+(their dialog is in `craft-menu`, on the fork), the step-entry keys. **Adopt, together with
+`craft-settings`.**
+
+**The rest, the same way:**
+
+| Crate | What we have today | Gain | Verdict |
+| --- | --- | --- | --- |
+| `craft-atomic` | `gscore-session::save` and `save_json`: temp file + rename + fsync, `.bak` once | Windows rename retry when an antivirus or indexer holds the file (ours fails the save; `save_json` even deletes the old settings file before a second rename); `F_FULLFSYNC` on macOS (our `sync_all` is a plain `fsync` there); a symlinked song is written through, not replaced by a plain file (ours replaces the link); the file's permissions kept; stale temporary files swept after a crash (ours stay); a fault-injection trait for tests | **Adopt** under our safe save (the read-back and loss check stay ours) |
+| `craft-testkit` | `truncated_and_mutated_files_never_panic`: truncations and single byte flips | `hostile::hammer`: bit flips, extreme values in both byte orders, deletions, truncations, reproducible labels, and a **time limit per case** that catches hangs (ours only catches panics); `deadline` for tests that could hang | **Adopt** as a dev-dependency for the readers |
+| `craft-xtask` | Our `xtask` (2,531 lines) including a hand-written SHA-256 (173 lines) and the layer check (303) | `fetch::sha256_hex` and `pins`; `layers` takes a policy table (ours has extra rules: restricted crates, no `std::fs` in the core) | **Partly:** replace our SHA-256; the layer check only if its policy covers our rules |
+| `craft-midi` | We write MIDI; we cannot open a `.mid` | A hostile-input SMF reader (formats 0, 1, 2; lenient mode for damaged files) | **Adopt when MIDI import is wanted** (the mapping from notes to tab stays ours) |
+| `craft-mcp-server` | `gscore-cli mcp`, tools only | Resources, prompts, argument checks against the tool schemas | **Adopt** when the MCP server grows; removes our protocol code |
+| `craft-update` | `update.rs`: asks GitHub for the latest release and links to it | Signed release catalogs (ed25519), download, install, self-update, portable and MSI installs | **Not now:** it fits once releases are signed and installers exist |
+| `craft-i18n` | No translations | Catalogs, plurals, numbers and dates per locale; comes with `craft-platform` | **Base for translations later** |
+
 **Toolkit-free, but ours is as good or better:**
 
 | Crate | Verdict |
 | --- | --- |
 | `craft-control`, `craft-control-protocol` | The same JSON-lines wire, token and loopback server as `gscore-automation`, with more client machinery (waits, cancel, "busy" retries). Swapping would change nothing an agent sees. **Keep ours**; take `owner_only` (above) for Windows. |
-| `craft-mcp`, `craft-mcp-server` | MCP over stdio with resources, prompts and argument checks against tool schemas, one dependency (`serde_json`). Ours (`gscore-cli mcp`) is one file with tools only. **Keep ours**; switch if we want resources or prompts. |
-| `craft-midi`, `craft-sf2` | Bounded SMF reader and writer, and an SF2 reader that ignores modulators, filters and LFOs. `rustysynth` (vendored) plays SoundFonts fully; we write SMF ourselves. **Not needed.** `craft-midi`'s hostile-input reader is the candidate if MIDI import is ever wanted. |
-| `craft-atomic`, `craft-settings` | Unchanged from the first note: ideas taken (Windows rename retry, sweeping stale temporary files), the crates are not needed. `craft-atomic` comes in anyway through `craft-platform`; `gscore-session::save` can then call it for the rename retry. |
+| `craft-sf2` | An SF2 reader that ignores modulators, filters and LFOs; `rustysynth` (vendored) plays SoundFonts fully. **Not needed.** |
 | `craft-zip`, `craft-xml` | Well made, and not worse than ours, but they guard against what our reader already refuses. Checked 2026-12-03 with hostile files built for the cases they name, run through `gscore-cli info` (release) under a 3 GB memory limit; each was refused at once with an error, no crash, no large allocation: a ZIP64 end record declaring 2^40 entries (`zip` 9 refuses "inconsistent number of files"), a `score.gpif` nested 1,000,000 elements deep, and one nested 200,000 deep inside a known element (we read GPIF with a streaming reader and serde into fixed structs, so the nesting is skipped, not recursed). Our writer is already deterministic (1980 dates). Entry reads are capped (`take`), input 64 MiB, unpacked 128 MiB. What `craft-zip` has that we lack: telling a ZIP with two entries of the same name (`has_duplicate_names`; `zip` keeps one silently) and a strict preflight. `craft-xml` is a tree API; moving GPIF reading to it would rewrite the importer for no gain. **`craft-zip`: adopt** (maintainer, 2026-12-03: code others maintain is code we do not). It wraps the same `zip` 9 we use, so nothing is built twice. It replaces our own bounded reads and writer in `gscore-gp` (GP7, GPX parts, TuxGuitar, the fingerprint, the backing-track asset) and brings the duplicate-name check and the preflight with it. **`craft-xml`: not adopted.** The code we maintain there is the GPIF mapping (serde structs), not the XML parsing, which `quick-xml` already does for us. `craft-xml` has no serde, so the switch would mean walking a tree by hand for every field: more code of our own, not less. |
 | `craft-gzip`, `craft-png`, `craft-svg`, `craft-pdf`, `craft-pages` (no `ui`) | Our PDF/SVG export works, and we read no PDF or SVG. **Not needed.** |
 | `craft-score` | 485 lines: MusicXML and SVG writers for a plain notes model without tablature. **Not useful.** |
 | `craft-time`, `craft-timeline` (no `ui`) | Video media time (frames, timecode). Our time is ticks and microseconds. **Not needed.** |
-| `craft-update` | Their suite's signed self-updater (ed25519, release channels). Our update check only links to the release. **Not now**; it becomes interesting if releases are ever signed and self-installing. |
-| `craft-i18n` | It arrives with `craft-platform` anyway. Translating the app would first mean extracting every string. **Not started.** |
 
 **Toolkit-free, and new sounds for the chains:**
 
@@ -124,7 +168,14 @@ audio and a screenshot back) is met by steps 1–3. What it still lacks for dail
    This could also become its own milestone with the sound work.
 4. With point 1: the app log (`logs`), the browser's file service (`browser`,
    `browser_files`) and `TempDir` from `craft-platform`; its clipboard with point 2.
-5. **Decision, not work:** whether GuitarScore should move to craft-libs' egui fork to use
+5. **`craft-settings` + `craft-keymap`**: settings that survive a bad value, a newer build
+   and a second instance, an isolated profile for agents and tests, and a keymap with
+   scopes (the board and the strip rebindable), a real macOS layout, reserved chords and
+   shortcut sets. Moves `settings.json` and the keymap file to `config.toml` (imported on
+   first start). Open question for the maintainer: digits by key position on AZERTY.
+6. **Small ones:** `craft-atomic` under the safe save, `craft-testkit` for the readers'
+   hostile-input tests, `craft-xtask`'s SHA-256 in place of ours.
+7. **Decision, not work:** whether GuitarScore should move to craft-libs' egui fork to use
    `craft-automation` and `craft-ui` directly. Before deciding, build GuitarScore on the fork
    on a branch and run the snapshot tests, to see what the 28 patches change.
 
