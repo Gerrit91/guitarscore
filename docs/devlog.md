@@ -9033,3 +9033,16 @@ ringing; a faster fretted top is being tried on its own branch.
   and the anchors (landmarks, other placed bars) next to it; the anchors and everything
   beyond keep the result without them. The landmarks are looked for along the first path
   either way, so they are paired the same.
+
+## 2026-12-03 — M26: craft-libs evaluated again, from the source
+
+`docs/craft-libs.md` rewritten from craft-libs `main` (`dd63284`, 250 crates): READMEs,
+manifests and code of the crates that touch us, dependency trees with `cargo tree`, and
+`craft-platform` + `craft-dialogs` compile-checked with Rust 1.100 (17 s; no egui in their
+tree). Findings: the UI crates are on egui 0.37 now, but on the fork `storytold/egui` (28
+patches, one pinned revision an app must patch in too). Toolkit-free crates work next to our
+crates.io egui; `craft-dialogs` + `craft-platform` cost about 25 new crates (ICU through
+`craft-i18n`). Proposal: those two (main-thread dialogs for macOS, a changed-on-disk check
+before Save, owner-only token file on Windows), synthetic input and named controls in our
+own channel, `craft-print` once printing is scheduled. Not tried: GuitarScore on the fork.
+No dependency added.

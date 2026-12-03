@@ -489,6 +489,12 @@ commands. Details of every step are in `docs/devlog.md`; known shortfalls in
     app (development builds only; refused in a release build), `gscore-cli control` and
     `gscore-cli mcp`. Audio is the app's offline render of the bars (the same engine and
     settings), not a loopback recording of the device; no synthetic clicks or keys yet.
+  - *Re-evaluated 2026-12-03* from craft-libs' source (`docs/craft-libs.md`): its UI crates
+    are on egui 0.37 now, but on the fork `storytold/egui` (28 patches) that an app must
+    patch in too. Open (maintainer): adopt `craft-dialogs` + `craft-platform` (no egui;
+    main-thread dialogs for macOS, "changed on disk" before Save, owner-only token file on
+    Windows), synthetic input and named controls in our channel, and whether to move to
+    the fork.
 
 - **M27: Play along with a recording or a video** (maintainer, 2026-11-29; written down, not
   scheduled). Align the tab's playback to an audio file or a YouTube video, as alphaTab
