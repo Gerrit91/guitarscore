@@ -346,6 +346,8 @@ impl MeasureLayout {
         let mut columns: Vec<Pending> = Vec::with_capacity(starts.onsets.len());
         // Each column's start, beside `columns`.
         let mut onsets: Vec<Duration> = Vec::with_capacity(starts.onsets.len());
+        // The staff lines an earlier column of the measure draws a fret on (bit per line).
+        let mut earlier_lines = 0_u32;
         for (column_index, (onset, beats)) in starts.onsets.iter().enumerate() {
             let next = starts
                 .onsets
@@ -354,7 +356,17 @@ impl MeasureLayout {
                 .map_or(starts.end, |(next, _)| *next);
             let length = next.checked_sub(*onset).map_or(0.0, as_f64);
             let plain: Vec<BeatView<'_>> = beats.iter().map(|&(_, beat)| beat).collect();
-            let mut data = column_items(&plain, ctx, column_index == 0)?;
+            let mut data = column_items(&plain, earlier_lines, ctx, column_index == 0)?;
+            // The strings an earlier column of this measure already draws: a tie there has
+            // a curve to it (the tab's link reaches across rests), so its fret stays hidden.
+            for item in &data.items {
+                if let Item::Fret(fret) = item
+                    && !fret.tie_destination
+                    && fret.line < 32
+                {
+                    earlier_lines |= 1_u32 << fret.line;
+                }
+            }
             // The shortest tuplet of the beats starting here; all normal beats of one
             // tuplet share it.
             data.tuplet = plain

@@ -222,6 +222,47 @@ fn a_tie_into_a_new_line_gets_room_before_the_note() {
 }
 
 #[test]
+fn a_tie_from_an_earlier_bar_writes_its_fret_without_a_curve() {
+    let mut song = testing::song(&[testing::GUITAR_6], 2).unwrap();
+    let _ = song
+        .set_note(at(0, 3, 0), string(1), Fret::new(5).unwrap())
+        .unwrap();
+    // Two bars later, in the middle of the bar: no tie curve can reach it.
+    let _ = song
+        .set_note(at(1, 2, 0), string(1), Fret::new(5).unwrap())
+        .unwrap();
+    let _ = song.set_note_tie(at(1, 2, 0), string(1), true).unwrap();
+    let laid = common::layout(&song, 0);
+    assert!(
+        laid.ops
+            .iter()
+            .any(|op| matches!(op, DrawOp::Text { text, .. } if text == "(5)")),
+        "a tie continuation with no curve shows its fret"
+    );
+}
+
+#[test]
+fn a_tie_across_a_rest_in_a_bar_stays_hidden_under_its_curve() {
+    let mut song = testing::song(&[testing::GUITAR_6], 1).unwrap();
+    let _ = song
+        .set_note(at(0, 0, 0), string(1), Fret::new(5).unwrap())
+        .unwrap();
+    let _ = song
+        .set_note(at(0, 2, 0), string(1), Fret::new(5).unwrap())
+        .unwrap();
+    // The tab's link reaches from the first note to the tied one across the rest.
+    let _ = song.set_note_tie(at(0, 2, 0), string(1), true).unwrap();
+    let laid = common::layout(&song, 0);
+    assert!(
+        !laid
+            .ops
+            .iter()
+            .any(|op| matches!(op, DrawOp::Text { text, .. } if text == "(5)")),
+        "the curve joining them already shows the tie"
+    );
+}
+
+#[test]
 fn a_tie_in_the_second_voice_crosses_the_barline() {
     let mut song = testing::song(&[testing::GUITAR_6], 2).unwrap();
     // Voice 2: a whole note in bar 1, tied to the first beat of bar 2.

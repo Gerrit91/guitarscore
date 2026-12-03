@@ -3644,7 +3644,7 @@ fn a_loop_is_counted_in_again_each_time_it_starts_over() {
 }
 
 #[test]
-fn a_looped_note_selection_starts_at_its_first_bar() {
+fn a_looped_note_selection_starts_at_its_first_note() {
     // Plays a sine-wave SoundFont on the default audio device; skipped where there is none.
     let dir = temp_dir("loop-notes");
     let path = dir.join("sine.sf2");
@@ -3652,9 +3652,10 @@ fn a_looped_note_selection_starts_at_its_first_bar() {
     let mut harness = wide_app_with(Some(testdata("basic/note_lengths.gp")));
     harness.state_mut().playback_mut().use_soundfont(path);
     harness.state_mut().set_count_in(true);
-    // The third and fourth beat of the fourth bar (quarter notes), looped.
+    // The second half of the second bar: a half note, then two quarter notes, looped from
+    // the second quarter on (not from the bar's start).
     let spot = |beat: usize| gscore_edit::BeatSpot {
-        measure: gscore_model::MeasureIndex::new(3),
+        measure: gscore_model::MeasureIndex::new(1),
         beat: gscore_model::BeatIndex::new(beat),
     };
     let document = harness.state_mut().document_mut().unwrap();
@@ -3664,8 +3665,8 @@ fn a_looped_note_selection_starts_at_its_first_bar() {
             staff: gscore_model::StaffIndex::new(0),
             track: gscore_model::TrackIndex::new(0),
             voice: gscore_model::VoiceIndex::new(0),
-            anchor: spot(2),
-            focus: spot(3),
+            anchor: spot(1),
+            focus: spot(2),
         }));
     harness.run();
     harness.state_mut().set_loop_selection(true);
@@ -3674,11 +3675,15 @@ fn a_looped_note_selection_starts_at_its_first_bar() {
         eprintln!("skipped: no usable audio device ({why})");
         return;
     }
-    // While counting in, the readout shows the bar's start, not the selected note.
+    // While counting in, the readout shows the first selected note, not the bar's start.
     let bar = u64::from(gscore_play::PPQ).saturating_mul(4);
+    let quarter = u64::from(gscore_play::PPQ);
     assert!(harness.state().playback().count_in_pending());
-    assert_eq!(harness.state().playback().position(), bar.saturating_mul(3));
-    assert_eq!(harness.state().playback().current_measure(), Some(4));
+    assert_eq!(
+        harness.state().playback().position(),
+        bar.saturating_add(quarter.saturating_mul(2))
+    );
+    assert_eq!(harness.state().playback().current_measure(), Some(2));
     harness.state_mut().playback_mut().stop().unwrap();
 }
 

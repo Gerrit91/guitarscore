@@ -558,6 +558,126 @@ fn a_beat_tie_in_an_empty_bar_ties_the_previous_chord() {
 }
 
 #[test]
+fn a_tie_reaches_back_across_rests_and_bars() {
+    // A note on the last beat of bar 1; the cursor two bars later, on a beat with nothing
+    // before it in its bar. Guitar Pro still ties to that note.
+    let mut song = bars(3);
+    let string = StringNumber::new(1).unwrap();
+    let _ = song
+        .set_note(at_measure(0, 3), string, crate::Fret::new(5).unwrap())
+        .unwrap();
+    let at = at_measure(2, 2);
+    let before = song.clone();
+    assert_eq!(song.note_tie_state(at, string), Some(false));
+    let change = song.set_note_tie(at, string, true).unwrap();
+    let note = song
+        .beat(at)
+        .unwrap()
+        .notes()
+        .next()
+        .expect("the tie created the note");
+    assert_eq!(note.kind(), crate::NoteKind::Tie);
+    assert_eq!(note.fret().unwrap().get(), 5, "the last note's fret");
+    assert_eq!(song.note_tie_state(at, string), Some(true));
+    // Untying turns it back into a normal note.
+    let untied = song.set_note_tie(at, string, false).unwrap();
+    assert_eq!(song.note_tie_state(at, string), Some(false));
+    song.revert(&untied).unwrap();
+    assert_eq!(song.note_tie_state(at, string), Some(true));
+    song.revert(&change).unwrap();
+    assert_unchanged(&before, &song);
+}
+
+#[test]
+fn a_beat_tie_reaches_back_across_rests_and_bars() {
+    let mut song = bars(3);
+    let chord = at_measure(0, 0);
+    let _ = song
+        .set_note(
+            chord,
+            StringNumber::new(1).unwrap(),
+            crate::Fret::new(3).unwrap(),
+        )
+        .unwrap();
+    let _ = song
+        .set_note(
+            chord,
+            StringNumber::new(2).unwrap(),
+            crate::Fret::new(5).unwrap(),
+        )
+        .unwrap();
+    let at = at_measure(2, 1);
+    let before = song.clone();
+    assert_eq!(song.beat_tie_state(at), Some(false));
+    let change = song.set_beat_tie(at, true).unwrap();
+    let notes: Vec<(u8, crate::NoteKind, u8)> = song
+        .beat(at)
+        .unwrap()
+        .notes()
+        .map(|note| {
+            (
+                note.string().unwrap().get(),
+                note.kind(),
+                note.fret().unwrap().get(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        notes,
+        vec![(1, crate::NoteKind::Tie, 3), (2, crate::NoteKind::Tie, 5)]
+    );
+    assert_eq!(song.beat_tie_state(at), Some(true));
+    // The tile unties the whole chord again.
+    let untied = song.set_beat_tie(at, false).unwrap();
+    assert_eq!(
+        song.beat(at).unwrap().notes().next().unwrap().kind(),
+        crate::NoteKind::Normal
+    );
+    song.revert(&untied).unwrap();
+    assert_eq!(song.beat_tie_state(at), Some(true));
+    song.revert(&change).unwrap();
+    assert_unchanged(&before, &song);
+}
+
+#[test]
+fn a_tie_at_an_impossible_position_fails_at_once() {
+    // A hostile position must not walk down from a huge measure index to zero.
+    let mut song = bars(1);
+    let at = BeatPosition {
+        measure: MeasureIndex::new(usize::MAX),
+        ..at(0)
+    };
+    let string = StringNumber::new(1).unwrap();
+    assert_eq!(song.note_tie_state(at, string), None);
+    assert_eq!(song.beat_tie_state(at), None);
+    assert!(song.set_note_tie(at, string, true).is_err());
+    assert!(song.set_beat_tie(at, true).is_err());
+    assert!(song.set_beat_tie(at, false).is_err());
+}
+
+#[test]
+fn a_tie_in_a_later_beat_of_a_bar_reaches_the_note_before_a_rest() {
+    let mut song = bars(1);
+    let string = StringNumber::new(1).unwrap();
+    let _ = song
+        .set_note(at(0), string, crate::Fret::new(2).unwrap())
+        .unwrap();
+    // Beats 1 to 2 are rests; beat 3 ties back to beat 0.
+    let last = at(3);
+    let change = song.set_note_tie(last, string, true).unwrap();
+    let note = song.beat(last).unwrap().notes().next().unwrap();
+    assert_eq!(note.kind(), crate::NoteKind::Tie);
+    assert_eq!(note.fret().unwrap().get(), 2);
+    song.revert(&change).unwrap();
+    assert!(song.beat(last).unwrap().notes().next().is_none());
+    // With no earlier note at all, the tie still fails as before.
+    assert!(
+        song.set_note_tie(at(3), StringNumber::new(4).unwrap(), true)
+            .is_err()
+    );
+}
+
+#[test]
 fn a_time_signature_set_here_leaves_the_following_bar_alone() {
     let mut song = bars(3);
     let signature = |song: &Song, measure: usize| {

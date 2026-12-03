@@ -92,7 +92,6 @@ mod track_panel;
 mod transpose;
 mod tuner;
 mod tuplet_dialog;
-#[cfg(not(target_arch = "wasm32"))]
 mod updates;
 mod vector_icon;
 #[cfg(target_arch = "wasm32")]
@@ -285,8 +284,8 @@ pub struct GuitarScoreApp {
     /// The browser's SoundFont state last written to the page (`loaded` or `error: …`).
     #[cfg(target_arch = "wasm32")]
     browser_sound: Option<String>,
-    /// The update check (desktop only: the browser always serves the latest build).
-    #[cfg(not(target_arch = "wasm32"))]
+    /// The update check: the desktop asks on its own once a day; the browser only when the
+    /// user does (it always serves the latest build).
     updates: updates::Updates,
     #[cfg(not(target_arch = "wasm32"))]
     desktop_menu: desktop_menu::DesktopMenu,
@@ -478,7 +477,6 @@ impl GuitarScoreApp {
             recording: media_recording::RecordingLink::default(),
             #[cfg(target_arch = "wasm32")]
             browser_sound: None,
-            #[cfg(not(target_arch = "wasm32"))]
             updates: updates::Updates::default(),
             #[cfg(not(target_arch = "wasm32"))]
             desktop_menu: desktop_menu::DesktopMenu::default(),
@@ -1338,7 +1336,6 @@ impl eframe::App for GuitarScoreApp {
         self.show_shape_editors(&ctx);
         self.show_staff_dialogs(&ctx);
         self.show_tuplet_dialog(&ctx);
-        #[cfg(not(target_arch = "wasm32"))]
         self.show_updates(&ctx);
         #[cfg(not(target_arch = "wasm32"))]
         self.show_desktop_menu_question(&ctx);
@@ -1569,6 +1566,58 @@ mod tests {
             song,
             gscore_session::FileFormat::Gp,
         ));
+    }
+
+    #[test]
+    fn a_looped_beat_selection_loops_just_those_beats() {
+        let ctx = egui::Context::default();
+        let mut app = GuitarScoreApp::with_settings(
+            &ctx,
+            None,
+            Keymap::default(),
+            None,
+            Settings::default(),
+            None,
+        );
+        guitar_tab(&mut app, "loop", false);
+        let active = app.active;
+        let tab = app.tabs.get_mut(active).expect("the tab");
+        let spot = |beat: usize| gscore_edit::BeatSpot {
+            measure: gscore_model::MeasureIndex::new(0),
+            beat: gscore_model::BeatIndex::new(beat),
+        };
+        let select = |tab: &mut Tab, anchor: usize, focus: usize| {
+            tab.document
+                .editor_mut()
+                .set_selection(Some(gscore_edit::Selection::Beats {
+                    staff: gscore_model::StaffIndex::new(0),
+                    track: gscore_model::TrackIndex::new(0),
+                    voice: gscore_model::VoiceIndex::new(0),
+                    anchor: spot(anchor),
+                    focus: spot(focus),
+                }));
+        };
+        let quarter = u64::from(gscore_play::PPQ);
+        // Beats 1 and 2 of a 4/4 bar: the loop is those beats, not their whole bar.
+        select(tab, 1, 2);
+        let timeline = tab.document.timeline().expect("a timeline");
+        assert_eq!(
+            tab.loop_range(tab.document.song(), &timeline),
+            Some((quarter, quarter.saturating_mul(3)))
+        );
+        assert_eq!(
+            tab.loop_first().map(|at| at.beat.get()),
+            Some(1),
+            "a loop starts on its first selected beat"
+        );
+        // The whole bar keeps its measure range.
+        select(tab, 0, 3);
+        let timeline = tab.document.timeline().expect("a timeline");
+        assert_eq!(
+            tab.loop_range(tab.document.song(), &timeline),
+            Some((0, quarter.saturating_mul(4)))
+        );
+        assert_eq!(tab.loop_first().map(|at| at.beat.get()), Some(0));
     }
 
     #[test]

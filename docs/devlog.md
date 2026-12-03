@@ -8842,6 +8842,36 @@ ringing; a faster fretted top is being tried on its own branch.
   sync strip, browser bridge or YouTube player yet; continuation and maintainer decisions are in
   `docs/handoff-m27.md`.
 
+## 2026-12-03 — Ties across rests, looping a beat selection, the browser's update check
+
+- Ties (model, palette, tab): `set_note_tie`/`set_beat_tie` now reach back to the last note
+  or chord in the voice, across rests and barlines, as Guitar Pro does. The Tie and Tie-beat
+  tiles stay available wherever such a note exists, and an empty beat gets the last note's
+  fret. Untying removes every tie of the beat, wherever it reaches. In tablature a tie
+  continuation now writes its fret in parentheses when its curve cannot reach it (a note
+  from an earlier bar, or the measure's first column), so the note stays visible; a tie
+  joined by the tab's own curve across rests stays hidden as before. Tests:
+  `a_tie_reaches_back_across_rests_and_bars`, `a_beat_tie_reaches_back_across_rests_and_bars`,
+  `a_tie_in_a_later_beat_of_a_bar_reaches_the_note_before_a_rest`,
+  `a_tie_at_an_impossible_position_fails_at_once` (a huge measure index must not walk down
+  to zero: the first version did and made `panic_hunt` crawl; the search now stops at the
+  first missing measure), the app test `a_tie_tile_reaches_back_across_rests_and_bars` and
+  the layout tests
+  `a_tie_from_an_earlier_bar_writes_its_fret_without_a_curve` and
+  `a_tie_across_a_rest_in_a_bar_stays_hidden_under_its_curve`. Still open: a tie curve is
+  not drawn across intervening bars (the parenthesized fret shows instead), because the
+  barline ties still pair adjacent measures.
+- Loop: a beat selection that does not cover whole bars now loops just those beats, from its
+  first selected beat (also where a count-in leads); whole bars keep the measure range
+  (repeats included). `Tab::loop_range`/`loop_first`, used by `poll_loop`, `loop_start` and
+  `goto_measure`. Test `a_looped_beat_selection_loops_just_those_beats`; the count-in test
+  now expects the selected note rather than the bar's start.
+- Browser: Help › Check for updates is available in the wasm build too. `update::fetch_latest_web`
+  uses the page's `fetch` (GitHub's API allows it), awaited on the event loop, with the same
+  answer checks as the desktop's thread. The browser still does not check automatically (it
+  always serves the latest build). The `updates` module and field are no longer desktop-only;
+  `midi_input` and the M27 media sync are gated out of the wasm build, which compiles again.
+
 ## 2026-12-02 — M27: the linked media's sync points drive playback
 
 - Rebased `m27-play-along` onto main (M26 is merged there).

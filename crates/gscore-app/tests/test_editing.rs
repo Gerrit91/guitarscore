@@ -2598,6 +2598,24 @@ fn a_tie_tile_in_an_empty_bar_creates_the_tied_note() {
 }
 
 #[test]
+fn a_tie_tile_reaches_back_across_rests_and_bars() {
+    let mut harness = open_song_with_previous_notes("tie-across-rests");
+    // The note is on the last beat of the bar before; the cursor a bar later, after a
+    // rest, where the old rule found nothing to tie to.
+    put_cursor(&mut harness, 1, 1, 1);
+    harness.run();
+    harness.get_by_label("Tie").scroll_to_me();
+    harness.run();
+    harness.get_by_label("Tie").click_accesskit();
+    harness.run();
+    assert_eq!(
+        kind_at(&harness, 1, 1, 1),
+        Some(gscore_model::NoteKind::Tie)
+    );
+    assert_eq!(kind_at(&harness, 1, 1, 2), None, "only the cursor's string");
+}
+
+#[test]
 fn a_beat_tie_tile_in_an_empty_bar_ties_the_previous_chord() {
     let mut harness = open_song_with_previous_notes("tie-beat");
     put_cursor(&mut harness, 1, 0, 1);

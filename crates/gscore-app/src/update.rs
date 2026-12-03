@@ -2,9 +2,14 @@
 //! this build's. The app only tells the user and links to the release page; it never
 //! downloads or replaces itself (project decision, 2026-11-13).
 //!
+//! The desktop app asks on a thread of its own ([`fetch_latest`]); the browser asks through
+//! the page's own `fetch` ([`fetch_latest_web`]), awaited by the frame work. GitHub allows
+//! both from this app and its page.
+//!
 //! What GitHub answers is untrusted: the version is parsed, the link must point at this
 //! project's releases, and the notes are cut to a size the window can show.
 
+#[cfg(not(target_arch = "wasm32"))]
 use std::time::Duration;
 
 /// GitHub's latest full release (drafts and pre-releases are left out by GitHub).
@@ -15,7 +20,8 @@ const RELEASES_PAGE: &str = "https://github.com/Gerrit91/guitarscore/releases";
 const MAX_RESPONSE_BYTES: u64 = 1024 * 1024;
 /// The most of the release notes that is shown.
 const MAX_NOTES_CHARS: usize = 4000;
-/// How long the whole request may take.
+/// How long the whole request may take (the browser's `fetch` has its own limits).
+#[cfg(not(target_arch = "wasm32"))]
 const TIMEOUT: Duration = Duration::from_secs(20);
 /// Seconds between two automatic checks.
 pub(crate) const CHECK_EVERY_SECONDS: u64 = 24 * 60 * 60;
@@ -244,6 +250,46 @@ pub(crate) fn fetch_latest() -> Result<String, String> {
         .limit(MAX_RESPONSE_BYTES)
         .read_to_string()
         .map_err(|e| format!("GitHub's answer could not be read ({e})"))
+}
+
+/// Asks GitHub for the latest release through the browser's own `fetch`. GitHub's API
+/// allows a page to read it, and the request carries nothing about the user or their
+/// songs, as on the desktop. Awaited by the app, which then takes the answer like any
+/// other.
+#[cfg(target_arch = "wasm32")]
+pub(crate) async fn fetch_latest_web() -> Result<String, String> {
+    use wasm_bindgen::JsCast as _;
+    use wasm_bindgen_futures::JsFuture;
+
+    let window = web_sys::window().ok_or_else(|| "the browser window is missing".to_owned())?;
+    let promise = window.fetch_with_str(LATEST_URL);
+    let response: web_sys::Response = JsFuture::from(promise)
+        .await
+        .map_err(|_| "GitHub could not be reached (the browser refused the request)".to_owned())?
+        .dyn_into()
+        .map_err(|_| "GitHub's answer was not understood".to_owned())?;
+    let status = response.status();
+    if !response.ok() {
+        return Err(match status {
+            404 => "no release has been published yet".to_owned(),
+            403 | 429 => "GitHub refused the request for now; try again later".to_owned(),
+            other => format!("GitHub could not be reached (HTTP {other})"),
+        });
+    }
+    let text = JsFuture::from(
+        response
+            .text()
+            .map_err(|_| "GitHub's answer could not be read".to_owned())?,
+    )
+    .await
+    .map_err(|_| "GitHub's answer could not be read".to_owned())?;
+    let text = text
+        .as_string()
+        .ok_or_else(|| "GitHub's answer could not be read".to_owned())?;
+    if u64::try_from(text.len()).unwrap_or(u64::MAX) > MAX_RESPONSE_BYTES {
+        return Err("GitHub's answer is larger than expected".to_owned());
+    }
+    Ok(text)
 }
 
 #[cfg(test)]

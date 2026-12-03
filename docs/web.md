@@ -193,6 +193,10 @@ new build. A page in use is never reloaded under the user: a bar offers "A new v
 GuitarScore is ready" with Reload and Later; Later leaves the new build for the next visit.
 The smoke test checks both.
 
+Help › Check for updates works in the browser too (2026-12-02): it asks GitHub through the
+page's own `fetch` and shows the same release window as the desktop. The browser still does
+not check on its own, since the site already serves the latest build.
+
 The SoundFont manifest is part of each build's cached files: an app keeps getting the font
 of its own build until the new build takes over (an older app given a newer font it cannot
 read reported "not a usable SoundFont").
