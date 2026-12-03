@@ -89,6 +89,12 @@ fn sandboxed_test(root: &Path, args: &[&str]) -> TaskResult {
         command.env("CARGO_HOME", Path::new(&real_home).join(".cargo"));
     }
     command.env("HOME", &home).env("XDG_RUNTIME_DIR", &runtime);
+    // `craft-testkit`'s hostile-input sweeps run every truncation and every mutation by
+    // default (about a minute over the readers' test files). The gate runs a tenth of them,
+    // as craft-testkit's own gate does; `CRAFT_HOSTILE_DIVISOR=1 cargo test -p gscore-io
+    // --test test_testdata` sweeps everything.
+    let divisor = std::env::var_os("CRAFT_HOSTILE_DIVISOR").unwrap_or_else(|| "10".into());
+    command.env("CRAFT_HOSTILE_DIVISOR", divisor);
     let status = command
         .current_dir(root)
         .status()

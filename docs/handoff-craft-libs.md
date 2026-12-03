@@ -102,14 +102,14 @@ Open…, Save sheet, quit; the Windows token file).
 - `craft-midi` reads the file (hostile-input safe, lenient mode); the mapping to tracks,
   strings and frets is ours. Wanted by the maintainer ("Guitar Pro does it too").
 
-### 7. Small ones
+### 7. Small ones — done 2026-12-03
 
-- **`craft-testkit`** as a dev-dependency for the readers' hostile-input tests.
-  `hostile::hammer` adds a time limit per case that catches hangs; ours catches panics only.
-  Our `truncated_and_mutated_files_never_panic` tests are the place. `TempDir` comes with
-  this step.
-- **`craft-xtask`'s SHA-256** (`fetch::sha256_hex`) in place of our hand-written one in
-  `xtask`. Take its layer check only if its policy table covers our extra rules.
+- **`craft-testkit`** (dev-dependency of `gscore-io`): `truncated_and_mutated_files_never_panic`
+  now sweeps with `hostile::hammer` (every truncation + 400 rounds per file, a time limit
+  per case). The full sweep is 58 s, so `cargo xtask ci` sets `CRAFT_HOSTILE_DIVISOR=10`
+  (5.7 s); GitHub's `cargo test` sweeps all. `TempDir` still has no production use.
+- **`craft-xtask`'s SHA-256** replaced ours (the file is gone); the layer check was not
+  taken (no policy table for our extra rules).
 
 ### 8. Decision, not work
 

@@ -8,8 +8,14 @@ repository.workspace = true
 publish = false
 description = "Project tasks for GuitarScore (run as `cargo xtask <task>`)"
 
-# Deliberately dependency-free: the tasks shell out to `cargo` and `rustc`.
+# Deliberately dependency-free apart from the one craft-libs library below: the tasks shell
+# out to `cargo` and `rustc`.
 [dependencies]
+# SHA-256 for the downloaded SoundFont (`fetch::sha256_hex`), instead of our own 173 lines
+# (M26). The `fetch` feature brings the fetch stack (tar, flate2, sha2); it is a build tool,
+# so none of it ships. Maintainer approval 2026-12-03; the craft-libs commit the other
+# craft crates use.
+craft-xtask = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a", features = ["fetch"] }
 
 [lints]
 workspace = true

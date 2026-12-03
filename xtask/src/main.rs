@@ -4,7 +4,6 @@ mod cdp;
 mod cmd;
 mod layers;
 mod runner;
-mod sha256;
 mod source_scan;
 mod tones;
 mod unsafe_check;

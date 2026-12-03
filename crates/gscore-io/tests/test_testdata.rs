@@ -214,49 +214,29 @@ fn corrupt_files_are_rejected_cleanly() {
     assert!(checked > 0, "no corrupt test files found");
 }
 
-/// Truncated and byte-flipped copies of a valid file must give `Ok` or `Err`, never a panic,
-/// and the parser must not even panic internally (`catch_unwind` is only a safety net).
+/// Truncated and otherwise damaged copies of a valid file must give `Ok` or `Err`, never a
+/// panic, and the parser must not even panic internally (`catch_unwind` is only a safety
+/// net). `craft_testkit::hostile::hammer` (M26) makes them: every truncation, then rounds of
+/// bit flips, extreme values in either byte order and deletions, each with a time limit, so
+/// a reader that hangs fails the test instead of stalling it. A failing case is named with
+/// the edits that made it and the input length.
 #[test]
 fn truncated_and_mutated_files_never_panic() {
-    let mut inputs: Vec<Vec<u8>> = Vec::new();
+    use craft_testkit::hostile::{HammerConfig, hammer};
+
     for export in &DADGAD_EXPORTS {
-        add_damaged_copies(&read(export.path), &mut inputs);
+        let seed = read(export.path);
+        hammer(&HammerConfig::new(export.path, 400), &seed, |data| {
+            if let Err(IoError::GuitarProError(msg)) = import_guitar_pro_from_bytes(data)
+                && msg.contains("panicked")
+            {
+                panic!(
+                    "the parser panicked (caught) on {} bytes: {msg}",
+                    data.len()
+                );
+            }
+        });
     }
-    check_no_panics(&inputs);
-}
-
-/// Adds truncated and byte-flipped copies of `original` to `inputs`.
-fn add_damaged_copies(original: &[u8], inputs: &mut Vec<Vec<u8>>) {
-    // Every prefix of the first 1 KiB (headers), then every 97th length.
-    let lengths = (0..1024.min(original.len())).chain((1024..original.len()).step_by(97));
-    for len in lengths {
-        inputs.push(original[..len].to_vec());
-    }
-    // Flip one byte at a time, spread over the whole file.
-    for pos in (0..original.len()).step_by(31) {
-        let mut mutated = original.to_vec();
-        mutated[pos] ^= 0xFF;
-        inputs.push(mutated);
-    }
-}
-
-/// Every input must import to `Ok` or `Err` without the parser panicking, even internally.
-fn check_no_panics(inputs: &[Vec<u8>]) {
-    let mut internal_panics = Vec::new();
-    for (i, bytes) in inputs.iter().enumerate() {
-        if let Err(IoError::GuitarProError(msg)) = import_guitar_pro_from_bytes(bytes)
-            && msg.contains("panicked")
-        {
-            internal_panics.push(format!("input {i} ({} bytes): {msg}", bytes.len()));
-        }
-    }
-    assert!(
-        internal_panics.is_empty(),
-        "the parser panicked (caught) on {} of {} inputs:\n{}",
-        internal_panics.len(),
-        inputs.len(),
-        internal_panics.join("\n")
-    );
 }
 
 #[test]

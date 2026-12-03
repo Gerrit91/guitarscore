@@ -86,6 +86,11 @@ build outside a git checkout.
 
 ### Windows and macOS
 
+The readers' hostile-input sweeps (`craft-testkit`'s `hammer`) run every truncation and every
+mutation by default, about a minute over their files. `cargo xtask ci`'s sandbox sets
+`CRAFT_HOSTILE_DIVISOR=10` (a tenth, 6 s); GitHub's `cargo test --workspace` runs them all, and
+`CRAFT_HOSTILE_DIVISOR=1 cargo test -p gscore-io --test test_testdata` does so locally.
+
 The release also builds for Windows and macOS (`.github/workflows/release.yml`), where code
 behind `cfg(windows)` or `cfg(target_os = "macos")` compiles that Linux never sees. CI's
 `windows` and `macos` jobs run clippy (`-D warnings`, every target) and the release's own

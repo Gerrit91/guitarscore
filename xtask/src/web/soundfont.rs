@@ -9,7 +9,8 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::sha256;
+use craft_xtask::fetch::sha256_hex;
+
 use crate::{TaskResult, cmd};
 
 /// The pinned commit of the GeneralUser GS repository (v2.0.3, 2026-02-23).
@@ -56,7 +57,7 @@ pub(crate) fn install(root: &Path, out: &Path, source: &Source) -> TaskResult {
         Source::Local(path) => local(path, &dir)?,
         Source::Bundled => bundled(root, &dir)?,
     };
-    let hash = sha256::hex(&bytes);
+    let hash = sha256_hex(&bytes);
     let manifest = manifest_json(&file_name, &display_name, bytes.len(), &hash);
     std::fs::write(dir.join("soundfont.json"), manifest)
         .map_err(|e| format!("cannot write the SoundFont manifest: {e}"))?;
@@ -140,7 +141,7 @@ fn bundled(root: &Path, dir: &Path) -> Result<(String, String, Vec<u8>), String>
     let bytes = std::fs::read(&cached)
         .map_err(|e| format!("cannot read the SoundFont cache {}: {e}", cached.display()))?;
     let size = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
-    let hash = sha256::hex(&bytes);
+    let hash = sha256_hex(&bytes);
     if size != BYTES || hash != SHA256 {
         return Err(format!(
             "the cached SoundFont {} does not match the pinned GeneralUser GS 2.0.3:\n  \
@@ -150,7 +151,7 @@ fn bundled(root: &Path, dir: &Path) -> Result<(String, String, Vec<u8>), String>
         ));
     }
     let compressed = compressed(&cache_dir, &bytes)?;
-    let name = format!("{SITE_STEM}-{}.sf3", &sha256::hex(&compressed)[..8]);
+    let name = format!("{SITE_STEM}-{}.sf3", &sha256_hex(&compressed)[..8]);
     std::fs::write(dir.join(&name), &compressed)
         .map_err(|e| format!("cannot write the SoundFont into the site: {e}"))?;
     copy_license(root, dir)?;

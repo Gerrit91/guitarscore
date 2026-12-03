@@ -229,6 +229,20 @@ duplicate names; a song still saves to the same bytes. `zip` remains a test depe
 `an_archive_with_two_entries_of_one_name_is_refused` (the duplicate is patched in, because
 `zip` refuses to write one).
 
+**Done:** `craft-testkit` (2026-12-03, `crates/gscore-io/tests/test_testdata.rs`): the
+readers' damaged-file test now uses `hostile::hammer` — every truncation of the three DADGAD
+exports, then 400 rounds per file of flips, extreme values and deletions, each case with a
+time limit, so a hang fails the test; the caught-panic check stays. The full sweep is 58 s,
+so `cargo xtask ci`'s runner sets `CRAFT_HOSTILE_DIVISOR=10` (5.7 s); GitHub's plain
+`cargo test` sweeps all, and `CRAFT_HOSTILE_DIVISOR=1 cargo test -p gscore-io --test
+test_testdata` does locally. Dev-dependency only. `TempDir`: still no production use.
+
+**Done:** `craft-xtask`'s SHA-256 (2026-12-03, `xtask/Cargo.toml`,
+`xtask/src/web/soundfont.rs`): `fetch::sha256_hex` replaces `xtask/src/sha256.rs` (deleted).
+`xtask` gains the `fetch` feature's crates (craft-atomic, flate2, sha2, tar,
+unicode-normalization), a build tool's cost only. Its layer check is not taken (no policy
+table for our restricted crates, core `std::fs` ban or wasm list).
+
 M26 is not done yet. Its "done when" (an agent opens a song, plays bars 11–12 and gets the
 audio and a screenshot back) is met by steps 1–3. What it still lacks for daily use:
 
@@ -261,8 +275,8 @@ audio and a screenshot back) is met by steps 1–3. What it still lacks for dail
    first start). Digits by key position on AZERTY: yes (maintainer, 2026-12-03).
 6. **MIDI import** with `craft-midi`'s reader: open a `.mid` as a song (tracks, tempo,
    time signatures, notes placed on strings and frets).
-7. **Small ones:** `craft-testkit` for the readers' hostile-input tests, `craft-xtask`'s
-   SHA-256 in place of ours. (`craft-atomic` under the safe save is done, above.)
+7. **Small ones:** done — `craft-testkit` for the readers' hostile-input tests, `craft-xtask`'s
+   SHA-256 in place of ours, `craft-atomic` under the safe save (above).
 8. **Decision, not work:** whether GuitarScore should move to craft-libs' egui fork to use
    `craft-automation` and `craft-ui` directly. Before deciding, build GuitarScore on the fork
    on a branch and run the snapshot tests, to see what the 28 patches change.

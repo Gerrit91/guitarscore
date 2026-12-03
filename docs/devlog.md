@@ -9228,3 +9228,23 @@ Reads are still capped at 64 MiB of input in `gscore-io`. `cargo xtask corpus`: 
 saved and compared, 0 new losses, 0 known losses left. Tests:
 `an_archive_with_two_entries_of_one_name_is_refused`, plus the existing 145 of
 `gscore-gp`, `gscore-io`'s hostile files and the CLI goldens.
+
+## 2026-12-03 — M26: craft-testkit for the hostile-input sweep, craft-xtask's SHA-256
+
+`gscore-io`'s `truncated_and_mutated_files_never_panic` now makes its damaged files with
+`craft_testkit::hostile::hammer`: every truncation of each DADGAD export (GP7, GPX, GP5),
+then 400 rounds per file of bit flips, random bytes, extreme values in either byte order and
+deletions, each case on a worker thread with a time limit, so a reader that hangs fails the
+test instead of stalling it; a failure names the edits and the length, and the seed makes it
+repeatable. The check for a panic caught inside `gscore-io` stays (it is still a bug, not a
+pass). The full sweep takes about 58 s, so `cargo xtask ci`'s runner sets
+`CRAFT_HOSTILE_DIVISOR=10` (craft-testkit's own knob) and the test runs 5.7 s; GitHub's
+`cargo test --workspace` keeps sweeping everything, and `CRAFT_HOSTILE_DIVISOR=1 cargo test
+-p gscore-io --test test_testdata` does so locally. `craft-testkit` is a dev-dependency only.
+
+`xtask`'s hand-written SHA-256 (173 lines, `xtask/src/sha256.rs`) is gone: the SoundFont
+check, the manifest and the hashed file name use `craft_xtask::fetch::sha256_hex`. `xtask`
+is no longer dependency-free: the `fetch` feature brings craft-atomic, flate2, sha2, tar and
+unicode-normalization, which is a build tool's cost, not the app's. `cargo test -p xtask`
+(15 tests) passes. Not taken: craft-xtask's layer check, which has no policy table for our
+extra rules (restricted crates, `std::fs` in the core crates, wasm).
