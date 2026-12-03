@@ -22,6 +22,9 @@ pub(super) const MAX_MESSAGES: usize = 50;
 const LIST_WIDTH: f32 = 400.0;
 /// The least height of the window's body (an empty list or one message).
 const LIST_MIN_HEIGHT: f32 = 120.0;
+/// The list's height when the window has room: it stays the same however many
+/// notifications there are, so the footer stays where it is.
+const LIST_HEIGHT: f32 = 240.0;
 /// The window's title.
 const TITLE: &str = "Notifications";
 /// The list's id (an egui area).
@@ -269,7 +272,9 @@ impl GuitarScoreApp {
             .anchor
             .map_or(screen.top() + 8.0, |bell| bell.bottom() + 6.0);
         let left = (right - LIST_WIDTH).max(screen.left() + 8.0);
-        let tallest = (screen.bottom() - top - 160.0).clamp(LIST_MIN_HEIGHT, 520.0);
+        // The list's fixed height: what the window has room for under the bell (tabs, title
+        // bar and footer take about 160 points), at most LIST_HEIGHT.
+        let tallest = (screen.bottom() - top - 160.0).clamp(LIST_MIN_HEIGHT, LIST_HEIGHT);
         let mut click = None;
         let inbox = &self.inbox;
         let shown = egui::Area::new(egui::Id::unique(LIST_ID))
@@ -377,24 +382,29 @@ fn list_body(ui: &mut egui::Ui, inbox: &Inbox, tallest: f32) -> Option<Click> {
                 });
             });
             ui.add_space(6.0);
-            ui.set_min_height(LIST_MIN_HEIGHT);
             if inbox.shown().next().is_none() {
                 let empty = if inbox.messages.is_empty() {
                     "No notifications"
                 } else {
                     "No unread notifications"
                 };
-                ui.centered_and_justified(|ui| {
-                    ui.label(RichText::new(empty).weak());
-                });
+                let size = vec2(ui.available_width(), tallest);
+                ui.allocate_ui_with_layout(
+                    size,
+                    Layout::centered_and_justified(egui::Direction::TopDown),
+                    |ui| {
+                        ui.set_min_size(size);
+                        ui.label(RichText::new(empty).weak());
+                    },
+                );
                 return;
             }
-            // Inside a floating area the scroll area would take only its least height; it
-            // gets its full height once it scrolls.
+            // Always the same height (the footer stays put); inside a floating area the
+            // scroll area would otherwise take only its least height.
             egui::ScrollArea::vertical()
                 .max_height(tallest)
                 .min_scrolled_height(tallest)
-                .auto_shrink([false, true])
+                .auto_shrink([false, false])
                 .show(ui, |ui| {
                     let now = Instant::now();
                     let mut first = true;
@@ -409,30 +419,29 @@ fn list_body(ui: &mut egui::Ui, inbox: &Inbox, tallest: f32) -> Option<Click> {
                     }
                 });
         });
-    if !inbox.messages.is_empty() {
-        ui.add(egui::Separator::default().spacing(0.0));
-        egui::Frame::new()
-            .inner_margin(egui::Margin::symmetric(14, 6))
-            .show(ui, |ui| {
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui
-                        .button("Clear all")
-                        .on_hover_text("Remove every notification")
-                        .clicked()
-                    {
-                        click = Some(Click::ClearAll);
-                    }
-                    let read = inbox.messages().any(|message| message.read);
-                    if ui
-                        .add_enabled(read, egui::Button::new("Clear read"))
-                        .on_hover_text("Remove the notifications already seen")
-                        .clicked()
-                    {
-                        click = Some(Click::ClearRead);
-                    }
-                });
+    // The footer is always there; its buttons are greyed out with nothing to clear.
+    ui.add(egui::Separator::default().spacing(0.0));
+    egui::Frame::new()
+        .inner_margin(egui::Margin::symmetric(14, 6))
+        .show(ui, |ui| {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if ui
+                    .add_enabled(!inbox.messages.is_empty(), egui::Button::new("Clear all"))
+                    .on_hover_text("Remove every notification")
+                    .clicked()
+                {
+                    click = Some(Click::ClearAll);
+                }
+                let read = inbox.messages().any(|message| message.read);
+                if ui
+                    .add_enabled(read, egui::Button::new("Clear read"))
+                    .on_hover_text("Remove the notifications already seen")
+                    .clicked()
+                {
+                    click = Some(Click::ClearRead);
+                }
             });
-    }
+        });
     click
 }
 

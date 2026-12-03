@@ -1251,6 +1251,7 @@ impl eframe::App for GuitarScoreApp {
             // The screen stays on while a song plays (or counts in), if asked for.
             let sounding = self.playback.state() == gscore_play::PlayState::Playing
                 || self.playback.count_in_pending();
+            let now = ctx.input(|input| input.time);
             wake_lock::keep_screen_on(self.settings.keep_screen_on && sounding, now);
         }
         // A file dropped on the window opens like File > Open (asking about unsaved work).

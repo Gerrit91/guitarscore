@@ -677,6 +677,11 @@ fn an_error_opens_the_messages_under_the_bell_and_stays_there() {
     harness.get_by_label("Notifications").click();
     harness.run();
     harness.get_by_label_contains("Something went wrong");
+    // Cleared, the window keeps its size and its footer, the buttons greyed out.
+    harness.get_by_label("Clear all").click();
+    harness.run();
+    harness.get_by_label("No notifications");
+    harness.snapshot("messages_empty");
 }
 
 #[test]
