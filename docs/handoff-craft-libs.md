@@ -43,11 +43,19 @@ and an entry in `docs/devlog.md`; read both before starting.
 | e8424ccc | Control connection file owner-only on Windows (`owner_only`) |
 | b551e684 | App log `gscore.log` (`craft-platform` `logs`) |
 | 0731e102 | `craft-quit` on macOS; the close check moved to `App::logic` |
+| e7f50c8d | Safe save, `save_json`, exports and the connection file through `craft-atomic` |
+| c11cc0d6 | GP7/TuxGuitar containers and the GP7 writer through `craft-zip` |
+| 62a19ec0 | Hostile-input sweeps through `craft-testkit`; `craft-xtask`'s SHA-256 |
+| dde57676 | Not craft-libs: ties across rests/bars, beat-selection loop, browser update check (moved here from the `fix/ties-rests-loop-browser-updates` worktree) |
 
-`cargo xtask ci` was green at e8424ccc. Workspace clippy was clean after each later commit.
-Windows and macOS clippy were clean with the `craft-quit` dependency added. The move to
-`logic` came after that cross-check; that code is the same on every platform. Run `xtask ci` once more before
-handing the branch over.
+`cargo xtask ci` was green at e8424ccc, and again at 62a19ec0 (the tip above). Workspace
+clippy is clean after each commit. Windows and macOS clippy were clean with the `craft-quit`
+dependency added; the later three commits were not cross-linted (this machine has no rustup
+and only the Linux and wasm standard libraries, so the Windows and macOS targets cannot be
+checked here). The platform-specific code added since is small: the connection file's Windows
+branch (`owner_only` stage + `craft_atomic::retry_rename`), the Unix chmod, and
+`craft-atomic`'s own crate (already used by `craft-settings`). Run the cross clippy and
+`xtask ci` once more before handing the branch over.
 
 **Not tried by the maintainer yet:** the new keys, the dialogs, the changed-on-disk question
 and "Like the system". On macOS and Windows nothing was run, only lint-checked (macOS
@@ -69,14 +77,21 @@ Open…, Save sheet, quit; the Windows token file).
   - It replaces our `download` (blob, anchor, revoke) and the rfd picker in `web.rs` and
     `tasks.rs` (wasm parts).
   - It adds a real save dialog in Chrome and Edge (File System Access API).
-  - **Blocked:** the app's browser build fails on `main`; the fix is on branch
-    `m27-marker-keys`. Do this after that branch is merged, and check it with the browser
-    build.
+  - **Unblocked on this branch:** the wasm build's failures (MIDI input, the M27 media
+    sync) are fixed by `dde57676`, which came from the `fix/ties-rests-loop-browser-updates`
+    worktree; `cargo xtask layers` compiles the wasm crates again. Check any change with
+    `cargo xtask web --smoke`.
+  - **New cost to decide first:** `craft-platform`'s `browser`/`browser_files` need
+    `craft-host` and `craft-i18n`, and the latter embeds ICU4X with CLDR data
+    (`data/numbers.postcard` and `dates.postcard`, about 1.2 MB in the crate, plus the ICU
+    crates) in the **wasm** build too. For a page whose load time matters, measure the
+    bundle before adopting; the save dialog is otherwise the one gain over our 30 lines of
+    blob/anchor download.
 - **Not used yet, optional:** `craft-dialogs`' `SaveFlow` and message boxes. Our in-app
   questions (`Dialog::Unsaved`, `Losses`, `ChangedOnDisk` in `app/files.rs`) already cover
   what they would.
-- **`TempDir`:** no production use (all our temporary folders are in tests). Fold it into
-  the `craft-testkit` step.
+- **`TempDir`:** no production use (all our temporary folders are in tests), so not
+  adopted with `craft-testkit`. Revisit if the plugin scanner or a recovery folder needs one.
 
 ### 2. Synthetic input and named controls in the automation channel
 
