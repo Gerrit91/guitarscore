@@ -9318,3 +9318,13 @@ test songs (`testdata/basic/*.mid`: 1 to 18 measures, up to 6 tracks with a drum
 unit tests with hand-built files (chords, whole notes, ties over the barline, 3/4, drums, a
 file without notes). Not yet: choosing the tuning or the quantization, pitch bends and
 controllers, lyrics, markers, and a notice for octave-shifted notes.
+
+## 2026-12-03 — M26: the browser save dialog, synthetic input, MIDI import; chain blocks looked at
+
+Three items of the accepted plan landed today after `craft-atomic` and `craft-zip` (each has
+its own entry above): the browser's real save dialog (`src/browser_save.rs`), `ui.click` /
+`ui.key` / `ui.drag` on the control channel, and MIDI import (`gscore-gp/src/io/smf.rs`).
+`craft-platform`'s browser files and `craft-audio-dsp`'s chain blocks were examined and not
+used as offered: the first wants the bytes at picker time and reads through rfd's panicking
+`read`; the second is block-based where our chain is per sample. Both reasons, and what to do
+instead, are in `docs/craft-libs.md` and `docs/handoff-craft-libs.md`.

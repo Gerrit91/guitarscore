@@ -46,9 +46,12 @@ and an entry in `docs/devlog.md`; read both before starting.
 | e7f50c8d | Safe save, `save_json`, exports and the connection file through `craft-atomic` |
 | c11cc0d6 | GP7/TuxGuitar containers and the GP7 writer through `craft-zip` |
 | 62a19ec0 | Hostile-input sweeps through `craft-testkit`; `craft-xtask`'s SHA-256 |
+| 14d4056d | A real save dialog in the browser (File System Access API) |
+| 7f082292 | Synthetic clicks, keys and drags on the control channel |
+| 9b360cfc | MIDI import with `craft-midi` |
 | dde57676 | Not craft-libs: ties across rests/bars, beat-selection loop, browser update check (moved here from the `fix/ties-rests-loop-browser-updates` worktree) |
 
-`cargo xtask ci` was green at e8424ccc, and again at 62a19ec0 (the tip above). Workspace
+`cargo xtask ci` was green at e8424ccc, at 62a19ec0 and at 9b360cfc (the tip above). Workspace
 clippy is clean after each commit. Windows and macOS clippy were clean with the `craft-quit`
 dependency added; the later three commits were not cross-linted (this machine has no rustup
 and only the Linux and wasm standard libraries, so the Windows and macOS targets cannot be
