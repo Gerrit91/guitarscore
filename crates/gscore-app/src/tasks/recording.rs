@@ -5,20 +5,16 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use super::{Event, Tasks, file_dialog, remember_path};
+use super::{Event, Tasks};
 
 impl Tasks {
     /// Shows the dialog for a recording to play along with, in the background.
     pub(crate) fn pick_recording(&mut self, ctx: &egui::Context) -> Result<(), String> {
-        let (base, last) = (self.dialog_base.clone(), Arc::clone(&self.last_dir));
-        self.spawn_dialog("recording dialog", ctx, move || {
-            let path = file_dialog(&base, &last, "Link a recording to play along with")
-                .add_filter("Audio", gscore_audio::RECORDING_EXTENSIONS)
-                .pick_file();
-            if let Some(path) = &path {
-                remember_path(&last, path);
-            }
-            Event::PickedRecording(path)
+        let dialog = craft_dialogs::FileDialog::open()
+            .title("Link a recording to play along with")
+            .filter("Audio", gscore_audio::RECORDING_EXTENSIONS);
+        self.ask(ctx, dialog, |paths| {
+            Event::PickedRecording(paths.into_iter().next())
         })
     }
 

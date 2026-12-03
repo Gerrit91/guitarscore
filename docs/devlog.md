@@ -9089,3 +9089,16 @@ so what it left out stays unbound), are imported once with `settings.json`. `gsc
 keymap --check` is gone (no keymap file is read any more); `gscore-cli keymap` lists the
 keys as this platform writes them. Tests that typed a fret as a bare text event now send the
 key press and its text, as a keyboard does.
+
+## 2026-12-03 — M26: file dialogs through craft-dialogs
+
+The thirteen native file and folder dialogs no longer run a blocking rfd dialog on a worker
+thread. `Tasks::ask` queues a `craft_dialogs::FileDialog` with a continuation that turns the
+chosen paths into the `Event` the job used to send; `show_dialogs` at the end of `ui` shows
+it on the main thread with the window as parent, and `poll` takes the answers. On macOS this
+is what Open… needed (rfd's dialogs must run on the main thread; a modal loop inside winit's
+handler can abort the app). A dialog that cannot be shown is reported as an error instead of
+looking like a Cancel. The tone file read and write after a pick now run on the main thread
+(they are capped at a few hundred KB). `spawn_dialog` and `Event::DialogFailed` are gone.
+rfd comes only through craft-dialogs (XDG portal backend, no GTK fallback). Checked with
+craft-dialogs' override in a unit test; not yet tried on Windows or macOS.

@@ -299,7 +299,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "parking_lot",
  "percent-encoding",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
  "wl-clipboard-rs",
  "x11rb",
 ]
@@ -1115,6 +1115,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "craft-appkit"
+version = "0.1.0"
+source = "git+https://github.com/storytold/craft-libs?rev=092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a#092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a"
+dependencies = [
+ "block2 0.6.2",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-core-graphics",
+ "objc2-foundation 0.3.2",
+]
+
+[[package]]
 name = "craft-atomic"
 version = "0.1.0"
 source = "git+https://github.com/storytold/craft-libs?rev=092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a#092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a"
@@ -1132,6 +1144,35 @@ dependencies = [
  "log",
  "symphonia",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "craft-dialogs"
+version = "0.1.0"
+source = "git+https://github.com/storytold/craft-libs?rev=092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a#092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a"
+dependencies = [
+ "block2 0.6.2",
+ "craft-appkit",
+ "craft-atomic",
+ "craft-host",
+ "craft-i18n",
+ "craft-platform",
+ "futures-lite",
+ "log",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "raw-window-handle",
+ "rfd",
+ "zbus",
+]
+
+[[package]]
+name = "craft-docpath"
+version = "0.1.0"
+source = "git+https://github.com/storytold/craft-libs?rev=092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a#092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a"
+dependencies = [
+ "serde",
 ]
 
 [[package]]
@@ -1195,6 +1236,21 @@ version = "0.1.0"
 source = "git+https://github.com/storytold/craft-libs?rev=092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a#092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a"
 dependencies = [
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "craft-platform"
+version = "0.1.0"
+source = "git+https://github.com/storytold/craft-libs?rev=092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a#092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a"
+dependencies = [
+ "craft-atomic",
+ "craft-docpath",
+ "craft-host",
+ "craft-i18n",
+ "log",
+ "serde",
+ "serde_json",
+ "web-time",
 ]
 
 [[package]]
@@ -1709,7 +1765,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2166,6 +2222,7 @@ dependencies = [
 name = "gscore-app"
 version = "0.4.0"
 dependencies = [
+ "craft-dialogs",
  "craft-settings",
  "crc32fast",
  "eframe",
@@ -4350,9 +4407,6 @@ dependencies = [
  "raw-window-handle",
  "wasm-bindgen",
  "wasm-bindgen-futures",
- "wayland-backend",
- "wayland-client",
- "wayland-protocols",
  "web-sys",
  "windows-sys 0.61.2",
 ]
@@ -4415,7 +4469,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -5043,7 +5097,7 @@ dependencies = [
  "getrandom 0.3.4",
  "once_cell",
  "rustix 1.1.6",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -5926,7 +5980,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

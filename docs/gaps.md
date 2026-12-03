@@ -151,8 +151,8 @@ so its ids can go stale when tracks are deleted.
     by name or from MIDI, not on the note just entered; MIDI input is desktop only (no Web
     MIDI), and a track played by a hardware MIDI out is monitored on the built-in
     synthesizer; no real-time recording against the metronome yet.
-13. **Platforms.** On macOS the file dialog must run on the main thread (rfd); it runs on
-    a background thread here, so Open… needs a change there. On Windows, egui turns
+13. **Platforms.** File dialogs run on the main thread through `craft-dialogs` since M26
+    (macOS Open… was broken before); not yet tried on a Mac. On Windows, egui turns
     Ctrl+Insert into Copy, so `insert_measure` needs another key. On Wayland the compositor
     may ignore a requested window position. The app snapshot tests need a GPU or software
     Vulkan. Releases are not signed (Gatekeeper, SmartScreen warnings). Opening a link

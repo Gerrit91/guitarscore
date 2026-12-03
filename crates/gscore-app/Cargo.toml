@@ -62,7 +62,12 @@ toml_edit = { version = "0.25", features = ["serde"] }
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 # The extra music fonts on the desktop only (the browser download stays small).
 gscore-layout = { path = "../gscore-layout", features = ["extra-music-fonts"] }
-rfd = "0.17"
+# Native file dialogs (M26): queued and shown at the end of the frame on the main thread
+# with the window as parent (macOS: a free-standing Open panel and a Save sheet, never a
+# modal loop inside winit's handler); a dialog that cannot be shown is an error, not a
+# Cancel. Brings rfd with the XDG portal. Maintainer approval 2026-12-03; the craft-libs
+# commit the other craft crates use.
+craft-dialogs = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a" }
 # The update check: one HTTPS request to GitHub's latest release (project decision
 # 2026-11-13). Blocking, run on a thread of its own; rustls (with ring) and Mozilla's root
 # certificates, no OpenSSL. No gzip: the answer is a few kilobytes.

@@ -1104,7 +1104,6 @@ impl eframe::App for GuitarScoreApp {
         #[cfg(not(target_arch = "wasm32"))]
         {
             use raw_window_handle::HasWindowHandle as _;
-            self.tasks.set_dialog_parent(&*frame);
             self.native_window = frame
                 .window_handle()
                 .ok()
@@ -1291,6 +1290,14 @@ impl eframe::App for GuitarScoreApp {
         if let Some(error) = journal_error {
             self.notice = Some(error);
         }
+        // A file dialog asked for this frame shows now, on the main thread, with the window
+        // as its parent (none in tests, which have no window).
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            use raw_window_handle::HasWindowHandle as _;
+            let window = frame.window_handle().is_ok().then_some(&*frame);
+            self.tasks.show_dialogs(window);
+        }
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -1329,9 +1336,8 @@ const DIALOG_LOCK_NOTE: &str =
 /// A native file dialog is a window of its own: while it is open, a sheet over the
 /// app takes clicks (its keys are skipped in `ui`) so nothing behind it changes, and a note
 /// near the bottom (where the dialog, centered on the app, does not cover it) says why.
-/// The dialog is the app window's child (`Tasks::set_dialog_parent`), so the desktop keeps
-/// it in front and hands it the keyboard when the app is clicked (rfd gives no handle to
-/// raise it ourselves).
+/// The dialog is the app window's child (`Tasks::show_dialogs`), so the desktop keeps it in
+/// front and hands it the keyboard when the app is clicked.
 #[cfg(not(target_arch = "wasm32"))]
 fn dialog_lock_sheet(ctx: &egui::Context) {
     let screen = ctx.content_rect();

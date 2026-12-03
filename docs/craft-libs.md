@@ -151,6 +151,13 @@ in place, `GUITARSCORE_CONFIG_DIR` for the whole settings folder (keymap and con
 included). craft-libs pinned at `092a2c6` for every crate (the same as `craft-audio`);
 ICU went down from 2.4 to 2.3 in the lockfile, the version `craft-i18n` pins.
 
+**Done:** `craft-dialogs` (2026-12-03, `crates/gscore-app/src/tasks.rs`): every native
+file and folder dialog is queued and shown at the end of the frame on the main thread with
+the window as parent; the answer becomes the same `Event` as before, so the app's handling
+did not change. A dialog that cannot be shown (no portal, a panic in rfd) is an error, no
+longer a Cancel. Our one-dialog lock stays. rfd is now only theirs (XDG portal, no GTK
+fallback). Not used yet: `SaveFlow` and message boxes.
+
 **Done:** `craft-keymap` (2026-12-03, `crates/gscore-edit/src/keymap.rs`, without its
 `egui` feature; `crates/gscore-app/src/keys.rs` reads egui's events into its `KeyInput`):
 chords in its text form (`Cmd+Z`, `Shift+G`), labels per platform (`⇧⌘Z` on macOS), the
