@@ -145,6 +145,12 @@ Accepted by the maintainer on 2026-12-03, all points. Order: `craft-settings` (w
 `craft-atomic`) first, then `craft-keymap`, then the rest. Agents and tests get a settings
 folder of their own.
 
+**Done:** `craft-settings` (2026-12-03, `crates/gscore-app/src/settings_file.rs`):
+`config.toml`, the old `settings.json` imported value by value on the first start and left
+in place, `GUITARSCORE_CONFIG_DIR` for the whole settings folder (keymap and connection file
+included). craft-libs pinned at `092a2c6` for every crate (the same as `craft-audio`);
+ICU went down from 2.4 to 2.3 in the lockfile, the version `craft-i18n` pins.
+
 M26 is not done yet. Its "done when" (an agent opens a song, plays bars 11–12 and gets the
 audio and a screenshot back) is met by steps 1–3. What it still lacks for daily use:
 

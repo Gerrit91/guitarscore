@@ -2941,11 +2941,7 @@ impl GuitarScoreApp {
     /// its name already) and, while the Sound chain window is open, plays on its track.
     /// Its impulse responses are kept in an `impulses` folder beside the settings file.
     pub fn import_tone_file(&mut self, bytes: &[u8]) {
-        let dir = self
-            .settings_path
-            .as_deref()
-            .and_then(std::path::Path::parent)
-            .map(|dir| dir.join("impulses"));
+        let dir = self.settings_store.dir().map(|dir| dir.join("impulses"));
         let imported = match crate::tone_file::read(bytes, dir.as_deref()) {
             Ok(imported) => imported,
             Err(error) => {

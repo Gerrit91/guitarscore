@@ -49,6 +49,14 @@ crc32fast = "1.5"
 # `Instant` that also works in a browser (`performance.now()`); on native it is the
 # standard library's.
 web-time = "1.1"
+# The settings file (M26): `config.toml` with per-value repair, a backup, a broken file
+# moved aside, read-only for a newer build, merges with another running instance, and
+# `GUITARSCORE_CONFIG_DIR` (empty: nothing read or written). No egui. Git only, pinned to
+# the same craft-libs commit as craft-audio. Maintainer approval 2026-12-03.
+craft-settings = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a" }
+# The old `settings.json` turned into a TOML document on import, so its values are repaired
+# one by one like `config.toml`'s (the version craft-settings uses).
+toml_edit = { version = "0.25", features = ["serde"] }
 
 # Native file dialogs (XDG desktop portal on Linux, no GTK).
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]

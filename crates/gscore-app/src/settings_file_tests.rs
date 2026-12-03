@@ -1,0 +1,157 @@
+use super::*;
+
+/// A folder of its own under the system's temporary folder, removed first.
+fn temp_dir(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+        "gscore-settings-file-{name}-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn open_in(dir: &std::path::Path) -> (SettingsStore, Option<String>) {
+    let (store, report) =
+        craft_settings::SettingsStore::open_with(options_at(Location::Dir(dir.into()), Some(dir)));
+    (store, report_text(&report))
+}
+
+#[test]
+fn every_setting_can_be_written_as_toml_and_read_back() {
+    // A field TOML cannot hold (a map with number keys, a null) would fail every save.
+    let settings = Settings {
+        recent_files: vec![PathBuf::from("/songs/ä song.gp")],
+        output_device: Some("Device".to_owned()),
+        update_checked_at: Some(1_764_000_000),
+        ..Settings::default()
+    };
+    let document = toml_edit::ser::to_document(&settings).expect("TOML");
+    let text = document.to_string();
+    let back: Settings = toml_edit::de::from_str(&text).expect("read back");
+    assert_eq!(back, settings);
+}
+
+#[test]
+fn the_old_settings_file_is_imported_value_by_value() {
+    let dir = temp_dir("import");
+    let mut old = serde_json::to_value(Settings {
+        zoom: 1.5,
+        recent_files: vec![PathBuf::from("/songs/a.gp")],
+        ..Settings::default()
+    })
+    .unwrap();
+    // One value that does not fit, and a null where `None` was written.
+    old["music_font"] = serde_json::json!(12);
+    old["soundfont_path"] = serde_json::Value::Null;
+    let legacy = dir.join(gscore_session::LEGACY_SETTINGS_FILE);
+    std::fs::write(&legacy, serde_json::to_vec(&old).unwrap()).unwrap();
+
+    let (mut store, problem) = open_in(&dir);
+    let settings = store.get().clone();
+    assert_eq!(settings.zoom, 1.5);
+    assert_eq!(settings.recent_files, vec![PathBuf::from("/songs/a.gp")]);
+    assert_eq!(settings.music_font, Settings::default().music_font);
+    assert!(
+        problem
+            .as_deref()
+            .is_some_and(|text| text.contains("music_font")),
+        "{problem:?}"
+    );
+    store.flush().unwrap();
+    // The new file is written; the old one stays for an older build.
+    assert!(dir.join(gscore_session::SETTINGS_FILE).is_file());
+    assert!(legacy.is_file());
+    // The next start reads `config.toml`.
+    let (store, problem) = open_in(&dir);
+    assert_eq!(store.get().zoom, 1.5);
+    assert_eq!(problem, None);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn an_old_file_that_is_not_json_is_not_imported() {
+    let dir = temp_dir("not-json");
+    std::fs::write(dir.join(gscore_session::LEGACY_SETTINGS_FILE), b"{ broken").unwrap();
+    let (store, _) = open_in(&dir);
+    assert_eq!(store.get(), &Settings::default());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_bad_value_resets_only_itself_and_a_broken_file_is_kept_aside() {
+    let dir = temp_dir("repair");
+    let path = dir.join(gscore_session::SETTINGS_FILE);
+    std::fs::write(
+        &path,
+        "schema_version = 1\nzoom = 1.25\nmusic_font = 7\nrecent_files = [\"/songs/b.gp\"]\n",
+    )
+    .unwrap();
+    let (store, problem) = open_in(&dir);
+    assert_eq!(store.get().zoom, 1.25);
+    assert_eq!(store.get().recent_files, vec![PathBuf::from("/songs/b.gp")]);
+    assert_eq!(store.get().music_font, Settings::default().music_font);
+    assert!(problem.is_some_and(|text| text.contains("music_font")));
+    drop(store);
+
+    std::fs::write(&path, "this is [ not toml").unwrap();
+    let (_store, problem) = open_in(&dir);
+    let problem = problem.expect("told");
+    assert!(problem.contains("kept as"), "{problem}");
+    let kept = std::fs::read_dir(&dir)
+        .unwrap()
+        .filter_map(Result::ok)
+        .any(|entry| {
+            entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with("config.broken-")
+        });
+    assert!(kept, "the damaged file is kept");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_file_from_a_newer_build_is_never_overwritten() {
+    let dir = temp_dir("newer");
+    let path = dir.join(gscore_session::SETTINGS_FILE);
+    let newer = "schema_version = 99\nzoom = 2.0\n";
+    std::fs::write(&path, newer).unwrap();
+    let (mut store, problem) = open_in(&dir);
+    assert!(problem.is_some_and(|text| text.contains("not be saved")));
+    store.update(|settings| settings.zoom = 0.5);
+    assert!(store.flush().is_err());
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), newer);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn saved_tones_from_two_instances_are_both_kept() {
+    let dir = temp_dir("merge");
+    let (mut first, _) = open_in(&dir);
+    first.flush().unwrap();
+    let (mut second, _) = open_in(&dir);
+    let preset = |name: &str| crate::settings::ChainPreset {
+        name: name.to_owned(),
+        kind: "electric".to_owned(),
+        sound: crate::settings::StringSound::default(),
+        chain: crate::chain_settings::ChainSetting::default(),
+        engine: String::new(),
+    };
+    first.update(|settings| settings.string_presets.push(preset("Mine")));
+    first.flush().unwrap();
+    second.update(|settings| settings.string_presets.push(preset("Theirs")));
+    second.flush().unwrap();
+    let (store, _) = open_in(&dir);
+    let names: Vec<&str> = store
+        .get()
+        .string_presets
+        .iter()
+        .map(|preset| preset.name.as_str())
+        .collect();
+    assert!(
+        names.contains(&"Mine") && names.contains(&"Theirs"),
+        "{names:?}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

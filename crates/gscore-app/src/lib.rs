@@ -19,6 +19,7 @@ mod playback;
 mod plugins;
 mod rse_sound;
 mod settings;
+mod settings_file;
 mod song_store;
 mod state;
 mod tasks;
@@ -58,6 +59,7 @@ pub use settings::{
     MAX_RECENT_FILES, MAX_SHAPE_PRESETS, NoteToolState, PresetTone, ReverbBus, Settings,
     ShapePreset, ShortcutSetting, WindowState,
 };
+pub use settings_file::{SettingsStore, open as open_settings};
 pub use state::{MeasureSelection, ScoreView, ThemeChoice, ViewState, ZOOM_RANGE};
 
 /// The app icon as a 256 px PNG (`packaging/guitarscore.svg` rendered): the window icon

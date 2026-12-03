@@ -259,10 +259,9 @@ pub struct GuitarScoreApp {
     master_chain_window: Option<master_chain_window::MasterChainWindow>,
     /// What the app remembers between runs.
     settings: Settings,
-    /// Where the settings are stored (`None` keeps them only in memory; a browser keeps
-    /// them in its own storage instead).
-    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-    settings_path: Option<PathBuf>,
+    /// The settings file (`config.toml`; in a browser, its storage), saved shortly after
+    /// a change and on exit. In memory only when the app was made without one (tests).
+    settings_store: crate::SettingsStore,
     /// Panel sizes, as last drawn, for the next run.
     panel_sizes: PanelSizes,
     /// The window's last position and size.
@@ -350,15 +349,17 @@ impl GuitarScoreApp {
     }
 
     /// A new app with the user's `settings` (theme, zoom, panels, recent files, autosave),
-    /// saved back to `settings_path` on exit; opens `file` in the background if given.
+    /// kept in `settings_store` (`None`: in memory only); opens `file` in the background if
+    /// given.
     pub fn with_settings(
         ctx: &egui::Context,
         file: Option<PathBuf>,
         keymap: Keymap,
         recovery_dir: Option<PathBuf>,
         mut settings: Settings,
-        settings_path: Option<PathBuf>,
+        settings_store: Option<crate::SettingsStore>,
     ) -> Self {
+        let settings_store = settings_store.unwrap_or_else(crate::settings_file::in_memory);
         crate::fonts::install(ctx);
         style::install(ctx);
         // egui's own Ctrl+-/Ctrl+=/Ctrl+0 zoom the whole interface, and part of them reached
@@ -459,7 +460,7 @@ impl GuitarScoreApp {
             chorus_bus_window: None,
             master_chain_window: None,
             settings,
-            settings_path,
+            settings_store,
             panel_sizes,
             last_window,
             pointer_held: false,
@@ -685,23 +686,28 @@ impl GuitarScoreApp {
 
     pub fn save_settings(&mut self) {
         let settings = self.settings();
-        #[cfg(target_arch = "wasm32")]
-        {
-            match gscore_session::save_web_json(gscore_session::WebKey::SETTINGS, &settings) {
-                Ok(()) => self.settings = settings,
-                Err(error) => self.notice = Some(error),
-            }
+        self.settings_store.set(settings.clone());
+        self.settings = settings;
+    }
+
+    /// Writes the settings once a change has settled (half a second), retrying a failed
+    /// save; takes in what another running instance saved meanwhile.
+    fn tick_settings(&mut self, ctx: &egui::Context) {
+        let tick = self.settings_store.tick(web_time::Instant::now());
+        if let craft_settings::SaveStatus::Failed(error) = &tick.status {
+            self.notice = Some(format!("The settings were not saved: {error}"));
         }
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            let Some(path) = self.settings_path.clone() else {
-                return;
-            };
-            if let Err(error) = gscore_session::save_json(&path, &settings) {
-                self.notice = Some(error);
-            } else {
-                self.settings = settings;
-            }
+        if let Some(deadline) = tick.next_deadline {
+            ctx.request_repaint_after(deadline.saturating_duration_since(web_time::Instant::now()));
+        }
+        for moved in self.settings_store.take_moved_aside() {
+            self.notice = Some(format!(
+                "The settings file was damaged; it was kept as {} and saved again.",
+                moved.display()
+            ));
+        }
+        if self.settings_store.take_merged_change() {
+            self.settings = self.settings_store.get().clone();
         }
     }
 
@@ -913,6 +919,9 @@ impl GuitarScoreApp {
     /// Saves the settings and closes the tabs (on the desktop, their recovery folders).
     fn finish_exit(&mut self) {
         self.save_settings();
+        if let Err(error) = self.settings_store.flush() {
+            eprintln!("guitarscore: the settings were not saved: {error}");
+        }
         // A normal exit (unsaved changes were asked about): the recovery folders go.
         for tab in self.tabs.drain(..) {
             tab.document.close(true);
@@ -1104,6 +1113,7 @@ impl eframe::App for GuitarScoreApp {
         }
         #[cfg(target_arch = "wasm32")]
         let _ = frame;
+        self.tick_settings(&ctx);
         // A notice starts its own lifetime, whether it replaces another or is new.
         let now = ctx.input(|input| input.time);
         if self.notice != self.notice_shown {

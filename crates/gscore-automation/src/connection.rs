@@ -1,7 +1,7 @@
 //! The file a running app leaves behind so tools can find the channel.
 //!
 //! Only `--control` asks the app to listen, and it writes this record to the user's config
-//! directory (next to `settings.json`) with mode 0600 on Unix. It holds the loopback
+//! directory (next to the settings, `config.toml`) with mode 0600 on Unix. It holds the loopback
 //! address, the token, the process id and the app version, so `gscore-cli mcp` and tests
 //! need no arguments. The file is removed when the app exits; a stale one is detected by
 //! the pid (best effort) or by the connection failing.

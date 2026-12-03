@@ -18,9 +18,9 @@ mod save;
 mod web;
 
 pub use config::{
-    CONTROL_FILE, KEYMAP_FILE, LoadedJson, LoadedKeymap, SETTINGS_FILE, default_config_dir,
-    default_control_path, default_settings_path, load_json, load_keymap, load_user_keymap,
-    save_json,
+    APP_ID, CONTROL_FILE, KEYMAP_FILE, LEGACY_SETTINGS_FILE, LEGACY_WEB_SETTINGS_KEY, LoadedJson,
+    LoadedKeymap, SETTINGS_FILE, default_config_dir, default_control_path, load_json, load_keymap,
+    load_user_keymap, save_json,
 };
 pub use crash_report::{default_crash_dir, install_panic_hook};
 pub use export::{ExportReport, export, export_bytes};

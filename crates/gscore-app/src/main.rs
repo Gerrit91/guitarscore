@@ -49,17 +49,10 @@ fn main() -> ExitCode {
         None => None,
     };
     // What the app remembers between runs: theme, zoom, panels, window, recent files,
-    // keymap file and autosave interval.
-    let settings_path = gscore_session::default_settings_path();
-    let loaded_settings = match settings_path.as_deref() {
-        Some(path) => gscore_session::load_json(path),
-        None => gscore_session::LoadedJson {
-            value: Settings::default(),
-            path: None,
-            problem: None,
-        },
-    };
-    let mut settings = loaded_settings.value;
+    // keymap file and autosave interval (`config.toml`; a value that does not fit is reset
+    // alone, a broken file kept aside).
+    let (settings_store, settings_problem) = gscore_app::open_settings();
+    let mut settings: Settings = settings_store.get().clone();
     settings.sanitize();
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("GuitarScore")
@@ -90,8 +83,6 @@ fn main() -> ExitCode {
         viewport,
         ..eframe::NativeOptions::default()
     };
-    let settings_problem = loaded_settings.problem;
-    let settings_path_for_app = settings_path.clone();
     let automation_connection = automation
         .as_ref()
         .and_then(|automation| automation.connection_path.clone());
@@ -126,7 +117,7 @@ fn main() -> ExitCode {
                 loaded.keymap,
                 recovery,
                 settings,
-                settings_path_for_app,
+                Some(settings_store),
             );
             // Asks once whether to look for updates daily (nothing is sent before a yes).
             app.enable_automatic_update_check();

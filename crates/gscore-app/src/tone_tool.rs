@@ -116,7 +116,8 @@ Commands:
       and description, known kinds) and list the impulse responses it still points at.
 
 Options common to every command:
-  --settings FILE   the settings.json to read (default: the app's config file)
+  --settings FILE   the settings file to read, config.toml or an old settings.json
+                    (default: the app's)
   --file FILE       the tone library to edit (default: crates/gscore-app/data/tones.json)";
 
 /// The largest settings or library file the tool reads (far above a real one).
@@ -267,12 +268,21 @@ fn parse_program(text: &str) -> Result<u8, String> {
     Ok(program)
 }
 
+/// The settings file: `explicit`, else the app's `config.toml`, else (the app has not run
+/// since settings moved there) its old `settings.json`.
 fn settings_path(explicit: Option<&Path>) -> Result<PathBuf, String> {
     if let Some(path) = explicit {
         return Ok(path.to_path_buf());
     }
-    gscore_session::default_settings_path()
-        .ok_or_else(|| "cannot find the settings directory; pass `--settings FILE`".to_owned())
+    let dir = gscore_session::default_config_dir()
+        .ok_or_else(|| "cannot find the settings directory; pass `--settings FILE`".to_owned())?;
+    let current = dir.join(gscore_session::SETTINGS_FILE);
+    let legacy = dir.join(gscore_session::LEGACY_SETTINGS_FILE);
+    Ok(if !current.exists() && legacy.exists() {
+        legacy
+    } else {
+        current
+    })
 }
 
 fn tones_path(explicit: Option<&Path>) -> PathBuf {
@@ -295,10 +305,21 @@ fn read_text(path: &Path, max: u64) -> Result<String, String> {
         .map_err(|error| format!("cannot read {}: {error}", path.display()))
 }
 
+/// Reads a settings file: `config.toml` (a value that does not fit reads as its default,
+/// as in the app), or an old `settings.json`.
 fn load_settings(path: &Path) -> Result<Settings, String> {
     let text = read_text(path, MAX_FILE_BYTES)?;
-    serde_json::from_str(&text)
-        .map_err(|error| format!("{} is not a valid settings file: {error}", path.display()))
+    let invalid = |error: &dyn std::fmt::Display| {
+        format!("{} is not a valid settings file: {error}", path.display())
+    };
+    if path
+        .extension()
+        .is_some_and(|extension| extension == "json")
+    {
+        return serde_json::from_str(&text).map_err(|error| invalid(&error));
+    }
+    let document: craft_settings::DocumentMut = text.parse().map_err(|error| invalid(&error))?;
+    Ok(craft_settings::document::deserialize_sections::<Settings>(&document).0)
 }
 
 fn load_library(path: &Path) -> Result<ToneLibraryFile, String> {

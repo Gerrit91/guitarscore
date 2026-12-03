@@ -21,9 +21,16 @@ free port). `--control-token TOKEN` sets the shared secret (or `GSCORE_CONTROL_T
 without one the app generates 128 random bits. `--control-file FILE` moves the connection
 file. On exit the app removes the file.
 
-The app writes the connection file next to `settings.json` (XDG config dir on Linux,
-`Application Support` on macOS, `%APPDATA%` on Windows) with mode **0600** on Unix. Tools
-read it to find the port and token; a file another user can read is refused.
+The app writes the connection file next to its settings (`config.toml`: XDG config dir
+on Linux, `Application Support` on macOS, `%APPDATA%` on Windows) with mode **0600** on
+Unix. Tools read it to find the port and token; a file another user can read is refused.
+
+**An agent's own settings.** `GUITARSCORE_CONFIG_DIR=<folder>` gives the app (and
+`gscore-cli control`/`mcp`, which find the connection file the same way) a settings folder
+of its own, so an agent driving the app never changes the user's settings (recent files,
+window, tones). Set but empty, nothing is read or written at all; the connection file then
+needs `--control-file`. Crash reports and the recovery journal still go to their usual
+folders.
 
 Security, in short: loopback only (a connection file with a non-loopback address is
 refused), a token compared in constant time, one connection = one token handshake, at most

@@ -9046,3 +9046,22 @@ crates.io egui; `craft-dialogs` + `craft-platform` cost about 25 new crates (ICU
 before Save, owner-only token file on Windows), synthetic input and named controls in our
 own channel, `craft-print` once printing is scheduled. Not tried: GuitarScore on the fork.
 No dependency added.
+
+## 2026-12-03 — M26: settings in `config.toml` through craft-settings
+
+The settings file is `config.toml`, kept by `craft-settings` (`settings_file.rs`). Before,
+one value that did not fit (or a typo) loaded all defaults, and the next save wrote them over
+the user's file; an older build dropped the keys a newer one had written. Now a bad value is
+reset alone and reported, a damaged file is moved aside (`config.broken-<time>.toml`) and
+`config.toml.bak` keeps the previous version, a file from a newer build opens read-only,
+unknown keys and comments survive, two instances merge (recent files as a recent list, saved
+tones and shapes by name, the window and open tabs whole), saves are debounced and retried.
+`GUITARSCORE_CONFIG_DIR` moves the whole settings folder (keymap and connection file too);
+empty keeps everything in memory. The browser keeps `config.toml` in `localStorage`.
+
+The old `settings.json` is imported on the first start, value by value (turned into a TOML
+document so the same repair applies), and left in place. Checked on a copy of a real
+206 KB settings file: imported with no value reset, read back equal, 123 KB of TOML;
+`tones list` reads either file. Lockfile: ICU 2.4 → 2.3 (`craft-i18n` pins `~2.3`; `idna`
+accepts it). Not checked here: the browser build of the app (it fails on `main` for reasons
+fixed on `m27-marker-keys`); `gscore-session` builds for wasm.

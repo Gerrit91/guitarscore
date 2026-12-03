@@ -13,6 +13,10 @@ gscore-edit = { path = "../gscore-edit" }
 gscore-version = { path = "../gscore-version" }
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.149"
+# Where the settings folder is (M26): the same rules as the app's settings store
+# (`GUITARSCORE_CONFIG_DIR`, a portable marker, the platform folder), so the keymap and
+# the control file follow it. Maintainer approval 2026-12-03.
+craft-settings = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a" }
 
 # Settings and the recovery journal live in the browser's storage instead of files.
 [target.'cfg(target_arch = "wasm32")'.dependencies]

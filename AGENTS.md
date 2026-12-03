@@ -494,7 +494,9 @@ commands. Details of every step are in `docs/devlog.md`; known shortfalls in
     patch in too. Open (maintainer): adopt `craft-dialogs` + `craft-platform` (no egui;
     main-thread dialogs for macOS, "changed on disk" before Save, owner-only token file on
     Windows), synthetic input and named controls in our channel, and whether to move to
-    the fork.
+    the fork. Accepted 2026-12-03 (all points, settings first, then keymap; MIDI import
+    added). `craft-settings` done: `config.toml`, imported from `settings.json`,
+    `GUITARSCORE_CONFIG_DIR`.
 
 - **M27: Play along with a recording or a video** (maintainer, 2026-11-29; written down, not
   scheduled). Align the tab's playback to an audio file or a YouTube video, as alphaTab
