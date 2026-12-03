@@ -1,6 +1,8 @@
 //! The formats the File › Export menu offers: a printed score (PDF), a Standard MIDI File,
-//! and the Guitar Pro formats an existing song can be converted to.
+//! the song rendered to audio (WAV, FLAC, MP3, Ogg Vorbis, M4A), and the Guitar Pro formats
+//! an existing song can be converted to.
 
+use gscore_audio::AudioFileFormat;
 use gscore_session::FileFormat;
 
 /// One entry of the Export menu.
@@ -10,8 +12,8 @@ pub(crate) enum ExportFormat {
     Pdf,
     /// A Standard MIDI File of every track.
     Midi,
-    /// The song rendered to audio with the SoundFont.
-    Wav,
+    /// The song rendered to audio, in one of the audio file formats.
+    Audio(AudioFileFormat),
     /// Guitar Pro 7+.
     Gp,
     /// Guitar Pro 6 (`.gpx`).
@@ -25,11 +27,15 @@ pub(crate) enum ExportFormat {
 }
 
 impl ExportFormat {
-    /// Every entry, in menu order.
-    pub(crate) const ALL: [ExportFormat; 8] = [
+    /// Every entry, in menu order (the audio formats form a submenu where the first is).
+    pub(crate) const ALL: [ExportFormat; 12] = [
         ExportFormat::Pdf,
         ExportFormat::Midi,
-        ExportFormat::Wav,
+        ExportFormat::Audio(AudioFileFormat::Wav),
+        ExportFormat::Audio(AudioFileFormat::Flac),
+        ExportFormat::Audio(AudioFileFormat::Mp3),
+        ExportFormat::Audio(AudioFileFormat::Ogg),
+        ExportFormat::Audio(AudioFileFormat::M4a),
         ExportFormat::Gp,
         ExportFormat::Gpx,
         ExportFormat::Gp5,
@@ -41,7 +47,7 @@ impl ExportFormat {
     /// SoundFont and the engine live in the audio worklet, and an offline render would
     /// hold the page).
     pub(crate) fn available(self) -> bool {
-        !(cfg!(target_arch = "wasm32") && self == ExportFormat::Wav)
+        !(cfg!(target_arch = "wasm32") && matches!(self, ExportFormat::Audio(_)))
     }
 
     /// What the menu and the dialog title call it.
@@ -49,7 +55,11 @@ impl ExportFormat {
         match self {
             ExportFormat::Pdf => "PDF (printed score)",
             ExportFormat::Midi => "MIDI (.mid)",
-            ExportFormat::Wav => "Audio (WAV)",
+            ExportFormat::Audio(AudioFileFormat::Wav) => "Audio (WAV)",
+            ExportFormat::Audio(AudioFileFormat::Flac) => "Audio (FLAC, lossless)",
+            ExportFormat::Audio(AudioFileFormat::Mp3) => "Audio (MP3)",
+            ExportFormat::Audio(AudioFileFormat::Ogg) => "Audio (Ogg Vorbis)",
+            ExportFormat::Audio(AudioFileFormat::M4a) => "Audio (M4A, AAC)",
             ExportFormat::Gp => "Guitar Pro 7 (.gp)",
             ExportFormat::Gpx => "Guitar Pro 6 (.gpx)",
             ExportFormat::Gp5 => "Guitar Pro 5 (.gp5)",
@@ -58,12 +68,24 @@ impl ExportFormat {
         }
     }
 
+    /// What a submenu entry calls it: an audio format without the "Audio" its menu says.
+    pub(crate) fn short_label(self) -> &'static str {
+        match self {
+            ExportFormat::Audio(AudioFileFormat::Wav) => "WAV",
+            ExportFormat::Audio(AudioFileFormat::Flac) => "FLAC (lossless)",
+            ExportFormat::Audio(AudioFileFormat::Mp3) => "MP3",
+            ExportFormat::Audio(AudioFileFormat::Ogg) => "Ogg Vorbis",
+            ExportFormat::Audio(AudioFileFormat::M4a) => "M4A (AAC)",
+            other => other.label(),
+        }
+    }
+
     /// The file name extension (without the dot).
     pub(crate) fn extension(self) -> &'static str {
         match self {
             ExportFormat::Pdf => "pdf",
             ExportFormat::Midi => "mid",
-            ExportFormat::Wav => "wav",
+            ExportFormat::Audio(audio) => audio.extension(),
             ExportFormat::Gp => "gp",
             ExportFormat::Gpx => "gpx",
             ExportFormat::Gp5 => "gp5",
@@ -75,7 +97,7 @@ impl ExportFormat {
     /// The Guitar Pro format, for the score formats.
     pub(crate) fn score_format(self) -> Option<FileFormat> {
         match self {
-            ExportFormat::Pdf | ExportFormat::Midi | ExportFormat::Wav => None,
+            ExportFormat::Pdf | ExportFormat::Midi | ExportFormat::Audio(_) => None,
             ExportFormat::Gp => Some(FileFormat::Gp),
             ExportFormat::Gpx => Some(FileFormat::Gpx),
             ExportFormat::Gp5 => Some(FileFormat::Gp5),
@@ -90,7 +112,7 @@ impl ExportFormat {
         match self {
             ExportFormat::Pdf
             | ExportFormat::Midi
-            | ExportFormat::Wav
+            | ExportFormat::Audio(_)
             | ExportFormat::Gp
             | ExportFormat::Gpx => None,
             ExportFormat::Gp5 | ExportFormat::Gp4 | ExportFormat::Gp3 => Some(
@@ -115,7 +137,7 @@ mod tests {
                 format.score_format().is_some(),
                 !matches!(
                     format,
-                    ExportFormat::Pdf | ExportFormat::Midi | ExportFormat::Wav
+                    ExportFormat::Pdf | ExportFormat::Midi | ExportFormat::Audio(_)
                 )
             );
         }

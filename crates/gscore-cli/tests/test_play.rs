@@ -64,8 +64,22 @@ fn a_wav_export_writes_a_riff_file_and_needs_a_soundfont() {
     assert_eq!(bytes.get(8..12), Some(&b"WAVE"[..]));
     assert!(bytes.len() > 44);
 
-    // A file that is not a .wav is refused, and a missing SoundFont is reported.
-    let wrong = dir.join("song.mp3");
+    // Other extensions name other formats: a FLAC file.
+    let flac = dir.join("song.flac");
+    let out = gscore_cli::run_cli([
+        OsString::from("wav"),
+        testdata("basic/note_lengths.gp").into_os_string(),
+        "--output".into(),
+        flac.clone().into_os_string(),
+        "--soundfont".into(),
+        dir.join("sine.sf2").into_os_string(),
+    ])
+    .unwrap();
+    assert!(out.contains("song.flac"), "{out}");
+    assert_eq!(std::fs::read(&flac).unwrap().get(0..4), Some(&b"fLaC"[..]));
+
+    // A file that is not an audio format is refused.
+    let wrong = dir.join("song.txt");
     let error = gscore_cli::run_cli([
         OsString::from("wav"),
         testdata("basic/note_lengths.gp").into_os_string(),

@@ -25,6 +25,9 @@ pub struct Song {
     /// model. It has no field in the Guitar Pro format and is saved in the song's notes;
     /// `None` when the song brings none and follows the program's own settings.
     sound_state: Option<String>,
+    /// GuitarScore's own recording/video source and sync points, opaque to the model and
+    /// saved in the song's GuitarScore notes block, separately from the mixer's state.
+    pub(crate) media_state: Option<String>,
     /// GuitarScore's score views, tracks by their key (see [`crate::score_views`]).
     pub(crate) score_views: Vec<crate::score_views::StoredView>,
 }
@@ -52,6 +55,7 @@ impl Song {
             stamps,
             transpose_active,
             sound_state: None,
+            media_state: None,
             score_views: Vec::new(),
         };
         validate::check(&song)?;

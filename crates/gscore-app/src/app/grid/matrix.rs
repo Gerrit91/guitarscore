@@ -2,8 +2,11 @@
 //! repeats and alternative endings, and one row of squares per track. Clicking puts the
 //! cursor on a bar's first beat; dragging selects measures; the playing measure is highlighted.
 
-use egui::{Align2, FontId, Rect, Response, Sense, Stroke, pos2, vec2};
+use std::sync::Arc;
 
+use egui::{Align2, Color32, FontId, Rect, Response, Sense, Stroke, pos2, vec2};
+
+use crate::app::media_strip::{MasterWave, draw_span_peaks};
 use crate::app::style;
 use crate::document::GridData;
 use crate::state::MeasureSelection;
@@ -18,8 +21,8 @@ const GRID_LINE_WIDTH: f32 = 1.0;
 /// How strongly the playing measure is tinted in the score's playing cursor color.
 const PLAYING_ALPHA: f32 = 0.25;
 
-/// The measure ruler above the tracks: measure numbers, and the sections below them (the
-/// repeats and alternative endings are in the master row). It stays at the top while the tracks scroll under it, and follows
+/// The measure ruler above the tracks: measure numbers with the repeats and alternative
+/// endings, and the sections below them (the master row shows a linked recording). It stays at the top while the tracks scroll under it, and follows
 /// the matrix sideways by `scroll_x`, and is as wide as the measures the matrix shows
 /// (`width`, when known), so it ends where the matrix's vertical scroll bar starts.
 pub(super) fn ruler(
@@ -81,16 +84,80 @@ pub(super) fn ruler(
             );
         }
     }
+    // The measure numbers, and the repeats on their line: a start sign before the number and an ending's number after it, an end
+    // sign (and how often) at the right; what has no room is left out.
     let number_font = FontId::monospace(9.0);
     for measure in first..last {
-        if measure % 4 == 0 || view.measure_count <= 64 {
-            painter.text(
-                pos2(x_of(measure) + 2.0, rect.top() + 2.0),
-                Align2::LEFT_TOP,
-                (measure.saturating_add(1)).to_string(),
-                number_font.clone(),
-                visuals.weak_text_color(),
+        let repeat = grid.repeats.get(measure).copied().unwrap_or_default();
+        let top = rect.top() + 2.0;
+        // The repeat signs as in notation, small, on the bar's edges: a thick line and two
+        // dots inside the bar.
+        let sign = |edge: f32, inward: f32| {
+            let (low, high) = (rect.top() + 1.0, rect.top() + NUMBERS_HEIGHT - 1.0);
+            painter.line_segment(
+                [
+                    pos2(edge + inward * 1.5, low),
+                    pos2(edge + inward * 1.5, high),
+                ],
+                Stroke::new(1.5, visuals.text_color()),
             );
+            let middle = (low + high) / 2.0;
+            for y in [middle - 2.5, middle + 2.5] {
+                painter.circle_filled(pos2(edge + inward * 4.5, y), 1.0, visuals.text_color());
+            }
+        };
+        let (column_left, column_right) = (x_of(measure), x_of(measure) + mw);
+        let mut from = column_left + 2.0;
+        let mut to = column_right - 2.0;
+        if repeat.start {
+            sign(column_left, 1.0);
+            from += 6.0;
+        }
+        if let Some(times) = repeat.end_repeats {
+            sign(column_right, -1.0);
+            to -= 6.0;
+            if times > 1 {
+                let galley = painter.layout_no_wrap(
+                    format!("\u{00d7}{times}"),
+                    FontId::proportional(8.0),
+                    visuals.weak_text_color(),
+                );
+                if to - galley.size().x >= from {
+                    to -= galley.size().x;
+                    painter.galley(pos2(to, top), galley, Color32::PLACEHOLDER);
+                    to -= 2.0;
+                }
+            }
+        }
+        // The number and an ending (in the strong color, a little apart, so "9" and "2."
+        // do not read "92."); when both do not fit, the ending wins (the bars around are
+        // numbered).
+        let galley =
+            |text: String, color: Color32| painter.layout_no_wrap(text, number_font.clone(), color);
+        let number = (measure % 4 == 0 || view.measure_count <= 64).then(|| {
+            galley(
+                measure.saturating_add(1).to_string(),
+                visuals.weak_text_color(),
+            )
+        });
+        let ending = (repeat.endings != 0)
+            .then(|| galley(ending_label(repeat.endings), visuals.text_color()));
+        let size =
+            |part: &Option<Arc<egui::Galley>>| part.as_ref().map_or(0.0, |p| p.size().x + 3.0);
+        let free = to - from + 3.0;
+        let (number, ending) = if size(&number) + size(&ending) <= free {
+            (number, ending)
+        } else if size(&ending) <= free && ending.is_some() {
+            (None, ending)
+        } else if size(&number) <= free {
+            (number, None)
+        } else {
+            (None, None)
+        };
+        for part in [number, ending].into_iter().flatten() {
+            let advance = part.size().x + 3.0;
+            painter.galley(pos2(from, top), part, Color32::PLACEHOLDER);
+            from += advance;
         }
     }
     let band = Rect::from_min_max(pos2(rect.left(), rect.top() + NUMBERS_HEIGHT), rect.max);
@@ -330,6 +397,7 @@ fn sections(
 /// above it is drawn by [`ruler`], which stays while these rows scroll.
 pub(super) fn matrix(
     ui: &mut egui::Ui,
+    wave: Option<&MasterWave>,
     rows: &[TrackRow],
     grid: &GridData,
     view: GridView,
@@ -503,52 +571,25 @@ pub(super) fn matrix(
         );
     }
 
-    // Repeats and alternative endings in the master row, below every track: an ending's
-    // number at the top, the repeat signs at the bottom.
-    let master_top = rect.top() + rows.len() as f32 * ROW_HEIGHT;
-    let sign_font = FontId::monospace(9.0);
-    for measure in first_measure..last_measure {
-        let Some(repeat) = grid.repeats.get(measure) else {
-            continue;
-        };
-        let x = rect.left() + measure as f32 * mw;
-        let bottom = master_top + ROW_HEIGHT - 3.0;
-        if repeat.start {
-            painter.text(
-                pos2(x + 2.0, bottom),
-                Align2::LEFT_BOTTOM,
-                "|:",
-                sign_font.clone(),
-                visuals.text_color(),
-            );
-        }
-        if let Some(times) = repeat.end_repeats {
-            painter.text(
-                pos2(x + mw - 2.0, bottom),
-                Align2::RIGHT_BOTTOM,
-                ":|",
-                sign_font.clone(),
-                visuals.text_color(),
-            );
-            if times > 1 {
-                painter.text(
-                    pos2(x + mw - 2.0, master_top + 2.0),
-                    Align2::RIGHT_TOP,
-                    format!("\u{00d7}{times}"),
-                    FontId::proportional(8.0),
-                    visuals.weak_text_color(),
-                );
-            }
-        }
-        if repeat.endings != 0 {
-            painter.text(
-                pos2(x + 2.0, master_top + 2.0),
-                Align2::LEFT_TOP,
-                ending_label(repeat.endings),
-                sign_font.clone(),
-                visuals.weak_text_color(),
-            );
-        }
+    // The linked recording in the master row, below every track: each bar's first pass of
+    // it in the bar's column.
+    if let Some(wave) = wave {
+        let master = Rect::from_min_max(
+            pos2(rect.left(), rect.top() + rows.len() as f32 * ROW_HEIGHT),
+            pos2(
+                rect.right(),
+                rect.top() + (rows.len() as f32 + 1.0) * ROW_HEIGHT,
+            ),
+        );
+        master_wave(
+            &painter,
+            master,
+            shown,
+            wave,
+            mw,
+            (first_measure, last_measure),
+            ui,
+        );
     }
 
     let cell = pointer_cell(&response, rect, view.measure_count, rows.len(), view.zoom);
@@ -710,6 +751,59 @@ fn ending_label(bits: u8) -> String {
         .map(|bit| format!("{}.", bit.saturating_add(1)))
         .collect();
     labels.join(", ")
+}
+
+/// The recording in the master row (`master`): every shown bar's first pass squeezed into
+/// its column, a faint line between bars, the sync points as lines and the position (the
+/// playhead, or stopped the cursor) as a white line.
+fn master_wave(
+    painter: &egui::Painter,
+    master: Rect,
+    shown: Rect,
+    wave: &MasterWave,
+    mw: f32,
+    (first, last): (usize, usize),
+    ui: &egui::Ui,
+) {
+    let tokens = style::tokens(ui);
+    let x_of = |measure: usize, share: f32| master.left() + (measure as f32 + share) * mw;
+    for measure in first..last {
+        let column = Rect::from_min_max(
+            pos2(x_of(measure, 0.0), master.top() + 1.0),
+            pos2(x_of(measure, 1.0), master.bottom() - 1.0),
+        );
+        if let Some(Some(span)) = wave.bars.get(measure) {
+            draw_span_peaks(
+                painter,
+                column,
+                shown,
+                &wave.recording,
+                *span,
+                Color32::from_rgb(0x9C, 0xA3, 0xAE),
+            );
+        }
+    }
+    let faint = Stroke::new(1.0, Color32::from_white_alpha(14));
+    for measure in first..=last {
+        let x = x_of(measure, 0.0);
+        painter.line_segment([pos2(x, master.top()), pos2(x, master.bottom())], faint);
+    }
+    let marker = Stroke::new(1.5, tokens.accent);
+    for &(measure, share) in &wave.markers {
+        if (first..last).contains(&measure) {
+            let x = x_of(measure, share);
+            painter.line_segment([pos2(x, master.top()), pos2(x, master.bottom())], marker);
+        }
+    }
+    if let Some((measure, share)) = wave.position
+        && (first..last).contains(&measure)
+    {
+        let x = x_of(measure, share);
+        painter.line_segment(
+            [pos2(x, master.top()), pos2(x, master.bottom())],
+            Stroke::new(2.0, tokens.text),
+        );
+    }
 }
 
 /// The column rectangle of `measure`.

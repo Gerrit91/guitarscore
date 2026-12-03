@@ -1,0 +1,555 @@
+//! The sync strip (M27): a song that links a recording shows it above the song grid, with
+//! the waveform, the score's bars, the sync points and the playhead.
+
+#![allow(
+    clippy::panic,
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::arithmetic_side_effects,
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    clippy::indexing_slicing
+)]
+#![allow(unused_crate_dependencies)]
+
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable;
+use gscore_app::GuitarScoreApp;
+use gscore_edit::Command;
+
+mod common;
+
+/// Twenty seconds of mono 16-bit WAV at 22.05 kHz: a decaying low tone on every half
+/// second, louder on every second (a beat and its downbeats, synthetic).
+fn beats_wav(path: &Path) {
+    let rate = 22_050_u32;
+    let samples: Vec<i16> = (0..rate * 20)
+        .map(|i| {
+            let t = f64::from(i) / f64::from(rate);
+            let beat = t % 0.5;
+            let loud = if (t % 2.0) < 0.5 { 0.8 } else { 0.45 };
+            let level = loud * (-beat * 9.0).exp();
+            (level * (t * 2.0 * std::f64::consts::PI * 110.0).sin() * 32_000.0) as i16
+        })
+        .collect();
+    mono_wav(path, rate, &samples);
+}
+
+/// Writes `samples` as a mono 16-bit WAV file.
+fn mono_wav(path: &Path, rate: u32, samples: &[i16]) {
+    let data: Vec<u8> = samples.iter().flat_map(|s| s.to_le_bytes()).collect();
+    let mut out = Vec::new();
+    out.extend(b"RIFF");
+    out.extend((36 + data.len() as u32).to_le_bytes());
+    out.extend(b"WAVEfmt ");
+    out.extend(16_u32.to_le_bytes());
+    out.extend(1_u16.to_le_bytes());
+    out.extend(1_u16.to_le_bytes());
+    out.extend(rate.to_le_bytes());
+    out.extend((rate * 2).to_le_bytes());
+    out.extend(2_u16.to_le_bytes());
+    out.extend(16_u16.to_le_bytes());
+    out.extend(b"data");
+    out.extend((data.len() as u32).to_le_bytes());
+    out.extend(data);
+    std::fs::write(path, out).unwrap();
+}
+
+/// `note_lengths.gp` linked to a generated recording, bar 1 pinned at 0.5 s and bar 5 at
+/// 8.5 s, decoded and shown.
+fn linked(gpu: bool) -> (Harness<'static, GuitarScoreApp>, PathBuf) {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let dir = std::env::temp_dir().join(format!(
+        "gscore-media-strip-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let wav = dir.join("take.wav");
+    beats_wav(&wav);
+    let file =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../testdata/basic/note_lengths.gp");
+    let builder = Harness::builder().with_size(egui::vec2(1100.0, 720.0));
+    let builder = if gpu { builder.wgpu() } else { builder };
+    let mut harness = builder.build_eframe(|cc| GuitarScoreApp::new(&cc.egui_ctx, Some(file)));
+    let settle = |harness: &mut Harness<'static, GuitarScoreApp>| {
+        let started = Instant::now();
+        harness.run();
+        while harness.state().is_busy() {
+            assert!(started.elapsed() < Duration::from_secs(30), "timed out");
+            harness.step();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        harness.run();
+    };
+    settle(&mut harness);
+    let state = serde_json::json!({
+        "source": {"kind": "local", "path": wav.to_string_lossy(), "name": "take.wav"},
+        "points": [
+            {"measure": 0, "media_micros": 500_000},
+            {"measure": 4, "media_micros": 8_500_000},
+        ],
+    });
+    harness
+        .state_mut()
+        .document_mut()
+        .expect("a document")
+        .editor_mut()
+        .execute_command(Command::SetSongMedia {
+            state: Some(state.to_string()),
+        })
+        .expect("media is set");
+    settle(&mut harness);
+    (harness, dir)
+}
+
+#[test]
+fn steady_tempo_is_kept_with_the_song() {
+    let (mut harness, _dir) = linked(false);
+    let media = |harness: &Harness<'_, GuitarScoreApp>| {
+        harness
+            .state()
+            .document()
+            .unwrap()
+            .song()
+            .media_state()
+            .unwrap()
+            .to_owned()
+    };
+    assert!(!media(&harness).contains("steady"), "{}", media(&harness));
+    harness.get_by_label("Steady tempo").click();
+    harness.run();
+    assert!(
+        media(&harness).contains("\"steady\":true"),
+        "{}",
+        media(&harness)
+    );
+}
+
+#[test]
+fn a_linked_recording_shows_its_strip_and_clearing_unpins_it() {
+    let (mut harness, dir) = linked(false);
+    assert!(harness.query_by_label("Play along").is_some());
+    harness.get_by_label("Clear Sync Points").click();
+    harness.run();
+    let song = harness
+        .state()
+        .document()
+        .unwrap()
+        .song()
+        .media_state()
+        .unwrap();
+    assert!(!song.contains("media_micros"), "{song}");
+    // One undo brings the points back.
+    harness
+        .state_mut()
+        .document_mut()
+        .unwrap()
+        .editor_mut()
+        .execute_command(Command::Undo)
+        .unwrap();
+    harness.run();
+    let song = harness
+        .state()
+        .document()
+        .unwrap()
+        .song()
+        .media_state()
+        .unwrap();
+    assert!(song.contains("8500000"), "{song}");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn the_strip_matches_its_snapshot() {
+    let _gpu = common::lock_gpu();
+    let (mut harness, dir) = linked(true);
+    harness.snapshot("media_strip");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A recording of the song itself (rendered with a test SoundFont) starting 2 s in and
+/// played 10 % slower is synced by itself once linked: bar 1 lands at 2 s.
+#[test]
+fn a_linked_recording_of_the_song_syncs_itself() {
+    let file =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../testdata/basic/note_lengths.gp");
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1100.0, 720.0))
+        .build_eframe(|cc| GuitarScoreApp::new(&cc.egui_ctx, Some(file)));
+    let settle = |harness: &mut Harness<'static, GuitarScoreApp>| {
+        let started = Instant::now();
+        harness.run_steps(4);
+        while harness.state().is_busy() {
+            assert!(started.elapsed() < Duration::from_secs(60), "timed out");
+            harness.step();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        harness.run_steps(4);
+    };
+    settle(&mut harness);
+
+    // The recording.
+    let song = harness.state().document().unwrap().song().clone();
+    let sequence = gscore_play::Sequence::new(&song, None).unwrap();
+    let last = sequence.measures.last().unwrap().start;
+    let at = |seconds: f64| (seconds * 1e6) as u64;
+    let written = sequence.tempo.micros_at(last) as f64 / 1e6;
+    // Rendering starts at the first note; the intro is added below.
+    let anchors = [
+        gscore_play::TickAnchor {
+            tick: 0,
+            media_micros: 0,
+        },
+        gscore_play::TickAnchor {
+            tick: last,
+            media_micros: at(written * 1.1),
+        },
+    ];
+    let played = gscore_play::MediaSync::from_ticks(&sequence, &anchors)
+        .unwrap()
+        .synchronize(&sequence);
+    let bank = gscore_audio::SoundBank::from_bytes(&gscore_audio::testing::sine_soundfont("Sine"))
+        .unwrap();
+    let mut wav = Vec::new();
+    gscore_audio::write_wav_at(&mut wav, &played, &bank, 22_050).unwrap();
+    // Stereo 16-bit after a 44-byte header: mono, behind two seconds of silence.
+    let mut samples = vec![0_i16; 2 * 22_050];
+    samples.extend(wav[44..].as_chunks::<4>().0.iter().map(|frame| {
+        let left = i16::from_le_bytes([frame[0], frame[1]]);
+        let right = i16::from_le_bytes([frame[2], frame[3]]);
+        ((i32::from(left) + i32::from(right)) / 2) as i16
+    }));
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let dir = std::env::temp_dir().join(format!(
+        "gscore-auto-sync-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("song.wav");
+    mono_wav(&path, 22_050, &samples);
+
+    // Linked without sync points: decoded, then synced.
+    let state = serde_json::json!({
+        "source": {"kind": "local", "path": path.to_string_lossy(), "name": "song.wav"},
+    });
+    harness
+        .state_mut()
+        .document_mut()
+        .unwrap()
+        .editor_mut()
+        .execute_command(Command::SetSongMedia {
+            state: Some(state.to_string()),
+        })
+        .unwrap();
+    settle(&mut harness);
+    settle(&mut harness);
+    let media = harness
+        .state()
+        .document()
+        .unwrap()
+        .song()
+        .media_state()
+        .unwrap()
+        .to_owned();
+    let parsed: serde_json::Value = serde_json::from_str(&media).unwrap();
+    let points = parsed["points"]
+        .as_array()
+        .expect("points were placed")
+        .clone();
+    assert!(points.len() >= 5, "{media}");
+    let first = &points[0];
+    assert_eq!(first["measure"], 0, "{media}");
+    let micros = first["media_micros"].as_u64().unwrap();
+    assert!(micros.abs_diff(2_000_000) < 30_000, "bar 1 at {micros} µs");
+    for point in &points {
+        let index = sequence
+            .measures
+            .iter()
+            .position(|span| span.measure.get() == point["measure"].as_u64().unwrap() as usize)
+            .unwrap();
+        let expected = 2_000_000 + played.tempo.micros_at(sequence.measures[index].start);
+        let got = point["media_micros"].as_u64().unwrap();
+        assert!(
+            got.abs_diff(expected) < 40_000,
+            "{point}: expected {expected}"
+        );
+        assert_eq!(point["auto"], true, "{point}");
+    }
+
+    // Bar 3 dragged 50 ms late by hand, then synced again: it stays a point placed by
+    // hand, snaps back onto its notes, and the others are found around it.
+    let mut state = parsed.clone();
+    let third = state["points"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|point| point["measure"] == 2)
+        .expect("bar 3 was placed");
+    let placed = third["media_micros"].as_u64().unwrap();
+    third["media_micros"] = serde_json::json!(placed + 50_000);
+    third.as_object_mut().unwrap().remove("auto");
+    harness
+        .state_mut()
+        .document_mut()
+        .unwrap()
+        .editor_mut()
+        .execute_command(Command::SetSongMedia {
+            state: Some(state.to_string()),
+        })
+        .unwrap();
+    settle(&mut harness);
+    harness.get_by_label("Sync Automatically").click();
+    settle(&mut harness);
+    settle(&mut harness);
+    let media = harness
+        .state()
+        .document()
+        .unwrap()
+        .song()
+        .media_state()
+        .unwrap()
+        .to_owned();
+    let parsed: serde_json::Value = serde_json::from_str(&media).unwrap();
+    let points = parsed["points"].as_array().unwrap();
+    assert!(points.len() >= 5, "{media}");
+    for point in points {
+        let measure = point["measure"].as_u64().unwrap() as usize;
+        let index = sequence
+            .measures
+            .iter()
+            .position(|span| span.measure.get() == measure)
+            .unwrap();
+        let expected = 2_000_000 + played.tempo.micros_at(sequence.measures[index].start);
+        let got = point["media_micros"].as_u64().unwrap();
+        assert!(
+            got.abs_diff(expected) < 40_000,
+            "{point}: expected {expected}"
+        );
+        assert_eq!(point.get("auto").is_none(), measure == 2, "{point}");
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Presses at `from`, moves to `to` in steps, releases.
+fn drag(harness: &mut Harness<'static, GuitarScoreApp>, from: egui::Pos2, to: egui::Pos2) {
+    harness.event(egui::Event::PointerMoved(from));
+    harness.step();
+    harness.event(egui::Event::PointerButton {
+        pos: from,
+        button: egui::PointerButton::Primary,
+        pressed: true,
+        modifiers: egui::Modifiers::NONE,
+    });
+    harness.step();
+    for step in 1..=10 {
+        let pos = from + (to - from) * (step as f32 / 10.0);
+        harness.event(egui::Event::PointerMoved(pos));
+        harness.step();
+    }
+    harness.event(egui::Event::PointerButton {
+        pos: to,
+        button: egui::PointerButton::Primary,
+        pressed: false,
+        modifiers: egui::Modifiers::NONE,
+    });
+    harness.event(egui::Event::PointerGone);
+    harness.run_steps(4);
+}
+
+/// The time of the sync point on `measure` (zero-based).
+fn point_micros(harness: &Harness<'static, GuitarScoreApp>, measure: u64) -> i64 {
+    let media = harness
+        .state()
+        .document()
+        .unwrap()
+        .song()
+        .media_state()
+        .unwrap()
+        .to_owned();
+    let parsed: serde_json::Value = serde_json::from_str(&media).unwrap();
+    parsed["points"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|point| point["measure"] == measure)
+        .and_then(|point| point["media_micros"].as_i64())
+        .unwrap_or_else(|| panic!("no point on bar {}: {media}", measure + 1))
+}
+
+/// Points per second at the fitting zoom: the strip (from x 8, 1084 points wide) shows the
+/// 20 s take and the 2 s before it.
+const FIT: f32 = 1084.0 / 22.0;
+
+/// The x of `seconds` into the take at `scale` points a second.
+fn x_at(seconds: f32, scale: f32) -> f32 {
+    8.0 + (seconds + 2.0) * scale
+}
+
+#[test]
+fn the_first_marker_drags_before_the_recordings_start() {
+    let (mut harness, dir) = linked(false);
+    // Bar 1 at 0.5 s of the take goes to a second before it starts (a pickup's rests).
+    let y = 560.0;
+    drag(
+        &mut harness,
+        egui::pos2(x_at(0.5, FIT) + 1.0, y),
+        egui::pos2(x_at(-1.0, FIT), y),
+    );
+    let micros = point_micros(&harness, 0);
+    assert!((micros + 1_000_000).abs() < 60_000, "bar 1 at {micros} µs");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_marker_held_at_the_edge_scrolls_the_zoomed_waveform() {
+    let (mut harness, dir) = linked(false);
+    // Zoomed in about five seconds to the view: bar 5 (8.5 s) is out of sight.
+    for _ in 0..3 {
+        harness.get_by_label("+").click();
+        harness.run_steps(2);
+    }
+    let y = 560.0;
+    let scale = FIT * 1.6_f32.powi(3);
+    let from = egui::pos2(x_at(0.5, scale), y);
+    let edge = egui::pos2(1085.0, y);
+    harness.event(egui::Event::PointerMoved(from));
+    harness.step();
+    harness.event(egui::Event::PointerButton {
+        pos: from,
+        button: egui::PointerButton::Primary,
+        pressed: true,
+        modifiers: egui::Modifiers::NONE,
+    });
+    harness.step();
+    for step in 1..=10 {
+        harness.event(egui::Event::PointerMoved(
+            from + (edge - from) * (step as f32 / 10.0),
+        ));
+        harness.step();
+    }
+    // Held there: the view scrolls and the marker goes on, up to its neighbour.
+    for _ in 0..120 {
+        harness.event(egui::Event::PointerMoved(edge));
+        harness.step();
+    }
+    harness.event(egui::Event::PointerButton {
+        pos: edge,
+        button: egui::PointerButton::Primary,
+        pressed: false,
+        modifiers: egui::Modifiers::NONE,
+    });
+    harness.event(egui::Event::PointerGone);
+    harness.run_steps(4);
+    let micros = point_micros(&harness, 0);
+    assert!(micros > 7_000_000, "bar 1 at {micros} µs");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_click_on_the_waveform_while_playing_is_where_stop_goes_back_to() {
+    // Plays a sine-wave SoundFont on the default audio device; skipped where there is none.
+    let (mut harness, dir) = linked(false);
+    let soundfont = dir.join("sine.sf2");
+    std::fs::write(&soundfont, gscore_audio::testing::sine_soundfont("Sine")).unwrap();
+    harness.state_mut().playback_mut().use_soundfont(soundfont);
+    harness.state_mut().set_return_on_stop(true);
+    let measure = |app: &GuitarScoreApp| app.document().unwrap().editor().cursor().measure.get();
+    harness.state_mut().play_pause();
+    let started = Instant::now();
+    while harness.state().playback().state() != gscore_play::PlayState::Playing {
+        if started.elapsed() > Duration::from_secs(10)
+            || harness.state().playback().error().is_some()
+        {
+            eprintln!("skipped: no usable audio device");
+            let _ = std::fs::remove_dir_all(dir);
+            return;
+        }
+        harness.step();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    // Bar 1 is at 0.5 s and bar 5 at 8.5 s of the take: 6.6 s is in bar 4.
+    let at = egui::pos2(x_at(6.6, FIT), 560.0);
+    harness.event(egui::Event::PointerMoved(at));
+    harness.step();
+    for pressed in [true, false] {
+        harness.event(egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.step();
+    }
+    harness.event(egui::Event::PointerGone);
+    for _ in 0..5 {
+        std::thread::sleep(Duration::from_millis(30));
+        harness.step();
+    }
+    harness.get_by_label("Stop").click();
+    harness.step();
+    for _ in 0..5 {
+        std::thread::sleep(Duration::from_millis(20));
+        harness.step();
+        assert_eq!(measure(harness.state()), 3, "Stop goes back to bar 4");
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_click_on_the_stopped_waveform_plays_from_exactly_there() {
+    // Plays a sine-wave SoundFont on the default audio device; skipped where there is none.
+    let (mut harness, dir) = linked(false);
+    let soundfont = dir.join("sine.sf2");
+    std::fs::write(&soundfont, gscore_audio::testing::sine_soundfont("Sine")).unwrap();
+    harness.state_mut().playback_mut().use_soundfont(soundfont);
+    // 6.83 s of the take: in bar 4 (6.5 s to 8.5 s), between its beats.
+    let spot = 6.83_f32;
+    let at = egui::pos2(x_at(spot, FIT), 560.0);
+    harness.event(egui::Event::PointerMoved(at));
+    harness.step();
+    for pressed in [true, false] {
+        harness.event(egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.step();
+    }
+    harness.event(egui::Event::PointerGone);
+    harness.step();
+    let cursor = harness.state().document().unwrap().editor().cursor();
+    assert_eq!(
+        cursor.measure.get(),
+        3,
+        "the cursor goes to the nearest beat"
+    );
+    harness.state_mut().play_pause();
+    let started = Instant::now();
+    while harness.state().playback().state() != gscore_play::PlayState::Playing {
+        if started.elapsed() > Duration::from_secs(10)
+            || harness.state().playback().error().is_some()
+        {
+            eprintln!("skipped: no usable audio device");
+            let _ = std::fs::remove_dir_all(dir);
+            return;
+        }
+        harness.step();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let playback = harness.state().playback();
+    let sequence = playback.sequence().unwrap();
+    // The synchronized sequence's clock is the take's (no bar before it here).
+    let seconds = sequence.tempo.micros_at(playback.display_position()) as f32 / 1e6;
+    let since = started.elapsed().as_secs_f32();
+    assert!(
+        seconds >= spot - 0.03 && seconds <= spot + since + 0.1,
+        "playing from {seconds} s, clicked {spot} s"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}

@@ -47,8 +47,26 @@ pub use stem_names::{BUS_STEM_NAMES, stem_names};
 mod output_device;
 #[cfg(not(target_arch = "wasm32"))]
 mod plugin_block;
+// The recording played along with, as a voice of the synth engine (M27).
+mod recording_voice;
+pub use recording_voice::Clip;
+mod align;
+pub use align::{AlignError, AutoSync, Timing, align_recording, align_recording_near};
+// Audio export in FLAC, MP3, Ogg Vorbis and M4A (craft-audio's encoders) besides WAV.
+mod audio_file;
+pub use audio_file::AudioFileFormat;
+#[cfg(not(target_arch = "wasm32"))]
+pub use audio_file::write_audio_file;
+// Recordings to play along with (M27); the browser plays them with its own media element.
+#[cfg(not(target_arch = "wasm32"))]
+mod recording;
 #[cfg(not(target_arch = "wasm32"))]
 pub use plugin_block::{PluginControl, PluginSource, StateRequest};
+#[cfg(not(target_arch = "wasm32"))]
+pub use recording::{
+    MAX_RECORDING_BYTES, MAX_RECORDING_RATE, MAX_RECORDING_SECONDS, PEAK_FRAMES,
+    RECORDING_EXTENSIONS, Recording, RecordingError, decode_recording, decode_recording_bytes,
+};
 mod synth;
 #[cfg(not(target_arch = "wasm32"))]
 pub use output_device::{OutputDevice, output_devices};

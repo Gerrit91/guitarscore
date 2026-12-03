@@ -5,6 +5,7 @@
 //! copy/paste and looping later); the measure being played is highlighted. Track commands
 //! go through `gscore-edit`, so every change can be undone.
 
+use super::media_strip::MasterWave;
 use egui::{Align, Color32, Layout, Margin, RichText, vec2};
 use gscore_edit::Command;
 use gscore_model::TrackIndex;
@@ -169,6 +170,8 @@ pub(super) struct RenameTrack {
 impl GuitarScoreApp {
     /// The bottom panel: track headers and the measure matrix.
     pub(super) fn track_grid(&mut self, ui: &mut egui::Ui) {
+        // The linked recording, for the master row.
+        let wave = self.master_wave();
         // The first plugin of each track's chain, for the mixer strips' editor icons. Read
         // before the active tab is borrowed mutably below; only the mixer needs it.
         let plugin_editors: Vec<Option<(usize, String)>> = match self.tabs.get(self.active) {
@@ -367,6 +370,7 @@ impl GuitarScoreApp {
         let mut actions = Vec::new();
         draw(
             ui,
+            wave.as_ref(),
             &rows,
             master,
             &grid,
@@ -931,6 +935,7 @@ impl GridView {
 #[allow(clippy::too_many_arguments)]
 fn draw(
     ui: &mut egui::Ui,
+    wave: Option<&MasterWave>,
     rows: &[TrackRow],
     master: gscore_model::MasterMix,
     grid: &GridData,
@@ -979,7 +984,7 @@ fn draw(
         matrix::ruler(ui, grid, view, offset.x, width, actions);
     });
     let scrolled =
-        ui.horizontal_top(|ui| body(ui, rows, master, grid, view, levels, offset, actions));
+        ui.horizontal_top(|ui| body(ui, wave, rows, master, grid, view, levels, offset, actions));
     if Some(scrolled.inner) != last {
         // The ruler and the track column follow the matrix on the next frame.
         ui.ctx()
@@ -999,6 +1004,7 @@ fn draw(
 #[allow(clippy::too_many_arguments)]
 fn body(
     ui: &mut egui::Ui,
+    wave: Option<&MasterWave>,
     rows: &[TrackRow],
     master: gscore_model::MasterMix,
     grid: &GridData,
@@ -1046,7 +1052,7 @@ fn body(
         .max_width(ui.available_width())
         .max_height(height)
         .auto_shrink([false, false])
-        .show(ui, |ui| matrix::matrix(ui, rows, grid, view, actions));
+        .show(ui, |ui| matrix::matrix(ui, wave, rows, grid, view, actions));
     (scrolled.state.clamped_offset(), scrolled.inner_rect.width())
 }
 

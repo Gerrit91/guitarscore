@@ -41,6 +41,11 @@ mod instrument;
 mod kit_room;
 mod lyrics_editor;
 mod master_chain_window;
+mod media;
+#[cfg(not(target_arch = "wasm32"))]
+mod media_recording;
+#[cfg(not(target_arch = "wasm32"))]
+mod media_strip;
 mod metronome;
 #[cfg(not(target_arch = "wasm32"))]
 mod midi_input;
@@ -269,6 +274,9 @@ pub struct GuitarScoreApp {
     /// The tab and editor revision whose sound state playback was last given, so an
     /// unchanged song is not handed over again every frame.
     sound_synced: Option<(tab::TabId, u64)>,
+    /// The open song's linked recording as playback was given it (M27).
+    #[cfg(not(target_arch = "wasm32"))]
+    recording: media_recording::RecordingLink,
     /// The browser's SoundFont state last written to the page (`loaded` or `error: …`).
     #[cfg(target_arch = "wasm32")]
     browser_sound: Option<String>,
@@ -456,6 +464,8 @@ impl GuitarScoreApp {
             last_window,
             pointer_held: false,
             sound_synced: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            recording: media_recording::RecordingLink::default(),
             #[cfg(target_arch = "wasm32")]
             browser_sound: None,
             #[cfg(not(target_arch = "wasm32"))]
@@ -565,6 +575,7 @@ impl GuitarScoreApp {
             tracks,
             tab.sound().buses.clone(),
             song_state::ViewState::of_song(song),
+            song.media_state().map(str::to_owned),
         )
     }
 
@@ -995,6 +1006,19 @@ impl GuitarScoreApp {
                 }
             }
         }
+        // The sync strip, above the grid, while the song links a recording (M27).
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.shows_media_strip() {
+            egui::Panel::bottom("media_strip")
+                .resizable(false)
+                .exact_size(media_strip::STRIP_HEIGHT)
+                .frame(style::panel_frame(&ctx))
+                .show(ui, |ui| {
+                    egui::Frame::new()
+                        .inner_margin(egui::Margin::symmetric(8, 4))
+                        .show(ui, |ui| self.media_strip(ui));
+                });
+        }
         if self.notice.is_some() {
             egui::Panel::top("notice").show(ui, |ui| self.notice_bar(ui));
         }
@@ -1155,6 +1179,13 @@ impl eframe::App for GuitarScoreApp {
         // ports and channels, other tones and other sends into the compressor bus, and
         // other mixer buses: hand them over when the open song is another or changed.
         self.sync_song_sound_if_changed();
+        // The open song's recording, decoded in the background, plays along.
+        #[cfg(not(target_arch = "wasm32"))]
+        self.sync_recording(&ctx);
+        // Sync points that no longer fit the score (a bar deleted) are said once.
+        if let Some(problem) = self.playback.take_media_problem() {
+            self.notice = Some(problem);
+        }
         // Every song about as loud: measured in the background, the gain to playback.
         #[cfg(not(target_arch = "wasm32"))]
         self.update_song_loudness(&ctx);

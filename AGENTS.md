@@ -510,6 +510,11 @@ commands. Details of every step are in `docs/devlog.md`; known shortfalls in
     page; the desktop app would need a web view window (wry or similar, a new dependency
     to approve) or opening the browser build. Check YouTube's terms for an embedded
     player in a desktop app first.
+  - *Headless groundwork 2026-12-02* (branch `m27-play-along`): `MediaSync`, GP8 sync-data
+    exposure and undoable persisted media state; then typed `MediaState` and sync points
+    (with repeat pass) retiming playback, no count-in while linked. No media playback, sync
+    editor or browser integration yet. Maintainer decisions: no new decoder dependency (WAV/Ogg first), YouTube is
+    media-only. Continuation and acceptance checks: `docs/handoff-m27.md`.
   - **Done when:** the maintainer opens a band song with its recording, places a few markers,
     and the cursor and the tab's playback stay with the recording from start to end, also
     at 75 % speed.
@@ -557,6 +562,9 @@ Open:
 
 Decided:
 - The repository license is MIT.
+- Recordings for M27 are decoded with craft-audio (craft-libs, MIT OR Apache-2.0, git
+  commit pin); its symphonia fallback (MPL-2.0, unmodified) for Ogg Vorbis and FLAC is
+  accepted (2026-12-02).
 - Bravura (with its metadata) as the music font, Noto Sans as the text font, both SIL OFL
   1.1 in `assets/fonts/` (2026-11-01).
 - Performance budgets: from a key press to the new layout within 16 ms, opening a file

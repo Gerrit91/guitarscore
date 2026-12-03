@@ -8827,3 +8827,209 @@ ringing; a faster fretted top is being tried on its own branch.
   faster fretted top that brought it under 5 (branch `fretted-highs`) drained a held lead
   note's fizz under gain (a held lead note: 2-6 kHz from -8 to -50 dB against its
   lows within 1.5 s) and is not merged.
+
+## 2026-12-02 — M27 headless sync and media-state groundwork
+
+- `gscore-play`: reversible `MediaSync` maps with piecewise-scaled written tempo/holds; notes
+  and cursor can share one recording-warped sequence. GP8 nested bar indices, repeat
+  occurrences, 44.1 kHz frame offsets and `FramePadding` are handled.
+- `gscore-gp`/`gscore-model`: read backing-track enabled/padding and expose embedded audio and
+  sync points through the model boundary. `gscore-edit`: undoable `set_song_media`; app song
+  state carries the opaque media JSON in the existing checksummed notes block.
+- Tests: sync map and malformed inputs, GP8 settings, command parse/apply/undo and app-state
+  round trips. `cargo xtask ci` green; `cargo xtask corpus` re-saved 6 GP7 files with 0 new
+  and 0 known losses. No media decoder, playback backend,
+  sync strip, browser bridge or YouTube player yet; continuation and maintainer decisions are in
+  `docs/handoff-m27.md`.
+
+## 2026-12-02 — M27: the linked media's sync points drive playback
+
+- Rebased `m27-play-along` onto main (M26 is merged there).
+- `app/media.rs`: typed `MediaState` (local file or YouTube video, enabled, muted, volume,
+  sync points), read tolerantly from the song's media payload and sanitized. Sync points
+  carry the measure's played pass (`occurrence`), so a point can sit in a repeat's second
+  pass.
+- `playback/media.rs`: the points retime the sequence before it is split between the main
+  output and MIDI-out ports; points that no longer fit play the score at its own tempo and
+  are reported once. No count-in while media is linked. A media edit, undo or redo
+  retimes in place instead of stopping playback (`EditEffect::MediaState`).
+- Tests: repeat-pass resolution, payload round trip/tolerance/clamping, retimed main
+  sequence and count-in, misfit points reported once, a media edit with undo/redo reaching
+  playback.
+- craft-audio's README read for the decoder question (`docs/handoff-m27.md`, maintainer
+  decisions); no dependency added.
+
+## 2026-12-02 — craft-audio: recordings decoded, audio exported in five formats
+
+- Maintainer decision: use craft-libs' craft-audio for decoding (and its encoders for the
+  export); its symphonia fallback (MPL-2.0) is accepted. Pinned to commit `092a2c6b`.
+- `gscore_audio::decode_recording`: streams craft-audio's decoder into 16-bit stereo with a
+  min/max overview per 512 frames; size, length and rate checked while decoding; malformed
+  input is an error. A 7.8-minute MP3 decodes in 0.9 s in a debug build once craft-audio
+  and craft-media are optimized there (34 s before); M4A, Ogg and WAV checked as well.
+- `AudioFileFormat` and `write_audio_file`: File › Export › Audio is a submenu (WAV, FLAC
+  24-bit, MP3, Ogg Vorbis, M4A/AAC, the lossy ones at 256 kbit/s); `gscore-cli wav` takes
+  the format from the output's extension. WAV keeps its streaming writer; the others
+  render into memory and encode as a whole. Stems stay WAV.
+- Tests: decoder (WAV stereo/mono/5.1, Ogg, broken input, limits, cancel), every export
+  format decoding back to the song, an MP3 export from the app's task, a FLAC from the CLI.
+
+## 2026-12-02 — M27: a linked recording plays along
+
+- `recording_voice.rs`: the recording is a voice of the synth engine. It reads the
+  scheduler's piece time every block (the recording's time once the sequence is
+  synchronized), so seeks, loops and holds need no seek of their own; more than 40 ms off
+  it jumps with a 5 ms fade, and it fades out on pause and stop. Mixed after the tracks,
+  before meter and limiter, held back by the plugins' latency. Practice speed keeps the
+  pitch with a two-grain overlap-add whose new grain is lined up within 10 ms (WSOLA);
+  plain overlap-add made a 440 Hz sine 453 Hz at half speed. Nothing allocates or frees on
+  the audio thread.
+- App: File › Link a Recording… / Unlink the Recording (undoable). The linked file is
+  decoded on a worker, a stale decode is dropped, and volume and mute reach the engine. A
+  MIDI output cannot play it: said once.
+- Tests: pitch and level at 50/75/125 %, seek, fade, resampling, mute; the engine plays
+  pulses where the synchronized piece puts them at 100 % and 75 %; the app decodes a linked
+  file once and drops a stale result.
+
+## 2026-12-03 — M27: the sync strip
+
+- `app/media_strip.rs`: while a song links a recording, a strip above the song grid shows
+  its waveform, the score's bars where they play now, the sync points as flags and the
+  playhead, with Play along, mute, volume, tap-along, Clear Sync Points and zoom. Flags
+  drag (one undo step, between their neighbours); click seeks; right-click pins the
+  cursor's bar or removes a point. Tap pins the next bar after the last point heard.
+- `gscore_play::resolve_point` shares the tick resolution of `MediaSync::new`.
+- No count-in while a recording plays along, with or without sync points.
+- Tests: point placement keeps the map valid, taps walk repeated passes, drag bounds,
+  nearest pass, labels; the strip in the app (Clear and its undo) and its snapshot.
+
+## 2026-12-03 — M27: automatic sync
+
+- The maintainer found placing bars by hand too hard. `gscore_audio::align_recording`
+  matches the score with the recording: chroma (pitch classes) and onsets of both, a
+  subsequence DTW (score whole, recording from anywhere; coarse, then banded at 50 ms),
+  then each bar lined up with a 5 ms onset curve at the local tempo on each side. Bars
+  where no note starts are left to the sync's interpolation. Synthetic recordings (an
+  intro, tempo changes, 48 bars) land within 5 ms; a rendered song in the app within 40 ms.
+- The app syncs a newly linked recording by itself once decoded (one undo step);
+  **Sync Automatically** in the strip runs it again. Tap-along is gone.
+
+## 2026-12-03 — M27: automatic sync on real mixes
+
+- The maintainer could not sync a song: markers on every bar covered each other at the
+  whole-recording zoom (bars 1–4 hidden under 5) and a dragged marker could land on its
+  neighbour. Flags are now labelled only where there is room (others are handles), the
+  marker nearest the pointer is taken, a drag keeps 8 points from the neighbours, and
+  Ctrl + wheel zooms around the pointer.
+- On a real band mix (distorted guitars, 16-track score) the warping path raced and lagged
+  (bar-to-bar tempo ×0.5–×1.4). Two passes now: a free path gives the overall tempo, the
+  score is stretched to it, and every change of speed against it costs 0.4. Result on that
+  mix: bar 1 within 40 ms of where the music starts, tempo ×1.00 ±1 %, a ritardando at the
+  end kept. A drum stem of another song: ×1.00, its first hit placed within 10 ms.
+- `gscore-cli sync SONG RECORDING` prints the bars found (for checking real recordings).
+
+## 2026-12-03 — M27: bars placed by hand guide the sync
+
+- Muted tracks were left out of the sync (it used the player's sequence): a song whose intro
+  is played by a track muted in the file lost its first bars. `gscore_play::sync_sequence`
+  takes every track.
+- The overall tempo now comes from the ends of the free first pass, not the median of its
+  bar tempos: on a dense mix the median can be well off, which squeezed the whole song.
+- Sync points carry `auto` when the sync placed them. Dragging or pinning clears it; a new
+  automatic sync keeps those points, passes through them, searches within 2 s of the path
+  they give and is drawn toward it (fading with distance), and snaps them onto the onsets.
+  Earlier the maintainer's corrections were thrown away by the next sync.
+- A marker is grabbed where the button went down, not where the drag was recognised (it
+  took several tries to catch one).
+- `gscore-cli sync --pin BAR=SECONDS` for checking with hand-placed bars.
+- Note for later checks: separate stems of one song need not start in step, so one stem
+  is no reference for another.
+
+## 2026-12-03 — M27: bars between placed ones follow the music
+
+- The maintainer saw the bars between hand-placed ones spaced evenly; with a band that plays
+  without a click they are off. The pull toward the straight line between placed bars now
+  fades within about 2 s of them (it was 30 s, so it held all the way between bars placed
+  a few bars apart), and with placed bars a change of speed costs 0.2 instead of 0.4: they
+  hold the overall tempo, the music decides in between. The search also widens away from
+  them. Test: 48 bars, each at its own tempo (±15 %, drifting), under loud noise, a placed
+  bar every 8: all bars within 30 ms (were up to 0.6 s off).
+- The overall tempo is now the median of tempos over spans of 30 s or more (a third of a
+  short song): the free path's ends were wrong on a mix with a quiet intro, which put bar 1
+  in the intro.
+- A wider note search (a share of a beat) was tried and dropped: on a drum stem recorded to
+  a click it moved single bars onto fills.
+- Bars may start before the recording (pickup bars): signed sync times, a lead the piece's
+  clock runs ahead of the recording, two seconds before the recording in the strip.
+- Steady tempo (maintainer's idea): a per-song setting for bands that played to a click. With
+  it, the bars between placed ones are interpolated by the written tempo after the match
+  (the placed ones still snap to their onsets), and the match keeps the long pull and the
+  higher speed-change cost outside them. Test: a click band with seven bars played
+  otherwise than written; steady puts them within 5 ms, following the music does not.
+  `gscore-cli sync --steady`.
+
+## 2026-12-03 — M27: the recording in the grid; the band's tempo heard section by section
+
+- The grid's Master row draws the linked recording per bar (each bar's first pass in its
+  column), the sync points as lines, the position as a white line, faint bar lines; the
+  repeat signs and endings moved to the measure ruler for every song (small notation-style
+  signs on the bar edges; an ending wins over the bar number when both do not fit).
+- A click on the waveform keeps its exact place: the line stays there, the cursor goes to
+  the nearest beat, Play starts from the place (Playback::set_exact_start) and Stop
+  returns to it. A click on a stopped waveform also works before the song was first played
+  (the strip's own synchronized sequence, not playback's).
+- Drift after every hand-placed bar (maintainer, on a dense metal mix): the band's tempo
+  against the tab changed from section to section (about 4 % faster in the first half, up
+  to 3 % slower near the end), and the free path's overall tempo was itself 3 % off; the
+  search then drifted a beat within about nine bars after each placed bar. Now the tempo
+  is heard: in 20 s windows along the free path, the onset curve's self-similarity at a
+  bar's lag gives the bar as played (median of three windows), and the score is stretched
+  to it section by section before matching. Measured against a ground truth fitted from a
+  render of the tab (all tracks; the file mutes the intro guitar): with two bars placed
+  at the start, the median error went from 5.8 s to 0.5 s; without, from 4.2 s to 1.9 s.
+  Still not good enough on that mix: matching against the tab rendered as audio (instead
+  of the symbolic chroma) halved the free path's error in a test; next step.
+- Tried and dropped for now: a score-informed beat tracker (dynamic programme over the
+  onsets): it locked dense riffs onto off-beats unless kept near the path, and then did not
+  beat the path.
+- A drum-stem passage (bars 79-93 of a test song recorded to a click) can now land half a
+  beat early in the free sync; Steady tempo keeps it.
+
+## 2026-12-03 — M27: landmarks (entries and stops) before the search
+
+- The maintainer's check of the windowed "ground truth" showed it a beat late from bar 49
+  on: its 20 s windows jumped by a beat where a riff repeats every beat. The numbers of
+  the section-by-section tempo (the previous entry) were measured against it; dropped as a
+  measure.
+- The maintainer's question: why is a moment as clear as the band crashing in (bar 80 of a
+  dense metal song, visible in the waveform) not found? The matcher weighs every frame
+  alike; on a riff that repeats, the path drifted 1.2 s past it. Now **landmarks** come
+  first (`align_landmarks.rs`): in the score, where more parts sound at once after a
+  stretch with fewer (a part count, not loudness: in a render one guitar's held chord in
+  the bar before is as loud as the band), or everything plays on after a gap of 0.25 s;
+  in the recording, where the level rises 5 dB or more against the 1.5 s before, or after
+  a dip of 20 dB. They are paired by a chain (dynamic programme) through the bars placed
+  by hand, each pair near where the first path expects it, the tempo between pairs
+  within 10 % of the overall one (estimated again from a long first chain: the first
+  path's was 4 % off). A run of four like entries near the end of that song is thereby
+  matched as a whole, not shifted by one. Each pair settles on the onsets (±0.25 s, the
+  notes around it weighted by nearness): a drum stem rises a beat before the score's part
+  count does.
+- Where the search on its own already places every landmark's bar within 40 ms, it
+  stands (a slowing last few bars of another song were straightened by a search bound to
+  a single landmark); else the landmarks guide a second search like bars placed by hand,
+  at the unguided step penalty.
+- Stops (everything ends) as landmarks were tried and dropped: endings ring out, fade, or
+  the recording goes on past the tab (an unfinished mix by 6 s).
+- The section-by-section tempo stretch is gone again: it put 15 bars of a click-based
+  drum stem half a beat early; with the landmarks the two reference songs match their
+  references exactly, and the metal song keeps bar 80 on the crash with or without bars
+  placed by hand.
+- Maintainer: correcting one marker and syncing again moved good bars far ahead, off the
+  landmarks. With a bar placed by hand, the whole song was searched again, near the line
+  through all guides, with a looser step penalty; one bar placed at the start moved bars
+  90 bars later by 0.24 s. Now a placed bar corrects its neighbourhood only: the sync runs
+  without the placed bars as well, and takes the guided bars only between each placed bar
+  and the anchors (landmarks, other placed bars) next to it; the anchors and everything
+  beyond keep the result without them. The landmarks are looked for along the first path
+  either way, so they are paired the same.

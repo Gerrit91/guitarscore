@@ -36,6 +36,7 @@ mod chains;
 
 pub(crate) use chains::ExportTones;
 mod demo;
+mod media;
 mod monitor;
 mod preview;
 
@@ -304,6 +305,9 @@ pub struct Playback {
     /// Where the cursor was when playback paused: playing on from the same place resumes,
     /// from anywhere else starts there.
     paused_at: Option<BeatPosition>,
+    /// The exact tick the next fresh start plays from instead of its beat's (a place
+    /// clicked on a recording's waveform, between beats).
+    exact_start: Option<u64>,
     /// Stop was pressed since playback last started. The player acknowledges a stop on its
     /// own thread, so for a moment it says Stopped with the old position: past a loop's
     /// end, that must not read as the song ending there (which plays the loop again).
@@ -314,6 +318,9 @@ pub struct Playback {
     modelled_guitars: bool,
     /// What plays the tracks the user chose for (by track index), over the default.
     track_engines: Vec<(usize, gscore_play::TrackEngine)>,
+    /// The linked media's sync points, its map once built and why it could not be (M27;
+    /// see `playback/media.rs`).
+    media: media::MediaLink,
     /// Each track's MIDI-out port and channel, by the song's track index.
     midi_routes: Vec<(usize, MidiOutRoute)>,
     /// What the main output plays: the song's sequence without its MIDI-out tracks.
@@ -434,10 +441,12 @@ impl Default for Playback {
             sequence: None,
             reported: None,
             paused_at: None,
+            exact_start: None,
             stopped: false,
             metronome: false,
             modelled_guitars: true,
             track_engines: Vec::new(),
+            media: media::MediaLink::default(),
             midi_routes: Vec::new(),
             primary_sequence: None,
             midi_sequences: Vec::new(),
@@ -1011,6 +1020,7 @@ impl Playback {
             self.send_comp_sends();
             self.send_trims();
             self.send_loudness_gain();
+            self.send_recording();
         }
         Ok(())
     }
@@ -1207,7 +1217,7 @@ impl Playback {
         }
         let position = self.position();
         match self.state() {
-            PlayState::Playing if position >= end && self.count_in && self.count_in_loops => {
+            PlayState::Playing if position >= end && self.counts_in() && self.count_in_loops => {
                 let _ = self.trainer_pass()?;
                 self.start_count_in(song, Some(first))
             }
@@ -1394,6 +1404,11 @@ impl Playback {
         Ok(())
     }
 
+    /// The next fresh start plays from `tick` exactly, not from the start of its beat.
+    pub fn set_exact_start(&mut self, tick: Option<u64>) {
+        self.exact_start = tick;
+    }
+
     /// Plays `song` from where it was paused or stopped, or pauses it if it is playing.
     ///
     /// Playing starts at `from` (the cursor's beat, at its measure's first pass), unless
@@ -1437,7 +1452,7 @@ impl Playback {
         }
         // A fresh start with the count-in on: one bar of clicks, then the song, played as
         // one sequence so the song follows the last click exactly.
-        if !resume && self.count_in {
+        if !resume && self.counts_in() {
             return self.start_count_in(song, from);
         }
         let sequence = match &self.sequence {
@@ -1450,7 +1465,10 @@ impl Playback {
                 sequence
             }
         };
-        if !resume && let Some(tick) = from.and_then(|at| sequence.tick_of(song, at)) {
+        let exact = self.exact_start.take();
+        if !resume
+            && let Some(tick) = exact.or_else(|| from.and_then(|at| sequence.tick_of(song, at)))
+        {
             self.transport_all(|player| player.seek(tick))?;
         }
         let speed = self.speed;
@@ -1538,6 +1556,7 @@ impl Playback {
     fn build_sequence(&mut self, song: &Song) -> Result<Arc<Sequence>, String> {
         let sequence = Sequence::with_click(song, None, self.metronome.then(|| self.click()))
             .map(|sequence| self.engines(sequence))
+            .map(|sequence| self.synchronized(song, sequence))
             .map(Arc::new)
             .map_err(|e| e.to_string())?;
         #[cfg(not(target_arch = "wasm32"))]
@@ -1898,7 +1917,7 @@ impl Playback {
             return Ok(());
         }
         // With the count-in on, a new place is counted in again.
-        if self.count_in {
+        if self.counts_in() {
             self.paused_at = None;
             return self.start_count_in(song, Some(at));
         }

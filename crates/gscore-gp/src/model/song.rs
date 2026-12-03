@@ -97,6 +97,10 @@ pub struct Song {
     pub gpif_assets: Option<String>,
     /// GuitarScore addition: Guitar Pro 8's `<BackingTrack>` element exactly as written.
     pub gpif_backing_track: Option<String>,
+    /// Whether the GP8 backing track is enabled (`None` when the file does not say).
+    pub backing_track_enabled: Option<bool>,
+    /// GP8's signed padding in 44,100 Hz frames, subtracted from every sync frame offset.
+    pub backing_track_frame_padding: i64,
     /// GuitarScore addition: the bar-0 tempo automation's `<Text>` ("Moderate", "Allegro"),
     /// if the file names its tempo there; kept so a save does not lose it.
     pub gpif_tempo_text: Option<String>,
@@ -181,6 +185,8 @@ impl Default for Song {
             gpif_score_views: None,
             gpif_assets: None,
             gpif_backing_track: None,
+            backing_track_enabled: None,
+            backing_track_frame_padding: 0,
             gpif_tempo_text: None,
         }
     }

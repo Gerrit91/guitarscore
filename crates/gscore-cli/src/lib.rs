@@ -22,6 +22,7 @@ mod plugins;
 mod render;
 mod report;
 mod roundtrip;
+mod sync;
 
 use std::ffi::OsString;
 use std::fmt;
@@ -91,16 +92,17 @@ enum Command {
         #[arg(long = "track", value_name = "N")]
         tracks: Vec<usize>,
     },
-    /// Write a song as a WAV audio file
+    /// Write a song as an audio file (WAV, FLAC, MP3, Ogg Vorbis or M4A)
     ///
-    /// Renders the song offline with the built-in synthesizer and writes 16-bit stereo PCM
-    /// at 44.1 kHz. Needs a SoundFont (.sf2), given by --soundfont, the GSCORE_SOUNDFONT
+    /// Renders the song offline with the built-in synthesizer at 44.1 kHz and writes it in
+    /// the format the output's extension names: 16-bit WAV, 24-bit FLAC, or MP3, Ogg Vorbis
+    /// or AAC (.m4a) at 256 kbit/s. Needs a SoundFont (.sf2), given by --soundfont, the GSCORE_SOUNDFONT
     /// variable, or found in the usual places. Every note, effect, repeat and fermata of
     /// the playback sequence is rendered; the metronome is not.
     Wav {
         /// The Guitar Pro file to read
         file: PathBuf,
-        /// The WAV file to write (not with --stems)
+        /// The audio file to write: .wav, .flac, .mp3, .ogg or .m4a (not with --stems)
         #[arg(short, long, required_unless_present = "stems")]
         output: Option<PathBuf>,
         /// Only these tracks (1-based; repeat for several)
@@ -116,6 +118,24 @@ enum Command {
         /// elsewhere); `--output` is not used then
         #[arg(long, value_name = "DIR", conflicts_with = "output")]
         stems: Option<PathBuf>,
+    },
+    /// Find where a song's bars lie in a recording of it (the app's automatic sync)
+    ///
+    /// Matches the song's notes with the recording (WAV, FLAC, MP3, Ogg, M4A, ...) and
+    /// prints each placed bar's time in the recording and its tempo against the bar before.
+    Sync {
+        /// The Guitar Pro file to read
+        file: PathBuf,
+        /// The recording of it
+        recording: PathBuf,
+        /// A bar placed by hand, as BAR=SECONDS (its first pass): it stays, and the other
+        /// bars are looked for near the path the placed ones give (repeatable)
+        #[arg(long = "pin", value_name = "BAR=SECONDS")]
+        pins: Vec<String>,
+        /// The band kept to a click: the bars between pinned ones are spaced by the
+        /// written tempo, instead of where the music puts them
+        #[arg(long)]
+        steady: bool,
     },
     /// List the MIDI output ports `play` can use
     Ports,
@@ -480,9 +500,15 @@ where
             (Some(folder), _) => play::export_stems(&file, &folder, &tracks, soundfont, modelled),
             (None, Some(output)) => play::export_wav(&file, &output, &tracks, soundfont, modelled),
             (None, None) => Err(CliError::Usage(
-                "give --output <file.wav> or --stems <DIR>\n".to_owned(),
+                "give --output <file.wav|.flac|.mp3|.ogg|.m4a> or --stems <DIR>\n".to_owned(),
             )),
         },
+        Command::Sync {
+            file,
+            recording,
+            pins,
+            steady,
+        } => sync::run(&file, &recording, &pins, steady),
         Command::Ports => play::ports(),
         Command::Play {
             file,

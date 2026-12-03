@@ -265,6 +265,15 @@ fn build(info: &'static CommandInfo, args: &mut Args) -> Result<Command, ParseEr
             };
             Ok(Command::SetSongSound { state })
         }
+        "set_song_media" => {
+            let raw = args.required("state")?;
+            let state = if raw == "none" {
+                None
+            } else {
+                Some(decode_text_value(args.command, "state", &raw)?)
+            };
+            Ok(Command::SetSongMedia { state })
+        }
         "set_track_volume" => Ok(Command::SetTrackVolume {
             track: TrackIndex::new(optional_position(args, "track")?.unwrap_or(0)),
             volume: midi_value_arg(args, "volume")?,

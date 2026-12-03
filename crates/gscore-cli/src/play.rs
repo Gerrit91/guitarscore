@@ -79,7 +79,8 @@ pub(crate) fn export(input: &Path, output: &Path, tracks: &[usize]) -> Result<St
     Ok(out)
 }
 
-/// Writes `input` as a WAV audio file to `output`.
+/// Writes `input` as an audio file to `output`, in the format its extension names (WAV,
+/// FLAC, MP3, Ogg Vorbis, M4A).
 pub(crate) fn export_wav(
     input: &Path,
     output: &Path,
@@ -87,15 +88,16 @@ pub(crate) fn export_wav(
     soundfont: Option<PathBuf>,
     modelled: bool,
 ) -> Result<String, CliError> {
-    if !output
+    let format = output
         .extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("wav"))
-    {
-        return Err(CliError::Usage(format!(
-            "{} must end in .wav\n",
-            output.display()
-        )));
-    }
+        .and_then(|ext| ext.to_str())
+        .and_then(gscore_audio::AudioFileFormat::from_extension)
+        .ok_or_else(|| {
+            CliError::Usage(format!(
+                "{} must end in .wav, .flac, .mp3, .ogg or .m4a\n",
+                output.display()
+            ))
+        })?;
     let soundfont = soundfont.or_else(find_soundfont).ok_or_else(|| {
         CliError::Failed(
             "no SoundFont found; pass --soundfont <file.sf2> or set GSCORE_SOUNDFONT\n".to_owned(),
@@ -111,8 +113,26 @@ pub(crate) fn export_wav(
     let file = std::fs::File::create(output)
         .map_err(|e| CliError::Failed(format!("cannot write {}: {e}", output.display())))?;
     let mut writer = std::io::BufWriter::new(file);
-    let info = gscore_audio::write_wav(&mut writer, &sequence, &bank)
-        .map_err(|e| CliError::Failed(e.to_string()))?;
+    let buses = gscore_audio::BusChoices::default();
+    let choices = gscore_audio::RenderChoices {
+        models: &[],
+        track_models: &[],
+        chains: &[],
+        trims: &[],
+        rooms: &[],
+        parts: &[],
+        buses: &buses,
+    };
+    let info = gscore_audio::write_audio_file(
+        format,
+        &mut writer,
+        &sequence,
+        &bank,
+        gscore_audio::WAV_SAMPLE_RATE,
+        &choices,
+        gscore_audio::StemPart::Tracks,
+    )
+    .map_err(|e| CliError::Failed(e.to_string()))?;
     let seconds = info.frames / u64::from(info.sample_rate.max(1));
     let mut out = format!(
         "Wrote {} ({}:{:02} from {} track(s), {} measure(s) played).\n",

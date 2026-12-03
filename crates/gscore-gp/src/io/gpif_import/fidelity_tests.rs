@@ -162,6 +162,23 @@ fn the_backing_track_audio_is_written_back() {
 }
 
 #[test]
+fn backing_track_sync_settings_are_read_and_kept() {
+    let xml = fidelity_xml().replace(
+        "</GPIF>",
+        "<BackingTrack><Enabled>false</Enabled><FramePadding>-22050</FramePadding></BackingTrack></GPIF>",
+    );
+    let song = read_through_archive(&xml);
+    assert_eq!(song.backing_track_enabled, Some(false));
+    assert_eq!(song.backing_track_frame_padding, -22_050);
+
+    let bytes = song.write_gp().expect("write");
+    let mut again = Song::default();
+    again.read_gp(&bytes).expect("reread");
+    assert_eq!(again.backing_track_enabled, Some(false));
+    assert_eq!(again.backing_track_frame_padding, -22_050);
+}
+
+#[test]
 fn a_hostile_asset_path_is_not_written() {
     let mut song = Song::default();
     song.read_gpif(&read(fidelity_xml()));

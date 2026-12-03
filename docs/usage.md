@@ -159,9 +159,50 @@ the written tempo. The gauge button left of it is the speed trainer: with Loop o
 raises the speed by a chosen step every few passes, up to 100, 110 or 120 %.
 Previous and next bar during a count-in count in again at the new bar.
 
-File › Export › Audio (WAV) renders the song with the chosen SoundFont (16-bit stereo,
-44.1 kHz); `gscore-cli wav song.gp -o song.wav --soundfont FluidR3_GM.sf2` does the same
-without the window. File › Export › Stems (WAV) writes one file per track (through its
+File › Link a Recording… plays a recording of the song (WAV, FLAC, MP3, Ogg, M4A and
+more) along with it through the built-in synthesizer; the song keeps the file's path, and
+File › Unlink the Recording takes it away (both can be undone). The recording follows the
+playback position and the practice speed, with its pitch kept. Either the recording or the
+song is heard (**Recording** / **Song** in the strip): with the recording, the song's tracks
+are silent but keep its time, so the cursor and the score follow along. There is no
+count-in while a recording is linked.
+
+While a recording is linked, a strip above the song grid shows its waveform with the score's
+bars on it, where they play now. Once the recording is read, the song syncs itself to it:
+GuitarScore listens for the score's notes in the recording and pins every bar where it is
+played (an intro before the song is fine). The moments that cannot be mistaken come
+first: where the band comes in after a quieter passage, or plays on after a stop, the tab
+and the recording are lined up exactly, and the bars in between are looked for from there
+(so a band without a click cannot drift far). **Sync Automatically** does it again; a
+bar you placed by hand changes only the bars up to the nearest such moment or other placed
+bar on each side, the rest stay where they were. To correct
+a bar, zoom in (Ctrl + mouse wheel over the waveform, or +) and drag its marker; it stays
+between its neighbours. Right-click the waveform to pin the cursor's bar there, or a marker
+to remove it. Bars you place by hand guide the next **Sync Automatically**: they stay
+(snapped onto the nearest notes), and the other bars are looked for near them, where the
+music puts them (not evenly between them: a band without a click speeds up and slows down).
+If the band played to a click, tick **Steady tempo**: the bars between the ones you placed
+are then spaced evenly by the written tempo, which is exact for such a recording and is not
+thrown off by passages played differently from the tab (`gscore-cli sync --steady` does the
+same).
+A bar may start before the recording does (a pickup bar whose rests are not recorded): the
+strip shows two seconds before the recording's start for it. A click on the waveform puts
+the position exactly there (the cursor goes to the nearest beat); Play starts from that
+place, and Stop comes back to it. The song grid's Master row shows the recording too: each
+bar's column holds the part of the recording that bar plays (its first time through), with
+the sync points as lines and the position as a white line; the repeat signs and endings
+are in the measure ruler above the tracks. So when the
+sync goes wrong, place one or two bars roughly where they are heard and sync again; if a
+whole earlier sync is wrong, **Clear Sync Points** first. Muting tracks makes no difference
+to the sync. `gscore-cli sync song.gp recording.mp3 [--pin BAR=SECONDS]...` prints
+where each bar was found. Bars without notes are placed between their neighbours as written. Between pinned bars the
+song speeds up or slows down to stay with the recording. Clicking the waveform plays from
+there. Every change can be undone and is saved with the song.
+
+File › Export › Audio renders the song with the chosen SoundFont as WAV (16-bit stereo,
+44.1 kHz), FLAC (lossless, 24-bit), MP3, Ogg Vorbis or M4A (AAC; the lossy formats at
+256 kbit/s, 44.1 or 48 kHz); `gscore-cli wav song.gp -o song.mp3 --soundfont FluidR3_GM.sf2`
+does the same without the window, in the format the file's extension names. File › Export › Stems (WAV) writes one file per track (through its
 chain, fader and pan) and one per mixer bus (what the tracks send through it) into a
 folder, for mixing elsewhere; `gscore-cli wav song.gp --stems DIR` writes the tracks'
 files from the command line.

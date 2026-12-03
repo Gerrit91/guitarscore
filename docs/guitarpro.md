@@ -441,7 +441,9 @@ Code comments mark changed spots with "GuitarScore". Each fix could be offered u
       tempo); GP8's sync points (`Song::sync_points`, now with their `<Bar>`/`<Position>`);
       GP8's `<Assets>`, `<BackingTrack>` and the embedded audio file, written back to the
       path its `<Assets>` names (checked so a hostile path cannot escape `Content/`)
-      (`Song::gpif_assets`, `gpif_backing_track`, `backing_track_audio_path`).
+      (`Song::gpif_assets`, `gpif_backing_track`, `backing_track_audio_path`). The backing
+      track's `<Enabled>` and `<FramePadding>` are also read for M27 synchronization
+      (`backing_track_enabled`, `backing_track_frame_padding`; 2026-12-02).
     - **Shapes GPIF cannot hold:** a whammy or note bend with more points than GPIF's
       three, and the GP3-5 bend kind, go in `GuitarScoreWhammy`/`GuitarScoreBend` beat and
       note properties (`<Text>`); Guitar Pro reads the three-point approximation and our

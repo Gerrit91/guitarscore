@@ -88,6 +88,16 @@ pub(crate) enum Command {
     PartRoom(usize, usize, u8),
     /// The song's loudness gain before the master's chain, dB (it glides there).
     LoudnessGain(f32),
+    /// The recording the song is played along with (`None`: none); the synth engine
+    /// plays it where the piece is (M27).
+    Recording(Option<Arc<crate::Clip>>),
+    /// The recording's level, 0 to 1 (0: muted).
+    RecordingGain(f32),
+    /// Whether the song's tracks are silent while a recording plays (only the recording
+    /// and the click are heard: the two together seldom sound right).
+    TracksSilent(bool),
+    /// How far into the piece the recording starts, in microseconds.
+    RecordingLead(u64),
 }
 
 /// Where a transport's events go.
@@ -143,6 +153,23 @@ impl Transport {
     /// The position in ticks (0 without a sequence).
     pub(crate) fn position(&self) -> u64 {
         self.scheduler.as_ref().map_or(0, Scheduler::position)
+    }
+
+    /// Where the piece is at `now` in microseconds of its tempo map, while it plays: the
+    /// time of a recording the sequence follows (see `recording_voice`).
+    pub(crate) fn piece_micros(&self, now: u64) -> Option<u64> {
+        if self.state != PlayState::Playing {
+            return None;
+        }
+        self.scheduler
+            .as_ref()
+            .filter(|s| !s.finished())
+            .map(|s| s.piece_micros(now))
+    }
+
+    /// How much faster or slower than written it plays (1 without a sequence).
+    pub(crate) fn tempo_scale(&self) -> f32 {
+        self.scheduler.as_ref().map_or(1.0, Scheduler::tempo_scale)
     }
 
     /// Carries out `command` at `now` (microseconds on the backend's clock). Returns the
@@ -252,7 +279,11 @@ impl Transport {
             | Command::TrackRoomSettings(..)
             | Command::TrackRoomSend(..)
             | Command::PartRoom(..)
-            | Command::LoudnessGain(..) => {}
+            | Command::LoudnessGain(..)
+            | Command::Recording(..)
+            | Command::RecordingGain(..)
+            | Command::TracksSilent(..)
+            | Command::RecordingLead(..) => {}
         }
         None
     }

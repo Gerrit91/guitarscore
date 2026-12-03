@@ -44,6 +44,7 @@ mod smf;
 mod sounding;
 mod strokes;
 mod swing;
+mod sync;
 mod tempo;
 mod timeline;
 mod wire;
@@ -67,6 +68,10 @@ pub use pitch::PitchShape;
 pub use player::{LiveNote, PlayError, PlayState, Player, Scheduler, TEMPO_SCALE_RANGE};
 pub use sequence::{BeatSpan, MeasureSpan, Sequence, SequenceTrack, TimedEvent, sound_events};
 pub use smf::{SmfError, to_smf};
+pub use sync::{
+    MAX_MEDIA_MICROS, MAX_SYNC_POINTS, MediaSync, SyncError, SyncPoint, TickAnchor, resolve_point,
+    sync_sequence,
+};
 pub use tempo::{PPQ, TempoMap, micros_per_quarter};
 pub use timeline::{Timeline, tempo_at};
 pub use wire::{decode_sequence, encode_sequence};
