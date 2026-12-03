@@ -56,6 +56,16 @@ on crates.io. The v0.1.0 tag (2026-10-12, egui 0.36) is far behind `main`: pin a
 | `craft-platform` (default features) | Comes with `craft-dialogs`. Useful parts: `watch::FileWatch` (an open file changed on disk: one worker thread, metadata compare every 250 ms, our own saves recognised; `disk_differs` at Save time); `owner_only` (Windows ACL "user and SYSTEM only", the Windows equivalent of mode 0600); `temp::TempDir`; `logs` (an app log with `RUST_LOG`-style filters, rotation, a size cap, and a crash hook). Feature `appearance`: the desktop's light/dark preference, high contrast and reduced motion, with change notices. On Linux and BSD it reads the XDG desktop portal (and the GNOME and KDE settings), on Windows and macOS the system settings, in the browser the media queries. It adds `craft-theme` (no egui; `ecolor` 0.37 from crates.io) and `zbus` (already in our lockfile through rfd). | No "changed on disk" check: a file edited meanwhile by Guitar Pro or replaced by a sync folder is silently overwritten on Save. Our control channel's token file is 0600 on Unix but has **no owner-only ACL on Windows**. Crash reports, session reopen and recovery autosave already exist (`gscore-session`). The light/dark choice is the score page's only (`ThemeChoice`; the chrome is always dark) and never follows the desktop. egui's own `system_theme()` comes from winit, which reports none on X11 and Wayland. | **Adopt with `craft-dialogs`**, using `FileWatch` (with `SaveFlow`'s changed-on-disk question) and `owner_only` for the token file. Keep our crash report, recovery journal and session reopen: theirs would be a swap, not a gain. Add `appearance` for a third choice for the page: *Follow the system*. The `logs` service is optional: a general app log would help with reports from Windows and macOS. |
 | `craft-print` (no `ui`) | Submit a PDF to CUPS or the Windows spooler: printers, driver options, copies, duplex, colour. No UI framework. | We write PDF (`gscore-layout`); printing goes through a PDF viewer (M21 backlog). | **Adopt when native printing is scheduled.** It takes exactly the PDF we already make. |
 
+**`craft-platform`'s services one by one** (2026-12-03):
+
+| Service | What we have | Verdict |
+| --- | --- | --- |
+| `logs` (app log: filters, rotation, size cap, per-instance files; crash hook) | No logger is installed. The `log` lines eframe, winit, wgpu and egui write (GPU and window problems on a user's machine) go nowhere; our own reports are a dozen `eprintln!` and the plugin host's log behind `GSCORE_PLUGIN_LOG`. | **Adopt.** One log file next to the crash reports. Our crash report stays (it is tied to recovery); their crash hook is not needed. |
+| `browser` + `browser_files` (downloads with cleanup; the browser's picker and save) | Our own `download` (blob, anchor, revoke after 10 s) and an rfd picker with our own read workaround. | **Adopt.** It replaces that code and adds a real save dialog in browsers with the File System Access API (Chrome, Edge), falling back to a download elsewhere, and limits on what a pick may hand over. |
+| `temp` (`TempDir`: private, created exclusively, removed on drop) | The plugin scanner and tests make folders named `temp_dir()/gscore-...-<pid>` by hand (predictable names in a shared `/tmp`). | **Adopt** for the scanner and the tests; small, removes the hand-made names. |
+| `clipboard` (one path for copy and paste with limits, rich flavours, `holds_ours`, a paste probe, and a fence so synthetic input never replaces what the user copied) | egui's `copy_text` for the copied notes as a line of text, paste through egui's events, and our own record of what we copied. | **Adopt together with synthetic input** (proposal point 2): the fence is what keeps an agent's Ctrl+C from replacing the user's clipboard. Until then it would change little. |
+| `autosave` (a timer that copies documents to a recovery folder every few minutes, with sidecars) | `gscore-session`'s recovery journal: every edit is appended as it happens (with snapshots), crash detection through a lock, restore on the next start. | **Keep ours.** Theirs can lose the minutes since the last copy; ours loses nothing that was applied. |
+
 **Toolkit-free, but ours is as good or better:**
 
 | Crate | Verdict |
@@ -112,7 +122,8 @@ audio and a screenshot back) is met by steps 1–3. What it still lacks for dail
 3. **New chain blocks from `craft-audio-dsp`** (gate, tremolo, phaser, flanger first), shown
    by one generic block over its parameter specs, kept only if they sound right in the app.
    This could also become its own milestone with the sound work.
-4. **Optional:** an app log (`craft-platform::logs`) for reports from Windows and macOS.
+4. With point 1: the app log (`logs`), the browser's file service (`browser`,
+   `browser_files`) and `TempDir` from `craft-platform`; its clipboard with point 2.
 5. **Decision, not work:** whether GuitarScore should move to craft-libs' egui fork to use
    `craft-automation` and `craft-ui` directly. Before deciding, build GuitarScore on the fork
    on a branch and run the snapshot tests, to see what the 28 patches change.
