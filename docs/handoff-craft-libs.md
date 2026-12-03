@@ -1,5 +1,8 @@
 # Handoff: adopting craft-libs (M26), what is left
 
+**Closed 2026-12-03.** Every item below is done or decided; see "M26 closed" at the end for
+what the maintainer still tries by hand. The rest of this file is the record.
+
 State on 2026-12-03, branch `m26-craft-libs` (local, not merged, not pushed). The
 evaluation and the accepted plan are in `docs/craft-libs.md` ("Proposal for M26", accepted
 by the maintainer in full on 2026-12-03). Each finished step has a **Done:** paragraph there
@@ -50,6 +53,11 @@ and an entry in `docs/devlog.md`; read both before starting.
 | 7f082292 | Synthetic clicks, keys and drags on the control channel |
 | 9b360cfc | MIDI import with `craft-midi` |
 | dde57676 | Not craft-libs: ties across rests/bars, beat-selection loop, browser update check (moved here from the `fix/ties-rests-loop-browser-updates` worktree) |
+| ca1aa89c | Not craft-libs: a tie from far back fills the beats in between, as Guitar Pro does (replaces dde57676's tie across a rest, reverted in 01b3f4f8) |
+| 5504a28d | Merge of `m27-marker-keys` (marker keys, GP8 backing tracks, the web build fix) |
+| b28b1d16 | `ui.find` and clicks by control name on crates.io egui; clipboard fence |
+| 6e3f87e5 | Exports in the browser ask where to save, as Save does |
+| 0ce4bfa0 | Gate, tremolo, phaser and flanger chain blocks |
 
 `cargo xtask ci` was green at e8424ccc, at 62a19ec0 and at 9b360cfc (the tip above). Workspace
 clippy is clean after each commit. Windows and macOS clippy were clean with the `craft-quit`
@@ -86,8 +94,10 @@ Open…, Save sheet, quit; the Windows token file).
     ready, download as the fallback).
   - Its picker reads through rfd's web `read`, which panics on a failed read and aborts the
     wasm instance; our `read_web_file` exists to avoid that. Our picker and download stay.
-  - Left: try the dialog in Chrome and Edge by hand (headless Chromium has no picker), and
-    decide whether exports (PDF, MIDI, GP) should get the dialog too (they still download).
+  - **Done 2026-12-03:** exports (PDF, MIDI, GP, …) get the same dialog (maintainer: yes).
+    The picker runs in the gesture, its handle is kept under the export's path, the export
+    writes to it when its bytes are ready; refused or failed, it downloads.
+  - Left: try both dialogs in Chrome and Edge by hand (headless Chromium has no picker).
 - **Not used yet, optional:** `craft-dialogs`' `SaveFlow` and message boxes. Our in-app
   questions (`Dialog::Unsaved`, `Losses`, `ChangedOnDisk` in `app/files.rs`) already cover
   what they would.
@@ -101,7 +111,11 @@ Open…, Save sheet, quit; the Windows token file).
   AccessKit tree, so an agent can test a UI change end to end.
 - **Done 2026-12-03, partly:** `ui.click`, `ui.key` and `ui.drag` (positions in points,
   egui's key names, text typed like a keyboard; answered after the frame that saw them).
-  `ui.find` remains, with the note below.
+  **Done 2026-12-03, without the fork:** `ui.find` (name, role, `within`, `index`) and
+  `ui.click` by name. egui 0.37 keeps each pass's AccessKit nodes in
+  `ctx.viewport(|v| v.this_pass.accesskit_state)`, which is public; the app snapshots it at
+  the end of each frame while the channel is on (`app/control/access.rs`). The note below
+  was wrong on that point.
 - **Checked 2026-12-03 (upstream crates.io egui 0.37):** `eframe::App::raw_input_hook`
   exists and runs on native and web, so clicks and keys by coordinates can be injected
   without the fork. Two parts cannot: `ui.find` by accessible name needs the AccessKit tree,
@@ -110,11 +124,21 @@ Open…, Save sheet, quit; the Windows token file).
   an automated UI test of synthetic input would need the fork — without it the feature can
   only be exercised against a running app over the channel. Decide together with item 8
   before building it.
-- Adopt `craft-platform`'s **clipboard** (feature `clipboard`, maybe `clipboard-system`)
-  together with this. Its fence keeps synthetic Ctrl+C from replacing what the user copied.
-  Today: egui `copy_text` in `app/editing.rs` plus our own record of what was copied.
+- `craft-platform`'s **clipboard: not adopted (2026-12-03).** It would replace egui's own
+  clipboard and bring arboard, wl-clipboard and x11rb for one guard. Its point, the fence,
+  is ours instead: while the channel's synthetic input runs, `app::copy_text` keeps the
+  copy inside the app and off the system clipboard (test
+  `a_copy_during_synthetic_input_stays_off_the_system_clipboard`).
 
-### 3. Chain blocks from `craft-audio-dsp` — looked at 2026-12-03, not built
+### 3. Chain blocks — built 2026-12-03 per sample, `craft-audio-dsp` as the reference
+
+- **Done (0ce4bfa0):** `gscore-guitar/src/{gate,tremolo,phaser,flanger}.rs`, wired through
+  `BlockKind`, the wire format (`GSS3`), the app's settings, knob panels and icons. Not on a
+  bus. Each has its own knob panel rather than one generic one (our panels are per block;
+  a generic one can come later). **The maintainer listens next**; keep only what sounds
+  right.
+
+The notes from before building:
 
 - Start with gate, tremolo, phaser and flanger.
 - Show them through one generic block over their parameter specs.
@@ -157,13 +181,11 @@ Open…, Save sheet, quit; the Windows token file).
 - **`craft-xtask`'s SHA-256** replaced ours (the file is gone); the layer check was not
   taken (no policy table for our extra rules).
 
-### 8. Decision, not work
+### 8. Decision, not work — decided 2026-12-03: stay on crates.io egui
 
 - Whether to move to craft-libs' egui fork (to use `craft-automation` and `craft-ui`
-  directly).
-- First build GuitarScore on the fork on a branch and run the snapshot tests, to see what
-  its 28 patches change.
-- The maintainer decides.
+  directly). The maintainer chose to stay: `ui.find` works without it (item 2), and the
+  craft `ui` crates are not needed. Revisit if a craft UI crate becomes worth having.
 
 ## Known notes and upstream issues
 
@@ -174,6 +196,15 @@ Open…, Save sheet, quit; the Windows token file).
   the BSDs (portal). Windows, macOS and the browser use egui's `system_theme()`.
 - macOS ⌘Q from winit's default menu likely calls `terminate:` directly, without our
   unsaved-changes question (not verified on a Mac). `craft-quit`'s `on_menu_event` handles that only with its `ui`
-  feature and an app menu of our own. Open; worth a look together with item 8.
+  feature and an app menu of our own. **Left as a known gap (maintainer, 2026-12-03).**
 - `target/` had grown to about 78 GB when this was written. `cargo clean` frees it; the
   next build is a full one.
+
+## M26 closed (2026-12-03): what the maintainer tries by hand
+
+- Keys (chords, AZERTY digits), the native dialogs, "changed on disk", "Like the system".
+- In Chrome or Edge: Save and an export ask where to save; Firefox downloads.
+- `gscore-cli control` against a running development build: `ui.find`, `ui.click` by name.
+- The four new blocks in a guitar chain: gate before the amp, tremolo, phaser, flanger.
+- In Guitar Pro 7: a tie entered after a rest or several beats back fills the beats between.
+- On macOS (later): ⌘Q still ends without the unsaved-changes question.

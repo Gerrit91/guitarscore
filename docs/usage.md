@@ -88,8 +88,10 @@ synthesis)", on by default). Every other instrument, and the drums, stay on the 
 - **Sound chain.** The track panel's "Sound chain" button (and the stomp box beside the
   mute and solo buttons of every mixer strip) opens the chain of the track: "Played by" chooses the strings or the SoundFont, the strings'
   tabs set how they are plucked and ring, and up to five blocks follow: Drive, Amp, Cab,
-  Room, Reverb, Comp, EQ, Chorus and Delay. The Amp plays direct; put a Cab block after it
-  for its speaker (a built-in cabinet, or an impulse response from a WAV file). "Save
+  Room, Reverb, Comp, EQ, Gate, Chorus, Tremolo, Phaser, Flanger and Delay. The Amp plays
+  direct; put a Cab block after it for its speaker (a built-in cabinet, or an impulse
+  response from a WAV file). A Gate goes first, before a Drive or the Amp, to close the
+  pauses on a hissy high-gain sound. "Save
   tone" and "Save as…" keep the sound under a name for other tracks and songs.
 - **Input trim and meters.** Under the chain's board, the "Input trim" knob sets how hard
   the first block is fed (−24 to +24 dB, starting at −6 dB so the strings do not pin it)

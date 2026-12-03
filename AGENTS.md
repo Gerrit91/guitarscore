@@ -498,6 +498,11 @@ commands. Details of every step are in `docs/devlog.md`; known shortfalls in
     added). `craft-settings` done: `config.toml`, imported from `settings.json`,
     `GUITARSCORE_CONFIG_DIR`. `craft-keymap` done: chords per platform, step entry as a
     context, digits by position, shortcuts in `config.toml` (old keymap file imported).
+  - *Closed 2026-12-03* (branch `m26-craft-libs`): dialogs, platform, atomic saves, zip,
+    testkit, MIDI import, synthetic input with `ui.find` (no fork needed), browser save and
+    export dialogs, and gate/tremolo/phaser/flanger blocks. Decided: stay on crates.io
+    egui; ⌘Q on macOS left as a known gap. What the maintainer still tries by hand:
+    `docs/handoff-craft-libs.md`, "M26 closed".
 
 - **M27: Play along with a recording or a video** (maintainer, 2026-11-29; written down, not
   scheduled). Align the tab's playback to an audio file or a YouTube video, as alphaTab

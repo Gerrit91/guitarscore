@@ -9456,3 +9456,23 @@ The GP7 writer now puts `<AudioTracks>` after a backing track, as Guitar Pro 8 d
 `cargo xtask ci` and corpus green.
 
 Open: opening such a file in Guitar Pro 8 (the file keeps the GP7 version header).
+
+## 2026-12-03 — M26 closed: ui.find, browser exports, four chain blocks
+
+Landed on `m26-craft-libs`:
+- Ties: a tie entered far from the last note fills every beat between with tied notes, as
+  Guitar Pro does (`gscore-model` `edit/beat_flags.rs`, one undo step); the earlier "hold
+  across a rest" change was reverted. Playback and the GP7 writer need no special case.
+- `ui.find` and `ui.click` by name, on crates.io egui (`app/control/access.rs`): the pass's
+  AccessKit nodes, matched by name (case, spaces and a trailing ':' ignored), role,
+  `within` an ancestor and `index`; covered controls refuse a click. MCP tools
+  `guitarscore_find_control`, `guitarscore_click`, `guitarscore_press_key`. A copy during
+  synthetic input stays off the system clipboard.
+- Browser exports ask where to save (Chrome, Edge), as Save does; a download otherwise.
+- Chain blocks: gate (linked, hold, hysteresis), tremolo, phaser (4 all-pass stages, stereo),
+  flanger (swept 0.3–5.3 ms, stereo). Wire format `GSS3`. Not on a bus.
+
+Decided: stay on crates.io egui; ⌘Q on macOS left as a known gap.
+
+Open: the maintainer listens to the blocks and tries the list in `docs/handoff-craft-libs.md`
+("M26 closed").

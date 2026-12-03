@@ -261,6 +261,22 @@ comes after that frame. `ui.find` stays out: egui 0.37 exposes the access tree o
 platform adapter (a fork patch), so a name lookup needs the fork decision. `egui_kittest`
 0.37 does not run the hook either, so the app's frame cannot be driven in a test.
 
+**Done (2026-12-03, after the note below): `ui.find`** and `ui.click` by name, on crates.io
+egui. egui keeps each pass's AccessKit nodes where the app can read them
+(`ctx.viewport(|v| v.this_pass.accesskit_state)`); `app/control/access.rs` snapshots them at
+the end of each frame. The fork is not needed for it. `craft-platform`'s clipboard was not
+taken (it replaces egui's and adds arboard, wl-clipboard and x11rb); its fence is ours: a
+copy during synthetic input stays off the system clipboard.
+
+**Done (2026-12-03): browser exports** use the same save dialog as Save (`browser_save::ask`
+in the gesture, the handle kept under the export's path, a download when refused).
+
+**Decided (2026-12-03): stay on crates.io egui** (point 8 below). **⌘Q on macOS** left as a
+known gap.
+
+**Built (2026-12-03, after the note below): gate, tremolo, phaser, flanger** per sample in
+`gscore-guitar`, `craft-audio-dsp` only as the reference. Awaiting the maintainer's ears.
+
 **Not built: `craft-audio-dsp` blocks (2026-12-03).** Its effects are block-based
 (`AudioEffect::process` over planar blocks with `set_param`); our chain is per-sample and a
 block inside it would buffer and add uncompensated latency. The four effects named for the
@@ -276,7 +292,7 @@ fret on a free string, chords across strings, octave shifts into range) or the d
 quantized to a 16th grid, with ties over beats and barlines. `FileFormat::Midi` is read only.
 Tests: hand-built files in `smf.rs`, the CLI on `testdata/basic/*.mid`.
 
-M26 is not done yet. Its "done when" (an agent opens a song, plays bars 11–12 and gets the
+M26 is done (2026-12-03); the list below is the plan as it stood. Its "done when" (an agent opens a song, plays bars 11–12 and gets the
 audio and a screenshot back) is met by steps 1–3. What it still lacks for daily use:
 
 1. **`craft-dialogs` + `craft-platform`** (needs the maintainer's yes for the dependencies,
