@@ -518,8 +518,8 @@ commands. Details of every step are in `docs/devlog.md`; known shortfalls in
   - *Desktop steps 1-3 done 2026-12-03* (merged): recordings decoded with craft-audio and
     played at practice speed, automatic sync (approved by ear), the sync strip and the
     recording in the grid's Master row, markers chosen, moved and pinned with the keyboard
-    or a double-click, a GP8 file's own backing track and sync points opened and saved
-    (`docs/play-along.md`). Open: step 4 (browser, YouTube), `cargo xtask ci` and corpus.
+    or a double-click, a GP8 file's own backing track and sync points opened and saved, a
+    linked recording embedded in the saved file (`docs/play-along.md`). Open: step 4 (browser, YouTube), `cargo xtask ci` and corpus.
   - **Done when:** the maintainer opens a band song with its recording, places a few markers,
     and the cursor and the tab's playback stay with the recording from start to end, also
     at 75 % speed.

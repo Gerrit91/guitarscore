@@ -181,6 +181,16 @@ pub(crate) fn exported(song: &Song, state: &MediaState) -> Option<Vec<EmbeddedSy
     if !matches!(state.source, Some(MediaSource::Embedded { .. })) {
         return None;
     }
+    gp8_points(song, state, audio.frame_padding)
+}
+
+/// `state`'s points as GP8 sync points, their frames counted from `padding` frames into the
+/// recording (see [`new_padding`]).
+pub(crate) fn gp8_points(
+    song: &Song,
+    state: &MediaState,
+    padding: i64,
+) -> Option<Vec<EmbeddedSyncPoint>> {
     let sequence = Sequence::new(song, None).ok()?;
     // Every point that fits, as (tick, media time, the point), in playing order.
     let mut anchors: Vec<(u64, i64, MediaPoint)> = state
@@ -229,8 +239,7 @@ pub(crate) fn exported(song: &Song, state: &MediaState) -> Option<Vec<EmbeddedSy
                 .copied()
                 .unwrap_or(1.0);
             let frames = i128::from(micros) * GP8_FRAMES_PER_SECOND / 1_000_000;
-            let frame_offset =
-                i64::try_from(frames.saturating_add(i128::from(audio.frame_padding))).ok()?;
+            let frame_offset = i64::try_from(frames.saturating_add(i128::from(padding))).ok()?;
             let measure = i32::try_from(point.measure).ok()?;
             Some(EmbeddedSyncPoint {
                 bar: measure,
@@ -244,6 +253,20 @@ pub(crate) fn exported(song: &Song, state: &MediaState) -> Option<Vec<EmbeddedSy
         })
         .collect();
     Some(points)
+}
+
+/// The frame padding for a backing track embedded anew: as Guitar Pro 8 counts, the frames
+/// start where bar 1 is pinned (its padding the negative of that place), from the
+/// recording's start when it is not pinned.
+pub(crate) fn new_padding(state: &MediaState) -> i64 {
+    state
+        .points
+        .iter()
+        .find(|point| point.measure == 0 && point.beat == 0 && point.occurrence == 0)
+        .and_then(|point| {
+            i64::try_from(i128::from(point.media_micros) * GP8_FRAMES_PER_SECOND / 1_000_000).ok()
+        })
+        .map_or(0, |frames| frames.saturating_neg())
 }
 
 /// How much faster than written the recording plays from one (tick, media time) to the

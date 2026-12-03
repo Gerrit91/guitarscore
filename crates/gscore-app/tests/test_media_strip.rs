@@ -800,3 +800,86 @@ fn a_gp8_backing_track_plays_along_and_its_edited_sync_is_saved_for_guitar_pro()
     assert!((times[1].1 - 8.6).abs() < 1e-4, "{times:?}");
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn a_linked_recording_is_saved_into_the_file_for_guitar_pro_and_plays_from_it() {
+    let dir = std::env::temp_dir().join(format!("gscore-embed-take-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let wav = dir.join("take.wav");
+    beats_wav(&wav);
+    let path = dir.join("song.gp");
+    std::fs::copy(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../testdata/basic/note_lengths.gp"),
+        &path,
+    )
+    .unwrap();
+    let settle = |harness: &mut Harness<'static, GuitarScoreApp>| {
+        let started = Instant::now();
+        harness.run_steps(4);
+        while harness.state().is_busy() {
+            assert!(started.elapsed() < Duration::from_secs(30), "timed out");
+            harness.step();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        harness.run_steps(4);
+    };
+    let open = |path: &PathBuf| {
+        let path = path.clone();
+        Harness::builder()
+            .with_size(egui::vec2(1100.0, 720.0))
+            .build_eframe(move |cc| GuitarScoreApp::new(&cc.egui_ctx, Some(path)))
+    };
+    let mut harness = open(&path);
+    settle(&mut harness);
+    // The take linked, bar 1 at 0.5 s and bar 5 at 8.5 s, then saved.
+    let state = serde_json::json!({
+        "source": {"kind": "local", "path": wav.to_string_lossy(), "name": "take.wav"},
+        "points": [
+            {"measure": 0, "media_micros": 500_000},
+            {"measure": 4, "media_micros": 8_500_000},
+        ],
+    });
+    harness
+        .state_mut()
+        .document_mut()
+        .unwrap()
+        .editor_mut()
+        .execute_command(Command::SetSongMedia {
+            state: Some(state.to_string()),
+        })
+        .unwrap();
+    settle(&mut harness);
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::S);
+    harness.step();
+    settle(&mut harness);
+    assert!(!harness.state().document().unwrap().is_dirty());
+    drop(harness);
+
+    // The file holds the take as its backing track, its frames counted from bar 1 as
+    // Guitar Pro 8 counts them.
+    let saved = gscore_session::open(&path).unwrap().song;
+    let audio = saved.embedded_audio().expect("the take is in the file");
+    assert_eq!(audio.bytes, std::fs::read(&wav).unwrap().as_slice());
+    assert_eq!(audio.asset_path, Some("Content/Assets/backing-track.wav"));
+    assert_eq!(audio.frame_padding, -22_050);
+    let frames: Vec<(i32, Option<i64>)> = saved
+        .embedded_sync_points()
+        .map(|point| (point.bar_index, point.frame_offset))
+        .collect();
+    assert_eq!(frames, vec![(0, Some(0)), (4, Some(352_800))]);
+    // The link is saved too.
+    assert!(
+        saved.media_state().is_none(),
+        "kept in the notes, read by the app"
+    );
+
+    // Without the take on disk (another computer) the song plays the copy in the file.
+    std::fs::remove_file(&wav).unwrap();
+    let mut harness = open(&path);
+    settle(&mut harness);
+    settle(&mut harness);
+    assert!(harness.query_by_label_contains("take.wav").is_some());
+    assert!(harness.query_by_label("Find the File…").is_none());
+    assert_eq!(point_micros(&harness, 4), 8_500_000);
+    let _ = std::fs::remove_dir_all(dir);
+}

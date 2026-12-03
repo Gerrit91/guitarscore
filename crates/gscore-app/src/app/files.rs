@@ -49,6 +49,38 @@ pub(super) enum Dialog {
 /// free-text notes ("Notices", which Guitar Pro keeps): it is taken out and put onto the
 /// tracks before the document exists, so every edit (and its undo) carries it from the
 /// start.
+/// The recording linked to `song` from a file of its own, to embed in the saved `.gp` file
+/// as its Guitar Pro 8 backing track with our sync points; and those points for the backing
+/// track it has already, should the recording not be readable.
+fn recording_to_embed(
+    song: &gscore_model::Song,
+) -> Option<(
+    crate::tasks::EmbedRecording,
+    Option<Vec<gscore_model::EmbeddedSyncPoint>>,
+)> {
+    let state = super::media::MediaState::of_song(song)?;
+    let Some(super::media::MediaSource::Local { path, .. }) = &state.source else {
+        return None;
+    };
+    if path.is_empty() {
+        return None;
+    }
+    let padding = super::media_gp8::new_padding(&state);
+    let points = super::media_gp8::gp8_points(song, &state, padding).unwrap_or_default();
+    let fallback = song
+        .embedded_audio()
+        .and_then(|audio| super::media_gp8::gp8_points(song, &state, audio.frame_padding));
+    Some((
+        crate::tasks::EmbedRecording {
+            path: PathBuf::from(path),
+            enabled: state.enabled,
+            padding,
+            points,
+        },
+        fallback,
+    ))
+}
+
 pub(super) fn with_song_state(mut song: gscore_model::Song) -> gscore_model::Song {
     let (notes, state) = super::song_state::split(song.notes().map(str::to_owned));
     if state.is_some() {
@@ -460,13 +492,17 @@ impl GuitarScoreApp {
             return;
         };
         let song = self.song_with_state(tab);
+        let embed = recording_to_embed(&song);
         // Which state is written, so undoing back to it later counts as saved.
         let Some(tab) = self.tabs.get_mut(index) else {
             self.abandon_save();
             return;
         };
         let revision = tab.document.save_started();
-        if let Err(error) = self.tasks.save(song, path, revision, allow_losses, ctx) {
+        if let Err(error) = self
+            .tasks
+            .save(song, path, revision, allow_losses, embed, ctx)
+        {
             self.notice = Some(error);
             self.abandon_save();
         }

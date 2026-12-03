@@ -136,10 +136,10 @@ then `crates/gscore-play/src/sync/mod.rs` and `crates/gscore-model/src/media.rs`
 ### 4. GP8 sync points, browser local media and YouTube
 
 - GP8: done 2026-12-03 (`app/media_gp8.rs`, `docs/play-along.md`): a file's own backing
-  track opens linked with its sync points; Save writes ours back as GP8 sync points. Not
-  done: embedding a separately linked recording into a GP file (writing a new
-  `<BackingTrack>` and `<Assets>`): unchecked without Guitar Pro 8, ask the maintainer.
-  Still unchecked against Guitar Pro 8 itself.
+  track opens linked with its sync points; Save writes ours back as GP8 sync points, and
+  embeds a separately linked recording as a new backing track (maintainer decision
+  2026-12-03; `gscore-gp` `set_backing_track`, element layout from alphaTab's GP8 files).
+  Still unchecked against Guitar Pro 8 itself: the file keeps the GP7 version header.
 - The browser build has no strip: `app/media_strip_web.rs` stands in (no master wave, no
   clicked place), so the web build compiles.
 

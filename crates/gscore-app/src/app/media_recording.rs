@@ -106,34 +106,43 @@ impl GuitarScoreApp {
             .and_then(|tab| MediaState::of_song(tab.document.song()))
             .filter(|state| state.enabled);
         // A file is known by its path; a song's own backing track by the song's file and
-        // the asset's name (its bytes are read from the song).
+        // the asset's name (its bytes are read from the song). A linked file that is not
+        // there (the song taken to another computer) plays the copy saved in the song.
+        let song = self.tabs.get(self.active).map(|tab| tab.document.song());
+        let has_copy = song.is_some_and(|song| song.embedded_audio().is_some());
+        let from_song = state.as_ref().is_some_and(|state| match &state.source {
+            Some(MediaSource::Embedded { .. }) => true,
+            Some(MediaSource::Local { path, .. }) => {
+                has_copy && (path.is_empty() || !std::path::Path::new(path).exists())
+            }
+            _ => false,
+        });
         let wanted = state.as_ref().and_then(|state| match &state.source {
-            Some(MediaSource::Local { path, .. }) if !path.is_empty() => Some(PathBuf::from(path)),
-            Some(MediaSource::Embedded { name }) => {
+            _ if from_song => {
                 let tab = self.tabs.get(self.active)?;
+                let name = tab
+                    .document
+                    .song()
+                    .embedded_audio()
+                    .and_then(|audio| audio.asset_path)
+                    .unwrap_or("backing track")
+                    .to_owned();
                 Some(PathBuf::from(format!(
                     "{}#{name}",
                     tab.document.path().display()
                 )))
             }
+            Some(MediaSource::Local { path, .. }) if !path.is_empty() => Some(PathBuf::from(path)),
             _ => None,
         });
-        let embedded = state
-            .as_ref()
-            .filter(|state| matches!(state.source, Some(MediaSource::Embedded { .. })))
-            .and_then(|_| {
-                let audio = self
-                    .tabs
-                    .get(self.active)?
-                    .document
-                    .song()
-                    .embedded_audio()?;
-                let extension = audio
-                    .asset_path
-                    .and_then(|path| path.rsplit_once('.'))
-                    .map(|(_, extension)| extension.to_owned());
-                Some((audio.bytes.to_vec(), extension))
-            });
+        let embedded = song.filter(|_| from_song).and_then(|song| {
+            let audio = song.embedded_audio()?;
+            let extension = audio
+                .asset_path
+                .and_then(|path| path.rsplit_once('.'))
+                .map(|(_, extension)| extension.to_owned());
+            Some((audio.bytes.to_vec(), extension))
+        });
         let gain = state
             .as_ref()
             .map_or(1.0, |state| if state.muted { 0.0 } else { state.volume });

@@ -321,3 +321,56 @@ fn an_edited_tempo_change_inside_a_bar_is_saved_with_its_edit() {
         "the kept change is written back"
     );
 }
+
+#[test]
+fn a_new_backing_track_is_written_where_guitar_pro_8_reads_it() {
+    let mut song = Song::default();
+    song.read_gpif(&read(fidelity_xml()));
+    song.set_backing_track(vec![1, 2, 3], Some("MP3"), true, -22_050);
+    song.sync_points = vec![crate::model::song::SyncPoint {
+        bar: 0,
+        position: 0.0,
+        bar_index: 0,
+        bar_occurrence: 0,
+        modified_tempo: Some(120.0),
+        original_tempo: Some(120.0),
+        frame_offset: Some(0),
+    }];
+    let bytes = song.write_gp().expect("write");
+    let mut again = Song::default();
+    again.read_gp(&bytes).expect("reread");
+    assert_eq!(again.backing_track_audio.as_deref(), Some(&[1, 2, 3][..]));
+    assert_eq!(
+        again.backing_track_audio_path.as_deref(),
+        Some("Content/Assets/backing-track.mp3")
+    );
+    assert_eq!(again.backing_track_enabled, Some(true));
+    assert_eq!(again.backing_track_frame_padding, -22_050);
+    assert_eq!(again.sync_points.len(), 1);
+    assert_eq!(again.sync_points[0].frame_offset, Some(0));
+    // Guitar Pro 8's order: the backing track right after the master track, then the
+    // audio tracks.
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(&bytes)).expect("a zip");
+    let mut gpif = String::new();
+    std::io::Read::read_to_string(
+        &mut archive.by_name("Content/score.gpif").expect("the score"),
+        &mut gpif,
+    )
+    .expect("text");
+    let at = |name: &str| gpif.find(name).unwrap_or_else(|| panic!("no {name}"));
+    assert_eq!(
+        at("</MasterTrack>") + "</MasterTrack>".len(),
+        at("<BackingTrack>")
+    );
+    assert!(at("</BackingTrack>") < at("<AudioTracks"));
+}
+
+#[test]
+fn a_new_backing_tracks_hostile_extension_is_left_out() {
+    let mut song = Song::default();
+    song.set_backing_track(vec![1], Some("../x"), false, 0);
+    assert_eq!(
+        song.backing_track_audio_path.as_deref(),
+        Some("Content/Assets/backing-track")
+    );
+}

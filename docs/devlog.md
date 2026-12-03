@@ -9058,3 +9058,15 @@ GP8 `SyncPoint` automations; a map built from them equals ours within 0.1 ms (un
 an app test opens such a file, moves a point, saves and reads the moved point back.
 
 Open: embedding a separately linked recording in a GP file; a check in Guitar Pro 8 itself.
+
+## 2026-12-03 — M27: a linked recording is saved into the file
+
+Landed: Save embeds a recording linked from its own file as the `.gp` file's Guitar Pro 8
+backing track (`gscore-gp` `set_backing_track`: `<BackingTrack>` after the master track,
+`<Assets>`, `Content/Assets/backing-track.<ext>`), with our sync points counted from where
+bar 1 is pinned. The save worker reads the recording; over 48 MiB it is left out and the
+save says so. The link stays in the notes; a missing linked file plays the copy in the song.
+The GP7 writer now puts `<AudioTracks>` after a backing track, as Guitar Pro 8 does.
+`cargo xtask ci` and corpus green.
+
+Open: opening such a file in Guitar Pro 8 (the file keeps the GP7 version header).
