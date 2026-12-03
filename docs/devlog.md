@@ -9353,4 +9353,8 @@ and playback already compute a negative fret's pitch (`written_pitch`, since 202
 96 and the track is `InstrumentKind::Other` with no tablature; a GP7 write-and-read keeps
 both pitches and the type; `gscore-cli info`/`dump`/`render` on a C7 file show "Piano",
 "no tablature" and a treble staff. Guitar and bass programs are unchanged (octave shifts,
-now said in the notices).
+now said in the notices). A MIDI track whose notes span several channels (a format-0 file keeps
+a whole arrangement in one track) becomes one GuitarScore track per channel, each with its own
+program, name and placement — so a format-0 file's piano, bass and kit come out as three
+tracks rather than one with the loudest channel's instrument. Test:
+`a_file_that_keeps_its_channels_together_gets_a_track_each`.

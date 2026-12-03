@@ -8,7 +8,7 @@ layout and mixer work up to Stems).
 
 | Feature | Status |
 |--------|--------|
-| Read GP3, GP4, GP5, GPX (GP6), GP7+, TuxGuitar 2.x (`.tg`) and Standard MIDI (`.mid`) files | Live; TuxGuitar and MIDI are read only (save as GP7). MIDI import (M26): tracks, tempo and time signatures, notes on a standard-tuned guitar or the drum kit, quantized to a 16th grid (not yet: a choice of tuning/quantization, bends and controllers, lyrics and markers). PowerTab is recognized with a message but not read yet (`docs/tuxguitar.md`) |
+| Read GP3, GP4, GP5, GPX (GP6), GP7+, TuxGuitar 2.x (`.tg`) and Standard MIDI (`.mid`) files | Live; TuxGuitar and MIDI are read only (save as GP7). MIDI import (M26): one track per channel, tempo and time signatures, notes on a standard-tuned guitar or the drum kit, quantized to a 16th grid (not yet: a choice of tuning/quantization, bends and controllers, lyrics and markers). PowerTab is recognized with a message but not read yet (`docs/tuxguitar.md`) |
 | Save GP7+ files safely (`.bak`, atomic replace, re-read check) | Live; track color, mixer volume/pan, mute and solo are kept, and anything else the format cannot keep is reported before writing |
 | `info`, ASCII-tab `dump`, `roundtrip-check` | Live |
 | Song information, tracks, instruments, tunings, time signatures | Live |

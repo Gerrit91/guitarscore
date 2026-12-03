@@ -138,7 +138,7 @@ Open…, Save sheet, quit; the Windows token file).
 
 ### 6. MIDI import with `craft-midi` — done 2026-12-03
 
-- `.mid`/`.midi` opens as a song (`gscore-gp/src/io/smf.rs`): tracks, tempo and time
+- `.mid`/`.midi` opens as a song (`gscore-gp/src/io/smf.rs`): one track per channel, tempo and time
   signatures, channel 10 as a percussion track, notes on a standard-tuned guitar (lowest
   fret on a free string, chords across strings, octave shifts into range) or the kit,
   quantized to a 16th grid, ties over beats and barlines. Read only; save as GP7.

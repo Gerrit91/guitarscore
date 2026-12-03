@@ -113,50 +113,54 @@ fn from_smf(smf: &Smf) -> GpResult<Song> {
     let mut moved = 0usize;
     let mut dropped = 0usize;
     for (index, source) in smf.tracks.iter().enumerate() {
-        let (melodic, drums): (Vec<&MidiNote>, Vec<&MidiNote>) = source
-            .sequence
-            .notes
+        // One track per channel with notes: a format-0 file keeps every instrument on one
+        // channel strip otherwise, and each channel names its own program.
+        let mut by_channel: [Vec<&MidiNote>; 16] = Default::default();
+        for note in &source.sequence.notes {
+            if let Some(notes) = by_channel.get_mut(usize::from(note.channel)) {
+                notes.push(note);
+            }
+        }
+        let melodic_channels = by_channel
             .iter()
-            .partition(|note| note.channel != DRUM_CHANNEL);
-        let channel = channel_of(if melodic.is_empty() { &drums } else { &melodic });
-        let program = program_at(smf, index, channel);
-        let tuning = tuning_for(program);
-        let placement = if is_stringed(program) {
-            Placement::Strings
-        } else {
-            Placement::Pitched
-        };
-        for (notes, placement) in [(melodic, placement), (drums, Placement::Drums)] {
+            .enumerate()
+            .filter(|(channel, notes)| *channel != usize::from(DRUM_CHANNEL) && !notes.is_empty())
+            .count();
+        let base = source.name.trim();
+        for (channel, notes) in by_channel.iter().enumerate() {
             if notes.is_empty() {
                 continue;
             }
-            let percussion = placement == Placement::Drums;
-            let placed = place_notes(&notes, placement, &tuning, &mut moved, &mut dropped);
+            let Ok(channel) = u8::try_from(channel) else {
+                continue;
+            };
+            let percussion = channel == DRUM_CHANNEL;
+            let program = if percussion {
+                0
+            } else {
+                program_at(smf, index, channel)
+            };
+            let tuning = tuning_for(program);
+            let placement = if percussion {
+                Placement::Drums
+            } else if is_stringed(program) {
+                Placement::Strings
+            } else {
+                Placement::Pitched
+            };
+            let placed = place_notes(notes, placement, &tuning, &mut moved, &mut dropped);
             if placed.is_empty() {
                 continue;
             }
+            let name = track_name(base, program, percussion, melodic_channels);
             let number = song.tracks.len();
-            let name = if source.name.trim().is_empty() {
-                format!("Track {}", index.saturating_add(1))
-            } else {
-                source.name.trim().to_owned()
-            };
-            let name = if percussion {
-                if name.ends_with("Drums") || name.to_lowercase().contains("drum") {
-                    name
-                } else {
-                    format!("{name} Drums")
-                }
-            } else {
-                name
-            };
             let measures = measures(&layout, &placed, number);
             song.tracks
                 .push(track(number, name, placement, program, &tuning, measures));
             song.channels.push(MidiChannel {
-                channel: low_u8(i32::try_from(number).unwrap_or(127)),
-                effect_channel: low_u8(i32::try_from(number.saturating_add(1)).unwrap_or(127)),
-                instrument: if percussion { 0 } else { program },
+                channel: low_u8(i32::from(channel)),
+                effect_channel: low_u8(i32::from(channel).saturating_add(1)),
+                instrument: program,
                 volume: 104,
                 balance: 64,
                 ..Default::default()
@@ -181,19 +185,28 @@ fn from_smf(smf: &Smf) -> GpResult<Song> {
     Ok(song)
 }
 
-/// The MIDI channel most of `notes` are on (0 when there are none).
-fn channel_of(notes: &[&MidiNote]) -> u8 {
-    let mut counts = [0usize; 16];
-    for note in notes {
-        if let Some(count) = counts.get_mut(usize::from(note.channel)) {
-            *count = count.saturating_add(1);
-        }
+/// What a track is called: the MIDI track's own name, the program's when a track splits
+/// into several channels and has no name, and "Drums" for the kit.
+fn track_name(base: &str, program: i32, percussion: bool, channels: usize) -> String {
+    let instrument = u8::try_from(program.clamp(0, 127)).unwrap_or(0);
+    let instrument = CHANNEL_DEFAULT_NAMES
+        .get(usize::from(instrument))
+        .copied()
+        .unwrap_or("");
+    if percussion {
+        return if base.is_empty() {
+            "Drums".to_owned()
+        } else if base.to_lowercase().contains("drum") {
+            base.to_owned()
+        } else {
+            format!("{base} Drums")
+        };
     }
-    counts
-        .iter()
-        .enumerate()
-        .max_by_key(|(channel, count)| (**count, std::cmp::Reverse(*channel)))
-        .map_or(0, |(channel, _)| u8::try_from(channel).unwrap_or(0))
+    match (base.is_empty(), channels) {
+        (true, _) => instrument.to_owned(),
+        (false, 0 | 1) => base.to_owned(),
+        (false, _) => format!("{base} — {instrument}"),
+    }
 }
 
 /// The first program change for `channel` in track `index` of `smf`; 25 (steel guitar) when
@@ -916,6 +929,58 @@ mod tests {
         assert_eq!((beats[0].notes[0].string, beats[0].notes[0].value), (4, 0));
         assert_eq!((beats[1].notes[0].string, beats[1].notes[0].value), (4, 3));
         assert!(song.notice.is_empty(), "{:?}", song.notice);
+    }
+
+    #[test]
+    fn a_file_that_keeps_its_channels_together_gets_a_track_each() {
+        // Format 0: a piano (channel 0) and a bass (channel 1) in one track.
+        let mut low = note(28, 0, 960);
+        low.channel = 1;
+        let smf = Smf {
+            format: 0,
+            tracks: vec![craft_midi::SmfTrack {
+                name: "Band".to_owned(),
+                sequence: craft_midi::Sequence {
+                    notes: vec![note(96, 0, 960), low],
+                    ctrls: vec![
+                        craft_midi::CtrlEvent {
+                            tick: 0,
+                            channel: 0,
+                            kind: CtrlKind::Program,
+                            value: 0,
+                        },
+                        craft_midi::CtrlEvent {
+                            tick: 0,
+                            channel: 1,
+                            kind: CtrlKind::Program,
+                            value: 33,
+                        },
+                    ],
+                    sysex: Vec::new(),
+                },
+            }],
+            tempos: vec![(0, 120.0)],
+            meters: vec![(0, 4, 4)],
+            markers: Vec::new(),
+            key_sigs: Vec::new(),
+        };
+        let bytes = craft_midi::write_smf(&smf).expect("writes");
+        let song = read(&bytes);
+        assert_eq!(song.tracks.len(), 2, "one track per channel");
+        let piano = &song.tracks[0];
+        assert_eq!(piano.instrument_type.as_deref(), Some("voice"));
+        assert!(piano.name.starts_with("Band"));
+        assert!(!piano.settings.tablature);
+        let bass = &song.tracks[1];
+        assert_eq!(bass.strings, BASS.strings.to_vec());
+        assert_eq!(
+            (
+                bass.measures[0].voices[0].beats[0].notes[0].string,
+                bass.measures[0].voices[0].beats[0].notes[0].value
+            ),
+            (4, 0),
+            "the bass's low E stays low"
+        );
     }
 
     #[test]
