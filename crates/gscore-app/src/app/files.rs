@@ -624,15 +624,7 @@ impl GuitarScoreApp {
                 Event::PickedSave(None) => self.abandon_save(),
                 Event::PickedExport { format, picked } => {
                     if let Some(picked) = picked {
-                        let path = if picked
-                            .path
-                            .extension()
-                            .is_some_and(|e| e.eq_ignore_ascii_case(format.extension()))
-                        {
-                            picked.path
-                        } else {
-                            picked.path.with_extension(format.extension())
-                        };
+                        let path = crate::export::with_extension(picked.path, format);
                         self.start_export(format, path, ctx);
                     }
                 }

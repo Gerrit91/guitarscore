@@ -1089,7 +1089,7 @@ impl Tasks {
         name: String,
         ctx: &egui::Context,
     ) -> Result<(), String> {
-        let Some(promise) = crate::browser_save::ask(&name, "gp") else {
+        let Some(promise) = crate::browser_save::ask(&name, "gp", "GuitarScore file") else {
             self.deliver(
                 Event::PickedSave(Some(Picked {
                     path: PathBuf::from(name),
@@ -1127,8 +1127,10 @@ impl Tasks {
         Ok(())
     }
 
-    /// A browser has no save dialog: an export downloads the file under the suggested
-    /// name, as a save does.
+    /// Asks where to put an export, as Save does: in a browser with the File System Access
+    /// API a save dialog, shown while the gesture is active, whose file the export writes
+    /// once its bytes are ready; elsewhere, or when the browser refuses the dialog, the
+    /// export downloads under the suggested name. A cancelled dialog exports nothing.
     #[cfg(target_arch = "wasm32")]
     pub(crate) fn pick_export_file(
         &mut self,
@@ -1136,16 +1138,47 @@ impl Tasks {
         name: String,
         ctx: &egui::Context,
     ) -> Result<(), String> {
-        self.deliver(
-            Event::PickedExport {
-                format,
-                picked: Some(Picked {
-                    path: PathBuf::from(name),
-                    bytes: Vec::new(),
-                }),
-            },
-            ctx,
-        );
+        let download = |name: &str| {
+            Some(Picked {
+                path: PathBuf::from(name),
+                bytes: Vec::new(),
+            })
+        };
+        let Some(promise) = crate::browser_save::ask(&name, format.extension(), format.label())
+        else {
+            self.deliver(
+                Event::PickedExport {
+                    format,
+                    picked: download(&name),
+                },
+                ctx,
+            );
+            return Ok(());
+        };
+        let sender = self.sender.clone();
+        let repaint = ctx.clone();
+        wasm_bindgen_futures::spawn_local(async move {
+            let picked = match wasm_bindgen_futures::JsFuture::from(promise).await {
+                Ok(handle) => {
+                    let file =
+                        crate::browser_save::file_name(&handle).unwrap_or_else(|| name.clone());
+                    // Kept under the name the export will write (the app adds a missing
+                    // extension), so the export finds the file.
+                    let path = crate::export::with_extension(PathBuf::from(file), format);
+                    crate::browser_save::keep(&path, &handle);
+                    Some(Picked {
+                        path,
+                        bytes: Vec::new(),
+                    })
+                }
+                Err(error) if crate::browser_save::cancelled(&error) => None,
+                // Refused (not cancelled): export by downloading, as in other browsers.
+                Err(_) => download(&name),
+            };
+            let _ = sender.send(Event::PickedExport { format, picked });
+            repaint.request_repaint();
+        });
+        self.running = self.running.saturating_add(1);
         Ok(())
     }
 
@@ -1542,10 +1575,22 @@ fn write_export(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
     craft_atomic::atomic_write(path, bytes).map_err(|e| e.to_string())
 }
 
-/// Hands an exported file's `bytes` to the browser as a download named after `path`.
+/// Writes an exported file's `bytes` to the file picked in the browser's save dialog, or
+/// hands them over as a download named after `path` where none was picked. The picked file
+/// is written in the background (the browser's API is asynchronous); should that fail, the
+/// file downloads instead, so the export still arrives.
 #[cfg(target_arch = "wasm32")]
 fn write_export(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
     let name = file_name(path, "export");
+    if let Some(handle) = crate::browser_save::take(path) {
+        let bytes = bytes.to_vec();
+        wasm_bindgen_futures::spawn_local(async move {
+            if crate::browser_save::write(&handle, &bytes).await.is_err() {
+                let _ = download(&name, &bytes);
+            }
+        });
+        return Ok(());
+    }
     download(&name, bytes).map_err(|error| format!("cannot download {name}: {error}"))
 }
 

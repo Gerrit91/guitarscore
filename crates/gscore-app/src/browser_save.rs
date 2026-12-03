@@ -1,4 +1,5 @@
-//! The browser's save dialog through the File System Access API (Chrome, Edge).
+//! The browser's save dialog through the File System Access API (Chrome, Edge), for saves
+//! and exports.
 //!
 //! The dialog is opened when the person asks to save, in the call of their gesture (a
 //! browser only shows it then), and the file it chose is kept by name. The bytes are written
@@ -26,7 +27,7 @@ thread_local! {
 /// The save dialog for a file named `name` with `extension`, if the browser has one. The
 /// call must happen while the person's gesture is still active; any failure to open it is
 /// `None`, and the save downloads instead.
-pub(crate) fn ask(name: &str, extension: &str) -> Option<Promise> {
+pub(crate) fn ask(name: &str, extension: &str, description: &str) -> Option<Promise> {
     let window = web_sys::window()?;
     let picker = Reflect::get(&window, &JsValue::from_str("showSaveFilePicker"))
         .ok()?
@@ -42,7 +43,7 @@ pub(crate) fn ask(name: &str, extension: &str) -> Option<Promise> {
     )
     .ok()?;
     let kind = Object::new();
-    set(&kind, "description", &JsValue::from_str("GuitarScore file")).ok()?;
+    set(&kind, "description", &JsValue::from_str(description)).ok()?;
     set(&kind, "accept", &accept).ok()?;
     set(&options, "types", &Array::of1(&kind)).ok()?;
     picker
@@ -64,6 +65,11 @@ pub(crate) fn keep(path: &Path, handle: &JsValue) {
 /// The file remembered for `path`, if one was picked.
 pub(crate) fn handle(path: &Path) -> Option<JsValue> {
     HANDLES.with(|handles| handles.borrow().get(path).cloned())
+}
+
+/// The file remembered for `path`, forgotten: an export asks again each time.
+pub(crate) fn take(path: &Path) -> Option<JsValue> {
+    HANDLES.with(|handles| handles.borrow_mut().remove(path))
 }
 
 /// The name the person gave the file in the dialog (they may rename the suggestion).
