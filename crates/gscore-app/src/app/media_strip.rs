@@ -65,6 +65,10 @@ pub(super) struct StripView {
     /// The song's sequence, synchronized to its points, for the song and revision it was
     /// built for (playback has none before the song is first played).
     sequence: Option<(SongRevision, Option<Arc<Sequence>>)>,
+    /// The exact place last clicked on the waveform (a played tick), with the tab and the
+    /// cursor the click put on the nearest beat: while the cursor stays there, the position
+    /// line shows that place and playing starts from it.
+    clicked: Option<(TabId, gscore_edit::Cursor, u64)>,
 }
 
 /// A song as it was at one edit: its tab and its editor's revision.
@@ -89,7 +93,124 @@ enum Action {
     AutoSync,
 }
 
+/// What the song grid's master row shows of the linked recording: each bar's first pass
+/// of it in the bar's column.
+pub(super) struct MasterWave {
+    pub(super) recording: Arc<gscore_audio::Recording>,
+    /// Each measure's first pass in the recording, (start, end) in microseconds, by the
+    /// measure's index (`None` for a measure never played).
+    pub(super) bars: Vec<Option<(i64, i64)>>,
+    /// The sync points on a first pass: their measure and where in it (0 to 1).
+    pub(super) markers: Vec<(usize, f32)>,
+    /// Where playback is (stopped: the cursor), as a measure and where in it.
+    pub(super) position: Option<(usize, f32)>,
+}
+
 impl GuitarScoreApp {
+    /// The open song's sequence on the recording's time, built once per revision.
+    fn strip_sequence(&mut self) -> Option<Arc<Sequence>> {
+        let tab = self.tabs.get(self.active)?;
+        let key = (tab.id, tab.document.editor().revision());
+        match &self.recording.view.sequence {
+            Some((built, sequence)) if *built == key => sequence.clone(),
+            _ => {
+                let song = tab.document.song();
+                let sequence =
+                    MediaState::of_song(song).and_then(|state| synchronized(song, &state));
+                self.recording.view.sequence = Some((key, sequence.clone()));
+                sequence
+            }
+        }
+    }
+
+    /// Where the position line goes, as a played tick: playback's place, or stopped, the
+    /// cursor (in the pass playback last was in, if it was in the cursor's bar, else its
+    /// first).
+    fn position_tick(&self, sequence: &Sequence) -> Option<u64> {
+        let at = self.playback.display_position();
+        if self.playback.state() != PlayState::Stopped {
+            return Some(at);
+        }
+        if let Some(tick) = self.clicked_tick() {
+            return Some(tick);
+        }
+        let tab = self.tabs.get(self.active)?;
+        let cursor = tab.document.editor().cursor();
+        let first = sequence.tick_of(tab.document.song(), cursor.position())?;
+        let offset = sequence
+            .measures
+            .iter()
+            .find(|span| span.measure == cursor.measure)
+            .map_or(0, |span| first.saturating_sub(span.start));
+        Some(
+            sequence
+                .measures
+                .iter()
+                .find(|span| span.measure == cursor.measure && (span.start..span.end).contains(&at))
+                .map_or(first, |span| span.start + offset),
+        )
+    }
+
+    /// The exact place last clicked on the waveform, while the cursor is still on the beat
+    /// the click put it on.
+    pub(super) fn clicked_tick(&self) -> Option<u64> {
+        let (id, cursor, tick) = self.recording.view.clicked?;
+        let tab = self.tabs.get(self.active)?;
+        (tab.id == id && tab.document.editor().cursor() == cursor).then_some(tick)
+    }
+
+    /// What the grid's master row shows, while a recording is linked and read.
+    pub(super) fn master_wave(&mut self) -> Option<MasterWave> {
+        let recording = self.loaded_recording()?.clone();
+        let sequence = self.strip_sequence()?;
+        let tab = self.tabs.get(self.active)?;
+        let song = tab.document.song();
+        let state = MediaState::of_song(song).filter(|state| state.source.is_some())?;
+        let lead = state.lead() as i64;
+        let first_pass = |measure: MeasureIndex| {
+            sequence
+                .measures
+                .iter()
+                .find(|span| span.measure == measure)
+        };
+        let bars = (0..song.measure_count())
+            .map(|index| {
+                first_pass(MeasureIndex::new(index)).map(|span| {
+                    (
+                        sequence.tempo.micros_at(span.start) as i64 - lead,
+                        sequence.tempo.micros_at(span.end) as i64 - lead,
+                    )
+                })
+            })
+            .collect();
+        // A tick's measure and place in it, when that is the measure's first pass.
+        let place = |tick: u64, first_only: bool| {
+            let span = sequence
+                .measures
+                .iter()
+                .find(|span| (span.start..span.end).contains(&tick))?;
+            if first_only && first_pass(span.measure).map(|first| first.start) != Some(span.start) {
+                return None;
+            }
+            let share = (tick - span.start) as f32 / (span.end - span.start).max(1) as f32;
+            Some((span.measure.get(), share))
+        };
+        let markers = point_ticks(song, &sequence, &state.points)
+            .into_iter()
+            .flatten()
+            .filter_map(|tick| place(tick, true))
+            .collect();
+        let position = self
+            .position_tick(&sequence)
+            .and_then(|tick| place(tick, false));
+        Some(MasterWave {
+            recording,
+            bars,
+            markers,
+            position,
+        })
+    }
+
     /// Whether the strip shows: the open song links a local recording.
     pub(super) fn shows_media_strip(&self) -> bool {
         self.tabs
@@ -107,20 +228,17 @@ impl GuitarScoreApp {
         let Some(state) = MediaState::of_song(song) else {
             return;
         };
-        let key = (tab.id, tab.document.editor().revision());
-        let sequence = match &self.recording.view.sequence {
-            Some((built, sequence)) if *built == key => sequence.clone(),
-            _ => {
-                let sequence = synchronized(song, &state);
-                self.recording.view.sequence = Some((key, sequence.clone()));
-                sequence
-            }
+        let sequence = self.strip_sequence();
+        let Some(tab) = self.tabs.get(self.active) else {
+            return;
         };
+        let song = tab.document.song();
         let playing = self.playback.state();
         // The piece's clock runs `lead` ahead of the recording's (bars before it).
         let lead = state.lead() as i64;
-        let now = sequence.as_ref().map(|sequence| {
-            sequence.tempo.micros_at(self.playback.display_position()) as i64 - lead
+        let now = sequence.as_deref().and_then(|sequence| {
+            let tick = self.position_tick(sequence)?;
+            Some(sequence.tempo.micros_at(tick) as i64 - lead)
         });
         let cursor_measure = tab.document.editor().cursor().measure.get();
         let ticks = sequence
@@ -431,7 +549,7 @@ impl GuitarScoreApp {
                         let line = if hovered == Some(*index) {
                             Stroke::new(2.0, tokens.text)
                         } else {
-                            Stroke::new(1.0, color.gamma_multiply(0.7))
+                            Stroke::new(1.5, color)
                         };
                         painter.line_segment([pos2(*x, rect.top()), pos2(*x, rect.bottom())], line);
                         let galley = painter.layout_no_wrap(
@@ -646,7 +764,8 @@ impl GuitarScoreApp {
             self.notice = Some(error);
             return;
         }
-        let Some(sequence) = self.playback.sequence().cloned() else {
+        // The strip's own sequence: playback has none before the song is first played.
+        let Some(sequence) = self.strip_sequence() else {
             return;
         };
         let Some(tab) = self.tabs.get_mut(self.active) else {
@@ -663,6 +782,8 @@ impl GuitarScoreApp {
             ..cursor
         });
         tab.turn_to_cursor = true;
+        // The line stays where the click was; the cursor is the nearest beat.
+        self.recording.view.clicked = Some((tab.id, tab.document.editor().cursor(), tick));
         // Playing or paused, Stop now comes back here.
         if let Some(origin) = tab.play_origin.as_mut() {
             origin.cursor = tab.document.editor().cursor();
@@ -805,6 +926,49 @@ fn clock(micros: i64) -> String {
     )
 }
 
+/// The part of the recording from `from` to `to` (microseconds) squeezed into `rect`, one
+/// line per column that shows in `visible`, in `color`.
+pub(super) fn draw_span_peaks(
+    painter: &egui::Painter,
+    rect: Rect,
+    visible: Rect,
+    recording: &gscore_audio::Recording,
+    (from, to): (i64, i64),
+    color: Color32,
+) {
+    let peaks = recording.peaks();
+    let peak_micros =
+        gscore_audio::PEAK_FRAMES as f64 * 1e6 / f64::from(recording.sample_rate().max(1));
+    let per_point = (to - from) as f64 / f64::from(rect.width().max(1.0));
+    let middle = rect.center().y;
+    let half = rect.height() * 0.45;
+    let left = visible.left().max(rect.left()).floor();
+    let right = visible.right().min(rect.right()).ceil();
+    let mut x = left;
+    while x < right {
+        let start = from as f64 + f64::from(x - rect.left()) * per_point;
+        let index = |micros: f64| (micros / peak_micros).max(0.0) as usize;
+        let first = index(start);
+        let last = index(start + per_point).max(first + 1);
+        let (low, high) = peaks
+            .get(first.min(peaks.len())..last.min(peaks.len()))
+            .unwrap_or_default()
+            .iter()
+            .fold((0_i16, 0_i16), |(low, high), &(l, h)| {
+                (low.min(l), high.max(h))
+            });
+        if high > low {
+            let top = middle - f32::from(high) / 32768.0 * half;
+            let bottom = middle - f32::from(low) / 32768.0 * half;
+            painter.line_segment(
+                [pos2(x + 0.5, top), pos2(x + 0.5, bottom.max(top + 1.0))],
+                Stroke::new(1.0, color),
+            );
+        }
+        x += 1.0;
+    }
+}
+
 /// The recording's overview, one line per column that shows.
 fn draw_peaks(
     painter: &egui::Painter,
@@ -854,12 +1018,17 @@ fn draw_bars(
     tokens: &style::Tokens,
 ) {
     let line = Color32::from_white_alpha(40);
+    let faint = Color32::from_white_alpha(14);
     let mut labelled = f32::NEG_INFINITY;
     for span in &sequence.measures {
         let x = x_of(sequence.tempo.micros_at(span.start) as i64);
         if x > rect.right() {
             break;
         }
+        painter.line_segment(
+            [pos2(x, rect.top()), pos2(x, rect.bottom() - 10.0)],
+            Stroke::new(1.0, faint),
+        );
         painter.line_segment(
             [pos2(x, rect.bottom() - 10.0), pos2(x, rect.bottom())],
             Stroke::new(1.0, line),

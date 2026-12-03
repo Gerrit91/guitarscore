@@ -1328,7 +1328,15 @@ impl GuitarScoreApp {
         };
         let from = started.unwrap_or_else(|| document.editor().cursor().position());
         let fresh = self.playback.state() == PlayState::Stopped;
-        if let Err(error) = self.playback.play_pause(document.song(), Some(from)) {
+        // A place clicked on the recording's waveform plays from exactly there (the cursor
+        // is only the nearest beat to it).
+        let clicked = self
+            .clicked_tick()
+            .filter(|_| started.is_none() && self.playback.state() != PlayState::Playing);
+        self.playback.set_exact_start(clicked);
+        let result = self.playback.play_pause(document.song(), Some(from));
+        self.playback.set_exact_start(None);
+        if let Err(error) = result {
             self.notice = Some(error);
             return;
         }

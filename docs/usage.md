@@ -181,7 +181,12 @@ are then spaced evenly by the written tempo, which is exact for such a recording
 thrown off by passages played differently from the tab (`gscore-cli sync --steady` does the
 same).
 A bar may start before the recording does (a pickup bar whose rests are not recorded): the
-strip shows two seconds before the recording's start for it. So when the
+strip shows two seconds before the recording's start for it. A click on the waveform puts
+the position exactly there (the cursor goes to the nearest beat); Play starts from that
+place, and Stop comes back to it. The song grid's Master row shows the recording too: each
+bar's column holds the part of the recording that bar plays (its first time through), with
+the sync points as lines and the position as a white line; the repeat signs and endings
+are in the measure ruler above the tracks. So when the
 sync goes wrong, place one or two bars roughly where they are heard and sync again; if a
 whole earlier sync is wrong, **Clear Sync Points** first. Muting tracks makes no difference
 to the sync. `gscore-cli sync song.gp recording.mp3 [--pin BAR=SECONDS]...` prints

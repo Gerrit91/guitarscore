@@ -499,3 +499,57 @@ fn a_click_on_the_waveform_while_playing_is_where_stop_goes_back_to() {
     }
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn a_click_on_the_stopped_waveform_plays_from_exactly_there() {
+    // Plays a sine-wave SoundFont on the default audio device; skipped where there is none.
+    let (mut harness, dir) = linked(false);
+    let soundfont = dir.join("sine.sf2");
+    std::fs::write(&soundfont, gscore_audio::testing::sine_soundfont("Sine")).unwrap();
+    harness.state_mut().playback_mut().use_soundfont(soundfont);
+    // 6.83 s of the take: in bar 4 (6.5 s to 8.5 s), between its beats.
+    let spot = 6.83_f32;
+    let at = egui::pos2(x_at(spot, FIT), 560.0);
+    harness.event(egui::Event::PointerMoved(at));
+    harness.step();
+    for pressed in [true, false] {
+        harness.event(egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.step();
+    }
+    harness.event(egui::Event::PointerGone);
+    harness.step();
+    let cursor = harness.state().document().unwrap().editor().cursor();
+    assert_eq!(
+        cursor.measure.get(),
+        3,
+        "the cursor goes to the nearest beat"
+    );
+    harness.state_mut().play_pause();
+    let started = Instant::now();
+    while harness.state().playback().state() != gscore_play::PlayState::Playing {
+        if started.elapsed() > Duration::from_secs(10)
+            || harness.state().playback().error().is_some()
+        {
+            eprintln!("skipped: no usable audio device");
+            let _ = std::fs::remove_dir_all(dir);
+            return;
+        }
+        harness.step();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let playback = harness.state().playback();
+    let sequence = playback.sequence().unwrap();
+    // The synchronized sequence's clock is the take's (no bar before it here).
+    let seconds = sequence.tempo.micros_at(playback.display_position()) as f32 / 1e6;
+    let since = started.elapsed().as_secs_f32();
+    assert!(
+        seconds >= spot - 0.03 && seconds <= spot + since + 0.1,
+        "playing from {seconds} s, clicked {spot} s"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}

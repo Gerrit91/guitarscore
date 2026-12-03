@@ -305,6 +305,9 @@ pub struct Playback {
     /// Where the cursor was when playback paused: playing on from the same place resumes,
     /// from anywhere else starts there.
     paused_at: Option<BeatPosition>,
+    /// The exact tick the next fresh start plays from instead of its beat's (a place
+    /// clicked on a recording's waveform, between beats).
+    exact_start: Option<u64>,
     /// Stop was pressed since playback last started. The player acknowledges a stop on its
     /// own thread, so for a moment it says Stopped with the old position: past a loop's
     /// end, that must not read as the song ending there (which plays the loop again).
@@ -438,6 +441,7 @@ impl Default for Playback {
             sequence: None,
             reported: None,
             paused_at: None,
+            exact_start: None,
             stopped: false,
             metronome: false,
             modelled_guitars: true,
@@ -1400,6 +1404,11 @@ impl Playback {
         Ok(())
     }
 
+    /// The next fresh start plays from `tick` exactly, not from the start of its beat.
+    pub fn set_exact_start(&mut self, tick: Option<u64>) {
+        self.exact_start = tick;
+    }
+
     /// Plays `song` from where it was paused or stopped, or pauses it if it is playing.
     ///
     /// Playing starts at `from` (the cursor's beat, at its measure's first pass), unless
@@ -1456,7 +1465,10 @@ impl Playback {
                 sequence
             }
         };
-        if !resume && let Some(tick) = from.and_then(|at| sequence.tick_of(song, at)) {
+        let exact = self.exact_start.take();
+        if !resume
+            && let Some(tick) = exact.or_else(|| from.and_then(|at| sequence.tick_of(song, at)))
+        {
             self.transport_all(|player| player.seek(tick))?;
         }
         let speed = self.speed;
