@@ -385,12 +385,22 @@ impl GuitarScoreApp {
                 cursor_measure: cursor.measure.get(),
                 cursor_track: cursor.track.get(),
                 playing,
-                cursor_color: crate::canvas::color(self.view.theme.palette().cursor),
+                cursor_color: crate::canvas::color(
+                    self.view
+                        .theme
+                        .palette(self.applied_theme.is_some_and(|(_, dark)| dark))
+                        .cursor,
+                ),
                 // The grid shows the score's selection too (the bars a beat selection
                 // spans), in that track.
                 selection: tab.loop_measures(),
                 show_selection: self.playback.state() != gscore_play::PlayState::Playing,
-                selection_color: crate::canvas::color(self.view.theme.palette().selection),
+                selection_color: crate::canvas::color(
+                    self.view
+                        .theme
+                        .palette(self.applied_theme.is_some_and(|(_, dark)| dark))
+                        .selection,
+                ),
                 shown_track: tab.track,
                 mixer: self.view.grid_mixer,
                 zoom: self.view.grid_zoom,

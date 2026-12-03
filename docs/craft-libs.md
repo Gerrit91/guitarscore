@@ -158,6 +158,13 @@ did not change. A dialog that cannot be shown (no portal, a panic in rfd) is an 
 longer a Cancel. Our one-dialog lock stays. rfd is now only theirs (XDG portal, no GTK
 fallback). Not used yet: `SaveFlow` and message boxes.
 
+**Done:** a score page "like the system" (2026-12-03, `craft-platform` feature
+`appearance`): a third theme choice (`ThemeChoice::System`, in the View menu and the
+settings). On Linux and the BSDs the portal watcher answers (started only once the choice is
+made); at this rev the watcher knows no theme on Windows and macOS, where winit reports it
+to egui (`Context::system_theme`), so that is used there and in the browser. Light when
+nothing is known. The chrome stays dark.
+
 **Done:** "changed on disk" before Save (2026-12-03, `craft-platform`'s `FileStamp`, the
 check PhotoCraft does): each tab keeps its file's stamp (length, times, inode) from before
 it was read and from its last save; Save compares it and, when another program changed the

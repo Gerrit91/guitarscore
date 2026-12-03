@@ -1057,6 +1057,8 @@ impl GuitarScoreApp {
         ui.horizontal(|ui| {
             ui.radio_value(&mut self.view.theme, ThemeChoice::Light, "Light page");
             ui.radio_value(&mut self.view.theme, ThemeChoice::Dark, "Dark page");
+            ui.radio_value(&mut self.view.theme, ThemeChoice::System, "Like the system")
+                .on_hover_text("Dark when the desktop uses a dark appearance");
         });
         ui.add_space(6.0);
         ui.add(style::switch(

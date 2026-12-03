@@ -1243,14 +1243,23 @@ name = "craft-platform"
 version = "0.1.0"
 source = "git+https://github.com/storytold/craft-libs?rev=092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a#092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a"
 dependencies = [
+ "async-channel",
+ "async-io",
+ "async-process",
  "craft-atomic",
  "craft-docpath",
  "craft-host",
  "craft-i18n",
+ "craft-theme",
+ "futures-lite",
  "log",
+ "objc2-app-kit 0.3.2",
  "serde",
  "serde_json",
+ "web-sys",
  "web-time",
+ "windows",
+ "zbus",
 ]
 
 [[package]]
@@ -1268,6 +1277,21 @@ dependencies = [
  "toml_edit",
  "web-sys",
  "web-time",
+]
+
+[[package]]
+name = "craft-theme"
+version = "0.1.0"
+source = "git+https://github.com/storytold/craft-libs?rev=092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a#092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a"
+dependencies = [
+ "bitflags 2.13.2",
+ "craft-tracked",
+ "craft-ui-macros",
+ "ecolor",
+ "log",
+ "serde",
+ "serde_json",
+ "smallvec",
 ]
 
 [[package]]

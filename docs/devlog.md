@@ -9111,3 +9111,13 @@ the file and after every save. Save compares it with the file on disk; if anothe
 Save as… or Cancel instead of overwriting it silently. Only content changes count (length,
 modification time, inode; not a Unix ctime-only change), and a deleted file is saved again
 without asking. Desktop only. Test: `saving_over_a_file_another_program_changed_asks_first`.
+
+## 2026-12-03 — M26: a score page like the system
+
+`ThemeChoice` has a third value, `System` ("Like the system" in the settings, "Score like the
+system" in the View menu): the page is dark when the desktop asks for a dark appearance. On
+Linux and the BSDs `craft_platform::appearance::Watcher` reads the XDG Settings portal
+(winit reports no theme on X11 and Wayland) and wakes a frame when it changes; it starts
+only once the choice is made. Windows, macOS and the browser use egui's `system_theme()`.
+The practice drawer's "Dark score" tile shows the page as drawn and sets Light or Dark.
+Default stays Light. Checked: the portal on the dev desktop answers "prefer dark".

@@ -279,6 +279,11 @@ impl GuitarScoreApp {
                 ui.separator();
                 ui.radio_value(&mut self.view.theme, ThemeChoice::Light, "Light score");
                 ui.radio_value(&mut self.view.theme, ThemeChoice::Dark, "Dark score");
+                ui.radio_value(
+                    &mut self.view.theme,
+                    ThemeChoice::System,
+                    "Score like the system",
+                );
                 ui.separator();
                 for view in crate::state::ScoreView::ALL {
                     ui.radio_value(&mut self.view.score_view, view, view.label());

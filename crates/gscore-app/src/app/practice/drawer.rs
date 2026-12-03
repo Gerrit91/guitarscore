@@ -337,7 +337,7 @@ impl GuitarScoreApp {
             }
             Item::ScreenOn => self.practice_screen_on(ui, rect),
             Item::DarkScore => {
-                let dark = self.view.theme == crate::state::ThemeChoice::Dark;
+                let dark = self.view.theme.is_dark(self.system_dark());
                 let look = Tile::switch(ui, dark);
                 if tile_button(ui, rect, Icon::Moon, "Dark score", &look).clicked() {
                     self.view.theme = if dark {

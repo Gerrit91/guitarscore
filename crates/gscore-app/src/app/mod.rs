@@ -154,7 +154,11 @@ pub struct GuitarScoreApp {
     /// A short confirmation (saved, ...) in the status bar.
     status: Option<String>,
     /// The theme applied to egui's own widgets, to apply a change once.
-    applied_theme: Option<ThemeChoice>,
+    applied_theme: Option<(ThemeChoice, bool)>,
+    /// The desktop's light or dark preference through the XDG Settings portal (Linux and
+    /// the BSDs; `None` elsewhere, where the window system reports it to egui).
+    #[cfg(not(target_arch = "wasm32"))]
+    appearance: SystemAppearance,
     /// The interface size applied to egui, to apply a change once.
     applied_interface_zoom: Option<f32>,
     /// The window title last sent, to send a change once.
@@ -411,6 +415,8 @@ impl GuitarScoreApp {
             notice_since: 0.0,
             status: None,
             applied_theme: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            appearance: SystemAppearance(None),
             applied_interface_zoom: None,
             applied_title: String::new(),
             playback: Playback::default(),
@@ -852,10 +858,39 @@ impl GuitarScoreApp {
             ctx.set_zoom_factor(interface);
             self.applied_interface_zoom = Some(interface);
         }
-        if self.applied_theme != Some(self.view.theme) {
-            ctx.request_repaint();
-            self.applied_theme = Some(self.view.theme);
+        // "Like the system" watches the desktop's preference only while chosen; on Windows
+        // and macOS winit reports it to egui and the watcher would know no theme.
+        #[cfg(all(unix, not(target_os = "macos"), not(target_arch = "wasm32")))]
+        if self.view.theme == ThemeChoice::System && self.appearance.0.is_none() {
+            let ctx = ctx.clone();
+            self.appearance.0 =
+                craft_platform::appearance::Watcher::start(move || ctx.request_repaint());
         }
+        let applied = (self.view.theme, self.system_dark_from(ctx));
+        if self.applied_theme != Some(applied) {
+            ctx.request_repaint();
+            self.applied_theme = Some(applied);
+        }
+    }
+
+    /// Whether the desktop asks for a dark appearance (as last seen): the portal's answer
+    /// where there is one, else the window system's, else light.
+    fn system_dark_from(&self, ctx: &egui::Context) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(theme) = self
+            .appearance
+            .0
+            .as_ref()
+            .and_then(|watcher| watcher.current())
+        {
+            return theme == craft_platform::appearance::Theme::Dark;
+        }
+        ctx.system_theme() == Some(egui::Theme::Dark)
+    }
+
+    /// Whether the desktop asks for a dark appearance, as the last frame saw it.
+    pub(super) fn system_dark(&self) -> bool {
+        self.applied_theme.is_some_and(|(_, dark)| dark)
     }
 
     /// Writes the SoundFont's state to the page: its loading screen shows the download
@@ -1094,6 +1129,24 @@ impl GuitarScoreApp {
                     );
                 }
             });
+    }
+}
+
+/// The desktop appearance watcher, once "Like the system" was chosen (Linux and the BSDs).
+#[cfg(not(target_arch = "wasm32"))]
+struct SystemAppearance(Option<craft_platform::appearance::Watcher>);
+
+#[cfg(not(target_arch = "wasm32"))]
+impl std::fmt::Debug for SystemAppearance {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("SystemAppearance")
+            .field(
+                &self
+                    .0
+                    .as_ref()
+                    .map(craft_platform::appearance::Watcher::current),
+            )
+            .finish()
     }
 }
 
