@@ -22,7 +22,7 @@ pub use config::{
     LoadedJson, SETTINGS_FILE, default_config_dir, default_control_path, load_json,
     read_legacy_keymap, save_json,
 };
-pub use crash_report::{default_crash_dir, install_panic_hook};
+pub use crash_report::{default_crash_dir, default_log_dir, install_panic_hook};
 pub use export::{ExportReport, export, export_bytes};
 pub use gscore_io::FileFormat;
 pub use open::{OpenError, open, open_bytes, open_with_bytes, open_with_progress};

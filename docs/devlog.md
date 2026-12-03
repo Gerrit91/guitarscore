@@ -9131,3 +9131,14 @@ exists; Windows-only dependency) and refuses to read one another account could r
 (`read_with_sddl` + `foreign_access`). This runs Windows' own tools (PowerShell, whoami), so
 writing and reading the file takes a moment longer there. Compile- and lint-checked for
 Windows; not run on Windows yet.
+
+## 2026-12-03 — M26: an app log
+
+No logger was installed, so what eframe, winit and wgpu log (a GPU fallback, a lost device)
+went nowhere. `main` now installs `craft_platform::logs` (stderr plus a file, `RUST_LOG`
+directives, default `warn,gscore*=info`) and, after the arguments are read, attaches
+`gscore.log` in `gscore_session::default_log_dir()`: `logs` beside the crash reports, or
+inside `GUITARSCORE_CONFIG_DIR` when that is set (empty: no file). Each start keeps the
+two runs before as `gscore.1.log` and `gscore.2.log`. The first line names the version and
+the file; a failed start ("cannot start GuitarScore") is logged too. Checked by starting the
+binary without a display: the log holds both lines, and a second start rotated the first.

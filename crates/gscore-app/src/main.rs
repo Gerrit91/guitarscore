@@ -15,6 +15,11 @@ use std::process::ExitCode;
 #[cfg(not(target_arch = "wasm32"))]
 use gscore_app::{APP_ICON, GuitarScoreApp, Settings};
 
+/// The log target of `main`'s records: the binary is `guitarscore`, which the default
+/// filter (`gscore*=info`) does not cover.
+#[cfg(not(target_arch = "wasm32"))]
+const LOG_TARGET: &str = "gscore_app";
+
 #[cfg(not(target_arch = "wasm32"))]
 fn main() -> ExitCode {
     // Started by GuitarScore itself to run one plugin apart from the app (M24): no window,
@@ -25,6 +30,10 @@ fn main() -> ExitCode {
         let code = gscore_plugin::serve(input, output);
         return ExitCode::from(u8::try_from(code).unwrap_or(1));
     }
+    // The app's log (M26): what eframe, winit and wgpu report (a GPU fallback, a lost
+    // device) and our own warnings, to stderr and, once the arguments are read, to a file a
+    // bug report can attach. `RUST_LOG` changes the levels (default: `warn,gscore*=info`).
+    let logger = craft_platform::logs::install(craft_platform::logs::LogNames::new("gscore"));
     if let Some(dir) = gscore_session::default_crash_dir() {
         gscore_session::install_panic_hook(dir);
     }
@@ -35,6 +44,20 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    if let Some(logger) = logger {
+        match gscore_session::default_log_dir() {
+            Some(dir) => match logger.attach_dir(&dir) {
+                Ok(path) => log::info!(
+                    target: LOG_TARGET,
+                    "GuitarScore {}, log file {}",
+                    gscore_version::VERSION,
+                    path.display()
+                ),
+                Err(error) => log::warn!(target: LOG_TARGET, "no log file: {error}"),
+            },
+            None => logger.stderr_only(),
+        }
+    }
     let file = options.file;
     // The automation channel (M26): a development tool, never in a release build, and
     // never listening unless asked for.
@@ -165,7 +188,9 @@ fn main() -> ExitCode {
     match started {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("Error: cannot start GuitarScore: {error}");
+            // To the log file too (the logger also writes stderr): a start from a desktop
+            // menu has no terminal to show it.
+            log::error!(target: LOG_TARGET, "cannot start GuitarScore: {error}");
             ExitCode::FAILURE
         }
     }

@@ -158,6 +158,14 @@ did not change. A dialog that cannot be shown (no portal, a panic in rfd) is an 
 longer a Cancel. Our one-dialog lock stays. rfd is now only theirs (XDG portal, no GTK
 fallback). Not used yet: `SaveFlow` and message boxes.
 
+**Done:** the app log (2026-12-03, `craft-platform`'s `logs`, installed in
+`crates/gscore-app/src/main.rs`): `gscore.log` beside the crash reports, two older runs
+kept, `RUST_LOG` filters, attached after the arguments are read; a start failure is logged
+too. In the folder of `GUITARSCORE_CONFIG_DIR` when that is set, so an agent's run never
+rotates the user's log away. Our crash reports stay. `TempDir`: no gain outside tests
+(all our temporary folders are in tests), so it goes with the `craft-testkit` step; the
+clipboard goes with synthetic input.
+
 **Done:** `owner_only` for the control connection file on Windows (2026-12-03,
 `crates/gscore-automation/src/connection.rs`): created with an access list of the user and
 SYSTEM only, refused when another account could read it.

@@ -221,6 +221,16 @@ The technique matrix holds the chord diagram (`Ch`): a dialog sets the name, bas
 and a fret or `x` per string. Both are drawn in the score and can be edited or removed
 again.
 
+## Log and crash reports (desktop)
+
+GuitarScore writes a log, useful to attach to a bug report: `gscore.log` in
+`~/.local/state/guitarscore/logs` (Linux), `%LOCALAPPDATA%\guitarscore\logs` (Windows) or
+`~/Library/Logs/guitarscore` (macOS). The run before is kept as `gscore.1.log`, the one
+before that as `gscore.2.log`. Crash reports are in the `crashes` folder next to it (on
+macOS in the same folder). `RUST_LOG` changes what is logged (default
+`warn,gscore*=info`; for example `RUST_LOG=debug`). With `GUITARSCORE_CONFIG_DIR` set, the
+log is in `logs` inside that folder.
+
 ## Command line
 
 ```bash
