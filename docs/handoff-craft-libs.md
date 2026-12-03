@@ -142,10 +142,11 @@ Open…, Save sheet, quit; the Windows token file).
   signatures, channel 10 as a percussion track, notes on a standard-tuned guitar (lowest
   fret on a free string, chords across strings, octave shifts into range) or the kit,
   quantized to a 16th grid, ties over beats and barlines. Read only; save as GP7.
-- Left: a tuning/quantization choice, bends and controllers, lyrics and markers. Notes
-  outside the instrument's range are moved by an octave and counted in the song's notices;
-  a keyboard/synth part is put on a guitar (no pitched tracks without strings yet — the
-  backlog item), said there too.
+- Left: a tuning/quantization choice, bends and controllers, lyrics and markers. A guitar
+  or bass note outside the instrument's range is moved by an octave and counted in the
+  song's notices; a keyboard or synth part becomes a pitched track (notation only, exact
+  pitches on the stand-in tuning, negative frets; see `docs/gaps.md` item 2), which also
+  survives a GP7 round trip.
 
 ### 7. Small ones — done 2026-12-03
 

@@ -266,8 +266,9 @@ D |--0-------------------------||
 - **`info`:** song information, tracks, instruments and tunings, and problems such as
   unfilled measures. Reads Guitar Pro 3 to 7+, TuxGuitar 2.x (`.tg`) and Standard MIDI
   files (`.mid`, `.midi`; M26: notes on a 24-fret guitar or a five-string bass by the program,
-the drum kit for channel 10; a note out of range is moved by an octave and the notices say
-so).
+the drum kit for channel 10; a guitar or bass note out of range is moved by an octave and
+the notices say so; a keyboard or synth part keeps its own pitches on a notation-only pitched
+track).
 - **`dump`:** the tablature as ASCII tab.
 - **`convert`:** saves a file (Guitar Pro 3 to 7+ or TuxGuitar 2.x) as Guitar Pro 7+
   (`.gp`). The song is checked before

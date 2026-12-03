@@ -98,6 +98,44 @@ mod tests {
         assert!(notes > 0, "the song's notes came through");
     }
 
+    /// A format-0 MIDI file: program 0 (piano), one C7 (96) an eighth long.
+    const KEYBOARD_MIDI: &[u8] = &[
+        b'M', b'T', b'h', b'd', 0, 0, 0, 6, 0, 0, 0, 1, 1, 0xE0, // 480 ticks per quarter
+        b'M', b'T', b'r', b'k', 0, 0, 0, 16, //
+        0, 0xC0, 0, // program 0
+        0, 0x90, 96, 100, // note on C7
+        0x81, 0x70, 0x80, 96, 64, // note off after 240 ticks
+        0, 0xFF, 0x2F, 0,
+    ];
+
+    #[test]
+    fn a_keyboard_midi_track_keeps_its_pitches_and_shows_notation_only() {
+        use gscore_model::{BeatIndex, BeatPosition, MeasureIndex, StaffIndex, VoiceIndex};
+        let imported = import_guitar_pro_from_bytes(KEYBOARD_MIDI).expect("a MIDI file opens");
+        assert_eq!(imported.format, FileFormat::Midi);
+        let song = &imported.song;
+        let track = song.track(gscore_model::TrackIndex::new(0)).unwrap();
+        assert_eq!(track.instrument_kind(), gscore_model::InstrumentKind::Other);
+        assert!(!track.staves().flags().1, "no tablature staff for a piano");
+        let note = song
+            .beat(BeatPosition {
+                staff: StaffIndex::new(0),
+                track: gscore_model::TrackIndex::new(0),
+                measure: MeasureIndex::new(0),
+                voice: VoiceIndex::new(0),
+                beat: BeatIndex::new(0),
+            })
+            .unwrap()
+            .notes()
+            .next()
+            .expect("the note");
+        assert_eq!(
+            track.written_pitch(&note).unwrap().get(),
+            96,
+            "C7 keeps its pitch"
+        );
+    }
+
     #[test]
     fn a_powertab_file_gets_an_actionable_error() {
         let error = import_guitar_pro_from_bytes(b"ptab\x04\x00").unwrap_err();

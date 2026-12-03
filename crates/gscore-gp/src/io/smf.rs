@@ -28,10 +28,23 @@ const GUITAR: Tuning = Tuning {
 const BASS: Tuning = Tuning {
     strings: &[(1, 43), (2, 38), (3, 33), (4, 28), (5, 23)],
 };
-/// The longest fret a note is placed on; a pitch beyond the strings' reach is octave-shifted.
+/// The longest fret a stringed instrument's note is placed on; a pitch beyond the strings'
+/// reach is octave-shifted.
 const MAX_FRET: i16 = 24;
 /// General MIDI's drum channel, 0-based.
 const DRUM_CHANNEL: u8 = 9;
+/// How a track's notes meet the strings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Placement {
+    /// A guitar or bass: frets up to [`MAX_FRET`], a pitch beyond them is octave-shifted.
+    Strings,
+    /// A voice, piano or other pitched instrument: Guitar Pro's stand-in tuning with its
+    /// own fret, negative below the lowest string, so the pitch is kept exactly; shown as
+    /// standard notation only.
+    Pitched,
+    /// The drum kit: its "frets" are the MIDI drum notes.
+    Drums,
+}
 /// The note grid a start or end snaps to: a 16th note.
 const GRID: i64 = DURATION_QUARTER_TIME / 4;
 /// The most measures one file may become (far above any song; bounds a hostile length).
@@ -99,7 +112,6 @@ fn from_smf(smf: &Smf) -> GpResult<Song> {
     // Notes the instrument could not reach were moved by an octave, or left out.
     let mut moved = 0usize;
     let mut dropped = 0usize;
-    let mut pitched_instrument = false;
     for (index, source) in smf.tracks.iter().enumerate() {
         let (melodic, drums): (Vec<&MidiNote>, Vec<&MidiNote>) = source
             .sequence
@@ -109,14 +121,17 @@ fn from_smf(smf: &Smf) -> GpResult<Song> {
         let channel = channel_of(if melodic.is_empty() { &drums } else { &melodic });
         let program = program_at(smf, index, channel);
         let tuning = tuning_for(program);
-        if !melodic.is_empty() && !is_stringed(program) {
-            pitched_instrument = true;
-        }
-        for (notes, percussion) in [(melodic, false), (drums, true)] {
+        let placement = if is_stringed(program) {
+            Placement::Strings
+        } else {
+            Placement::Pitched
+        };
+        for (notes, placement) in [(melodic, placement), (drums, Placement::Drums)] {
             if notes.is_empty() {
                 continue;
             }
-            let placed = place_notes(&notes, percussion, &tuning, &mut moved, &mut dropped);
+            let percussion = placement == Placement::Drums;
+            let placed = place_notes(&notes, placement, &tuning, &mut moved, &mut dropped);
             if placed.is_empty() {
                 continue;
             }
@@ -137,7 +152,7 @@ fn from_smf(smf: &Smf) -> GpResult<Song> {
             };
             let measures = measures(&layout, &placed, number);
             song.tracks
-                .push(track(number, name, percussion, &tuning, measures));
+                .push(track(number, name, placement, program, &tuning, measures));
             song.channels.push(MidiChannel {
                 channel: low_u8(i32::try_from(number).unwrap_or(127)),
                 effect_channel: low_u8(i32::try_from(number.saturating_add(1)).unwrap_or(127)),
@@ -162,12 +177,6 @@ fn from_smf(smf: &Smf) -> GpResult<Song> {
         song.notice.push(format!(
             "Imported from MIDI: {dropped} note(s) could not be placed on the strings and were left out."
         ));
-    }
-    if pitched_instrument {
-        song.notice.push(
-            "Imported from MIDI: a keyboard or other pitched instrument is here a guitar (GuitarScore does not read or write pitched tracks without strings yet)."
-                .to_owned(),
-        );
     }
     Ok(song)
 }
@@ -353,7 +362,7 @@ fn clamp_tempo(bpm: f64) -> i16 {
 /// because the guitar cannot reach them.
 fn place_notes(
     notes: &[&MidiNote],
-    percussion: bool,
+    placement: Placement,
     tuning: &Tuning,
     moved: &mut usize,
     dropped: &mut usize,
@@ -380,7 +389,7 @@ fn place_notes(
             let end = snapped(note.end()).max(start.saturating_add(GRID));
             (start, end)
         };
-        if percussion {
+        if placement == Placement::Drums {
             for note in group {
                 let (start, end) = quantized(note);
                 placed.push(Placed {
@@ -396,7 +405,11 @@ fn place_notes(
             let mut used = [false; 7];
             for note in group {
                 let (start, end) = quantized(note);
-                let Some(((string, value), shifted)) = place_free(note.pitch, &used, tuning) else {
+                let spot = match placement {
+                    Placement::Strings => place_free(note.pitch, &used, tuning),
+                    _ => place_pitched(note.pitch, &used, tuning),
+                };
+                let Some(((string, value), shifted)) = spot else {
                     *dropped = dropped.saturating_add(1);
                     continue;
                 };
@@ -448,6 +461,33 @@ fn place_free(pitch: u8, used: &[bool; 7], tuning: &Tuning) -> Option<((i8, i16)
         }
     }
     best.map(|(fret, string)| ((string, fret), moved))
+}
+
+/// The string and fret a pitched instrument's note sits at: the string whose open pitch is
+/// the highest at or below the note (the smallest fret of 0 or more), so the pitch is exact;
+/// a note below every string takes the lowest string with a negative fret, as Guitar Pro
+/// writes a voice's low notes. `None` when every string is taken.
+fn place_pitched(pitch: u8, used: &[bool; 7], tuning: &Tuning) -> Option<((i8, i16), bool)> {
+    let pitch = i16::from(pitch);
+    let mut best: Option<(i16, i8)> = None;
+    for &(string, open) in tuning.strings {
+        if used.get(usize::try_from(string).unwrap_or(0)).copied() == Some(true) {
+            continue;
+        }
+        let fret = pitch.saturating_sub(i16::from(open));
+        if fret >= 0 && best.is_none_or(|(lowest, _)| fret < lowest) {
+            best = Some((fret, string));
+        }
+    }
+    if best.is_none() {
+        for &(string, open) in tuning.strings.iter().rev() {
+            if used.get(usize::try_from(string).unwrap_or(0)).copied() != Some(true) {
+                best = Some((pitch.saturating_sub(i16::from(open)), string));
+                break;
+            }
+        }
+    }
+    best.map(|(fret, string)| ((string, fret), false))
 }
 
 /// The string a drum articulation is played on, as Guitar Pro's own kit lays it out.
@@ -599,22 +639,42 @@ fn tie(note: &Open) -> Note {
 fn track(
     index: usize,
     name: String,
-    percussion: bool,
+    placement: Placement,
+    program: i32,
     tuning: &Tuning,
     measures: Vec<Measure>,
 ) -> Track {
+    let percussion = placement == Placement::Drums;
     let strings = if percussion {
         (1..=6).map(|string| (string, 0)).collect::<Vec<(i8, i8)>>()
     } else {
         tuning.strings.to_vec()
     };
+    let mut settings = TrackSettings::default();
+    if placement == Placement::Pitched {
+        // Standard notation only: the strings are Guitar Pro's stand-in for the pitch.
+        settings.tablature = false;
+        settings.notation = true;
+    }
+    let program = u8::try_from(program.clamp(0, 127)).unwrap_or(0);
     Track {
         number: i32::try_from(index.saturating_add(1)).unwrap_or(i32::MAX),
         name,
         channel_index: index,
         percussion_track: percussion,
+        // A pitched track is not a string instrument: Guitar Pro's `voice` type keeps it
+        // out of tablature, and its name is the General MIDI program's.
+        instrument_type: (placement == Placement::Pitched).then(|| "voice".to_owned()),
+        instrument_name: (placement == Placement::Pitched).then(|| {
+            CHANNEL_DEFAULT_NAMES
+                .get(usize::from(program))
+                .copied()
+                .unwrap_or("")
+                .to_owned()
+        }),
         fret_count: u8::try_from(MAX_FRET).unwrap_or(24),
         has_tuning: !percussion,
+        settings,
         strings,
         measures,
         ..Default::default()
@@ -859,9 +919,35 @@ mod tests {
     }
 
     #[test]
-    fn a_note_beyond_the_frets_is_moved_and_said_in_the_notice() {
-        // Program 0 (acoustic grand): a C7 is beyond a 24-fret guitar.
-        let song = read(&smf_with_program(0, vec![note(96, 0, 960)]));
+    fn a_pitched_track_survives_a_gp7_round_trip() {
+        let song = read(&smf_with_program(
+            0,
+            vec![note(96, 0, 960), note(36, 960, 960)],
+        ));
+        let bytes = crate::io::gpx::write_gp_bytes(&song).expect("writes");
+        let mut back = Song::default();
+        back.read_gp(&bytes).expect("reads");
+        let track = back.tracks.first().expect("a track");
+        assert_eq!(track.instrument_type.as_deref(), Some("voice"));
+        assert!(!track.settings.tablature, "notation only comes back");
+        let expect = [(96_i16, 0_usize), (36, 1)];
+        for (pitch, beat) in expect {
+            let note = &track.measures[0].voices[0].beats[beat].notes[0];
+            let open = i16::from(
+                GUITAR
+                    .strings
+                    .iter()
+                    .find(|(string, _)| *string == note.string)
+                    .map_or(0, |(_, open)| *open),
+            );
+            assert_eq!(open.saturating_add(note.value), pitch, "beat {beat}");
+        }
+    }
+
+    #[test]
+    fn a_guitar_note_beyond_the_frets_is_moved_and_said_in_the_notice() {
+        // Program 25 (steel guitar): a C7 is beyond a 24-fret guitar.
+        let song = read(&smf_with_program(25, vec![note(96, 0, 960)]));
         assert_eq!(song.tracks[0].fret_count, 24);
         let played = &song.tracks[0].measures[0].voices[0].beats[0].notes[0];
         // It was moved down onto the neck rather than dropped.
@@ -869,7 +955,43 @@ mod tests {
         assert!((0..=24).contains(&played.value));
         let notices = song.notice.join("\n");
         assert!(notices.contains("moved by an octave"), "{notices}");
-        assert!(notices.contains("pitched instrument"), "{notices}");
+    }
+
+    /// A pitched track's note at `(string, fret)` has the pitch of its open string plus the
+    /// fret, negative frets included (what `TrackView::written_pitch` computes).
+    fn pitch_of(song: &Song, beat: usize) -> i16 {
+        let note = &song.tracks[0].measures[0].voices[0].beats[beat].notes[0];
+        let open = i16::from(
+            GUITAR
+                .strings
+                .iter()
+                .find(|(string, _)| *string == note.string)
+                .map_or(0, |(_, pitch)| *pitch),
+        );
+        open.saturating_add(note.value)
+    }
+
+    #[test]
+    fn a_keyboard_keeps_every_pitch_on_a_pitched_track() {
+        // Program 0 (acoustic grand): C7 is above a guitar's frets and C2 below its
+        // lowest string; both keep their pitch, as Guitar Pro writes a voice's notes.
+        let song = read(&smf_with_program(
+            0,
+            vec![note(96, 0, 960), note(36, 960, 960)],
+        ));
+        let track = &song.tracks[0];
+        assert!(!track.percussion_track);
+        assert_eq!(track.instrument_type.as_deref(), Some("voice"));
+        assert!(
+            !track.settings.tablature && track.settings.notation,
+            "standard notation only"
+        );
+        assert_eq!(track.instrument_name.as_deref(), Some("Piano"));
+        let low = &track.measures[0].voices[0].beats[1].notes[0];
+        assert_eq!((low.string, low.value), (6, -4), "C2 under the low E");
+        assert_eq!(pitch_of(&song, 0), 96);
+        assert_eq!(pitch_of(&song, 1), 36);
+        assert!(song.notice.is_empty(), "{:?}", song.notice);
     }
 
     #[test]

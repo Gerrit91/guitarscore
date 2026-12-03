@@ -9339,3 +9339,18 @@ said in the song's notices ("N note(s) … moved by an octave"), as is a keyboar
 being put on strings at all (GuitarScore has no pitched tracks without strings yet — the
 backlog item). Tests: `a_bass_keeps_its_low_notes`,
 `a_note_beyond_the_frets_is_moved_and_said_in_the_notice`.
+
+## 2026-12-03 — MIDI import: keyboard and synth parts become pitched tracks
+
+A MIDI track whose program is not a guitar or a bass is now a pitched track, as Guitar Pro
+keeps a voice's or piano's notes: on the stand-in guitar tuning, each note at the string
+whose open pitch is nearest below it (the smallest fret of 0 or more) and with a negative
+fret below the lowest string, so every pitch is exact — C7 stays 96 and C2 is fret −4 on the
+low E. The track carries GP7's `voice` instrument type and the program's name, with standard
+notation on and tablature off (`TrackSettings`), so it draws no tab and no "?" frets; layout
+and playback already compute a negative fret's pitch (`written_pitch`, since 2026-11-06; see
+`docs/gaps.md` item 2). Checked: the model's `written_pitch` on a hand-built MIDI file gives
+96 and the track is `InstrumentKind::Other` with no tablature; a GP7 write-and-read keeps
+both pitches and the type; `gscore-cli info`/`dump`/`render` on a C7 file show "Piano",
+"no tablature" and a treble staff. Guitar and bass programs are unchanged (octave shifts,
+now said in the notices).
