@@ -8842,16 +8842,6 @@ ringing; a faster fretted top is being tried on its own branch.
   sync strip, browser bridge or YouTube player yet; continuation and maintainer decisions are in
   `docs/handoff-m27.md`.
 
-## 2026-12-03 — A tie across a rest is held in playback and saved with its origin
-
-- Review of the tie change: the editor and the tab joined a tie to the last note on its
-  string across rests, but playback struck the tied note again (it joined only a note that
-  ends where the tie starts) and the GP7 writer ended a tie's search at a rest, so the saved
-  origin was missing. Playback now holds the earlier note through the rest to the tied
-  note's end (`a_tie_across_a_rest_is_held_not_struck_again`); the writer finds the origin
-  across rests (`a_tie_reaches_back_across_a_rest`). To check in Guitar Pro 7: how it plays
-  and writes a tie after a rest.
-
 ## 2026-12-03 — Ties across rests, looping a beat selection, the browser's update check
 
 - Ties (model, palette, tab): `set_note_tie`/`set_beat_tie` now reach back to the last note

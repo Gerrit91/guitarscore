@@ -11,8 +11,7 @@ pub(super) struct TieOrigins(HashSet<(usize, usize, usize, i8)>);
 
 impl TieOrigins {
     /// Finds the origins on one staff. A tied note continues the last note on its string in
-    /// the same voice, also across bar lines and rests (the editor ties a note to the last
-    /// one on its string however far back it is); a grace note is passed over.
+    /// the same voice, also across bar lines; a rest ends it, a grace note is passed over.
     pub(super) fn of(measures: &[Measure]) -> Self {
         let mut origins = HashSet::new();
         let voices = measures.iter().map(|m| m.voices.len()).max().unwrap_or(0);
@@ -24,8 +23,13 @@ impl TieOrigins {
                     continue;
                 };
                 for (b_idx, beat) in voice.beats.iter().enumerate() {
-                    if beat.status != BeatStatus::Normal {
-                        continue;
+                    match beat.status {
+                        BeatStatus::Empty => continue,
+                        BeatStatus::Rest => {
+                            last.clear();
+                            continue;
+                        }
+                        BeatStatus::Normal => {}
                     }
                     if beat.grace {
                         continue;
@@ -105,7 +109,7 @@ mod tests {
     }
 
     #[test]
-    fn a_tie_reaches_back_across_a_rest() {
+    fn a_rest_ends_what_a_tie_could_continue() {
         let mut rest = beat(Vec::new());
         rest.status = BeatStatus::Rest;
         let measures = vec![measure(vec![
@@ -113,7 +117,7 @@ mod tests {
             rest,
             beat(vec![note(6, NoteType::Tie)]),
         ])];
-        assert!(TieOrigins::of(&measures).starts(0, 0, 0, 6));
+        assert!(!TieOrigins::of(&measures).starts(0, 0, 0, 6));
     }
 
     /// A note tied over two bar lines, written as Guitar Pro writes it: origin on the first

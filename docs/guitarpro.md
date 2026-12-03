@@ -365,9 +365,7 @@ Code comments mark changed spots with "GuitarScore". Each fix could be offered u
     and struck every tied note anew without them (heard in the M22 reference tabs, notes
     tied across bar lines). The model keeps only the destination, so the writer finds the
     origins per staff and voice: the last note on the tied note's string, also across bar
-    lines and rests (since 2026-12-03, as the editor ties to the last note on the string;
-    not yet checked against a tie Guitar Pro itself writes across a rest), grace beats are
-    passed over. Tests in the module.
+    lines; a rest ends it, grace beats are passed over. Tests in the module.
 52. The save audit's remaining verbatim data (`src/io/gpif/{mod,bars}.rs`,
     `src/io/gpif_import/{mod,helpers}.rs`, `src/io/gpif_export/{mod,helpers}.rs`,
     `src/model/{song,track,measure}.rs`, `src/io/gpx/mod.rs`, 2026-11-24): a save still
