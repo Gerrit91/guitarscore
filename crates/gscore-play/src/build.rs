@@ -29,8 +29,10 @@ const DEAD_NOTE_VELOCITY_PERCENT: u16 = 60;
 /// A dead slapped beat's synthesized hits: their velocity and how long they sound.
 const DEAD_SLAP_VELOCITY: u8 = 70;
 const DEAD_SLAP_TICKS: u64 = WHOLE / 64;
-/// A tied note continues the previous one if that ends within this many ticks of its start
-/// (rounding of tuplets).
+/// A tied note continues the previous one on its string if that ends no later than this
+/// many ticks after its start (rounding of tuplets). It may end earlier: a tie reaches back
+/// across rests to the last note on the string, as the editor and the tab show it, and the
+/// note is then held through the rest rather than struck again.
 const TIE_TOLERANCE: u64 = 2;
 /// A track's staves after the first (a piano's bass) number their strings from this many
 /// times their index up in the played notes ([`PlayedNote::string`]), so the staves never
@@ -170,7 +172,7 @@ pub(crate) fn collect(
                                 let tied = on_string
                                     .get(&(voice_index, string))
                                     .and_then(|&i| notes.get_mut(i))
-                                    .filter(|n| n.end.abs_diff(start) <= TIE_TOLERANCE);
+                                    .filter(|n| n.end <= start.saturating_add(TIE_TOLERANCE));
                                 if let Some(previous) = tied {
                                     previous.end = end;
                                     continue;
