@@ -218,6 +218,17 @@ stale `.craft_tmp` files at startup (we have no folder every save lands in, and 
 journal has its own checksummed writer). Tests: `an_overwrite_keeps_the_files_permissions`,
 `a_save_through_a_symbolic_link_keeps_the_link`, `a_rewrite_makes_a_readable_file_private_again`.
 
+**Done:** `craft-zip` in `gscore-gp` (2026-12-03, `crates/gscore-gp/src/io/archive.rs` (new),
+`gpx/mod.rs`, `gpx/write.rs`, `tg/mod.rs`, `gpif/fingerprint.rs`): GP7 and TuxGuitar
+containers open through its preflight and bounded reads, with one 128 MiB total per file
+(as strict as the old per-entry caps), at most 4096 entries, 8 MiB of central directory and
+1024-byte names; an archive with two entries of one name is refused (`zip` kept one
+silently). Writes use its deterministic writer (1980-01-01, deflate 6), which refuses
+duplicate names; a song still saves to the same bytes. `zip` remains a test dependency.
+`cargo xtask corpus`: 0 new losses on the 6 GP7 files in `testdata/`. Test:
+`an_archive_with_two_entries_of_one_name_is_refused` (the duplicate is patched in, because
+`zip` refuses to write one).
+
 M26 is not done yet. Its "done when" (an agent opens a song, plays bars 11–12 and gets the
 audio and a screenshot back) is met by steps 1–3. What it still lacks for daily use:
 
@@ -230,9 +241,7 @@ audio and a screenshot back) is met by steps 1–3. What it still lacks for dail
      + `SaveFlow`);
    - the control token file owner-only on Windows (`owner_only`);
    - *Follow the system* for the page's light/dark (feature `appearance`, which adds
-     `craft-theme`);
-   - `craft-zip` in `gscore-gp` in place of our ZIP wrappers (adds refusing a GP file with two
-     entries of the same name).
+     `craft-theme`).
 
    The browser keeps its own picker and download path.
 2. **Synthetic input and named controls in our automation channel**:

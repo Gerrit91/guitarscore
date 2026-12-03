@@ -466,3 +466,18 @@ Code comments mark changed spots with "GuitarScore". Each fix could be offered u
     reader passes over children it does not know (`PropertiesChild::Other`) instead of
     refusing the file, and the track and staff readers are one type
     (`PropertiesWrapper`).
+
+55. ZIP containers through `craft-zip` (`src/io/archive.rs` (new), `src/io/gpx/mod.rs`,
+    `src/io/gpx/write.rs`, `src/io/tg/mod.rs`, `src/io/gpif/fingerprint.rs`, 2026-12-03,
+    M26): GP7 `.gp` (and the TuxGuitar `.tg` zip) now open through `craft-zip` instead of
+    hand-written bounding around `zip`. The end records and central directory are
+    preflighted before anything is indexed (single disk, one end record, exact directory
+    arithmetic), the entry count is capped at 4096 and the central directory at 8 MiB
+    before `zip` parses them, and all entries read from one file share the old 128 MiB cap
+    (`archive::MAX_TOTAL_BYTES`) instead of each having its own. An archive with two
+    entries of one name is now refused: `zip` kept one of them without saying which, so a
+    file that disagrees with itself could be read two ways. Writes go through `craft-zip`'s
+    deterministic writer (same 1980-01-01 on every entry), which also refuses duplicate
+    names; the bytes are still the same on every save. Tests:
+    `an_archive_with_two_entries_of_one_name_is_refused` (the duplicate is patched into a
+    written archive, since `zip` will not write one).

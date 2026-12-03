@@ -61,11 +61,10 @@ Open…, Save sheet, quit; the Windows token file).
   `save_json` and `export`, the app's `write_export`, and `gscore-automation`'s
   connection file on Unix). Read-back and loss check stay ours; the `.bak` is taken before
   the write now. Windows and macOS clippy for this step still to run; no `.craft_tmp` sweep.
-- **`craft-zip` in `gscore-gp`.** It replaces our bounded ZIP reads and writer (GP7, GPX
-  parts, TuxGuitar, the fingerprint, the backing-track asset). It brings
-  `has_duplicate_names` (refuse a GP file with two entries of the same name) and the
-  preflight. It wraps the same `zip` 9, so nothing is built twice. Keep the size caps
-  (input 64 MiB, unpacked 128 MiB) at least as strict.
+- **Done 2026-12-03: `craft-zip` in `gscore-gp`** (`io/archive.rs` new; the GP7 reader,
+  writer, TuxGuitar and the fingerprint use it). Preflight, 4096 entries, 8 MiB central
+  directory, 128 MiB total per file, duplicate names refused; the deterministic writer keeps
+  saves byte-stable. `cargo xtask corpus`: 0 new losses.
 - **Browser file service** (`craft-platform` features `browser`, `browser_files`).
   - It replaces our `download` (blob, anchor, revoke) and the rfd picker in `web.rs` and
     `tasks.rs` (wasm parts).

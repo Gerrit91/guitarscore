@@ -9210,3 +9210,21 @@ Tests: `an_overwrite_keeps_the_files_permissions` and
 `a_save_through_a_symbolic_link_keeps_the_link` (both failed on the old code),
 `a_rewrite_makes_a_readable_file_private_again` (gscore-automation);
 `gscore-session` wasm build checked. Windows and macOS clippy still to run for this step.
+
+## 2026-12-03 — M26: GP7 and TuxGuitar containers through craft-zip
+
+`gscore-gp` reads and writes ZIP containers through `craft-zip` now: GP7 `.gp` (score,
+`PartConfiguration`, `LayoutConfiguration`, `BinaryStylesheet`, the embedded backing track),
+TuxGuitar `.tg`, and the GP7 fingerprint. One new `io/archive.rs` holds the limits
+(`craft-zip`'s preflight of the end records and central directory, at most 4096 entries,
+8 MiB of central directory, 1024-byte names), the duplicate-name refusal and the read
+wrapper; every entry read is also charged to one 128 MiB total per file, the cap the BCFZ
+side already had (before, `score.gpif` and the audio each had their own 128 MiB). A GP7
+file with two entries of one name is refused rather than read as whichever one `zip` kept.
+Writes use `craft-zip`'s deterministic writer (1980-01-01 on every entry, deflate 6), so a
+song still saves to the same bytes; it also refuses duplicate names, so a hostile backing
+track path cannot shadow `Content/score.gpif`. `zip` stays a dependency of the tests only.
+Reads are still capped at 64 MiB of input in `gscore-io`. `cargo xtask corpus`: 6 GP7 files
+saved and compared, 0 new losses, 0 known losses left. Tests:
+`an_archive_with_two_entries_of_one_name_is_refused`, plus the existing 145 of
+`gscore-gp`, `gscore-io`'s hostile files and the CLI goldens.
