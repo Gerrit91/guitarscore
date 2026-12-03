@@ -50,10 +50,38 @@ silently playing unsynchronized audio.
 
 ## Sync editor and limits
 
-The strip under the song grid contains source selection, enable/mute and volume controls, a
-waveform overview, score-position markers and the media playhead. Dragging a marker changes its
-media time; tap-along puts the current score bar/beat at the current media time. Marker edits
-are ordinary undoable commands, with one undo step per drag.
+While the open song links a recording, a strip above the song grid shows it: the recording's
+name, Play along, a Recording / Song switch (one of the two is heard, the other keeps the
+time), volume, Sync Automatically, Steady tempo, Clear Sync Points, zoom and the time. Below
+them the waveform, with two seconds before the recording's start (a pickup's rests are not
+recorded, so bar 1 may start before it), every played bar's start as a faint line (each pass
+of a repeated bar its own), the sync points as flags and the playhead. The grid's Master row
+draws each bar's first pass of the recording in its column, with the sync points and the
+position; the repeat signs and endings are drawn in the measure ruler.
+
+Once a recording is decoded and the song has no sync points, the app syncs by itself
+(`gscore_audio::align_recording`: landmarks such as band entries and breaks paired first,
+then chroma and onset matching, each bar settled on the recording's onsets) and pins every
+bar where it is played, as one undo step. Points it placed are marked `auto`; a point dragged,
+pinned or moved by key is placed by hand. Sync Automatically keeps those and corrects only
+around each of them. Steady tempo (a band that played to a click) spaces the bars between
+placed ones by the written tempo.
+
+Corrections, after alphaTab's sync editor:
+
+- Drag a flag: its time in the recording (it stays between its neighbours; held at the
+  view's edge the zoomed waveform scrolls on).
+- Click the waveform: playback (stopped: the cursor) goes to that exact place, and the
+  marker there is chosen. The strip then has the keyboard until a press elsewhere or Escape.
+- ← / →: the previous or next marker; Shift + ← / →: the previous or next sync point.
+- Alt + ← / →: move the chosen marker 10 ms, with Shift 100 ms; a bar that was no sync point
+  becomes one. Moves of one marker in a row are one undo step.
+- Enter or a double-click on a marker: make it a sync point where it plays now, or no longer
+  one. Delete or Backspace: no longer a sync point.
+- Right-click: pin the cursor's bar at that place, or remove a sync point.
+- Ctrl + wheel or the zoom buttons zoom; Fit shows the whole recording.
+
+Every change is a `SetSongMedia` command: it can be undone and is saved with the song.
 
 Input-derived audio, paths, URLs, sync points and times are bounded and validated. Decoder and
 media failures disable only the media link and leave editing and ordinary playback available.

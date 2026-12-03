@@ -515,6 +515,11 @@ commands. Details of every step are in `docs/devlog.md`; known shortfalls in
     (with repeat pass) retiming playback, no count-in while linked. No media playback, sync
     editor or browser integration yet. Maintainer decisions: no new decoder dependency (WAV/Ogg first), YouTube is
     media-only. Continuation and acceptance checks: `docs/handoff-m27.md`.
+  - *Desktop steps 1-3 done 2026-12-03* (merged): recordings decoded with craft-audio and
+    played at practice speed, automatic sync (approved by ear), the sync strip and the
+    recording in the grid's Master row, markers chosen, moved and pinned with the keyboard
+    or a double-click (`docs/play-along.md`). Open: GP8 sync points in the app, step 4
+    (browser, YouTube), `cargo xtask ci` and corpus.
   - **Done when:** the maintainer opens a band song with its recording, places a few markers,
     and the cursor and the tab's playback stay with the recording from start to end, also
     at 75 % speed.

@@ -9033,3 +9033,17 @@ ringing; a faster fretted top is being tried on its own branch.
   and the anchors (landmarks, other placed bars) next to it; the anchors and everything
   beyond keep the result without them. The landmarks are looked for along the first path
   either way, so they are paired the same.
+
+## 2026-12-03 — M27: markers by keyboard and double-click; the web build compiles again
+
+Landed (`app/media_marks.rs`), after alphaTab's sync editor: every played bar's start on the
+strip is a marker (each pass of a repeated bar its own). A click chooses one and gives the
+strip the keyboard (a press elsewhere or Escape gives it back). ← / → step through markers,
+Shift + ← / → through sync points, Alt + ← / → move the chosen one 10 ms (with Shift 100 ms;
+a bar without a point becomes one; one undo step for a row of moves), Enter or a double-click
+pins or unpins it, Delete unpins it. App test drives all of it through egui events.
+
+Fixed: the Preview workflow failed on main since the Master row (`693aafd3`): the browser
+build referenced the native-only strip and recording task. `app/media_strip_web.rs` stands in.
+
+Open: GP8 sync points into the app, step 4 (browser, YouTube), `cargo xtask ci`, corpus.

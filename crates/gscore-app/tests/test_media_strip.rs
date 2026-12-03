@@ -61,6 +61,11 @@ fn mono_wav(path: &Path, rate: u32, samples: &[i16]) {
 /// `note_lengths.gp` linked to a generated recording, bar 1 pinned at 0.5 s and bar 5 at
 /// 8.5 s, decoded and shown.
 fn linked(gpu: bool) -> (Harness<'static, GuitarScoreApp>, PathBuf) {
+    linked_with(gpu, None)
+}
+
+/// As `linked`, with frames `step_dt` seconds long.
+fn linked_with(gpu: bool, step_dt: Option<f32>) -> (Harness<'static, GuitarScoreApp>, PathBuf) {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let dir = std::env::temp_dir().join(format!(
         "gscore-media-strip-{}-{}",
@@ -74,6 +79,10 @@ fn linked(gpu: bool) -> (Harness<'static, GuitarScoreApp>, PathBuf) {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../testdata/basic/note_lengths.gp");
     let builder = Harness::builder().with_size(egui::vec2(1100.0, 720.0));
     let builder = if gpu { builder.wgpu() } else { builder };
+    let builder = match step_dt {
+        Some(dt) => builder.with_step_dt(dt),
+        None => builder,
+    };
     let mut harness = builder.build_eframe(|cc| GuitarScoreApp::new(&cc.egui_ctx, Some(file)));
     let settle = |harness: &mut Harness<'static, GuitarScoreApp>| {
         let started = Instant::now();
@@ -551,5 +560,128 @@ fn a_click_on_the_stopped_waveform_plays_from_exactly_there() {
         seconds >= spot - 0.03 && seconds <= spot + since + 0.1,
         "playing from {seconds} s, clicked {spot} s"
     );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Presses and releases `key` with `modifiers`.
+fn press(
+    harness: &mut Harness<'static, GuitarScoreApp>,
+    key: egui::Key,
+    modifiers: egui::Modifiers,
+) {
+    for pressed in [true, false] {
+        harness.event(egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers,
+        });
+        harness.step();
+    }
+    harness.run_steps(3);
+}
+
+/// Clicks (twice: a double-click) at `at`.
+fn click(harness: &mut Harness<'static, GuitarScoreApp>, at: egui::Pos2, times: usize) {
+    harness.event(egui::Event::PointerMoved(at));
+    harness.step();
+    for _ in 0..times {
+        for pressed in [true, false] {
+            harness.event(egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            });
+            harness.step();
+        }
+    }
+    harness.event(egui::Event::PointerGone);
+    harness.run_steps(3);
+}
+
+/// The sync points' bars (zero-based).
+fn pinned_bars(harness: &Harness<'static, GuitarScoreApp>) -> Vec<u64> {
+    let media = harness
+        .state()
+        .document()
+        .unwrap()
+        .song()
+        .media_state()
+        .unwrap()
+        .to_owned();
+    let parsed: serde_json::Value = serde_json::from_str(&media).unwrap();
+    parsed["points"]
+        .as_array()
+        .map(|points| {
+            points
+                .iter()
+                .map(|point| point["measure"].as_u64().unwrap())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+#[test]
+fn markers_are_chosen_moved_and_pinned_with_the_keyboard() {
+    // Short frames: a double-click must land within egui's 0.3 s window.
+    let (mut harness, dir) = linked_with(false, Some(1.0 / 120.0));
+    let y = 560.0;
+    let cursor = |harness: &Harness<'static, GuitarScoreApp>| {
+        harness.state().document().unwrap().editor().cursor()
+    };
+    // A click on bar 1's sync point chooses it; Alt + → twice moves it 20 ms later.
+    click(&mut harness, egui::pos2(x_at(0.5, FIT), y), 1);
+    let before = cursor(&harness);
+    press(&mut harness, egui::Key::ArrowRight, egui::Modifiers::ALT);
+    press(&mut harness, egui::Key::ArrowRight, egui::Modifiers::ALT);
+    assert_eq!(point_micros(&harness, 0), 520_000);
+    // With Shift 100 ms.
+    press(
+        &mut harness,
+        egui::Key::ArrowLeft,
+        egui::Modifiers::ALT | egui::Modifiers::SHIFT,
+    );
+    assert_eq!(point_micros(&harness, 0), 420_000);
+    // One undo step for the moves of one marker.
+    harness
+        .state_mut()
+        .document_mut()
+        .unwrap()
+        .editor_mut()
+        .execute_command(Command::Undo)
+        .unwrap();
+    harness.run_steps(3);
+    assert_eq!(point_micros(&harness, 0), 500_000);
+
+    // → chooses bar 2 (the arrows are the strip's, the score's cursor stays); Enter pins it
+    // where it plays (2.5 s), Enter again unpins it.
+    press(&mut harness, egui::Key::ArrowRight, egui::Modifiers::NONE);
+    assert_eq!(cursor(&harness), before);
+    press(&mut harness, egui::Key::Enter, egui::Modifiers::NONE);
+    assert_eq!(pinned_bars(&harness), vec![0, 1, 4]);
+    assert!((point_micros(&harness, 1) - 2_500_000).abs() < 2_000);
+    press(&mut harness, egui::Key::Enter, egui::Modifiers::NONE);
+    assert_eq!(pinned_bars(&harness), vec![0, 4]);
+    // A double-click on bar 3's marker (4.5 s) pins it, another unpins it.
+    let bar3 = egui::pos2(x_at(4.5, FIT), y);
+    click(&mut harness, bar3, 2);
+    assert_eq!(pinned_bars(&harness), vec![0, 2, 4]);
+    // Half a second later (sooner it would be a triple-click).
+    harness.run_steps(60);
+    click(&mut harness, bar3, 2);
+    assert_eq!(pinned_bars(&harness), vec![0, 4]);
+
+    // Shift + → goes to the next sync point (bar 5, from bar 3); Delete unpins it.
+    press(&mut harness, egui::Key::ArrowRight, egui::Modifiers::SHIFT);
+    press(&mut harness, egui::Key::Delete, egui::Modifiers::NONE);
+    assert_eq!(pinned_bars(&harness), vec![0]);
+
+    // Escape gives the keys back to the score.
+    press(&mut harness, egui::Key::Escape, egui::Modifiers::NONE);
+    let before = cursor(&harness);
+    press(&mut harness, egui::Key::ArrowRight, egui::Modifiers::NONE);
+    assert_ne!(cursor(&harness), before);
     let _ = std::fs::remove_dir_all(dir);
 }
