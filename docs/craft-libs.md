@@ -109,7 +109,7 @@ What stays ours: the command catalog (ids, labels, defaults), the shortcut edito
 | `craft-atomic` | `gscore-session::save` and `save_json`: temp file + rename + fsync, `.bak` once | Windows rename retry when an antivirus or indexer holds the file (ours fails the save; `save_json` even deletes the old settings file before a second rename); `F_FULLFSYNC` on macOS (our `sync_all` is a plain `fsync` there); a symlinked song is written through, not replaced by a plain file (ours replaces the link); the file's permissions kept; stale temporary files swept after a crash (ours stay); a fault-injection trait for tests | **Adopt** under our safe save (the read-back and loss check stay ours) |
 | `craft-testkit` | `truncated_and_mutated_files_never_panic`: truncations and single byte flips | `hostile::hammer`: bit flips, extreme values in both byte orders, deletions, truncations, reproducible labels, and a **time limit per case** that catches hangs (ours only catches panics); `deadline` for tests that could hang | **Adopt** as a dev-dependency for the readers |
 | `craft-xtask` | Our `xtask` (2,531 lines) including a hand-written SHA-256 (173 lines) and the layer check (303) | `fetch::sha256_hex` and `pins`; `layers` takes a policy table (ours has extra rules: restricted crates, no `std::fs` in the core) | **Partly:** replace our SHA-256; the layer check only if its policy covers our rules |
-| `craft-midi` | We write MIDI; we cannot open a `.mid` | A hostile-input SMF reader (formats 0, 1, 2; lenient mode for damaged files) | **Adopt when MIDI import is wanted** (the mapping from notes to tab stays ours) |
+| `craft-midi` | We write MIDI; we cannot open a `.mid` | A hostile-input SMF reader (formats 0, 1, 2; lenient mode for damaged files) | **Adopt: MIDI import is wanted** (maintainer, 2026-12-03: Guitar Pro opens MIDI files too). The mapping from notes to tracks, strings and frets stays ours |
 | `craft-mcp-server` | `gscore-cli mcp`, tools only | Resources, prompts, argument checks against the tool schemas | **Adopt** when the MCP server grows; removes our protocol code |
 | `craft-update` | `update.rs`: asks GitHub for the latest release and links to it | Signed release catalogs (ed25519), download, install, self-update, portable and MSI installs | **Not now:** it fits once releases are signed and installers exist |
 | `craft-i18n` | No translations | Catalogs, plurals, numbers and dates per locale; comes with `craft-platform` | **Base for translations later** |
@@ -177,9 +177,11 @@ audio and a screenshot back) is met by steps 1–3. What it still lacks for dail
    scopes (the board and the strip rebindable), a real macOS layout, reserved chords and
    shortcut sets. Moves `settings.json` and the keymap file to `config.toml` (imported on
    first start). Digits by key position on AZERTY: yes (maintainer, 2026-12-03).
-6. **Small ones:** `craft-atomic` under the safe save, `craft-testkit` for the readers'
+6. **MIDI import** with `craft-midi`'s reader: open a `.mid` as a song (tracks, tempo,
+   time signatures, notes placed on strings and frets).
+7. **Small ones:** `craft-atomic` under the safe save, `craft-testkit` for the readers'
    hostile-input tests, `craft-xtask`'s SHA-256 in place of ours.
-7. **Decision, not work:** whether GuitarScore should move to craft-libs' egui fork to use
+8. **Decision, not work:** whether GuitarScore should move to craft-libs' egui fork to use
    `craft-automation` and `craft-ui` directly. Before deciding, build GuitarScore on the fork
    on a branch and run the snapshot tests, to see what the 28 patches change.
 
