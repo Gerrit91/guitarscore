@@ -447,6 +447,12 @@ impl SynthPlayer {
         self.send(Command::RecordingGain(gain))
     }
 
+    /// Whether the song's tracks are silent while the recording plays (either the song
+    /// or the recording is heard).
+    pub fn set_tracks_silent(&self, silent: bool) -> Result<(), PlayError> {
+        self.send(Command::TracksSilent(silent))
+    }
+
     /// Gives `part` of the song's drum track `track` the chain `spec` with `settings`,
     /// prepared on the synth's own thread, then heard. An empty chain removes it.
     pub fn set_part_chain(

@@ -144,6 +144,8 @@ pub struct SynthEngine {
     /// The recording played along with (M27), and its hold for the plugins' latency.
     recording: crate::recording_voice::RecordingVoice,
     recording_delay: crate::compensation::Delay,
+    /// The tracks are not heard while the recording plays ([`Command::TracksSilent`]).
+    tracks_silent: bool,
     /// Every track's strip: chain, fader, pan, sends; the buses and the meters.
     mixer: Mixer,
     /// Keeps the finished mix below full scale (instead of the device clipping it).
@@ -190,6 +192,7 @@ impl SynthEngine {
             instruments: Instruments::new(),
             recording: crate::recording_voice::RecordingVoice::new(sample_rate),
             recording_delay: crate::compensation::Delay::default(),
+            tracks_silent: false,
             mixer: Mixer::new(sample_rate),
             limiter: Limiter::new(sample_rate),
             drums_for: 0,
@@ -419,6 +422,11 @@ impl SynthEngine {
         self.recording.set_clip(clip)
     }
 
+    /// Whether the tracks are silent while the recording plays.
+    pub fn set_tracks_silent(&mut self, silent: bool) {
+        self.tracks_silent = silent;
+    }
+
     /// The recording's level, 0 to 1 (0: muted).
     pub fn set_recording_gain(&mut self, gain: f32) {
         self.recording.set_gain(gain);
@@ -626,6 +634,10 @@ impl SynthEngine {
                 self.recording.set_gain(gain);
                 return None;
             }
+            Command::TracksSilent(silent) => {
+                self.tracks_silent = silent;
+                return None;
+            }
             _ => {}
         }
         let now = self.now();
@@ -759,6 +771,11 @@ impl SynthEngine {
                 instruments: &self.instruments,
             };
             self.mixer.mix(frames, &sources, &self.synth, l, r);
+            // Only with a recording to hear instead: the song is never silenced by itself.
+            if self.tracks_silent && self.recording.has_clip() {
+                l.fill(0.0);
+                r.fill(0.0);
+            }
             // The recording and the click, as late as the mix (a plugin's latency holds
             // every track back).
             let latency = self.mixer.latency();

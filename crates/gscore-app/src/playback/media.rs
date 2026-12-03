@@ -26,6 +26,8 @@ pub(super) struct MediaLink {
     /// The recording the synthesizer plays along (decoded), and its level (0: muted).
     clip: Option<Arc<gscore_audio::Clip>>,
     gain: f32,
+    /// Whether the recording is heard instead of the song's tracks.
+    instead: bool,
 }
 
 impl Default for MediaLink {
@@ -37,6 +39,7 @@ impl Default for MediaLink {
             reported: None,
             clip: None,
             gain: 1.0,
+            instead: false,
         }
     }
 }
@@ -117,6 +120,19 @@ impl Playback {
         }
     }
 
+    /// Whether the recording is heard instead of the song's tracks (the synthesizer keeps
+    /// the tracks playing when there is no recording to hear).
+    pub fn set_recording_instead(&mut self, instead: bool) {
+        if instead == self.media.instead {
+            return;
+        }
+        self.media.instead = instead;
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(super::Active::Synth(player)) = &self.player {
+            let _ = player.set_tracks_silent(instead);
+        }
+    }
+
     /// Whether the output can play a recording (the built-in synthesizer).
     fn plays_recordings(&self) -> bool {
         matches!(self.output, super::Output::Synth(_))
@@ -128,6 +144,7 @@ impl Playback {
         if let Some(super::Active::Synth(player)) = &self.player {
             let _ = player.set_recording(self.media.clip.clone());
             let _ = player.set_recording_gain(self.media.gain);
+            let _ = player.set_tracks_silent(self.media.instead);
         }
     }
 

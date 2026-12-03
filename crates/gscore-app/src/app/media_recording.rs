@@ -113,6 +113,9 @@ impl GuitarScoreApp {
             .as_ref()
             .map_or(1.0, |state| if state.muted { 0.0 } else { state.volume });
         self.playback.set_media_gain(gain);
+        // Either the recording or the song: hearing both seldom sounds right.
+        self.playback
+            .set_recording_instead(state.as_ref().is_some_and(|state| !state.muted));
         if wanted == self.recording.path {
             return;
         }

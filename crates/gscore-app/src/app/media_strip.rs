@@ -148,16 +148,34 @@ impl GuitarScoreApp {
                     ..state.clone()
                 }));
             }
-            if ui
-                .add(style::mute_button(state.muted))
-                .on_hover_text("Mute the recording")
-                .clicked()
-            {
-                actions.push(Action::Write(MediaState {
-                    muted: !state.muted,
-                    ..state.clone()
-                }));
-            }
+            // Either the recording or the song is heard; the song keeps the recording's
+            // time either way.
+            ui.add_enabled_ui(state.enabled, |ui| {
+                for (muted, label, hint) in [
+                    (
+                        false,
+                        "Recording",
+                        "Hear the recording; the song's tracks are silent",
+                    ),
+                    (
+                        true,
+                        "Song",
+                        "Hear the song's tracks at the recording's time; the recording is silent",
+                    ),
+                ] {
+                    if ui
+                        .selectable_label(state.muted == muted, label)
+                        .on_hover_text(hint)
+                        .clicked()
+                        && state.muted != muted
+                    {
+                        actions.push(Action::Write(MediaState {
+                            muted,
+                            ..state.clone()
+                        }));
+                    }
+                }
+            });
             let mut volume = self.recording.view.volume.unwrap_or(state.volume) * 100.0;
             let slider = ui
                 .add_sized(

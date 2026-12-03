@@ -162,8 +162,10 @@ Previous and next bar during a count-in count in again at the new bar.
 File › Link a Recording… plays a recording of the song (WAV, FLAC, MP3, Ogg, M4A and
 more) along with it through the built-in synthesizer; the song keeps the file's path, and
 File › Unlink the Recording takes it away (both can be undone). The recording follows the
-playback position and the practice speed, with its pitch kept. There is no count-in while a
-recording is linked.
+playback position and the practice speed, with its pitch kept. Either the recording or the
+song is heard (**Recording** / **Song** in the strip): with the recording, the song's tracks
+are silent but keep its time, so the cursor and the score follow along. There is no
+count-in while a recording is linked.
 
 While a recording is linked, a strip above the song grid shows its waveform with the score's
 bars on it, where they play now. Once the recording is read, the song syncs itself to it:
@@ -174,8 +176,8 @@ between its neighbours. Right-click the waveform to pin the cursor's bar there, 
 to remove it. Bars you place by hand guide the next **Sync Automatically**: they stay
 (snapped onto the nearest notes), and the other bars are looked for near them. So when the
 sync goes wrong, place one or two bars roughly where they are heard and sync again; if a
-whole earlier sync is wrong, **Clear Sync Points** first. Muted tracks count too: the
-recording has them. `gscore-cli sync song.gp recording.mp3 [--pin BAR=SECONDS]...` prints
+whole earlier sync is wrong, **Clear Sync Points** first. Muting tracks makes no difference
+to the sync. `gscore-cli sync song.gp recording.mp3 [--pin BAR=SECONDS]...` prints
 where each bar was found. Bars without notes are placed between their neighbours as written. Between pinned bars the
 song speeds up or slows down to stay with the recording. Clicking the waveform plays from
 there. Every change can be undone and is saved with the song.

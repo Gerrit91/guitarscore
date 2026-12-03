@@ -141,3 +141,34 @@ fn a_seek_moves_the_recording_and_pause_and_mute_silence_it() {
     // Taking the recording away hands it back to be freed elsewhere.
     assert!(engine.set_recording(None).is_some());
 }
+
+#[test]
+fn with_the_recording_heard_the_tracks_are_silent_but_never_without_one() {
+    // One long note on the song's track.
+    let song = gscore_model::testing::song(&[gscore_model::testing::GUITAR_6], 4).unwrap();
+    let mut sequence = Sequence::new(&song, None).unwrap();
+    let channel = sequence.tracks[0].channel;
+    sequence.events = vec![gscore_play::TimedEvent {
+        tick: 0,
+        track: 0,
+        event: gscore_play::MidiEvent::NoteOn {
+            channel,
+            key: 69,
+            velocity: 120,
+        },
+    }];
+    let sequence = Arc::new(sequence);
+    let loudest = |out: &[f32]| out.iter().fold(0.0_f32, |m, s| m.max(s.abs()));
+    let play = |clip: Option<Arc<Clip>>, silent: bool| {
+        let mut engine = engine();
+        let _ = engine.set_recording(clip);
+        engine.set_tracks_silent(silent);
+        let _ = engine.load(Arc::clone(&sequence));
+        engine.play();
+        loudest(&render(&mut engine, 0.5))
+    };
+    let silence = || Some(pulses(&[], 6.0));
+    assert!(play(silence(), false) > 0.05, "the song is heard beside it");
+    assert!(play(silence(), true) < 1e-6, "only the (silent) recording");
+    assert!(play(None, true) > 0.05, "no recording: the song plays on");
+}

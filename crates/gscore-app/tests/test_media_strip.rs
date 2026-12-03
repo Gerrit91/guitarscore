@@ -310,3 +310,61 @@ fn a_linked_recording_of_the_song_syncs_itself() {
     }
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// Presses at `from`, moves to `to` in steps, releases.
+fn drag(harness: &mut Harness<'static, GuitarScoreApp>, from: egui::Pos2, to: egui::Pos2) {
+    harness.event(egui::Event::PointerMoved(from));
+    harness.step();
+    harness.event(egui::Event::PointerButton {
+        pos: from,
+        button: egui::PointerButton::Primary,
+        pressed: true,
+        modifiers: egui::Modifiers::NONE,
+    });
+    harness.step();
+    for step in 1..=10 {
+        let pos = from + (to - from) * (step as f32 / 10.0);
+        harness.event(egui::Event::PointerMoved(pos));
+        harness.step();
+    }
+    harness.event(egui::Event::PointerButton {
+        pos: to,
+        button: egui::PointerButton::Primary,
+        pressed: false,
+        modifiers: egui::Modifiers::NONE,
+    });
+    harness.event(egui::Event::PointerGone);
+    harness.run_steps(4);
+}
+
+/// The time of the sync point on `measure` (zero-based).
+fn point_micros(harness: &Harness<'static, GuitarScoreApp>, measure: u64) -> u64 {
+    let media = harness
+        .state()
+        .document()
+        .unwrap()
+        .song()
+        .media_state()
+        .unwrap()
+        .to_owned();
+    let parsed: serde_json::Value = serde_json::from_str(&media).unwrap();
+    parsed["points"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|point| point["measure"] == measure)
+        .and_then(|point| point["media_micros"].as_u64())
+        .unwrap_or_else(|| panic!("no point on bar {}: {media}", measure + 1))
+}
+
+#[test]
+fn the_first_marker_drags_to_the_recordings_start() {
+    let (mut harness, dir) = linked(false);
+    // Bar 1 at 0.5 s of the 20 s take: its marker is at x 37 (see the snapshot), the
+    // waveform starts at x 8.
+    let y = 560.0;
+    drag(&mut harness, egui::pos2(38.0, y), egui::pos2(9.0, y));
+    let micros = point_micros(&harness, 0);
+    assert!(micros < 100_000, "bar 1 at {micros} µs");
+    let _ = std::fs::remove_dir_all(dir);
+}
