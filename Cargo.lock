@@ -2258,6 +2258,7 @@ dependencies = [
 name = "gscore-app"
 version = "0.4.0"
 dependencies = [
+ "craft-atomic",
  "craft-dialogs",
  "craft-platform",
  "craft-quit",
@@ -2317,6 +2318,7 @@ dependencies = [
 name = "gscore-automation"
 version = "0.4.0"
 dependencies = [
+ "craft-atomic",
  "craft-platform",
  "miniz_oxide 0.8.9",
  "serde",
@@ -2428,6 +2430,7 @@ dependencies = [
 name = "gscore-session"
 version = "0.4.0"
 dependencies = [
+ "craft-atomic",
  "craft-settings",
  "gscore-edit",
  "gscore-io",

@@ -57,14 +57,10 @@ Open…, Save sheet, quit; the Windows token file).
 
 ### 1. Rest of step 1 (dialogs and platform)
 
-- **`craft-atomic` under our safe save** (`gscore-session` `save` and `save_json`).
-  - What it adds: the Windows rename retry when an antivirus or indexer holds the file
-    (ours fails; `save_json` even deletes the old file before a second rename).
-  - Also: `F_FULLFSYNC` on macOS, writing through a symlinked song instead of replacing the
-    link, keeping the file's permissions, and sweeping stale temporary files.
-  - Our read-back and loss check stay ours.
-  - The settings already use it through `craft-settings`; this is the song save and
-    `gscore-automation::connection::write`.
+- **Done 2026-12-03: `craft-atomic` under our safe save** (`gscore-session` `save`,
+  `save_json` and `export`, the app's `write_export`, and `gscore-automation`'s
+  connection file on Unix). Read-back and loss check stay ours; the `.bak` is taken before
+  the write now. Windows and macOS clippy for this step still to run; no `.craft_tmp` sweep.
 - **`craft-zip` in `gscore-gp`.** It replaces our bounded ZIP reads and writer (GP7, GPX
   parts, TuxGuitar, the fingerprint, the backing-track asset). It brings
   `has_duplicate_names` (refuse a GP file with two entries of the same name) and the

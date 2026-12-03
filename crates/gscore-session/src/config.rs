@@ -124,27 +124,14 @@ pub fn load_json<T: DeserializeOwned + Default>(path: &Path) -> LoadedJson<T> {
     }
 }
 
-/// Writes a JSON settings file through a temporary file and a rename, creating the folder.
-/// The file is either the old one or the new one, never half written.
+/// Writes a JSON settings file atomically (`craft-atomic`; see [`crate::save`]), creating
+/// the folder. The file is either the old one or the new one, never half written, and a
+/// rename another program holds on Windows is waited out.
 pub fn save_json<T: Serialize>(path: &Path, value: &T) -> Result<(), String> {
-    let write = || -> std::io::Result<()> {
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        let text = serde_json::to_vec_pretty(value)
-            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
-        let temporary = path.with_extension("json.tmp");
-        let mut file = std::fs::File::create(&temporary)?;
-        use std::io::Write as _;
-        file.write_all(&text)?;
-        file.sync_all()?;
-        drop(file);
-        // Windows cannot rename over an existing file; removing first is fine for settings.
-        if std::fs::rename(&temporary, path).is_err() {
-            let _ = std::fs::remove_file(path);
-            std::fs::rename(&temporary, path)?;
-        }
-        Ok(())
-    };
-    write().map_err(|e| format!("cannot write {}: {e}", path.display()))
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("cannot make {}: {e}", dir.display()))?;
+    }
+    let text = serde_json::to_vec_pretty(value)
+        .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+    craft_atomic::atomic_write(path, &text).map_err(|e| e.to_string())
 }

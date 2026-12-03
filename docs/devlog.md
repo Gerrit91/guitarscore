@@ -9187,3 +9187,26 @@ taskbar's Close) was not held, and `on_exit` removed the recovery folders of uns
 When the check holds a close, it also unminimizes, shows and focuses the window so the
 question is seen. Tests: `a_close_with_unsaved_changes_is_held_and_shows_the_window`,
 `the_exit_work_runs_once_and_keeps_the_open_files`. macOS lint-checked only.
+
+## 2026-12-03 — M26: the safe save, settings and exports through craft-atomic
+
+`gscore-session::save`, `save_json` and `export`, and the app's `write_export` (PDF, MIDI
+and GP files) now write through `craft_atomic::atomic_write` instead of their own
+temp-file-and-rename. The read-back and the loss check of a save stay ours, and the `.bak`
+of the first overwrite is still taken by us (before the write; a failed write then only
+leaves a backup equal to the file). What the switch adds: on Windows a rename that an
+antivirus or indexer holds is retried with backoff (the app's exports and `save_json` gave
+up, and `save_json` even deleted the old file before a second rename); `F_FULLFSYNC` on
+macOS; a symlinked song is written through instead of being replaced by a plain file; the
+file's permissions and (macOS) extended attributes are kept; the directory flush is theirs.
+The connection file (`gscore-automation::connection::write`) uses it too on Unix, with the
+private 0600 mode restored after replacing a file a person or an older version left
+readable; on Windows its owner-only stage stays ours (`owner_only`) and only the rename is
+retried. Not done: sweeping stale `.craft_tmp` files at startup — we have no folder of our
+own that saves always land in (the recovery journal has its own checksummed writer), and
+sweeping the user's song folders is not ours to do.
+
+Tests: `an_overwrite_keeps_the_files_permissions` and
+`a_save_through_a_symbolic_link_keeps_the_link` (both failed on the old code),
+`a_rewrite_makes_a_readable_file_private_again` (gscore-automation);
+`gscore-session` wasm build checked. Windows and macOS clippy still to run for this step.

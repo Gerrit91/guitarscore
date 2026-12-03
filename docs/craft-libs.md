@@ -204,6 +204,20 @@ presses. Upstream note: `Layout::adjust` takes the keys at the US bracket positi
 and `]` until a bracket is typed, and German `+` is one of them; the switch its docs name
 (`with_position_fallback`) is not public at `092a2c6`, so we do not call `adjust`.
 
+**Done:** `craft-atomic` under the safe save (2026-12-03, `crates/gscore-session/src/save.rs`,
+`config.rs` and `export.rs`, and `crates/gscore-app/src/tasks.rs`): the song save, the JSON
+writer, the exports and the app's own export writer go through `craft_atomic::atomic_write`.
+Ours stay the read-back, the loss check and the `.bak` of the first overwrite (taken before
+the write). Gained: the Windows rename retry when a scanner or indexer holds the file (`save_json`
+used to delete the old file before a second rename; exports just failed), `F_FULLFSYNC` on
+macOS, writing through a symbolic link instead of replacing it, the file's permissions and
+macOS attributes kept, the directory flush. The connection file (`gscore-automation`) uses
+it on Unix with the 0600 mode re-applied after replacing a file someone left readable; on
+Windows its owner-only stage stays ours and only the rename is retried. Not done: sweeping
+stale `.craft_tmp` files at startup (we have no folder every save lands in, and the recovery
+journal has its own checksummed writer). Tests: `an_overwrite_keeps_the_files_permissions`,
+`a_save_through_a_symbolic_link_keeps_the_link`, `a_rewrite_makes_a_readable_file_private_again`.
+
 M26 is not done yet. Its "done when" (an agent opens a song, plays bars 11–12 and gets the
 audio and a screenshot back) is met by steps 1–3. What it still lacks for daily use:
 
@@ -215,7 +229,6 @@ audio and a screenshot back) is met by steps 1–3. What it still lacks for dail
    - "the file changed on disk since you opened it" before a Save overwrites it (`FileWatch`
      + `SaveFlow`);
    - the control token file owner-only on Windows (`owner_only`);
-   - the Windows rename retry in our safe save (`craft-atomic`);
    - *Follow the system* for the page's light/dark (feature `appearance`, which adds
      `craft-theme`);
    - `craft-zip` in `gscore-gp` in place of our ZIP wrappers (adds refusing a GP file with two
@@ -239,8 +252,8 @@ audio and a screenshot back) is met by steps 1–3. What it still lacks for dail
    first start). Digits by key position on AZERTY: yes (maintainer, 2026-12-03).
 6. **MIDI import** with `craft-midi`'s reader: open a `.mid` as a song (tracks, tempo,
    time signatures, notes placed on strings and frets).
-7. **Small ones:** `craft-atomic` under the safe save, `craft-testkit` for the readers'
-   hostile-input tests, `craft-xtask`'s SHA-256 in place of ours.
+7. **Small ones:** `craft-testkit` for the readers' hostile-input tests, `craft-xtask`'s
+   SHA-256 in place of ours. (`craft-atomic` under the safe save is done, above.)
 8. **Decision, not work:** whether GuitarScore should move to craft-libs' egui fork to use
    `craft-automation` and `craft-ui` directly. Before deciding, build GuitarScore on the fork
    on a branch and run the snapshot tests, to see what the 28 patches change.

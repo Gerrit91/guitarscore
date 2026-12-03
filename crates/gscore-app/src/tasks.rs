@@ -1415,18 +1415,11 @@ fn file_name(path: &std::path::Path, fallback: &str) -> String {
     )
 }
 
-/// Writes an exported file's `bytes` to `path`: next to it first and then moved there, so a
-/// failed export never leaves half a file.
+/// Writes an exported file's `bytes` to `path` atomically (`craft-atomic`), so a failed
+/// export never leaves half a file.
 #[cfg(not(target_arch = "wasm32"))]
 fn write_export(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
-    let name = file_name(path, "export");
-    let temp = path.with_file_name(format!(".{name}.gscore-tmp-{}", std::process::id()));
-    std::fs::write(&temp, bytes)
-        .and_then(|()| std::fs::rename(&temp, path))
-        .map_err(|e| {
-            let _ = std::fs::remove_file(&temp);
-            format!("cannot write {}: {e}", path.display())
-        })
+    craft_atomic::atomic_write(path, bytes).map_err(|e| e.to_string())
 }
 
 /// Hands an exported file's `bytes` to the browser as a download named after `path`.
