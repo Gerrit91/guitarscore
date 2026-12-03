@@ -228,7 +228,7 @@ impl GuitarScoreApp {
     pub(super) fn auto_synced(
         &mut self,
         path: PathBuf,
-        result: Result<Vec<(usize, usize, u64, bool)>, String>,
+        result: Result<Vec<(usize, usize, i64, bool)>, String>,
     ) {
         if self.recording.path.as_ref() != Some(&path) {
             return;

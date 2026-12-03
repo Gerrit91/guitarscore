@@ -339,7 +339,7 @@ fn drag(harness: &mut Harness<'static, GuitarScoreApp>, from: egui::Pos2, to: eg
 }
 
 /// The time of the sync point on `measure` (zero-based).
-fn point_micros(harness: &Harness<'static, GuitarScoreApp>, measure: u64) -> u64 {
+fn point_micros(harness: &Harness<'static, GuitarScoreApp>, measure: u64) -> i64 {
     let media = harness
         .state()
         .document()
@@ -354,19 +354,31 @@ fn point_micros(harness: &Harness<'static, GuitarScoreApp>, measure: u64) -> u64
         .unwrap()
         .iter()
         .find(|point| point["measure"] == measure)
-        .and_then(|point| point["media_micros"].as_u64())
+        .and_then(|point| point["media_micros"].as_i64())
         .unwrap_or_else(|| panic!("no point on bar {}: {media}", measure + 1))
 }
 
+/// Points per second at the fitting zoom: the strip (from x 8, 1084 points wide) shows the
+/// 20 s take and the 2 s before it.
+const FIT: f32 = 1084.0 / 22.0;
+
+/// The x of `seconds` into the take at `scale` points a second.
+fn x_at(seconds: f32, scale: f32) -> f32 {
+    8.0 + (seconds + 2.0) * scale
+}
+
 #[test]
-fn the_first_marker_drags_to_the_recordings_start() {
+fn the_first_marker_drags_before_the_recordings_start() {
     let (mut harness, dir) = linked(false);
-    // Bar 1 at 0.5 s of the 20 s take: its marker is at x 37 (see the snapshot), the
-    // waveform starts at x 8.
+    // Bar 1 at 0.5 s of the take goes to a second before it starts (a pickup's rests).
     let y = 560.0;
-    drag(&mut harness, egui::pos2(38.0, y), egui::pos2(9.0, y));
+    drag(
+        &mut harness,
+        egui::pos2(x_at(0.5, FIT) + 1.0, y),
+        egui::pos2(x_at(-1.0, FIT), y),
+    );
     let micros = point_micros(&harness, 0);
-    assert!(micros < 100_000, "bar 1 at {micros} µs");
+    assert!((micros + 1_000_000).abs() < 60_000, "bar 1 at {micros} µs");
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -379,8 +391,8 @@ fn a_marker_held_at_the_edge_scrolls_the_zoomed_waveform() {
         harness.run_steps(2);
     }
     let y = 560.0;
-    let scale = 1084.0 / 20.0 * 1.6_f32.powi(3);
-    let from = egui::pos2(8.0 + 0.5 * scale, y);
+    let scale = FIT * 1.6_f32.powi(3);
+    let from = egui::pos2(x_at(0.5, scale), y);
     let edge = egui::pos2(1085.0, y);
     harness.event(egui::Event::PointerMoved(from));
     harness.step();
@@ -412,5 +424,55 @@ fn a_marker_held_at_the_edge_scrolls_the_zoomed_waveform() {
     harness.run_steps(4);
     let micros = point_micros(&harness, 0);
     assert!(micros > 7_000_000, "bar 1 at {micros} µs");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_click_on_the_waveform_while_playing_is_where_stop_goes_back_to() {
+    // Plays a sine-wave SoundFont on the default audio device; skipped where there is none.
+    let (mut harness, dir) = linked(false);
+    let soundfont = dir.join("sine.sf2");
+    std::fs::write(&soundfont, gscore_audio::testing::sine_soundfont("Sine")).unwrap();
+    harness.state_mut().playback_mut().use_soundfont(soundfont);
+    harness.state_mut().set_return_on_stop(true);
+    let measure = |app: &GuitarScoreApp| app.document().unwrap().editor().cursor().measure.get();
+    harness.state_mut().play_pause();
+    let started = Instant::now();
+    while harness.state().playback().state() != gscore_play::PlayState::Playing {
+        if started.elapsed() > Duration::from_secs(10)
+            || harness.state().playback().error().is_some()
+        {
+            eprintln!("skipped: no usable audio device");
+            let _ = std::fs::remove_dir_all(dir);
+            return;
+        }
+        harness.step();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    // Bar 1 is at 0.5 s and bar 5 at 8.5 s of the take: 6.6 s is in bar 4.
+    let at = egui::pos2(x_at(6.6, FIT), 560.0);
+    harness.event(egui::Event::PointerMoved(at));
+    harness.step();
+    for pressed in [true, false] {
+        harness.event(egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.step();
+    }
+    harness.event(egui::Event::PointerGone);
+    for _ in 0..5 {
+        std::thread::sleep(Duration::from_millis(30));
+        harness.step();
+    }
+    harness.get_by_label("Stop").click();
+    harness.step();
+    for _ in 0..5 {
+        std::thread::sleep(Duration::from_millis(20));
+        harness.step();
+        assert_eq!(measure(harness.state()), 3, "Stop goes back to bar 4");
+    }
     let _ = std::fs::remove_dir_all(dir);
 }

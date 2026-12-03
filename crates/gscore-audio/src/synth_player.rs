@@ -447,6 +447,11 @@ impl SynthPlayer {
         self.send(Command::RecordingGain(gain))
     }
 
+    /// How far into the piece the recording starts, in microseconds (bars before it).
+    pub fn set_recording_lead(&self, micros: u64) -> Result<(), PlayError> {
+        self.send(Command::RecordingLead(micros))
+    }
+
     /// Whether the song's tracks are silent while the recording plays (either the song
     /// or the recording is heard).
     pub fn set_tracks_silent(&self, silent: bool) -> Result<(), PlayError> {

@@ -128,7 +128,7 @@ fn a_slower_recording_with_an_intro_is_found_bar_by_bar() {
     assert!(found.bars.len() >= 11, "{:?}", found.bars);
     for &(index, micros) in &found.bars {
         let expected = warped.tempo.micros_at(bars[index].start);
-        let error = micros.abs_diff(expected);
+        let error = micros.abs_diff(expected as i64);
         // Within 20 ms: the overall tempo lies between the halves', and each half pays a
         // little for its own.
         assert!(
@@ -199,7 +199,11 @@ fn a_long_recording_takes_the_coarse_and_fine_passes() {
     let found = align_recording(&sequence, &samples, 1, RATE, &never).unwrap();
     for &(index, micros) in &found.bars {
         let expected = warped.tempo.micros_at(sequence.measures[index].start);
-        assert!(micros.abs_diff(expected) < 25_000, "bar {}", index + 1);
+        assert!(
+            micros.abs_diff(expected as i64) < 25_000,
+            "bar {}",
+            index + 1
+        );
     }
 }
 
@@ -222,7 +226,7 @@ fn bars_placed_by_hand_guide_the_search_and_stay() {
         .unwrap()
         .synchronize(&sequence);
     let samples = played(&warped, &warped.tempo, 3.0 + 11.0 * 2.2 + 4.0);
-    let expected = |index: usize| warped.tempo.micros_at(bars[index].start);
+    let expected = |index: usize| warped.tempo.micros_at(bars[index].start) as i64;
     // Bar 1 placed exactly, bar 7 roughly (60 ms late): it snaps onto its notes.
     let guides = [(0, expected(0)), (6, expected(6) + 60_000)];
     let found = align_recording_near(&sequence, &samples, 1, RATE, &guides, &never).unwrap();
@@ -244,4 +248,30 @@ fn bars_placed_by_hand_guide_the_search_and_stay() {
     ];
     keep_guides(&mut placed, &[(2, 2_000_000)]);
     assert_eq!(placed, vec![(0, 1_000_000), (2, 2_000_000), (3, 7_000_000)]);
+}
+
+#[test]
+fn a_pickup_bar_starts_before_the_recording() {
+    // Bar 1 is a pickup: only its last beat is played, and the recording starts on it,
+    // its rests not recorded. The sync puts bar 1 that far before the recording's start.
+    let mut sequence = melody();
+    let last_beat = sequence.measures[0].start + 3 * u64::from(PPQ);
+    sequence.events.retain(|event| event.tick >= last_beat);
+    let rests = 1.5;
+    let full = played(&sequence, &sequence.tempo, 26.0);
+    let cut = (rests * f64::from(RATE)) as usize;
+    let samples = &full[cut..];
+    let found = align_recording(&sequence, samples, 1, RATE, &never).unwrap();
+    let first = found.bars.first().copied().unwrap();
+    assert_eq!(first.0, 0, "{:?}", found.bars);
+    assert!(
+        (first.1 + 1_500_000).abs() < 30_000,
+        "bar 1 at {} µs",
+        first.1
+    );
+    // And the bars after it where they are played.
+    for &(index, micros) in found.bars.iter().skip(1) {
+        let expected = sequence.tempo.micros_at(sequence.measures[index].start) as i64 - 1_500_000;
+        assert!(micros.abs_diff(expected) < 20_000, "bar {}", index + 1);
+    }
 }

@@ -9,6 +9,9 @@
 
 use gscore_model::{BeatIndex, MeasureIndex, Song};
 use gscore_play::{MAX_MEDIA_MICROS, MAX_SYNC_POINTS, SyncPoint};
+
+/// How far before the recording a bar may start (a pickup's rests).
+pub(crate) const MAX_LEAD_MICROS: i64 = 30_000_000;
 use serde::{Deserialize, Serialize};
 
 /// Longest path or file name kept for a local recording.
@@ -67,8 +70,9 @@ pub(crate) struct MediaPoint {
     /// Which played pass of the measure, zero for its first.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub occurrence: usize,
-    /// The time in the media, in microseconds.
-    pub media_micros: u64,
+    /// The time in the media, in microseconds; negative when the bar starts before the
+    /// recording does (a pickup bar's rests, not recorded).
+    pub media_micros: i64,
     /// Placed by the automatic sync (not by hand): a new automatic sync may move it, while
     /// the points placed by hand guide it and stay.
     #[serde(default, skip_serializing_if = "is_false")]
@@ -76,12 +80,15 @@ pub(crate) struct MediaPoint {
 }
 
 impl MediaPoint {
-    fn sync_point(self) -> SyncPoint {
+    /// The point on the piece's clock, which starts `lead` microseconds before the
+    /// recording.
+    fn sync_point(self, lead: u64) -> SyncPoint {
         SyncPoint {
             measure: MeasureIndex::new(self.measure),
             beat: BeatIndex::new(self.beat),
             occurrence: self.occurrence,
-            media_micros: self.media_micros,
+            media_micros: u64::try_from(self.media_micros.saturating_add_unsigned(lead))
+                .unwrap_or(0),
         }
     }
 }
@@ -149,20 +156,38 @@ impl MediaState {
         } else {
             1.0
         };
-        self.points
-            .retain(|point| point.media_micros <= MAX_MEDIA_MICROS);
+        self.points.retain(|point| {
+            (-MAX_LEAD_MICROS..=MAX_MEDIA_MICROS as i64).contains(&point.media_micros)
+        });
         self.points.truncate(MAX_SYNC_POINTS);
         self.points
             .sort_by_key(|point| (point.measure, point.occurrence, point.beat));
         self
     }
 
-    /// The sync points playback follows: none while the link is off or no point is set.
+    /// The sync points playback follows, on the piece's clock (see [`MediaState::lead`]):
+    /// none while the link is off or no point is set.
     pub(crate) fn sync_points(&self) -> Vec<SyncPoint> {
         if !self.enabled {
             return Vec::new();
         }
-        self.points.iter().map(|point| point.sync_point()).collect()
+        let lead = self.lead();
+        self.points
+            .iter()
+            .map(|point| point.sync_point(lead))
+            .collect()
+    }
+
+    /// How long the piece plays before the recording starts, in microseconds: as far as
+    /// the earliest point lies before it (a pickup bar), else 0. The piece's clock is the
+    /// recording's moved by this.
+    pub(crate) fn lead(&self) -> u64 {
+        self.points
+            .iter()
+            .map(|point| point.media_micros)
+            .min()
+            .filter(|earliest| *earliest < 0)
+            .map_or(0, i64::unsigned_abs)
     }
 }
 
@@ -202,7 +227,7 @@ fn is_false(value: &bool) -> bool {
 mod tests {
     use super::*;
 
-    fn point(measure: usize, beat: usize, media_micros: u64) -> MediaPoint {
+    fn point(measure: usize, beat: usize, media_micros: i64) -> MediaPoint {
         MediaPoint {
             measure,
             beat,
@@ -210,6 +235,26 @@ mod tests {
             media_micros,
             auto: false,
         }
+    }
+
+    #[test]
+    fn a_bar_before_the_recording_moves_the_piece_clock_by_a_lead() {
+        let state = MediaState {
+            points: vec![point(0, 0, -1_500_000), point(4, 0, 6_000_000)],
+            ..MediaState::default()
+        };
+        assert_eq!(state.lead(), 1_500_000);
+        let times: Vec<u64> = state.sync_points().iter().map(|p| p.media_micros).collect();
+        assert_eq!(times, vec![0, 7_500_000]);
+        // It reads back, and a point too far before the start is dropped.
+        let json = state.to_json();
+        assert_eq!(MediaState::from_json(&json), Some(state));
+        let far = MediaState::from_json(
+            r#"{"points":[{"measure":0,"media_micros":-40000000},{"measure":1,"media_micros":5}]}"#,
+        )
+        .unwrap();
+        assert_eq!(far.points.len(), 1);
+        assert_eq!(far.lead(), 0);
     }
 
     #[test]

@@ -73,12 +73,12 @@ pub(crate) fn run(file: &Path, recording: &Path, pins: &[String]) -> Result<Stri
 }
 
 /// A `--pin` (BAR=SECONDS, the bar one-based) as the played bar's index and its time.
-fn guide(sequence: &gscore_play::Sequence, pin: &str) -> Result<(usize, u64), CliError> {
+fn guide(sequence: &gscore_play::Sequence, pin: &str) -> Result<(usize, i64), CliError> {
     let usage = || CliError::Usage(format!("--pin {pin}: give BAR=SECONDS, e.g. 5=12.3\n"));
     let (bar, seconds) = pin.split_once('=').ok_or_else(usage)?;
     let bar: usize = bar.trim().parse().map_err(|_| usage())?;
     let seconds: f64 = seconds.trim().parse().map_err(|_| usage())?;
-    if !(0.0..1e6).contains(&seconds) {
+    if !(-60.0..1e6).contains(&seconds) {
         return Err(usage());
     }
     let index = sequence
@@ -86,5 +86,5 @@ fn guide(sequence: &gscore_play::Sequence, pin: &str) -> Result<(usize, u64), Cl
         .iter()
         .position(|span| span.measure.get() + 1 == bar)
         .ok_or_else(|| CliError::Usage(format!("--pin {pin}: the song never plays bar {bar}\n")))?;
-    Ok((index, (seconds * 1e6) as u64))
+    Ok((index, (seconds * 1e6) as i64))
 }

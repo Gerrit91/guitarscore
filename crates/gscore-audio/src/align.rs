@@ -64,14 +64,15 @@ const BAND: usize = 12;
 /// A match worse than this (mean cost along the path, 0 perfect) is not used.
 const WORST_COST: f32 = 0.8;
 /// Bars this close together in the recording are pulled apart (sync points must increase).
-const MIN_BAR_MICROS: u64 = 20_000;
+const MIN_BAR_MICROS: i64 = 20_000;
 
 /// Where the played bars lie in a recording.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AutoSync {
     /// Each played bar of the sequence that lies in the recording: its index in
-    /// `Sequence::measures` and its time in the recording, in playing order.
-    pub bars: Vec<(usize, u64)>,
+    /// `Sequence::measures` and its time in the recording, in playing order. A bar can
+    /// start before the recording does (negative): a pickup, its rests not recorded.
+    pub bars: Vec<(usize, i64)>,
     /// How well the two matched: the mean cost along the path, 0 (perfect) to about 1.5.
     pub cost: f32,
 }
@@ -126,7 +127,7 @@ pub fn align_recording_near(
     samples: &[i16],
     channels: usize,
     sample_rate: u32,
-    guides: &[(usize, u64)],
+    guides: &[(usize, i64)],
     cancel: &dyn Fn() -> bool,
 ) -> Result<AutoSync, AlignError> {
     let analysis = Analysis::new(sample_rate);
@@ -147,13 +148,17 @@ pub fn align_recording_near(
     // A first path, free to change speed anywhere, gives the recording's overall tempo
     // against the score; the score is then stretched to it, so only changes of tempo
     // against it pay [`STEP_PENALTY`].
+    // The score is matched from its first note: rests before it are not in the recording
+    // (a pickup bar starts before the recording does).
+    let first_note = first_note_seconds(sequence);
     let free_ratio = || -> Result<f64, AlignError> {
-        let free = warp(&first, &recording, 0.0, cancel)?;
+        let skip = skip_rows(first_note, hop, first.len());
+        let free = shifted(warp(&first.after(skip), &recording, 0.0, cancel)?, skip);
         Ok(tempo_ratio(
             sequence,
             &bar_times(
                 sequence,
-                &recording_frame_of(&free, first.len()),
+                &from_start(recording_frame_of(&free, first.len()), skip),
                 hop,
                 hop,
                 recording.len(),
@@ -166,11 +171,12 @@ pub fn align_recording_near(
     {
         guide.ratio = free_ratio()?;
     }
-    let (score_hop, score, path) = match &guide {
+    let (score_hop, score, path, skip) = match &guide {
         Some(guide) => {
             // The guides give the tempo, and a band around their path the search.
             let score_hop = hop / guide.ratio;
             let score = score_features(sequence, score_hop);
+            let skip = skip_rows(first_note, score_hop, score.len());
             let reach = (GUIDE_SECONDS / hop).ceil() as usize;
             let columns = recording.len();
             let guided: Vec<f64> = (0..score.len())
@@ -196,22 +202,24 @@ pub fn align_recording_near(
                 .map(|row| GUIDE_PULL * guide.weight(row as f64 * score_hop) / reach as f32)
                 .collect();
             let path = dtw(
-                score.len(),
-                &windows,
+                score.len() - skip,
+                windows.get(skip..).unwrap_or_default(),
                 &|a, b| {
+                    let a = a + skip;
                     let off = guided.get(a).map_or(0.0, |at| (b as f64 - at).abs()) as f32;
                     cost(&score, &recording, a, b) + pulls.get(a).copied().unwrap_or(0.0) * off
                 },
                 STEP_PENALTY,
                 cancel,
             )?;
-            (score_hop, score, path)
+            (score_hop, score, shifted(path, skip), skip)
         }
         None => {
             let score_hop = hop / free_ratio()?;
             let score = score_features(sequence, score_hop);
-            let path = warp(&score, &recording, STEP_PENALTY, cancel)?;
-            (score_hop, score, path)
+            let skip = skip_rows(first_note, score_hop, score.len());
+            let path = warp(&score.after(skip), &recording, STEP_PENALTY, cancel)?;
+            (score_hop, score, shifted(path, skip), skip)
         }
     };
     let cost = path_cost(&score, &recording, &path);
@@ -219,7 +227,7 @@ pub fn align_recording_near(
     if !cost.is_finite() || (guide.is_none() && cost > WORST_COST) {
         return Err(AlignError::NoMatch);
     }
-    let along = recording_frame_of(&path, score.len());
+    let along = from_start(recording_frame_of(&path, score.len()), skip);
     let mut bars = bar_times(sequence, &along, score_hop, hop, recording.len());
     // Bars placed by hand take their place, then snap to the onsets like the others (they
     // were placed roughly, by eye).
@@ -228,9 +236,10 @@ pub fn align_recording_near(
     }
     let onsets = analysis.onset_curve(&mono, cancel)?;
     refine(sequence, &mut bars, &onsets, analysis.fine_seconds);
+    place_pickup(sequence, &mut bars, first_note);
     keep_heard_bars(sequence, &mut bars);
     if guide.is_some() {
-        let snapped: Vec<(usize, u64)> = bars
+        let snapped: Vec<(usize, i64)> = bars
             .iter()
             .copied()
             .filter(|bar| guides.iter().any(|guide| guide.0 == bar.0))
@@ -241,6 +250,75 @@ pub fn align_recording_near(
         return Err(AlignError::NoMatch);
     }
     Ok(AutoSync { bars, cost })
+}
+
+/// A first bar that starts with rests (a pickup) has too few notes near its start to be
+/// lined up with the onsets: it is put where the bar after it, lined up, says, at the
+/// tempo of the two bars after it.
+fn place_pickup(sequence: &Sequence, bars: &mut [(usize, i64)], first_note: f64) {
+    let written = |index: usize| {
+        sequence
+            .measures
+            .get(index)
+            .map(|span| sequence.tempo.micros_at(span.start) as f64)
+    };
+    let [first, second, third, ..] = bars else {
+        return;
+    };
+    let (Some(at_first), Some(at_second), Some(at_third)) =
+        (written(first.0), written(second.0), written(third.0))
+    else {
+        return;
+    };
+    // Only when the first note is in the first bar's second half.
+    if first_note * 1e6 < (at_first + at_second) / 2.0 || at_third <= at_second {
+        return;
+    }
+    let rate = (third.1 - second.1) as f64 / (at_third - at_second);
+    if !(0.5..=2.0).contains(&rate) {
+        return;
+    }
+    first.1 = second.1 - ((at_second - at_first) * rate) as i64;
+}
+
+/// When the score's first note starts, in seconds at its own tempo (0 without notes).
+fn first_note_seconds(sequence: &Sequence) -> f64 {
+    sequence
+        .events
+        .iter()
+        .find(|timed| matches!(timed.event, MidiEvent::NoteOn { velocity, .. } if velocity > 0))
+        .map_or(0.0, |timed| {
+            sequence.tempo.micros_at(timed.tick) as f64 / 1e6
+        })
+}
+
+/// How many score frames of `hop` seconds lie before the first note (a frame is kept before
+/// it, for its onset), leaving at least four of `rows`.
+fn skip_rows(first_note: f64, hop: f64, rows: usize) -> usize {
+    ((first_note / hop).floor() as usize)
+        .saturating_sub(1)
+        .min(rows.saturating_sub(4))
+}
+
+/// `path` of a score cut `skip` frames in, in the whole score's frames.
+fn shifted(path: Vec<(usize, usize)>, skip: usize) -> Vec<(usize, usize)> {
+    path.into_iter()
+        .map(|(row, column)| (row + skip, column))
+        .collect()
+}
+
+/// `along` with the `skip` frames before the matched ones filled in: one recording frame
+/// each (the score is at the recording's tempo), going back from the first matched, before
+/// the recording's start if need be.
+fn from_start(mut along: Vec<f64>, skip: usize) -> Vec<f64> {
+    if let Some(&first) = along.get(skip)
+        && first.is_finite()
+    {
+        for (row, slot) in along.iter_mut().enumerate().take(skip) {
+            *slot = first - (skip - row) as f64;
+        }
+    }
+    along
 }
 
 /// How far from the bars placed by hand the others are searched for.
@@ -264,7 +342,7 @@ struct Guide {
 }
 
 impl Guide {
-    fn new(sequence: &Sequence, guides: &[(usize, u64)]) -> Option<Self> {
+    fn new(sequence: &Sequence, guides: &[(usize, i64)]) -> Option<Self> {
         let mut points: Vec<(f64, f64)> = guides
             .iter()
             .filter_map(|&(index, micros)| {
@@ -319,17 +397,17 @@ impl Guide {
 
 /// The bars placed by hand replace what was found for them, and found bars that would now
 /// be out of order around them are left out.
-fn keep_guides(bars: &mut Vec<(usize, u64)>, guides: &[(usize, u64)]) {
-    let mut all: Vec<(usize, u64, bool)> = bars
+fn keep_guides(bars: &mut Vec<(usize, i64)>, guides: &[(usize, i64)]) {
+    let mut all: Vec<(usize, i64, bool)> = bars
         .iter()
         .filter(|bar| !guides.iter().any(|guide| guide.0 == bar.0))
         .map(|&(index, micros)| (index, micros, false))
         .chain(guides.iter().map(|&(index, micros)| (index, micros, true)))
         .collect();
     all.sort_by_key(|bar| bar.0);
-    let mut kept: Vec<(usize, u64, bool)> = Vec::with_capacity(all.len());
+    let mut kept: Vec<(usize, i64, bool)> = Vec::with_capacity(all.len());
     for bar in all {
-        let fits = |before: &(usize, u64, bool)| bar.1 >= before.1 + MIN_BAR_MICROS;
+        let fits = |before: &(usize, i64, bool)| bar.1 >= before.1 + MIN_BAR_MICROS;
         if kept.last().is_none_or(fits) {
             kept.push(bar);
         } else if bar.2 {
@@ -390,6 +468,14 @@ impl Features {
     }
 
     /// Frames averaged in groups of `group`.
+    /// The frames from `skip` on.
+    fn after(&self, skip: usize) -> Features {
+        Features {
+            chroma: self.chroma.get(skip..).unwrap_or_default().to_vec(),
+            onset: self.onset.get(skip..).unwrap_or_default().to_vec(),
+        }
+    }
+
     fn coarse(&self, group: usize) -> Features {
         let group = group.max(1);
         let mut coarse = Features::default();
@@ -850,7 +936,7 @@ fn dtw(
 /// first placed bar to the last, against the score (1 when they are too close), between a
 /// half and twice. The ends of a free path are reliable where its steps are not: on a dense
 /// mix it races and lags from bar to bar, so a median of the bars' tempos can be well off.
-fn tempo_ratio(sequence: &Sequence, bars: &[(usize, u64)]) -> f64 {
+fn tempo_ratio(sequence: &Sequence, bars: &[(usize, i64)]) -> f64 {
     let written = |index: usize| {
         sequence
             .measures
@@ -917,7 +1003,7 @@ fn bar_times(
     score_hop: f64,
     hop_seconds: f64,
     columns: usize,
-) -> Vec<(usize, u64)> {
+) -> Vec<(usize, i64)> {
     let lookup = |frame: f64| -> Option<f64> {
         let low = frame.floor().max(0.0) as usize;
         let a = *along.get(low)?;
@@ -937,9 +1023,9 @@ fn bar_times(
         .collect();
     // In order, and a little apart (a frame's error could put two bars together).
     let mut bars = Vec::with_capacity(raw.len());
-    let mut previous: Option<u64> = None;
+    let mut previous: Option<i64> = None;
     for (index, _, seconds) in raw {
-        let mut micros = (seconds.max(0.0) * 1e6) as u64;
+        let mut micros = (seconds * 1e6) as i64;
         if let Some(previous) = previous {
             micros = micros.max(previous + MIN_BAR_MICROS);
         }
@@ -953,7 +1039,7 @@ fn bar_times(
 /// bar, at the local tempo the bars give, are slid over the onset curve up to
 /// [`REFINE_SECONDS`] either way, and the bar moves to where they fit best. The chroma path
 /// finds the right place; this finds the right moment.
-fn refine(sequence: &Sequence, bars: &mut [(usize, u64)], curve: &[f32], fine_seconds: f64) {
+fn refine(sequence: &Sequence, bars: &mut [(usize, i64)], curve: &[f32], fine_seconds: f64) {
     let seconds = |tick: u64| sequence.tempo.micros_at(tick) as f64 / 1e6;
     let starts: Vec<(f64, f32)> = sequence
         .events
@@ -976,7 +1062,7 @@ fn refine(sequence: &Sequence, bars: &mut [(usize, u64)], curve: &[f32], fine_se
         let b = curve.get(low + 1).copied().unwrap_or(a);
         a + (b - a) * (position - low as f64) as f32
     };
-    let original: Vec<(usize, u64)> = bars.to_vec();
+    let original: Vec<(usize, i64)> = bars.to_vec();
     for (position, bar) in bars.iter_mut().enumerate() {
         let Some(score) = score_at(bar.0) else {
             continue;
@@ -984,7 +1070,7 @@ fn refine(sequence: &Sequence, bars: &mut [(usize, u64)], curve: &[f32], fine_se
         let here = bar.1 as f64 / 1e6;
         // The local tempo on each side, from the neighbouring bars as the path placed them
         // (a tempo change at the bar is then right on both sides).
-        let rate_to = |other: Option<&(usize, u64)>| -> Option<f64> {
+        let rate_to = |other: Option<&(usize, i64)>| -> Option<f64> {
             let (index, time) = *other?;
             let span = score_at(index)? - score;
             (span.abs() > 1e-6)
@@ -1028,10 +1114,10 @@ fn refine(sequence: &Sequence, bars: &mut [(usize, u64)], curve: &[f32], fine_se
             })
             .unwrap_or((0.0, 0.0));
         if best_fit > 0.0 {
-            bar.1 = ((here + best).max(0.0) * 1e6) as u64;
+            bar.1 = ((here + best) * 1e6) as i64;
         }
     }
-    let mut previous: Option<u64> = None;
+    let mut previous: Option<i64> = None;
     for bar in bars.iter_mut() {
         if let Some(previous) = previous {
             bar.1 = bar.1.max(previous + MIN_BAR_MICROS);
@@ -1042,7 +1128,7 @@ fn refine(sequence: &Sequence, bars: &mut [(usize, u64)], curve: &[f32], fine_se
 
 /// Leaves out the bars in which no note starts: nothing in the recording says where they
 /// are (a rest, a held note), and the sync places them between their neighbours as written.
-fn keep_heard_bars(sequence: &Sequence, bars: &mut Vec<(usize, u64)>) {
+fn keep_heard_bars(sequence: &Sequence, bars: &mut Vec<(usize, i64)>) {
     let starts: Vec<u64> = sequence
         .events
         .iter()

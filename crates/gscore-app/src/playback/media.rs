@@ -28,6 +28,8 @@ pub(super) struct MediaLink {
     gain: f32,
     /// Whether the recording is heard instead of the song's tracks.
     instead: bool,
+    /// How far into the piece the recording starts (bars before it), in microseconds.
+    lead: u64,
 }
 
 impl Default for MediaLink {
@@ -40,6 +42,7 @@ impl Default for MediaLink {
             clip: None,
             gain: 1.0,
             instead: false,
+            lead: 0,
         }
     }
 }
@@ -133,6 +136,18 @@ impl Playback {
         }
     }
 
+    /// How far into the piece the recording starts (the sync points' lead).
+    pub fn set_recording_lead(&mut self, micros: u64) {
+        if micros == self.media.lead {
+            return;
+        }
+        self.media.lead = micros;
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(super::Active::Synth(player)) = &self.player {
+            let _ = player.set_recording_lead(micros);
+        }
+    }
+
     /// Whether the output can play a recording (the built-in synthesizer).
     fn plays_recordings(&self) -> bool {
         matches!(self.output, super::Output::Synth(_))
@@ -145,6 +160,7 @@ impl Playback {
             let _ = player.set_recording(self.media.clip.clone());
             let _ = player.set_recording_gain(self.media.gain);
             let _ = player.set_tracks_silent(self.media.instead);
+            let _ = player.set_recording_lead(self.media.lead);
         }
     }
 

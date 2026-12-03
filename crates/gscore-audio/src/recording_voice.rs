@@ -110,6 +110,8 @@ pub(crate) struct RecordingVoice {
     /// The level asked for (0 when muted) and the level now (it glides there).
     gain: f32,
     level: f32,
+    /// How far into the piece the clip starts, in microseconds (a pickup bar before it).
+    lead_micros: u64,
     /// Where the piece is in the clip, in clip frames, as the voice keeps it.
     nominal: f64,
     /// Clip frame where the newer and the older grain started.
@@ -137,6 +139,7 @@ impl RecordingVoice {
             ratio: 1.0,
             gain: 1.0,
             level: 1.0,
+            lead_micros: 0,
             nominal: 0.0,
             newer: 0.0,
             older: 0.0,
@@ -160,6 +163,11 @@ impl RecordingVoice {
         });
         self.playing = false;
         std::mem::replace(&mut self.clip, clip)
+    }
+
+    /// How far into the piece the clip starts: before that the voice is silent.
+    pub(crate) fn set_lead(&mut self, micros: u64) {
+        self.lead_micros = micros;
     }
 
     /// The recording's level, 0 to 1 (0: muted).
@@ -191,7 +199,8 @@ impl RecordingVoice {
         let clip_rate = f64::from(clip.sample_rate);
         match piece_micros {
             Some(micros) => {
-                let wanted = micros as f64 * clip_rate / 1_000_000.0;
+                // Before the clip's start this is negative: silence until it comes.
+                let wanted = (micros as f64 - self.lead_micros as f64) * clip_rate / 1_000_000.0;
                 let allowed = RESYNC_MICROS as f64 * clip_rate / 1_000_000.0;
                 if !self.playing || (self.nominal - wanted).abs() > allowed {
                     // The older grain as if it had started a hop earlier at speed 1: both

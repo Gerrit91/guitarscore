@@ -46,7 +46,7 @@ impl Tasks {
         song: gscore_model::Song,
         recording: Arc<gscore_audio::Recording>,
         path: PathBuf,
-        guides: Vec<(usize, usize, u64)>,
+        guides: Vec<(usize, usize, i64)>,
         cancel: Arc<AtomicBool>,
         ctx: &egui::Context,
     ) -> Result<(), String> {
@@ -65,12 +65,12 @@ impl Tasks {
 fn auto_sync_points(
     song: &gscore_model::Song,
     recording: &gscore_audio::Recording,
-    guides: &[(usize, usize, u64)],
+    guides: &[(usize, usize, i64)],
     cancel: &dyn Fn() -> bool,
-) -> Result<Vec<(usize, usize, u64, bool)>, String> {
+) -> Result<Vec<(usize, usize, i64, bool)>, String> {
     let sequence = gscore_play::sync_sequence(song).map_err(|error| error.to_string())?;
     // Each guide's played bar: its measure's pass.
-    let guides: Vec<(usize, u64)> = guides
+    let guides: Vec<(usize, i64)> = guides
         .iter()
         .filter_map(|&(measure, occurrence, micros)| {
             let index = sequence

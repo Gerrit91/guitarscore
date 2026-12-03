@@ -422,6 +422,11 @@ impl SynthEngine {
         self.recording.set_clip(clip)
     }
 
+    /// How far into the piece the recording starts, in microseconds.
+    pub fn set_recording_lead(&mut self, micros: u64) {
+        self.recording.set_lead(micros);
+    }
+
     /// Whether the tracks are silent while the recording plays.
     pub fn set_tracks_silent(&mut self, silent: bool) {
         self.tracks_silent = silent;
@@ -636,6 +641,10 @@ impl SynthEngine {
             }
             Command::TracksSilent(silent) => {
                 self.tracks_silent = silent;
+                return None;
+            }
+            Command::RecordingLead(micros) => {
+                self.recording.set_lead(micros);
                 return None;
             }
             _ => {}

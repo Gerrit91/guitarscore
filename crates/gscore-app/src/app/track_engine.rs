@@ -742,9 +742,16 @@ impl GuitarScoreApp {
             return;
         };
         let song = tab.document.song();
-        let points = super::media::MediaState::of_song(song)
-            .map(|state| state.sync_points())
+        let state = super::media::MediaState::of_song(song);
+        let points = state
+            .as_ref()
+            .map(super::media::MediaState::sync_points)
             .unwrap_or_default();
+        let lead = state
+            .as_ref()
+            .filter(|state| state.enabled)
+            .map_or(0, super::media::MediaState::lead);
+        self.playback.set_recording_lead(lead);
         if let Err(error) = self.playback.set_media_points(song, points) {
             self.notice = Some(error);
         }

@@ -24,7 +24,7 @@ use gscore_play::{PlayState, Sequence, SyncPoint, resolve_point};
 use std::sync::Arc;
 
 use super::GuitarScoreApp;
-use super::media::{MediaPoint, MediaState};
+use super::media::{MAX_LEAD_MICROS, MediaPoint, MediaState};
 use super::style;
 use super::tab::TabId;
 
@@ -39,8 +39,11 @@ const MAX_ZOOM: f32 = 400.0;
 /// One zoom step.
 const ZOOM_STEP: f32 = 1.6;
 /// A dragged marker keeps this far from its neighbours, and at least this far on screen.
-const NEIGHBOUR_GAP_MICROS: u64 = 10_000;
+const NEIGHBOUR_GAP_MICROS: i64 = 10_000;
 const MIN_GAP_POINTS: f32 = 8.0;
+/// The strip shows this much before the recording's start (more when a bar starts earlier),
+/// so the first bar can go where a pickup's rests, not recorded, put it.
+const PRE_ROLL_MICROS: i64 = 2_000_000;
 /// Within this many points of the view's edge, a dragged marker scrolls the waveform.
 const EDGE_SCROLL: f32 = 24.0;
 
@@ -54,7 +57,7 @@ pub(super) struct StripView {
     /// The volume while its slider is dragged (written to the song on release).
     volume: Option<f32>,
     /// Where the context menu was opened, in recording microseconds, and the marker there.
-    menu: Option<(u64, Option<usize>)>,
+    menu: Option<(i64, Option<usize>)>,
     /// How far the waveform is scrolled, and where to scroll it next frame (zooming keeps
     /// the place under the pointer).
     scrolled: f32,
@@ -72,9 +75,9 @@ struct Drag {
     /// Which point (in the song's list).
     index: usize,
     /// Where it is now, and how far it may go.
-    micros: u64,
-    low: u64,
-    high: u64,
+    micros: i64,
+    low: i64,
+    high: i64,
 }
 
 /// A change the strip asks for, carried out after drawing.
@@ -114,9 +117,11 @@ impl GuitarScoreApp {
             }
         };
         let playing = self.playback.state();
-        let now = sequence
-            .as_ref()
-            .map(|sequence| sequence.tempo.micros_at(self.playback.display_position()));
+        // The piece's clock runs `lead` ahead of the recording's (bars before it).
+        let lead = state.lead() as i64;
+        let now = sequence.as_ref().map(|sequence| {
+            sequence.tempo.micros_at(self.playback.display_position()) as i64 - lead
+        });
         let cursor_measure = tab.document.editor().cursor().measure.get();
         let ticks = sequence
             .as_deref()
@@ -235,7 +240,7 @@ impl GuitarScoreApp {
                 }));
             }
             ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                let length = self.loaded_recording().map(|r| r.duration_micros());
+                let length = self.loaded_recording().map(|r| r.duration_micros() as i64);
                 if let (Some(now), Some(length)) = (now, length) {
                     ui.label(
                         egui::RichText::new(format!(
@@ -310,8 +315,9 @@ impl GuitarScoreApp {
                 }
             }
             Some(recording) => {
-                let length = recording.duration_micros().max(1);
-                let seconds = length as f32 / 1e6;
+                let length = recording.duration_micros().max(1) as i64;
+                let pre = PRE_ROLL_MICROS.max(lead + PRE_ROLL_MICROS / 2);
+                let seconds = (length + pre) as f32 / 1e6;
                 let fit = (ui.available_width() / seconds).max(0.001);
                 let zoom = &mut self.recording.view.zoom;
                 // A negative zoom is relative to fitting (set by the buttons above).
@@ -337,9 +343,11 @@ impl GuitarScoreApp {
                 let shown = area.show(ui, |ui| {
                     let (rect, response) =
                         ui.allocate_exact_size(vec2(width, WAVE_HEIGHT), Sense::click_and_drag());
-                    let x_of = |micros: u64| rect.left() + micros as f32 / 1e6 * scale;
+                    // Recording time (negative before its start) and back.
+                    let x_of = |micros: i64| rect.left() + (micros + pre) as f32 / 1e6 * scale;
                     let micros_of = |x: f32| {
-                        (((x - rect.left()) / scale).max(0.0) * 1e6).min(length as f32) as u64
+                        ((((x - rect.left()) / scale).max(0.0) as f64 * 1e6) as i64 - pre)
+                            .min(length)
                     };
                     // Ctrl + wheel (or a pinch) zooms around the pointer.
                     let zoom_by = ui.input(|input| input.zoom_delta());
@@ -354,9 +362,22 @@ impl GuitarScoreApp {
                     }
                     let painter = ui.painter_at(rect);
                     painter.rect_filled(rect, 2.0, tokens.grid_line);
-                    draw_peaks(&painter, rect, ui.clip_rect(), &recording, scale, tokens);
+                    // Before the recording: a darker band.
+                    let start = x_of(0);
+                    painter.rect_filled(
+                        Rect::from_min_max(rect.min, pos2(start, rect.bottom())),
+                        2.0,
+                        tokens.chrome,
+                    );
+                    draw_peaks(&painter, rect, start, ui.clip_rect(), &recording, scale);
                     if let Some(sequence) = sequence.as_deref() {
-                        draw_bars(&painter, rect, sequence, &x_of, tokens);
+                        draw_bars(
+                            &painter,
+                            rect,
+                            sequence,
+                            &|piece| x_of(piece - lead),
+                            tokens,
+                        );
                     }
                     // The markers (the dragged one where it is being dragged).
                     let markers: Vec<(usize, f32)> = state
@@ -470,11 +491,11 @@ impl GuitarScoreApp {
                         && let Some(point) = state.points.get(index)
                     {
                         // Never onto a neighbour: at least a few points apart on screen.
-                        let gap = ((MIN_GAP_POINTS / scale) as f64 * 1e6) as u64;
+                        let gap = ((MIN_GAP_POINTS / scale) as f64 * 1e6) as i64;
                         let (low, high) = drag_bounds(
                             &state.points,
                             index,
-                            length,
+                            (-MAX_LEAD_MICROS, length),
                             gap.max(NEIGHBOUR_GAP_MICROS),
                         );
                         view.drag = Some(Drag {
@@ -521,7 +542,8 @@ impl GuitarScoreApp {
                         && let Some(at) = pointer
                         && let Some(sequence) = sequence.as_deref()
                     {
-                        actions.push(Action::Seek(sequence.tempo.tick_at(micros_of(at.x))));
+                        let piece = u64::try_from(micros_of(at.x) + lead).unwrap_or(0);
+                        actions.push(Action::Seek(sequence.tempo.tick_at(piece)));
                     }
                     if response.secondary_clicked()
                         && let Some(at) = pointer
@@ -533,9 +555,9 @@ impl GuitarScoreApp {
                         let Some((micros, marker)) = menu else {
                             return;
                         };
-                        let pin = sequence
-                            .as_deref()
-                            .and_then(|sequence| closest_pass(sequence, cursor_measure, micros));
+                        let pin = sequence.as_deref().and_then(|sequence| {
+                            closest_pass(sequence, cursor_measure, micros + lead)
+                        });
                         if ui
                             .add_enabled(
                                 pin.is_some(),
@@ -599,13 +621,14 @@ impl GuitarScoreApp {
         }
     }
 
-    /// A click on the waveform: playback goes on from there; stopped, the cursor moves
-    /// there, so playing starts there.
+    /// A click on the waveform: the cursor moves there, and so does where playing starts
+    /// (Stop then comes back here, not to the old place); while playing, playback goes on
+    /// from there.
     fn seek_from_strip(&mut self, tick: u64) {
-        if self.playback.state() != PlayState::Stopped {
-            if let Err(error) = self.playback.seek_tick(tick) {
-                self.notice = Some(error);
-            }
+        if self.playback.state() != PlayState::Stopped
+            && let Err(error) = self.playback.seek_tick(tick)
+        {
+            self.notice = Some(error);
             return;
         }
         let Some(sequence) = self.playback.sequence().cloned() else {
@@ -625,7 +648,12 @@ impl GuitarScoreApp {
             ..cursor
         });
         tab.turn_to_cursor = true;
-        self.move_play_origin_to_cursor();
+        // Playing or paused, Stop now comes back here.
+        if let Some(origin) = tab.play_origin.as_mut() {
+            origin.cursor = tab.document.editor().cursor();
+            origin.selection = tab.document.editor().selection();
+            origin.measures = tab.selection;
+        }
     }
 }
 
@@ -653,7 +681,7 @@ fn point_ticks(song: &Song, sequence: &Sequence, points: &[MediaPoint]) -> Vec<O
                     measure: MeasureIndex::new(point.measure),
                     beat: BeatIndex::new(point.beat),
                     occurrence: point.occurrence,
-                    media_micros: point.media_micros,
+                    media_micros: 0,
                 },
             )
             .ok()
@@ -704,20 +732,21 @@ fn occurrence(sequence: &Sequence, index: usize) -> usize {
 }
 
 /// The played pass of `measure` that plays nearest to `micros` now, and its start tick.
-fn closest_pass(sequence: &Sequence, measure: usize, micros: u64) -> Option<(usize, u64)> {
+fn closest_pass(sequence: &Sequence, measure: usize, micros: i64) -> Option<(usize, u64)> {
     sequence
         .measures
         .iter()
         .enumerate()
         .filter(|(_, span)| span.measure.get() == measure)
-        .min_by_key(|(_, span)| sequence.tempo.micros_at(span.start).abs_diff(micros))
+        .min_by_key(|(_, span)| (sequence.tempo.micros_at(span.start) as i64).abs_diff(micros))
         .map(|(index, span)| (index, span.start))
 }
 
-/// The times point `index` may be dragged to: between its neighbours in the recording.
-fn drag_bounds(points: &[MediaPoint], index: usize, length: u64, gap: u64) -> (u64, u64) {
+/// The times point `index` may be dragged to: between its neighbours in the recording,
+/// inside `range`.
+fn drag_bounds(points: &[MediaPoint], index: usize, range: (i64, i64), gap: i64) -> (i64, i64) {
     let Some(this) = points.get(index) else {
-        return (0, length);
+        return range;
     };
     let others = points
         .iter()
@@ -728,12 +757,12 @@ fn drag_bounds(points: &[MediaPoint], index: usize, length: u64, gap: u64) -> (u
         .filter(|(_, point)| point.media_micros < this.media_micros)
         .map(|(_, point)| point.media_micros.saturating_add(gap))
         .max()
-        .unwrap_or(0);
+        .unwrap_or(range.0);
     let high = others
         .filter(|(_, point)| point.media_micros > this.media_micros)
         .map(|(_, point)| point.media_micros.saturating_sub(gap))
         .min()
-        .unwrap_or(length);
+        .unwrap_or(range.1);
     (low.min(this.media_micros), high.max(this.media_micros))
 }
 
@@ -749,32 +778,38 @@ fn marker_label(point: MediaPoint) -> String {
     label
 }
 
-/// `m:ss.d`.
-fn clock(micros: u64) -> String {
-    let tenths = micros / 100_000;
-    format!("{}:{:02}.{}", tenths / 600, tenths / 10 % 60, tenths % 10)
+/// `m:ss.d`, with a minus before the recording's start.
+fn clock(micros: i64) -> String {
+    let sign = if micros < 0 { "-" } else { "" };
+    let tenths = micros.unsigned_abs() / 100_000;
+    format!(
+        "{sign}{}:{:02}.{}",
+        tenths / 600,
+        tenths / 10 % 60,
+        tenths % 10
+    )
 }
 
 /// The recording's overview, one line per column that shows.
 fn draw_peaks(
     painter: &egui::Painter,
     rect: Rect,
+    start: f32,
     visible: Rect,
     recording: &gscore_audio::Recording,
     scale: f32,
-    tokens: &style::Tokens,
 ) {
     let peaks = recording.peaks();
     let peak_seconds = gscore_audio::PEAK_FRAMES as f32 / recording.sample_rate().max(1) as f32;
     let middle = rect.center().y;
     let half = rect.height() * 0.45;
     let color = Color32::from_rgb(0x9C, 0xA3, 0xAE);
-    let left = visible.left().max(rect.left()).floor();
+    let left = visible.left().max(start).floor();
     let right = visible.right().min(rect.right()).ceil();
     let mut x = left;
     while x < right {
-        let from = ((x - rect.left()) / scale / peak_seconds) as usize;
-        let to = (((x + 1.0 - rect.left()) / scale / peak_seconds).ceil() as usize).max(from + 1);
+        let from = ((x - start) / scale / peak_seconds) as usize;
+        let to = (((x + 1.0 - start) / scale / peak_seconds).ceil() as usize).max(from + 1);
         let (low, high) = peaks
             .get(from.min(peaks.len())..to.min(peaks.len()))
             .unwrap_or_default()
@@ -792,7 +827,6 @@ fn draw_peaks(
         }
         x += 1.0;
     }
-    let _ = tokens;
 }
 
 /// The score's bars where they play in the recording now: a faint line each, numbered
@@ -801,13 +835,13 @@ fn draw_bars(
     painter: &egui::Painter,
     rect: Rect,
     sequence: &Sequence,
-    x_of: &dyn Fn(u64) -> f32,
+    x_of: &dyn Fn(i64) -> f32,
     tokens: &style::Tokens,
 ) {
     let line = Color32::from_white_alpha(40);
     let mut labelled = f32::NEG_INFINITY;
     for span in &sequence.measures {
-        let x = x_of(sequence.tempo.micros_at(span.start));
+        let x = x_of(sequence.tempo.micros_at(span.start) as i64);
         if x > rect.right() {
             break;
         }
@@ -832,7 +866,7 @@ fn draw_bars(
 mod tests {
     use super::*;
 
-    fn point(measure: usize, occurrence: usize, media_micros: u64) -> MediaPoint {
+    fn point(measure: usize, occurrence: usize, media_micros: i64) -> MediaPoint {
         MediaPoint {
             measure,
             beat: 0,
@@ -892,7 +926,7 @@ mod tests {
                 measure: MeasureIndex::new(p.measure),
                 beat: BeatIndex::new(p.beat),
                 occurrence: p.occurrence,
-                media_micros: p.media_micros,
+                media_micros: p.media_micros as u64,
             })
             .collect();
         assert!(gscore_play::MediaSync::new(&song, &sequence, &sync).is_ok());
@@ -916,15 +950,15 @@ mod tests {
             point(4, 0, 6_000_000),
         ];
         assert_eq!(
-            drag_bounds(&points, 1, 9_000_000, NEIGHBOUR_GAP_MICROS),
+            drag_bounds(&points, 1, (0, 9_000_000), NEIGHBOUR_GAP_MICROS),
             (1_010_000, 5_990_000)
         );
         assert_eq!(
-            drag_bounds(&points, 0, 9_000_000, NEIGHBOUR_GAP_MICROS),
+            drag_bounds(&points, 0, (0, 9_000_000), NEIGHBOUR_GAP_MICROS),
             (0, 2_990_000)
         );
         assert_eq!(
-            drag_bounds(&points, 2, 9_000_000, NEIGHBOUR_GAP_MICROS),
+            drag_bounds(&points, 2, (0, 9_000_000), NEIGHBOUR_GAP_MICROS),
             (3_010_000, 9_000_000)
         );
     }
@@ -933,7 +967,7 @@ mod tests {
     fn the_cursor_bar_pins_its_nearest_pass() {
         let (_, sequence) = sequence(4, Some((1, 2)));
         let second = sequence.measures[3];
-        let micros = sequence.tempo.micros_at(second.start);
+        let micros = sequence.tempo.micros_at(second.start) as i64;
         assert_eq!(
             closest_pass(&sequence, 1, micros + 1),
             Some((3, second.start))

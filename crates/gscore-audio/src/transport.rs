@@ -96,6 +96,8 @@ pub(crate) enum Command {
     /// Whether the song's tracks are silent while a recording plays (only the recording
     /// and the click are heard: the two together seldom sound right).
     TracksSilent(bool),
+    /// How far into the piece the recording starts, in microseconds.
+    RecordingLead(u64),
 }
 
 /// Where a transport's events go.
@@ -280,7 +282,8 @@ impl Transport {
             | Command::LoudnessGain(..)
             | Command::Recording(..)
             | Command::RecordingGain(..)
-            | Command::TracksSilent(..) => {}
+            | Command::TracksSilent(..)
+            | Command::RecordingLead(..) => {}
         }
         None
     }

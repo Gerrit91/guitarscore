@@ -172,3 +172,18 @@ fn with_the_recording_heard_the_tracks_are_silent_but_never_without_one() {
     assert!(play(silence(), true) < 1e-6, "only the (silent) recording");
     assert!(play(None, true) > 0.05, "no recording: the song plays on");
 }
+
+#[test]
+fn a_lead_starts_the_recording_later_in_the_piece() {
+    // Bar 1 is at 1 s of the piece's clock; with a lead of 0.5 s the recording starts half
+    // a second into it, so its pulse at 1.5 s comes at 2 s of the piece, 1 s after bar 1.
+    let sequence = synchronized();
+    let mut engine = engine();
+    let _ = engine.set_recording(Some(pulses(&[1.5], 4.0)));
+    engine.set_recording_lead(500_000);
+    let _ = engine.load(Arc::clone(&sequence));
+    engine.play();
+    let heard = onsets(&render(&mut engine, 2.0));
+    assert_eq!(heard.len(), 1, "{heard:?}");
+    assert!(heard[0].abs_diff(RATE as usize) < 1_200, "{heard:?}");
+}
