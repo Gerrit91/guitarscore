@@ -264,7 +264,8 @@ D |--0-------------------------||
 ```
 
 - **`info`:** song information, tracks, instruments and tunings, and problems such as
-  unfilled measures. Reads Guitar Pro 3 to 7+ and TuxGuitar 2.x (`.tg`).
+  unfilled measures. Reads Guitar Pro 3 to 7+, TuxGuitar 2.x (`.tg`) and Standard MIDI
+  files (`.mid`, `.midi`; M26: notes on a standard-tuned guitar or the drum kit).
 - **`dump`:** the tablature as ASCII tab.
 - **`convert`:** saves a file (Guitar Pro 3 to 7+ or TuxGuitar 2.x) as Guitar Pro 7+
   (`.gp`). The song is checked before

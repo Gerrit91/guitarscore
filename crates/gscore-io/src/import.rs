@@ -21,8 +21,8 @@ pub struct Imported {
     pub format: FileFormat,
 }
 
-/// Parses Guitar Pro bytes (GP3, GP4, GP5, GPX or GP7+) or a TuxGuitar file, detected from
-/// the content.
+/// Parses Guitar Pro bytes (GP3, GP4, GP5, GPX or GP7+), a TuxGuitar file or a Standard
+/// MIDI File (M26), detected from the content.
 ///
 /// Malformed input yields an error, never a panic: the parser runs inside `catch_unwind`,
 /// and songs that break the model's invariants are rejected.
@@ -43,6 +43,7 @@ pub fn import_guitar_pro_from_bytes(bytes: &[u8]) -> Result<Imported, IoError> {
             FileFormat::Gpx => gp_song.read_gpx(bytes),
             FileFormat::Gp => gp_song.read_gp(bytes),
             FileFormat::Tg => gp_song.read_tg(bytes),
+            FileFormat::Midi => gp_song.read_midi(bytes),
         };
         result.map(|()| gp_song)
     })?;
@@ -69,6 +70,32 @@ mod tests {
         assert_eq!(imported.format, FileFormat::Tg);
         assert_eq!(imported.song.track_count(), 1);
         assert_eq!(imported.song.measure_count(), 1);
+    }
+
+    #[test]
+    fn a_standard_midi_file_is_imported_as_a_song() {
+        // Guitar Pro's own MIDI export of the DADGAD test song (read at compile time: the
+        // core crate opens no files).
+        let bytes = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../testdata/basic/steel_guitar_dadgad.mid"
+        ));
+        let imported = import_guitar_pro_from_bytes(bytes).expect("a MIDI file opens");
+        assert_eq!(imported.format, FileFormat::Midi);
+        assert!(imported.song.track_count() >= 1);
+        assert!(imported.song.measure_count() >= 1);
+        let notes: usize = (0..imported.song.track_count())
+            .filter_map(|track| imported.song.track(gscore_model::TrackIndex::new(track)))
+            .map(|track| {
+                track
+                    .measures()
+                    .flat_map(|measure| measure.voices())
+                    .flat_map(|voice| voice.beats())
+                    .map(|beat| beat.notes().count())
+                    .sum::<usize>()
+            })
+            .sum();
+        assert!(notes > 0, "the song's notes came through");
     }
 
     #[test]

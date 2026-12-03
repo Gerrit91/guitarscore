@@ -194,6 +194,37 @@ fn played_notes(path: &str) -> Vec<(u8, String)> {
     played
 }
 
+/// Every MIDI file Guitar Pro exported for the test songs opens as a song (M26).
+#[test]
+fn every_midi_export_opens_as_a_song() {
+    let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../testdata");
+    let mut checked = 0usize;
+    let mut pending = vec![folder];
+    while let Some(folder) = pending.pop() {
+        let Ok(entries) = std::fs::read_dir(&folder) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                pending.push(path);
+                continue;
+            }
+            if path.extension().and_then(|e| e.to_str()) != Some("mid") {
+                continue;
+            }
+            let bytes = std::fs::read(&path).unwrap_or_default();
+            let imported = import_guitar_pro_from_bytes(&bytes)
+                .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+            assert_eq!(imported.format, FileFormat::Midi, "{}", path.display());
+            assert!(imported.song.measure_count() >= 1, "{}", path.display());
+            assert!(imported.song.track_count() >= 1, "{}", path.display());
+            checked += 1;
+        }
+    }
+    assert!(checked >= 6, "found {checked} MIDI files");
+}
+
 #[test]
 fn corrupt_files_are_rejected_cleanly() {
     let dir = testdata("corrupt");

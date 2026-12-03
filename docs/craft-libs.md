@@ -261,6 +261,21 @@ comes after that frame. `ui.find` stays out: egui 0.37 exposes the access tree o
 platform adapter (a fork patch), so a name lookup needs the fork decision. `egui_kittest`
 0.37 does not run the hook either, so the app's frame cannot be driven in a test.
 
+**Not built: `craft-audio-dsp` blocks (2026-12-03).** Its effects are block-based
+(`AudioEffect::process` over planar blocks with `set_param`); our chain is per-sample and a
+block inside it would buffer and add uncompensated latency. The four effects named for the
+start (gate, tremolo, phaser, flanger) are small enough to write per sample in
+`gscore-guitar`, with theirs as the reference; that is a sound milestone of its own, with the
+maintainer listening (see `docs/handoff-craft-libs.md`, item 3).
+
+**Done:** MIDI import (2026-12-03, `crates/gscore-gp/src/io/smf.rs` (new), `gscore-io`'s
+format and import): `craft-midi` reads `.mid`/`.midi` (strict reader, hostile-input safe) and
+our mapping makes a song of it: one track per MIDI track (channel 10 becomes a percussion
+track), tempo and time signatures into the headers, notes on a standard-tuned guitar (lowest
+fret on a free string, chords across strings, octave shifts into range) or the drum kit,
+quantized to a 16th grid, with ties over beats and barlines. `FileFormat::Midi` is read only.
+Tests: hand-built files in `smf.rs`, the CLI on `testdata/basic/*.mid`.
+
 M26 is not done yet. Its "done when" (an agent opens a song, plays bars 11–12 and gets the
 audio and a screenshot back) is met by steps 1–3. What it still lacks for daily use:
 

@@ -9301,3 +9301,20 @@ real `egui::Context` and click a button). Not here: `ui.find` by accessible name
 0.37 lets only the platform adapter read its access tree, which is one of craft-libs'
 fork patches; and `egui_kittest` 0.37 does not run `raw_input_hook`, so the app's frame
 cannot be driven by these in a test (only against a running app over the channel).
+
+## 2026-12-03 — M26: MIDI import with craft-midi
+
+A Standard MIDI File (`.mid`, `.midi`) now opens as a song (craft-midi reads it; the mapping
+is ours, `gscore-gp/src/io/smf.rs`): one track per MIDI track with notes (a track's channel-10
+notes become a separate percussion track), the first tempo and every time signature into the
+measure headers, and the notes on a standard-tuned six-string guitar — each note on the
+free string with the lowest fret, a chord's notes on different strings, an octave shifted into
+the guitar's range where none fits (counted, not reported yet) — or, on the drum channel, on
+the kit's strings with the MIDI note as the articulation. Starts and ends snap to a 16th-note
+grid; a beat takes the longest standard duration that fits (dots included), and notes
+crossing a beat or a barline are tied on. `FileFormat::Midi` is read-only (save as GP7); the
+open dialog offers `.mid`/`.midi`. Checked by importing Guitar Pro's own MIDI exports of the
+test songs (`testdata/basic/*.mid`: 1 to 18 measures, up to 6 tracks with a drum kit) and by
+unit tests with hand-built files (chords, whole notes, ties over the barline, 3/4, drums, a
+file without notes). Not yet: choosing the tuning or the quantization, pitch bends and
+controllers, lyrics, markers, and a notice for octave-shifted notes.

@@ -27,6 +27,7 @@ mod mix_table;
 mod note;
 mod page;
 mod rse;
+mod smf;
 mod song;
 mod tg;
 mod track;

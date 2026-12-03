@@ -111,20 +111,36 @@ Open…, Save sheet, quit; the Windows token file).
   together with this. Its fence keeps synthetic Ctrl+C from replacing what the user copied.
   Today: egui `copy_text` in `app/editing.rs` plus our own record of what was copied.
 
-### 3. Chain blocks from `craft-audio-dsp`
+### 3. Chain blocks from `craft-audio-dsp` — looked at 2026-12-03, not built
 
 - Start with gate, tremolo, phaser and flanger.
 - Show them through one generic block over their parameter specs.
 - Keep a block only if it sounds right in the app (the maintainer listens; no sound
   previews from us).
-- May become its own milestone with the sound work.
+- **Why it is not a drop-in:** `craft-audio-dsp` effects work on blocks of planar channels
+  (`process(&mut [&mut [f32]])`, `set_param`), while our chain is sample-by-sample
+  (`process(left, right) -> (f32, f32)`) so a block in the middle of it needs buffering and
+  adds latency per block (our latency compensation does not cover a chain block). Its
+  `Gate`/`Tremolo`/`Phaser`/`Flanger` are simple enough to be written per sample instead
+  (gate: envelope follower with hold; tremolo: LFO gain; phaser: all-pass chain with
+  feedback; flanger: modulated short delay), which is what the sample chain wants; then
+  `craft-audio-dsp` is a reference and a listener comparison, not the code.
+- **Scope, whichever way:** `BlockKind` + `BlockSettings` + `PreparedBlock` in
+  `gscore-guitar`; the knobs in `gscore-audio/chains.rs` and their encoding in
+  `sound_wire.rs` (a version bump: the worklet is built with the app, but a page can keep
+  an older one cached); the app's `chain_settings.rs` (JSON, tone files, song state) and
+  the sound-chain window's knobs; tests (a gate closes below its threshold, a tremolo
+  pulses at its rate, no NaN, wire round trip, `panic_hunt`); then the maintainer listens.
+- It may become its own milestone with the sound work, as the evaluation said.
 
-### 6. MIDI import with `craft-midi`
+### 6. MIDI import with `craft-midi` — done 2026-12-03
 
-- Open a `.mid` as a song: tracks, tempo, time signatures, notes placed on strings and
-  frets.
-- `craft-midi` reads the file (hostile-input safe, lenient mode); the mapping to tracks,
-  strings and frets is ours. Wanted by the maintainer ("Guitar Pro does it too").
+- `.mid`/`.midi` opens as a song (`gscore-gp/src/io/smf.rs`): tracks, tempo and time
+  signatures, channel 10 as a percussion track, notes on a standard-tuned guitar (lowest
+  fret on a free string, chords across strings, octave shifts into range) or the kit,
+  quantized to a 16th grid, ties over beats and barlines. Read only; save as GP7.
+- Left: a tuning/quantization choice, bends and controllers, lyrics and markers, a notice
+  for octave-shifted notes.
 
 ### 7. Small ones — done 2026-12-03
 

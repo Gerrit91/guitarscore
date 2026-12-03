@@ -19,9 +19,10 @@ pub fn export_to_bytes(song: &Song, format: FileFormat) -> Result<Vec<u8>, IoErr
     let mut song = song.clone();
     song.synchronize_lyrics();
     let gp = interop::as_gp(&song);
-    if format == FileFormat::Tg {
+    if matches!(format, FileFormat::Tg | FileFormat::Midi) {
         return Err(IoError::UnsupportedFormat(
-            "TuxGuitar files can be read but not written; save as Guitar Pro 7+ (.gp)".to_owned(),
+            "TuxGuitar and MIDI files can be read but not written; save as Guitar Pro 7+ (.gp)"
+                .to_owned(),
         ));
     }
     contain(format, "writer", || match format {
@@ -31,9 +32,11 @@ pub fn export_to_bytes(song: &Song, format: FileFormat) -> Result<Vec<u8>, IoErr
         FileFormat::Gp4 => gp.write((4, 0, 6), None),
         FileFormat::Gp3 => gp.write((3, 0, 0), None),
         // Handled above; an error keeps this arm panic-free.
-        FileFormat::Tg => Err("TuxGuitar files can be read but not written"
-            .to_owned()
-            .into()),
+        FileFormat::Tg | FileFormat::Midi => {
+            Err("TuxGuitar and MIDI files can be read but not written"
+                .to_owned()
+                .into())
+        }
     })
 }
 
