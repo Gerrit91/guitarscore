@@ -398,3 +398,42 @@ fn a_band_to_a_click_has_its_bars_spaced_evenly_between_bars_placed_by_hand() {
     let free = error(Timing::Free);
     assert!(free.is_none_or(|worst| worst > 20_000), "{free:?}");
 }
+
+#[test]
+fn a_band_whose_tempo_against_the_tab_changes_by_section_is_followed_past_the_bars_placed() {
+    // The first 24 bars 5 % faster than written, the last 24 bars 3 % slower, under noise;
+    // only the first two bars placed by hand. The bars are found in both halves. (A clean
+    // melody is followed even at one overall tempo; on a dense real mix it drifted by a
+    // beat within bars until the tempo was heard section by section.)
+    let sequence = long_melody();
+    let mut at = 0.7_f64;
+    let anchors: Vec<TickAnchor> = sequence
+        .measures
+        .iter()
+        .enumerate()
+        .map(|(index, span)| {
+            let anchor = TickAnchor {
+                tick: span.start,
+                media_micros: (at * 1e6) as u64,
+            };
+            at += if index < 24 { 2.0 * 0.95 } else { 2.0 * 1.03 };
+            anchor
+        })
+        .collect();
+    let warped = MediaSync::from_ticks(&sequence, &anchors)
+        .unwrap()
+        .synchronize(&sequence);
+    let samples = played_in_noise(&warped, &warped.tempo, at + 3.0, 0.3);
+    let expected = |index: usize| warped.tempo.micros_at(sequence.measures[index].start) as i64;
+    let guides = [(0, expected(0)), (1, expected(1))];
+    let found =
+        align_recording_near(&sequence, &samples, 1, RATE, &guides, Timing::Free, &never).unwrap();
+    assert!(found.bars.len() >= 46, "{:?}", found.bars);
+    let errors: Vec<i64> = found
+        .bars
+        .iter()
+        .map(|&(index, micros)| micros - expected(index))
+        .collect();
+    let worst = errors.iter().map(|e| e.abs()).max().unwrap();
+    assert!(worst < 40_000, "errors {errors:?}");
+}

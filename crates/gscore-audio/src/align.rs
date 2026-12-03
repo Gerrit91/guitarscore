@@ -173,26 +173,33 @@ pub fn align_recording_near(
     // against it pay [`STEP_PENALTY`].
     // The score is matched from its first note: rests before it are not in the recording
     // (a pickup bar starts before the recording does).
-    let first_note = first_note_seconds(sequence);
-    let free_ratio = || -> Result<f64, AlignError> {
-        let skip = skip_rows(first_note, hop, first.len());
-        let free = shifted(warp(&first.after(skip), &recording, 0.0, cancel)?, skip);
-        Ok(tempo_ratio(
+    let onsets = analysis.onset_curve(&mono, cancel)?;
+    let free = {
+        let skip = skip_rows(first_note_seconds(sequence), hop, first.len());
+        let path = shifted(warp(&first.after(skip), &recording, 0.0, cancel)?, skip);
+        bar_times(
             sequence,
-            &bar_times(
-                sequence,
-                &from_start(recording_frame_of(&free, first.len()), skip),
-                hop,
-                hop,
-                recording.len(),
-            ),
-        ))
+            &from_start(recording_frame_of(&path, first.len()), skip),
+            hop,
+            hop,
+            recording.len(),
+        )
     };
+    // The free path's overall tempo is a few per cent off on a dense mix, and the band's
+    // tempo against the written one changes from section to section: the tempo is heard
+    // instead, in windows (how the recording repeats itself bar by bar), and the score
+    // stretched to it, section by section. Only changes against that tempo then pay.
+    let guess = tempo_ratio(sequence, &free);
+    let heard = heard_ratios(sequence, &free, &onsets, analysis.fine_seconds, guess);
+    let written = sequence;
+    let stretched = stretch(sequence, &heard, guess);
+    let sequence = &stretched;
+    let first_note = first_note_seconds(sequence);
     let mut guide = Guide::new(sequence, guides, timing);
     if let Some(guide) = guide.as_mut()
         && !guide.measured
     {
-        guide.ratio = free_ratio()?;
+        guide.ratio = 1.0;
     }
     let (score_hop, score, path, skip) = match &guide {
         Some(guide) => {
@@ -248,7 +255,7 @@ pub fn align_recording_near(
             (score_hop, score, shifted(path, skip), skip)
         }
         None => {
-            let score_hop = hop / free_ratio()?;
+            let score_hop = hop;
             let score = score_features(sequence, score_hop);
             let skip = skip_rows(first_note, score_hop, score.len());
             let path = warp(&score.after(skip), &recording, STEP_PENALTY, cancel)?;
@@ -267,7 +274,6 @@ pub fn align_recording_near(
     if guide.is_some() {
         keep_guides(&mut bars, guides);
     }
-    let onsets = analysis.onset_curve(&mono, cancel)?;
     refine(sequence, &mut bars, &onsets, analysis.fine_seconds);
     place_pickup(sequence, &mut bars, first_note);
     keep_heard_bars(sequence, &mut bars);
@@ -279,7 +285,7 @@ pub fn align_recording_near(
             .collect();
         keep_guides(&mut bars, &snapped);
         if timing == Timing::Steady {
-            space_between(sequence, &mut bars, &snapped);
+            space_between(written, &mut bars, &snapped);
         }
     }
     if bars.len() < 2 {
@@ -1065,6 +1071,163 @@ fn tempo_ratio(sequence: &Sequence, bars: &[(usize, i64)]) -> f64 {
         .unwrap_or(1.0)
         .clamp(0.5, 2.0)
 }
+
+/// The tempo against the score as heard, window by window: in windows along the free
+/// path's `bars`, the lag near a bar's length at `guess` at which the onset `curve` (one
+/// value every `fine_seconds`) best matches itself is a bar as played. Each window's bar
+/// (index into `Sequence::measures`) and ratio, within [`HEARD_RANGE`] of `guess`; none
+/// when too few windows tell. (On a dense mix the path keeps a few per cent off the band's
+/// tempo, which builds up to a beat within bars.)
+fn heard_ratios(
+    sequence: &Sequence,
+    bars: &[(usize, i64)],
+    curve: &[f32],
+    fine_seconds: f64,
+    guess: f64,
+) -> Vec<(usize, f64)> {
+    let written = |tick: u64| sequence.tempo.micros_at(tick) as f64 / 1e6;
+    let frames = (HEARD_WINDOW_SECONDS / fine_seconds) as usize;
+    let mut ratios = Vec::new();
+    let mut next_start = f64::NEG_INFINITY;
+    for &(index, micros) in bars {
+        let start = micros as f64 / 1e6;
+        if start < next_start || start < 0.0 {
+            continue;
+        }
+        let Some(span) = sequence.measures.get(index) else {
+            continue;
+        };
+        let bar = written(span.end) - written(span.start);
+        if bar <= 0.0 {
+            continue;
+        }
+        next_start = start + HEARD_WINDOW_SECONDS / 2.0;
+        let first = (start / fine_seconds) as usize;
+        let Some(window) = curve.get(first..first + frames) else {
+            break;
+        };
+        let expected = bar * guess / fine_seconds;
+        let low = (expected * (1.0 - HEARD_RANGE)).floor().max(1.0) as usize;
+        let high = (expected * (1.0 + HEARD_RANGE)).ceil() as usize;
+        let mean = window.iter().sum::<f32>() / window.len().max(1) as f32;
+        let centred: Vec<f32> = window.iter().map(|v| v - mean).collect();
+        let score = |lag: usize| -> f32 {
+            if lag >= centred.len() {
+                return f32::NEG_INFINITY;
+            }
+            let count = centred.len() - lag;
+            centred
+                .iter()
+                .zip(centred.get(lag..).unwrap_or_default())
+                .map(|(a, b)| a * b)
+                .sum::<f32>()
+                / count as f32
+        };
+        let scores: Vec<(usize, f32)> = (low.saturating_sub(1)..=high + 1)
+            .map(|lag| (lag, score(lag)))
+            .collect();
+        let Some(&(best, value)) = scores
+            .iter()
+            .filter(|(lag, _)| (low..=high).contains(lag))
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+        else {
+            continue;
+        };
+        if value <= 0.0 {
+            continue;
+        }
+        // Between frames: the top of the parabola through the best and its neighbours.
+        let around = |lag: usize| {
+            scores
+                .iter()
+                .find(|(other, _)| *other == lag)
+                .map_or(value, |(_, v)| *v)
+        };
+        let (before, after) = (around(best.saturating_sub(1)), around(best + 1));
+        let bend = before - 2.0 * value + after;
+        let shift = if bend < 0.0 {
+            (0.5 * (before - after) / bend).clamp(-0.5, 0.5)
+        } else {
+            0.0
+        };
+        ratios.push((index, (best as f64 + f64::from(shift)) * fine_seconds / bar));
+    }
+    if ratios.len() < 3 {
+        return Vec::new();
+    }
+    // A window off on its own (a fill, a break) takes its neighbours' tempo: the median
+    // of three.
+    let values: Vec<f64> = ratios.iter().map(|ratio| ratio.1).collect();
+    ratios
+        .iter()
+        .enumerate()
+        .map(|(at, &(index, _))| {
+            let mut around: Vec<f64> = values
+                .get(at.saturating_sub(1)..(at + 2).min(values.len()))
+                .unwrap_or_default()
+                .to_vec();
+            around.sort_by(f64::total_cmp);
+            let middle = around.get(around.len() / 2).copied().unwrap_or(guess);
+            (index, middle)
+        })
+        .collect()
+}
+
+/// A copy of `sequence` stretched to the heard tempo: from each window's bar (`heard`,
+/// in order) on, the written tempo times that window's ratio (the first window's before
+/// it; `guess` throughout without windows).
+fn stretch(sequence: &Sequence, heard: &[(usize, f64)], guess: f64) -> Sequence {
+    let written = |tick: u64| sequence.tempo.micros_at(tick) as f64;
+    let ratio_of = |index: usize| {
+        heard
+            .iter()
+            .rev()
+            .find(|window| window.0 <= index)
+            .or(heard.first())
+            .map_or(guess, |window| window.1)
+    };
+    let mut anchors = vec![gscore_play::TickAnchor {
+        tick: 0,
+        media_micros: 0,
+    }];
+    let mut at = 0.0_f64;
+    let mut tick = 0_u64;
+    let step = sequence
+        .measures
+        .len()
+        .div_ceil(gscore_play::MAX_SYNC_POINTS / 2)
+        .max(1);
+    for (index, span) in sequence.measures.iter().enumerate() {
+        let next = sequence
+            .measures
+            .get(index + 1)
+            .map_or(sequence.end, |next| next.start);
+        if next <= span.start {
+            continue;
+        }
+        if span.start > tick {
+            at += (written(span.start) - written(tick)) * ratio_of(index);
+        }
+        at += (written(next) - written(span.start)) * ratio_of(index);
+        tick = next;
+        if index % step == 0 || index + 1 == sequence.measures.len() {
+            anchors.push(gscore_play::TickAnchor {
+                tick,
+                media_micros: at.round() as u64,
+            });
+        }
+    }
+    anchors.dedup_by(|b, a| b.tick <= a.tick || b.media_micros <= a.media_micros);
+    match gscore_play::MediaSync::from_ticks(sequence, &anchors) {
+        Ok(sync) => sync.synchronize(sequence),
+        Err(_) => sequence.clone(),
+    }
+}
+
+/// How long a window [`heard_ratios`] looks at, seconds.
+const HEARD_WINDOW_SECONDS: f64 = 20.0;
+/// How far from the free path's tempo the heard one may be.
+const HEARD_RANGE: f64 = 0.08;
 
 /// How far apart, as written, two bars are for their tempo to count in the overall one.
 const TEMPO_SPAN_SECONDS: f64 = 30.0;

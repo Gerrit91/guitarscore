@@ -8967,3 +8967,30 @@ ringing; a faster fretted top is being tried on its own branch.
   higher speed-change cost outside them. Test: a click band with seven bars played
   otherwise than written; steady puts them within 5 ms, following the music does not.
   `gscore-cli sync --steady`.
+
+## 2026-12-03 — M27: the recording in the grid; the band's tempo heard section by section
+
+- The grid's Master row draws the linked recording per bar (each bar's first pass in its
+  column), the sync points as lines, the position as a white line, faint bar lines; the
+  repeat signs and endings moved to the measure ruler for every song (small notation-style
+  signs on the bar edges; an ending wins over the bar number when both do not fit).
+- A click on the waveform keeps its exact place: the line stays there, the cursor goes to
+  the nearest beat, Play starts from the place (Playback::set_exact_start) and Stop
+  returns to it. A click on a stopped waveform also works before the song was first played
+  (the strip's own synchronized sequence, not playback's).
+- Drift after every hand-placed bar (maintainer, on a dense metal mix): the band's tempo
+  against the tab changed from section to section (about 4 % faster in the first half, up
+  to 3 % slower near the end), and the free path's overall tempo was itself 3 % off; the
+  search then drifted a beat within about nine bars after each placed bar. Now the tempo
+  is heard: in 20 s windows along the free path, the onset curve's self-similarity at a
+  bar's lag gives the bar as played (median of three windows), and the score is stretched
+  to it section by section before matching. Measured against a ground truth fitted from a
+  render of the tab (all tracks; the file mutes the intro guitar): with two bars placed
+  at the start, the median error went from 5.8 s to 0.5 s; without, from 4.2 s to 1.9 s.
+  Still not good enough on that mix: matching against the tab rendered as audio (instead
+  of the symbolic chroma) halved the free path's error in a test; next step.
+- Tried and dropped for now: a score-informed beat tracker (dynamic programme over the
+  onsets): it locked dense riffs onto off-beats unless kept near the path, and then did not
+  beat the path.
+- A drum-stem passage (bars 79-93 of a test song recorded to a click) can now land half a
+  beat early in the free sync; Steady tempo keeps it.
