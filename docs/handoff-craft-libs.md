@@ -98,6 +98,14 @@ Open…, Save sheet, quit; the Windows token file).
 - Add the methods `ui.click`, `ui.key`, `ui.drag` and `ui.find` to `gscore-automation`.
   Use craft-automation's parameter shapes, built on egui's `raw_input_hook` and the
   AccessKit tree, so an agent can test a UI change end to end.
+- **Checked 2026-12-03 (upstream crates.io egui 0.37):** `eframe::App::raw_input_hook`
+  exists and runs on native and web, so clicks and keys by coordinates can be injected
+  without the fork. Two parts cannot: `ui.find` by accessible name needs the AccessKit tree,
+  which egui only hands to the platform adapter (the fork's host exposes it), and
+  `egui_kittest` 0.37 does not call `raw_input_hook` (that is one of the fork's patches), so
+  an automated UI test of synthetic input would need the fork — without it the feature can
+  only be exercised against a running app over the channel. Decide together with item 8
+  before building it.
 - Adopt `craft-platform`'s **clipboard** (feature `clipboard`, maybe `clipboard-system`)
   together with this. Its fence keeps synthetic Ctrl+C from replacing what the user copied.
   Today: egui `copy_text` in `app/editing.rs` plus our own record of what was copied.
