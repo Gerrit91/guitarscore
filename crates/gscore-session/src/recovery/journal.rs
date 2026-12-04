@@ -144,6 +144,12 @@ impl Journal {
                 writer.run(lock, journal, &receiver);
             })
             .map_err(|e| failed("cannot start the writer", e))?;
+        log::info!(
+            target: "gscore_session::recovery",
+            "journaling {} in {}",
+            source.map_or_else(|| "a new song".to_owned(), |path| path.display().to_string()),
+            dir.display()
+        );
         Ok(Journal {
             dir,
             jobs: Some(jobs),
@@ -252,6 +258,12 @@ impl Journal {
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
+        log::info!(
+            target: "gscore_session::recovery",
+            "closed the journal {} ({} entries)",
+            self.dir.display(),
+            self.entries
+        );
     }
 
     /// Hands buffered lines to the thread, unless its queue is full.

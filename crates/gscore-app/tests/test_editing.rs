@@ -2634,6 +2634,48 @@ fn a_beat_tie_tile_in_an_empty_bar_ties_the_previous_chord() {
     );
 }
 
+#[test]
+fn clicking_the_tie_tile_again_takes_the_artificial_note_back() {
+    let mut harness = open_song_with_previous_notes("tie-toggle");
+    put_cursor(&mut harness, 1, 0, 1);
+    harness.run();
+    harness.get_by_label("Tie").scroll_to_me();
+    harness.run();
+    harness.get_by_label("Tie").click_accesskit();
+    harness.run();
+    assert_eq!(
+        kind_at(&harness, 1, 0, 1),
+        Some(gscore_model::NoteKind::Tie)
+    );
+    harness.get_by_label("Tie").click_accesskit();
+    harness.run();
+    assert_eq!(
+        kind_at(&harness, 1, 0, 1),
+        None,
+        "the note the tie created is gone again"
+    );
+}
+
+#[test]
+fn clicking_the_tie_beat_tile_again_takes_the_artificial_chord_back() {
+    let mut harness = open_song_with_previous_notes("tie-beat-toggle");
+    put_cursor(&mut harness, 1, 0, 1);
+    harness.run();
+    harness.get_by_label("Tie beat").scroll_to_me();
+    harness.run();
+    harness.get_by_label("Tie beat").click_accesskit();
+    harness.run();
+    harness.get_by_label("Tie beat").click_accesskit();
+    harness.run();
+    for string in [1, 2] {
+        assert_eq!(
+            kind_at(&harness, 1, 0, string),
+            None,
+            "the tied chord at string {string} is gone again"
+        );
+    }
+}
+
 /// The widths (content to barline) of `count` bars from `first` as the page drew them: a
 /// multi-bar rest gives each of its bars an equal slice.
 fn bar_widths(harness: &Harness<'static, GuitarScoreApp>, first: usize, count: usize) -> Vec<f32> {

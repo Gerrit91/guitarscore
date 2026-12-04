@@ -2405,6 +2405,7 @@ dependencies = [
  "gscore-plugin",
  "js-sys",
  "lewton",
+ "log",
  "midir",
  "rustysynth",
  "wasm-bindgen",
@@ -2449,6 +2450,7 @@ dependencies = [
  "craft-keymap",
  "gscore-io",
  "gscore-model",
+ "log",
  "serde_json",
 ]
 
@@ -2480,6 +2482,7 @@ dependencies = [
  "craft-testkit",
  "gscore-gp",
  "gscore-model",
+ "log",
 ]
 
 [[package]]
@@ -2537,6 +2540,7 @@ dependencies = [
  "gscore-io",
  "gscore-model",
  "gscore-version",
+ "log",
  "serde",
  "serde_json",
  "web-sys",

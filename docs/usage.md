@@ -258,6 +258,12 @@ macOS in the same folder). `RUST_LOG` changes what is logged (default
 `warn,gscore*=info`; for example `RUST_LOG=debug`). With `GUITARSCORE_CONFIG_DIR` set, the
 log is in `logs` inside that folder.
 
+**Help › Show app logs…** shows the newest part of the log in a window: choose the current
+run or an older one, **Refresh** after the problem happened, and **Copy** to paste the text
+into a bug report. The log records where the settings, recovery and log files are found, the
+SoundFont and audio output chosen, every file opened or saved (with its format and size),
+each edit command at `RUST_LOG=debug`, and the notices the app showed.
+
 ## Command line
 
 ```bash

@@ -39,6 +39,7 @@ mod history;
 mod icons;
 mod instrument;
 mod kit_room;
+mod logs;
 mod lyrics_editor;
 mod master_chain_window;
 mod media;
@@ -229,6 +230,8 @@ pub struct GuitarScoreApp {
     settings_window: Option<settings_window::SettingsWindow>,
     /// The About window, while it is open.
     about: Option<about::AboutWindow>,
+    /// The application-log window, while it is open.
+    logs: Option<logs::LogsWindow>,
     /// The tuner window, while it is open.
     tuner: Option<tuner::TunerState>,
     /// The note tools (fretboard, keyboard, drum map): which are open, and where.
@@ -476,6 +479,7 @@ impl GuitarScoreApp {
             startup_active: None,
             settings_window: None,
             about: None,
+            logs: None,
             tuner: None,
             note_tools: note_tools::NoteTools::from_settings(&settings.note_tools),
             transpose: None,
@@ -1375,6 +1379,7 @@ impl eframe::App for GuitarScoreApp {
         self.show_score_views(&ctx);
         self.show_new_track_dialog(&ctx);
         self.show_about(&ctx);
+        self.show_logs(&ctx);
         self.show_tuner(&ctx);
         self.show_note_tools(&ctx);
         self.show_transpose(&ctx);

@@ -49,6 +49,9 @@ crc32fast = "1.5"
 # `Instant` that also works in a browser (`performance.now()`); on native it is the
 # standard library's.
 web-time = "1.1"
+# The app log's records (M26, `craft-platform`'s `logs`; the version eframe already uses).
+# The facade alone: the browser has no log file, so its records go nowhere.
+log = "0.4"
 # The settings file (M26): `config.toml` with per-value repair, a backup, a broken file
 # moved aside, read-only for a newer build, merges with another running instance, and
 # `GUITARSCORE_CONFIG_DIR` (empty: nothing read or written). No egui. Git only, pinned to
@@ -70,8 +73,6 @@ gscore-layout = { path = "../gscore-layout", features = ["extra-music-fonts"] }
 craft-dialogs = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a" }
 # Atomic writes for the files the app writes itself (the export in `tasks.rs`) (M26).
 craft-atomic = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a" }
-# The app log's records (M26, `craft-platform`'s `logs`); the version eframe already uses.
-log = "0.4"
 # Platform services (M26): the file stamp for "changed on disk" before a save, and
 # `appearance`, the desktop's light or dark preference through the XDG Settings portal for
 # a score page "like the system".

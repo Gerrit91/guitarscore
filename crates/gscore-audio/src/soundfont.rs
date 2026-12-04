@@ -46,24 +46,42 @@ pub fn find_soundfont_in(
     root: &Path,
     exe: Option<&Path>,
 ) -> Option<PathBuf> {
-    if env.is_some() {
-        return env;
+    let found = if let Some(env) = env {
+        log::info!(
+            target: "gscore_audio::soundfont",
+            "using {SOUNDFONT_ENV}: {}",
+            env.display()
+        );
+        Some(env)
+    } else {
+        let under_root = |p: &str| root.join(p.trim_start_matches('/'));
+        let home_dirs = home
+            .into_iter()
+            .flat_map(|home| HOME_DIRS.iter().map(move |d| home.join(d)));
+        let mut home_found = home_dirs.filter_map(|d| first_sf2(&d));
+        home_found
+            .next()
+            .or_else(|| exe.and_then(first_bundled))
+            .or_else(|| {
+                SYSTEM_FILES
+                    .iter()
+                    .map(|p| under_root(p))
+                    .find(|f| f.is_file())
+            })
+            .or_else(|| SYSTEM_DIRS.iter().find_map(|d| first_sf2(&under_root(d))))
+    };
+    match &found {
+        Some(path) => log::info!(
+            target: "gscore_audio::soundfont",
+            "SoundFont: {}",
+            path.display()
+        ),
+        None => log::warn!(
+            target: "gscore_audio::soundfont",
+            "SoundFont: none found (set {SOUNDFONT_ENV} or choose one in Settings)"
+        ),
     }
-    let under_root = |p: &str| root.join(p.trim_start_matches('/'));
-    let home_dirs = home
-        .into_iter()
-        .flat_map(|home| HOME_DIRS.iter().map(move |d| home.join(d)));
-    let mut home_found = home_dirs.filter_map(|d| first_sf2(&d));
-    home_found
-        .next()
-        .or_else(|| exe.and_then(first_bundled))
-        .or_else(|| {
-            SYSTEM_FILES
-                .iter()
-                .map(|p| under_root(p))
-                .find(|f| f.is_file())
-        })
-        .or_else(|| SYSTEM_DIRS.iter().find_map(|d| first_sf2(&under_root(d))))
+    found
 }
 
 /// The SoundFont shipped next to `exe`: `FluidR3_GM.sf2`, then any `.sf2` in a
@@ -114,12 +132,23 @@ pub fn resolve_saved_soundfont_in(
         .filter(|exe| !exists || is_bundled_with_an_app(saved, exe))
         .and_then(|exe| same_bundled(saved, exe));
     if let Some(path) = replacement {
+        log::info!(
+            target: "gscore_audio::soundfont",
+            "the saved SoundFont {} moved; using {}",
+            saved.display(),
+            path.display()
+        );
         return SavedSoundFont {
             path: Some(path),
             problem: None,
         };
     }
     if exists {
+        log::info!(
+            target: "gscore_audio::soundfont",
+            "using the saved SoundFont {}",
+            saved.display()
+        );
         return SavedSoundFont {
             path: Some(saved.to_path_buf()),
             problem: None,
@@ -137,6 +166,11 @@ pub fn resolve_saved_soundfont_in(
             saved.display()
         ),
     };
+    log::warn!(
+        target: "gscore_audio::soundfont",
+        "the saved SoundFont {} is gone: {problem}",
+        saved.display()
+    );
     SavedSoundFont {
         path,
         problem: Some(problem),
@@ -258,6 +292,11 @@ pub fn available_soundfonts_in(
         found.insert(0, configured);
     }
     found.truncate(MAX_SOUNDFONTS);
+    log::debug!(
+        target: "gscore_audio::soundfont",
+        "offering {} SoundFont(s)",
+        found.len()
+    );
     found
 }
 

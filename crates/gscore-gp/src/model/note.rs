@@ -21,6 +21,15 @@ pub struct Note {
     /// own marker is kept too, so a tie GuitarScore cannot pair up (another voice, a grace
     /// note) still gets its origin written.
     pub tie_origin: bool,
+    /// GuitarScore addition: this note was made by tying, to hold a note through the rests
+    /// between it and the beat the user tied to (or to create the tied note itself at an
+    /// empty beat). Untying removes such notes again, so the rests come back exactly as
+    /// they were. Never written to a file: a saved tie is an ordinary tie when it is read.
+    pub tie_filled: bool,
+    /// GuitarScore addition: the tie action that marked this note, so untying removes the
+    /// notes of that action alone and leaves ties from an earlier action in place. 0 for a
+    /// note no current tie action touched; never written to a file.
+    pub tie_chain: u64,
     /// GuitarScore addition: Guitar Pro's opaque properties for this note, kept verbatim
     /// (the run of a trill, a design-mode value).
     pub x_properties: Vec<XProperty>,
@@ -39,6 +48,8 @@ impl Default for Note {
             duration: None,
             tuplet: None,
             tie_origin: false,
+            tie_filled: false,
+            tie_chain: 0,
             x_properties: Vec::new(),
         }
     }

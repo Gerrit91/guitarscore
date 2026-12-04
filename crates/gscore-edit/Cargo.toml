@@ -12,6 +12,9 @@ test-support = []
 
 [dependencies]
 gscore-model = { path = "../gscore-model" }
+# What each command did, and why one failed (`RUST_LOG=debug` shows them). The facade only:
+# no file or thread work, so it builds for wasm.
+log = "0.4"
 # The keymap (M26): chords, the user's keyboard layout (digits by position on AZERTY),
 # scopes (step entry), cmd and ctrl apart on macOS, the system's reserved chords and the
 # overrides the settings store. Without its `egui` feature: no GUI here. Maintainer

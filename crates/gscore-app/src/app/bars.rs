@@ -34,7 +34,12 @@ impl GuitarScoreApp {
     pub(super) fn menu_bar(&mut self, ui: &mut egui::Ui) -> f32 {
         let mut choices = Vec::new();
         let mut end = ui.cursor().left();
-        egui::MenuBar::new().ui(ui, |ui| {
+        // The menu titles get room around them, so the hover background is not tight
+        // against the text.
+        let menu_style = |style: &mut egui::Style| {
+            style.spacing.button_padding = egui::vec2(12.0, 3.0);
+        };
+        egui::MenuBar::new().style(menu_style).ui(ui, |ui| {
             ui.menu_button("File", |ui| {
                 if self.action_button(ui, ActionId::NewSong, true) {
                     self.new_song(ui.ctx());
@@ -430,6 +435,10 @@ impl GuitarScoreApp {
                     .clicked()
                 {
                     self.check_for_updates(ui.ctx());
+                    ui.close();
+                }
+                if ui.button("Show app logs…").clicked() {
+                    self.open_logs();
                     ui.close();
                 }
                 if ui.button("About GuitarScore").clicked() {

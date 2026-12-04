@@ -123,25 +123,75 @@ impl std::error::Error for SaveError {
 
 /// Saves `song` to `path` (see the module docs for the steps).
 pub fn save(song: &Song, path: &Path, options: SaveOptions) -> Result<SaveReport, SaveError> {
+    log::info!(
+        target: "gscore_session::save",
+        "saving {} as {} ({} track(s), {} measure(s))",
+        path.display(),
+        options.format,
+        song.track_count(),
+        song.measure_count()
+    );
     let (bytes, losses) = save_bytes(song, options)?;
-    let backup = back_up_once(path)?;
+    let backup = back_up_once(path).inspect_err(|error| {
+        log::warn!(
+            target: "gscore_session::save",
+            "cannot back up {}: {error}",
+            path.display()
+        );
+    })?;
+    if let Some(backup) = &backup {
+        log::info!(
+            target: "gscore_session::save",
+            "kept the previous {} as {}",
+            path.display(),
+            backup.display()
+        );
+    }
     // The previous version is copied first, so a failure here still leaves everything as
     // it was (and a failed write only leaves a backup equal to the target).
-    craft_atomic::atomic_write(path, &bytes).map_err(|source| SaveError::Io {
-        what: "the file could not be written".to_owned(),
-        source,
+    craft_atomic::atomic_write(path, &bytes).map_err(|source| {
+        log::error!(
+            target: "gscore_session::save",
+            "cannot write {}: {source}",
+            path.display()
+        );
+        SaveError::Io {
+            what: "the file could not be written".to_owned(),
+            source,
+        }
     })?;
 
-    let on_disk = fs::read(path).map_err(|source| SaveError::Io {
-        what: format!("cannot read back {}", path.display()),
-        source,
+    let on_disk = fs::read(path).map_err(|source| {
+        log::error!(
+            target: "gscore_session::save",
+            "cannot read back {}: {source}",
+            path.display()
+        );
+        SaveError::Io {
+            what: format!("cannot read back {}", path.display()),
+            source,
+        }
     })?;
     if on_disk != bytes {
+        log::error!(
+            target: "gscore_session::save",
+            "{} does not contain what was written (backup: {})",
+            path.display(),
+            backup
+                .as_ref()
+                .map_or_else(|| "none".to_owned(), |path| path.display().to_string())
+        );
         return Err(SaveError::Verification {
             path: path.to_path_buf(),
             backup,
         });
     }
+    log::info!(
+        target: "gscore_session::save",
+        "saved {} ({} bytes)",
+        path.display(),
+        bytes.len()
+    );
     Ok(SaveReport {
         path: path.to_path_buf(),
         backup,
@@ -157,17 +207,55 @@ pub fn save_bytes(
     options: SaveOptions,
 ) -> Result<(Vec<u8>, Vec<Difference>), SaveError> {
     if !SAVE_FORMATS.contains(&options.format) {
+        log::warn!(
+            target: "gscore_session::save",
+            "{} cannot be written yet",
+            options.format
+        );
         return Err(SaveError::UnsupportedFormat(options.format));
     }
-    let bytes = export_to_bytes(song, options.format).map_err(SaveError::Export)?;
-    let reread = import_guitar_pro_from_bytes(&bytes).map_err(SaveError::Reread)?;
+    let bytes = export_to_bytes(song, options.format).map_err(|error| {
+        log::warn!(
+            target: "gscore_session::save",
+            "the song could not be written as {}: {error}",
+            options.format
+        );
+        SaveError::Export(error)
+    })?;
+    let reread = import_guitar_pro_from_bytes(&bytes).map_err(|error| {
+        log::warn!(
+            target: "gscore_session::save",
+            "the written song could not be read back: {error}"
+        );
+        SaveError::Reread(error)
+    })?;
     let mut losses = differences(song, &reread.song);
     // Color, mute, solo, volume, pan and the program are not part of the musical
     // comparison; the format must keep them too, or the user is told before writing.
     losses.extend(settings_differences(song, &reread.song));
     if !losses.is_empty() && !options.allow_losses {
+        log::warn!(
+            target: "gscore_session::save",
+            "{} cannot keep {} difference(s); nothing was written",
+            options.format,
+            losses.len()
+        );
         return Err(SaveError::Losses(losses));
     }
+    if !losses.is_empty() {
+        log::warn!(
+            target: "gscore_session::save",
+            "{} loses {} difference(s) of the song",
+            options.format,
+            losses.len()
+        );
+    }
+    log::debug!(
+        target: "gscore_session::save",
+        "{}: {} bytes",
+        options.format,
+        bytes.len()
+    );
     Ok((bytes, losses))
 }
 

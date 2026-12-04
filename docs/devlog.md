@@ -9525,3 +9525,25 @@ the song's end pauses it. Not checked: ads, a real song's sync by hand, Safari/F
 
 A new build waiting in the browser is offered in the notifications (Reload), the page's
 bar is only the fallback; returning to the window looks for one too.
+
+## 2026-12-04 — More records in the app log, a log window, and chord ties per string
+
+- Logging: `gscore-io`, `gscore-session`, `gscore-audio` and `gscore-edit` now write through
+  the `log` facade the app installs. `info` names every lookup that a report needs: version,
+  executable, settings and recovery folders, log file, SoundFont candidates and the chosen
+  one, audio output, every file opened (format, bytes, tracks, bars), saved (format, bytes,
+  backup, read-back) and recovered (entries replayed and lost). `debug` adds each imported
+  format and every edit command with its arguments (`RUST_LOG=debug`). Notices are logged
+  once when the app shows them, so the lines just before a failure reach `gscore.log`.
+- Help › Show app logs… opens a window with the newest 256 KiB of `gscore.log` (or an older
+  rotation / another instance's file), with Refresh and Copy; the browser build says it has
+  no log file. Menu titles (File, Edit, …) use 12 px horizontal button padding, so the hover
+  background has room around the text.
+- Ties: a whole-beat tie now gives each string its own origin, as Guitar Pro does: a chord
+  whose strings last sounded on different beats gets ties of different lengths, and the
+  rests between are filled per string. Tie actions mark the notes they made
+  (`Note::tie_filled`/`tie_chain`, never written to a file); clicking Tie or Tie beat again
+  removes exactly that action's filled notes and the note it created, so the rests and an
+  earlier tie chain come back unchanged. Tests: `a_chord_tie_reaches_each_string_back_to_its_own_last_note`,
+  `untying_a_note_from_far_back_gives_the_rests_back`, `untying_one_chain_leaves_a_tie_made_before_it`,
+  and two app tests that click the tie tiles twice.

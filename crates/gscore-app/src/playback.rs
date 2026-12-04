@@ -1285,6 +1285,7 @@ impl Playback {
     /// Chooses the output; the player reconnects on the next play.
     pub fn choose_output(&mut self, output: Output) {
         if output != self.output {
+            log::info!(target: "gscore_app::playback", "output: {output:?}");
             if let Some(active) = &mut self.player {
                 let _ = active.player_mut().stop();
             }
@@ -1309,6 +1310,11 @@ impl Playback {
 
     /// Plays with the built-in synthesizer and `soundfont` from now on.
     pub fn use_soundfont(&mut self, soundfont: PathBuf) {
+        log::info!(
+            target: "gscore_app::playback",
+            "SoundFont: {}",
+            soundfont.display()
+        );
         self.soundfont = Some(soundfont.clone());
         self.choose_output(Output::Synth(soundfont));
     }

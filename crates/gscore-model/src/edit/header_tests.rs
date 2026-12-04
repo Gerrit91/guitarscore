@@ -7,7 +7,7 @@ use crate::position::{
     BeatIndex, BeatPosition, MeasureIndex, StringNumber, TrackIndex, VoiceIndex,
 };
 use crate::style::TrackColor;
-use crate::test_support::{GUITAR_6, beat, measure, song as test_song, track};
+use crate::test_support::{GUITAR_6, beat, measure, rest, song as test_song, track};
 use crate::views::BeatKind;
 use crate::{Change, Song, differences};
 
@@ -481,12 +481,7 @@ fn at_measure(measure: usize, beat: usize) -> BeatPosition {
 /// A song of `bars` 4/4 bars, each four quarter-note rests.
 fn bars(bars: usize) -> Song {
     let measures = (0..bars)
-        .map(|_| {
-            measure(
-                (4, 4),
-                vec![vec![beat(4, &[]), beat(4, &[]), beat(4, &[]), beat(4, &[])]],
-            )
-        })
+        .map(|_| measure((4, 4), vec![vec![rest(4), rest(4), rest(4), rest(4)]]))
         .collect();
     from_gp(test_song(vec![track("Guitar", GUITAR_6, measures)])).unwrap()
 }
@@ -662,16 +657,148 @@ fn a_beat_tie_reaches_back_across_rests_and_bars() {
             "{gap}"
         );
     }
-    // The tile unties the whole chord again.
+    // The tile unties the whole chord again and takes the artificial chord out: the beat
+    // is the rest it was before the tie.
     let untied = song.set_beat_tie(at, false).unwrap();
-    assert_eq!(
-        song.beat(at).unwrap().notes().next().unwrap().kind(),
-        crate::NoteKind::Normal
-    );
+    assert_eq!(song.beat(at).unwrap().notes().count(), 0);
+    assert_eq!(song.beat(at).unwrap().kind(), BeatKind::Rest);
+    for gap in [at_measure(0, 1), at_measure(1, 2), at_measure(2, 0)] {
+        assert_eq!(
+            song.beat(gap).unwrap().notes().count(),
+            0,
+            "{gap} is a rest again"
+        );
+    }
     song.revert(&untied).unwrap();
     assert_eq!(song.beat_tie_state(at), Some(true));
     song.revert(&change).unwrap();
     assert_unchanged(&before, &song);
+}
+
+#[test]
+fn a_chord_tie_reaches_each_string_back_to_its_own_last_note() {
+    // String 1 last played a beat before the target, string 2 two beats before it: the
+    // ties are as long as each string needs, and the beat in between holds string 2 too.
+    let mut song = bars(2);
+    let string_1 = StringNumber::new(1).unwrap();
+    let string_2 = StringNumber::new(2).unwrap();
+    let chord = at_measure(0, 0);
+    for (string, fret) in [(string_1, 3), (string_2, 5)] {
+        let _ = song
+            .set_note(chord, string, crate::Fret::new(fret).unwrap())
+            .unwrap();
+    }
+    let middle = at_measure(0, 1);
+    let _ = song
+        .set_note(middle, string_1, crate::Fret::new(4).unwrap())
+        .unwrap();
+    let target = at_measure(0, 2);
+    for (string, fret) in [(string_1, 4), (string_2, 5)] {
+        let _ = song
+            .set_note(target, string, crate::Fret::new(fret).unwrap())
+            .unwrap();
+    }
+    let before = song.clone();
+    let change = song.set_beat_tie(target, true).unwrap();
+    for (position, expected) in [
+        (
+            middle,
+            vec![(1, crate::NoteKind::Normal), (2, crate::NoteKind::Tie)],
+        ),
+        (
+            target,
+            vec![(1, crate::NoteKind::Tie), (2, crate::NoteKind::Tie)],
+        ),
+    ] {
+        let notes: Vec<(u8, crate::NoteKind)> = song
+            .beat(position)
+            .unwrap()
+            .notes()
+            .map(|note| (note.string().unwrap().get(), note.kind()))
+            .collect();
+        assert_eq!(notes, expected, "{position}");
+    }
+    assert_eq!(
+        song.beat(middle)
+            .unwrap()
+            .notes()
+            .find(|note| note.string().ok() == Some(string_2))
+            .and_then(|note| note.fret().ok())
+            .map(crate::Fret::get),
+        Some(5),
+        "the longer tie holds the note string 2 last played"
+    );
+    // Untying gives back the rests and the normal notes exactly.
+    let untied = song.set_beat_tie(target, false).unwrap();
+    assert_unchanged(&before, &song);
+    song.revert(&untied).unwrap();
+    assert_eq!(song.beat_tie_state(target), Some(true));
+    song.revert(&change).unwrap();
+    assert_unchanged(&before, &song);
+}
+
+#[test]
+fn untying_a_note_from_far_back_gives_the_rests_back() {
+    let mut song = bars(3);
+    let string = StringNumber::new(1).unwrap();
+    let _ = song
+        .set_note(at_measure(0, 3), string, crate::Fret::new(5).unwrap())
+        .unwrap();
+    let at = at_measure(2, 2);
+    let before = song.clone();
+    let change = song.set_note_tie(at, string, true).unwrap();
+    let untied = song.set_note_tie(at, string, false).unwrap();
+    // The created tied note and every rest-filling tie are gone.
+    assert_eq!(song.beat(at).unwrap().notes().count(), 0);
+    for gap in [
+        at_measure(1, 0),
+        at_measure(1, 1),
+        at_measure(1, 2),
+        at_measure(1, 3),
+        at_measure(2, 0),
+        at_measure(2, 1),
+    ] {
+        assert_eq!(
+            song.beat(gap).unwrap().notes().count(),
+            0,
+            "{gap} is a rest again"
+        );
+    }
+    assert_unchanged(&before, &song);
+    // Undo puts every tie back, and the original is still one command away.
+    song.revert(&untied).unwrap();
+    assert_eq!(song.note_tie_state(at, string), Some(true));
+    song.revert(&change).unwrap();
+    assert_unchanged(&before, &song);
+}
+
+#[test]
+fn untying_one_chain_leaves_a_tie_made_before_it() {
+    // A tie from bar 1 to bar 2, then a second from there to bar 3. Taking the second off
+    // must not dissolve the first.
+    let mut song = bars(2);
+    let string = StringNumber::new(1).unwrap();
+    let _ = song
+        .set_note(at_measure(0, 0), string, crate::Fret::new(3).unwrap())
+        .unwrap();
+    let first = at_measure(0, 1);
+    let _ = song.set_note_tie(first, string, true).unwrap();
+    let second = at_measure(1, 1);
+    let _ = song.set_note_tie(second, string, true).unwrap();
+    let untied = song.set_note_tie(second, string, false).unwrap();
+    assert_eq!(
+        song.beat(first).unwrap().notes().next().unwrap().kind(),
+        crate::NoteKind::Tie,
+        "the first tie is still there"
+    );
+    assert_eq!(
+        song.beat(at_measure(1, 0)).unwrap().notes().count(),
+        0,
+        "the second chain's fill is gone"
+    );
+    assert_eq!(song.beat(second).unwrap().notes().count(), 0);
+    song.revert(&untied).unwrap();
+    assert_eq!(song.note_tie_state(second, string), Some(true));
 }
 
 #[test]

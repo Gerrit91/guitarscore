@@ -400,7 +400,9 @@ Code comments mark changed spots with "GuitarScore". Each fix could be offered u
     track-level collection; the staff-level library's ids are a Guitar Pro check for the
     maintainer). A note keeps its own `<XProperties>` (`Note::x_properties`, the trill run) and
     the file's own tie origin (`Note::tie_origin`, for ties that cannot be paired up from
-    the tied ends alone), a `Bended` marker of zero movement stays a zero bend the model
+    the tied ends alone), two editor-only marks for the notes a tie filled in
+    (`Note::tie_filled` and `Note::tie_chain`; neither is written, so a saved tie reads
+    back as an ordinary tie), a `Bended` marker of zero movement stays a zero bend the model
     plays and draws as none (`NoteView::bend`), a fermata's `<Length>` is kept (the model's
     fermata list is now `(type, offset, length)`), a tempo automation at a bar's very end is
     kept (`MeasureHeader::end_tempos`), and a grace beat carrying kept data is no longer

@@ -58,7 +58,34 @@ fn main() -> ExitCode {
             None => logger.stderr_only(),
         }
     }
+    log::info!(
+        target: LOG_TARGET,
+        "GuitarScore {} on {} {} (pid {}, {:?})",
+        gscore_version::VERSION,
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+        std::process::id(),
+        std::env::current_exe().ok()
+    );
+    match gscore_session::default_config_dir() {
+        Some(dir) => log::info!(target: LOG_TARGET, "settings folder: {}", dir.display()),
+        None => log::warn!(target: LOG_TARGET, "no settings folder; nothing is remembered"),
+    }
+    match gscore_session::default_recovery_dir() {
+        Some(dir) => log::info!(target: LOG_TARGET, "recovery folder: {}", dir.display()),
+        None => log::warn!(
+            target: LOG_TARGET,
+            "no recovery folder; unsaved edits are not protected"
+        ),
+    }
     let file = options.file;
+    if let Some(file) = &file {
+        log::info!(
+            target: LOG_TARGET,
+            "file from the command line: {}",
+            file.display()
+        );
+    }
     // The automation channel (M26): a development tool, never in a release build, and
     // never listening unless asked for.
     let mut automation = match options.automation {
@@ -75,6 +102,16 @@ fn main() -> ExitCode {
     // keymap file and autosave interval (`config.toml`; a value that does not fit is reset
     // alone, a broken file kept aside).
     let (settings_store, settings_problem) = gscore_app::open_settings();
+    if let Some(path) = settings_store.path() {
+        log::info!(
+            target: LOG_TARGET,
+            "settings file: {}",
+            path.display()
+        );
+    }
+    if let Some(problem) = &settings_problem {
+        log::warn!(target: LOG_TARGET, "settings: {problem}");
+    }
     let mut settings: Settings = settings_store.get().clone();
     settings.sanitize();
     let mut viewport = egui::ViewportBuilder::default()
@@ -117,6 +154,9 @@ fn main() -> ExitCode {
             // keymap; an unusable one is skipped and shown.
             let mut keymap = gscore_app::Keymap::default();
             let keymap_problem = settings.apply_shortcuts(&mut keymap).err();
+            if let Some(problem) = &keymap_problem {
+                log::warn!(target: LOG_TARGET, "shortcuts: {problem}");
+            }
             // Edits are journaled for crash recovery (AGENTS.md "Never lose work").
             let recovery = gscore_session::default_recovery_dir();
             let audio = (
@@ -157,6 +197,11 @@ fn main() -> ExitCode {
             if audio.0 {
                 let soundfont = match audio.1 {
                     Some(saved) => {
+                        log::info!(
+                            target: LOG_TARGET,
+                            "saved SoundFont: {}",
+                            saved.display()
+                        );
                         let resolved = gscore_audio::resolve_saved_soundfont(&saved);
                         if let Some(problem) = resolved.problem {
                             app.set_notice(problem);
@@ -165,10 +210,28 @@ fn main() -> ExitCode {
                     }
                     None => gscore_audio::find_soundfont(),
                 };
+                match &soundfont {
+                    Some(soundfont) => {
+                        log::info!(
+                            target: LOG_TARGET,
+                            "playing with the SoundFont {}",
+                            soundfont.display()
+                        );
+                    }
+                    None => log::warn!(
+                        target: LOG_TARGET,
+                        "no SoundFont found; playing without sound until one is chosen"
+                    ),
+                }
                 if let Some(soundfont) = soundfont {
                     app.playback_mut().use_soundfont(soundfont);
                 }
             } else {
+                log::info!(
+                    target: LOG_TARGET,
+                    "playing through MIDI output {:?}",
+                    audio.2
+                );
                 app.playback_mut().choose_port(audio.2);
             }
             // The automation channel (M26) starts answering from the first frame.
@@ -326,6 +389,7 @@ impl Automation {
         // Development only (AGENTS.md, M26): a release build never opens a control port,
         // whatever the command line says.
         if gscore_version::RELEASE {
+            log::warn!(target: LOG_TARGET, "refusing --control in a release build");
             return Err(
                 "the automation channel is a development tool; release builds do not \
                  listen. Build GuitarScore from source to use --control."
@@ -362,6 +426,12 @@ impl Automation {
         }
         if published {
             if let Some(path) = connection_path.as_deref() {
+                log::info!(
+                    target: LOG_TARGET,
+                    "automation: listening on {} (token and port in {})",
+                    link.addr(),
+                    path.display()
+                );
                 eprintln!(
                     "automation: listening on {} (token and port in {})",
                     link.addr(),

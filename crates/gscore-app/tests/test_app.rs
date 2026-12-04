@@ -720,6 +720,20 @@ fn escape_closes_the_shared_windows() {
         "Escape closes About"
     );
 
+    // The application log
+    harness.get_by_label("Help").click();
+    harness.run();
+    harness.get_by_label("Show app logs…").click();
+    harness.run();
+    harness.get_by_label("Refresh");
+    harness.get_by_label("Close Application log");
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    assert!(
+        harness.query_by_label("Refresh").is_none(),
+        "Escape closes the application log"
+    );
+
     // Settings
     harness.get_by_label("Settings").click();
     harness.run();
