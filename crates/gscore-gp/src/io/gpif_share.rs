@@ -287,6 +287,9 @@ fn dedupe_collection(
     let mut seen: HashMap<String, String> = HashMap::new();
     let mut remap: HashMap<String, String> = HashMap::new();
     let mut kept = Vec::new();
+    // The kept elements are numbered 0, 1, 2, … in order, as in Guitar Pro's own files
+    // (Guitar Pro 7 refuses a file whose ids have gaps).
+    let mut next = 0_usize;
     for child in std::mem::take(&mut coll.children) {
         let Child::Node(mut node) = child else {
             continue;
@@ -300,8 +303,11 @@ fn dedupe_collection(
         if let Some(first) = seen.get(&key) {
             remap.insert(id, first.clone());
         } else {
-            seen.insert(key, id.clone());
-            node.attrs.insert(0, ("id".to_owned(), id));
+            let dense = next.to_string();
+            next = next.saturating_add(1);
+            seen.insert(key, dense.clone());
+            remap.insert(id, dense.clone());
+            node.attrs.insert(0, ("id".to_owned(), dense));
             kept.push(Child::Node(node));
         }
     }
@@ -450,7 +456,17 @@ mod tests {
         assert_eq!(shared.matches("<Note id=").count(), 2, "{shared}");
         assert_eq!(shared.matches("<Beat id=").count(), 2, "{shared}");
         assert!(shared.contains("<Beats>0 0</Beats>"), "{shared}");
-        assert!(shared.contains("<Notes>2</Notes>"), "{shared}");
+        // Numbered without gaps, as Guitar Pro numbers them: the third beat is beat 1 now,
+        // its note (fret 5) note 1.
+        assert!(shared.contains("<Beats>1</Beats>"), "{shared}");
+        assert!(
+            shared.contains(r#"<Beat id="1"><Rhythm ref="0"/><Notes>1</Notes>"#),
+            "{shared}"
+        );
+        assert!(
+            shared.contains(r#"<Note id="1"><Fret>5</Fret>"#),
+            "{shared}"
+        );
         // Voices and bars stay as written, as in Guitar Pro's own files.
         assert_eq!(shared.matches("<Voice id=").count(), 2, "{shared}");
         assert_eq!(shared.matches("<Bar id=").count(), 2, "{shared}");
