@@ -30,6 +30,8 @@ pub(super) struct MediaLink {
     instead: bool,
     /// How far into the piece the recording starts (bars before it), in microseconds.
     lead: u64,
+    /// A video (played by the browser's YouTube player) is heard instead of the tracks.
+    video: bool,
 }
 
 impl Default for MediaLink {
@@ -43,6 +45,7 @@ impl Default for MediaLink {
             gain: 1.0,
             instead: false,
             lead: 0,
+            video: false,
         }
     }
 }
@@ -130,6 +133,21 @@ impl Playback {
         self.send_recording_mix();
     }
 
+    /// Whether a video plays along (outside the synthesizer): with the recording heard
+    /// instead, the tracks are then silent though there is no recording to play.
+    pub fn set_media_video(&mut self, video: bool) {
+        if video == self.media.video {
+            return;
+        }
+        self.media.video = video;
+        self.send_recording_mix();
+    }
+
+    /// Whether the tracks are silent: only with something to hear instead of them.
+    fn tracks_silent(&self) -> bool {
+        self.media.instead && (self.media.clip.is_some() || self.media.video)
+    }
+
     /// How far into the piece the recording starts (the sync points' lead).
     pub fn set_recording_lead(&mut self, micros: u64) {
         if micros == self.media.lead {
@@ -163,20 +181,20 @@ impl Playback {
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(super::Active::Synth(player)) = &self.player {
             let _ = player.set_recording_gain(self.media.gain);
-            let _ = player.set_tracks_silent(self.media.instead);
+            let _ = player.set_tracks_silent(self.tracks_silent());
             let _ = player.set_recording_lead(self.media.lead);
         }
         #[cfg(target_arch = "wasm32")]
         if let Some(super::Active::Web(player)) = &self.player {
-            player.set_recording_mix(self.media.gain, self.media.lead, self.media.instead);
+            player.set_recording_mix(self.media.gain, self.media.lead, self.tracks_silent());
         }
     }
 
     /// Whether a fresh start is counted in: not while following media or playing a
-    /// recording along, whose time is the recording's (clicks before it would put the two
+    /// recording (or a video) along, whose time is the recording's (clicks before it would put the two
     /// apart).
     pub(super) fn counts_in(&self) -> bool {
-        self.count_in && !self.media_linked() && self.media.clip.is_none()
+        self.count_in && !self.media_linked() && self.media.clip.is_none() && !self.media.video
     }
 
     /// `sequence` on the linked media's time, or as it is without media or when the map
@@ -207,6 +225,25 @@ impl Playback {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn the_tracks_fall_silent_only_with_something_to_hear_instead() {
+        let mut playback = Playback::default();
+        playback.set_recording_instead(true);
+        assert!(
+            !playback.tracks_silent(),
+            "no recording, no video: the song plays"
+        );
+        playback.set_media_video(true);
+        assert!(playback.tracks_silent(), "the video is heard");
+        playback.set_recording_instead(false);
+        assert!(
+            !playback.tracks_silent(),
+            "the song is heard, the video muted"
+        );
+        assert!(!playback.counts_in(), "the video's time starts at once");
+    }
+
     use gscore_model::{BeatIndex, MeasureIndex};
     use gscore_play::PPQ;
 

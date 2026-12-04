@@ -177,6 +177,18 @@ plays along with it again after a reload without picking the file again. The bro
 the six recordings linked last (at most 1.5 GB together). Sync Automatically holds the
 page while it listens.
 
+In the browser, File › Link a YouTube Video… links a video instead: paste its link, and the
+song keeps the video's id with its sync points, so the song plays along with the same video
+wherever it is opened. YouTube's own player shows it in a Video window that can be moved,
+resized and closed (the eye in the strip shows it again). The score follows the video's
+clock: Play, Pause, a loop or a click in the score move the video along, the player's own
+buttons move the score, and while the video does not play (an ad, buffering) the score
+waits. The strip shows the video's timeline with the bars on it (no waveform; Sync
+Automatically needs a recording): play and press Enter where a bar starts to pin it. YouTube
+plays only the speeds it offers, so the practice speed takes the nearest one. Menus and
+popups that open over the video are hidden behind it. The desktop app cannot show the video
+yet.
+
 While a recording is linked, a strip above the song grid shows its waveform with the score's
 bars on it, where they play now. Once the recording is read, the song syncs itself to it:
 GuitarScore listens for the score's notes in the recording and pins every bar where it is

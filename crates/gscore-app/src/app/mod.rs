@@ -46,6 +46,7 @@ mod media_gp8;
 mod media_marks;
 mod media_recording;
 mod media_strip;
+mod media_video;
 mod messages;
 mod metronome;
 #[cfg(not(target_arch = "wasm32"))]
@@ -147,6 +148,8 @@ pub struct GuitarScoreApp {
     notice: Option<String>,
     /// The messages behind the toolbar's bell.
     inbox: messages::Inbox,
+    /// A linked YouTube video's window and its link dialog.
+    video: media_video::VideoView,
     /// Page Up (-1) or Page Down (1) pressed: the score scrolls by one view next frame.
     page_scroll: Option<f32>,
     /// A short confirmation (saved, ...) in the status bar.
@@ -433,6 +436,7 @@ impl GuitarScoreApp {
             notice: None,
             page_scroll: None,
             inbox: messages::Inbox::default(),
+            video: media_video::VideoView::default(),
             status: None,
             applied_theme: None,
             #[cfg(not(target_arch = "wasm32"))]
@@ -1379,6 +1383,8 @@ impl eframe::App for GuitarScoreApp {
         self.show_staff_dialogs(&ctx);
         self.show_tuplet_dialog(&ctx);
         self.show_updates(&ctx);
+        self.show_video_link_dialog(&ctx);
+        self.show_video(&ctx);
         // What was said this frame shows now, over the windows.
         self.collect_notice();
         self.message_list(&ctx);

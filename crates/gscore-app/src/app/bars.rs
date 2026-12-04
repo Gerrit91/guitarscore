@@ -162,10 +162,24 @@ impl GuitarScoreApp {
                         self.link_recording(ui.ctx());
                         ui.close();
                     }
-                    if ui
-                        .add_enabled(linked, egui::Button::new("Unlink the Recording"))
-                        .clicked()
+                    if cfg!(target_arch = "wasm32")
+                        && ui
+                            .add_enabled(has_document, egui::Button::new("Link a YouTube Video…"))
+                            .on_hover_text(
+                                "Play the song along with a YouTube video of it, in a window \
+                                 that can be moved; the song keeps the link",
+                            )
+                            .clicked()
                     {
+                        self.ask_for_video();
+                        ui.close();
+                    }
+                    let unlink = if self.links_video() {
+                        "Unlink the Video"
+                    } else {
+                        "Unlink the Recording"
+                    };
+                    if ui.add_enabled(linked, egui::Button::new(unlink)).clicked() {
                         self.unlink_recording();
                         ui.close();
                     }

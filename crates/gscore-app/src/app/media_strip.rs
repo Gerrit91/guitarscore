@@ -113,6 +113,8 @@ pub(super) enum Action {
     Seek(u64),
     Relink,
     AutoSync,
+    /// Shows or hides the Video window.
+    ToggleVideo,
 }
 
 /// What the song grid's master row shows of the linked recording: each bar's first pass
@@ -279,7 +281,9 @@ impl GuitarScoreApp {
             let now_tick = self.position_tick(sequence).unwrap_or(0);
             let length = self
                 .loaded_recording()
-                .map_or(0, |recording| recording.duration_micros() as i64);
+                .map(|recording| recording.duration_micros() as i64)
+                .or_else(|| self.video_length_micros())
+                .unwrap_or(0);
             if let Some(action) =
                 self.mark_keys(&state, &marks, &ticks, sequence, (now_tick, lead, length))
             {
@@ -300,10 +304,30 @@ impl GuitarScoreApp {
                 }
                 None => String::new(),
             };
-            ui.label(egui::RichText::new(name).strong()).on_hover_text(
-                "The recording the song plays along with (File › Unlink the Recording takes \
-                 it away)",
+            let video = matches!(
+                state.source,
+                Some(super::media::MediaSource::YouTube { .. })
             );
+            ui.label(egui::RichText::new(name).strong())
+                .on_hover_text(if video {
+                    "The video the song plays along with (File › Unlink the Video takes it away)"
+                } else {
+                    "The recording the song plays along with (File › Unlink the Recording takes \
+                 it away)"
+                });
+            if video
+                && cfg!(target_arch = "wasm32")
+                && icons::toggle_button(
+                    ui,
+                    Icon::Eye,
+                    "Show the video",
+                    "Show or hide the video's window (it can be moved and resized)",
+                    !self.video.hidden,
+                )
+                .clicked()
+            {
+                actions.push(Action::ToggleVideo);
+            }
             if icons::toggle_button(
                 ui,
                 Icon::Link,
@@ -425,7 +449,10 @@ impl GuitarScoreApp {
                 }));
             }
             ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                let length = self.loaded_recording().map(|r| r.duration_micros() as i64);
+                let length = self
+                    .loaded_recording()
+                    .map(|r| r.duration_micros() as i64)
+                    .or_else(|| self.video_length_micros());
                 if let (Some(now), Some(length)) = (now, length) {
                     ui.label(
                         egui::RichText::new(format!(
@@ -484,13 +511,30 @@ impl GuitarScoreApp {
 
         // The waveform, as tall as the strip was dragged.
         let wave_height = (ui.available_height() - SCROLL_BAR_ROOM).max(WAVE_HEIGHT);
-        match self.loaded_recording().cloned() {
+        // A recording's waveform, or a video's bare timeline (its length from its player).
+        let recording = self.loaded_recording().cloned();
+        let video = matches!(
+            state.source,
+            Some(super::media::MediaSource::YouTube { .. })
+        );
+        let length = recording
+            .as_ref()
+            .map(|recording| recording.duration_micros() as i64)
+            .or_else(|| self.video_length_micros().filter(|_| video));
+        match length {
             None => {
                 let (rect, _) =
                     ui.allocate_exact_size(vec2(ui.available_width(), wave_height), Sense::hover());
                 ui.painter().rect_filled(rect, 2.0, tokens.grid_line);
                 let (text, relink) = match &self.recording.error {
                     Some(error) => (error.clone(), true),
+                    None if video && cfg!(not(target_arch = "wasm32")) => (
+                        "The video plays in the browser version of GuitarScore (the desktop \
+                         app cannot show it yet)."
+                            .to_owned(),
+                        false,
+                    ),
+                    None if video && state.enabled => ("Loading the video…".to_owned(), false),
                     None if state.enabled => ("Reading the recording…".to_owned(), false),
                     None => ("Play along is off.".to_owned(), false),
                 };
@@ -514,8 +558,8 @@ impl GuitarScoreApp {
                     }
                 }
             }
-            Some(recording) => {
-                let length = recording.duration_micros().max(1) as i64;
+            Some(length) => {
+                let length = length.max(1);
                 let pre = PRE_ROLL_MICROS.max(lead + PRE_ROLL_MICROS / 2);
                 let seconds = (length + pre) as f32 / 1e6;
                 let fit = (ui.available_width() / seconds).max(0.001);
@@ -569,7 +613,9 @@ impl GuitarScoreApp {
                         2.0,
                         tokens.chrome,
                     );
-                    draw_peaks(&painter, rect, start, ui.clip_rect(), &recording, scale);
+                    if let Some(recording) = &recording {
+                        draw_peaks(&painter, rect, start, ui.clip_rect(), recording, scale);
+                    }
                     if let Some(sequence) = sequence.as_deref() {
                         draw_bars(
                             &painter,
@@ -920,6 +966,7 @@ impl GuitarScoreApp {
                 Action::Gain(gain) => self.playback.set_media_gain(gain),
                 Action::Seek(tick) => self.seek_from_strip(tick),
                 Action::Relink => self.link_recording(ui.ctx()),
+                Action::ToggleVideo => self.video.hidden = !self.video.hidden,
                 Action::AutoSync => self.sync_automatically(ui.ctx()),
             }
         }

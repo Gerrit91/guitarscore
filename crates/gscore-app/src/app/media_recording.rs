@@ -150,6 +150,14 @@ impl GuitarScoreApp {
         // Either the recording or the song: hearing both seldom sounds right.
         self.playback
             .set_recording_instead(state.as_ref().is_some_and(|state| !state.muted));
+        // A video is heard from the browser's player (the desktop has none yet: the tracks
+        // play there).
+        self.playback.set_media_video(
+            cfg!(target_arch = "wasm32")
+                && state
+                    .as_ref()
+                    .is_some_and(|state| matches!(state.source, Some(MediaSource::YouTube { .. }))),
+        );
         if wanted == self.recording.path {
             return;
         }

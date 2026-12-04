@@ -235,6 +235,8 @@
     <script type="module">
       import init from "./guitarscore.js";
       import { startRecovery } from "./recovery.js";
+      // The YouTube player a song can link (globalThis.guitarscoreVideo).
+      import "./youtube.js";
 
       // Copies of unsaved songs, kept for the crash screen and the next visit.
       const recovery = startRecovery();

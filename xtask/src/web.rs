@@ -10,6 +10,7 @@
 //! manifest.json       installable app metadata
 //! sw.js               service worker (offline app shell)
 //! recovery.js         the page's store of copies of unsaved songs (IndexedDB)
+//! youtube.js          the YouTube player a song can link (M27)
 //! ```
 //!
 //! `--smoke` opens the built page in a headless Chromium, waits for the editor's ready
@@ -240,6 +241,7 @@ fn copy_shell(root: &Path, out: &Path) -> Result<(), String> {
         "worklet-polyfills.js",
         "worklet-check.html",
         "recovery.js",
+        "youtube.js",
     ] {
         let from = source.join(name);
         let to = out.join(name);

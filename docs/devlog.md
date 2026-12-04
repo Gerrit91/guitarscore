@@ -9508,3 +9508,20 @@ window's corner when an alert opens it.
 The sync strip's controls are icon buttons with tooltips (new icons: link, waveform,
 note, auto sync), it has more room on top, and its top edge drags it taller (the height is
 kept as `sync_strip_height_chosen`). The grid bar's icons are drawn at the toolbar's size.
+
+## 2026-12-04 — M27 step 4b: a YouTube video in the browser; new builds in the notifications
+
+File › Link a YouTube Video… (browser) keeps the video's id in the song's media state
+(`MediaSource::YouTube`, there since M27's start). `web/youtube.js` owns YouTube's IFrame
+Player in an iframe laid over the canvas where the floating Video window (`app/media_video.rs`)
+has its picture; the app drives it once a frame through `globalThis.guitarscoreVideo`. The
+score follows the video's clock: an app jump (loop, click) seeks the video, a drift over
+120 ms seeks the score, a video that does not play (ad, buffering, its own pause) pauses the
+score until it plays (logged in the console, for counting ads). The tracks are silent
+while the video is heard: the synthesizer now silences them whenever asked, and
+`Playback::tracks_silent` asks only with a recording or a video. No count-in with a video.
+Checked headless: link by the menu, the iframe sits in the window, Play starts the video,
+the song's end pauses it. Not checked: ads, a real song's sync by hand, Safari/Firefox.
+
+A new build waiting in the browser is offered in the notifications (Reload), the page's
+bar is only the fallback; returning to the window looks for one too.

@@ -143,7 +143,7 @@ fn a_seek_moves_the_recording_and_pause_and_mute_silence_it() {
 }
 
 #[test]
-fn with_the_recording_heard_the_tracks_are_silent_but_never_without_one() {
+fn the_tracks_are_silent_while_something_else_is_heard() {
     // One long note on the song's track.
     let song = gscore_model::testing::song(&[gscore_model::testing::GUITAR_6], 4).unwrap();
     let mut sequence = Sequence::new(&song, None).unwrap();
@@ -170,7 +170,10 @@ fn with_the_recording_heard_the_tracks_are_silent_but_never_without_one() {
     let silence = || Some(pulses(&[], 6.0));
     assert!(play(silence(), false) > 0.05, "the song is heard beside it");
     assert!(play(silence(), true) < 1e-6, "only the (silent) recording");
-    assert!(play(None, true) > 0.05, "no recording: the song plays on");
+    // A video plays outside the engine: the app asks for silence without a recording
+    // (and only then; `Playback::tracks_silent` in the app).
+    assert!(play(None, true) < 1e-6, "a video heard instead");
+    assert!(play(None, false) > 0.05, "nothing instead: the song plays");
 }
 
 #[test]
