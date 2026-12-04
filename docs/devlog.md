@@ -9538,7 +9538,11 @@ bar is only the fallback; returning to the window looks for one too.
 - Help › Show app logs… opens a window with the newest 256 KiB of `gscore.log` (or an older
   rotation / another instance's file), with Refresh and Copy; the browser build says it has
   no log file. Menu titles (File, Edit, …) use 12 px horizontal button padding, so the hover
-  background has room around the text.
+  background has room around the text. Each log file is capped at 4 MiB (the framework's
+  default is 16 MiB); with its two earlier runs the folder stays around 12 MiB. The writer
+  in `gscore-app/src/logging.rs` reuses craft-platform's filter, line format and rotation,
+  but rotates mid-run; releasing the old file first matters because craft-platform's owner
+  lock would otherwise look like another running instance.
 - Ties: a whole-beat tie now gives each string its own origin, as Guitar Pro does: a chord
   whose strings last sounded on different beats gets ties of different lengths, and the
   rests between are filled per string. Tie actions mark the notes they made

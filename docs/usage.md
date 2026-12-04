@@ -256,7 +256,8 @@ GuitarScore writes a log, useful to attach to a bug report: `gscore.log` in
 before that as `gscore.2.log`. Crash reports are in the `crashes` folder next to it (on
 macOS in the same folder). `RUST_LOG` changes what is logged (default
 `warn,gscore*=info`; for example `RUST_LOG=debug`). With `GUITARSCORE_CONFIG_DIR` set, the
-log is in `logs` inside that folder.
+log is in `logs` inside that folder. Each log file stops at 4 MiB, and the two previous runs
+are kept, so the log folder stays around 12 MiB however long the app runs.
 
 **Help › Show app logs…** shows the newest part of the log in a window: choose the current
 run or an older one, **Refresh** after the problem happened, and **Copy** to paste the text

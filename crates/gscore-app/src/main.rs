@@ -15,6 +15,9 @@ use std::process::ExitCode;
 #[cfg(not(target_arch = "wasm32"))]
 use gscore_app::{APP_ICON, GuitarScoreApp, Settings};
 
+#[cfg(not(target_arch = "wasm32"))]
+mod logging;
+
 /// The log target of `main`'s records: the binary is `guitarscore`, which the default
 /// filter (`gscore*=info`) does not cover.
 #[cfg(not(target_arch = "wasm32"))]
@@ -33,7 +36,7 @@ fn main() -> ExitCode {
     // The app's log (M26): what eframe, winit and wgpu report (a GPU fallback, a lost
     // device) and our own warnings, to stderr and, once the arguments are read, to a file a
     // bug report can attach. `RUST_LOG` changes the levels (default: `warn,gscore*=info`).
-    let logger = craft_platform::logs::install(craft_platform::logs::LogNames::new("gscore"));
+    let logger = logging::install();
     if let Some(dir) = gscore_session::default_crash_dir() {
         gscore_session::install_panic_hook(dir);
     }
