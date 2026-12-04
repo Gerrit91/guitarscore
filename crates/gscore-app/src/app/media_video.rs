@@ -583,6 +583,9 @@ mod follow {
                 return;
             };
             let lead = state.lead() as i64;
+            // A place chosen on the strip (to pin a bar there): the video stays there while
+            // a bar is chosen in the score.
+            let spot_chosen = self.recording_spot().is_some();
             let tick = self.playback.position();
             let score = sequence.tempo.micros_at(tick) as i64 - lead;
             let app_state = self.playback.state();
@@ -683,7 +686,7 @@ mod follow {
                     }
                     // Paused, the video shows where a click put the score (stopped, the
                     // position reads the song's start: Play sends the video along).
-                    if jumped && app_state == PlayState::Paused {
+                    if jumped && app_state == PlayState::Paused && !spot_chosen {
                         self.video.player.seek(score);
                         follow.moved_at = now;
                     }

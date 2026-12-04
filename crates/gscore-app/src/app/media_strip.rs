@@ -84,6 +84,10 @@ pub(super) struct StripView {
     /// cursor the click put on the nearest beat: while the cursor stays there, the position
     /// line shows that place and playing starts from it.
     clicked: Option<(TabId, gscore_edit::Cursor, u64)>,
+    /// A video's place chosen by a click where no sync points say which bar plays (micros
+    /// into the video), for the song in that tab: the white line and the video stay there
+    /// while a bar is chosen in the score and pinned, until playing starts.
+    pub(super) spot: Option<(TabId, i64)>,
     /// The strip has the keyboard (a click on the waveform gave it; a press elsewhere
     /// takes it away), for the song in this tab, and where the strip is on screen.
     pub(super) keys: bool,
@@ -205,6 +209,13 @@ impl GuitarScoreApp {
         )
     }
 
+    /// The video's place chosen on the strip for the open song, if one is.
+    pub(super) fn recording_spot(&self) -> Option<i64> {
+        let (id, micros) = self.recording.view.spot?;
+        let tab = self.tabs.get(self.active)?;
+        (tab.id == id).then_some(micros)
+    }
+
     /// The exact place last clicked on the waveform, while the cursor is still on the beat
     /// the click put it on.
     pub(super) fn clicked_tick(&self) -> Option<u64> {
@@ -296,12 +307,22 @@ impl GuitarScoreApp {
         let playing = self.playback.state();
         // The piece's clock runs `lead` ahead of the recording's (bars before it).
         let lead = state.lead() as i64;
-        let now = sequence.as_deref().and_then(|sequence| {
-            let tick = self.position_tick(sequence)?;
-            Some(sequence.tempo.micros_at(tick) as i64 - lead)
+        let tab_id = tab.id;
+        if playing == PlayState::Playing {
+            self.recording.view.spot = None;
+        }
+        let spot = self
+            .recording
+            .view
+            .spot
+            .and_then(|(tab, micros)| (tab == tab_id).then_some(micros));
+        let now = spot.or_else(|| {
+            sequence.as_deref().and_then(|sequence| {
+                let tick = self.position_tick(sequence)?;
+                Some(sequence.tempo.micros_at(tick) as i64 - lead)
+            })
         });
         let cursor_measure = tab.document.editor().cursor().measure.get();
-        let tab_id = tab.id;
         let ticks = sequence
             .as_deref()
             .map(|sequence| point_ticks(song, sequence, &state.points))
@@ -995,7 +1016,13 @@ impl GuitarScoreApp {
                         && let Some(sequence) = sequence.as_deref()
                     {
                         let micros = micros_of(at.x);
-                        if synced_at(&state.points, micros) {
+                        let on_spot = spot.is_some_and(|spot| (x_of(spot) - at.x).abs() <= 12.0);
+                        // A recording is heard only through the score's playback: there the
+                        // click still moves the score.
+                        if video && on_spot {
+                            // Back on the white line: the keys again, the spot as it is.
+                            view.chosen = None;
+                        } else if !video || synced_at(&state.points, micros) {
                             let piece = u64::try_from(micros + lead).unwrap_or(0);
                             actions.push(Action::Seek(sequence.tempo.tick_at(piece)));
                         } else {
@@ -1005,7 +1032,11 @@ impl GuitarScoreApp {
                     if response.secondary_clicked()
                         && let Some(at) = pointer
                     {
-                        view.menu = Some((micros_of(at.x), near(at.x)));
+                        // On the white line of a chosen video spot: exactly its time.
+                        let micros = spot
+                            .filter(|spot| (x_of(*spot) - at.x).abs() <= 12.0)
+                            .unwrap_or_else(|| micros_of(at.x));
+                        view.menu = Some((micros, near(at.x)));
                     }
                     let menu = view.menu;
                     response.context_menu(|ui| {
@@ -1079,17 +1110,18 @@ impl GuitarScoreApp {
                 Action::Gain(gain) => self.playback.set_media_gain(gain),
                 Action::Seek(tick) => self.seek_from_strip(tick),
                 Action::Unsynced(micros) => {
-                    let bar = self
-                        .document()
-                        .map_or(1, |document| document.editor().cursor().measure.get() + 1);
-                    if self.links_video() {
-                        self.show_video_at(micros);
+                    if let Some(tab) = self.tabs.get(self.active) {
+                        self.recording.view.spot = Some((tab.id, micros));
                     }
-                    self.status = Some(format!(
-                        "No sync points around here, so the score stays at bar {bar}. \
-                         Right-click to pin bar {bar} here, or press T on a downbeat while it \
-                         plays."
-                    ));
+                    // The arrows now move the spot, not a marker near the click.
+                    self.recording.view.chosen = None;
+                    self.show_video_at(micros);
+                    self.status = Some(
+                        "The video is here now: ← and → step it frame by frame (Shift: a \
+                         second). Click the bar in the score that plays here, then right-click \
+                         the white line: Pin Bar Here."
+                            .to_owned(),
+                    );
                 }
                 Action::Relink => self.link_recording(ui.ctx()),
                 Action::ToggleVideo => self.video.hidden = !self.video.hidden,
@@ -1457,6 +1489,24 @@ mod tests {
             song_span(2_000_000, 4 * minute, (-2_000_000, 60 * minute), false),
             Some((-2_000_000, 4 * minute + SONG_MARGIN_MICROS))
         );
+    }
+
+    #[test]
+    fn the_score_follows_a_click_only_between_sync_points() {
+        let point = |measure, seconds: i64| MediaPoint {
+            measure,
+            beat: 0,
+            occurrence: 0,
+            media_micros: seconds * 1_000_000,
+            auto: false,
+        };
+        assert!(!synced_at(&[], 10_000_000));
+        assert!(!synced_at(&[point(0, 10)], 10_000_000));
+        let points = [point(0, 10), point(40, 100)];
+        assert!(synced_at(&points, 50_000_000));
+        assert!(synced_at(&points, 101_000_000));
+        assert!(!synced_at(&points, 5_000_000));
+        assert!(!synced_at(&points, 200_000_000));
     }
 
     #[test]
