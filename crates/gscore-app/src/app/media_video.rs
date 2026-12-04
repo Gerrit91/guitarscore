@@ -74,6 +74,38 @@ pub(super) fn video_id(text: &str) -> Option<String> {
     None
 }
 
+/// Where in the video the link starts, in microseconds: its `t=` or `start=` (`t=1234`,
+/// `t=1234s`, `t=20m34s`, `t=1h2m3s`), as YouTube's "Share at" links carry it. A live
+/// concert's video starts the song there.
+pub(super) fn video_start(text: &str) -> Option<i64> {
+    let query = text.trim().split_once(['?', '#']).map(|(_, rest)| rest)?;
+    let value = query.split(['&', '?', '#']).find_map(|pair| {
+        pair.strip_prefix("t=")
+            .or_else(|| pair.strip_prefix("start="))
+    })?;
+    let mut seconds = 0_i64;
+    let mut number = String::new();
+    for c in value.chars() {
+        if c.is_ascii_digit() {
+            number.push(c);
+            continue;
+        }
+        let unit = match c {
+            'h' => 3600,
+            'm' => 60,
+            's' => 1,
+            _ => return None,
+        };
+        seconds = seconds.checked_add(number.parse::<i64>().ok()?.checked_mul(unit)?)?;
+        number.clear();
+    }
+    if !number.is_empty() {
+        seconds = seconds.checked_add(number.parse::<i64>().ok()?)?;
+    }
+    // Inside the longest media a song may link (a day).
+    (seconds > 0 && seconds < 86_400).then(|| seconds * 1_000_000)
+}
+
 impl GuitarScoreApp {
     /// The open song's video, if it links one and play along is on.
     pub(super) fn linked_video(&self) -> Option<(String, MediaState)> {
@@ -104,12 +136,25 @@ impl GuitarScoreApp {
 
     /// Links the video `id` to the open song (one undo step), keeping its sync points, and
     /// shows it.
-    fn link_video(&mut self, id: String) {
+    fn link_video(&mut self, id: String, start: Option<i64>) {
         let Some(tab) = self.tabs.get(self.active) else {
             return;
         };
         let mut state = MediaState::of_song(tab.document.song()).unwrap_or_default();
         state.source = Some(MediaSource::YouTube { video: id });
+        // A link into the video (a live concert's song): the song's first bar is there,
+        // unless the song is synced already.
+        if let Some(start) = start
+            && state.points.is_empty()
+        {
+            state.points.push(super::media::MediaPoint {
+                measure: 0,
+                beat: 0,
+                occurrence: 0,
+                media_micros: start,
+                auto: false,
+            });
+        }
         state.enabled = true;
         self.video.hidden = false;
         self.apply_command(
@@ -145,7 +190,9 @@ impl GuitarScoreApp {
                         ui.set_width(420.0);
                         ui.label(
                             "Paste the video's link. The song keeps it with its sync points, \
-                             so it plays along with the same video wherever it is opened.",
+                             so it plays along with the same video wherever it is opened. A \
+                             link that starts at a time (YouTube's Share › Start at, for one \
+                             song of a concert) puts the song's first bar there.",
                         );
                         ui.add_space(6.0);
                         let field = ui.add(
@@ -201,7 +248,7 @@ impl GuitarScoreApp {
         if link {
             match video_id(&text) {
                 Some(id) => {
-                    self.link_video(id);
+                    self.link_video(id, video_start(&text));
                     return;
                 }
                 None => {
@@ -899,6 +946,29 @@ impl GuitarScoreApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_links_start_time_is_read_in_every_spelling() {
+        for (text, seconds) in [
+            ("https://youtu.be/aB3_dE5-gH7?t=1234", 1234),
+            ("https://youtu.be/aB3_dE5-gH7?si=x&t=1234s", 1234),
+            ("https://www.youtube.com/watch?v=aB3_dE5-gH7&t=20m34s", 1234),
+            ("https://www.youtube.com/watch?v=aB3_dE5-gH7&t=1h2m3s", 3723),
+            ("https://www.youtube.com/embed/aB3_dE5-gH7?start=95", 95),
+            ("https://www.youtube.com/watch?v=aB3_dE5-gH7#t=1m", 60),
+        ] {
+            assert_eq!(video_start(text), Some(seconds * 1_000_000), "{text}");
+        }
+        for text in [
+            "https://www.youtube.com/watch?v=aB3_dE5-gH7",
+            "https://youtu.be/aB3_dE5-gH7?t=0",
+            "https://youtu.be/aB3_dE5-gH7?t=abc",
+            "https://youtu.be/aB3_dE5-gH7?t=99999999999999999999",
+            "aB3_dE5-gH7",
+        ] {
+            assert_eq!(video_start(text), None, "{text}");
+        }
+    }
 
     #[test]
     fn links_of_every_kind_give_the_video_id() {

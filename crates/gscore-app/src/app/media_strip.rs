@@ -12,6 +12,8 @@
 //! - Right-click: pin the cursor's bar at that place, or remove a marker.
 //! - Double-click a bar's marker, or choose it with the keyboard and press Enter: it
 //!   becomes a sync point, or no longer one; Alt + ← / → move it (`media_marks`).
+//! - T while the song plays along (the strip has the keyboard): the bar starting nearest to
+//!   now is pinned at the time heard, so tapping on downbeats corrects the sync.
 //! - Sync Automatically: the score is matched with the recording (`align_recording`) and
 //!   every bar pinned where it is played; done by itself when a recording is linked.
 //!
@@ -52,6 +54,11 @@ const MIN_GAP_POINTS: f32 = 8.0;
 /// The strip shows this much before the recording's start (more when a bar starts earlier),
 /// so the first bar can go where a pickup's rests, not recorded, put it.
 const PRE_ROLL_MICROS: i64 = 2_000_000;
+/// A song that fills less than this share of its recording or video (one song of a live
+/// concert's video) is shown alone: from this far before its first bar to as far after
+/// its end ("Show the whole video" shows all of it).
+const SONG_SPAN_SHARE: f64 = 0.6;
+const SONG_MARGIN_MICROS: i64 = 10_000_000;
 /// Within this many points of the view's edge, a dragged marker scrolls the waveform.
 const EDGE_SCROLL: f32 = 24.0;
 
@@ -94,6 +101,10 @@ pub(super) struct StripView {
     line_seen: bool,
     /// Playback was playing at the last frame (a fresh start shows the playhead once).
     was_playing: bool,
+    /// The song is a short part of its recording or video (at the last frame): only that
+    /// part is shown unless `whole` is on.
+    croppable: bool,
+    whole: bool,
 }
 
 /// A song as it was at one edit: its tab and its editor's revision.
@@ -469,6 +480,24 @@ impl GuitarScoreApp {
                         .monospace(),
                     );
                 }
+                if self.recording.view.croppable {
+                    let what = if video { "video" } else { "recording" };
+                    if icons::toggle_button(
+                        ui,
+                        Icon::WholeTimeline,
+                        &format!("Show the whole {what}"),
+                        &format!(
+                            "The song is a short part of the {what}: only its part is shown. \
+                             On: the whole {what}"
+                        ),
+                        self.recording.view.whole,
+                    )
+                    .clicked()
+                    {
+                        self.recording.view.whole = !self.recording.view.whole;
+                        self.recording.view.zoom = 0.0;
+                    }
+                }
                 let zoom = &mut self.recording.view.zoom;
                 let zoom_in = ui
                     .add_enabled_ui(*zoom < MAX_ZOOM, |ui| {
@@ -560,7 +589,20 @@ impl GuitarScoreApp {
             Some(length) => {
                 let length = length.max(1);
                 let pre = PRE_ROLL_MICROS.max(lead + PRE_ROLL_MICROS / 2);
-                let seconds = (length + pre) as f32 / 1e6;
+                // The shown stretch: the whole recording, or only the song's part of it.
+                let song = sequence.as_deref().and_then(|sequence| {
+                    song_span(
+                        sequence.tempo.micros_at(0) as i64 - lead,
+                        sequence.tempo.micros_at(sequence.end) as i64 - lead,
+                        (-pre, length),
+                    )
+                });
+                self.recording.view.croppable = song.is_some();
+                let (from, to) = match song {
+                    Some(span) if !self.recording.view.whole => span,
+                    _ => (-pre, length),
+                };
+                let seconds = (to - from) as f32 / 1e6;
                 let fit = (ui.available_width() / seconds).max(0.001);
                 let zoom = &mut self.recording.view.zoom;
                 // A negative zoom is relative to fitting (set by the buttons above).
@@ -587,9 +629,9 @@ impl GuitarScoreApp {
                     let (rect, response) =
                         ui.allocate_exact_size(vec2(width, wave_height), Sense::click_and_drag());
                     // Recording time (negative before its start) and back.
-                    let x_of = |micros: i64| rect.left() + (micros + pre) as f32 / 1e6 * scale;
+                    let x_of = |micros: i64| rect.left() + (micros - from) as f32 / 1e6 * scale;
                     let micros_of = |x: f32| {
-                        ((((x - rect.left()) / scale).max(0.0) as f64 * 1e6) as i64 - pre)
+                        ((((x - rect.left()) / scale).max(0.0) as f64 * 1e6) as i64 + from)
                             .min(length)
                     };
                     // Ctrl + wheel (or a pinch) zooms around the pointer.
@@ -1088,6 +1130,16 @@ pub(super) fn place_point(
     points.sort_by_key(|point| point.media_micros);
 }
 
+/// The part of a recording (`whole`: its first and last microsecond shown) that a song
+/// playing from `first` to `last` in it takes, with a margin either side; `None` when the
+/// song fills most of the recording anyway.
+fn song_span(first: i64, last: i64, whole: (i64, i64)) -> Option<(i64, i64)> {
+    let from = first.saturating_sub(SONG_MARGIN_MICROS).max(whole.0);
+    let to = last.saturating_add(SONG_MARGIN_MICROS).min(whole.1);
+    let all = whole.1.saturating_sub(whole.0) as f64;
+    (to > from && ((to - from) as f64) < all * SONG_SPAN_SHARE).then_some((from, to))
+}
+
 /// Which pass of its measure the played bar `index` is (0: its first).
 fn occurrence(sequence: &Sequence, index: usize) -> usize {
     let Some(span) = sequence.measures.get(index) else {
@@ -1299,6 +1351,29 @@ fn draw_bars(
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_song_short_in_its_video_is_shown_alone() {
+        let minute = 60_000_000;
+        // A four-minute song at 20 minutes into an hour's concert.
+        assert_eq!(
+            song_span(20 * minute, 24 * minute, (-2_000_000, 60 * minute)),
+            Some((
+                20 * minute - SONG_MARGIN_MICROS,
+                24 * minute + SONG_MARGIN_MICROS
+            ))
+        );
+        // The song fills its recording: the whole recording, no choice.
+        assert_eq!(
+            song_span(0, 3 * minute, (-2_000_000, 3 * minute + 5_000_000)),
+            None
+        );
+        // The margin stays inside the video.
+        assert_eq!(
+            song_span(2_000_000, 4 * minute, (-2_000_000, 60 * minute)),
+            Some((-2_000_000, 4 * minute + SONG_MARGIN_MICROS))
+        );
+    }
 
     #[test]
     fn the_view_follows_the_playhead_only_while_it_is_seen() {

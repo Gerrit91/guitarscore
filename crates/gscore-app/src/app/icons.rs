@@ -131,6 +131,9 @@ pub(crate) enum Icon {
     AutoSync,
     /// The app's messages (a bell).
     Bell,
+    /// The whole recording or video, not only the song's part (a long timeline with a
+    /// short stretch of it filled).
+    WholeTimeline,
 }
 
 /// The size of the compact icon buttons in the panels and the toolbar.
@@ -1304,6 +1307,35 @@ pub(crate) fn paint(painter: &Painter, rect: Rect, color: Color32, icon: Icon) {
                     Stroke::NONE,
                 ));
             }
+        }
+        Icon::WholeTimeline => {
+            // A long timeline between two end ticks, a short stretch of it filled.
+            let half = size * 0.42;
+            painter.line_segment(
+                [
+                    pos2(center.x - half, center.y),
+                    pos2(center.x + half, center.y),
+                ],
+                stroke,
+            );
+            for side in [-1.0_f32, 1.0] {
+                let x = center.x + side * half;
+                painter.line_segment(
+                    [
+                        pos2(x, center.y - size * 0.18),
+                        pos2(x, center.y + size * 0.18),
+                    ],
+                    stroke,
+                );
+            }
+            painter.rect_filled(
+                Rect::from_min_max(
+                    pos2(center.x - size * 0.08, center.y - size * 0.12),
+                    pos2(center.x + size * 0.14, center.y + size * 0.12),
+                ),
+                1.0,
+                color,
+            );
         }
         Icon::Bell => {
             // A bell: a dome flaring out to a rim, the rim's line, and the clapper below.
