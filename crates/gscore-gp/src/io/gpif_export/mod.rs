@@ -438,14 +438,9 @@ impl WriteGpifInGpifStringOrder for Song {
             xml.push_str("<GeneralMidi>");
             xml.push_str(&format!("<Program>{program}</Program>"));
             xml.push_str(&format!("<Port>{}</Port>", track.port));
-            xml.push_str(&format!(
-                "<PrimaryChannel>{}</PrimaryChannel>",
-                track.channel_index
-            ));
-            xml.push_str(&format!(
-                "<SecondaryChannel>{}</SecondaryChannel>",
-                track.channel_index.saturating_add(1).min(15)
-            ));
+            let (primary, secondary) = midi_channels(channel, track);
+            xml.push_str(&format!("<PrimaryChannel>{primary}</PrimaryChannel>"));
+            xml.push_str(&format!("<SecondaryChannel>{secondary}</SecondaryChannel>"));
             xml.push_str("</GeneralMidi>");
             if track.transpose_chromatic != 0 || track.transpose_octave != 0 {
                 xml.push_str("<Transpose>");
@@ -494,9 +489,7 @@ impl WriteGpifInGpifStringOrder for Song {
             }
             xml.push_str(&format!(
                 "<MidiConnection><Port>{}</Port><PrimaryChannel>{}</PrimaryChannel><SecondaryChannel>{}</SecondaryChannel><ForeOneChannelPerString>false</ForeOneChannelPerString></MidiConnection>",
-                track.port,
-                track.channel_index,
-                track.channel_index.saturating_add(1).min(15)
+                track.port, primary, secondary
             ));
             let state = if track.solo {
                 "Solo"
@@ -1207,6 +1200,23 @@ fn staff_block_properties(
         xml.push_str(&format!("<Name>{}</Name>", cdata(name)));
     }
     xml
+}
+
+/// The track's two MIDI channels within its port (0-15), as GP7 names them: the channel
+/// table entry's, which keeps the file's pair, or else channel and the next one. A drum
+/// track plays effects on its own channel, as Guitar Pro writes it (9 and 9).
+fn midi_channels(channel: Option<&MidiChannel>, track: &Track) -> (usize, usize) {
+    let primary = channel.map_or(track.channel_index % 16, |channel| {
+        usize::from(channel.channel % 16)
+    });
+    let secondary = if track.percussion_track || primary == 9 {
+        primary
+    } else {
+        channel.map_or(primary.saturating_add(1).min(15), |channel| {
+            usize::from(channel.effect_channel % 16)
+        })
+    };
+    (primary, secondary)
 }
 
 /// The track's MIDI program: GP7's own, else its GP3-5 channel's, else a steel guitar's.

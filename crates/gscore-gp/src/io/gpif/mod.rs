@@ -895,7 +895,6 @@ pub(crate) struct GeneralMidi {
         deserialize_with = "optional_integer"
     )]
     pub primary_channel: Option<i32>,
-    #[expect(dead_code, reason = "part of the GPIF format; parsed, not used yet")]
     #[serde(
         rename = "SecondaryChannel",
         default,
@@ -915,9 +914,6 @@ pub(crate) struct MidiConnection {
         deserialize_with = "optional_integer"
     )]
     pub primary_channel: Option<i32>,
-    // Part of the GPIF format; parsed and kept for the fidelity tests, not used by the
-    // model yet.
-    #[allow(dead_code)]
     #[serde(
         rename = "SecondaryChannel",
         default,

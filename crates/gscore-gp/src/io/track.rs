@@ -103,11 +103,11 @@ impl SongTrackOps for Song {
         }
         // GuitarScore fix: GP3-5 count ports from 1; the model from 0, as GP7 does.
         track.port = clamp_u8(read_int(data, seek)?.saturating_sub(1));
-        let index = self.read_channel(data, seek)?;
+        let index = self.read_channel(data, seek, track.port)?;
         // GuitarScore fix: the track plays on the channel the file names (every track was
         // read onto the first channel, with its program).
         track.channel_index = index;
-        if item(&self.channels, index, "MIDI channel")?.channel == 9 {
+        if item(&self.channels, index, "MIDI channel")?.is_percussion_channel() {
             track.percussion_track = true;
         }
         track.fret_count = clamp_u8(read_int(data, seek)?);
@@ -194,9 +194,9 @@ impl SongTrackOps for Song {
         track.port = clamp_u8(read_int(data, seek)?.saturating_sub(1));
         // GuitarScore fix: the track plays on the channel the file names, and is a drum
         // track by that channel (the track's number was taken for the channel).
-        let index = self.read_channel(data, seek)?;
+        let index = self.read_channel(data, seek, track.port)?;
         track.channel_index = index;
-        if item(&self.channels, index, "MIDI channel")?.channel == 9 {
+        if item(&self.channels, index, "MIDI channel")?.is_percussion_channel() {
             track.percussion_track = true;
         }
         track.fret_count = clamp_u8(read_int(data, seek)?);
@@ -338,7 +338,110 @@ fn bits_u8(flags: &[bool; 8]) -> u8 {
 
 #[cfg(test)]
 mod tests {
-    use crate::model::{Measure, MeasureHeader, Song, Track};
+    use crate::model::{Measure, MeasureHeader, MidiChannel, Song, Track};
+
+    fn song_of(tracks: usize, drums: &[usize]) -> Song {
+        let mut song = Song::default();
+        song.measure_headers.push(MeasureHeader {
+            number: 1,
+            ..MeasureHeader::default()
+        });
+        for k in 0..tracks {
+            song.tracks.push(Track {
+                number: i32::try_from(k.saturating_add(1)).expect("small"),
+                percussion_track: drums.contains(&k),
+                measures: vec![Measure::default()],
+                ..Track::default()
+            });
+        }
+        song
+    }
+
+    /// A track's channels count within its port: Guitar Pro refuses a GP5 file whose
+    /// track on port 2 names channel 17, and reads a track on port 3 channel 1 from the
+    /// third port's entry, not the first's.
+    #[test]
+    fn tracks_on_every_port_keep_their_channels() {
+        // 20 tracks: the 16th melodic track on goes to port 2; track 18 is a drum track.
+        let song = song_of(20, &[17]);
+        let bytes = song.write((5, 1, 0), None).expect("written");
+        let mut reread = Song::default();
+        reread.read_gp5(&bytes).expect("read back");
+        let mut written = song.clone();
+        written.generate_channel_table();
+        for (k, (track, expected)) in reread.tracks.iter().zip(&written.tracks).enumerate() {
+            assert_eq!(track.channel_index, expected.channel_index, "track {k}");
+            assert_eq!(
+                usize::from(track.port),
+                track.channel_index / 16,
+                "track {k}"
+            );
+            let channel = reread.channels[track.channel_index];
+            assert_eq!(
+                usize::from(channel.channel),
+                track.channel_index % 16,
+                "track {k}"
+            );
+            assert_eq!(track.percussion_track, k == 17, "track {k}");
+        }
+        assert!(reread.tracks.iter().any(|track| track.port == 1));
+
+        // And again as written back from what was read (the channel table kept).
+        let again = reread.write((5, 1, 0), None).expect("written again");
+        let mut third = Song::default();
+        third.read_gp5(&again).expect("read again");
+        let places = |song: &Song| {
+            song.tracks
+                .iter()
+                .map(|track| (track.port, track.channel_index, track.percussion_track))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(places(&third), places(&reread));
+    }
+
+    /// GP7 names a port and two channels within it; both channels come back, and a
+    /// track on port 2 does not share the first port's entry.
+    #[test]
+    fn gp7_tracks_keep_their_port_and_both_channels() {
+        let mut song = song_of(3, &[2]);
+        song.channels = vec![MidiChannel::default(); 64];
+        for (k, (port, primary, secondary)) in [(0u8, 0u8, 1u8), (1, 3, 5), (0, 9, 9)]
+            .into_iter()
+            .enumerate()
+        {
+            let index = usize::from(port) * 16 + usize::from(primary);
+            song.tracks[k].port = port;
+            song.tracks[k].channel_index = index;
+            song.channels[index].channel = primary;
+            song.channels[index].effect_channel = secondary;
+        }
+        let xml = song.write_gpif().expect("written");
+        assert!(xml.contains("<Port>1</Port><PrimaryChannel>3</PrimaryChannel><SecondaryChannel>5</SecondaryChannel>"), "{xml}");
+        assert!(
+            xml.contains(
+                "<PrimaryChannel>9</PrimaryChannel><SecondaryChannel>9</SecondaryChannel>"
+            ),
+            "{xml}"
+        );
+        let mut reread = Song::default();
+        reread
+            .read_gp(&song.write_gp().expect("saved"))
+            .expect("read back");
+        let places: Vec<_> = reread
+            .tracks
+            .iter()
+            .map(|track| {
+                let channel = reread.channels[track.channel_index];
+                (
+                    track.port,
+                    track.channel_index,
+                    channel.channel,
+                    channel.effect_channel,
+                )
+            })
+            .collect();
+        assert_eq!(places, [(0, 0, 0, 1), (1, 19, 3, 5), (0, 9, 9, 9)]);
+    }
 
     /// GP5's track flags: 12-string 0x02, banjo 0x04, visible 0x08. The reader took banjo
     /// from 0x02 and visibility from 0x04, so every track came back invisible.

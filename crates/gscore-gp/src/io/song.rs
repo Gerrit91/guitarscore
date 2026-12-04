@@ -319,6 +319,8 @@ impl Song {
                 index
             };
             track.channel_index = index;
+            // Channels count within a port: the 16th track on goes to the next port.
+            track.port = u8::try_from(index / 16).unwrap_or(0);
             if let Some(channel) = self.channels.get_mut(index) {
                 if track.percussion_track {
                     channel.instrument = 0;
