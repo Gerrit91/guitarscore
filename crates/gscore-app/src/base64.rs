@@ -63,7 +63,6 @@ pub(crate) fn encode_url(data: &[u8]) -> String {
 }
 
 /// The bytes of unpadded URL-safe base64 `text`, or `None` if it is not valid base64.
-#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 pub(crate) fn decode_url(text: &str) -> Option<Vec<u8>> {
     let mut standard: String = text
         .chars()

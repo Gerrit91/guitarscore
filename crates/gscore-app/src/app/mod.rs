@@ -62,6 +62,7 @@ mod paste;
 mod plugin_list;
 mod plugin_view;
 mod practice;
+mod share_dialog;
 pub use practice::PracticeChoice;
 mod recent;
 mod recovery;
@@ -218,6 +219,8 @@ pub struct GuitarScoreApp {
     score_views: Option<score_views_dialog::ScoreViewsDialog>,
     /// The new-song dialog, while it is open.
     new_song_dialog: Option<new_song::NewSongDialog>,
+    /// The Share Link window (a link made, or one to open).
+    share_dialog: Option<share_dialog::ShareDialog>,
     /// The "paste before or after" dialog, while it is open.
     paste_around: Option<paste::PasteAround>,
     /// The empty workspace's recent songs, search and preview.
@@ -473,6 +476,7 @@ impl GuitarScoreApp {
             history: None,
             score_views: None,
             new_song_dialog: None,
+            share_dialog: None,
             paste_around: None,
             recent: recent::RecentFiles::default(),
             pending_opens: VecDeque::new(),
@@ -1389,6 +1393,7 @@ impl eframe::App for GuitarScoreApp {
         self.show_tuplet_dialog(&ctx);
         self.show_updates(&ctx);
         self.show_video_link_dialog(&ctx);
+        self.show_share_dialog(&ctx);
         self.show_video(&ctx);
         // What was said this frame shows now, over the windows.
         self.collect_notice();

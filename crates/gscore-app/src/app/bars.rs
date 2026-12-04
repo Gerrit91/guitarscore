@@ -106,9 +106,18 @@ impl GuitarScoreApp {
                         self.ask_import_tuxguitar(ui.ctx());
                         ui.close();
                     }
+                    if ui
+                        .button("Share Link…")
+                        .on_hover_text("Open the song of a GuitarScore share link")
+                        .clicked()
+                    {
+                        self.ask_open_share_link();
+                        ui.close();
+                    }
                 });
                 let mut export = None;
                 let mut stems = false;
+                let mut share = false;
                 ui.add_enabled_ui(has_document, |ui| {
                     ui.menu_button("Export", |ui| {
                         use crate::export::ExportFormat;
@@ -139,6 +148,18 @@ impl GuitarScoreApp {
                                 ui.close();
                             }
                         }
+                        ui.separator();
+                        if ui
+                            .button("Share Link…")
+                            .on_hover_text(
+                                "A link that opens this song in the browser version, with its \
+                                 video and sync points",
+                            )
+                            .clicked()
+                        {
+                            share = true;
+                            ui.close();
+                        }
                         // Audio export is not in the browser build yet.
                         if !ExportFormat::Audio(gscore_audio::AudioFileFormat::Wav).available() {
                             return;
@@ -163,17 +184,8 @@ impl GuitarScoreApp {
                 if let Some(format) = export {
                     self.ask_export(format, ui.ctx());
                 }
-                if has_document
-                    && ui
-                        .button("Share Link…")
-                        .on_hover_text(
-                            "Copy a link that opens this song in the browser version, \
-                             with its video and sync points",
-                        )
-                        .clicked()
-                {
+                if share {
                     self.share_link_active(ui.ctx());
-                    ui.close();
                 }
                 // Playing along with a recording or a video (M27).
                 ui.separator();

@@ -127,6 +127,9 @@ pub(super) enum Action {
     WriteOn(MediaState),
     Gain(f32),
     Seek(u64),
+    /// A click where no sync points say which bar plays: the score stays; a video shows
+    /// that moment (micros into the media).
+    Unsynced(i64),
     Relink,
     AutoSync,
     /// Shows or hides the Video window.
@@ -144,6 +147,17 @@ pub(super) struct MasterWave {
     pub(super) markers: Vec<(usize, f32)>,
     /// Where playback is (stopped: the cursor), as a measure and where in it.
     pub(super) position: Option<(usize, f32)>,
+}
+
+/// Whether sync points say which bar plays at `micros` of the media: it lies between two
+/// of them (a little past the last and before the first counts too).
+fn synced_at(points: &[MediaPoint], micros: i64) -> bool {
+    const SLACK_MICROS: i64 = 2_000_000;
+    let times = points.iter().map(|point| point.media_micros);
+    let (Some(first), Some(last)) = (times.clone().min(), times.max()) else {
+        return false;
+    };
+    points.len() >= 2 && (first - SLACK_MICROS..=last + SLACK_MICROS).contains(&micros)
 }
 
 impl GuitarScoreApp {
@@ -431,7 +445,16 @@ impl GuitarScoreApp {
                          one undo step)",
                     )
                 })
-                .inner;
+                .inner
+                .on_disabled_hover_text(if syncing {
+                    "Listening to the recording…"
+                } else if video {
+                    "A YouTube video cannot be synced automatically: its player does not let \
+                     the app hear it. Press T on each downbeat while it plays, or right-click \
+                     the timeline to pin the cursor's bar there."
+                } else {
+                    "Waiting for the recording to be read"
+                });
             if sync.clicked() {
                 actions.push(Action::AutoSync);
             }
@@ -465,7 +488,12 @@ impl GuitarScoreApp {
                          recording's start",
                     )
                 })
-                .inner;
+                .inner
+                .on_disabled_hover_text(
+                    "No sync points yet. Press T on a downbeat while the song plays along, \
+                     double-click a bar's marker, or right-click the timeline to pin the \
+                     cursor's bar there.",
+                );
             if clear.clicked() {
                 actions.push(Action::Write(MediaState {
                     points: Vec::new(),
@@ -958,12 +986,21 @@ impl GuitarScoreApp {
                             ..state.clone()
                         }));
                     }
+                    // The score follows a click only between two sync points, where they
+                    // say which bar plays: elsewhere the bar would be a guess from the
+                    // written tempo, and moving the cursor there would change the bar a
+                    // right-click pins.
                     if response.clicked()
                         && let Some(at) = pointer
                         && let Some(sequence) = sequence.as_deref()
                     {
-                        let piece = u64::try_from(micros_of(at.x) + lead).unwrap_or(0);
-                        actions.push(Action::Seek(sequence.tempo.tick_at(piece)));
+                        let micros = micros_of(at.x);
+                        if synced_at(&state.points, micros) {
+                            let piece = u64::try_from(micros + lead).unwrap_or(0);
+                            actions.push(Action::Seek(sequence.tempo.tick_at(piece)));
+                        } else {
+                            actions.push(Action::Unsynced(micros));
+                        }
                     }
                     if response.secondary_clicked()
                         && let Some(at) = pointer
@@ -1041,6 +1078,19 @@ impl GuitarScoreApp {
                 ),
                 Action::Gain(gain) => self.playback.set_media_gain(gain),
                 Action::Seek(tick) => self.seek_from_strip(tick),
+                Action::Unsynced(micros) => {
+                    let bar = self
+                        .document()
+                        .map_or(1, |document| document.editor().cursor().measure.get() + 1);
+                    if self.links_video() {
+                        self.show_video_at(micros);
+                    }
+                    self.status = Some(format!(
+                        "No sync points around here, so the score stays at bar {bar}. \
+                         Right-click to pin bar {bar} here, or press T on a downbeat while it \
+                         plays."
+                    ));
+                }
                 Action::Relink => self.link_recording(ui.ctx()),
                 Action::ToggleVideo => self.video.hidden = !self.video.hidden,
                 Action::AutoSync => self.sync_automatically(ui.ctx()),

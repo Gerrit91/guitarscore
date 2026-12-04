@@ -787,6 +787,12 @@ mod player {
 mod player;
 
 impl GuitarScoreApp {
+    /// Moves the video to `micros` without moving the score (a strip click where no sync
+    /// points say which bar plays).
+    pub(super) fn show_video_at(&mut self, micros: i64) {
+        self.video.player.seek(micros);
+    }
+
     /// The video's length, once its player knows it (the strip's timeline).
     pub(super) fn video_length_micros(&self) -> Option<i64> {
         let micros = self.video.follow.duration_micros;

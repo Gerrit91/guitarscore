@@ -103,15 +103,27 @@ impl GuitarScoreApp {
     }
 
     /// Opens a song read from a share link, as a new unsaved tab.
-    #[cfg(target_arch = "wasm32")]
     pub(crate) fn open_shared(
         &mut self,
         path: PathBuf,
         imported: gscore_io::Imported,
         ctx: &egui::Context,
     ) {
+        #[cfg(target_arch = "wasm32")]
         if let Err(error) = self.tasks.open_imported(path, imported, ctx) {
             self.notice = Some(error);
+        }
+        // The desktop: a tab with no file yet (Save asks where), named after the song.
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let _ = ctx;
+            self.push_tab(Document::unsaved(
+                path,
+                with_song_state(imported.song),
+                gscore_session::FileFormat::Gp,
+            ));
+            self.notice = None;
+            self.status = Some("Opened the shared song".to_owned());
         }
     }
 
@@ -248,32 +260,17 @@ impl GuitarScoreApp {
         };
         #[cfg(not(target_arch = "wasm32"))]
         let url = format!("{PUBLIC_SITE}#s={}", crate::base64::encode_url(&payload));
-        let characters = url.chars().count();
         log::info!(
             target: "gscore_app::share",
-            "share link: {} track(s), {} bytes, {characters} characters",
+            "share link: {} track(s), {} bytes, {} characters",
             song.track_count(),
-            payload.len()
+            payload.len(),
+            url.chars().count()
         );
-        #[cfg(target_arch = "wasm32")]
-        let copied = crate::share_link::copy(&url);
-        #[cfg(not(target_arch = "wasm32"))]
-        let copied: Result<(), String> = {
-            super::copy_text(ctx, url);
-            Ok(())
-        };
-        #[cfg(target_arch = "wasm32")]
-        let _ = ctx;
-        if let Err(error) = copied {
-            self.notice = Some(error);
-        } else if characters > 32_000 {
-            self.notice = Some(format!(
-                "Share link copied ({characters} characters); some messengers cut long links. \
-                 Send the song as a file instead."
-            ));
-        } else {
-            self.status = Some(format!("Share link copied ({characters} characters)"));
-        }
+        // Shown in a window with a Copy button: a copy alone says nothing when the
+        // clipboard refuses it, and the link can be selected by hand there.
+        self.share_dialog = Some(super::share_dialog::ShareDialog::Made { url, copied: false });
+        ctx.request_repaint();
     }
 
     /// Shows the MIDI import dialog (File › Import › MIDI).
