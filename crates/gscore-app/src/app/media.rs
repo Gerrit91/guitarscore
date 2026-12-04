@@ -43,6 +43,13 @@ pub(crate) enum MediaSource {
     YouTube {
         /// The video's id (11 characters of `A-Z a-z 0-9 - _`).
         video: String,
+        /// Where the song starts and ends in the video, in microseconds, when it is one
+        /// part of a longer video (a concert): taken from the link's `t=`, changeable in
+        /// the link dialog. The strip shows that part.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        start: Option<i64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        end: Option<i64>,
     },
     /// The backing track a Guitar Pro 8 file embeds (`media_gp8`): its own GP8 sync points
     /// are written back from ours on Save.
@@ -63,8 +70,14 @@ impl MediaSource {
                 let name = truncated(name, MAX_PATH_BYTES);
                 (!path.is_empty() || !name.is_empty()).then_some(MediaSource::Local { path, name })
             }
-            MediaSource::YouTube { video } => {
-                youtube_id(&video).then_some(MediaSource::YouTube { video })
+            MediaSource::YouTube { video, start, end } => {
+                let time = |micros: Option<i64>| {
+                    micros.filter(|micros| (0..=MAX_MEDIA_MICROS as i64).contains(micros))
+                };
+                let (start, end) = (time(start), time(end));
+                // An end before the start is dropped.
+                let end = end.filter(|end| start.is_none_or(|start| *end > start));
+                youtube_id(&video).then_some(MediaSource::YouTube { video, start, end })
             }
             MediaSource::Embedded { name } => Some(MediaSource::Embedded {
                 name: truncated(name, MAX_PATH_BYTES),
@@ -274,6 +287,8 @@ mod tests {
         let video = MediaState {
             source: Some(MediaSource::YouTube {
                 video: "aB3_dE5-gH7".to_owned(),
+                start: Some(60_000_000),
+                end: Some(300_000_000),
             }),
             points: vec![point(0, 0, 1_500_000), point(2, 0, 5_000_000)],
             ..MediaState::default()
@@ -298,6 +313,26 @@ mod tests {
             assert!(!song.notes().any(|notes| notes.contains("someone")));
             assert_eq!(through_a_link(&song).media_state(), None);
         }
+    }
+
+    #[test]
+    fn a_videos_song_times_are_kept_only_when_they_make_sense() {
+        let read = |start: i64, end: i64| {
+            let json = format!(
+                r#"{{"source":{{"kind":"youtube","video":"aB3_dE5-gH7","start":{start},"end":{end}}}}}"#
+            );
+            match MediaState::from_json(&json).and_then(|state| state.source) {
+                Some(MediaSource::YouTube { start, end, .. }) => (start, end),
+                _ => panic!("not a video"),
+            }
+        };
+        assert_eq!(
+            read(60_000_000, 300_000_000),
+            (Some(60_000_000), Some(300_000_000))
+        );
+        // An end before the start, a time before the video: dropped.
+        assert_eq!(read(300_000_000, 60_000_000), (Some(300_000_000), None));
+        assert_eq!(read(-5, 300_000_000), (None, Some(300_000_000)));
     }
 
     fn point(measure: usize, beat: usize, media_micros: i64) -> MediaPoint {
@@ -355,6 +390,8 @@ mod tests {
         let video = MediaState {
             source: Some(MediaSource::YouTube {
                 video: "dQw4w9WgXcQ".to_owned(),
+                start: None,
+                end: None,
             }),
             ..MediaState::default()
         };

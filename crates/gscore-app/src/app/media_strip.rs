@@ -314,7 +314,9 @@ impl GuitarScoreApp {
                 Some(super::media::MediaSource::Local { path, name }) => {
                     (if name.is_empty() { path } else { name }).clone()
                 }
-                Some(super::media::MediaSource::YouTube { video }) => format!("YouTube {video}"),
+                Some(super::media::MediaSource::YouTube { video, .. }) => {
+                    format!("YouTube {video}")
+                }
                 Some(super::media::MediaSource::Embedded { name }) => {
                     format!("{name} (the file's backing track)")
                 }
@@ -590,11 +592,18 @@ impl GuitarScoreApp {
                 let length = length.max(1);
                 let pre = PRE_ROLL_MICROS.max(lead + PRE_ROLL_MICROS / 2);
                 // The shown stretch: the whole recording, or only the song's part of it.
+                // The song's start and end in the video as the link dialog has them, else
+                // where its first bar and its end play.
+                let (start, end) = match &state.source {
+                    Some(super::media::MediaSource::YouTube { start, end, .. }) => (*start, *end),
+                    _ => (None, None),
+                };
                 let song = sequence.as_deref().and_then(|sequence| {
                     song_span(
-                        sequence.tempo.micros_at(0) as i64 - lead,
-                        sequence.tempo.micros_at(sequence.end) as i64 - lead,
+                        start.unwrap_or(sequence.tempo.micros_at(0) as i64 - lead),
+                        end.unwrap_or(sequence.tempo.micros_at(sequence.end) as i64 - lead),
                         (-pre, length),
+                        start.is_some() || end.is_some(),
                     )
                 });
                 self.recording.view.croppable = song.is_some();
@@ -1132,12 +1141,14 @@ pub(super) fn place_point(
 
 /// The part of a recording (`whole`: its first and last microsecond shown) that a song
 /// playing from `first` to `last` in it takes, with a margin either side; `None` when the
-/// song fills most of the recording anyway.
-fn song_span(first: i64, last: i64, whole: (i64, i64)) -> Option<(i64, i64)> {
+/// song fills most of the recording anyway (unless `chosen`: the times were set by hand).
+fn song_span(first: i64, last: i64, whole: (i64, i64), chosen: bool) -> Option<(i64, i64)> {
     let from = first.saturating_sub(SONG_MARGIN_MICROS).max(whole.0);
     let to = last.saturating_add(SONG_MARGIN_MICROS).min(whole.1);
     let all = whole.1.saturating_sub(whole.0) as f64;
-    (to > from && ((to - from) as f64) < all * SONG_SPAN_SHARE).then_some((from, to))
+    let short = ((to - from) as f64) < all * SONG_SPAN_SHARE;
+    let cut = from > whole.0 || to < whole.1;
+    (to > from && cut && (short || chosen)).then_some((from, to))
 }
 
 /// Which pass of its measure the played bar `index` is (0: its first).
@@ -1357,7 +1368,7 @@ mod tests {
         let minute = 60_000_000;
         // A four-minute song at 20 minutes into an hour's concert.
         assert_eq!(
-            song_span(20 * minute, 24 * minute, (-2_000_000, 60 * minute)),
+            song_span(20 * minute, 24 * minute, (-2_000_000, 60 * minute), false),
             Some((
                 20 * minute - SONG_MARGIN_MICROS,
                 24 * minute + SONG_MARGIN_MICROS
@@ -1365,12 +1376,17 @@ mod tests {
         );
         // The song fills its recording: the whole recording, no choice.
         assert_eq!(
-            song_span(0, 3 * minute, (-2_000_000, 3 * minute + 5_000_000)),
+            song_span(0, 3 * minute, (-2_000_000, 3 * minute + 5_000_000), false),
             None
+        );
+        // Times set in the link dialog cut even a long part of the video.
+        assert_eq!(
+            song_span(minute, 9 * minute, (-2_000_000, 10 * minute), true),
+            Some((minute - SONG_MARGIN_MICROS, 9 * minute + SONG_MARGIN_MICROS))
         );
         // The margin stays inside the video.
         assert_eq!(
-            song_span(2_000_000, 4 * minute, (-2_000_000, 60 * minute)),
+            song_span(2_000_000, 4 * minute, (-2_000_000, 60 * minute), false),
             Some((-2_000_000, 4 * minute + SONG_MARGIN_MICROS))
         );
     }

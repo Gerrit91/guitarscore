@@ -42,6 +42,12 @@ pub(super) struct VideoView {
     link_problem: Option<String>,
     /// The field was given the keys (once, when the dialog opened).
     link_focused: bool,
+    /// The dialog's start and end fields, and whether they were typed in (then a new link
+    /// no longer fills them), with the link text they were last filled from.
+    link_start: String,
+    link_end: String,
+    link_times_typed: bool,
+    link_times_from: String,
     /// The clock coupling.
     follow: Follow,
     /// The player: the page's (browser) or the Video window's program (desktop).
@@ -74,36 +80,90 @@ pub(super) fn video_id(text: &str) -> Option<String> {
     None
 }
 
-/// Where in the video the link starts, in microseconds: its `t=` or `start=` (`t=1234`,
-/// `t=1234s`, `t=20m34s`, `t=1h2m3s`), as YouTube's "Share at" links carry it. A live
-/// concert's video starts the song there.
-pub(super) fn video_start(text: &str) -> Option<i64> {
+/// A time as written: `1234`, `1234s`, `20m34s`, `1h2m3s` (YouTube's links) or `20:34`,
+/// `1:02:03` (as typed), in whole seconds; `None` for anything else.
+fn parse_time(value: &str) -> Option<i64> {
+    let value = value.trim();
+    if value.is_empty() {
+        return None;
+    }
+    let seconds = if value.contains(':') {
+        let mut seconds = 0_i64;
+        for (index, part) in value.split(':').enumerate() {
+            if index > 2 || part.is_empty() || !part.bytes().all(|byte| byte.is_ascii_digit()) {
+                return None;
+            }
+            seconds = seconds.checked_mul(60)?.checked_add(part.parse().ok()?)?;
+        }
+        seconds
+    } else {
+        let mut seconds = 0_i64;
+        let mut number = String::new();
+        for c in value.chars() {
+            if c.is_ascii_digit() {
+                number.push(c);
+                continue;
+            }
+            let unit = match c {
+                'h' => 3600,
+                'm' => 60,
+                's' => 1,
+                _ => return None,
+            };
+            seconds = seconds.checked_add(number.parse::<i64>().ok()?.checked_mul(unit)?)?;
+            number.clear();
+        }
+        if !number.is_empty() {
+            seconds = seconds.checked_add(number.parse::<i64>().ok()?)?;
+        }
+        seconds
+    };
+    // Inside the longest media a song may link (a day).
+    (0..86_400).contains(&seconds).then_some(seconds)
+}
+
+/// The time a link names with one of `names` (`t=`, `start=`, `end=`), in microseconds.
+fn link_time(text: &str, names: &[&str]) -> Option<i64> {
     let query = text.trim().split_once(['?', '#']).map(|(_, rest)| rest)?;
     let value = query.split(['&', '?', '#']).find_map(|pair| {
-        pair.strip_prefix("t=")
-            .or_else(|| pair.strip_prefix("start="))
+        let (name, value) = pair.split_once('=')?;
+        names.contains(&name).then_some(value)
     })?;
-    let mut seconds = 0_i64;
-    let mut number = String::new();
-    for c in value.chars() {
-        if c.is_ascii_digit() {
-            number.push(c);
-            continue;
-        }
-        let unit = match c {
-            'h' => 3600,
-            'm' => 60,
-            's' => 1,
-            _ => return None,
-        };
-        seconds = seconds.checked_add(number.parse::<i64>().ok()?.checked_mul(unit)?)?;
-        number.clear();
+    parse_time(value)
+        .filter(|seconds| *seconds > 0)
+        .map(|seconds| seconds * 1_000_000)
+}
+
+/// Where in the video the link starts, in microseconds: its `t=` or `start=`, as YouTube's
+/// "Share › Start at" links carry it. A live concert's video starts the song there.
+pub(super) fn video_start(text: &str) -> Option<i64> {
+    link_time(text, &["t", "start"])
+}
+
+/// Where in the video the link ends (an embed link's `end=`).
+pub(super) fn video_end(text: &str) -> Option<i64> {
+    link_time(text, &["end"])
+}
+
+/// A time in the video for the dialog's fields: `m:ss`, or `h:mm:ss` from an hour on.
+fn time_text(micros: i64) -> String {
+    let seconds = micros / 1_000_000;
+    let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
+    if hours > 0 {
+        format!("{hours}:{minutes:02}:{seconds:02}")
+    } else {
+        format!("{minutes}:{seconds:02}")
     }
-    if !number.is_empty() {
-        seconds = seconds.checked_add(number.parse::<i64>().ok()?)?;
+}
+
+/// A field's time: empty is none; otherwise it must read.
+fn field_time(text: &str) -> Result<Option<i64>, ()> {
+    if text.trim().is_empty() {
+        return Ok(None);
     }
-    // Inside the longest media a song may link (a day).
-    (seconds > 0 && seconds < 86_400).then(|| seconds * 1_000_000)
+    parse_time(text)
+        .map(|seconds| Some(seconds * 1_000_000))
+        .ok_or(())
 }
 
 impl GuitarScoreApp {
@@ -112,7 +172,9 @@ impl GuitarScoreApp {
         let tab = self.tabs.get(self.active)?;
         let state = MediaState::of_song(tab.document.song())?;
         match &state.source {
-            Some(MediaSource::YouTube { video }) if state.enabled => Some((video.clone(), state)),
+            Some(MediaSource::YouTube { video, .. }) if state.enabled => {
+                Some((video.clone(), state))
+            }
             _ => None,
         }
     }
@@ -126,22 +188,43 @@ impl GuitarScoreApp {
     }
 
     /// Opens the dialog that asks for the video's link.
+    /// A linked video comes back with its link and times, to change them.
     pub(super) fn ask_for_video(&mut self) {
-        if self.document().is_some() {
-            self.video.link_text = Some(String::new());
-            self.video.link_problem = None;
-            self.video.link_focused = false;
-        }
+        let Some(document) = self.document() else {
+            return;
+        };
+        let linked = MediaState::of_song(document.song()).and_then(|state| state.source);
+        let view = &mut self.video;
+        view.link_problem = None;
+        view.link_focused = false;
+        view.link_times_typed = false;
+        view.link_start.clear();
+        view.link_end.clear();
+        let text = match linked {
+            Some(MediaSource::YouTube { video, start, end }) => {
+                view.link_start = start.map(time_text).unwrap_or_default();
+                view.link_end = end.map(time_text).unwrap_or_default();
+                view.link_times_typed = true;
+                format!("https://youtu.be/{video}")
+            }
+            _ => String::new(),
+        };
+        view.link_times_from = text.clone();
+        view.link_text = Some(text);
     }
 
     /// Links the video `id` to the open song (one undo step), keeping its sync points, and
     /// shows it.
-    fn link_video(&mut self, id: String, start: Option<i64>) {
+    fn link_video(&mut self, id: String, (start, end): (Option<i64>, Option<i64>)) {
         let Some(tab) = self.tabs.get(self.active) else {
             return;
         };
         let mut state = MediaState::of_song(tab.document.song()).unwrap_or_default();
-        state.source = Some(MediaSource::YouTube { video: id });
+        state.source = Some(MediaSource::YouTube {
+            video: id,
+            start,
+            end,
+        });
         // A link into the video (a live concert's song): the song's first bar is there,
         // unless the song is synced already.
         if let Some(start) = start
@@ -173,7 +256,7 @@ impl GuitarScoreApp {
         let title = "Link a YouTube Video";
         let mut close = false;
         let mut link = false;
-        let mut pos = Some(style::centered_window_pos(ctx, vec2(440.0, 160.0)));
+        let mut pos = Some(style::centered_window_pos(ctx, vec2(440.0, 200.0)));
         egui::Window::new(title)
             .title_bar(false)
             .collapsible(false)
@@ -190,9 +273,7 @@ impl GuitarScoreApp {
                         ui.set_width(420.0);
                         ui.label(
                             "Paste the video's link. The song keeps it with its sync points, \
-                             so it plays along with the same video wherever it is opened. A \
-                             link that starts at a time (YouTube's Share › Start at, for one \
-                             song of a concert) puts the song's first bar there.",
+                             so it plays along with the same video wherever it is opened.",
                         );
                         ui.add_space(6.0);
                         let field = ui.add(
@@ -210,6 +291,50 @@ impl GuitarScoreApp {
                         {
                             link = true;
                         }
+                        // A new link fills the times from its own (`t=`, `end=`) until they
+                        // are typed in.
+                        let view = &mut self.video;
+                        if !view.link_times_typed && text != view.link_times_from {
+                            view.link_start = video_start(&text).map(time_text).unwrap_or_default();
+                            view.link_end = video_end(&text).map(time_text).unwrap_or_default();
+                            view.link_times_from.clone_from(&text);
+                        }
+                        ui.add_space(6.0);
+                        ui.horizontal(|ui| {
+                            for (label, value, tip) in [
+                                (
+                                    "Song starts at",
+                                    &mut view.link_start,
+                                    "Where the song starts in the video (m:ss or h:mm:ss): for \
+                                     one song of a concert's video. Its first bar is pinned \
+                                     there while the song has no sync points; the strip shows \
+                                     from there. Empty: the video's start",
+                                ),
+                                (
+                                    "ends at",
+                                    &mut view.link_end,
+                                    "Where the song ends in the video; the strip shows up to \
+                                     there. Empty: where the song's last bar ends",
+                                ),
+                            ] {
+                                ui.label(label);
+                                let field = ui
+                                    .add(
+                                        egui::TextEdit::singleline(value)
+                                            .hint_text("0:00")
+                                            .desired_width(64.0),
+                                    )
+                                    .on_hover_text(tip);
+                                if field.changed() {
+                                    view.link_times_typed = true;
+                                }
+                                if field.has_focus()
+                                    && ui.input(|input| input.key_pressed(egui::Key::Enter))
+                                {
+                                    link = true;
+                                }
+                            }
+                        });
                         if let Some(problem) = &self.video.link_problem {
                             ui.colored_label(ui.visuals().error_fg_color, problem);
                         }
@@ -246,13 +371,25 @@ impl GuitarScoreApp {
             close = true;
         }
         if link {
-            match video_id(&text) {
-                Some(id) => {
-                    self.link_video(id, video_start(&text));
-                    return;
-                }
-                None => {
+            let times = (
+                field_time(&self.video.link_start),
+                field_time(&self.video.link_end),
+            );
+            match (video_id(&text), times) {
+                (None, _) => {
                     self.video.link_problem = Some("That is not a YouTube video link.".to_owned());
+                }
+                (Some(_), (Err(()), _) | (_, Err(()))) => {
+                    self.video.link_problem =
+                        Some("A time reads as m:ss or h:mm:ss (or is left empty).".to_owned());
+                }
+                (Some(_), (Ok(Some(start)), Ok(Some(end)))) if end <= start => {
+                    self.video.link_problem =
+                        Some("The song has to end after it starts.".to_owned());
+                }
+                (Some(id), (Ok(start), Ok(end))) => {
+                    self.link_video(id, (start, end));
+                    return;
                 }
             }
         }
@@ -946,6 +1083,30 @@ impl GuitarScoreApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn typed_times_and_their_text() {
+        for (text, seconds) in [
+            ("20:34", 1234),
+            ("1:02:03", 3723),
+            ("95", 95),
+            ("1m35s", 95),
+            ("0:00", 0),
+        ] {
+            assert_eq!(parse_time(text), Some(seconds), "{text}");
+        }
+        for text in ["", "1:", ":30", "1:2:3:4", "abc", "-5", "99999999"] {
+            assert_eq!(parse_time(text), None, "{text}");
+        }
+        assert_eq!(time_text(95_000_000), "1:35");
+        assert_eq!(time_text(3_723_000_000), "1:02:03");
+        assert_eq!(field_time(""), Ok(None));
+        assert_eq!(field_time("x"), Err(()));
+        assert_eq!(
+            video_end("https://www.youtube.com/embed/aB3_dE5-gH7?start=60&end=300"),
+            Some(300_000_000)
+        );
+    }
 
     #[test]
     fn a_links_start_time_is_read_in_every_spelling() {
