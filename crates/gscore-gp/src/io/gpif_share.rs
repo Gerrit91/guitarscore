@@ -170,10 +170,10 @@ fn expand(root: &mut Node, parents: (&str, &str), children: &str, list: List) {
 
 /// One XML element, enough for GPIF (no namespaces or comments in our own output).
 #[derive(Clone)]
-struct Node {
-    name: String,
-    attrs: Vec<(String, String)>,
-    children: Vec<Child>,
+pub(crate) struct Node {
+    pub(crate) name: String,
+    pub(crate) attrs: Vec<(String, String)>,
+    pub(crate) children: Vec<Child>,
     /// The start tag's text between `<` and `>` (or `/>`) as written, kept while the
     /// attributes are unchanged: the pass changes nothing it does not share (`<Effect />`
     /// stays so, as Guitar Pro wrote it).
@@ -184,13 +184,13 @@ struct Node {
 
 /// A child: an element or its escaped text.
 #[derive(Clone)]
-enum Child {
+pub(crate) enum Child {
     Node(Node),
     Text(String),
 }
 
 /// Parses our own GPIF output into [`Node`]s, preserving escaped text and attributes.
-fn parse_xml(xml: &str) -> Result<Node, GpError> {
+pub(crate) fn parse_xml(xml: &str) -> Result<Node, GpError> {
     let mut reader = Reader::from_str(xml);
     reader.config_mut().trim_text(false);
     let mut stack: Vec<Node> = Vec::new();

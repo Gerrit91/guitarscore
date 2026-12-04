@@ -101,8 +101,12 @@ impl SongTrackOps for Song {
                 track.strings.push((i.saturating_add(1), i_tuning));
             }
         }
-        track.port = clamp_u8(read_int(data, seek)?);
+        // GuitarScore fix: GP3-5 count ports from 1; the model from 0, as GP7 does.
+        track.port = clamp_u8(read_int(data, seek)?.saturating_sub(1));
         let index = self.read_channel(data, seek)?;
+        // GuitarScore fix: the track plays on the channel the file names (every track was
+        // read onto the first channel, with its program).
+        track.channel_index = index;
         if item(&self.channels, index, "MIDI channel")?.channel == 9 {
             track.percussion_track = true;
         }
@@ -186,9 +190,13 @@ impl SongTrackOps for Song {
                     .push((i.saturating_add(1), tuning.to_i8_gp("string tuning")?));
             }
         }
-        track.port = clamp_u8(read_int(data, seek)?);
-        self.read_channel(data, seek)?;
-        if item(&self.channels, number, "MIDI channel")?.channel == 9 {
+        // GuitarScore fix: GP3-5 count ports from 1; the model from 0, as GP7 does.
+        track.port = clamp_u8(read_int(data, seek)?.saturating_sub(1));
+        // GuitarScore fix: the track plays on the channel the file names, and is a drum
+        // track by that channel (the track's number was taken for the channel).
+        let index = self.read_channel(data, seek)?;
+        track.channel_index = index;
+        if item(&self.channels, index, "MIDI channel")?.channel == 9 {
             track.percussion_track = true;
         }
         track.fret_count = clamp_u8(read_int(data, seek)?);
@@ -309,7 +317,7 @@ impl Song {
             let tuning = track.strings.get(i).map_or(0, |string| string.1);
             write_i32(data, i32::from(tuning));
         }
-        write_i32(data, i32::from(track.port));
+        write_i32(data, i32::from(track.port).saturating_add(1));
         let channel = item(&self.channels, track.channel_index, "MIDI channel")?;
         write_i32(data, i32::from(channel.channel).saturating_add(1));
         write_i32(data, i32::from(channel.effect_channel).saturating_add(1));

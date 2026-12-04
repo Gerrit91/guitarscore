@@ -61,3 +61,34 @@ refused both shared files. The likely cause, ids with gaps, is fixed (c3a85cf6; 
 Pro's own files number 0, 1, 2, …). `~/Dropbox/guitarscore-gp-check` holds
 `1-multi_staff-unshared.gp` (control) and `2-multi_staff-shared-dense-ids.gp`. File 2 opened (2026-12-04), so the dense ids are right;
 turn sharing on again in `gpx/write.rs` (and restore the size test).
+
+## What other projects do (read 2026-12-04)
+
+Before guessing a GP7 detail, look at how these write it (facts only: alphaTab is MPL-2.0,
+oxiguitar and TabForge are GPL-3.0, our crates MIT, so no code is copied):
+
+- **alphaTab** (`packages/alphatab/src/exporter/GpifWriter.ts`, `GpifSoundMapper.ts`,
+  `importer/Gp3To5Importer.ts`): writes GP7 from any song. A track without a GP7 sound
+  gets `<Sound>` with path `Midi/<program>`, role Factory, a `Sound` automation at bar 0
+  and `AudioEngineState` MIDI. Drum notes: `InstrumentArticulation`, pitch C at octave
+  −1. Drum staff tuning six zeros, `FretCount` always 24. GP3-5 port and channel count
+  from 1. GP3-5 tuplets: 3→2, 5-7→4, 9-13→8 (the same as ours).
+- **oxiguitar-guitarpro** (Rust, `crates/oxiguitar-formats/src/gpif/write/`): checked in
+  Guitar Pro 7.6 (October 2026). "every track has a sound from Guitar Pro's library
+  (without one Guitar Pro 7.6 crashed on a voice track)"; a table from General MIDI
+  program to Guitar Pro's RSE sound paths (`docs/formats/guitar-pro-sounds.md` there);
+  drums on channel 9, port 0; Guitar Pro's 95-articulation drum kit (as ours);
+  `FretCount` kept in 1..36; octave = MIDI ÷ 12 (as ours).
+- **TabForge** (C#): exports GP7 through alphaTab's writer, then patches it.
+- **TuxGuitar** (on disk) and **pyguitarpro**: GP3-5 readers and writers, useful for the
+  binary formats.
+
+Taken over so far: a sound for every track (alphaTab's MIDI sound), the instrument type
+by General MIDI program, fret counts in Guitar Pro's range, GP3-5 port counted from 1,
+and the GP3-5 reader's channel (it put every track on the first channel). Not yet: RSE
+sounds by program (oxiguitar's table) instead of MIDI sounds; Guitar Pro itself wrote the
+11-tuplet of `advanced_ornaments` as 11:4, alphaTab, oxiguitar and we read it as 11:8.
+
+`gscore_gp::guitar_pro_problems` checks a written `score.gpif` for everything known to
+make Guitar Pro 7 show empty bars or crash; `GSCORE_GP_CHECK_DIR=<folder> cargo test
+--release -p gscore-gp a_folder_of_songs -- --ignored --nocapture` runs it on a folder.

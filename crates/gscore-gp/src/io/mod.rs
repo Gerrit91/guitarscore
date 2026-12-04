@@ -5,6 +5,7 @@
 mod archive;
 pub(crate) mod error;
 pub(crate) mod gpif;
+pub(crate) mod gpif_check;
 pub(crate) mod gpif_export;
 pub(crate) mod gpif_import;
 pub(crate) mod gpif_share;

@@ -67,6 +67,8 @@ pub struct Track {
     pub percussion_track: bool,
     pub twelve_stringed_guitar_track: bool,
     pub banjo_track: bool,
+    /// The MIDI port, counted from 0 as GP6/GP7 count it (GP3-5 files count from 1; their
+    /// reader and writer convert).
     pub port: u8,
     pub fret_count: u8,
     /// GuitarScore addition: the parts of this track's first staff that GuitarScore does
@@ -304,7 +306,7 @@ impl Default for Track {
             staff_kept: StaffKept::default(),
             gpif_diagram_ids: Vec::new(),
             color: 0xff0000,
-            port: 1,
+            port: 0,
             indicate_tuning: false,
             use_rse: false,
             rse: TrackRse::default(),

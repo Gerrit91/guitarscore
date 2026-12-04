@@ -36,8 +36,8 @@ pub(super) struct Instrument {
 impl Instrument {
     /// The instrument set of `track`: the file's own while the track keeps its instrument
     /// type, otherwise Guitar Pro's for that type.
-    pub(super) fn of(track: &Track) -> Self {
-        let kind = instrument_type(track);
+    pub(super) fn of(track: &Track, program: i32) -> Self {
+        let kind = instrument_type(track, program);
         let set_xml = track
             .gpif_instrument_set
             .as_ref()
@@ -223,13 +223,25 @@ fn spell(pitch: i32, flats: bool) -> SpelledPitch {
 }
 
 /// The track's GP7 instrument type: as read, a drum kit for a percussion track, and for a
-/// string track from another format a bass when its highest string is low.
-fn instrument_type(track: &Track) -> String {
+/// track from another format by its General MIDI program (as alphaTab and oxiguitar pick
+/// it), or by its strings when the program is not a guitar's or a bass's.
+fn instrument_type(track: &Track, program: i32) -> String {
     if let Some(kind) = &track.instrument_type {
         return kind.clone();
     }
     if track.percussion_track {
         return "drumKit".to_owned();
+    }
+    let by_program = match program {
+        24 => Some("nylonGuitar"),
+        25 => Some("steelGuitar"),
+        26..=31 => Some("electricGuitar"),
+        32 => Some("acousticBass"),
+        33..=39 => Some("electricBass"),
+        _ => None,
+    };
+    if let Some(kind) = by_program {
+        return kind.to_owned();
     }
     let highest = track.strings.iter().map(|(_, pitch)| *pitch).max();
     // A bass's highest string is G2 (43), a six-string bass's C3 (48); a guitar's is far
@@ -339,7 +351,7 @@ mod tests {
             percussion_track: true,
             ..Default::default()
         };
-        let kit = Instrument::of(&track);
+        let kit = Instrument::of(&track, 0);
         assert!(kit.articulations.len() > 50);
         let mut hi_hat = Note {
             value: 42,
@@ -435,7 +447,7 @@ mod tests {
             strings: vec![(1, 64), (2, 59), (3, 55), (4, 50), (5, 45), (6, 40)],
             ..Default::default()
         };
-        let set = Instrument::of(&guitar).set_xml;
+        let set = Instrument::of(&guitar, 0).set_xml;
         assert!(set.contains("<Type>electricGuitar</Type>"), "{set}");
         assert!(set.contains("<Name>Electric Guitar</Name>"), "{set}");
         let bass = Track {
@@ -443,7 +455,7 @@ mod tests {
             ..Default::default()
         };
         assert!(
-            Instrument::of(&bass)
+            Instrument::of(&bass, 0)
                 .set_xml
                 .contains("<Type>electricBass</Type>")
         );
