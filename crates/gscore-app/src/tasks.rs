@@ -1244,11 +1244,6 @@ impl Tasks {
         })
     }
 
-    /// The browser has no plugin folders.
-    #[cfg(target_arch = "wasm32")]
-    pub(crate) fn pick_plugin_folder(&mut self, _ctx: &egui::Context) -> Result<(), String> {
-        Err("plugins are not available in the browser build".to_owned())
-    }
 
     /// Writes one WAV per track and one per mixer bus of `song` into `folder`, named
     /// `<base> - <track>.wav` and `<base> - <bus>.wav`, as `audio` says, in the background.

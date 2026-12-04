@@ -63,7 +63,8 @@ impl GuitarScoreApp {
     }
 
     /// Whether the first-start question about updates is still to be answered in this run
-    /// (other first-start questions wait for it).
+    /// (other first-start questions wait for it; the desktop menu's).
+    #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn update_question_pending(&self) -> bool {
         self.updates.automatic && self.settings.check_for_updates.is_none() && !self.updates.asked
     }

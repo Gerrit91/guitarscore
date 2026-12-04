@@ -53,8 +53,10 @@ impl Owner {
     }
 }
 
-/// Something asked of the plugin thread: not there yet, there, or why not.
+/// Something asked of the plugin thread: not there yet, there, or why not (the browser
+/// has no plugins: only why not).
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub(crate) enum Found<T> {
     Waiting,
     Ready(T),
