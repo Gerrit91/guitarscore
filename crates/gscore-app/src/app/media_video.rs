@@ -3,20 +3,25 @@
 //! video for anyone who opens it.
 //!
 //! In the browser the video plays in YouTube's own embedded player (`web/youtube.js`), in
-//! a floating Video window that can be moved, resized and hidden; the score follows the
-//! video's clock. Play, Pause, a loop and a click in the score move the video along; the
-//! player's own controls move the score; while the video does not play (an ad, buffering)
-//! the score waits. The desktop app has no player for it yet: there the strip says so.
+//! a floating Video window that can be moved, resized and hidden; in the desktop app in a
+//! window of its own, the `gscore-video` program (the system's webview). The score follows
+//! the video's clock. Play, Pause, a loop and a click in the score move the video along;
+//! the player's own controls move the score; while the video does not play (an ad,
+//! buffering) the score waits.
 
-use egui::{Color32, Margin, Pos2, Rect, RichText, Vec2, pos2, vec2};
+#[cfg(target_arch = "wasm32")]
+use egui::{Color32, Pos2, Rect, Vec2, pos2};
+use egui::{Margin, RichText, vec2};
 use gscore_edit::Command;
 
 use super::GuitarScoreApp;
 use super::media::{MediaSource, MediaState};
 use super::style;
 
+#[cfg(target_arch = "wasm32")]
 /// The Video window's first size (its picture, 16:9, under the title bar).
 const FIRST_SIZE: Vec2 = vec2(480.0, 270.0);
+#[cfg(target_arch = "wasm32")]
 /// The smallest picture.
 const MIN_SIZE: Vec2 = vec2(240.0, 135.0);
 
@@ -24,8 +29,10 @@ const MIN_SIZE: Vec2 = vec2(240.0, 135.0);
 #[derive(Debug, Default)]
 pub(super) struct VideoView {
     /// The window's top left corner (set once it is first shown).
+    #[cfg(target_arch = "wasm32")]
     pos: Option<Pos2>,
     /// The picture's size, as dragged.
+    #[cfg(target_arch = "wasm32")]
     size: Option<Vec2>,
     /// The window was closed: the strip's button shows it again.
     pub(super) hidden: bool,
@@ -35,9 +42,10 @@ pub(super) struct VideoView {
     link_problem: Option<String>,
     /// The field was given the keys (once, when the dialog opened).
     link_focused: bool,
-    /// The clock coupling (browser).
-    #[cfg(target_arch = "wasm32")]
-    follow: browser::Follow,
+    /// The clock coupling.
+    follow: Follow,
+    /// The player: the page's (browser) or the Video window's program (desktop).
+    player: player::Player,
 }
 
 /// The YouTube video id in `text`: a watch, short, embed or youtu.be link, or the bare id.
@@ -160,10 +168,13 @@ impl GuitarScoreApp {
                         }
                         ui.add_space(4.0);
                         ui.label(
-                            RichText::new(
+                            RichText::new(if cfg!(target_arch = "wasm32") {
                                 "YouTube plays the video in its own player, ads included \
-                                 (none with YouTube Premium in this browser).",
-                            )
+                                     (none with YouTube Premium in this browser)."
+                            } else {
+                                "YouTube plays the video in its own player, ads included \
+                                     (none with YouTube Premium: File › Sign In to YouTube…)."
+                            })
                             .weak()
                             .small(),
                         );
@@ -205,34 +216,51 @@ impl GuitarScoreApp {
     /// The floating Video window and the score following the video, once a frame (after
     /// the other windows).
     pub(super) fn show_video(&mut self, ctx: &egui::Context) {
-        let linked = self.linked_video();
-        #[cfg(not(target_arch = "wasm32"))]
-        let _ = (linked, ctx);
+        let Some((id, state)) = self.linked_video() else {
+            self.video.player.remove();
+            self.video.follow = Follow::default();
+            return;
+        };
+        // The player changes outside egui (its time, an ad, its own buttons): look again
+        // ten times a second.
+        ctx.request_repaint_after(std::time::Duration::from_millis(100));
         #[cfg(target_arch = "wasm32")]
         {
-            let Some((id, state)) = linked else {
-                browser::remove();
-                self.video.follow = browser::Follow::default();
-                return;
-            };
-            // The player changes outside egui (its time, an ad, its own buttons): look again
-            // ten times a second.
-            ctx.request_repaint_after(std::time::Duration::from_millis(100));
             let picture = if self.video.hidden {
                 None
             } else {
                 self.video_window(ctx)
             };
             match picture {
-                Some(rect) => browser::show(&id, rect, ctx.zoom_factor()),
-                None => browser::hide(),
+                Some(rect) => self.video.player.show(&id, rect, ctx.zoom_factor()),
+                None => self.video.player.hide(),
             }
-            self.follow_video(ctx, &state);
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            // The desktop's Video window is a window of its own, with its own close button.
+            if self.video.player.take_closed() {
+                self.video.hidden = true;
+            }
+            if self.video.hidden {
+                self.video.player.hide();
+            } else {
+                self.video.player.show(&id);
+            }
+        }
+        self.follow_video(ctx, &state);
+    }
+
+    /// Opens YouTube's own page in the Video window, to sign in there (with YouTube
+    /// Premium the videos play without ads).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn sign_in_to_youtube(&mut self) {
+        self.video.hidden = false;
+        self.video.player.sign_in();
     }
 
     /// The window around the picture; returns where the picture goes (none: closed now).
-    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    #[cfg(target_arch = "wasm32")]
     fn video_window(&mut self, ctx: &egui::Context) -> Option<Rect> {
         let size = self.video.size.unwrap_or(FIRST_SIZE);
         let screen = ctx.content_rect();
@@ -273,18 +301,14 @@ impl GuitarScoreApp {
     }
 }
 
-#[cfg(target_arch = "wasm32")]
-mod browser {
-    //! The page's player (`globalThis.guitarscoreVideo`, `web/youtube.js`) and the score
-    //! following its clock.
-
-    use egui::Rect;
+/// The score following the video's clock (the browser's player and the desktop's
+/// `gscore-video` window alike).
+mod follow {
     use gscore_play::PlayState;
-    use js_sys::{Array, Function, Reflect};
-    use wasm_bindgen::{JsCast, JsValue};
 
     use super::super::GuitarScoreApp;
     use super::super::media::MediaState;
+    use super::player;
 
     /// The score is moved to the video when they are further apart than this.
     const DRIFT_MICROS: i64 = 120_000;
@@ -299,18 +323,19 @@ mod browser {
     const ARRIVED_MICROS: i64 = 1_000_000;
 
     /// What the player says.
-    struct Status {
-        ready: bool,
-        state: String,
-        micros: i64,
-        duration_micros: i64,
-        error: String,
-        rate: f32,
+    #[derive(Debug, Clone, Default)]
+    pub(in super::super) struct Status {
+        pub(super) ready: bool,
+        pub(super) state: String,
+        pub(super) micros: i64,
+        pub(super) duration_micros: i64,
+        pub(super) error: String,
+        pub(super) rate: f32,
     }
 
     /// The coupling's memory between frames.
     #[derive(Debug, Default)]
-    pub(super) struct Follow {
+    pub(in super::super) struct Follow {
         /// The score's media time and the egui time at the last frame.
         last: Option<(i64, f64)>,
         /// The score's state at the last frame.
@@ -332,72 +357,11 @@ mod browser {
         reported: String,
     }
 
-    fn player() -> Option<JsValue> {
-        let video = Reflect::get(&js_sys::global(), &"guitarscoreVideo".into()).ok()?;
-        video.is_object().then_some(video)
-    }
-
-    fn call(name: &str, args: &[JsValue]) -> Option<JsValue> {
-        let video = player()?;
-        let function = Reflect::get(&video, &name.into())
-            .ok()?
-            .dyn_into::<Function>()
-            .ok()?;
-        let args: Array = args.iter().collect();
-        function.apply(&video, &args).ok()
-    }
-
-    pub(super) fn show(id: &str, rect: Rect, zoom: f32) {
-        let css = |value: f32| JsValue::from_f64(f64::from(value * zoom));
-        let _ = call(
-            "show",
-            &[
-                JsValue::from_str(id),
-                css(rect.left()),
-                css(rect.top()),
-                css(rect.width()),
-                css(rect.height()),
-            ],
-        );
-    }
-
-    pub(super) fn hide() {
-        let _ = call("hide", &[]);
-    }
-
-    pub(super) fn remove() {
-        let _ = call("remove", &[]);
-    }
-
-    fn status() -> Status {
-        let fields = call("status", &[])
-            .map(|value| Array::from(&value))
-            .unwrap_or_default();
-        let number = |index: u32| fields.get(index).as_f64().unwrap_or(0.0);
-        Status {
-            ready: fields.get(0).as_bool().unwrap_or(false),
-            state: fields.get(1).as_string().unwrap_or_default(),
-            micros: (number(2) * 1e6) as i64,
-            duration_micros: (number(3) * 1e6) as i64,
-            error: fields.get(4).as_string().unwrap_or_default(),
-            rate: number(5) as f32,
-        }
-    }
-
-    /// A line in the browser's console (the waits for the video, for counting ads).
-    fn log(text: &str) {
-        web_sys::console::log_1(&JsValue::from_str(&format!("GuitarScore: {text}")));
-    }
-
-    fn seek(micros: i64) {
-        let _ = call("seek", &[JsValue::from_f64(micros.max(0) as f64 / 1e6)]);
-    }
-
     impl GuitarScoreApp {
         /// The score and the video kept together: see the module's top.
         pub(super) fn follow_video(&mut self, ctx: &egui::Context, state: &MediaState) {
             let now = ctx.input(|input| input.time);
-            let status = status();
+            let status = self.video.player.status();
             if !status.error.is_empty() && status.error != self.video.follow.reported {
                 self.video.follow.reported = status.error.clone();
                 self.notice = Some(format!("The video does not play: {}.", status.error));
@@ -411,9 +375,9 @@ mod browser {
             } else {
                 f64::from(state.volume) * 100.0
             };
-            let _ = call("volume", &[JsValue::from_f64(volume)]);
+            self.video.player.call("volume", &[volume]);
             let speed = self.playback.speed();
-            let _ = call("rate", &[JsValue::from_f64(f64::from(speed))]);
+            self.video.player.call("rate", &[f64::from(speed)]);
             if !status.ready {
                 return;
             }
@@ -453,11 +417,11 @@ mod browser {
                     if (started && !follow.held) || jumped {
                         // Play pressed in the app, a loop or a click: the video goes where
                         // the score is, and the score waits until it is heard from there.
-                        seek(score);
+                        self.video.player.seek(score);
                         follow.moved_at = now;
                         follow.held = true;
                         follow.start_at = Some(score);
-                        let _ = call("play", &[]);
+                        self.video.player.call("play", &[]);
                         let _ = self.playback.play_pause(&song, None);
                         return;
                     }
@@ -465,7 +429,7 @@ mod browser {
                         // Play pressed again while waiting: the video is asked again.
                         follow.held = false;
                         follow.start_at = None;
-                        let _ = call("play", &[]);
+                        self.video.player.call("play", &[]);
                         return;
                     }
                     if score < 0 {
@@ -478,7 +442,7 @@ mod browser {
                             follow.held = true;
                             follow.start_at = None;
                             follow.held_at = now;
-                            log(&format!(
+                            player::log(&format!(
                                 "the score waits for the video (it is {}, at {:.1} s)",
                                 status.state,
                                 status.micros as f64 / 1e6
@@ -506,7 +470,7 @@ mod browser {
                             .is_none_or(|at| (status.micros - at).abs() < ARRIVED_MICROS);
                         if video_plays && arrived {
                             if follow.start_at.take().is_none() {
-                                log(&format!(
+                                player::log(&format!(
                                     "the video plays again after {:.1} s",
                                     now - follow.held_at
                                 ));
@@ -525,12 +489,12 @@ mod browser {
                     }
                     if video_plays {
                         // The app paused or stopped: so does the video.
-                        let _ = call("pause", &[]);
+                        self.video.player.call("pause", &[]);
                     }
                     // Paused, the video shows where a click put the score (stopped, the
                     // position reads the song's start: Play sends the video along).
                     if jumped && app_state == PlayState::Paused {
-                        seek(score);
+                        self.video.player.seek(score);
                         follow.moved_at = now;
                     }
                 }
@@ -539,13 +503,394 @@ mod browser {
     }
 }
 
+use follow::{Follow, Status};
+
+#[cfg(target_arch = "wasm32")]
+mod player {
+    //! The page's player (`globalThis.guitarscoreVideo`, `web/youtube.js`), in an element
+    //! laid over the app's canvas where the floating Video window has its room.
+
+    use egui::Rect;
+    use js_sys::{Array, Function, Reflect};
+    use wasm_bindgen::{JsCast, JsValue};
+
+    use super::Status;
+
+    /// The page's player (it keeps its own state).
+    #[derive(Debug, Default)]
+    pub(in super::super) struct Player;
+
+    fn page_player() -> Option<JsValue> {
+        let video = Reflect::get(&js_sys::global(), &"guitarscoreVideo".into()).ok()?;
+        video.is_object().then_some(video)
+    }
+
+    fn js_call(name: &str, args: &[JsValue]) -> Option<JsValue> {
+        let video = page_player()?;
+        let function = Reflect::get(&video, &name.into())
+            .ok()?
+            .dyn_into::<Function>()
+            .ok()?;
+        let args: Array = args.iter().collect();
+        function.apply(&video, &args).ok()
+    }
+
+    impl Player {
+        /// Shows video `id` where `rect` is (in egui points, `zoom` to CSS pixels).
+        pub(in super::super) fn show(&mut self, id: &str, rect: Rect, zoom: f32) {
+            let css = |value: f32| JsValue::from_f64(f64::from(value * zoom));
+            let _ = js_call(
+                "show",
+                &[
+                    JsValue::from_str(id),
+                    css(rect.left()),
+                    css(rect.top()),
+                    css(rect.width()),
+                    css(rect.height()),
+                ],
+            );
+        }
+
+        pub(in super::super) fn hide(&mut self) {
+            let _ = js_call("hide", &[]);
+        }
+
+        pub(in super::super) fn remove(&mut self) {
+            let _ = js_call("remove", &[]);
+        }
+
+        /// `play`, `pause`, `rate` or `volume` with its numbers.
+        pub(in super::super) fn call(&mut self, name: &str, args: &[f64]) {
+            let args: Vec<JsValue> = args.iter().map(|arg| JsValue::from_f64(*arg)).collect();
+            let _ = js_call(name, &args);
+        }
+
+        /// Moves the video to `micros` into it.
+        pub(in super::super) fn seek(&mut self, micros: i64) {
+            self.call("seek", &[micros.max(0) as f64 / 1e6]);
+        }
+
+        pub(in super::super) fn status(&mut self) -> Status {
+            let fields = js_call("status", &[])
+                .map(|value| Array::from(&value))
+                .unwrap_or_default();
+            let number = |index: u32| fields.get(index).as_f64().unwrap_or(0.0);
+            Status {
+                ready: fields.get(0).as_bool().unwrap_or(false),
+                state: fields.get(1).as_string().unwrap_or_default(),
+                micros: (number(2) * 1e6) as i64,
+                duration_micros: (number(3) * 1e6) as i64,
+                error: fields.get(4).as_string().unwrap_or_default(),
+                rate: number(5) as f32,
+            }
+        }
+    }
+
+    /// A line in the browser's console (the waits for the video, for counting ads).
+    pub(in super::super) fn log(text: &str) {
+        web_sys::console::log_1(&JsValue::from_str(&format!("GuitarScore: {text}")));
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+mod player {
+    //! The desktop's player: the `gscore-video` program beside the app's own, a window with
+    //! the system's webview and YouTube's player in it (see that crate). It is started the
+    //! first time a video is shown and ends with the app.
+
+    use std::io::{BufRead, BufReader, Write};
+    use std::process::{Child, ChildStdin, Command, Stdio};
+    use std::sync::{Arc, Mutex, PoisonError};
+
+    use serde_json::Value;
+
+    use super::Status;
+
+    /// What the program said last.
+    #[derive(Debug, Default)]
+    struct Heard {
+        status: Status,
+        /// Its window's close button was pressed (taken by the app).
+        closed: bool,
+        /// Why it stopped, if it did.
+        stopped: Option<String>,
+    }
+
+    #[derive(Debug)]
+    struct Running {
+        child: Child,
+        input: ChildStdin,
+        heard: Arc<Mutex<Heard>>,
+    }
+
+    impl Drop for Running {
+        fn drop(&mut self) {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+        }
+    }
+
+    /// The program, once started, and what was last asked of it.
+    #[derive(Debug, Default)]
+    pub(in super::super) struct Player {
+        running: Option<Running>,
+        /// Why it could not be started (it is not tried again).
+        failed: Option<String>,
+        /// The video its window shows, while it is shown.
+        shown: Option<String>,
+        /// Its window shows YouTube's own page (to sign in) until it is closed: the video
+        /// is left alone meanwhile.
+        signing_in: bool,
+    }
+
+    /// The program's file: beside the app's.
+    fn program() -> Option<std::path::PathBuf> {
+        let name = format!("gscore-video{}", std::env::consts::EXE_SUFFIX);
+        let path = std::env::current_exe().ok()?.with_file_name(name);
+        path.is_file().then_some(path)
+    }
+
+    impl Player {
+        fn start(&mut self) -> Option<&mut Running> {
+            if self.running.is_none() && self.failed.is_none() {
+                match spawn() {
+                    Ok(running) => self.running = Some(running),
+                    Err(error) => {
+                        log::warn!(target: "gscore_app::video", "{error}");
+                        self.failed = Some(error);
+                    }
+                }
+            }
+            self.running.as_mut()
+        }
+
+        /// One line to the program; a program that stopped is forgotten.
+        fn send(&mut self, call: &Value) {
+            let Some(running) = self.running.as_mut() else {
+                return;
+            };
+            if writeln!(running.input, "{call}")
+                .and_then(|()| running.input.flush())
+                .is_err()
+            {
+                let stopped = running
+                    .heard
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .stopped
+                    .take();
+                self.failed = Some(stopped.unwrap_or_else(|| "the Video window stopped".into()));
+                self.running = None;
+                self.shown = None;
+            }
+        }
+
+        /// Shows the window with video `id`.
+        pub(in super::super) fn show(&mut self, id: &str) {
+            if self.signing_in || self.shown.as_deref() == Some(id) || self.start().is_none() {
+                return;
+            }
+            self.send(&serde_json::json!(["show", id]));
+            self.shown = Some(id.to_owned());
+        }
+
+        pub(in super::super) fn hide(&mut self) {
+            if self.shown.take().is_some() && !self.signing_in {
+                self.send(&serde_json::json!(["hide"]));
+            }
+        }
+
+        pub(in super::super) fn remove(&mut self) {
+            if self.running.is_some() && self.shown.is_some() && !self.signing_in {
+                self.shown = None;
+                self.send(&serde_json::json!(["remove"]));
+            }
+        }
+
+        /// Opens YouTube's own page in the window, to sign in there.
+        pub(in super::super) fn sign_in(&mut self) {
+            if self.start().is_some() {
+                self.shown = None;
+                self.signing_in = true;
+                self.send(&serde_json::json!(["sign_in"]));
+            }
+        }
+
+        /// `play`, `pause`, `rate` or `volume` with its numbers.
+        pub(in super::super) fn call(&mut self, name: &str, args: &[f64]) {
+            let mut call = vec![Value::from(name)];
+            call.extend(args.iter().map(|arg| Value::from(*arg)));
+            self.send(&Value::Array(call));
+        }
+
+        /// Moves the video to `micros` into it.
+        pub(in super::super) fn seek(&mut self, micros: i64) {
+            self.call("seek", &[micros.max(0) as f64 / 1e6]);
+        }
+
+        pub(in super::super) fn status(&mut self) -> Status {
+            match (&self.running, &self.failed) {
+                (Some(running), _) => running
+                    .heard
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .status
+                    .clone(),
+                (None, Some(error)) => Status {
+                    error: error.clone(),
+                    ..Status::default()
+                },
+                (None, None) => Status::default(),
+            }
+        }
+
+        /// Whether the window's close button was pressed since the last call.
+        pub(in super::super) fn take_closed(&mut self) -> bool {
+            let Some(running) = &self.running else {
+                return false;
+            };
+            let closed = std::mem::take(
+                &mut running
+                    .heard
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .closed,
+            );
+            if closed {
+                self.shown = None;
+                self.signing_in = false;
+            }
+            closed
+        }
+    }
+
+    fn spawn() -> Result<Running, String> {
+        let path = program().ok_or_else(|| {
+            "the Video window is not installed (gscore-video is not beside GuitarScore)".to_owned()
+        })?;
+        let mut command = Command::new(&path);
+        // Its cookies (a YouTube sign-in) are kept with the app's settings.
+        if let Some(dir) = gscore_session::default_config_dir() {
+            command.arg("--data").arg(dir.join("video"));
+        }
+        let mut child = command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("the Video window did not start: {e}"))?;
+        let input = child.stdin.take().ok_or("the Video window has no input")?;
+        let output = child
+            .stdout
+            .take()
+            .ok_or("the Video window has no output")?;
+        let heard = Arc::new(Mutex::new(Heard::default()));
+        let listening = Arc::clone(&heard);
+        std::thread::Builder::new()
+            .name("video window".into())
+            .spawn(move || {
+                for line in BufReader::new(output).lines() {
+                    let Ok(line) = line else { break };
+                    let Ok(message) = serde_json::from_str::<Value>(&line) else {
+                        continue;
+                    };
+                    let mut heard = listening.lock().unwrap_or_else(PoisonError::into_inner);
+                    hear(&mut heard, &message);
+                }
+                let mut heard = listening.lock().unwrap_or_else(PoisonError::into_inner);
+                heard.status.ready = false;
+                if heard.stopped.is_none() {
+                    heard.stopped = Some("the Video window stopped".into());
+                }
+                heard.status.error = heard.stopped.clone().unwrap_or_default();
+            })
+            .map_err(|e| format!("the Video window did not start: {e}"))?;
+        log::info!(target: "gscore_app::video", "started {}", path.display());
+        Ok(Running {
+            child,
+            input,
+            heard,
+        })
+    }
+
+    /// Takes one line of the program in.
+    fn hear(heard: &mut Heard, message: &Value) {
+        if let Some(fields) = message.get("status").and_then(Value::as_array) {
+            let number = |index: usize| fields.get(index).and_then(Value::as_f64).unwrap_or(0.0);
+            let text = |index: usize| {
+                fields
+                    .get(index)
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned()
+            };
+            heard.status = Status {
+                ready: fields.first().and_then(Value::as_bool).unwrap_or(false),
+                state: text(1),
+                micros: (number(2) * 1e6) as i64,
+                duration_micros: (number(3) * 1e6) as i64,
+                error: text(4),
+                rate: number(5) as f32,
+            };
+        }
+        if message.get("closed").and_then(Value::as_bool) == Some(true) {
+            heard.closed = true;
+        }
+        if let Some(error) = message.get("error").and_then(Value::as_str) {
+            log::warn!(target: "gscore_app::video", "the Video window: {error}");
+            heard.stopped = Some(format!("the Video window could not open: {error}"));
+        }
+    }
+
+    /// A line in the app's log (the waits for the video, for counting ads).
+    pub(in super::super) fn log(text: &str) {
+        log::info!(target: "gscore_app::video", "{text}");
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn the_programs_lines_are_heard() {
+            let mut heard = Heard::default();
+            hear(
+                &mut heard,
+                &serde_json::json!({"status": [true, "playing", 12.5, 200.0, "", 0.75]}),
+            );
+            assert!(heard.status.ready);
+            assert_eq!(heard.status.state, "playing");
+            assert_eq!(heard.status.micros, 12_500_000);
+            assert_eq!(heard.status.duration_micros, 200_000_000);
+            assert!((heard.status.rate - 0.75).abs() < 1e-6);
+            hear(&mut heard, &serde_json::json!({"closed": true}));
+            assert!(heard.closed);
+            hear(&mut heard, &serde_json::json!({"error": "no webview"}));
+            assert!(
+                heard
+                    .stopped
+                    .as_deref()
+                    .is_some_and(|text| text.contains("no webview"))
+            );
+        }
+
+        #[test]
+        fn a_missing_program_is_said_once_and_not_tried_again() {
+            let mut player = Player::default();
+            player.show("aB3_dE5-gH7");
+            // Tests run beside no gscore-video program.
+            if player.running.is_none() {
+                assert!(player.status().error.contains("Video window"));
+                player.show("aB3_dE5-gH7");
+                assert!(player.running.is_none());
+            }
+        }
+    }
+}
+
 impl GuitarScoreApp {
     /// The video's length, once its player knows it (the strip's timeline).
     pub(super) fn video_length_micros(&self) -> Option<i64> {
-        #[cfg(target_arch = "wasm32")]
         let micros = self.video.follow.duration_micros;
-        #[cfg(not(target_arch = "wasm32"))]
-        let micros = 0;
         (micros > 0).then_some(micros)
     }
 }

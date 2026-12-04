@@ -130,12 +130,12 @@ jobs:
           path: soundfont
 
       # cpal and midir link against ALSA on Linux (alsa-sys); without the development
-      # files the build fails (same as ci.yml).
+      # files the build fails (same as ci.yml). gscore-video needs WebKitGTK 4.1's.
       - name: Install system dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libasound2-dev pkg-config
+            libasound2-dev pkg-config libwebkit2gtk-4.1-dev
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
@@ -151,6 +151,7 @@ jobs:
         run: |
           cargo build --release --package gscore-app --bin guitarscore
           cargo build --release --package gscore-cli
+          cargo build --release --package gscore-video
 
       - name: Package
         id: package
@@ -158,10 +159,12 @@ jobs:
           set -euo pipefail
           stage="guitarscore-${{ env.TAG }}-x86_64-unknown-linux-gnu"
           mkdir -p "$stage/licenses"
-          cp target/release/guitarscore target/release/gscore-cli "$stage/"
+          # gscore-video beside the app, where it looks for it (the Video window; it uses
+          # the system's WebKitGTK 4.1, which the app itself does not need).
+          cp target/release/guitarscore target/release/gscore-cli target/release/gscore-video "$stage/"
           # Beside the binary, where gscore-audio looks for the bundled SoundFont.
           cp soundfont/FluidR3_GM.sf2 "$stage/"
-          strip "$stage/guitarscore" "$stage/gscore-cli"
+          strip "$stage/guitarscore" "$stage/gscore-cli" "$stage/gscore-video"
           cp LICENSE README.md THIRD_PARTY.md "$stage/"
           # For a menu entry by hand or a distribution package (the app also offers to
           # add its own at the first start).
@@ -217,6 +220,11 @@ jobs:
             exit 1
           fi
 
+          # The Video window after linuxdeploy, so its WebKitGTK is not bundled: WebKit
+          # starts helper programs from the paths it was built with, so it has to be the
+          # host's (a host without WebKitGTK 4.1 has the app, without the Video window).
+          cp target/release/gscore-video "$appdir/usr/bin/"
+
           appimage="GuitarScore-${{ env.TAG }}-x86_64.AppImage"
           APPIMAGE_EXTRACT_AND_RUN=1 ARCH=x86_64 /tmp/appimagetool "$appdir" "$appimage"
           echo "appimage=$appimage" >> "$GITHUB_OUTPUT"
@@ -262,6 +270,7 @@ jobs:
         run: |
           cargo build --release --package gscore-app --bin guitarscore
           cargo build --release --package gscore-cli
+          cargo build --release --package gscore-video
 
       - name: Package
         id: package
@@ -269,7 +278,7 @@ jobs:
         run: |
           $stage = "guitarscore-${{ env.TAG }}-x86_64-pc-windows-msvc"
           New-Item -ItemType Directory -Force -Path "$stage\licenses" | Out-Null
-          Copy-Item target\release\guitarscore.exe, target\release\gscore-cli.exe $stage
+          Copy-Item target\release\guitarscore.exe, target\release\gscore-cli.exe, target\release\gscore-video.exe $stage
           Copy-Item soundfont\FluidR3_GM.sf2 $stage
           Copy-Item LICENSE, README.md, THIRD_PARTY.md $stage
           Copy-Item assets\fonts\bravura\OFL.txt "$stage\licenses\Bravura-OFL.txt"
@@ -319,7 +328,12 @@ jobs:
           for target in aarch64-apple-darwin x86_64-apple-darwin; do
             cargo build --release --target "$target" --package gscore-app --bin guitarscore
             cargo build --release --target "$target" --package gscore-cli
+            cargo build --release --target "$target" --package gscore-video
           done
+          lipo -create \
+            target/aarch64-apple-darwin/release/gscore-video \
+            target/x86_64-apple-darwin/release/gscore-video \
+            -output target/release/gscore-video
           lipo -create \
             target/aarch64-apple-darwin/release/guitarscore \
             target/x86_64-apple-darwin/release/guitarscore \
@@ -335,7 +349,7 @@ jobs:
           set -euo pipefail
           stage="guitarscore-${{ env.TAG }}-universal-apple-darwin"
           mkdir -p "$stage/licenses"
-          cp target/release/guitarscore target/release/gscore-cli "$stage/"
+          cp target/release/guitarscore target/release/gscore-cli target/release/gscore-video "$stage/"
           cp soundfont/FluidR3_GM.sf2 "$stage/"
           cp LICENSE README.md THIRD_PARTY.md "$stage/"
           cp assets/fonts/bravura/OFL.txt "$stage/licenses/Bravura-OFL.txt"

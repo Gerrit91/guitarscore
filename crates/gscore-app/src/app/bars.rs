@@ -185,16 +185,27 @@ impl GuitarScoreApp {
                         self.link_recording(ui.ctx());
                         ui.close();
                     }
-                    if cfg!(target_arch = "wasm32")
-                        && ui
-                            .add_enabled(has_document, egui::Button::new("Link a YouTube Video…"))
-                            .on_hover_text(
-                                "Play the song along with a YouTube video of it, in a window \
+                    if ui
+                        .add_enabled(has_document, egui::Button::new("Link a YouTube Video…"))
+                        .on_hover_text(
+                            "Play the song along with a YouTube video of it, in a window \
                                  that can be moved; the song keeps the link",
-                            )
-                            .clicked()
+                        )
+                        .clicked()
                     {
                         self.ask_for_video();
+                        ui.close();
+                    }
+                    #[cfg(not(target_arch = "wasm32"))]
+                    if ui
+                        .button("Sign In to YouTube…")
+                        .on_hover_text(
+                            "Opens YouTube in the Video window: signed in with YouTube \
+                             Premium, the videos play without ads. Close the window when done.",
+                        )
+                        .clicked()
+                    {
+                        self.sign_in_to_youtube();
                         ui.close();
                     }
                     let unlink = if self.links_video() {

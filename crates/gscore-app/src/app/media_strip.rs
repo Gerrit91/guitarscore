@@ -321,7 +321,6 @@ impl GuitarScoreApp {
                  it away)"
                 });
             if video
-                && cfg!(target_arch = "wasm32")
                 && icons::toggle_button(
                     ui,
                     Icon::Eye,
@@ -533,12 +532,6 @@ impl GuitarScoreApp {
                 ui.painter().rect_filled(rect, 2.0, tokens.grid_line);
                 let (text, relink) = match &self.recording.error {
                     Some(error) => (error.clone(), true),
-                    None if video && cfg!(not(target_arch = "wasm32")) => (
-                        "The video plays in the browser version of GuitarScore (the desktop \
-                         app cannot show it yet)."
-                            .to_owned(),
-                        false,
-                    ),
                     None if video && state.enabled => ("Loading the video…".to_owned(), false),
                     None if state.enabled => ("Reading the recording…".to_owned(), false),
                     None => ("Play along is off.".to_owned(), false),

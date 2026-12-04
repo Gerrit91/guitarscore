@@ -16,6 +16,7 @@ members = [
     "crates/gscore-automation",
     "crates/gscore-cli",
     "crates/gscore-app",
+    "crates/gscore-video",
     "xtask",
 ]
 # GuitarScore's fork of RustySynth (see vendor/rustysynth/FORK.md): not a workspace

@@ -34,6 +34,8 @@ pub(crate) const LAYERS: &[(&str, u8)] = &[
     ("gscore-session", 4),
     ("gscore-cli", 5),
     ("gscore-app", 5),
+    // The desktop app's Video window, a program of its own (the system's webview).
+    ("gscore-video", 5),
 ];
 
 /// Core crates that must compile for `wasm32-unknown-unknown` and stay free of fs/thread/time.
