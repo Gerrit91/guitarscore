@@ -5,12 +5,15 @@
 
 .DESCRIPTION
   For checking GuitarScore's saves in the real Guitar Pro (Windows). For each file:
-  every running Guitar Pro is closed, Guitar Pro is started with the file, the script
-  waits, then notes:
-    crashed   Guitar Pro exited, or Windows' crash reporter (WerFault) came up for it
-    hung      Guitar Pro stopped responding
-    dialog    Guitar Pro shows a window besides its main one (an error, a warning, ...)
-    opened    none of these
+  every running Guitar Pro is closed, the file is opened as a double-click opens it (with
+  the program Windows opens .gp files with; or with -GuitarPro), the script waits, then
+  notes:
+    crashed     Guitar Pro exited, or Windows' crash reporter (WerFault) came up for it
+    hung        Guitar Pro stopped responding
+    dialog      Guitar Pro shows a window besides its main one (an error, a warning, ...)
+    not loaded  no Guitar Pro window has the file's name in its title (still the start
+                page: Guitar Pro did not take the file)
+    opened      none of these
   and saves a screenshot of the screen (the main window maximized). Results go to
   results.csv and screenshots\ in the output folder; nothing else is changed.
 
@@ -21,7 +24,7 @@
   powershell -ExecutionPolicy Bypass -File guitar-pro-check.ps1 -Folder "$env:USERPROFILE\Dropbox\guitarscore-gp-reference\ours"
 
 .EXAMPLE
-  # Another Guitar Pro, a longer wait for big files:
+  # A given Guitar Pro instead of the one Windows opens .gp files with, a longer wait:
   powershell -ExecutionPolicy Bypass -File guitar-pro-check.ps1 -Folder D:\check -GuitarPro "C:\Program Files\Arobas Music\Guitar Pro 8\GuitarPro.exe" -WaitSeconds 30
 #>
 param(
@@ -48,6 +51,7 @@ public static class GpCheckWin {
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int cmd);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
     [DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint flags);
+    [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
     // The titles of the visible top-level windows of process `pid`.
     public static List<string> Titles(uint pid) {
         var titles = new List<string>();
@@ -66,17 +70,8 @@ public static class GpCheckWin {
 }
 "@
 
-function Find-GuitarPro {
-    $roots = @($env:ProgramFiles, ${env:ProgramFiles(x86)}) | Where-Object { $_ }
-    foreach ($root in $roots) {
-        $dir = Join-Path $root "Arobas Music"
-        if (Test-Path $dir) {
-            $exe = Get-ChildItem -Path $dir -Recurse -Filter "GuitarPro*.exe" -ErrorAction SilentlyContinue |
-                Sort-Object FullName -Descending | Select-Object -First 1
-            if ($exe) { return $exe.FullName }
-        }
-    }
-    return $null
+function Get-GuitarPro {
+    Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -like "GuitarPro*" }
 }
 
 function Stop-GuitarPro {
@@ -107,10 +102,9 @@ function Save-Screenshot([string]$path) {
     $bitmap.Dispose()
 }
 
-if (-not $GuitarPro) { $GuitarPro = Find-GuitarPro }
-if (-not $GuitarPro -or -not (Test-Path $GuitarPro)) {
-    throw "Guitar Pro not found; give its .exe with -GuitarPro"
-}
+# Screenshots of the whole screen also with display scaling above 100 %.
+[GpCheckWin]::SetProcessDPIAware() | Out-Null
+if ($GuitarPro -and -not (Test-Path $GuitarPro)) { throw "No such file: $GuitarPro" }
 $Folder = (Resolve-Path $Folder).Path
 if (-not $Out) { $Out = Join-Path $Folder "guitar-pro-check" }
 $shots = Join-Path $Out "screenshots"
@@ -120,7 +114,7 @@ $csv = Join-Path $Out "results.csv"
 $files = Get-ChildItem -Path $Folder -File |
     Where-Object { @(".gp", ".gp3", ".gp4", ".gp5", ".gpx") -contains $_.Extension.ToLower() } |
     Sort-Object Name
-Write-Host "Guitar Pro: $GuitarPro"
+if ($GuitarPro) { Write-Host "Guitar Pro: $GuitarPro" } else { Write-Host "Opening each file with the program Windows opens it with" }
 Write-Host "$($files.Count) file(s) in $Folder"
 
 # Keep the PC awake (ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED).
@@ -131,10 +125,21 @@ foreach ($file in $files) {
     Stop-GuitarPro
     Write-Host -NoNewline "$($file.Name): "
     $started = Get-Date
-    $process = Start-Process -FilePath $GuitarPro -ArgumentList "`"$($file.FullName)`"" -PassThru
+    if ($GuitarPro) {
+        Start-Process -FilePath $GuitarPro -ArgumentList "`"$($file.FullName)`"" -WorkingDirectory (Split-Path $GuitarPro) | Out-Null
+    } else {
+        Start-Process -FilePath $file.FullName | Out-Null
+    }
     $result = "opened"
     $titles = @()
     $deadline = $started.AddSeconds($WaitSeconds)
+    # The Guitar Pro that came up (a launcher may start it, so look for it by name).
+    $process = $null
+    while (-not $process -and (Get-Date) -lt $deadline) {
+        Start-Sleep -Milliseconds 500
+        $process = Get-GuitarPro | Sort-Object StartTime -Descending | Select-Object -First 1
+    }
+    if (-not $process) { $result = "crashed"; $deadline = $started }
     while ((Get-Date) -lt $deadline) {
         Start-Sleep -Milliseconds 500
         $process.Refresh()
@@ -146,6 +151,7 @@ foreach ($file in $files) {
         if (-not $process.Responding) { $result = "hung" }
         $titles = @([GpCheckWin]::Titles([uint32]$process.Id))
         if ($titles.Count -gt 1) { $result = "dialog" }
+        elseif (-not ($titles | Where-Object { $_.Contains($file.BaseName) })) { $result = "not loaded" }
         if ($process.MainWindowHandle -ne [IntPtr]::Zero) {
             [GpCheckWin]::ShowWindow($process.MainWindowHandle, 3) | Out-Null
             [GpCheckWin]::SetForegroundWindow($process.MainWindowHandle) | Out-Null
