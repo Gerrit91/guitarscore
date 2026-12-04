@@ -541,6 +541,9 @@ mod follow {
         /// waits for it to play from there: YouTube takes a moment before it is heard, and
         /// the score starting at once would run ahead of it.
         start_at: Option<i64>,
+        /// Playing started from a spot chosen on the strip: the spot goes along with the
+        /// video, and stays where the video paused.
+        spot_running: bool,
         /// The video's length, once known (for the strip).
         pub(super) duration_micros: i64,
         /// The player's problem, reported once.
@@ -585,10 +588,48 @@ mod follow {
             let lead = state.lead() as i64;
             // A place chosen on the strip (to pin a bar there): the video stays there while
             // a bar is chosen in the score.
-            let spot_chosen = self.recording_spot().is_some();
+            let spot = self.recording_spot();
+            let spot_chosen = spot.is_some();
+            let app_state = self.playback.state();
+            // Stopped: the spot ends (Play then starts from the score's cursor again).
+            if app_state == PlayState::Stopped
+                && matches!(
+                    self.video.follow.last_state,
+                    Some(PlayState::Playing | PlayState::Paused)
+                )
+            {
+                self.recording.view.spot = None;
+                self.video.follow.spot_running = false;
+            }
+            // Play pressed with a spot chosen: the video plays from the spot, and the score
+            // (silent, its bar a guess there) is sent along to the same time.
+            if let Some(spot) = spot
+                && app_state == PlayState::Playing
+                && self.video.follow.last_state != Some(PlayState::Playing)
+                && !self.video.follow.held
+            {
+                let target = sequence
+                    .tempo
+                    .tick_at(u64::try_from(spot + lead).unwrap_or(0));
+                let _ = self.playback.seek_tick(target);
+                self.video.follow.spot_running = true;
+            }
+            // While it runs, the spot is the video's time; paused, it stays where the video
+            // stopped.
+            if self.video.follow.spot_running
+                && let Some((_, at)) = self.recording.view.spot.as_mut()
+            {
+                match (app_state, status.state.as_str()) {
+                    (PlayState::Playing, "playing") => *at = status.micros,
+                    (PlayState::Paused, "paused") if !self.video.follow.held => {
+                        *at = status.micros;
+                        self.video.follow.spot_running = false;
+                    }
+                    _ => {}
+                }
+            }
             let tick = self.playback.position();
             let score = sequence.tempo.micros_at(tick) as i64 - lead;
-            let app_state = self.playback.state();
             let follow = &mut self.video.follow;
             let started =
                 app_state == PlayState::Playing && follow.last_state != Some(PlayState::Playing);

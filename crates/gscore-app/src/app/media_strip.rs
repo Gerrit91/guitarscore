@@ -86,7 +86,7 @@ pub(super) struct StripView {
     clicked: Option<(TabId, gscore_edit::Cursor, u64)>,
     /// A video's place chosen by a click where no sync points say which bar plays (micros
     /// into the video), for the song in that tab: the white line and the video stay there
-    /// while a bar is chosen in the score and pinned, until playing starts.
+    /// while a bar is chosen in the score and pinned, until Stop; Play plays the video from it.
     pub(super) spot: Option<(TabId, i64)>,
     /// The strip has the keyboard (a click on the waveform gave it; a press elsewhere
     /// takes it away), for the song in this tab, and where the strip is on screen.
@@ -308,9 +308,6 @@ impl GuitarScoreApp {
         // The piece's clock runs `lead` ahead of the recording's (bars before it).
         let lead = state.lead() as i64;
         let tab_id = tab.id;
-        if playing == PlayState::Playing {
-            self.recording.view.spot = None;
-        }
         let spot = self
             .recording
             .view
@@ -1108,7 +1105,10 @@ impl GuitarScoreApp {
                     true,
                 ),
                 Action::Gain(gain) => self.playback.set_media_gain(gain),
-                Action::Seek(tick) => self.seek_from_strip(tick),
+                Action::Seek(tick) => {
+                    self.recording.view.spot = None;
+                    self.seek_from_strip(tick);
+                }
                 Action::Unsynced(micros) => {
                     if let Some(tab) = self.tabs.get(self.active) {
                         self.recording.view.spot = Some((tab.id, micros));
