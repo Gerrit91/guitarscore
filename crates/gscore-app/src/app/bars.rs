@@ -34,10 +34,13 @@ impl GuitarScoreApp {
     pub(super) fn menu_bar(&mut self, ui: &mut egui::Ui) -> f32 {
         let mut choices = Vec::new();
         let mut end = ui.cursor().left();
-        // The menu titles get room around them, so the hover background is not tight
-        // against the text.
+        // egui's menu bar look (titles without a frame or fill until hovered), with a
+        // little more room around each title so the hover background is not tight against
+        // the text. A style of our own replaces egui's whole menu bar style, so it starts
+        // from egui's.
         let menu_style = |style: &mut egui::Style| {
-            style.spacing.button_padding = egui::vec2(12.0, 3.0);
+            egui::containers::menu::menu_style(style);
+            style.spacing.button_padding = egui::vec2(6.0, 2.0);
         };
         egui::MenuBar::new().style(menu_style).ui(ui, |ui| {
             ui.menu_button("File", |ui| {
