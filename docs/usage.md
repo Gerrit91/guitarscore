@@ -227,7 +227,14 @@ File › Export › Audio renders the song with the chosen SoundFont as WAV (16-
 does the same without the window, in the format the file's extension names. File › Export › Stems (WAV) writes one file per track (through its
 chain, fader and pan) and one per mixer bus (what the tracks send through it) into a
 folder, for mixing elsewhere; `gscore-cli wav song.gp --stems DIR` writes the tracks'
-files from the command line.
+files from the command line. File › Export › ASCII tab writes the string tracks as text
+tablature, the same as `gscore-cli dump`. File › Import opens a Standard MIDI File or a
+TuxGuitar file directly (a `.gp`-family file still goes through File › Open).
+
+In the browser, File › Share Link… puts the open song into the page's address (`#s=…`) and
+copies the link. The song, the YouTube link and the sync points travel; a recording never
+does. A link of more than about 32,000 characters may be cut by a messenger, and the page's
+address must be public for the link to open elsewhere.
 
 The Staff tiles hold Beat text and Lyrics (Shift+L): five lines of syllables, written
 under the notation staff (above the tab when both are shown). Spaces separate syllables,

@@ -23,6 +23,8 @@ mod recording_store;
 mod rse_sound;
 mod settings;
 mod settings_file;
+#[cfg(target_arch = "wasm32")]
+mod share_link;
 mod song_store;
 mod state;
 mod tasks;

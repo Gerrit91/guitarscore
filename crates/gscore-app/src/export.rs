@@ -12,6 +12,8 @@ pub(crate) enum ExportFormat {
     Pdf,
     /// A Standard MIDI File of every track.
     Midi,
+    /// The string tracks as ASCII tablature, as `gscore-cli dump` prints them.
+    Ascii,
     /// The song rendered to audio, in one of the audio file formats.
     Audio(AudioFileFormat),
     /// Guitar Pro 7+.
@@ -28,9 +30,10 @@ pub(crate) enum ExportFormat {
 
 impl ExportFormat {
     /// Every entry, in menu order (the audio formats form a submenu where the first is).
-    pub(crate) const ALL: [ExportFormat; 12] = [
+    pub(crate) const ALL: [ExportFormat; 13] = [
         ExportFormat::Pdf,
         ExportFormat::Midi,
+        ExportFormat::Ascii,
         ExportFormat::Audio(AudioFileFormat::Wav),
         ExportFormat::Audio(AudioFileFormat::Flac),
         ExportFormat::Audio(AudioFileFormat::Mp3),
@@ -53,8 +56,9 @@ impl ExportFormat {
     /// What the menu and the dialog title call it.
     pub(crate) fn label(self) -> &'static str {
         match self {
-            ExportFormat::Pdf => "PDF (printed score)",
+            ExportFormat::Pdf => "PDF",
             ExportFormat::Midi => "MIDI (.mid)",
+            ExportFormat::Ascii => "ASCII tab (.txt)",
             ExportFormat::Audio(AudioFileFormat::Wav) => "Audio (WAV)",
             ExportFormat::Audio(AudioFileFormat::Flac) => "Audio (FLAC, lossless)",
             ExportFormat::Audio(AudioFileFormat::Mp3) => "Audio (MP3)",
@@ -85,6 +89,7 @@ impl ExportFormat {
         match self {
             ExportFormat::Pdf => "pdf",
             ExportFormat::Midi => "mid",
+            ExportFormat::Ascii => "txt",
             ExportFormat::Audio(audio) => audio.extension(),
             ExportFormat::Gp => "gp",
             ExportFormat::Gpx => "gpx",
@@ -97,7 +102,10 @@ impl ExportFormat {
     /// The Guitar Pro format, for the score formats.
     pub(crate) fn score_format(self) -> Option<FileFormat> {
         match self {
-            ExportFormat::Pdf | ExportFormat::Midi | ExportFormat::Audio(_) => None,
+            ExportFormat::Pdf
+            | ExportFormat::Midi
+            | ExportFormat::Ascii
+            | ExportFormat::Audio(_) => None,
             ExportFormat::Gp => Some(FileFormat::Gp),
             ExportFormat::Gpx => Some(FileFormat::Gpx),
             ExportFormat::Gp5 => Some(FileFormat::Gp5),
@@ -112,6 +120,7 @@ impl ExportFormat {
         match self {
             ExportFormat::Pdf
             | ExportFormat::Midi
+            | ExportFormat::Ascii
             | ExportFormat::Audio(_)
             | ExportFormat::Gp
             | ExportFormat::Gpx => None,
@@ -159,7 +168,10 @@ mod tests {
                 format.score_format().is_some(),
                 !matches!(
                     format,
-                    ExportFormat::Pdf | ExportFormat::Midi | ExportFormat::Audio(_)
+                    ExportFormat::Pdf
+                        | ExportFormat::Midi
+                        | ExportFormat::Ascii
+                        | ExportFormat::Audio(_)
                 )
             );
         }

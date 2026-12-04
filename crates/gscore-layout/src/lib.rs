@@ -22,6 +22,9 @@
 
 #![warn(clippy::arithmetic_side_effects)]
 
+/// ASCII tablature: a song's string tracks as text (File › Export › ASCII tab and
+/// `gscore-cli dump`).
+pub mod ascii_tab;
 mod cache;
 mod draw;
 mod error;

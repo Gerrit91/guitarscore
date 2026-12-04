@@ -417,7 +417,9 @@ impl Default for Tasks {
 }
 
 /// File name extensions offered by the file dialog.
-const EXTENSIONS: &[&str] = &["gp", "gpx", "gp5", "gp4", "gp3", "tg", "mid", "midi"];
+const SCORE_EXTENSIONS: &[&str] = &["gp", "gpx", "gp5", "gp4", "gp3"];
+const MIDI_EXTENSIONS: &[&str] = &["mid", "midi"];
+const TUXGUITAR_EXTENSIONS: &[&str] = &["tg"];
 
 impl Tasks {
     /// Whether a job is still running.
@@ -611,6 +613,34 @@ impl Tasks {
             ));
         };
         self.open_bytes(path, bytes, ctx)
+    }
+
+    /// Opens a song that was already imported (a share link), as a new unsaved tab. A
+    /// Guitar Pro copy goes into the browser's song store so reopening it from the recent
+    /// list works like a picked file.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn open_imported(
+        &mut self,
+        path: PathBuf,
+        imported: gscore_io::Imported,
+        ctx: &egui::Context,
+    ) -> Result<(), String> {
+        if let Ok(bytes) = gscore_io::export_to_bytes(&imported.song, FileFormat::Gp) {
+            keep_song(&path, &bytes);
+        }
+        self.deliver(
+            Event::Opened {
+                path,
+                result: Ok(Opened {
+                    song: Box::new(imported.song),
+                    format: imported.format,
+                    journal: Ok(None),
+                    disk: None,
+                }),
+            },
+            ctx,
+        );
+        Ok(())
     }
 
     /// Imports bytes read by a browser drop or picker.
@@ -826,9 +856,42 @@ impl Tasks {
     /// Shows the file dialog in the background.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn pick_file(&mut self, ctx: &egui::Context) -> Result<(), String> {
+        self.pick_files(ctx, "Open Guitar Pro files", "Guitar Pro", SCORE_EXTENSIONS)
+    }
+
+    /// Opens only MIDI files (File › Import › MIDI).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn pick_midi(&mut self, ctx: &egui::Context) -> Result<(), String> {
+        self.pick_files(
+            ctx,
+            "Import a MIDI file",
+            "Standard MIDI File",
+            MIDI_EXTENSIONS,
+        )
+    }
+
+    /// Opens only TuxGuitar files (File › Import › TuxGuitar).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn pick_tuxguitar(&mut self, ctx: &egui::Context) -> Result<(), String> {
+        self.pick_files(
+            ctx,
+            "Import a TuxGuitar file",
+            "TuxGuitar",
+            TUXGUITAR_EXTENSIONS,
+        )
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn pick_files(
+        &mut self,
+        ctx: &egui::Context,
+        title: &str,
+        filter: &str,
+        extensions: &'static [&'static str],
+    ) -> Result<(), String> {
         let dialog = craft_dialogs::FileDialog::open_many()
-            .title("Open Guitar Pro files")
-            .filter("Guitar Pro", EXTENSIONS);
+            .title(title)
+            .filter(filter, extensions);
         self.ask(ctx, dialog, |paths| Event::Picked {
             files: paths.into_iter().map(Picked::from_path).collect(),
             problem: None,
@@ -1038,12 +1101,47 @@ impl Tasks {
     /// does not have to read anything later.
     #[cfg(target_arch = "wasm32")]
     pub(crate) fn pick_file(&mut self, ctx: &egui::Context) -> Result<(), String> {
+        self.pick_files(ctx, "Open Guitar Pro files", "Guitar Pro", SCORE_EXTENSIONS)
+    }
+
+    /// Opens only MIDI files (File › Import › MIDI).
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn pick_midi(&mut self, ctx: &egui::Context) -> Result<(), String> {
+        self.pick_files(
+            ctx,
+            "Import a MIDI file",
+            "Standard MIDI File",
+            MIDI_EXTENSIONS,
+        )
+    }
+
+    /// Opens only TuxGuitar files (File › Import › TuxGuitar).
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn pick_tuxguitar(&mut self, ctx: &egui::Context) -> Result<(), String> {
+        self.pick_files(
+            ctx,
+            "Import a TuxGuitar file",
+            "TuxGuitar",
+            TUXGUITAR_EXTENSIONS,
+        )
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn pick_files(
+        &mut self,
+        ctx: &egui::Context,
+        title: &str,
+        filter: &str,
+        extensions: &'static [&'static str],
+    ) -> Result<(), String> {
         let sender = self.sender.clone();
         let repaint = ctx.clone();
+        let title = title.to_owned();
+        let filter = filter.to_owned();
         wasm_bindgen_futures::spawn_local(async move {
             let handles = rfd::AsyncFileDialog::new()
-                .set_title("Open Guitar Pro files")
-                .add_filter("Guitar Pro", EXTENSIONS)
+                .set_title(title)
+                .add_filter(filter, extensions)
                 .pick_files()
                 .await
                 .unwrap_or_default();
@@ -1216,6 +1314,18 @@ impl Tasks {
     ) -> Result<(), String> {
         self.spawn("MIDI export", ctx, move || {
             Event::Exported(export_midi(&song, &path))
+        })
+    }
+
+    /// Writes the string tracks of `song` as ASCII tablature at `path`, in the background.
+    pub(crate) fn export_ascii(
+        &mut self,
+        song: Song,
+        path: PathBuf,
+        ctx: &egui::Context,
+    ) -> Result<(), String> {
+        self.spawn("ASCII export", ctx, move || {
+            Event::Exported(export_ascii(&song, &path))
         })
     }
 
@@ -1632,6 +1742,21 @@ fn export_score(song: &Song, format: FileFormat, path: &std::path::Path) -> Resu
             if count == 1 { "was" } else { "were" }
         ),
     })
+}
+
+/// The work of [`Tasks::export_ascii`]: the status message, or why it failed.
+fn export_ascii(song: &Song, path: &std::path::Path) -> Result<String, String> {
+    let text = gscore_layout::ascii_tab::render(song, None, 80).map_err(|e| e.to_string())?;
+    let name = file_name(path, "export.txt");
+    write_export(path, text.as_bytes())?;
+    let string_tracks = (0..song.track_count())
+        .filter_map(|index| song.track(gscore_model::TrackIndex::new(index)))
+        .filter(|track| track.instrument_kind() == gscore_model::InstrumentKind::Strings)
+        .count();
+    Ok(format!(
+        "Exported {name} ({string_tracks} string track{})",
+        if string_tracks == 1 { "" } else { "s" }
+    ))
 }
 
 /// The work of [`Tasks::export_midi`]: the status message, or why it failed.

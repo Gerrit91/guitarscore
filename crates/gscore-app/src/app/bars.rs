@@ -87,12 +87,27 @@ impl GuitarScoreApp {
                 if let Some(path) = chosen {
                     self.open(path, ui.ctx());
                 }
+                ui.menu_button("Import", |ui| {
+                    if ui.button("MIDI…").clicked() {
+                        self.ask_import_midi(ui.ctx());
+                        ui.close();
+                    }
+                    if ui.button("TuxGuitar…").clicked() {
+                        self.ask_import_tuxguitar(ui.ctx());
+                        ui.close();
+                    }
+                });
                 let has_document = self.document().is_some();
                 if self.action_button(ui, ActionId::Save, has_document) {
                     self.request(Request::Save, ui.ctx());
                 }
                 if self.action_button(ui, ActionId::SaveAs, has_document) {
                     self.save_as_active(ui.ctx());
+                }
+                #[cfg(target_arch = "wasm32")]
+                if has_document && ui.button("Share Link…").clicked() {
+                    self.share_link_active();
+                    ui.close();
                 }
                 let mut export = None;
                 let mut stems = false;

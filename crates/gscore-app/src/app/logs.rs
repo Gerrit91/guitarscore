@@ -14,6 +14,7 @@ use super::style;
 /// The window's first size.
 const LOGS_SIZE: egui::Vec2 = egui::vec2(820.0, 560.0);
 /// How much of a log file is shown: the newest part, which holds the failure.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 const MAX_LOG_BYTES: u64 = 256 * 1024;
 
 /// One log file the window can show.

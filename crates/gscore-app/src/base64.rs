@@ -49,6 +49,40 @@ pub(crate) fn encode(data: &[u8]) -> String {
     out
 }
 
+/// `data` in unpadded URL-safe base64 (`-` and `_`), for a URL fragment.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+pub(crate) fn encode_url(data: &[u8]) -> String {
+    encode(data)
+        .chars()
+        .filter_map(|character| match character {
+            '+' => Some('-'),
+            '/' => Some('_'),
+            '=' => None,
+            other => Some(other),
+        })
+        .collect()
+}
+
+/// The bytes of unpadded URL-safe base64 `text`, or `None` if it is not valid base64.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+pub(crate) fn decode_url(text: &str) -> Option<Vec<u8>> {
+    let mut standard: String = text
+        .chars()
+        .map(|character| match character {
+            '-' => '+',
+            '_' => '/',
+            other => other,
+        })
+        .collect();
+    if standard.bytes().any(|byte| byte == b'=') {
+        return None;
+    }
+    while !standard.len().is_multiple_of(4) {
+        standard.push('=');
+    }
+    decode(&standard)
+}
+
 /// The bytes of standard padded base64 `text`, or `None` if it is not valid base64.
 pub(crate) fn decode(text: &str) -> Option<Vec<u8>> {
     let bytes = text.as_bytes();
@@ -116,6 +150,22 @@ mod tests {
         assert_eq!(encode(b"f"), "Zg==");
         assert_eq!(encode(b"fo"), "Zm8=");
         assert_eq!(encode(b"foo"), "Zm9v");
+    }
+
+    #[test]
+    fn the_url_form_round_trips_and_has_no_padding_or_specials() {
+        for data in [
+            Vec::new(),
+            b"f".to_vec(),
+            b"fo".to_vec(),
+            b"foo".to_vec(),
+            vec![0xfb, 0xff, 0xfe],
+        ] {
+            let text = encode_url(&data);
+            assert!(!text.contains(['+', '/', '=']), "{text}");
+            assert_eq!(decode_url(&text), Some(data), "{text}");
+        }
+        assert!(decode_url("Zg==").is_none());
     }
 
     #[test]

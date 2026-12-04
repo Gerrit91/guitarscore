@@ -129,6 +129,19 @@ impl GuitarScoreApp {
         }
     }
 
+    /// Opens a song read from a share link, as a new unsaved tab.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn open_shared(
+        &mut self,
+        path: PathBuf,
+        imported: gscore_io::Imported,
+        ctx: &egui::Context,
+    ) {
+        if let Err(error) = self.tasks.open_imported(path, imported, ctx) {
+            self.notice = Some(error);
+        }
+    }
+
     /// Opens `path` in the background, in a new tab (or shows it if it is already open).
     pub fn open(&mut self, path: PathBuf, ctx: &egui::Context) {
         // Never open the same file twice: show the tab that already has it.
@@ -233,6 +246,61 @@ impl GuitarScoreApp {
     /// Shows the open dialog.
     pub(super) fn ask_open(&mut self, ctx: &egui::Context) {
         if let Err(error) = self.tasks.pick_file(ctx) {
+            self.notice = Some(error);
+        }
+    }
+
+    /// Puts the active song into the page's address and copies the link (File › Share
+    /// Link, browser only).
+    #[cfg(target_arch = "wasm32")]
+    pub(super) fn share_link_active(&mut self) {
+        let Some(tab) = self.tabs.get(self.active) else {
+            return;
+        };
+        let song = tab.document.song().clone();
+        let payload = match gscore_io::share_bytes(&song) {
+            Ok(payload) => payload,
+            Err(error) => {
+                self.notice = Some(format!("The link could not be made: {error}"));
+                return;
+            }
+        };
+        let url = match crate::share_link::url(&payload) {
+            Ok(url) => url,
+            Err(error) => {
+                self.notice = Some(error);
+                return;
+            }
+        };
+        let characters = url.chars().count();
+        log::info!(
+            target: "gscore_app::share",
+            "share link: {} track(s), {} bytes, {characters} characters",
+            song.track_count(),
+            payload.len()
+        );
+        if let Err(error) = crate::share_link::copy(&url) {
+            self.notice = Some(error);
+        } else if characters > 32_000 {
+            self.notice = Some(format!(
+                "Share link copied ({characters} characters); some messengers cut long links. \
+                 Send the song as a file instead."
+            ));
+        } else {
+            self.status = Some(format!("Share link copied ({characters} characters)"));
+        }
+    }
+
+    /// Shows the MIDI import dialog (File › Import › MIDI).
+    pub(super) fn ask_import_midi(&mut self, ctx: &egui::Context) {
+        if let Err(error) = self.tasks.pick_midi(ctx) {
+            self.notice = Some(error);
+        }
+    }
+
+    /// Shows the TuxGuitar import dialog (File › Import › TuxGuitar).
+    pub(super) fn ask_import_tuxguitar(&mut self, ctx: &egui::Context) {
+        if let Err(error) = self.tasks.pick_tuxguitar(ctx) {
             self.notice = Some(error);
         }
     }
@@ -395,6 +463,15 @@ impl GuitarScoreApp {
         use crate::export::ExportFormat;
         match format {
             ExportFormat::Pdf => self.start_pdf_export(path, ctx),
+            ExportFormat::Ascii => {
+                let Some(tab) = self.tabs.get(self.active) else {
+                    return;
+                };
+                let song = tab.document.song().clone();
+                if let Err(error) = self.tasks.export_ascii(song, path, ctx) {
+                    self.notice = Some(error);
+                }
+            }
             ExportFormat::Midi => {
                 let Some(tab) = self.tabs.get(self.active) else {
                     return;

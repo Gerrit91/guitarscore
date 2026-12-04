@@ -402,6 +402,11 @@ mod native {
         pub(crate) fn installed(&mut self) -> Found<&Installed> {
             if self.installed.is_none() {
                 let dirs = self.search_dirs();
+                log::info!(
+                    target: "gscore_app::plugins",
+                    "looking for plugins in {:?}",
+                    dirs
+                );
                 let blocked = self.blocked.clone();
                 let answer = background(
                     move || {
@@ -426,6 +431,20 @@ mod native {
                 Found::Ready(installed_of(scanned, &blocked))
             });
             if let Asked::Done(Found::Ready(installed)) = asked {
+                for listed in &installed.plugins {
+                    log::info!(
+                        target: "gscore_app::plugins",
+                        "found {} '{}' by {} ({}) in {}",
+                        listed.format.label(),
+                        listed.name,
+                        listed.vendor,
+                        listed.id,
+                        listed.library.display()
+                    );
+                }
+                for problem in &installed.problems {
+                    log::warn!(target: "gscore_app::plugins", "{problem}");
+                }
                 // A library that crashed goes on the blocklist once; the app writes it
                 // into the settings on its next update.
                 if !installed.crashed.is_empty() {

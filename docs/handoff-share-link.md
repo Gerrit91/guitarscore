@@ -24,6 +24,16 @@ Note: commit b9e21c43 (m27-marker-keys, "linked recording embedded on save") doe
 linked recording as a GP8 backing track on save. That conflicts with the decision: ask the
 owner whether to remove it (keep importing a backing track from a GP8 file).
 
+## Status 2026-12-04: share link way 1 built
+
+`gscore-io::share_bytes`/`import_shared_bytes` (GPIF sharing pass, Brotli, version byte,
+2 MB fragment / 64 MB XML caps), `Song::write_gpif`/`read_gpif_xml`, the browser's
+File › Share Link… and `#s=` startup path, and round-trip tests for every test song are in.
+The six test songs make 2.3–5.7 K links. `cargo xtask ci`, corpus and the web smoke test
+pass on Linux; Windows/macOS cross clippy is still to run. Open: a manual-copy fallback when
+the Clipboard API is refused, a real band file through a messenger, and the owner requests
+below.
+
 ## Next: share link (way 1, the song inside the link)
 
 Goal: Share Link… in the browser puts the open tab (score, YouTube link, sync points; no

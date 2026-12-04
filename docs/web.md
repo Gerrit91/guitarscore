@@ -92,8 +92,12 @@ The app crate is the same on both platforms. Native-only pieces are behind
   in IndexedDB instead (see "Recovery" below).
 - Threads: a wasm instance has none, so opening imports on the UI thread after the bytes
   arrive (the one step that briefly blocks). Saving runs in a `spawn_local` task; an
-  export (PDF, MIDI, Guitar Pro) runs inline and downloads its file, as Save does. Audio
-  export (WAV, stems) is not offered in the browser.
+  export (PDF, MIDI, Guitar Pro, ASCII tab) runs inline and downloads its file, as Save
+  does. Audio export (WAV, stems) is not offered in the browser.
+- File › Share Link… puts the open song into the page's `#s=` fragment (GPIF XML with
+  identical elements shared, Brotli-compressed, URL-safe base64) and copies the link. The
+  fragment never reaches the server; a recording in the song is never put into a link. A
+  page opened with one shows the song as a new unsaved tab.
   `web-time` supplies `Instant` (`performance.now()`), since `std::time::Instant` panics on
   wasm.
 - `gscore-audio`'s device backends (`cpal`, `midir`) are `cfg`-gated out. The synth engine

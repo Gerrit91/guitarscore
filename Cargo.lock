@@ -2479,10 +2479,12 @@ dependencies = [
 name = "gscore-io"
 version = "0.4.0"
 dependencies = [
+ "brotli",
  "craft-testkit",
  "gscore-gp",
  "gscore-model",
  "log",
+ "quick-xml 0.42.0",
 ]
 
 [[package]]

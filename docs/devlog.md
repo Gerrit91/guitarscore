@@ -9551,3 +9551,32 @@ bar is only the fallback; returning to the window looks for one too.
   earlier tie chain come back unchanged. Tests: `a_chord_tie_reaches_each_string_back_to_its_own_last_note`,
   `untying_a_note_from_far_back_gives_the_rests_back`, `untying_one_chain_leaves_a_tie_made_before_it`,
   and two app tests that click the tie tiles twice.
+
+## 2026-12-04 — File › Import, ASCII export, and plugin discovery records
+
+- File › Import › MIDI… and TuxGuitar… open those formats on their own; File › Open now
+  lists only the Guitar Pro family. File › Export › PDF is just “PDF”, and ASCII tab
+  (`.txt`) joins the export menu. The ASCII tablature code moved from `gscore-cli`'s `dump`
+  to `gscore-layout::ascii_tab`, so the CLI and the app write the same text from one
+  renderer (the CLI keeps its thin `dump` wrapper and `legend`).
+- The app log records plugin discovery and loading: the folders searched, every found
+  plugin with format, name, vendor and id, libraries that failed, and each plugin loaded
+  into a chain or instrument with its latency (or why it could not load).
+
+## 2026-12-04 — M27: share a song by link (way 1)
+
+- `gscore-io` gained `share_bytes`/`import_shared_bytes`: a GP7 save's `score.gpif` with
+  identical Rhythms, Notes, Beats, Voices and Bars written once (bottom-up id remapping,
+  as `docs/experiments/gpif_share.py` measured), Brotli-compressed and prefixed with a
+  format byte. `Song::write_gpif`/`read_gpif_xml` expose the GPIF text, and the reader
+  runs inside `catch_unwind` like every other parser. Reading refuses a fragment over
+  2 MB and XML over 64 MB.
+- The sharing pass is a small XML tree (`quick-xml`) and serializer in `share.rs`.
+  Round-trip tests cover every test song, including `multi_staff.gp`; the six test songs
+  come to 1.7–4.3 KB payloads, 2.3–5.7 K link characters.
+- Browser: File › Share Link… puts the open song, its YouTube link and sync points (never
+  a recording) into the page's `#s=` fragment and copies the link, warning over 32,000
+  characters; starting the page with such a fragment opens it as a new unsaved tab.
+  Base64url helpers live in `app/base64.rs`; the page side is `app/share_link.rs`.
+- Still open: a manual copy dialog when the Clipboard API is refused (an insecure page),
+  the public-address check, and the handoff's `t=`/video-span ideas.

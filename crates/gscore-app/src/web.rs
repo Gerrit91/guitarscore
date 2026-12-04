@@ -131,6 +131,30 @@ pub async fn start() -> Result<(), JsValue> {
         if let Some(problem) = problem {
             app.set_notice(problem);
         }
+        // A share link in the page's `#s=` fragment opens as a new unsaved tab.
+        if let Some(payload) = crate::share_link::fragment() {
+            match gscore_io::import_shared_bytes(&payload) {
+                Ok(imported) => {
+                    let title = imported.song.title().trim();
+                    let name = if title.is_empty() {
+                        "Shared song.gp".to_owned()
+                    } else {
+                        let safe: String = title
+                            .chars()
+                            .map(|character| match character {
+                                '/' | '\\' | ':' => '-',
+                                other => other,
+                            })
+                            .collect();
+                        format!("{safe}.gp")
+                    };
+                    app.open_shared(std::path::PathBuf::from(name), imported, &cc.egui_ctx);
+                }
+                Err(error) => {
+                    app.set_notice(format!("The shared link could not be opened: {error}"))
+                }
+            }
+        }
         // Start downloading the bundled SoundFont now, not on the first Play: it is about
         // several MB. The AudioContext starts suspended (no user gesture yet); Play resumes it.
         app.playback_mut().preload_synth();

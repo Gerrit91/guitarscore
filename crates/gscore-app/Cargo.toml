@@ -29,6 +29,9 @@ gscore-model = { path = "../gscore-model" }
 gscore-edit = { path = "../gscore-edit" }
 gscore-layout = { path = "../gscore-layout" }
 gscore-session = { path = "../gscore-session" }
+# Share links (browser) and the app's own imports: the same bytes-only layer the session
+# uses.
+gscore-io = { path = "../gscore-io" }
 gscore-play = { path = "../gscore-play" }
 gscore-audio = { path = "../gscore-audio" }
 gscore-guitar = { path = "../gscore-guitar" }
@@ -114,6 +117,7 @@ web-sys = { version = "0.3", features = [
     "BeforeUnloadEvent",
     "Blob",
     "BlobPropertyBag",
+    "Clipboard",
     "console",
     "Document",
     "Element",
@@ -123,8 +127,10 @@ web-sys = { version = "0.3", features = [
     "HtmlAnchorElement",
     "HtmlCanvasElement",
     "HtmlElement",
+    "Location",
     "MessageEvent",
     "MessagePort",
+    "Navigator",
     "OfflineAudioContext",
     "Performance",
     "Response",
@@ -144,8 +150,6 @@ gscore-layout = { path = "../gscore-layout", features = ["test-support"] }
 gscore-model = { path = "../gscore-model", features = ["test-support"] }
 # A SoundFont built in code, for the synthesizer test.
 gscore-audio = { path = "../gscore-audio", features = ["test-support"] }
-# Every format the song-state block must survive, for the round-trip test.
-gscore-io = { path = "../gscore-io" }
 # Drives the UI headlessly and renders it offscreen for snapshots (no window).
 egui_kittest = { version = "0.37", features = ["wgpu", "snapshot", "eframe"] }
 # Saving the snapshot example's image as PNG (the version egui_kittest already uses).
