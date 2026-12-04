@@ -257,7 +257,7 @@ impl GuitarScoreApp {
         let Some(tab) = self.tabs.get(self.active) else {
             return;
         };
-        let song = tab.document.song().clone();
+        let song = self.song_to_share(tab);
         let payload = match gscore_io::share_bytes(&song) {
             Ok(payload) => payload,
             Err(error) => {
@@ -564,6 +564,25 @@ impl GuitarScoreApp {
             song = song.with_embedded_sync_points(&points);
         }
         let state = self.song_state(tab);
+        let notes = super::song_state::encode(song.notes().map(str::to_owned), state.as_ref());
+        song.with_notes(notes)
+    }
+
+    /// `tab`'s song as a share link carries it: our own state as Save writes it (tones,
+    /// mixer, views), the media only if it is a YouTube video (see
+    /// [`super::media::shareable`]), and no backing track's sync points (no audio goes
+    /// along).
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))] // the browser's File menu
+    pub(super) fn song_to_share(&self, tab: &Tab) -> gscore_model::Song {
+        let song = tab.document.song().clone();
+        let state = self.song_state(tab).and_then(|state| {
+            super::song_state::SongState::new(
+                state.tracks,
+                state.buses,
+                state.views,
+                super::media::shareable(state.media),
+            )
+        });
         let notes = super::song_state::encode(song.notes().map(str::to_owned), state.as_ref());
         song.with_notes(notes)
     }

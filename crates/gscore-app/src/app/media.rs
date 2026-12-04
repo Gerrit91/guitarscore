@@ -141,6 +141,16 @@ impl Default for MediaState {
     }
 }
 
+/// The media state a share link carries, of `json` as the song keeps it: a YouTube video
+/// and its sync points go along; a local recording (its path may name the sender's
+/// folders) or an embedded backing track (the link holds no audio) does not.
+pub(crate) fn shareable(json: Option<String>) -> Option<String> {
+    json.filter(|json| {
+        MediaState::from_json(json)
+            .is_some_and(|state| matches!(state.source, Some(MediaSource::YouTube { .. })))
+    })
+}
+
 impl MediaState {
     /// The media state `song` carries, or `None` when it has none (or one that does not
     /// read).
@@ -241,6 +251,54 @@ fn is_false(value: &bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A song as Save and Share Link write it: `media` in the app's state block of its
+    /// notes.
+    fn shared_song(media: Option<String>) -> Song {
+        use super::super::song_state::{SongState, encode};
+        let song =
+            gscore_model::testing::song(&[gscore_model::testing::GUITAR_6], 4).expect("a song");
+        let state = SongState::new(Vec::new(), Default::default(), Vec::new(), shareable(media));
+        song.with_notes(encode(None, state.as_ref()))
+    }
+
+    /// The song a share link opens as (decoded and its state block applied, as Open does).
+    fn through_a_link(song: &Song) -> Song {
+        let payload = gscore_io::share_bytes(song).expect("shared");
+        let read = gscore_io::import_shared_bytes(&payload).expect("read").song;
+        super::super::files::with_song_state(read)
+    }
+
+    #[test]
+    fn a_share_link_keeps_a_video_but_never_a_local_recording() {
+        let video = MediaState {
+            source: Some(MediaSource::YouTube {
+                video: "aB3_dE5-gH7".to_owned(),
+            }),
+            points: vec![point(0, 0, 1_500_000), point(2, 0, 5_000_000)],
+            ..MediaState::default()
+        };
+        let opened = through_a_link(&shared_song(Some(video.to_json())));
+        assert_eq!(MediaState::of_song(&opened), Some(video));
+
+        for source in [
+            MediaSource::Local {
+                path: "/home/someone/Music/take.wav".to_owned(),
+                name: "take.wav".to_owned(),
+            },
+            MediaSource::Embedded {
+                name: "backing.mp3".to_owned(),
+            },
+        ] {
+            let local = MediaState {
+                source: Some(source),
+                ..MediaState::default()
+            };
+            let song = shared_song(Some(local.to_json()));
+            assert!(!song.notes().any(|notes| notes.contains("someone")));
+            assert_eq!(through_a_link(&song).media_state(), None);
+        }
+    }
 
     fn point(measure: usize, beat: usize, media_micros: i64) -> MediaPoint {
         MediaPoint {

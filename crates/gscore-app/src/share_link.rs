@@ -15,7 +15,16 @@ pub(crate) fn fragment() -> Option<Vec<u8>> {
     if text.len() > gscore_io::MAX_SHARE_BYTES.saturating_mul(4).div_ceil(3) {
         return None;
     }
-    crate::base64::decode_url(text)
+    let payload = crate::base64::decode_url(text);
+    // Read once: the address goes back to the page's own, so a reload (or taking a new
+    // version) does not open the song a second time.
+    if let Ok(history) = window.history() {
+        let path = window.location().pathname().unwrap_or_default();
+        let search = window.location().search().unwrap_or_default();
+        let _ =
+            history.replace_state_with_url(&JsValue::NULL, "", Some(&format!("{path}{search}")));
+    }
+    payload
 }
 
 /// The full link for `payload`: the page's address without any fragment, `#s=` and the
