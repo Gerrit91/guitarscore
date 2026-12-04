@@ -90,16 +90,6 @@ impl GuitarScoreApp {
                 if let Some(path) = chosen {
                     self.open(path, ui.ctx());
                 }
-                ui.menu_button("Import", |ui| {
-                    if ui.button("MIDI…").clicked() {
-                        self.ask_import_midi(ui.ctx());
-                        ui.close();
-                    }
-                    if ui.button("TuxGuitar…").clicked() {
-                        self.ask_import_tuxguitar(ui.ctx());
-                        ui.close();
-                    }
-                });
                 let has_document = self.document().is_some();
                 if self.action_button(ui, ActionId::Save, has_document) {
                     self.request(Request::Save, ui.ctx());
@@ -112,6 +102,16 @@ impl GuitarScoreApp {
                     self.share_link_active();
                     ui.close();
                 }
+                ui.menu_button("Import", |ui| {
+                    if ui.button("MIDI…").clicked() {
+                        self.ask_import_midi(ui.ctx());
+                        ui.close();
+                    }
+                    if ui.button("TuxGuitar…").clicked() {
+                        self.ask_import_tuxguitar(ui.ctx());
+                        ui.close();
+                    }
+                });
                 let mut export = None;
                 let mut stems = false;
                 ui.add_enabled_ui(has_document, |ui| {
