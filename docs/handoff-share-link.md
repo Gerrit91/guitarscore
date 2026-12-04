@@ -77,18 +77,32 @@ Plan:
    address for the link to work (the link uses the page's own address).
 5. Size limits on reading: refuse a fragment over 2 MB and a decompressed size over 64 MB.
 
-## Owner requests not started
+## Owner requests (built 2026-12-04, awaiting the owner's test)
 
-- **Live video (one long video, many songs):** "crop" the song's part. Ideas: accept the
-  link's `t=` (`&t=1234s`, `?t=20m34s`) and pin bar 1 there when linking. The strip shows
-  only the song's span (first point − 10 s to last point + 10 s) with a "Show whole video"
-  toggle, so zoom and scroll work on the song, not the hour.
-- **Pin the bar now (T key):** while the video plays, T pins the bar that is playing at
-  the video's time. Offered, not yet confirmed by the owner.
+- **Desktop video (979f5a86):** `crates/gscore-video`, a program beside the app: a window
+  with the system's webview (wry: WebView2 / WKWebView / WebKitGTK 4.1) showing the same
+  player page as the browser build (`web/youtube.js`), served from `127.0.0.1` (YouTube
+  refuses embeds without a web address; checked in headless Chromium: the player loads
+  and cues). The app starts it on the first video and drives it over stdin/stdout
+  (`media_video.rs`, `player` module); the score-following code is shared with the
+  browser. File › Play Along › Sign In to YouTube… opens YouTube in that window (cookies
+  kept in `<config>/video`): Premium means no ads. Not yet run on a real desktop: Linux
+  needs `webkit2gtk-4.1` installed (Arch: `pacman -S webkit2gtk-4.1`); Google may refuse a
+  sign-in inside a webview, to be seen. CI and the release build and ship it (kept out of
+  the AppImage's bundled libraries).
+- **Live video crop (c599f47e):** a link with `t=` / `start=` pins bar 1 there when the
+  song has no points; a song shorter than 60 % of its media is shown alone on the strip
+  (10 s margin), with a "Show the whole video" toggle.
+- **T key (c599f47e):** with the strip's keyboard, T pins the bar starting nearest to now
+  at the time heard (tap on downbeats). Shift + T stays the score's.
+- **File menu (7a42846e):** Import above Export, Share Link under Export, File › Play
+  Along (recording, video, sign-in, unlink), Close Tab above Quit.
 - **No waveform for YouTube:** not possible from an embedded player (cross-origin; the
-  YouTube API terms forbid analysing the audio). Sync by ear.
+  YouTube API terms forbid analysing the audio). Sync by ear (T helps).
 - **Ad test:** the owner still has to run it (A: no blocker, B: Premium, C: uBlock).
-  The outcome decides whether a desktop webview is worth building.
+
+Still open from the link list: the manual-copy fallback when the clipboard is refused,
+and a real band file through a messenger.
 
 ## Update (review of the share link, 2026-12-04)
 
