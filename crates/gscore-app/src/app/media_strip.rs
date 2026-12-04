@@ -216,6 +216,29 @@ impl GuitarScoreApp {
         (tab.id == id).then_some(micros)
     }
 
+    /// The exact tick Play starts from, when it does not resume or start from a loop or
+    /// selection (`from_cursor`): a place clicked on a recording's waveform (the cursor is
+    /// only the nearest beat to it), or a video's spot chosen on the strip.
+    pub(super) fn exact_play_start(&mut self, from_cursor: bool) -> Option<u64> {
+        if !from_cursor || self.playback.state() == PlayState::Playing {
+            return None;
+        }
+        self.clicked_tick().or_else(|| self.spot_tick())
+    }
+
+    /// The played tick of the video's spot chosen on the strip: Play starts there.
+    pub(super) fn spot_tick(&mut self) -> Option<u64> {
+        let micros = self.recording_spot()?;
+        let sequence = self.strip_sequence()?;
+        let song = self.document()?.song();
+        let lead = MediaState::of_song(song)?.lead() as i64;
+        Some(
+            sequence
+                .tempo
+                .tick_at(u64::try_from(micros + lead).unwrap_or(0)),
+        )
+    }
+
     /// The exact place last clicked on the waveform, while the cursor is still on the beat
     /// the click put it on.
     pub(super) fn clicked_tick(&self) -> Option<u64> {
@@ -1117,8 +1140,8 @@ impl GuitarScoreApp {
                     self.recording.view.chosen = None;
                     self.show_video_at(micros);
                     self.status = Some(
-                        "The video is here now: ← and → step it frame by frame (Shift: a \
-                         second). Click the bar in the score that plays here, then right-click \
+                        "The video is here now: the Left and Right arrow keys step it frame by \
+                         frame (with Shift, a second). Click the bar in the score that plays here, then right-click \
                          the white line: Pin Bar Here."
                             .to_owned(),
                     );
@@ -1462,6 +1485,177 @@ fn draw_bars(
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
+    use egui_kittest::kittest::Queryable;
+
+    use crate::document::Document;
+
+    /// An app with one 8-bar song linked to a YouTube video, no sync points.
+    fn app_with_video(ctx: &egui::Context) -> GuitarScoreApp {
+        let mut app = GuitarScoreApp::with_settings(
+            ctx,
+            None,
+            crate::Keymap::default(),
+            None,
+            crate::Settings::default(),
+            None,
+        );
+        let song =
+            gscore_model::testing::song(&[gscore_model::testing::GUITAR_6], 8).expect("song");
+        app.push_tab(Document::new(
+            PathBuf::from("video.gp"),
+            song,
+            gscore_session::FileFormat::Gp,
+        ));
+        let state = r#"{"source":{"kind":"youtube","video":"aB3_dE5-gH7"}}"#;
+        app.document_mut()
+            .expect("a document")
+            .editor_mut()
+            .execute_command(Command::SetSongMedia {
+                state: Some(state.to_owned()),
+            })
+            .expect("media is set");
+        app
+    }
+
+    /// The linked video's sync points, as (bar, micros).
+    fn video_points(app: &GuitarScoreApp) -> Vec<(usize, i64)> {
+        let song = app.document().expect("a document").song();
+        MediaState::of_song(song)
+            .map(|state| {
+                state
+                    .points
+                    .iter()
+                    .map(|point| (point.measure, point.media_micros))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    fn key(harness: &mut egui_kittest::Harness<'static, GuitarScoreApp>, key: egui::Key) {
+        for pressed in [true, false] {
+            harness.event(egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            });
+            harness.step();
+        }
+        harness.run_steps(2);
+    }
+
+    fn press_at(
+        harness: &mut egui_kittest::Harness<'static, GuitarScoreApp>,
+        at: egui::Pos2,
+        button: egui::PointerButton,
+    ) {
+        harness.event(egui::Event::PointerMoved(at));
+        harness.step();
+        for pressed in [true, false] {
+            harness.event(egui::Event::PointerButton {
+                pos: at,
+                button,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            });
+            harness.step();
+        }
+        harness.run_steps(2);
+    }
+
+    /// The owner's way to sync a video: click the strip where the video should be, step it
+    /// frame by frame, choose the bar in the score, and pin that bar exactly there.
+    #[test]
+    fn a_video_spot_is_chosen_stepped_played_from_and_pinned() {
+        let mut harness = egui_kittest::Harness::builder()
+            .with_size(vec2(1100.0, 720.0))
+            .build_eframe(|cc| {
+                let mut app = app_with_video(&cc.egui_ctx);
+                // The Video window stays closed (no Chromium in a test); the strip knows
+                // the video's length as the player would tell it.
+                app.video.hidden = true;
+                app.set_video_length_for_test(120_000_000);
+                app
+            });
+        harness.run_steps(4);
+        let strip = harness
+            .state()
+            .recording
+            .view
+            .rect
+            .expect("the strip shows");
+        // A click on the strip: the video's spot is there; the score's cursor stays.
+        let cursor = harness.state().document().unwrap().editor().cursor();
+        let at = strip.center();
+        press_at(&mut harness, at, egui::PointerButton::Primary);
+        let spot = harness.state().recording_spot().expect("a spot is chosen");
+        assert!(spot > 0, "{spot}");
+        assert_eq!(
+            harness.state().document().unwrap().editor().cursor(),
+            cursor
+        );
+        // The arrows step it a frame; Shift a second.
+        key(&mut harness, egui::Key::ArrowRight);
+        key(&mut harness, egui::Key::ArrowRight);
+        assert_eq!(harness.state().recording_spot(), Some(spot + 2 * 33_333));
+        key(&mut harness, egui::Key::ArrowLeft);
+        let spot = spot + 33_333;
+        assert_eq!(harness.state().recording_spot(), Some(spot));
+        // Play would start there, to the score's tick (a fraction of a frame).
+        let start = harness.state_mut().exact_play_start(true).expect("a start");
+        let sequence = harness.state_mut().strip_sequence().expect("a sequence");
+        let tick_micros = sequence.tempo.micros_at(start + 1) - sequence.tempo.micros_at(start);
+        let played = sequence.tempo.micros_at(start) as i64;
+        assert!(
+            (played - spot).abs() <= tick_micros as i64,
+            "{played} for {spot}"
+        );
+        // Bar 3 is chosen in the score (its first beat): the spot stays.
+        if let Some(tab) = harness.state_mut().tabs.get_mut(0) {
+            let mut cursor = tab.document.editor().cursor();
+            cursor.measure = MeasureIndex::new(2);
+            cursor.beat = BeatIndex::new(0);
+            tab.document.editor_mut().set_cursor(cursor);
+        }
+        harness.run_steps(2);
+        assert_eq!(harness.state().recording_spot(), Some(spot));
+        // A right-click near the white line pins bar 3 at the spot's exact time.
+        press_at(
+            &mut harness,
+            at + vec2(4.0, 0.0),
+            egui::PointerButton::Secondary,
+        );
+        harness.get_by_label("Pin Bar 3 Here").click();
+        harness.run_steps(3);
+        assert_eq!(video_points(harness.state()), [(2, spot)]);
+    }
+
+    #[test]
+    fn play_starts_at_a_videos_chosen_spot_not_at_the_cursor() {
+        let mut app = app_with_video(&egui::Context::default());
+        assert_eq!(app.exact_play_start(true), None, "no spot: the cursor");
+        let tab = app.tabs[app.active].id;
+        let spot = 5_250_000;
+        app.recording.view.spot = Some((tab, spot));
+        let sequence = app.strip_sequence().expect("a sequence");
+        let start = app.exact_play_start(true).expect("Play starts at the spot");
+        assert_eq!(sequence.tempo.micros_at(start) as i64, spot);
+        // A loop or selection, or resuming, keep their own start.
+        assert_eq!(app.exact_play_start(false), None);
+        // Another tab's spot is not its song's.
+        let song =
+            gscore_model::testing::song(&[gscore_model::testing::GUITAR_6], 8).expect("song");
+        app.push_tab(Document::new(
+            PathBuf::from("other.gp"),
+            song,
+            gscore_session::FileFormat::Gp,
+        ));
+        assert_ne!(app.tabs[app.active].id, tab);
+        assert_eq!(app.exact_play_start(true), None);
+    }
 
     #[test]
     fn a_song_short_in_its_video_is_shown_alone() {

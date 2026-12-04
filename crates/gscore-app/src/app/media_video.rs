@@ -601,17 +601,13 @@ mod follow {
                 self.recording.view.spot = None;
                 self.video.follow.spot_running = false;
             }
-            // Play pressed with a spot chosen: the video plays from the spot, and the score
-            // (silent, its bar a guess there) is sent along to the same time.
-            if let Some(spot) = spot
+            // Play pressed with a spot chosen (playback started at its time, see
+            // `spot_tick`): the spot goes along with the video.
+            if spot.is_some()
                 && app_state == PlayState::Playing
                 && self.video.follow.last_state != Some(PlayState::Playing)
                 && !self.video.follow.held
             {
-                let target = sequence
-                    .tempo
-                    .tick_at(u64::try_from(spot + lead).unwrap_or(0));
-                let _ = self.playback.seek_tick(target);
                 self.video.follow.spot_running = true;
             }
             // While it runs, the spot is the video's time; paused, it stays where the video
@@ -838,6 +834,12 @@ impl GuitarScoreApp {
     }
 
     /// The video's length, once its player knows it (the strip's timeline).
+    /// The video's length as its player would report it (tests have no player).
+    #[cfg(test)]
+    pub(super) fn set_video_length_for_test(&mut self, micros: i64) {
+        self.video.follow.duration_micros = micros;
+    }
+
     pub(super) fn video_length_micros(&self) -> Option<i64> {
         let micros = self.video.follow.duration_micros;
         (micros > 0).then_some(micros)
