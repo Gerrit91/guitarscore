@@ -34,59 +34,21 @@ pub enum Verdict {
 }
 
 /// The keys a save may lose, with their verdict. A key ending in `*` covers every key
-/// that starts with what comes before it.
+/// that starts with what comes before it. A note's articulation and written pitch and a
+/// track's instrument set are not among them: Guitar Pro 7 shows bars without them as
+/// empty, and crashes on such a drum note (2026-12-04), although it rebuilds most else.
 const VERDICTS: &[(&str, Verdict)] = &[
-    (
-        "Note <Pitch>",
-        Verdict::Rebuilt(
-            "a note's pitch, worked out from its fret and the tuning (a drum's from its kit piece)",
-        ),
-    ),
-    (
-        "Note <Step>",
-        Verdict::Rebuilt(
-            "a note's pitch, worked out from its fret and the tuning (a drum's from its kit piece)",
-        ),
-    ),
-    (
-        "Note <Accidental>",
-        Verdict::Rebuilt(
-            "a note's pitch, worked out from its fret and the tuning (a drum's from its kit piece)",
-        ),
-    ),
-    (
-        "Note <Octave>",
-        Verdict::Rebuilt(
-            "a note's pitch, worked out from its fret and the tuning (a drum's from its kit piece)",
-        ),
-    ),
     (
         "Note <Number>",
         Verdict::Rebuilt(
-            "a note's pitch, worked out from its fret and the tuning (a drum's from its kit piece)",
-        ),
-    ),
-    (
-        "Note Property ConcertPitch",
-        Verdict::Rebuilt(
-            "a note's pitch, worked out from its fret and the tuning (a drum's from its kit piece)",
-        ),
-    ),
-    (
-        "Note Property TransposedPitch",
-        Verdict::Rebuilt(
-            "a note's pitch, worked out from its fret and the tuning (a drum's from its kit piece)",
+            "a note's MIDI number, worked out from its fret and the tuning; Guitar Pro 7 shows a note without it (checked 2026-12-04)",
         ),
     ),
     (
         "Note Property Midi",
         Verdict::Rebuilt(
-            "a note's pitch, worked out from its fret and the tuning (a drum's from its kit piece)",
+            "a note's MIDI number, worked out from its fret and the tuning; Guitar Pro 7 shows a note without it (checked 2026-12-04)",
         ),
-    ),
-    (
-        "Note <InstrumentArticulation>",
-        Verdict::Rebuilt("a note's place in the instrument's articulation table"),
     ),
     (
         "Beat <ConcertPitchStemOrientation>",
@@ -111,10 +73,6 @@ const VERDICTS: &[(&str, Verdict)] = &[
     (
         "Beat <Properties>",
         Verdict::Rebuilt("the container of the beat's properties"),
-    ),
-    (
-        "InstrumentSet *",
-        Verdict::Rebuilt("the instrument's articulation and notation table, rebuilt from its type"),
     ),
     (
         "Track <NotationPatch>",

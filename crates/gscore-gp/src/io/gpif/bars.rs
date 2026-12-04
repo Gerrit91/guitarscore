@@ -387,6 +387,10 @@ pub(crate) struct Note {
     /// dynamic (GP3-5 give every note one; GP6 and later one per beat).
     #[serde(rename = "@gsVelocity", default)]
     pub gs_velocity: Option<i16>,
+    /// GuitarScore addition: the articulation of the track's instrument set this note
+    /// plays (for a drum, the sound of the kit).
+    #[serde(rename = "InstrumentArticulation", default)]
+    pub instrument_articulation: Option<i32>,
     #[serde(rename = "Properties")]
     pub properties: NoteProperties,
     #[serde(rename = "Tie", default)]
@@ -450,7 +454,6 @@ pub(crate) struct Property {
     pub fret: Option<i32>,
     #[serde(rename = "String", default, deserialize_with = "lenient_integer")]
     pub string: Option<i32>,
-    #[expect(dead_code, reason = "part of the GPIF format; parsed, not used yet")]
     #[serde(rename = "Pitch", default)]
     pub pitch: Option<Pitch>,
     /// A plain number (GuitarScore uses it for the channel's reverb and chorus sends).
@@ -536,10 +539,7 @@ pub(crate) struct DiagramFret {
     pub fret: i32,
 }
 
-#[expect(
-    dead_code,
-    reason = "keyboard and vocal notes are stored by pitch; not read yet"
-)]
+/// A note's written pitch (`ConcertPitch`, `TransposedPitch`), kept for the save.
 #[derive(Debug, Deserialize)]
 pub(crate) struct Pitch {
     #[serde(rename = "Step", default)]

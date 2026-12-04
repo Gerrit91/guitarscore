@@ -40,10 +40,24 @@ read from the old file with the one read back from our GP7 save, field by field 
 binary reader parses every byte into `gscore-gp`'s structs, so that is where a loss would
 show).
 
+## Empty scores in Guitar Pro 7 (fixed 2026-12-04, Guitar Pro check pending)
+
+Our GP7 saves opened in Guitar Pro 7 with every bar empty, and clicking a drum track
+crashed it. Bisected with the owner (one changed part per file): Guitar Pro 7 needs each
+track's `<InstrumentSet>` with its articulation table, and on each note its
+`<InstrumentArticulation>` and the `ConcertPitch` and `TransposedPitch` properties (the
+`Midi` property is not needed). The save audit had called all of them "rebuilt by Guitar
+Pro". Now a file's own values are kept, and a song from another format, a new track or an
+edited note gets them worked out (`gpif_export/instrument.rs`; the drum table is Guitar
+Pro's from `testdata/basic/multi_staff.gp`). On 65 Guitar Pro files (176,183 notes) the
+worked-out values match Guitar Pro's except the spelling of 62 notes. The audit no longer
+accepts losing them. Still open from the audit: one `Muted` note lost in one band file
+(older than this fix).
+
 ## Save sharing (Guitar Pro check pending)
 
 Save does not share repeated rhythms, notes and beats any more (716db01e): Guitar Pro 7
 refused both shared files. The likely cause, ids with gaps, is fixed (c3a85cf6; Guitar
 Pro's own files number 0, 1, 2, …). `~/Dropbox/guitarscore-gp-check` holds
-`1-multi_staff-unshared.gp` (control) and `2-multi_staff-shared-dense-ids.gp`. If 2 opens
-in Guitar Pro, turn sharing on again in `gpx/write.rs` (and restore the size test).
+`1-multi_staff-unshared.gp` (control) and `2-multi_staff-shared-dense-ids.gp`. File 2 opened (2026-12-04), so the dense ids are right;
+turn sharing on again in `gpx/write.rs` (and restore the size test).

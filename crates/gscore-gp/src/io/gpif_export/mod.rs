@@ -12,6 +12,7 @@ use crate::io::{FORTE, GP_BEND_SEMITONE, MIN_VELOCITY, VELOCITY_INCREMENT};
 
 mod beats;
 mod helpers;
+mod instrument;
 mod notes;
 #[cfg(test)]
 mod repeat_tests;
@@ -324,23 +325,9 @@ impl WriteGpifInGpifStringOrder for Song {
             for element in &track.gpif_playback {
                 xml.push_str(element);
             }
-            // GuitarScore addition: the instrument, as read by the importer. Drum tracks
-            // from GP3-5 (no instrument type) are written as a drum kit.
-            let instrument_type = track
-                .instrument_type
-                .as_deref()
-                .or(track.percussion_track.then_some("drumKit"));
-            if let Some(kind) = instrument_type {
-                let name = track
-                    .instrument_name
-                    .as_deref()
-                    .unwrap_or(if kind == "drumKit" { "Drums" } else { kind });
-                xml.push_str(&format!(
-                    "<InstrumentSet><Name>{}</Name><Type>{}</Type></InstrumentSet>",
-                    escape_xml(name),
-                    escape_xml(kind)
-                ));
-            }
+            // GuitarScore addition: the instrument and its articulation table, as read or
+            // as Guitar Pro writes it (without the table Guitar Pro 7 shows no notes).
+            xml.push_str(&instrument::Instrument::of(track).set_xml);
             xml.push_str("<Properties>");
             if let Some(diagrams) = track_diagrams.get(t_idx)
                 && !diagrams.is_empty()
@@ -586,7 +573,13 @@ impl WriteGpifInGpifStringOrder for Song {
             let first = first_staff.get(t_idx).copied().unwrap_or(0);
             let staves = std::iter::once(&track.measures)
                 .chain(track.staves.iter().map(|staff| &staff.measures));
-            for (s_idx, measures) in staves.enumerate() {
+            let instrument = instrument::Instrument::of(track);
+            let transpose = track
+                .transpose_chromatic
+                .saturating_add(track.transpose_octave.saturating_mul(12));
+            let staff_strings = std::iter::once(track.strings.as_slice())
+                .chain(track.staves.iter().map(|staff| staff.strings.as_slice()));
+            for (s_idx, (measures, strings)) in staves.zip(staff_strings).enumerate() {
                 // Velocity persists across all measures/voices of a staff
                 let mut prev_velocity: i16 = FORTE;
                 let origins = TieOrigins::of(measures);
@@ -648,10 +641,19 @@ impl WriteGpifInGpifStringOrder for Song {
                             for note in &beat.notes {
                                 hopo_from.insert((v_idx, note.string), note.effect.hammer);
                             }
+                            let pitch = instrument::PitchContext {
+                                strings,
+                                transpose,
+                                percussion: track.percussion_track,
+                                key: self
+                                    .measure_headers
+                                    .get(m_idx)
+                                    .map_or(0, |header| header.key_signature.key),
+                            };
                             let export = build_beat_xml(
                                 beat,
-                                beat_id,
-                                rhythm_id,
+                                (&instrument, pitch),
+                                (beat_id, rhythm_id),
                                 chord_id,
                                 &mut next_note_id,
                                 &mut prev_velocity,

@@ -531,6 +531,7 @@ impl SongGpifOps for Song {
                 track.gpif_sounds = raw.sounds.clone();
                 track.gpif_audio_engine = raw.audio_engine.clone();
                 track.gpif_playback = raw.playback.clone();
+                track.gpif_instrument_set = raw.instrument_set.clone();
             }
 
             // Color
@@ -758,6 +759,7 @@ impl SongGpifOps for Song {
         }
         // GuitarScore fix: GPIF numbers strings from the lowest; the legacy model's string 1
         // is the highest (as its tuning list is, see `extract_tuning`).
+        keep_read_against(&mut self.tracks);
         flip_note_strings(&mut self.tracks);
         convert_trills(&mut self.tracks, false);
         // GuitarScore addition: tempo changes inside a bar go on their beats.
@@ -973,4 +975,40 @@ fn apply_breaks(measures: &mut [Measure], systems: Option<&str>, pages: Option<&
             measure.line_break = LineBreak::Page;
         }
     }
+}
+
+/// GuitarScore addition: notes the open string and the transposition each kept pitch was
+/// read against (strings still counted as GPIF counts them, the lowest first), so a save
+/// writes the file's own spelling back only while they are unchanged.
+fn keep_read_against(tracks: &mut [SongTrack]) {
+    for track in tracks {
+        let transpose = track
+            .transpose_chromatic
+            .saturating_add(track.transpose_octave.saturating_mul(12));
+        for staff in track.staves_mut() {
+            for note in staff
+                .measures
+                .iter_mut()
+                .flat_map(|measure| &mut measure.voices)
+                .flat_map(|voice| &mut voice.beats)
+                .flat_map(|beat| &mut beat.notes)
+            {
+                if let Some(kept) = note.gpif_pitch.as_deref_mut() {
+                    kept.open = gpif_open_pitch(staff.strings, kept.string);
+                    kept.transpose = transpose;
+                }
+            }
+        }
+    }
+}
+
+/// GuitarScore addition: the open pitch of GPIF string `string` (1 is the lowest) of a
+/// staff whose `strings` start at the highest.
+pub(crate) fn gpif_open_pitch(strings: &[(i8, i8)], string: i8) -> Option<i16> {
+    let index = usize::try_from(string).ok()?.checked_sub(1)?;
+    strings
+        .iter()
+        .rev()
+        .nth(index)
+        .map(|(_, pitch)| i16::from(*pitch))
 }

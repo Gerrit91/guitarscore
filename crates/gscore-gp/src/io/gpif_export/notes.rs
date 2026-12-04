@@ -15,6 +15,7 @@ use super::*;
 /// `beat_velocity`: the velocity a reader gives the note from its beat's dynamic.
 pub(super) fn build_note_xml(
     note: &Note,
+    (instrument, pitch): (&instrument::Instrument, instrument::PitchContext<'_>),
     note_id: i32,
     (tie_origin, hopo_destination): (bool, bool),
     tapped: bool,
@@ -27,7 +28,14 @@ pub(super) fn build_note_xml(
     } else {
         format!(" gsVelocity=\"{}\"", note.velocity)
     };
-    let mut s = format!("<Note id=\"{note_id}\"{own}><Properties>");
+    // GuitarScore fix: the articulation and the written pitch, without which Guitar Pro 7
+    // shows the bar empty (and crashes on a drum note).
+    let articulation = instrument.articulation(note, pitch.percussion);
+    let (concert, transposed) = instrument::written_pitch(note, pitch);
+    let mut s = format!(
+        "<Note id=\"{note_id}\"{own}><InstrumentArticulation>{articulation}</InstrumentArticulation><Properties>{}",
+        instrument::pitch_property("ConcertPitch", &concert)
+    );
 
     s.push_str(&format!(
         "<Property name=\"Fret\"><Fret>{}</Fret></Property>",
@@ -42,6 +50,7 @@ pub(super) fn build_note_xml(
         "<Property name=\"String\"><String>{}</String></Property>",
         note.string.saturating_sub(1)
     ));
+    s.push_str(&instrument::pitch_property("TransposedPitch", &transposed));
 
     if note.effect.palm_mute {
         s.push_str("<Property name=\"PalmMuted\"><Enable /></Property>");

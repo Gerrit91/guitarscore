@@ -148,6 +148,9 @@ pub(crate) struct TrackRaw {
     /// are not modelled because GuitarScore does not use them; kept so a save does not
     /// lose them.
     pub playback: Vec<String>,
+    /// GuitarScore addition: the whole `<InstrumentSet>` element (the instrument and its
+    /// articulation table), which Guitar Pro 7 needs to show the track's notes.
+    pub instrument_set: Option<String>,
 }
 
 /// One element captured verbatim from a track.
@@ -157,6 +160,7 @@ enum RawElement {
     AudioEngine,
     /// One of the track's playback settings (see [`TrackRaw::playback`]).
     Playback,
+    InstrumentSet,
 }
 
 /// GuitarScore addition: whether `name` is one of the per-track playback settings kept
@@ -216,6 +220,7 @@ pub(crate) fn capture_track_raw(xml: &str) -> Vec<TrackRaw> {
                     let captured = match name {
                         "Sounds" => Some(RawElement::Sounds),
                         "AudioEngineState" => Some(RawElement::AudioEngine),
+                        "InstrumentSet" if depth == 4 => Some(RawElement::InstrumentSet),
                         _ if depth == 4 && is_playback_element(name) => Some(RawElement::Playback),
                         _ => None,
                     };
@@ -259,6 +264,9 @@ pub(crate) fn capture_track_raw(xml: &str) -> Vec<TrackRaw> {
                             RawElement::Sounds => track.sounds = Some(raw.to_owned()),
                             RawElement::AudioEngine => track.audio_engine = Some(raw.to_owned()),
                             RawElement::Playback => track.playback.push(raw.to_owned()),
+                            RawElement::InstrumentSet => {
+                                track.instrument_set = Some(raw.to_owned());
+                            }
                         }
                     }
                     capturing = None;
