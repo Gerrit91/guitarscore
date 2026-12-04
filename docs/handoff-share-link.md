@@ -100,5 +100,6 @@ Plan:
 - Save now shares identical rhythms, notes and beats too (2b9db920), as Guitar Pro's own
   files do; voices and bars only in links. Band songs: 0.86 MB in all (was 3.76 MB;
   Guitar Pro's own files 2.38 MB, which also hold derived note properties we leave out).
-- Open: the owner opens the two files in `~/Dropbox/guitarscore-gp-check` in Guitar Pro 7
-  (one per fresh start); `cargo xtask ci` and the cross clippy before merging.
+- Owner's check: the shared file with dense ids opens in Guitar Pro 7; turning Save
+  sharing on again is described in `docs/handoff-old-format-saves.md`. Still open:
+  `cargo xtask ci` and the cross clippy before merging.
