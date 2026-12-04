@@ -228,7 +228,16 @@ mod tests {
         read.ok().map(|()| song)
     }
 
-    /// Every test file of every format we read, written as GP7, passes the check.
+    /// The `score.gpif` of `song` saved as `.gp`, as Save writes it (shared).
+    fn saved_gpif(song: &crate::model::Song) -> Option<String> {
+        let bytes = song.write_gp().ok()?;
+        let mut archive = crate::io::archive::open(&bytes, "GP7 file").ok()?;
+        let xml = crate::io::archive::read(&mut archive, "Content/score.gpif", u64::MAX, "gpif")
+            .ok()??;
+        String::from_utf8(xml).ok()
+    }
+
+    /// Every test file of every format we read, saved as GP7, passes the check.
     #[test]
     fn every_test_file_saves_as_a_file_guitar_pro_opens() {
         let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/basic");
@@ -238,7 +247,8 @@ mod tests {
             let Some(song) = read(&path) else {
                 continue;
             };
-            let xml = song.write_gpif().unwrap();
+            let xml = saved_gpif(&song).unwrap();
+            assert!(xml.len() < song.write_gpif().unwrap().len() || xml.len() < 2_000);
             let problems = guitar_pro_problems(&xml);
             assert!(problems.is_empty(), "{}: {problems:?}", path.display());
             checked += 1;
@@ -270,7 +280,7 @@ mod tests {
                 let Some(song) = std::panic::catch_unwind(|| read(&path)).ok().flatten() else {
                     continue;
                 };
-                let Ok(xml) = song.write_gpif() else {
+                let Some(xml) = saved_gpif(&song) else {
                     continue;
                 };
                 checked += 1;

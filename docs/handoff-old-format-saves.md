@@ -110,44 +110,48 @@ has its icon, file 07 (GP3, chords) is full.
 
 Before handing over: `cargo xtask ci`, the Windows/macOS cross clippy.
 
-## Saving efficiently (Save sharing: off, ready to turn on)
+## Saving efficiently (Save sharing: on again since 2026-12-04, must stay on)
+
+**This has to work, and it has to be tested properly.** The owner wants small files:
+share links carry the song inside the link, and a file that is several times bigger than
+Guitar Pro's own is a reason not to trust or use our saves. Sharing must not be turned off
+again to make a problem go away; find the cause instead (the first time it was ids with
+gaps, see below). Every change to the GP7 writer has to keep passing the checks listed
+under "Tests", on the shared output.
 
 **Why:** our writer gives every beat its own `<Rhythm>` and writes every note, beat, voice
 and bar out, even identical ones. Guitar Pro's own files refer to identical elements by id
-(a repeated riff is stored once). Measured on the band songs: 3.76 MB in all unshared,
-0.86 MB with Rhythms, Notes and Beats shared; Guitar Pro's own saves of them 2.38 MB
-(they also hold derived note properties we leave out). A 21-track song's `score.gpif`:
-5.1 MB unshared.
+(a repeated riff is stored once). The 26 band songs: Guitar Pro's own files 2.38 MB in
+all; ours 1.07 MB shared (2026-12-04, with articulations and written pitches; 0.86 MB
+before those, 3.76 MB unshared). A 21-track song's `score.gpif`: 5.1 MB unshared.
 
 **How:** `gscore_gp::io::gpif_share::share_identical(xml, sharing)` shares identical
 elements bottom-up (Rhythms → Notes → Beats, and with `Sharing::All` also Voices → Bars),
 remapping the id lists, and numbers the kept elements 0, 1, 2, … without gaps (c3a85cf6;
 Guitar Pro needs that). Two levels:
 
-- `Sharing::GuitarPro` (Rhythms, Notes, Beats): what Guitar Pro's own files share. Meant
-  for Save.
+- `Sharing::GuitarPro` (Rhythms, Notes, Beats): what Guitar Pro's own files share. Save
+  uses it (`gpx/write.rs`, `write_gp_bytes`).
 - `Sharing::All` (also Voices, Bars): smallest; only for share links, which only
   GuitarScore reads (`gscore-io::share_bytes`, Brotli on top, `#s=` fragment). Guitar Pro
   never writes shared voices or bars, so do not use it for files.
 
-**State:** Save shared (2b9db920), then Guitar Pro 7 refused both shared files, and Save
-went back to writing everything out (716db01e, which also removed the size test from
-`crates/gscore-io/tests/test_testdata.rs`). The cause was ids with gaps (fixed in
-c3a85cf6). The owner's check of `2-multi_staff-shared-dense-ids.gp` opened in Guitar Pro 7
-(2026-12-04), so the dense-id sharing is confirmed for that file.
+**History:** Save shared (2b9db920); Guitar Pro 7 refused both shared files; Save wrote
+everything out again (716db01e). The cause was ids with gaps (fixed in c3a85cf6), and the
+owner's check of a shared file with dense ids opened. Sharing is on again, the size test
+(`a_saved_test_file_is_no_bigger_than_guitar_pros` in `gscore-io/tests/test_testdata.rs`)
+is back, and `guitar_pro_problems` now checks the shared output Save writes (test files
+and the `GSCORE_GP_CHECK_DIR` folder run).
 
-**To turn it on again:**
-1. In `crates/gscore-gp/src/io/gpx/write.rs` (`write_gp_bytes`), share the XML again with
-   `Sharing::GuitarPro` after `gp7_gpif(…)` (the lines 716db01e removed; `git show
-   716db01e` has them), and restore the size test it removed.
-2. `guitar_pro_problems` must still pass on every test file and on the old collection
-   (`GSCORE_GP_CHECK_DIR`); it checks references and dense ids, so it covers sharing.
-3. Since then the save gained articulations, written pitches and generated sounds: notes
-   that differ only in those are no longer identical, so check that the size gain holds
-   (band songs, the 21-track song).
-4. Regenerate `ours/` and `probes/ours/` in the reference folder with sharing on and let
-   the owner run the script on both; read the screenshots (full scores, icons).
-5. The round trip tests (`every test song → save → read back` equal) must pass unchanged.
+**Testing it properly, every time the writer or the sharing changes:**
+1. `cargo test -p gscore-gp gpif_check` and `-p gscore-io --test test_testdata` (size
+   test, round trips: every test song saved and read back unchanged).
+2. The old collection through `GSCORE_GP_CHECK_DIR` (about 30 minutes in release): 0
+   files with problems.
+3. Regenerate `ours/` and `probes/ours/` in the reference folder and let the owner run the
+   check script on both; read the screenshots (full scores, instrument icons, no "?").
+4. The reference comparison (`GSCORE_GP_REFERENCE_DIR`) must not get worse.
+5. At least one band song opened, played and saved again in Guitar Pro 7 by the owner.
 
 ## What other projects do (read 2026-12-04)
 
