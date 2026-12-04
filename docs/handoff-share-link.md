@@ -1,0 +1,82 @@
+# Handoff: share a song by link, video sync follow-ups (M27, 2026-12-04)
+
+Branch `m27-browser-recording`. Everything below is committed; nothing is pushed.
+
+## Done on this branch (last session)
+
+- Browser: File › Link a YouTube Video…, floating Video window, the score follows the
+  video's clock (`app/media_video.rs`, `web/youtube.js`). Waits for the video (ads,
+  buffering) are logged in the browser console ("GuitarScore: the score waits …").
+- The score now starts with the video: on Play, a loop or a click while playing, the video
+  is sent to the score's place and the score waits until it plays from there (8a1c3217).
+  Checked headless: start exact, score and video within ~30 ms afterwards.
+- Strip: while playing, the view follows the playhead only while it is on screen; scrolled
+  away by hand it stays (3929a799). Fixes "cannot scroll right while playing".
+- New builds in the browser are offered in the notifications (Reload).
+- Web build without warnings.
+
+Not run yet: `cargo xtask ci`, the Windows/macOS cross clippy. Run both before merging.
+
+## Decision (owner, 2026-12-04)
+
+A real recording is never embedded into a GP file or shipped in a link (legal reasons).
+Note: commit b9e21c43 (m27-marker-keys, "linked recording embedded on save") does embed a
+linked recording as a GP8 backing track on save. That conflicts with the decision: ask the
+owner whether to remove it (keep importing a backing track from a GP8 file).
+
+## Next: share link (way 1, the song inside the link)
+
+Goal: Share Link… in the browser puts the open tab (score, YouTube link, sync points; no
+audio) into the URL fragment, `…/#s=<base64url>`. The fragment never reaches the server.
+Opening such a link opens the song as a new unsaved tab.
+
+Measured on 32 songs (band files and test files), our `.gp` save output:
+
+| step | 21-track song (123 bars) | small test songs |
+|---|---|---|
+| our score.gpif | 5.1 MB | 10–40 KB |
+| xz of it | 82 KB | 2–4 KB |
+| Guitar Pro's own gpif, xz | 36 KB | – |
+| our gpif with shared Notes/Beats/Voices/Bars/Rhythms, xz | 20 KB | 2–3 KB |
+
+With sharing, the band songs come to 4–22 KB, i.e. links of about 5,500–30,000
+characters (base64url); single-track test songs 3,000–4,500. Plain xz alone gives up to
+230,000 characters, so the sharing step is the important one.
+
+Why our gpif is so big: our writer gives every beat its own `<Rhythm>` and writes every
+note, beat, voice and bar out even when identical. Guitar Pro refers to identical ones by
+id (a repeated riff is stored once); our reader already reads such files.
+
+Plan:
+1. `gscore-io` (or `gscore-session`): `share_bytes(song) -> Vec<u8>`: save as `.gp`
+   (`save_bytes`), take `Content/score.gpif`, minify (no whitespace between tags), share
+   identical elements bottom-up (Rhythms → Notes → Beats → Voices → Bars, remapping the
+   id lists in `<Notes>`, `<Beats>`, `<Voices>`, `<Bars>` and `<Rhythm ref>`), then
+   compress. The prototype is `docs/experiments/gpif_share.py` (Python, ElementTree).
+   Our app state lives in the gpif too (score notes), so it travels along; check the
+   media state (YouTube id, points) survives.
+2. Compression: LZMA2 raw (`lc=4, lp=0, pb=0`, preset 9e) was best; zstd 22 about 30 %
+   bigger. Pure-Rust options that build for wasm: `lzma-rs` (decoder fine; its encoder
+   is weak, so check ratio) or `xz2` (C, harder on wasm32-unknown-unknown). `brotli`
+   (pure Rust, quality 11, window 24) is the likely pick: measure it against xz first.
+   Prefix a format byte (version) so the format can change.
+3. Reading: decompress, wrap the gpif in a `.gp` zip (or import gpif bytes directly),
+   `import_guitar_pro_from_bytes`, open as an unsaved tab named after the song title.
+   The roundtrip test: every test song → link → song equals (`differences` empty).
+4. UI: File › Share Link… copies the link and says how long it is. Over ~32,000 characters
+   it warns that some messengers cut long links. The browser version must be at a public
+   address for the link to work (the link uses the page's own address).
+5. Size limits on reading: refuse a fragment over 2 MB and a decompressed size over 64 MB.
+
+## Owner requests not started
+
+- **Live video (one long video, many songs):** "crop" the song's part. Ideas: accept the
+  link's `t=` (`&t=1234s`, `?t=20m34s`) and pin bar 1 there when linking. The strip shows
+  only the song's span (first point − 10 s to last point + 10 s) with a "Show whole video"
+  toggle, so zoom and scroll work on the song, not the hour.
+- **Pin the bar now (T key):** while the video plays, T pins the bar that is playing at
+  the video's time. Offered, not yet confirmed by the owner.
+- **No waveform for YouTube:** not possible from an embedded player (cross-origin; the
+  YouTube API terms forbid analysing the audio). Sync by ear.
+- **Ad test:** the owner still has to run it (A: no blocker, B: Premium, C: uBlock).
+  The outcome decides whether a desktop webview is worth building.
