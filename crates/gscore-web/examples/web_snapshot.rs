@@ -1,7 +1,8 @@
 //! `cargo run -p gscore-web --example web_snapshot -- URL SECONDS OUT.rgba [SCRIPT]`: opens
 //! `URL` off screen (no window), runs `SCRIPT` in it after a second, waits `SECONDS`,
 //! prints the page's console and writes its last picture as raw RGBA (the size on stdout).
-//! A check of the bundled Chromium without the app.
+//! A check of the bundled Chromium without the app. `GSCORE_WEB_SIZE=WxH` sets the page's
+//! size (640x360 otherwise), `GSCORE_WEB_SCALE=2` its pixels per logical pixel (1).
 
 use std::time::{Duration, Instant};
 
@@ -16,12 +17,23 @@ fn main() -> std::process::ExitCode {
         return std::process::ExitCode::from(2);
     };
     let seconds: f64 = seconds.parse().unwrap_or(5.0);
+    // `GSCORE_WEB_SIZE=1920x1080`: another page size than 640×360.
+    let size = std::env::var("GSCORE_WEB_SIZE")
+        .ok()
+        .and_then(|size| {
+            let (width, height) = size.split_once('x')?;
+            Some((width.parse().ok()?, height.parse().ok()?))
+        })
+        .unwrap_or((640, 360));
     let cache = std::env::temp_dir().join("gscore-web-snapshot");
     let view = match gscore_web::WebView::open(
         url,
         &["youtube.com", "google.com"],
-        (640, 360),
-        1.0,
+        size,
+        std::env::var("GSCORE_WEB_SCALE")
+            .ok()
+            .and_then(|scale| scale.parse().ok())
+            .unwrap_or(1.0),
         Some(&cache),
     ) {
         Ok(view) => view,

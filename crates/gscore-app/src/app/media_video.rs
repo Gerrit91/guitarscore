@@ -511,6 +511,15 @@ mod follow {
     /// The video sent somewhere plays from there once its time is this close to it (its
     /// time may still be the old one for a moment).
     const ARRIVED_MICROS: i64 = 1_000_000;
+    /// A video paused this close to the score's time plays on from where it is when Play
+    /// is pressed: a seek would make YouTube load again (a break before it is heard).
+    const IN_PLACE_MICROS: i64 = 150_000;
+
+    /// Whether Play goes on with the video where it is (no seek, the score not held): it
+    /// is paused within [`IN_PLACE_MICROS`] of the score's time.
+    pub(super) fn plays_in_place(video_micros: i64, score_micros: i64, video_plays: bool) -> bool {
+        !video_plays && (video_micros - score_micros).abs() <= IN_PLACE_MICROS
+    }
 
     /// What the player says.
     #[derive(Debug, Clone, Default)]
@@ -644,6 +653,17 @@ mod follow {
             let video_plays = status.state == "playing";
             match app_state {
                 PlayState::Playing => {
+                    if started
+                        && !follow.held
+                        && !jumped
+                        && plays_in_place(status.micros, score, video_plays)
+                    {
+                        // Paused here (Play pressed again): it plays on at once. The score
+                        // is silent with a video; the drift check keeps them together.
+                        self.video.player.call("play", &[]);
+                        follow.moved_at = now;
+                        return;
+                    }
                     if (started && !follow.held) || jumped {
                         // Play pressed in the app, a loop or a click: the video goes where
                         // the score is, and the score waits until it is heard from there.
@@ -733,6 +753,8 @@ mod follow {
     }
 }
 
+#[cfg(test)]
+use follow::plays_in_place;
 use follow::{Follow, Status};
 
 #[cfg(target_arch = "wasm32")]
@@ -849,6 +871,15 @@ impl GuitarScoreApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn play_again_goes_on_where_the_paused_video_is() {
+        // Paused at the score's time (to a status line's delay): no seek, no wait.
+        assert!(plays_in_place(10_000_000, 10_100_000, false));
+        // Somewhere else, or still playing: the video is sent where the score is.
+        assert!(!plays_in_place(10_000_000, 12_000_000, false));
+        assert!(!plays_in_place(10_000_000, 10_000_000, true));
+    }
 
     #[test]
     fn typed_times_and_their_text() {

@@ -43,7 +43,7 @@ addEventListener("resize", fit);
 fit();
 setInterval(() => {
   console.log(STATUS + JSON.stringify(guitarscoreVideo.status()));
-}, 100);
+}, 40);
 </script>
 </body></html>
 "#;
