@@ -427,10 +427,12 @@ mod native {
                 return Found::Waiting;
             };
             let blocked = self.blocked.clone();
+            let was_waiting = matches!(asked, Asked::Waiting(_));
             poll(asked, |scanned| {
                 Found::Ready(installed_of(scanned, &blocked))
             });
-            if let Asked::Done(Found::Ready(installed)) = asked {
+            // Once, when the scan's answer comes (this is asked every frame).
+            if let (true, Asked::Done(Found::Ready(installed))) = (was_waiting, &mut *asked) {
                 for listed in &installed.plugins {
                     log::info!(
                         target: "gscore_app::plugins",
