@@ -20,13 +20,15 @@ jobs:
     # (egui_kittest), which then aborts with "No adapter found". Mesa's lavapipe
     # (`mesa-vulkan-drivers`) is a CPU Vulkan adapter that egui_kittest prefers.
     #
-    # gscore-video (the desktop's Video window) uses the system's webview, on Linux
-    # WebKitGTK 4.1 (wry): it needs its development files.
+    # The video window's bundled Chromium (gscore-web, the cef crate) downloads CEF while
+    # building (a few hundred MB, cached with the target folder) and needs no system
+    # package to build; the app's tests load libcef.so, whose libraries (NSS, GTK's ATK,
+    # CUPS …) the runner image has, as every desktop has.
     - name: Install system dependencies
       run: |
         sudo apt-get update
         sudo apt-get install -y --no-install-recommends \
-          libasound2-dev pkg-config libvulkan1 mesa-vulkan-drivers libwebkit2gtk-4.1-dev
+          libasound2-dev pkg-config libvulkan1 mesa-vulkan-drivers
 
     - name: Install Rust
       uses: dtolnay/rust-toolchain@stable
@@ -82,7 +84,6 @@ jobs:
       run: |
         cargo build --release --package gscore-app --bin guitarscore
         cargo build --release --package gscore-cli
-        cargo build --release --package gscore-video
 
   macos:
     name: macOS (clippy, release build for both architectures)
@@ -102,14 +103,13 @@ jobs:
       with:
         key: ci-macos
 
+    # CEF's C++ wrapper (gscore-web, the video window) builds with CMake and Ninja.
+    - name: Install Ninja
+      run: brew install ninja || true
+
     - name: Run clippy
       run: cargo clippy --workspace --all-targets -- -D warnings
 
-    # The release workflow's build step (without the universal binary `lipo` makes).
+    # The release workflow's build step: the GuitarScore.app bundle for both architectures.
     - name: Build as the release does
-      run: |
-        for target in aarch64-apple-darwin x86_64-apple-darwin; do
-          cargo build --release --target "$target" --package gscore-app --bin guitarscore
-          cargo build --release --target "$target" --package gscore-cli
-          cargo build --release --target "$target" --package gscore-video
-        done
+      run: cargo xtask mac-app dist/macos

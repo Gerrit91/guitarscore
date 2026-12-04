@@ -1,0 +1,42 @@
+[package]
+name = "gscore-web"
+description = "A web page inside the app: the Chromium Embedded Framework, rendered off screen into pixels the app draws (the YouTube video window)."
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+# Passes the CEF folder on to the app's build script (`DEP_GSCORE_WEB_CEF_DIR`).
+links = "gscore_web"
+
+[dependencies]
+cef = { version = "=158.0.0", default-features = false }
+# Only for its build output: the folder of the CEF files (`DEP_CEF_DLL_WRAPPER_CEF_DIR`).
+log = "0.4"
+cef-dll-sys = { version = "=158.0.0", default-features = false }
+
+# UNSAFE EXCEPTION (2026-12-04): CEF hands each painted frame over as a pointer and a size,
+# which cannot be read without `unsafe`. The tables below are the workspace's, word for
+# word, except `unsafe_code`, which is "deny" instead of "forbid" so that `src/lib.rs` may
+# allow it. `cargo xtask layers` checks both (xtask/src/unsafe_check.rs).
+[lints.rust]
+unsafe_code = "deny"
+unused_imports = "warn"
+unused_variables = "warn"
+unused_must_use = "warn"
+unused_qualifications = "warn"
+nonstandard_style = { level = "warn", priority = -1 }
+missing_debug_implementations = "warn"
+unused_crate_dependencies = "warn"
+unreachable_pub = "warn"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+unreachable = "deny"
+indexing_slicing = "deny"
+# Every unsafe block says why it is sound.
+undocumented_unsafe_blocks = "deny"

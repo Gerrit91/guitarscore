@@ -79,17 +79,31 @@ Plan:
 
 ## Owner requests (built 2026-12-04, awaiting the owner's test)
 
-- **Desktop video (979f5a86):** `crates/gscore-video`, a program beside the app: a window
-  with the system's webview (wry: WebView2 / WKWebView / WebKitGTK 4.1) showing the same
-  player page as the browser build (`web/youtube.js`), served from `127.0.0.1` (YouTube
-  refuses embeds without a web address; checked in headless Chromium: the player loads
-  and cues). The app starts it on the first video and drives it over stdin/stdout
-  (`media_video.rs`, `player` module); the score-following code is shared with the
-  browser. File › Play Along › Sign In to YouTube… opens YouTube in that window (cookies
-  kept in `<config>/video`): Premium means no ads. Not yet run on a real desktop: Linux
-  needs `webkit2gtk-4.1` installed (Arch: `pacman -S webkit2gtk-4.1`); Google may refuse a
-  sign-in inside a webview, to be seen. CI and the release build and ship it (kept out of
-  the AppImage's bundled libraries).
+- **Desktop video (979f5a86, replaced 2026-12-04):** the first try, `gscore-video` with the
+  system's webview (WebKitGTK 4.1 on Linux), is gone: the owner wants nothing for users to
+  install and no window of its own. Now `crates/gscore-web` bundles Chromium (CEF, the
+  `cef` crate) and renders the player page off screen; `media_video_desktop.rs` draws it in
+  the same floating Video window as the browser build and passes it the pointer and, once
+  clicked, the keys (YouTube's buttons, Skip Ad, the sign-in form). The page is the browser
+  build's (`web/youtube.js`) served from `127.0.0.1` (YouTube refuses embeds without a web
+  address); its status comes back through the console ten times a second. Checked off
+  screen (example `cargo run -p gscore-web --example snapshot`): a YouTube video loads,
+  plays and is painted. **Not yet seen in the app on a real desktop: the owner's look.**
+  - Chromium's helper processes are the app's own program started again (`--type=…`,
+    `gscore_web::run_helper_process` first in `main`); macOS uses helper apps with the
+    small `gscore-web-helper` program inside `GuitarScore.app` (`cargo xtask mac-app`).
+  - Safety: a song file gives only a video id (checked when read, `media.rs`, and again
+    before the page gets it); the page and its frames may go only to their own local
+    address and `https` YouTube/Google sites (`on_before_browse`); popups are refused.
+  - Release size: `cargo xtask cef-files` ships only the run-time files, English only and
+    `libcef.so` stripped: ~330 MB unpacked, ~90 MB more in a compressed download. Further
+    ideas: a smaller CEF build of our own, `upx`-like packing is not wise for libcef.
+  - Linux: libcef needs the libraries Chrome needs (NSS, ATK, CUPS, GBM …), present on
+    every desktop; the app links libcef at start, so a system without them does not start
+    the app at all (to watch for).
+  - Sign In to YouTube… stays: the cookies are kept in `<config>/video`.
+  - Building CEF for Windows and macOS needs CMake and Ninja (CI has them; locally the
+    owner installs `cmake` for the Windows cross check). macOS is checked only in CI.
 - **Live video crop (c599f47e):** a link with `t=` / `start=` pins bar 1 there when the
   song has no points; a song shorter than 60 % of its media is shown alone on the strip
   (10 s margin), with a "Show the whole video" toggle.

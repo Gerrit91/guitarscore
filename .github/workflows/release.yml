@@ -130,12 +130,12 @@ jobs:
           path: soundfont
 
       # cpal and midir link against ALSA on Linux (alsa-sys); without the development
-      # files the build fails (same as ci.yml). gscore-video needs WebKitGTK 4.1's.
+      # files the build fails (same as ci.yml).
       - name: Install system dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libasound2-dev pkg-config libwebkit2gtk-4.1-dev
+            libasound2-dev pkg-config
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
@@ -151,7 +151,6 @@ jobs:
         run: |
           cargo build --release --package gscore-app --bin guitarscore
           cargo build --release --package gscore-cli
-          cargo build --release --package gscore-video
 
       - name: Package
         id: package
@@ -159,12 +158,13 @@ jobs:
           set -euo pipefail
           stage="guitarscore-${{ env.TAG }}-x86_64-unknown-linux-gnu"
           mkdir -p "$stage/licenses"
-          # gscore-video beside the app, where it looks for it (the Video window; it uses
-          # the system's WebKitGTK 4.1, which the app itself does not need).
-          cp target/release/guitarscore target/release/gscore-cli target/release/gscore-video "$stage/"
+          cp target/release/guitarscore target/release/gscore-cli "$stage/"
+          # The video window's Chromium beside the app, where it looks for it (libcef.so
+          # through the program's run path `$ORIGIN`).
+          cargo xtask cef-files "$stage"
           # Beside the binary, where gscore-audio looks for the bundled SoundFont.
           cp soundfont/FluidR3_GM.sf2 "$stage/"
-          strip "$stage/guitarscore" "$stage/gscore-cli" "$stage/gscore-video"
+          strip "$stage/guitarscore" "$stage/gscore-cli"
           cp LICENSE README.md THIRD_PARTY.md "$stage/"
           # For a menu entry by hand or a distribution package (the app also offers to
           # add its own at the first start).
@@ -192,6 +192,9 @@ jobs:
                    "$appdir/usr/share/icons/hicolor/256x256/apps"
           cp target/release/guitarscore target/release/gscore-cli "$appdir/usr/bin/"
           cp soundfont/FluidR3_GM.sf2 "$appdir/usr/bin/"
+          # Chromium beside the app (the video window), before linuxdeploy so it sees
+          # libcef.so where the app finds it.
+          cargo xtask cef-files "$appdir/usr/bin"
           cp packaging/guitarscore.desktop "$appdir/usr/share/applications/"
           cp packaging/guitarscore.png "$appdir/usr/share/icons/hicolor/256x256/apps/"
           cp packaging/guitarscore.png "$appdir/guitarscore.png"
@@ -207,7 +210,12 @@ jobs:
             --exclude-library "libGL.so*" \
             --exclude-library "libEGL.so*" \
             --exclude-library "libgbm.so*" \
-            --exclude-library "libdrm.so*"
+            --exclude-library "libdrm.so*" \
+            --exclude-library "libnss3.so*" \
+            --exclude-library "libnssutil3.so*" \
+            --exclude-library "libsmime3.so*" \
+            --exclude-library "libnspr4.so*" \
+            --exclude-library "libcups.so*"
 
           # ALSA (libasound) must come from the host, never from the AppImage: it loads
           # its plugins (PipeWire, PulseAudio, JACK) from a folder fixed at its build, and
@@ -219,11 +227,6 @@ jobs:
             echo "::error::libasound must not be bundled into the AppImage"
             exit 1
           fi
-
-          # The Video window after linuxdeploy, so its WebKitGTK is not bundled: WebKit
-          # starts helper programs from the paths it was built with, so it has to be the
-          # host's (a host without WebKitGTK 4.1 has the app, without the Video window).
-          cp target/release/gscore-video "$appdir/usr/bin/"
 
           appimage="GuitarScore-${{ env.TAG }}-x86_64.AppImage"
           APPIMAGE_EXTRACT_AND_RUN=1 ARCH=x86_64 /tmp/appimagetool "$appdir" "$appimage"
@@ -270,7 +273,6 @@ jobs:
         run: |
           cargo build --release --package gscore-app --bin guitarscore
           cargo build --release --package gscore-cli
-          cargo build --release --package gscore-video
 
       - name: Package
         id: package
@@ -278,7 +280,9 @@ jobs:
         run: |
           $stage = "guitarscore-${{ env.TAG }}-x86_64-pc-windows-msvc"
           New-Item -ItemType Directory -Force -Path "$stage\licenses" | Out-Null
-          Copy-Item target\release\guitarscore.exe, target\release\gscore-cli.exe, target\release\gscore-video.exe $stage
+          Copy-Item target\release\guitarscore.exe, target\release\gscore-cli.exe $stage
+          # The video window's Chromium beside the app, where Windows finds libcef.dll.
+          cargo xtask cef-files $stage
           Copy-Item soundfont\FluidR3_GM.sf2 $stage
           Copy-Item LICENSE, README.md, THIRD_PARTY.md $stage
           Copy-Item assets\fonts\bravura\OFL.txt "$stage\licenses\Bravura-OFL.txt"
@@ -323,25 +327,14 @@ jobs:
         with:
           key: release-macos
 
-      - name: Build (both architectures)
-        run: |
-          for target in aarch64-apple-darwin x86_64-apple-darwin; do
-            cargo build --release --target "$target" --package gscore-app --bin guitarscore
-            cargo build --release --target "$target" --package gscore-cli
-            cargo build --release --target "$target" --package gscore-video
-          done
-          lipo -create \
-            target/aarch64-apple-darwin/release/gscore-video \
-            target/x86_64-apple-darwin/release/gscore-video \
-            -output target/release/gscore-video
-          lipo -create \
-            target/aarch64-apple-darwin/release/guitarscore \
-            target/x86_64-apple-darwin/release/guitarscore \
-            -output target/release/guitarscore
-          lipo -create \
-            target/aarch64-apple-darwin/release/gscore-cli \
-            target/x86_64-apple-darwin/release/gscore-cli \
-            -output target/release/gscore-cli
+      # CEF's C++ wrapper (gscore-web, the video window) builds with CMake and Ninja.
+      - name: Install Ninja
+        run: brew install ninja || true
+
+      # GuitarScore.app for both architectures: the programs joined with `lipo`, Chromium's
+      # framework and helper apps inside (the video window runs only from a bundle).
+      - name: Build GuitarScore.app
+        run: cargo xtask mac-app dist/macos --version "${{ env.TAG }}" --soundfont soundfont/FluidR3_GM.sf2
 
       - name: Package
         id: package
@@ -349,14 +342,17 @@ jobs:
           set -euo pipefail
           stage="guitarscore-${{ env.TAG }}-universal-apple-darwin"
           mkdir -p "$stage/licenses"
-          cp target/release/guitarscore target/release/gscore-cli target/release/gscore-video "$stage/"
-          cp soundfont/FluidR3_GM.sf2 "$stage/"
+          ditto dist/macos/GuitarScore.app "$stage/GuitarScore.app"
           cp LICENSE README.md THIRD_PARTY.md "$stage/"
           cp assets/fonts/bravura/OFL.txt "$stage/licenses/Bravura-OFL.txt"
           cp assets/fonts/noto-sans/OFL.txt "$stage/licenses/NotoSans-OFL.txt"
           cp soundfont/FluidR3-LICENSE.txt "$stage/licenses/FluidR3-LICENSE.txt"
-          tar -czf "$stage.tar.gz" "$stage"
-          echo "archive=$stage.tar.gz" >> "$GITHUB_OUTPUT"
+          # Chromium's licence notices (the framework's own copy stays inside it too).
+          cp "dist/macos/GuitarScore.app/Contents/Frameworks/Chromium Embedded Framework.framework/Resources/CREDITS.html" \
+            "$stage/licenses/chromium-credits.html" 2>/dev/null || true
+          # ditto keeps the bundle's symbolic links and signature, which zip may not.
+          ditto -c -k --keepParent "$stage" "$stage.zip"
+          echo "archive=$stage.zip" >> "$GITHUB_OUTPUT"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v7

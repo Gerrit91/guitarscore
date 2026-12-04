@@ -33,9 +33,9 @@ pub(crate) const LAYERS: &[(&str, u8)] = &[
     ("gscore-worklet", 4),
     ("gscore-session", 4),
     ("gscore-cli", 5),
+    // A web page inside the desktop app (bundled Chromium): the YouTube video window.
+    ("gscore-web", 4),
     ("gscore-app", 5),
-    // The desktop app's Video window, a program of its own (the system's webview).
-    ("gscore-video", 5),
 ];
 
 /// Core crates that must compile for `wasm32-unknown-unknown` and stay free of fs/thread/time.
@@ -99,10 +99,10 @@ pub(crate) fn run(root: &Path, skip_wasm: bool) -> TaskResult {
     }
 
     let mut errors = check_graph(&members, &deps);
-    // The plugin crate copies the workspace's lints instead (`unsafe_check`).
+    // The unsafe exception crates copy the workspace's lints instead (`unsafe_check`).
     let layered: Vec<String> = members
         .iter()
-        .filter(|m| m.as_str() != unsafe_check::UNSAFE_CRATE)
+        .filter(|m| !unsafe_check::is_unsafe_crate(m))
         .cloned()
         .collect();
     errors.extend(source_scan::check_manifests(root, &layered));

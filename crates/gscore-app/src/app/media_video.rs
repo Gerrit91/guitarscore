@@ -3,25 +3,23 @@
 //! with the same video for anyone who opens it.
 //!
 //! In the browser the video plays in YouTube's own embedded player (`web/youtube.js`), in
-//! a floating Video window that can be moved, resized and hidden; in the desktop app in a
-//! window of its own, the `gscore-video` program (the system's webview). The score follows
+//! a floating Video window that can be moved, resized and hidden; in the desktop app the same
+//! player runs in a bundled Chromium (`gscore-web`) drawn in the same window. The score follows
 //! the video's clock. Play, Pause, a loop and a click in the score move the video along;
 //! the player's own controls move the score; while the video does not play (an ad,
 //! buffering) the score waits.
 
 #[cfg(target_arch = "wasm32")]
-use egui::{Color32, Pos2, Rect, Vec2, pos2};
-use egui::{Margin, RichText, vec2};
+use egui::Color32;
+use egui::{Margin, Pos2, Rect, RichText, Vec2, pos2, vec2};
 use gscore_edit::Command;
 
 use super::GuitarScoreApp;
 use super::media::{MediaSource, MediaState};
 use super::style;
 
-#[cfg(target_arch = "wasm32")]
 /// The Video window's first size (its picture, 16:9, under the title bar).
 const FIRST_SIZE: Vec2 = vec2(480.0, 270.0);
-#[cfg(target_arch = "wasm32")]
 /// The smallest picture.
 const MIN_SIZE: Vec2 = vec2(240.0, 135.0);
 
@@ -29,10 +27,8 @@ const MIN_SIZE: Vec2 = vec2(240.0, 135.0);
 #[derive(Debug, Default)]
 pub(super) struct VideoView {
     /// The window's top left corner (set once it is first shown).
-    #[cfg(target_arch = "wasm32")]
     pos: Option<Pos2>,
     /// The picture's size, as dragged.
-    #[cfg(target_arch = "wasm32")]
     size: Option<Vec2>,
     /// The window was closed: the strip's button shows it again.
     pub(super) hidden: bool,
@@ -50,7 +46,7 @@ pub(super) struct VideoView {
     link_times_from: String,
     /// The clock coupling.
     follow: Follow,
-    /// The player: the page's (browser) or the Video window's program (desktop).
+    /// The player: the page's (browser) or the bundled Chromium's (desktop).
     player: player::Player,
 }
 
@@ -401,7 +397,19 @@ impl GuitarScoreApp {
     /// The floating Video window and the score following the video, once a frame (after
     /// the other windows).
     pub(super) fn show_video(&mut self, ctx: &egui::Context) {
-        let Some((id, state)) = self.linked_video() else {
+        let linked = self.linked_video();
+        #[cfg(not(target_arch = "wasm32"))]
+        if linked.is_none() && self.video.player.signing_in() {
+            // Signing in to YouTube without a video linked: the window shows the site.
+            if !self.video.hidden {
+                let _ = self.video_window(ctx, None);
+            }
+            if self.video.hidden {
+                self.video.player.remove();
+            }
+            return;
+        }
+        let Some((id, state)) = linked else {
             self.video.player.remove();
             self.video.follow = Follow::default();
             return;
@@ -409,29 +417,17 @@ impl GuitarScoreApp {
         // The player changes outside egui (its time, an ad, its own buttons): look again
         // ten times a second.
         ctx.request_repaint_after(std::time::Duration::from_millis(100));
-        #[cfg(target_arch = "wasm32")]
-        {
-            let picture = if self.video.hidden {
-                None
-            } else {
-                self.video_window(ctx)
-            };
-            match picture {
-                Some(rect) => self.video.player.show(&id, rect, ctx.zoom_factor()),
-                None => self.video.player.hide(),
-            }
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            // The desktop's Video window is a window of its own, with its own close button.
-            if self.video.player.take_closed() {
-                self.video.hidden = true;
-            }
-            if self.video.hidden {
-                self.video.player.hide();
-            } else {
-                self.video.player.show(&id);
-            }
+        let picture = if self.video.hidden {
+            None
+        } else {
+            self.video_window(ctx, Some(&id))
+        };
+        match picture {
+            #[cfg(target_arch = "wasm32")]
+            Some(rect) => self.video.player.show(&id, rect, ctx.zoom_factor()),
+            #[cfg(not(target_arch = "wasm32"))]
+            Some(_) => {}
+            None => self.video.player.hide(),
         }
         self.follow_video(ctx, &state);
     }
@@ -445,8 +441,8 @@ impl GuitarScoreApp {
     }
 
     /// The window around the picture; returns where the picture goes (none: closed now).
-    #[cfg(target_arch = "wasm32")]
-    fn video_window(&mut self, ctx: &egui::Context) -> Option<Rect> {
+    /// The desktop's player draws video `id` there itself.
+    fn video_window(&mut self, ctx: &egui::Context, id: Option<&str>) -> Option<Rect> {
         let size = self.video.size.unwrap_or(FIRST_SIZE);
         let screen = ctx.content_rect();
         let pos = *self
@@ -457,6 +453,9 @@ impl GuitarScoreApp {
         let mut closed = false;
         let mut picture = None;
         let mut moved = self.video.pos;
+        let video = &mut self.video;
+        #[cfg(target_arch = "wasm32")]
+        let _ = id;
         egui::Window::new(title)
             .title_bar(false)
             .collapsible(false)
@@ -471,23 +470,25 @@ impl GuitarScoreApp {
                 }
                 let room = ui.available_size().max(MIN_SIZE);
                 let (rect, _) = ui.allocate_exact_size(room, egui::Sense::hover());
+                #[cfg(target_arch = "wasm32")]
                 ui.painter().rect_filled(rect, 0.0, Color32::BLACK);
+                #[cfg(not(target_arch = "wasm32"))]
+                video.player.show(ui, id, rect);
                 picture = Some(rect);
             });
-        self.video.pos = moved;
+        video.pos = moved;
         if let Some(rect) = picture {
-            self.video.size = Some(rect.size());
+            video.size = Some(rect.size());
         }
         if closed {
-            self.video.hidden = true;
+            video.hidden = true;
             return None;
         }
         picture
     }
 }
 
-/// The score following the video's clock (the browser's player and the desktop's
-/// `gscore-video` window alike).
+/// The score following the video's clock (the browser's player and the desktop's alike).
 mod follow {
     use gscore_play::PlayState;
 
@@ -778,299 +779,8 @@ mod player {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-mod player {
-    //! The desktop's player: the `gscore-video` program beside the app's own, a window with
-    //! the system's webview and YouTube's player in it (see that crate). It is started the
-    //! first time a video is shown and ends with the app.
-
-    use std::io::{BufRead, BufReader, Write};
-    use std::process::{Child, ChildStdin, Command, Stdio};
-    use std::sync::{Arc, Mutex, PoisonError};
-
-    use serde_json::Value;
-
-    use super::Status;
-
-    /// What the program said last.
-    #[derive(Debug, Default)]
-    struct Heard {
-        status: Status,
-        /// Its window's close button was pressed (taken by the app).
-        closed: bool,
-        /// Why it stopped, if it did.
-        stopped: Option<String>,
-    }
-
-    #[derive(Debug)]
-    struct Running {
-        child: Child,
-        input: ChildStdin,
-        heard: Arc<Mutex<Heard>>,
-    }
-
-    impl Drop for Running {
-        fn drop(&mut self) {
-            let _ = self.child.kill();
-            let _ = self.child.wait();
-        }
-    }
-
-    /// The program, once started, and what was last asked of it.
-    #[derive(Debug, Default)]
-    pub(in super::super) struct Player {
-        running: Option<Running>,
-        /// Why it could not be started (it is not tried again).
-        failed: Option<String>,
-        /// The video its window shows, while it is shown.
-        shown: Option<String>,
-        /// Its window shows YouTube's own page (to sign in) until it is closed: the video
-        /// is left alone meanwhile.
-        signing_in: bool,
-    }
-
-    /// The program's file: beside the app's.
-    fn program() -> Option<std::path::PathBuf> {
-        let name = format!("gscore-video{}", std::env::consts::EXE_SUFFIX);
-        let path = std::env::current_exe().ok()?.with_file_name(name);
-        path.is_file().then_some(path)
-    }
-
-    impl Player {
-        fn start(&mut self) -> Option<&mut Running> {
-            if self.running.is_none() && self.failed.is_none() {
-                match spawn() {
-                    Ok(running) => self.running = Some(running),
-                    Err(error) => {
-                        log::warn!(target: "gscore_app::video", "{error}");
-                        self.failed = Some(error);
-                    }
-                }
-            }
-            self.running.as_mut()
-        }
-
-        /// One line to the program; a program that stopped is forgotten.
-        fn send(&mut self, call: &Value) {
-            let Some(running) = self.running.as_mut() else {
-                return;
-            };
-            if writeln!(running.input, "{call}")
-                .and_then(|()| running.input.flush())
-                .is_err()
-            {
-                let stopped = running
-                    .heard
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .stopped
-                    .take();
-                self.failed = Some(stopped.unwrap_or_else(|| "the Video window stopped".into()));
-                self.running = None;
-                self.shown = None;
-            }
-        }
-
-        /// Shows the window with video `id`.
-        pub(in super::super) fn show(&mut self, id: &str) {
-            if self.signing_in || self.shown.as_deref() == Some(id) || self.start().is_none() {
-                return;
-            }
-            self.send(&serde_json::json!(["show", id]));
-            self.shown = Some(id.to_owned());
-        }
-
-        pub(in super::super) fn hide(&mut self) {
-            if self.shown.take().is_some() && !self.signing_in {
-                self.send(&serde_json::json!(["hide"]));
-            }
-        }
-
-        pub(in super::super) fn remove(&mut self) {
-            if self.running.is_some() && self.shown.is_some() && !self.signing_in {
-                self.shown = None;
-                self.send(&serde_json::json!(["remove"]));
-            }
-        }
-
-        /// Opens YouTube's own page in the window, to sign in there.
-        pub(in super::super) fn sign_in(&mut self) {
-            if self.start().is_some() {
-                self.shown = None;
-                self.signing_in = true;
-                self.send(&serde_json::json!(["sign_in"]));
-            }
-        }
-
-        /// `play`, `pause`, `rate` or `volume` with its numbers.
-        pub(in super::super) fn call(&mut self, name: &str, args: &[f64]) {
-            let mut call = vec![Value::from(name)];
-            call.extend(args.iter().map(|arg| Value::from(*arg)));
-            self.send(&Value::Array(call));
-        }
-
-        /// Moves the video to `micros` into it.
-        pub(in super::super) fn seek(&mut self, micros: i64) {
-            self.call("seek", &[micros.max(0) as f64 / 1e6]);
-        }
-
-        pub(in super::super) fn status(&mut self) -> Status {
-            match (&self.running, &self.failed) {
-                (Some(running), _) => running
-                    .heard
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .status
-                    .clone(),
-                (None, Some(error)) => Status {
-                    error: error.clone(),
-                    ..Status::default()
-                },
-                (None, None) => Status::default(),
-            }
-        }
-
-        /// Whether the window's close button was pressed since the last call.
-        pub(in super::super) fn take_closed(&mut self) -> bool {
-            let Some(running) = &self.running else {
-                return false;
-            };
-            let closed = std::mem::take(
-                &mut running
-                    .heard
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .closed,
-            );
-            if closed {
-                self.shown = None;
-                self.signing_in = false;
-            }
-            closed
-        }
-    }
-
-    fn spawn() -> Result<Running, String> {
-        let path = program().ok_or_else(|| {
-            "the Video window is not installed (gscore-video is not beside GuitarScore)".to_owned()
-        })?;
-        let mut command = Command::new(&path);
-        // Its cookies (a YouTube sign-in) are kept with the app's settings.
-        if let Some(dir) = gscore_session::default_config_dir() {
-            command.arg("--data").arg(dir.join("video"));
-        }
-        let mut child = command
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .map_err(|e| format!("the Video window did not start: {e}"))?;
-        let input = child.stdin.take().ok_or("the Video window has no input")?;
-        let output = child
-            .stdout
-            .take()
-            .ok_or("the Video window has no output")?;
-        let heard = Arc::new(Mutex::new(Heard::default()));
-        let listening = Arc::clone(&heard);
-        std::thread::Builder::new()
-            .name("video window".into())
-            .spawn(move || {
-                for line in BufReader::new(output).lines() {
-                    let Ok(line) = line else { break };
-                    let Ok(message) = serde_json::from_str::<Value>(&line) else {
-                        continue;
-                    };
-                    let mut heard = listening.lock().unwrap_or_else(PoisonError::into_inner);
-                    hear(&mut heard, &message);
-                }
-                let mut heard = listening.lock().unwrap_or_else(PoisonError::into_inner);
-                heard.status.ready = false;
-                if heard.stopped.is_none() {
-                    heard.stopped = Some("the Video window stopped".into());
-                }
-                heard.status.error = heard.stopped.clone().unwrap_or_default();
-            })
-            .map_err(|e| format!("the Video window did not start: {e}"))?;
-        log::info!(target: "gscore_app::video", "started {}", path.display());
-        Ok(Running {
-            child,
-            input,
-            heard,
-        })
-    }
-
-    /// Takes one line of the program in.
-    fn hear(heard: &mut Heard, message: &Value) {
-        if let Some(fields) = message.get("status").and_then(Value::as_array) {
-            let number = |index: usize| fields.get(index).and_then(Value::as_f64).unwrap_or(0.0);
-            let text = |index: usize| {
-                fields
-                    .get(index)
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_owned()
-            };
-            heard.status = Status {
-                ready: fields.first().and_then(Value::as_bool).unwrap_or(false),
-                state: text(1),
-                micros: (number(2) * 1e6) as i64,
-                duration_micros: (number(3) * 1e6) as i64,
-                error: text(4),
-                rate: number(5) as f32,
-            };
-        }
-        if message.get("closed").and_then(Value::as_bool) == Some(true) {
-            heard.closed = true;
-        }
-        if let Some(error) = message.get("error").and_then(Value::as_str) {
-            log::warn!(target: "gscore_app::video", "the Video window: {error}");
-            heard.stopped = Some(format!("the Video window could not open: {error}"));
-        }
-    }
-
-    /// A line in the app's log (the waits for the video, for counting ads).
-    pub(in super::super) fn log(text: &str) {
-        log::info!(target: "gscore_app::video", "{text}");
-    }
-
-    #[cfg(test)]
-    mod tests {
-        use super::*;
-
-        #[test]
-        fn the_programs_lines_are_heard() {
-            let mut heard = Heard::default();
-            hear(
-                &mut heard,
-                &serde_json::json!({"status": [true, "playing", 12.5, 200.0, "", 0.75]}),
-            );
-            assert!(heard.status.ready);
-            assert_eq!(heard.status.state, "playing");
-            assert_eq!(heard.status.micros, 12_500_000);
-            assert_eq!(heard.status.duration_micros, 200_000_000);
-            assert!((heard.status.rate - 0.75).abs() < 1e-6);
-            hear(&mut heard, &serde_json::json!({"closed": true}));
-            assert!(heard.closed);
-            hear(&mut heard, &serde_json::json!({"error": "no webview"}));
-            assert!(
-                heard
-                    .stopped
-                    .as_deref()
-                    .is_some_and(|text| text.contains("no webview"))
-            );
-        }
-
-        #[test]
-        fn a_missing_program_is_said_once_and_not_tried_again() {
-            let mut player = Player::default();
-            player.show("aB3_dE5-gH7");
-            // Tests run beside no gscore-video program.
-            if player.running.is_none() {
-                assert!(player.status().error.contains("Video window"));
-                player.show("aB3_dE5-gH7");
-                assert!(player.running.is_none());
-            }
-        }
-    }
-}
+#[path = "media_video_desktop.rs"]
+mod player;
 
 impl GuitarScoreApp {
     /// The video's length, once its player knows it (the strip's timeline).
