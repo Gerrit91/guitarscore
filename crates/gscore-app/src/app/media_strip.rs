@@ -315,10 +315,11 @@ impl GuitarScoreApp {
             );
             ui.label(egui::RichText::new(name).strong())
                 .on_hover_text(if video {
-                    "The video the song plays along with (File › Unlink the Video takes it away)"
+                    "The video the song plays along with (File › Play Along › Unlink the Video \
+                     takes it away)"
                 } else {
-                    "The recording the song plays along with (File › Unlink the Recording takes \
-                 it away)"
+                    "The recording the song plays along with (File › Play Along › Unlink the \
+                     Recording takes it away)"
                 });
             if video
                 && icons::toggle_button(

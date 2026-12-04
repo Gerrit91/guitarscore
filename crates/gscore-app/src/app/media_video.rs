@@ -1,6 +1,6 @@
-//! A YouTube video linked to a song (M27): File › Link a YouTube Video… keeps the video's
-//! id with the song, beside the sync points, so a song passed on plays along with the same
-//! video for anyone who opens it.
+//! A YouTube video linked to a song (M27): File › Play Along › With a YouTube Video… keeps
+//! the video's id with the song, beside the sync points, so a song passed on plays along
+//! with the same video for anyone who opens it.
 //!
 //! In the browser the video plays in YouTube's own embedded player (`web/youtube.js`), in
 //! a floating Video window that can be moved, resized and hidden; in the desktop app in a
@@ -170,10 +170,11 @@ impl GuitarScoreApp {
                         ui.label(
                             RichText::new(if cfg!(target_arch = "wasm32") {
                                 "YouTube plays the video in its own player, ads included \
-                                     (none with YouTube Premium in this browser)."
+                                 (none with YouTube Premium in this browser)."
                             } else {
                                 "YouTube plays the video in its own player, ads included \
-                                     (none with YouTube Premium: File › Sign In to YouTube…)."
+                                 (none with YouTube Premium: File › Play Along › Sign In to \
+                                 YouTube…)."
                             })
                             .weak()
                             .small(),

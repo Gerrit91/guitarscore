@@ -97,11 +97,6 @@ impl GuitarScoreApp {
                 if self.action_button(ui, ActionId::SaveAs, has_document) {
                     self.save_as_active(ui.ctx());
                 }
-                #[cfg(target_arch = "wasm32")]
-                if has_document && ui.button("Share Link…").clicked() {
-                    self.share_link_active();
-                    ui.close();
-                }
                 ui.menu_button("Import", |ui| {
                     if ui.button("MIDI…").clicked() {
                         self.ask_import_midi(ui.ctx());
@@ -168,72 +163,83 @@ impl GuitarScoreApp {
                 if let Some(format) = export {
                     self.ask_export(format, ui.ctx());
                 }
-                // Playing along with a recording (M27).
-                {
-                    let linked = self.links_recording();
-                    if ui
-                        .add_enabled(has_document, egui::Button::new("Link a Recording…"))
-                        .on_hover_text(if cfg!(target_arch = "wasm32") {
-                            "Play the song along with a recording of it (WAV, MP3, M4A, \
-                                 …); the browser keeps a copy, so it plays again after a reload"
-                        } else {
-                            "Play the song along with a recording of it (WAV, FLAC, MP3, \
-                                 Ogg, M4A, …); the recording is kept with the song as a path"
-                        })
-                        .clicked()
-                    {
-                        self.link_recording(ui.ctx());
-                        ui.close();
-                    }
-                    if ui
-                        .add_enabled(has_document, egui::Button::new("Link a YouTube Video…"))
-                        .on_hover_text(
-                            "Play the song along with a YouTube video of it, in a window \
-                                 that can be moved; the song keeps the link",
-                        )
-                        .clicked()
-                    {
-                        self.ask_for_video();
-                        ui.close();
-                    }
-                    #[cfg(not(target_arch = "wasm32"))]
-                    if ui
-                        .button("Sign In to YouTube…")
-                        .on_hover_text(
-                            "Opens YouTube in the Video window: signed in with YouTube \
-                             Premium, the videos play without ads. Close the window when done.",
-                        )
-                        .clicked()
-                    {
-                        self.sign_in_to_youtube();
-                        ui.close();
-                    }
-                    let unlink = if self.links_video() {
-                        "Unlink the Video"
-                    } else {
-                        "Unlink the Recording"
-                    };
-                    if ui.add_enabled(linked, egui::Button::new(unlink)).clicked() {
-                        self.unlink_recording();
-                        ui.close();
-                    }
+                #[cfg(target_arch = "wasm32")]
+                if has_document && ui.button("Share Link…").clicked() {
+                    self.share_link_active();
+                    ui.close();
                 }
+                // Playing along with a recording or a video (M27).
+                ui.separator();
+                ui.add_enabled_ui(has_document, |ui| {
+                    ui.menu_button("Play Along", |ui| {
+                        if ui
+                            .button("With a Recording…")
+                            .on_hover_text(if cfg!(target_arch = "wasm32") {
+                                "Play the song along with a recording of it (WAV, MP3, M4A, \
+                                 …); the browser keeps a copy, so it plays again after a reload"
+                            } else {
+                                "Play the song along with a recording of it (WAV, FLAC, MP3, \
+                                 Ogg, M4A, …); the recording is kept with the song as a path"
+                            })
+                            .clicked()
+                        {
+                            self.link_recording(ui.ctx());
+                            ui.close();
+                        }
+                        if ui
+                            .button("With a YouTube Video…")
+                            .on_hover_text(
+                                "Play the song along with a YouTube video of it, in a window \
+                                 that can be moved; the song keeps the link",
+                            )
+                            .clicked()
+                        {
+                            self.ask_for_video();
+                            ui.close();
+                        }
+                        #[cfg(not(target_arch = "wasm32"))]
+                        if ui
+                            .button("Sign In to YouTube…")
+                            .on_hover_text(
+                                "Opens YouTube in the Video window: signed in with YouTube \
+                                 Premium, the videos play without ads. Close the window when \
+                                 done.",
+                            )
+                            .clicked()
+                        {
+                            self.sign_in_to_youtube();
+                            ui.close();
+                        }
+                        ui.separator();
+                        let unlink = if self.links_video() {
+                            "Unlink the Video"
+                        } else {
+                            "Unlink the Recording"
+                        };
+                        if ui
+                            .add_enabled(self.links_recording(), egui::Button::new(unlink))
+                            .clicked()
+                        {
+                            self.unlink_recording();
+                            ui.close();
+                        }
+                    });
+                });
                 ui.separator();
                 if self.action_button(ui, ActionId::OpenSettings, true) {
                     self.open_settings_window();
                     ui.close();
                 }
+                ui.separator();
                 if self.action_button(ui, ActionId::CloseTab, self.tabs.get(self.active).is_some())
                 {
                     self.close_tab(self.active);
                     ui.close();
                 }
                 // A browser tab is closed by the browser, not from the page.
-                if cfg!(not(target_arch = "wasm32")) {
-                    ui.separator();
-                    if self.action_button(ui, ActionId::Quit, true) {
-                        ui.send_viewport_cmd(egui::ViewportCommand::Close);
-                    }
+                if cfg!(not(target_arch = "wasm32")) && self.action_button(ui, ActionId::Quit, true)
+                {
+                    ui.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
             });
             ui.menu_button("Edit", |ui| {
