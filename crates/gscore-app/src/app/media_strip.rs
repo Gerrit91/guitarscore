@@ -89,6 +89,11 @@ pub(super) struct StripView {
     pub(super) last_nudge: Option<Mark>,
     /// Scroll the chosen marker into view (the keys moved it).
     pub(super) reveal: bool,
+    /// The playhead was on screen at the last frame while playing: the view follows it
+    /// only then (scrolled away by hand, it stays where it was put).
+    line_seen: bool,
+    /// Playback was playing at the last frame (a fresh start shows the playhead once).
+    was_playing: bool,
 }
 
 /// A song as it was at one edit: its tab and its editor's revision.
@@ -780,9 +785,14 @@ impl GuitarScoreApp {
                             [pos2(x, rect.top()), pos2(x, rect.bottom())],
                             Stroke::new(2.0, tokens.text),
                         );
-                        if playing == PlayState::Playing && width > ui.clip_rect().width() {
-                            let visible = ui.clip_rect();
-                            if x < visible.left() || x > visible.right() - 20.0 {
+                        let visible = ui.clip_rect();
+                        let inside = (visible.left()..=visible.right()).contains(&x);
+                        let playing_now = playing == PlayState::Playing;
+                        let mut sent = false;
+                        if playing_now && width > visible.width() {
+                            let seen = (view.line_seen, view.was_playing);
+                            if follows_playhead(seen, x, (visible.left(), visible.right())) {
+                                sent = true;
                                 ui.scroll_to_rect(
                                     Rect::from_center_size(
                                         pos2(x + visible.width() * 0.4, rect.center().y),
@@ -792,6 +802,9 @@ impl GuitarScoreApp {
                                 );
                             }
                         }
+                        // Sent after it: it is on screen from the next frame.
+                        view.line_seen = inside || sent;
+                        view.was_playing = playing_now;
                     }
 
                     let pointer = response.interact_pointer_pos();
@@ -1240,6 +1253,18 @@ fn draw_peaks(
     }
 }
 
+/// Whether the strip's view goes after the playhead at `x` while playing, with `visible`
+/// the view's left and right: a page on as the line, on screen at the last frame
+/// (`seen.0`), reaches the right edge, and once at a fresh start (`seen.1` false: it was
+/// not playing) if the line is out of sight. A view scrolled away by hand stays there.
+fn follows_playhead(seen: (bool, bool), x: f32, visible: (f32, f32)) -> bool {
+    let (line_seen, was_playing) = seen;
+    let inside = (visible.0..=visible.1).contains(&x);
+    let leaving = line_seen && x > visible.1 - 20.0;
+    let started = !was_playing && !inside;
+    leaving || started
+}
+
 /// The score's bars where they play in the recording now: a faint line each, numbered
 /// where there is room.
 fn draw_bars(
@@ -1280,6 +1305,25 @@ fn draw_bars(
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn the_view_follows_the_playhead_only_while_it_is_seen() {
+        let view = (0.0, 1000.0);
+        assert!(
+            follows_playhead((true, true), 990.0, view),
+            "a page on at the edge"
+        );
+        assert!(
+            !follows_playhead((true, true), 500.0, view),
+            "mid view: nothing"
+        );
+        // Scrolled ahead (or back) by hand while playing: the view stays.
+        assert!(!follows_playhead((false, true), -300.0, view));
+        assert!(!follows_playhead((false, true), 1300.0, view));
+        // Play pressed with the line out of sight: shown once.
+        assert!(follows_playhead((false, false), 1300.0, view));
+    }
+
     use super::*;
 
     fn point(measure: usize, occurrence: usize, media_micros: i64) -> MediaPoint {
