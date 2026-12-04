@@ -184,7 +184,7 @@ resized and closed (the eye in the strip shows it again). The score follows the 
 clock: Play, Pause, a loop or a click in the score move the video along, the player's own
 buttons move the score, and while the video does not play (an ad, buffering) the score
 waits. The strip shows the video's timeline with the bars on it (no waveform; Sync
-Automatically needs a recording): play and press Enter where a bar starts to pin it. YouTube
+Automatically needs a recording); the bars are pinned to it as for a recording (below). YouTube
 plays only the speeds it offers, so the practice speed takes the nearest one. Menus and
 popups that open over the video are hidden behind it. The desktop app cannot show the video
 yet.
