@@ -90,3 +90,16 @@ Plan:
   YouTube API terms forbid analysing the audio). Sync by ear.
 - **Ad test:** the owner still has to run it (A: no blocker, B: Premium, C: uBlock).
   The outcome decides whether a desktop webview is worth building.
+
+## Update (review of the share link, 2026-12-04)
+
+- Built (476f100e): File › Share Link (browser), `#s=` fragment, Brotli, version byte.
+- Fixed in review (56a262a5): the link carried the bare song, so the video link, its sync
+  points, tones, mixer and views were lost. It now writes the state block as Save does,
+  with the media kept only for a YouTube video (no local recording paths). The fragment is
+  taken out of the address once read.
+- Save now shares identical rhythms, notes and beats too (2b9db920), as Guitar Pro's own
+  files do; voices and bars only in links. Band songs: 0.86 MB in all (was 3.76 MB;
+  Guitar Pro's own files 2.38 MB, which also hold derived note properties we leave out).
+- Open: the owner opens the two files in `~/Dropbox/guitarscore-gp-check` in Guitar Pro 7
+  (one per fresh start); `cargo xtask ci` and the cross clippy before merging.
