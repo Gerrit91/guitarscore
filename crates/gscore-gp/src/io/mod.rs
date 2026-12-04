@@ -7,6 +7,7 @@ pub(crate) mod error;
 pub(crate) mod gpif;
 pub(crate) mod gpif_export;
 pub(crate) mod gpif_import;
+pub(crate) mod gpif_share;
 pub(crate) mod gpx;
 pub(crate) mod primitive;
 

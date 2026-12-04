@@ -30,7 +30,7 @@ const PLACES: [&str; 15] = [
 const MAX_GPIF_BYTES: u64 = 256 * 1024 * 1024;
 
 /// The fingerprint of the GP7 file `data` (a zip holding `Content/score.gpif`): each key
-/// with how often it occurs. Keys are `Place <Element>`, `Place Property Name` (and
+/// with how often it occurs, a shared element once per reference. Keys are `Place <Element>`, `Place Property Name` (and
 /// `XProperty`), `Automation type Name`, `Beat dynamic Value` and `Lyrics text` (a lyrics
 /// line that holds text).
 pub fn gpif_fingerprint(data: &[u8]) -> Result<BTreeMap<String, usize>, String> {
@@ -43,6 +43,10 @@ pub fn gpif_fingerprint(data: &[u8]) -> Result<BTreeMap<String, usize>, String> 
     )?
     .ok_or_else(|| "no score.gpif in the archive".to_owned())?;
     let xml = String::from_utf8(bytes).map_err(|error| format!("score.gpif: {error}"))?;
+    // Counted with every shared element written out once per reference: Guitar Pro's
+    // files and ours share repeated rhythms, notes and beats, not always the same ones.
+    let xml =
+        crate::io::gpif_share::unshare(&xml).map_err(|error| format!("score.gpif: {error}"))?;
     xml_fingerprint(&xml)
 }
 

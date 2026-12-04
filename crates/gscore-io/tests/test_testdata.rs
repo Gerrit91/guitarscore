@@ -434,6 +434,31 @@ fn slap_pop_and_tapping_round_trip_through_gp7() {
     assert_eq!(reread.beat(at(3)).unwrap().slap(), None);
 }
 
+/// Saving a test file as GP7 again gives a file no bigger than Guitar Pro's own: repeated
+/// rhythms, notes and beats are written once, as Guitar Pro writes them.
+#[test]
+fn a_saved_test_file_is_no_bigger_than_guitar_pros() {
+    let mut checked = 0;
+    for entry in std::fs::read_dir(testdata("basic")).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_none_or(|extension| extension != "gp") {
+            continue;
+        }
+        let original = std::fs::read(&path).unwrap();
+        let song = import_guitar_pro_from_bytes(&original).unwrap().song;
+        let saved = export_to_bytes(&song, FileFormat::Gp).unwrap();
+        assert!(
+            saved.len() <= original.len(),
+            "{}: saved {} bytes, Guitar Pro's file {}",
+            path.display(),
+            saved.len(),
+            original.len()
+        );
+        checked += 1;
+    }
+    assert!(checked > 0, "no .gp test files");
+}
+
 /// Saving a test file as GP7 again loses nothing that has no verdict (see
 /// `gscore_io::audit`; `cargo xtask corpus` runs the same check over more files).
 #[test]
