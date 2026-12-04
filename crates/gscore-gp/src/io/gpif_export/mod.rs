@@ -11,6 +11,7 @@ use crate::io::*;
 use crate::io::{FORTE, GP_BEND_SEMITONE, MIN_VELOCITY, VELOCITY_INCREMENT};
 
 mod beats;
+mod gm_sounds;
 mod helpers;
 mod instrument;
 mod notes;
@@ -325,6 +326,15 @@ impl WriteGpifInGpifStringOrder for Song {
             for element in &track.gpif_playback {
                 xml.push_str(element);
             }
+            // GuitarScore addition: a track without Guitar Pro's sound gets the playing
+            // style and icon Guitar Pro gives its program (without them it shows a "?").
+            if track.gpif_playback.is_empty() && track.gpif_sounds.is_none() {
+                let sound = gm_sounds::gm_sound(track_program(self, track), track.percussion_track);
+                xml.push_str(&format!(
+                    "<PlayingStyle>{}</PlayingStyle><IconId>{}</IconId>",
+                    sound.style, sound.icon
+                ));
+            }
             // GuitarScore addition: the instrument and its articulation table, as read or
             // as Guitar Pro writes it (without the table Guitar Pro 7 shows no notes).
             xml.push_str(&instrument::Instrument::of(track, track_program(self, track)).set_xml);
@@ -470,21 +480,26 @@ impl WriteGpifInGpifStringOrder for Song {
             // exactly as the file had them (`<Sounds>` holds CDATA and an open-ended effect
             // chain, so it is not modeled). New tracks have neither.
             // GuitarScore fix: a track from another format, or a new one, gets a sound
-            // too, as alphaTab writes it: Guitar Pro's MIDI sound for its program (without
-            // a sound Guitar Pro 7 shows the instrument as unknown, plays nothing, and can
-            // crash, as oxiguitar notes too).
-            let generated_sound = track.gpif_sounds.is_none().then(|| {
-                let path = format!("Midi/{program}");
-                let name = format!("Track_{t_idx}_Initial");
-                (path, name)
-            });
+            // too (without one Guitar Pro 7 shows the instrument as unknown, plays nothing,
+            // and can crash, as oxiguitar notes too): the sound Guitar Pro itself gives
+            // the track's program when it converts a GP3-5 file. A MIDI-only sound
+            // (`Midi/<program>`, as alphaTab writes it) left the instrument a "?".
+            let generated_sound = track
+                .gpif_sounds
+                .is_none()
+                .then(|| gm_sounds::gm_sound(program, track.percussion_track));
             if let Some(sounds) = track.gpif_sounds.as_deref() {
                 xml.push_str(sounds);
-            } else if let Some((path, name)) = &generated_sound {
+            } else if let Some(sound) = generated_sound {
+                let midi_program = if track.percussion_track { 0 } else { program };
                 xml.push_str(&format!(
-                    "<Sounds><Sound><Name>{name}</Name><Label>{name}</Label><Path>{path}</Path>\
-                     <Role>Factory</Role><MIDI><LSB>0</LSB><MSB>0</MSB><Program>{program}</Program>\
-                     </MIDI></Sound></Sounds>"
+                    "<Sounds><Sound><Name>{}</Name><Label>{}</Label><Path>{}</Path>\
+                     <Role>User</Role><MIDI><LSB>0</LSB><MSB>0</MSB><Program>{midi_program}</Program>\
+                     </MIDI><RSE><SoundbankPatch>{}</SoundbankPatch></RSE></Sound></Sounds>",
+                    cdata(sound.name),
+                    cdata(sound.label),
+                    sound.path,
+                    sound.patch
                 ));
             }
             xml.push_str(&format!(
@@ -502,7 +517,7 @@ impl WriteGpifInGpifStringOrder for Song {
             if let Some(engine) = track.gpif_audio_engine.as_deref() {
                 xml.push_str(engine);
             } else if generated_sound.is_some() {
-                xml.push_str("<AudioEngineState>MIDI</AudioEngineState>");
+                xml.push_str("<AudioEngineState>RSE</AudioEngineState>");
             }
             // The lyric lines as typed, on the lyric track, as Guitar Pro keeps them (the
             // syllables are written on the beats as well).
@@ -536,13 +551,13 @@ impl WriteGpifInGpifStringOrder for Song {
                 .measures
                 .first()
                 .is_some_and(|measure| !measure.sound_changes.is_empty());
-            if let Some((path, name)) = &generated_sound
+            if let Some(sound) = generated_sound
                 && !first_bar_has_sound
             {
                 sound_automations.push_str(&format!(
                     "<Automation><Type>Sound</Type><Linear>false</Linear><Bar>0</Bar>\
                      <Position>0</Position><Visible>true</Visible><Value>{}</Value></Automation>",
-                    cdata(&format!("{path};{name};Factory"))
+                    cdata(&format!("{};{};User", sound.path, sound.name))
                 ));
             }
             for (bar, measure) in track.measures.iter().enumerate() {
