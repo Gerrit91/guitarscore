@@ -431,9 +431,14 @@ mod native {
             poll(asked, |scanned| {
                 Found::Ready(installed_of(scanned, &blocked))
             });
-            // Once, when the scan's answer comes (this is asked every frame).
-            if let (true, Asked::Done(Found::Ready(installed))) = (was_waiting, &mut *asked) {
-                for listed in &installed.plugins {
+            if let Asked::Done(Found::Ready(installed)) = asked {
+                // Once, when the scan's answer comes (this is asked every frame).
+                let listed = if was_waiting {
+                    installed.plugins.as_slice()
+                } else {
+                    &[]
+                };
+                for listed in listed {
                     log::info!(
                         target: "gscore_app::plugins",
                         "found {} '{}' by {} ({}) in {}",
@@ -444,7 +449,12 @@ mod native {
                         listed.library.display()
                     );
                 }
-                for problem in &installed.problems {
+                let problems = if was_waiting {
+                    installed.problems.as_slice()
+                } else {
+                    &[]
+                };
+                for problem in problems {
                     log::warn!(target: "gscore_app::plugins", "{problem}");
                 }
                 // A library that crashed goes on the blocklist once; the app writes it
