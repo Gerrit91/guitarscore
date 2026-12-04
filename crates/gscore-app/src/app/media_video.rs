@@ -294,6 +294,9 @@ mod browser {
     /// After the video is moved, its reported time settles for this long (seconds): the
     /// score is not moved to it meanwhile.
     const SETTLE: f64 = 1.2;
+    /// The video sent somewhere plays from there once its time is this close to it (its
+    /// time may still be the old one for a moment).
+    const ARRIVED_MICROS: i64 = 1_000_000;
 
     /// What the player says.
     struct Status {
@@ -319,6 +322,10 @@ mod browser {
         moved_at: f64,
         /// When the score began to wait for the video.
         held_at: f64,
+        /// The video was just moved to this time (on Play, a loop, a click) and the score
+        /// waits for it to play from there: YouTube takes a moment before it is heard, and
+        /// the score starting at once would run ahead of it.
+        start_at: Option<i64>,
         /// The video's length, once known (for the strip).
         pub(super) duration_micros: i64,
         /// The player's problem, reported once.
@@ -443,22 +450,21 @@ mod browser {
             let video_plays = status.state == "playing";
             match app_state {
                 PlayState::Playing => {
-                    if started && !follow.held {
-                        // Play pressed in the app: the video starts where the score is.
+                    if (started && !follow.held) || jumped {
+                        // Play pressed in the app, a loop or a click: the video goes where
+                        // the score is, and the score waits until it is heard from there.
                         seek(score);
                         follow.moved_at = now;
+                        follow.held = true;
+                        follow.start_at = Some(score);
                         let _ = call("play", &[]);
+                        let _ = self.playback.play_pause(&song, None);
                         return;
                     }
                     if follow.held {
-                        // Played on (a hold ended, or Play pressed while held).
+                        // Play pressed again while waiting: the video is asked again.
                         follow.held = false;
-                        let _ = call("play", &[]);
-                        return;
-                    }
-                    if jumped {
-                        seek(score);
-                        follow.moved_at = now;
+                        follow.start_at = None;
                         let _ = call("play", &[]);
                         return;
                     }
@@ -470,6 +476,7 @@ mod browser {
                         if now - follow.moved_at > SETTLE {
                             // An ad, buffering, or the player's own pause: the score waits.
                             follow.held = true;
+                            follow.start_at = None;
                             follow.held_at = now;
                             log(&format!(
                                 "the score waits for the video (it is {}, at {:.1} s)",
@@ -492,19 +499,27 @@ mod browser {
                 }
                 PlayState::Paused | PlayState::Stopped => {
                     if follow.held {
-                        // Held for the video: it plays again, so does the score.
-                        if video_plays {
-                            log(&format!(
-                                "the video plays again after {:.1} s",
-                                now - follow.held_at
-                            ));
+                        // Held for the video: it plays (from where it was sent), so does
+                        // the score, from the video's own time.
+                        let arrived = follow
+                            .start_at
+                            .is_none_or(|at| (status.micros - at).abs() < ARRIVED_MICROS);
+                        if video_plays && arrived {
+                            if follow.start_at.take().is_none() {
+                                log(&format!(
+                                    "the video plays again after {:.1} s",
+                                    now - follow.held_at
+                                ));
+                            }
                             let target = sequence
                                 .tempo
                                 .tick_at(u64::try_from(status.micros + lead).unwrap_or(0));
                             let _ = self.playback.seek_tick(target);
                             let _ = self.playback.play_pause(&song, None);
-                            self.video.follow.last_state = Some(PlayState::Playing);
-                            self.video.follow.held = false;
+                            let follow = &mut self.video.follow;
+                            follow.last_state = Some(PlayState::Playing);
+                            follow.last = Some((status.micros, now));
+                            follow.held = false;
                         }
                         return;
                     }
@@ -512,8 +527,9 @@ mod browser {
                         // The app paused or stopped: so does the video.
                         let _ = call("pause", &[]);
                     }
-                    if jumped {
-                        // The cursor moved: the video shows the place.
+                    // Paused, the video shows where a click put the score (stopped, the
+                    // position reads the song's start: Play sends the video along).
+                    if jumped && app_state == PlayState::Paused {
                         seek(score);
                         follow.moved_at = now;
                     }
