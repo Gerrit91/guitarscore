@@ -30,6 +30,8 @@ pub(super) struct VideoView {
     pos: Option<Pos2>,
     /// The picture's size, as dragged.
     size: Option<Vec2>,
+    /// Where the window was last drawn (a click there leaves the sync strip's keys alone).
+    pub(super) window: Option<Rect>,
     /// The window was closed: the strip's button shows it again.
     pub(super) hidden: bool,
     /// The link dialog's text, while it is open.
@@ -456,7 +458,7 @@ impl GuitarScoreApp {
         let video = &mut self.video;
         #[cfg(target_arch = "wasm32")]
         let _ = id;
-        egui::Window::new(title)
+        let shown = egui::Window::new(title)
             .title_bar(false)
             .collapsible(false)
             .resizable(true)
@@ -476,12 +478,14 @@ impl GuitarScoreApp {
                 video.player.show(ui, id, rect);
                 picture = Some(rect);
             });
+        video.window = shown.map(|shown| shown.response.rect);
         video.pos = moved;
         if let Some(rect) = picture {
             video.size = Some(rect.size());
         }
         if closed {
             video.hidden = true;
+            video.window = None;
             return None;
         }
         picture

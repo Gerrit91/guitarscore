@@ -1,6 +1,6 @@
-//! `cargo run -p gscore-web --example snapshot -- URL SECONDS OUT.bgra [SCRIPT]`: opens
+//! `cargo run -p gscore-web --example web_snapshot -- URL SECONDS OUT.rgba [SCRIPT]`: opens
 //! `URL` off screen (no window), runs `SCRIPT` in it after a second, waits `SECONDS`,
-//! prints the page's console and writes its last picture as raw BGRA (the size on stdout).
+//! prints the page's console and writes its last picture as raw RGBA (the size on stdout).
 //! A check of the bundled Chromium without the app.
 
 use std::time::{Duration, Instant};
@@ -12,7 +12,7 @@ fn main() -> std::process::ExitCode {
     env_logger_free_stderr();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let (Some(url), Some(seconds), Some(out)) = (args.first(), args.get(1), args.get(2)) else {
-        eprintln!("usage: snapshot URL SECONDS OUT.bgra [SCRIPT]");
+        eprintln!("usage: web_snapshot URL SECONDS OUT.rgba [SCRIPT]");
         return std::process::ExitCode::from(2);
     };
     let seconds: f64 = seconds.parse().unwrap_or(5.0);
@@ -50,7 +50,7 @@ fn main() -> std::process::ExitCode {
         "picture {}x{} (paint {})",
         picture.width, picture.height, picture.serial
     );
-    let _ = std::fs::write(out, picture.bgra.as_slice());
+    let _ = std::fs::write(out, picture.rgba.as_slice());
     drop(view);
     for _ in 0..50 {
         gscore_web::pump();

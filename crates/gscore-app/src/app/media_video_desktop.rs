@@ -166,8 +166,14 @@ impl Player {
         self.take_console();
         self.paint(ui, rect);
         self.forward_input(ui, &response, rect);
-        // A playing video is drawn as it changes.
-        ctx.request_repaint_after(std::time::Duration::from_millis(33));
+        // A playing video is drawn as it changes (Chromium paints up to 60 times a second;
+        // a still page needs a look now and then for the pointer and the player's bar).
+        let frame = if self.status.state == "playing" {
+            16
+        } else {
+            50
+        };
+        ctx.request_repaint_after(std::time::Duration::from_millis(frame));
     }
 
     /// The page's console lines: its status, and the rest to the log.
@@ -196,13 +202,11 @@ impl Player {
         let picture = view.picture();
         if picture.serial != self.painted && picture.width > 0 && picture.height > 0 {
             self.painted = picture.serial;
-            let mut rgba = Vec::with_capacity(picture.bgra.len());
-            for &[b, g, r, a] in picture.bgra.as_chunks::<4>().0 {
-                rgba.extend_from_slice(&[r, g, b, a]);
-            }
-            if rgba.len() == picture.width * picture.height * 4 {
-                let image =
-                    ColorImage::from_rgba_premultiplied([picture.width, picture.height], &rgba);
+            if picture.rgba.len() == picture.width * picture.height * 4 {
+                let image = ColorImage::from_rgba_premultiplied(
+                    [picture.width, picture.height],
+                    &picture.rgba,
+                );
                 match &mut self.texture {
                     Some(texture) => texture.set(image, TextureOptions::LINEAR),
                     None => {
@@ -228,10 +232,15 @@ impl Player {
         let Some(view) = &self.view else {
             return;
         };
-        if response.clicked() || response.drag_started() {
+        // The keys go to the page only to fill in YouTube's sign-in form: with the player,
+        // they stay the app's (Space, T and the sync strip's keys while the video plays).
+        if self.signing_in && (response.clicked() || response.drag_started()) {
             response.request_focus();
         }
-        let focused = response.has_focus();
+        if !self.signing_in && response.has_focus() {
+            response.surrender_focus();
+        }
+        let focused = response.has_focus() && self.signing_in;
         if focused {
             // Tab and the arrows stay in the page.
             ui.memory_mut(|memory| {

@@ -87,7 +87,7 @@ Plan:
   clicked, the keys (YouTube's buttons, Skip Ad, the sign-in form). The page is the browser
   build's (`web/youtube.js`) served from `127.0.0.1` (YouTube refuses embeds without a web
   address); its status comes back through the console ten times a second. Checked off
-  screen (example `cargo run -p gscore-web --example snapshot`): a YouTube video loads,
+  screen (example `cargo run -p gscore-web --example web_snapshot`): a YouTube video loads,
   plays and is painted. **Not yet seen in the app on a real desktop: the owner's look.**
   - Chromium's helper processes are the app's own program started again (`--type=…`,
     `gscore_web::run_helper_process` first in `main`); macOS uses helper apps with the

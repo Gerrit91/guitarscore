@@ -256,6 +256,12 @@ impl GuitarScoreApp {
             return;
         }
         let shown = self.shows_media_strip_now();
+        // A click in the Video window (its play button, an ad's Skip) keeps the keys here.
+        let video = if self.video.hidden {
+            None
+        } else {
+            self.video.window
+        };
         let view = &mut self.recording.view;
         let outside = |rect: Option<Rect>| {
             ctx.input(|input| {
@@ -266,7 +272,13 @@ impl GuitarScoreApp {
                         .is_some_and(|pos| rect.is_none_or(|rect| !rect.contains(pos)))
             })
         };
-        if outside(view.rect) || !shown {
+        let in_video = ctx.input(|input| {
+            input
+                .pointer
+                .interact_pos()
+                .is_some_and(|pos| video.is_some_and(|rect| rect.contains(pos)))
+        });
+        if (outside(view.rect) && !in_video) || !shown {
             view.keys = false;
             view.chosen = None;
             return;

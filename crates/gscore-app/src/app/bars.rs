@@ -163,9 +163,16 @@ impl GuitarScoreApp {
                 if let Some(format) = export {
                     self.ask_export(format, ui.ctx());
                 }
-                #[cfg(target_arch = "wasm32")]
-                if has_document && ui.button("Share Link…").clicked() {
-                    self.share_link_active();
+                if has_document
+                    && ui
+                        .button("Share Link…")
+                        .on_hover_text(
+                            "Copy a link that opens this song in the browser version, \
+                             with its video and sync points",
+                        )
+                        .clicked()
+                {
+                    self.share_link_active(ui.ctx());
                     ui.close();
                 }
                 // Playing along with a recording or a video (M27).
@@ -307,6 +314,11 @@ impl GuitarScoreApp {
                 }
                 ui.checkbox(&mut self.view.show_track_panel, "Track panel");
                 ui.checkbox(&mut self.view.show_edit_panel, "Edit palette");
+                // Only while the song plays along with something (M27).
+                if self.links_media() {
+                    ui.checkbox(&mut self.view.show_sync_strip, "Sync strip")
+                        .on_hover_text("The strip with the recording or video and the sync points");
+                }
                 let key = self
                     .keymap
                     .keys_for(ActionId::TogglePracticeView)

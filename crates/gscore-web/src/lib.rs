@@ -243,13 +243,13 @@ pub fn shut_down() {
     }
 }
 
-/// The page as last painted: `width` × `height` pixels, 4 bytes each (blue, green, red,
-/// alpha), row by row.
+/// The page as last painted: `width` × `height` pixels, 4 bytes each (red, green, blue,
+/// alpha, premultiplied), row by row.
 #[derive(Debug, Clone, Default)]
 pub struct Picture {
     pub width: usize,
     pub height: usize,
-    pub bgra: Arc<Vec<u8>>,
+    pub rgba: Arc<Vec<u8>>,
     /// Counts the paints: a new number is a new picture.
     pub serial: u64,
 }
@@ -323,13 +323,18 @@ wrap_render_handler! {
             };
             // SAFETY: CEF hands a buffer of `width` × `height` BGRA pixels, valid for the
             // call; it is copied before returning.
-            let pixels = unsafe { std::slice::from_raw_parts(buffer, length) }.to_vec();
+            let bgra = unsafe { std::slice::from_raw_parts(buffer, length) };
+            // Turned into the order the app's textures take, here, while CEF paints.
+            let mut pixels = Vec::with_capacity(length);
+            for &[b, g, r, a] in bgra.as_chunks::<4>().0 {
+                pixels.extend_from_slice(&[r, g, b, a]);
+            }
             let mut shared = lock(&self.painter.0);
             let serial = shared.frame.serial.wrapping_add(1);
             shared.frame = Picture {
                 width,
                 height,
-                bgra: Arc::new(pixels),
+                rgba: Arc::new(pixels),
                 serial,
             };
         }
@@ -614,7 +619,7 @@ impl WebView {
             ..Default::default()
         };
         let settings = BrowserSettings {
-            windowless_frame_rate: 30,
+            windowless_frame_rate: 60,
             ..Default::default()
         };
         let mut client = ClientBuilder::new(

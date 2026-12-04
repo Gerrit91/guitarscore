@@ -251,8 +251,14 @@ impl GuitarScoreApp {
         })
     }
 
-    /// Whether the strip shows: the open song links a local recording.
+    /// Whether the strip shows: the open song links a recording or a video, and the strip
+    /// is not hidden (View › Sync Strip).
     pub(super) fn shows_media_strip(&self) -> bool {
+        self.view.show_sync_strip && self.links_media()
+    }
+
+    /// Whether the open song links a recording or a video.
+    pub(super) fn links_media(&self) -> bool {
         self.tabs
             .get(self.active)
             .and_then(|tab| MediaState::of_song(tab.document.song()))
@@ -467,6 +473,18 @@ impl GuitarScoreApp {
                 }));
             }
             ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                // Hides the strip (View › Sync strip brings it back); playing along goes on.
+                if icons::toolbar_button(
+                    ui,
+                    Icon::WindowClose,
+                    "Hide the sync strip",
+                    "Hide the sync strip (View › Sync Strip shows it again); the song still \
+                     plays along",
+                )
+                .clicked()
+                {
+                    self.view.show_sync_strip = false;
+                }
                 let length = self
                     .loaded_recording()
                     .map(|r| r.duration_micros() as i64)

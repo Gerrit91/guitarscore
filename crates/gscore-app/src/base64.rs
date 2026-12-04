@@ -50,7 +50,6 @@ pub(crate) fn encode(data: &[u8]) -> String {
 }
 
 /// `data` in unpadded URL-safe base64 (`-` and `_`), for a URL fragment.
-#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 pub(crate) fn encode_url(data: &[u8]) -> String {
     encode(data)
         .chars()

@@ -8,6 +8,11 @@
 
 use std::path::{Path, PathBuf};
 
+/// The browser version a link made on the desktop opens in (the release's GitHub Pages
+/// site, which takes the song from the link's `#s=`).
+#[cfg(not(target_arch = "wasm32"))]
+const PUBLIC_SITE: &str = "https://gerrit91.github.io/guitarscore/";
+
 use gscore_model::SongTextField;
 use gscore_session::FoundSession;
 
@@ -218,10 +223,10 @@ impl GuitarScoreApp {
         }
     }
 
-    /// Puts the active song into the page's address and copies the link (File › Share
-    /// Link, browser only).
-    #[cfg(target_arch = "wasm32")]
-    pub(super) fn share_link_active(&mut self) {
+    /// Puts the active song into a link and copies it (File › Share Link): the page's own
+    /// address in the browser, the public browser version's from the desktop (the link
+    /// opens the song there).
+    pub(super) fn share_link_active(&mut self, ctx: &egui::Context) {
         let Some(tab) = self.tabs.get(self.active) else {
             return;
         };
@@ -233,6 +238,7 @@ impl GuitarScoreApp {
                 return;
             }
         };
+        #[cfg(target_arch = "wasm32")]
         let url = match crate::share_link::url(&payload) {
             Ok(url) => url,
             Err(error) => {
@@ -240,6 +246,8 @@ impl GuitarScoreApp {
                 return;
             }
         };
+        #[cfg(not(target_arch = "wasm32"))]
+        let url = format!("{PUBLIC_SITE}#s={}", crate::base64::encode_url(&payload));
         let characters = url.chars().count();
         log::info!(
             target: "gscore_app::share",
@@ -247,7 +255,16 @@ impl GuitarScoreApp {
             song.track_count(),
             payload.len()
         );
-        if let Err(error) = crate::share_link::copy(&url) {
+        #[cfg(target_arch = "wasm32")]
+        let copied = crate::share_link::copy(&url);
+        #[cfg(not(target_arch = "wasm32"))]
+        let copied: Result<(), String> = {
+            super::copy_text(ctx, url);
+            Ok(())
+        };
+        #[cfg(target_arch = "wasm32")]
+        let _ = ctx;
+        if let Err(error) = copied {
             self.notice = Some(error);
         } else if characters > 32_000 {
             self.notice = Some(format!(

@@ -863,6 +863,8 @@ pub struct Settings {
     pub show_track_panel: bool,
     /// Whether the edit palette (left panel) is shown.
     pub show_edit_panel: bool,
+    /// Whether the sync strip is shown while a song links a recording or a video.
+    pub show_sync_strip: bool,
     /// How the score fills the window: pages or an endless surface, vertical or horizontal.
     pub score_view: crate::state::ScoreView,
     /// The old on/off page switch from settings files written before the view modes. Only
@@ -1047,6 +1049,7 @@ impl Default for Settings {
             grid_zoom: 1.0,
             show_track_panel: true,
             show_edit_panel: true,
+            show_sync_strip: true,
             score_view: crate::state::ScoreView::PageVertical,
             legacy_page_view: None,
             hide_empty_staves: true,
@@ -1142,6 +1145,7 @@ impl Settings {
         self.grid_zoom = view.grid_zoom;
         self.show_track_panel = view.show_track_panel;
         self.show_edit_panel = view.show_edit_panel;
+        self.show_sync_strip = view.show_sync_strip;
         self.score_view = view.score_view;
         self.legacy_page_view = None;
         self.hide_empty_staves = view.hide_empty_staves;
@@ -1160,6 +1164,7 @@ impl Settings {
         view.set_grid_zoom(self.grid_zoom);
         view.show_track_panel = self.show_track_panel;
         view.show_edit_panel = self.show_edit_panel;
+        view.show_sync_strip = self.show_sync_strip;
         view.score_view = match self.legacy_page_view {
             Some(false) => crate::state::ScoreView::ScreenVertical,
             _ => self.score_view,
