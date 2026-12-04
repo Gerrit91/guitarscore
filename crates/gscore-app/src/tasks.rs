@@ -1244,7 +1244,6 @@ impl Tasks {
         })
     }
 
-
     /// Writes one WAV per track and one per mixer bus of `song` into `folder`, named
     /// `<base> - <track>.wav` and `<base> - <bus>.wav`, as `audio` says, in the background.
     pub(crate) fn export_stems(
