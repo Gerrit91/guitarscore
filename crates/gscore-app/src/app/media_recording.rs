@@ -105,18 +105,14 @@ impl GuitarScoreApp {
             .get(self.active)
             .and_then(|tab| MediaState::of_song(tab.document.song()))
             .filter(|state| state.enabled);
-        // A file is known by its path; a song's own backing track by the song's file and
-        // the asset's name (its bytes are read from the song). A linked file that is not
-        // there (the song taken to another computer) plays the copy saved in the song.
+        // A file is known by its path; a song's own backing track (a Guitar Pro 8 file's)
+        // by the song's file and the asset's name (its bytes are read from the song). A
+        // linked file is never copied into the song: one that is not there (the song on
+        // another computer) is reported, and the strip offers to find it.
         let song = self.tabs.get(self.active).map(|tab| tab.document.song());
-        let has_copy = song.is_some_and(|song| song.embedded_audio().is_some());
-        let from_song = state.as_ref().is_some_and(|state| match &state.source {
-            Some(MediaSource::Embedded { .. }) => true,
-            Some(MediaSource::Local { path, .. }) => {
-                has_copy && (path.is_empty() || !std::path::Path::new(path).exists())
-            }
-            _ => false,
-        });
+        let from_song = state
+            .as_ref()
+            .is_some_and(|state| matches!(state.source, Some(MediaSource::Embedded { .. })));
         let wanted = state.as_ref().and_then(|state| match &state.source {
             _ if from_song => {
                 let tab = self.tabs.get(self.active)?;

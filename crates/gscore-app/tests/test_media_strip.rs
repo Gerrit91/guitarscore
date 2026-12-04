@@ -802,7 +802,7 @@ fn a_gp8_backing_track_plays_along_and_its_edited_sync_is_saved_for_guitar_pro()
 }
 
 #[test]
-fn a_linked_recording_is_saved_into_the_file_for_guitar_pro_and_plays_from_it() {
+fn a_linked_recording_is_saved_as_a_link_only_and_reported_when_missing() {
     let dir = std::env::temp_dir().join(format!("gscore-embed-take-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let wav = dir.join("take.wav");
@@ -855,31 +855,24 @@ fn a_linked_recording_is_saved_into_the_file_for_guitar_pro_and_plays_from_it() 
     assert!(!harness.state().document().unwrap().is_dirty());
     drop(harness);
 
-    // The file holds the take as its backing track, its frames counted from bar 1 as
-    // Guitar Pro 8 counts them.
+    // The file holds the link only (in the state block, read below): no audio goes into a
+    // saved song.
     let saved = gscore_session::open(&path).unwrap().song;
-    let audio = saved.embedded_audio().expect("the take is in the file");
-    assert_eq!(audio.bytes, std::fs::read(&wav).unwrap().as_slice());
-    assert_eq!(audio.asset_path, Some("Content/Assets/backing-track.wav"));
-    assert_eq!(audio.frame_padding, -22_050);
-    let frames: Vec<(i32, Option<i64>)> = saved
-        .embedded_sync_points()
-        .map(|point| (point.bar_index, point.frame_offset))
-        .collect();
-    assert_eq!(frames, vec![(0, Some(0)), (4, Some(352_800))]);
-    // The link is saved too.
     assert!(
-        saved.media_state().is_none(),
-        "kept in the notes, read by the app"
+        saved.embedded_audio().is_none(),
+        "the take is not in the file"
     );
 
-    // Without the take on disk (another computer) the song plays the copy in the file.
+    // Without the take on disk (another computer): a notification says so, and the strip
+    // offers to find the file; the sync points stay.
     std::fs::remove_file(&wav).unwrap();
     let mut harness = open(&path);
     settle(&mut harness);
     settle(&mut harness);
-    assert!(harness.query_by_label_contains("take.wav").is_some());
-    assert!(harness.query_by_label("Find the File…").is_none());
+    assert!(harness.state().messages_open(), "the notification is shown");
+    // Named in the notification and in the strip.
+    assert_eq!(harness.query_all_by_label_contains("take.wav").count(), 2);
+    assert!(harness.query_by_label("Find the File…").is_some());
     assert_eq!(point_micros(&harness, 4), 8_500_000);
     let _ = std::fs::remove_dir_all(dir);
 }

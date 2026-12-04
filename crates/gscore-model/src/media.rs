@@ -89,23 +89,6 @@ impl Song {
         song
     }
 
-    /// A copy with `audio` (a file of `extension`, such as `mp3`) as its embedded backing
-    /// track, enabled or not, its sync points' frames counted `frame_padding` after the
-    /// audio's start (as Guitar Pro 8 keeps them), replacing any it had. Set its sync
-    /// points afterwards ([`Song::with_embedded_sync_points`]).
-    pub fn with_new_backing_track(
-        &self,
-        audio: Vec<u8>,
-        extension: Option<&str>,
-        enabled: bool,
-        frame_padding: i64,
-    ) -> Self {
-        let mut song = self.clone();
-        song.inner_mut()
-            .set_backing_track(audio, extension, enabled, frame_padding);
-        song
-    }
-
     /// GuitarScore's own editable media state (source, volume and sync points), an opaque
     /// payload saved in the song's GuitarScore notes block rather than a Guitar Pro field.
     pub fn media_state(&self) -> Option<&str> {

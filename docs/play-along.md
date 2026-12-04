@@ -37,13 +37,10 @@ writes our points back as GP8 `SyncPoint` automations (bar fraction, frame at 44
 the padding, written and modified tempo), so Guitar Pro 8 plays the same sync; the backing
 track element and audio stay as read.
 
-A recording linked from a file of its own is embedded on Save as the GP file's Guitar Pro 8
-backing track (`Content/Assets/backing-track.<ext>`, a new `<BackingTrack>` right after the
-master track and an `<Assets>` entry; frames counted from where bar 1 is pinned, as Guitar
-Pro 8 counts them), with our sync points; the save reads the file, not the UI thread. The
-link stays saved in the notes block. A recording over 48 MiB is not embedded (a `.gp` file
-must stay under 64 MiB to open again): the save says so and keeps the link. A linked file
-that is missing when the song is opened (another computer) plays the copy in the file. A local source stores its
+A recording linked from a file of its own is never copied into the song: Save keeps its
+link (path and name) in the notes block, no audio (decided 2026-12-04; a recording is not
+the user's to pass on). Opened where the file is missing (another computer), the song tells
+so in a notification and the strip offers Find the File…; the sync points stay. A local source stores its
 path/name, never its audio bytes in the JSON. A YouTube source stores its URL/video id.
 
 ## Playback

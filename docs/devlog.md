@@ -9580,3 +9580,12 @@ bar is only the fallback; returning to the window looks for one too.
   Base64url helpers live in `app/base64.rs`; the page side is `app/share_link.rs`.
 - Still open: a manual copy dialog when the Clipboard API is refused (an insecure page),
   the public-address check, and the handoff's `t=`/video-span ideas.
+
+## 2026-12-04 — A linked recording is saved as its link only
+
+Reverts the embedding of 2026-12-03 (b9e21c43): a recording is never copied into a saved
+song, nor into a share link. Save keeps the link in the notes block; where the file is
+missing, a notification says so and the strip offers Find the File…. Gone: the save's
+embedding step, the fallback that played the embedded copy, `Song::with_new_backing_track`
+and gscore-gp's writer of a new backing track. A Guitar Pro 8 file's own backing track is
+still read, played and written back as it was.

@@ -20,9 +20,8 @@ Not run yet: `cargo xtask ci`, the Windows/macOS cross clippy. Run both before m
 ## Decision (owner, 2026-12-04)
 
 A real recording is never embedded into a GP file or shipped in a link (legal reasons).
-Note: commit b9e21c43 (m27-marker-keys, "linked recording embedded on save") does embed a
-linked recording as a GP8 backing track on save. That conflicts with the decision: ask the
-owner whether to remove it (keep importing a backing track from a GP8 file).
+The embedding on save of b9e21c43 was removed on owner's word (2026-12-04): a linked
+recording is saved as its link only; a GP8 file's own backing track is still read.
 
 ## Status 2026-12-04: share link way 1 built
 

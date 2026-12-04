@@ -174,74 +174,6 @@ impl Picked {
     }
 }
 
-/// The largest recording a save embeds in the `.gp` file: the file must stay under the
-/// size a `.gp` file may have to open again (`gscore_io::MAX_INPUT_BYTES`).
-const MAX_EMBEDDED_RECORDING_BYTES: u64 = 48 * 1024 * 1024;
-
-/// A recording linked to the song, to embed in the saved file as its Guitar Pro 8 backing
-/// track. The save reads it (not the UI thread).
-#[derive(Debug, Clone)]
-pub(crate) struct EmbedRecording {
-    /// The recording's file.
-    pub path: PathBuf,
-    /// Whether the song plays along with it.
-    pub enabled: bool,
-    /// Its frame padding and the sync points counted from it.
-    pub padding: i64,
-    pub points: Vec<gscore_model::EmbeddedSyncPoint>,
-}
-
-impl EmbedRecording {
-    /// `song` with the recording embedded, and why it was not (then `song` keeps what it
-    /// embedded before, its sync points `fallback` when it has a backing track).
-    #[cfg_attr(
-        target_arch = "wasm32",
-        expect(dead_code, reason = "the browser links no recording yet")
-    )]
-    fn embedded(
-        &self,
-        song: Song,
-        fallback: Option<&[gscore_model::EmbeddedSyncPoint]>,
-    ) -> (Song, Option<String>) {
-        let read = std::fs::metadata(&self.path)
-            .map_err(|error| error.to_string())
-            .and_then(|meta| {
-                if meta.len() > MAX_EMBEDDED_RECORDING_BYTES {
-                    Err(format!(
-                        "{} MB, more than a .gp file can hold",
-                        meta.len() / 1_000_000
-                    ))
-                } else {
-                    std::fs::read(&self.path).map_err(|error| error.to_string())
-                }
-            });
-        match read {
-            Ok(bytes) => {
-                let extension = self
-                    .path
-                    .extension()
-                    .map(|extension| extension.to_string_lossy().into_owned());
-                let song = song
-                    .with_new_backing_track(bytes, extension.as_deref(), self.enabled, self.padding)
-                    .with_embedded_sync_points(&self.points);
-                (song, None)
-            }
-            Err(error) => {
-                let song = match fallback {
-                    Some(points) => song.with_embedded_sync_points(points),
-                    None => song,
-                };
-                (
-                    song,
-                    Some(format!(
-                        "the recording is not in the file ({error}); its link is saved"
-                    )),
-                )
-            }
-        }
-    }
-}
-
 /// An opened file.
 #[derive(Debug)]
 pub(crate) struct Opened {
@@ -1409,15 +1341,9 @@ impl Tasks {
         path: PathBuf,
         revision: u64,
         allow_losses: bool,
-        embed: Option<(EmbedRecording, Option<Vec<gscore_model::EmbeddedSyncPoint>>)>,
         ctx: &egui::Context,
     ) -> Result<(), String> {
         self.spawn("save", ctx, move || {
-            // A linked recording goes into the file (read here, not on the UI thread).
-            let (song, not_embedded) = match &embed {
-                Some((recording, fallback)) => recording.embedded(song, fallback.as_deref()),
-                None => (song, None),
-            };
             let options = SaveOptions {
                 format: FileFormat::Gp,
                 allow_losses,
@@ -1443,11 +1369,6 @@ impl Tasks {
                             "; {} detail(s) could not be kept",
                             report.losses.len()
                         ));
-                    }
-                    match not_embedded {
-                        Some(why) => message.push_str(&format!("; {why}")),
-                        None if embed.is_some() => message.push_str(" with its recording"),
-                        None => {}
                     }
                     Ok(message)
                 }
@@ -1475,8 +1396,6 @@ impl Tasks {
         path: PathBuf,
         revision: u64,
         allow_losses: bool,
-        // The browser links no recording to embed.
-        _embed: Option<(EmbedRecording, Option<Vec<gscore_model::EmbeddedSyncPoint>>)>,
         ctx: &egui::Context,
     ) -> Result<(), String> {
         let sender = self.sender.clone();
