@@ -9612,7 +9612,7 @@ still read, played and written back as it was.
   `frame(ui, host)`, `raw_input_hook` and `shutdown`; a public `DesktopHost`/`EframeHost`;
   startup, command line, logging and shutdown extracted into `startup.rs`/`logging.rs` for the
   future GTK runner. `Tasks::show_dialogs` and `Tasks` are public. No behavior change.
-- Tests: `cargo test -p gscore-app --lib` 397 passed; only the two pre-existing snapshot
+- Tests: `cargo test -p gscore-app --lib` 401 passed; only the two pre-existing snapshot
   mismatches (`desktop_menu_question`, `update_available`) remain. `test_media_strip`'s
   snapshot changed with the new controls and waits for the owner; clippy, wasm check and
   `cargo xtask layers` are green. Phase 3 (`gscore-gtk`) is next.
@@ -9649,3 +9649,22 @@ still read, played and written back as it was.
 - Tests: `cargo test -p gscore-app --lib tone_tool` 16 passed (one new clap test for the
   defaults, `--ir`, the negative `--target` and `--dynamic`/`--notes`); `cargo check`
   and `cargo clippy -p gscore-app --all-targets` green.
+
+## 2026-12-05 — Sync strip UI and an alternative sync mode
+
+- The grid header got a waveform toggle for the sync strip, left of the grid zoom; the strip's
+  own close button is gone, the header icon line is centered in its full height, and the View
+  menu now puts Mixer under Practice view.
+- Markers are red when hand-set and blue when automatic (dimmed when they no longer fit).
+  Dragging a hand-set marker pushes the automatic markers it crosses, stopping instead of
+  crossing another hand-set point; the marker keys keep the old bounded behaviour. Changing
+  or creating a hand-set point turns Sync Automatically's icon yellow until it runs.
+- The strip's top grip resizes it and the height is kept (exact panel size + settings); its
+  time readout uses the player's `MM:SS` format.
+- Alternative sync mode (Sync mode button): the recording has its own cursor and transport
+  (arrows 1 s / Shift 5 s, waveform click, Play/Pause/Stop); the score does not play or follow.
+  Grid/score clicks move only the score cursor. Add Sync Point (plus icon) adds a hand-set
+  point at the audio cursor for the score cursor, and the waveform's right-click menu has Add
+  Sync Marker Here. Leaving the mode restores play-along.
+- Tests: 401 lib tests pass (only the two known snapshot mismatches); the strip and grid
+  snapshots change and wait for the owner. Clippy and the wasm check are green.

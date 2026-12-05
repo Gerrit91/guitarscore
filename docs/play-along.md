@@ -122,6 +122,29 @@ Corrections, after alphaTab's sync editor:
 
 Every change is a `SetSongMedia` command: it can be undone and is saved with the song.
 
+The markers show who set them: hand-set points are red, automatic ones blue (dimmed when
+they no longer fit the score). Dragging a hand-set marker pushes the automatic markers it
+crosses along by the same amount; it stops rather than cross another hand-set point. The
+marker keys keep an automatic marker between its neighbours (only dragging pushes). After a
+hand-set point changes or is created, Sync Automatically's icon turns yellow: a new automatic
+sync can now realign the automatic markers around the ones placed by hand. The strip's top
+grip sets its height (it is kept in the settings), the waveform icon in the grid header shows
+or hides it, and its time reads like the player's (`MM:SS`).
+
+### Alternative sync mode
+
+The Sync mode button in the strip decouples the audio from the score:
+
+- The audio has its own cursor. The arrow keys (Shift for 5 s, otherwise 1 s) and a click on
+  the waveform seek it; Play/Pause and Stop start and stop the recording. The score does not
+  play and its cursor does not follow. The recording is what is heard.
+- Click the grid or the score to choose the place in the score; the audio cursor does not
+  move.
+- Add Sync Point (the plus icon) adds a hand-set point at the audio cursor for the score's
+  current position; right-click the waveform and choose Add Sync Marker Here to use that
+  place instead.
+- Turn Sync mode off to return to playback that plays the audio along with the score.
+
 Input-derived audio, paths, URLs, sync points and times are bounded and validated. Decoder and
 media failures disable only the media link and leave editing and ordinary playback available.
 Desktop video is the GTK 4 + WebKitGTK work (`docs/plan-gtk-video.md`); until that player is

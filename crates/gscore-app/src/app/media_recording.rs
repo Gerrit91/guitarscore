@@ -22,7 +22,7 @@ use super::tab::TabId;
 #[derive(Debug, Default)]
 pub(super) struct RecordingLink {
     /// The tab and revision last looked at.
-    synced: Option<(TabId, u64)>,
+    pub(super) synced: Option<(TabId, u64)>,
     /// The file wanted (`None`: no recording), and what is known of it.
     path: Option<PathBuf>,
     loaded: Option<Arc<Recording>>,
@@ -122,6 +122,7 @@ impl GuitarScoreApp {
             return;
         }
         self.recording.synced = key;
+        let sync_mode = self.recording.view.sync_mode == key.map(|(id, _)| id);
         let state = self
             .tabs
             .get(self.active)
@@ -172,6 +173,10 @@ impl GuitarScoreApp {
             } else {
                 Heard::Song
             };
+        }
+        // The alternative sync mode always listens to the recording; the score is silent.
+        if sync_mode && state.as_ref().is_some_and(|state| state.source.is_some()) {
+            heard = Heard::Recording;
         }
         self.playback.set_heard(heard);
         if wanted == self.recording.path {

@@ -286,7 +286,25 @@ This is independent of GTK and can land first, also fixing the browser's video-o
       with a recording and a video keeps the recording's timing.
       **Status:** not run yet; the wasm build compiles.
 
-**Phase 1 acceptance (2026-12-05):** `cargo test -p gscore-app --lib` has 397 passes and only
+#### 1h. Strip UI and alternative sync mode (owner, 2026-12-05)
+
+- [x] The sync strip is toggled by a waveform icon in the grid header, left of the grid's
+      zoom; the strip's own close button is gone.
+- [x] The grid header's icon line is centered in its full height.
+- [x] Hand-set markers are red, automatic ones blue; dragging a hand-set marker pushes the
+      automatic markers it crosses, and stops at another hand-set point.
+- [x] Sync Automatically turns yellow after a hand-set marker changes or is created, until it
+      is used.
+- [x] The strip is resized by a visible top grip and keeps its height in the settings.
+- [x] The strip's time reads like the playback player's (`MM:SS`).
+- [x] In the View menu the Mixer sits under Practice view.
+- [x] Alternative sync mode: the audio has its own cursor (arrows, waveform click,
+      Play/Pause/Stop) while the score does not play or follow; clicking the grid/score moves
+      only the score cursor; Add Sync Point (plus icon) or right-click Add Sync Marker Here
+      adds a hand-set point at the audio time for the score cursor; leaving the mode returns
+      to play-along.
+
+**Phase 1 acceptance (2026-12-05):** `cargo test -p gscore-app --lib` has 401 passes and only
 the branch's two pre-existing snapshot mismatches (`desktop_menu_question`,
 `update_available`); `test_media_strip`'s snapshot changed with the new controls and waits for
 the owner. Clippy, the wasm check and `cargo xtask layers` are green. `cargo xtask ci` and the
@@ -339,7 +357,7 @@ does not depend on eframe's window.
 - [x] Add a fake `DesktopHost` in tests to exercise `frame` without eframe; keep the kittest
       snapshots using the eframe adapter.
 
-**Phase 2 acceptance (2026-12-05):** 397 lib tests pass; only the branch's two pre-existing
+**Phase 2 acceptance (2026-12-05, after 1h):** 401 lib tests pass; only the branch's two pre-existing
 snapshot mismatches remain. The eframe app behaves as before; clippy, the wasm check and
 `cargo xtask layers` are green.
 

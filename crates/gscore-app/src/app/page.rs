@@ -204,6 +204,7 @@ impl GuitarScoreApp {
         let not_editing = practice
             || self.playback.state() == PlayState::Playing
             || self.playback.count_in_pending();
+        let sync_mode = self.sync_mode_active();
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
         };
@@ -957,9 +958,12 @@ impl GuitarScoreApp {
                 string: hit.string,
             });
             // While playing, a click moves playback there too, and Stop goes back there.
-            let at = document.editor().cursor().position();
-            if let Err(error) = self.playback.jump_to(document.song(), at) {
-                self.notice = Some(error);
+            // In the alternative sync mode the audio cursor stays where it is.
+            if !sync_mode {
+                let at = document.editor().cursor().position();
+                if let Err(error) = self.playback.jump_to(document.song(), at) {
+                    self.notice = Some(error);
+                }
             }
             jumped = true;
         }

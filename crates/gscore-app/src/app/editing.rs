@@ -782,6 +782,11 @@ impl GuitarScoreApp {
     /// Moves the cursor to the beat being played, so the page shows it and scrolls along.
     /// The shown track is followed; repeats and track switches come from the sequence.
     pub(super) fn follow_playback(&mut self) {
+        // In the alternative sync mode the audio has its own cursor: the score does not
+        // follow it.
+        if self.sync_mode_active() {
+            return;
+        }
         if self.playback.state() != PlayState::Playing {
             return;
         }
@@ -965,6 +970,7 @@ impl GuitarScoreApp {
     /// the player there too. `at_end` seeks to the very end of the score instead of the
     /// measure's start.
     pub(super) fn goto_measure(&mut self, measure: usize, at_end: bool) {
+        let sync_mode = self.sync_mode_active();
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
         };
@@ -997,6 +1003,10 @@ impl GuitarScoreApp {
             voice: at.voice,
             beat: at.beat,
         };
+        // In the alternative sync mode the audio cursor is independent of the score.
+        if sync_mode {
+            return;
+        }
         // A count-in is playing for the old place: count in again where the cursor went,
         // instead of stopping playback.
         if self.playback.count_in_pending() {

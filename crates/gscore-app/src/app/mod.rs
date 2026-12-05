@@ -1101,13 +1101,10 @@ impl GuitarScoreApp {
         }
         // The sync strip, above the grid, while the song links a recording (M27).
         if self.shows_media_strip() {
-            // Its top edge drags it taller, for a larger waveform; the height is kept.
+            // Its top grip drags it taller; the height is kept exactly and saved.
             let default = media_strip::STRIP_HEIGHT;
             let panel = egui::Panel::bottom("media_strip")
-                .resizable(true)
-                .min_size(default)
-                .max_size(media_strip::STRIP_MAX_HEIGHT)
-                .default_size(self.panel_sizes.strip.unwrap_or(default))
+                .exact_size(self.panel_sizes.strip.unwrap_or(default))
                 .frame(style::panel_frame(&ctx))
                 .show(ui, |ui| {
                     egui::Frame::new()

@@ -68,6 +68,8 @@ pub(super) enum GridAction {
     NewTrack { at: usize },
     /// Switch between the measure grid and the mixer.
     ToggleMixer,
+    /// Show or hide the sync strip above the grid (only while a recording is linked).
+    ToggleSyncStrip,
     /// Run a command, then show `track` (a track that was added or moved).
     CommandShowing { command: Command, track: usize },
     /// A slider drag started or ended: the next command starts a new undo step.
@@ -180,6 +182,7 @@ impl GuitarScoreApp {
                 .collect(),
             _ => Vec::new(),
         };
+        let sync_strip_available = self.links_recording();
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
         };
@@ -403,6 +406,8 @@ impl GuitarScoreApp {
                 ),
                 shown_track: tab.track,
                 mixer: self.view.grid_mixer,
+                sync_strip: self.view.show_sync_strip,
+                sync_strip_available,
                 zoom: self.view.grid_zoom,
                 metronome: (
                     self.playback.metronome_volume(),
@@ -465,6 +470,9 @@ impl GuitarScoreApp {
             }
             GridAction::NewTrack { at } => self.begin_new_track(at),
             GridAction::ToggleMixer => self.toggle_mixer(),
+            GridAction::ToggleSyncStrip => {
+                self.view.show_sync_strip = !self.view.show_sync_strip;
+            }
             GridAction::BreakMerge => {
                 if let Some(tab) = self.tabs.get_mut(self.active) {
                     tab.document.editor_mut().break_merge();
@@ -748,6 +756,10 @@ impl GuitarScoreApp {
     }
 
     fn jump_playback_to(&mut self, track: usize, measure: usize) {
+        // In the alternative sync mode a click in the grid moves only the score cursor.
+        if self.sync_mode_active() {
+            return;
+        }
         let Some(tab) = self.tabs.get(self.active) else {
             return;
         };
@@ -923,6 +935,9 @@ pub(super) struct GridView {
     selection_color: Color32,
     shown_track: usize,
     mixer: bool,
+    /// Whether the sync strip above the grid is shown, and whether a recording can show it.
+    sync_strip: bool,
+    sync_strip_available: bool,
     /// The width of one measure column, relative to a square cell (0.2 to 3).
     zoom: f32,
     /// The metronome's volume and how loud it sounds right now (both 0 to 1).

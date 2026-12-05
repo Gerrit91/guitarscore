@@ -175,7 +175,12 @@ pub(super) fn nudge(
     let Some(index) = points.iter().position(|point| mark.pinned_by(point)) else {
         return points;
     };
-    let (low, high) = super::media_strip::drag_bounds(
+    // Nudging an automatic point by hand makes it a hand-set one; the marker keys keep it
+    // between its neighbours (only dragging pushes automatic points).
+    if let Some(point) = points.get_mut(index) {
+        point.auto = false;
+    }
+    let (low, high) = super::media_strip::drag_bounds_all(
         &points,
         index,
         range,
@@ -183,7 +188,6 @@ pub(super) fn nudge(
     );
     if let Some(point) = points.get_mut(index) {
         point.media_micros = point.media_micros.saturating_add(by).clamp(low, high);
-        point.auto = false;
     }
     points
 }
@@ -329,9 +333,26 @@ impl GuitarScoreApp {
         sequence: &Sequence,
         (now, lead, length): (u64, i64, i64),
     ) -> Option<Action> {
+        let sync_mode = self.sync_mode_active();
         while !self.recording.view.keys_taken.is_empty() {
             let view = &mut self.recording.view;
             let key = view.keys_taken.remove(0);
+            // In the alternative sync mode the arrows search the audio, not the markers.
+            if sync_mode
+                && let MarkKey::Step {
+                    forward,
+                    points_only,
+                } = key
+            {
+                let by = if points_only { 5_000_000 } else { 1_000_000 };
+                let at = self
+                    .recording
+                    .view
+                    .sync_audio_micros
+                    .saturating_add(if forward { by } else { -by })
+                    .clamp(0, length);
+                return Some(Action::SeekAudio(at));
+            }
             let chosen = view
                 .chosen
                 .filter(|mark| marks.iter().any(|placed| placed.mark == *mark));

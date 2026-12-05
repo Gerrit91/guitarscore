@@ -130,6 +130,8 @@ pub(crate) enum Icon {
     /// The whole recording or video, not only the song's part (a long timeline with a
     /// short stretch of it filled).
     WholeTimeline,
+    /// A recording's waveform (the sync strip).
+    Waveform,
 }
 
 /// The size of the compact icon buttons in the panels and the toolbar.
@@ -149,6 +151,18 @@ pub(crate) fn toolbar_button(ui: &mut egui::Ui, icon: Icon, label: &str, tip: &s
     sized_button(ui, icon, label, tip, BUTTON, TOOLBAR_SHRINK)
 }
 
+/// A toolbar button whose icon is drawn in `color` (for a state the user should notice,
+/// such as a sync that can now be realigned).
+pub(crate) fn toolbar_button_tinted(
+    ui: &mut egui::Ui,
+    icon: Icon,
+    label: &str,
+    tip: &str,
+    color: Color32,
+) -> Response {
+    sized_button_tinted(ui, icon, label, tip, BUTTON, TOOLBAR_SHRINK, Some(color))
+}
+
 /// A button larger than the compact ones, for an action that must not be overlooked (a
 /// track's sound chain).
 pub(crate) fn large_button(ui: &mut egui::Ui, icon: Icon, label: &str, tip: &str) -> Response {
@@ -163,6 +177,18 @@ fn sized_button(
     size: Vec2,
     shrink: f32,
 ) -> Response {
+    sized_button_tinted(ui, icon, label, tip, size, shrink, None)
+}
+
+fn sized_button_tinted(
+    ui: &mut egui::Ui,
+    icon: Icon,
+    label: &str,
+    tip: &str,
+    size: Vec2,
+    shrink: f32,
+    tint: Option<Color32>,
+) -> Response {
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     ui.ctx().accesskit_node_builder(response.id, |node| {
         node.set_label(label);
@@ -175,7 +201,7 @@ fn sized_button(
     paint(
         ui.painter(),
         rect.shrink(shrink),
-        visuals.fg_stroke.color,
+        tint.unwrap_or(visuals.fg_stroke.color),
         icon,
     );
     response.on_hover_text(tip)
@@ -1229,6 +1255,16 @@ pub(crate) fn paint(painter: &Painter, rect: Rect, color: Color32, icon: Icon) {
                 [pos2(near, center.y + arm), pos2(far, center.y - arm)],
                 stroke,
             );
+        }
+        Icon::Waveform => {
+            // A recording's waveform: bars of different heights about a middle line.
+            let heights = [0.18, 0.42, 0.7, 0.36, 0.86, 0.52, 0.24, 0.6, 0.3];
+            let step = size * 0.9 / heights.len() as f32;
+            for (index, height) in heights.iter().enumerate() {
+                let x = center.x - size * 0.45 + step * (index as f32 + 0.5);
+                let half = size * 0.5 * height;
+                painter.line_segment([pos2(x, center.y - half), pos2(x, center.y + half)], stroke);
+            }
         }
         Icon::Link => {
             // Two rounded links, overlapping on the diagonal.
