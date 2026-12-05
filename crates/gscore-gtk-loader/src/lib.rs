@@ -54,7 +54,10 @@ pub fn try_run() -> Outcome {
         return Outcome::Unavailable;
     }
     let Some(path) = chosen_path() else {
-        note("no libgscore_gtk.so found beside the app (or at GSCORE_GTK_LIB)");
+        note(
+            "no libgscore_gtk.so found beside the app (or at GSCORE_GTK_LIB); build it with \
+             `cargo build -p gscore-gtk` or run `cargo xtask gtk` (`cargo gui` does both)",
+        );
         return Outcome::Unavailable;
     };
     // SAFETY: loading a shared library runs its initializers. They are ours (the GTK

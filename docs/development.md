@@ -15,7 +15,9 @@ needs `clang`.
 ```bash
 cargo build
 cargo xtask ci   # everything a change must pass: fmt, clippy, tests, layer and wasm checks
-cargo gui testdata/basic/note_lengths.gp      # build and start the app (a cargo alias)
+cargo gui testdata/basic/note_lengths.gp      # build the GTK host + app and start it (a cargo alias)
+cargo xtask gtk --release -- FILE              # the same, with the GTK task's own options
+cargo xtask gtk --headless --shot /tmp/out.png:2  # headless render, no window on the desktop
 gscore-cli gui testdata/basic/note_lengths.gp # start the built app from the command line
 cargo xtask web                                # the browser build in dist/web (docs/web.md)
 cargo xtask web --smoke                        # also check it in headless Chromium
