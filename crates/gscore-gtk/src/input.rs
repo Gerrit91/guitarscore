@@ -263,7 +263,13 @@ pub(crate) fn install_pointer(area: &gtk4::GLArea, input: &Rc<RefCell<Input>>) {
             } else {
                 egui::MouseWheelUnit::Line
             };
-            let modifiers = input.modifiers;
+            // The event's own modifier state, not the last key event's: a stuck Ctrl from a
+            // pinch would turn every later scroll into a zoom.
+            let modifiers = gdk_modifiers(controller.current_event_state());
+            input.modifiers = modifiers;
+            if std::env::var_os("GSCORE_DEBUG_POINTER").is_some() {
+                log::info!("scroll dx={dx} dy={dy} modifiers={modifiers:?}");
+            }
             input.push(egui::Event::MouseWheel {
                 unit,
                 delta: egui::vec2(-dx as f32, -dy as f32),
@@ -284,7 +290,12 @@ pub(crate) fn install_pointer(area: &gtk4::GLArea, input: &Rc<RefCell<Input>>) {
     let previous = Rc::new(Cell::new(1.0_f64));
     zoom.connect_begin({
         let previous = Rc::clone(&previous);
-        move |_gesture, _sequence| previous.set(1.0)
+        move |_gesture, _sequence| {
+            previous.set(1.0);
+            if std::env::var_os("GSCORE_DEBUG_POINTER").is_some() {
+                log::info!("pinch begin");
+            }
+        }
     });
     zoom.connect_scale_changed({
         let input = Rc::clone(input);
@@ -293,6 +304,12 @@ pub(crate) fn install_pointer(area: &gtk4::GLArea, input: &Rc<RefCell<Input>>) {
             if scale.is_finite() && scale > 0.0 {
                 let delta = scale / previous.get().max(f64::EPSILON);
                 previous.set(scale);
+                if std::env::var_os("GSCORE_DEBUG_POINTER").is_some() {
+                    log::info!(
+                        "pinch scale={scale} delta={delta} previous={}",
+                        previous.get()
+                    );
+                }
                 if (delta - 1.0).abs() > f64::EPSILON {
                     input.borrow_mut().push(egui::Event::Zoom(delta as f32));
                 }
@@ -301,7 +318,12 @@ pub(crate) fn install_pointer(area: &gtk4::GLArea, input: &Rc<RefCell<Input>>) {
     });
     zoom.connect_end({
         let previous = Rc::clone(&previous);
-        move |_gesture, _sequence| previous.set(1.0)
+        move |_gesture, _sequence| {
+            previous.set(1.0);
+            if std::env::var_os("GSCORE_DEBUG_POINTER").is_some() {
+                log::info!("pinch end");
+            }
+        }
     });
     area.add_controller(zoom);
 }
