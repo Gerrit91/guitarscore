@@ -1742,11 +1742,12 @@ pub(super) fn move_point(
     if let Some(point) = moved.get_mut(index) {
         point.media_micros = micros;
     }
-    // Every point must stay in score order; a push that would cross a hand-set point stops
-    // the drag instead of reordering the sync.
+    // Every point must stay in recording order (two bars may share a time). A push that
+    // would cross a hand-set point stops the drag instead of reordering the sync; a strict
+    // `<=` here rejected every drag on a song whose automatic points already shared a time.
     let mut last = i64::MIN;
     for point in &moved {
-        if point.media_micros <= last {
+        if point.media_micros < last {
             return None;
         }
         last = point.media_micros;
@@ -2002,6 +2003,23 @@ mod tests {
         assert_eq!(resized_height(104.0, -50.0), 154.0);
         assert_eq!(resized_height(104.0, 50.0), STRIP_MIN_HEIGHT);
         assert_eq!(resized_height(STRIP_MAX_HEIGHT, -100.0), STRIP_MAX_HEIGHT);
+    }
+
+    #[test]
+    fn duplicate_times_do_not_block_a_drag() {
+        let point = |measure, media_micros| MediaPoint {
+            measure,
+            beat: 0,
+            occurrence: 0,
+            media_micros,
+            auto: true,
+        };
+        let points = vec![
+            point(0, 1_000_000),
+            point(1, 1_000_000),
+            point(2, 2_000_000),
+        ];
+        assert!(move_point(&points, 0, 500_000).is_some());
     }
 
     #[test]
