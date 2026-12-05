@@ -9872,3 +9872,10 @@ rebuilt.
 - GTK pinch sent `GtkGestureZoom`'s **cumulative** scale as egui's per-frame `Zoom` factor,
   so a pinch multiplied the zoom on every update and left the score stuck in zoom mode.
   Send the ratio to the previous update and reset it at gesture begin/end. Release rebuilt.
+
+## 2026-12-06 — Pinch zoom, again
+
+`GtkGestureZoom` updates after the gesture ended are now ignored (`is_active`), and scroll
+events use the event's own modifier state instead of the last key state, so a leftover Ctrl
+cannot turn later scrolling into zoom. `GSCORE_DEBUG_POINTER=1` logs pinch begin/end,
+scale/delta, and scroll modifiers. Release rebuilt.
