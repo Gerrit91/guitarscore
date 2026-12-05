@@ -199,6 +199,10 @@ pub(crate) fn install_keys(
 /// Installs the pointer, scrolling and pinch controllers.
 pub(crate) fn install_pointer(area: &gtk4::GLArea, input: &Rc<RefCell<Input>>) {
     let motion = gtk4::EventControllerMotion::new();
+    // Capture: `GestureClick` handles motion itself and stops the event once the pointer
+    // passes the drag threshold, so a bubble-phase motion controller never sees a drag.
+    // Markers, sliders and panel borders moved only on clicks before this.
+    motion.set_propagation_phase(gtk4::PropagationPhase::Capture);
     motion.connect_motion({
         let input = Rc::clone(input);
         move |_motion, x, y| {
