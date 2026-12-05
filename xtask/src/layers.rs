@@ -28,7 +28,7 @@ pub(crate) const LAYERS: &[(&str, u8)] = &[
     ("gscore-guitar", 2),
     ("gscore-plugin", 2),
     ("gscore-automation", 2),
-    ("gscore-gtk-loader", 0),
+    ("gscore-gtk-loader", 1),
     ("gscore-edit", 3),
     ("gscore-audio", 3),
     ("gscore-worklet", 4),
@@ -79,8 +79,12 @@ const RESTRICTED: &[(&[&str], &[&str])] = &[
             "x11rb",
         ],
     ),
-    // The GTK 4 host (docs/plan-gtk-video.md phase 3): only `gscore-gtk` draws egui in GTK.
-    (&["gscore-gtk"], &["gtk4", "gdk4", "gdk4-x11", "egui_glow"]),
+    // The GTK 4 host (docs/plan-gtk-video.md phase 3): only `gscore-gtk` draws egui in GTK
+    // and lays WebKitGTK's view over the Video window (phase 4).
+    (
+        &["gscore-gtk"],
+        &["gtk4", "gdk4", "gdk4-x11", "webkit6", "egui_glow"],
+    ),
     // Guitar Pro file internals: the model wraps them, gscore-io is the safe entry point.
     (&["gscore-model", "gscore-io"], &["gscore-gp"]),
 ];

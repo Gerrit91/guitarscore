@@ -9,8 +9,9 @@ use crate::tasks::Tasks;
 
 /// The desktop services the app's frame needs from the window backend.
 ///
-/// Deliberately small, and extensible: a backend with more to offer (a video player, say)
-/// adds methods here with a default implementation, so the existing backends keep working.
+/// Deliberately small. A backend with a video view installs it with
+/// [`super::GuitarScoreApp::set_video_player`] at startup; a host with nothing else to offer
+/// leaves the default [`native_window_id`](DesktopHost::native_window_id) behaviour alone.
 pub trait DesktopHost {
     /// The native id another process can keep a window above: an X11 window's id, or a
     /// Win32 `HWND`. `None` where there is none to give (a Wayland surface, a macOS view,

@@ -205,20 +205,20 @@ impl GuitarScoreApp {
                             self.link_recording(ui.ctx());
                             ui.close();
                         }
-                        #[cfg(target_arch = "wasm32")]
-                        if ui
-                            .add_enabled(
-                                self.links_recording(),
-                                egui::Button::new("With a YouTube Video…"),
-                            )
-                            .on_hover_text(
-                                "Play the song along with a YouTube video of it, in a window \
-                                 that can be moved; the song keeps the link",
-                            )
-                            .on_disabled_hover_text(
-                                "Link a recording first: a video follows the recording's sync",
-                            )
-                            .clicked()
+                        if self.video.available()
+                            && ui
+                                .add_enabled(
+                                    self.links_recording(),
+                                    egui::Button::new("With a YouTube Video…"),
+                                )
+                                .on_hover_text(
+                                    "Play the song along with a YouTube video of it, in a \
+                                     window that can be moved; the song keeps the link",
+                                )
+                                .on_disabled_hover_text(
+                                    "Link a recording first: a video follows the recording's sync",
+                                )
+                                .clicked()
                         {
                             self.ask_for_video();
                             ui.close();

@@ -173,11 +173,10 @@ This is independent of GTK and can land first, also fixing the browser's video-o
 
 #### 1b. Link/unlink and dialog (`crates/gscore-app/src/app/media_video.rs`, `bars.rs`)
 
-- [ ] The menu item "With a YouTube Video…" is shown whenever a video player exists; it is
+- [x] The menu item "With a YouTube Video…" is shown whenever a video player exists; it is
       enabled only with a recording linked. Without a recording, the dialog says a recording is
       linked first (or the item is disabled with that tooltip).
-      **Status:** the browser menu is done (enabled only with a recording, with that tooltip);
-      the desktop menu waits for the GTK player in phase 4.
+      **Status:** done for the browser and, since phase 4, the desktop (`video.available()`).
 - [x] The link dialog asks for the URL and shows the offset (seconds, or 0), with
       "Use current" and "Reset". It no longer asks for the song's start/end in the video;
       `MediaSource::start/end` go away with the video source.
@@ -341,11 +340,11 @@ does not depend on eframe's window.
       - optionally `fn video_player(&mut self) -> Option<&mut dyn VideoPlayer>`.
       `EframeHost` implements it with `eframe::Frame`; the GTK host with its window.
 - [x] Move the native window handle detection into the host (the app keeps the `u64`).
-- [ ] Define a public `VideoPlayer` trait + `VideoStatus` in `gscore-app`; move the wasm player
+- [x] Define a public `VideoPlayer` trait + `VideoStatus` in `gscore-app`; move the wasm player
       behind it. `VideoView` holds `Option<Box<dyn VideoPlayer>>`; `set_video_player` is called
       by the host at startup. The eframe fallback on Linux sets none; the browser sets its
       player; GTK sets the WebKit player.
-      **Status:** not yet; phase 4 adds it with the WebKit player.
+      **Status:** done with phase 4 (`crates/gscore-app/src/app/video_player.rs`).
 - [x] Extract startup from `main.rs` into `gscore-app` so both the eframe binary and the GTK
       library can use it:
       - `startup::parse_command_line` (moved `CommandLine` and its tests);
@@ -519,37 +518,47 @@ fallback works; all input/window tests pass; no panic in the GTK path.
 
 ### Phase 4 — WebKitGTK video
 
-- [ ] Create the WebKit view and the page (from the prototype; keep the official IFrame API,
+**Status: implemented 2026-12-05** (branch `m27-gtk-video`). `crates/gscore-gtk/src/video.rs`
+holds the `WebKitWebView` in the window's `GtkOverlay`, the page and the `VideoPlayer`
+implementation; `crates/gscore-app/src/app/video_player.rs` is the public trait the browser and
+GTK install. Unit tests cover the points-to-GTK placement, the report parsing and the page;
+clippy and the wasm `gscore-app` build pass. The owner's live YouTube check (Wayland/X11, a
+real song, 75 % speed, save/reopen, a share link) is still open; see the devlog.
+
+- [x] Create the WebKit view and the page (from the prototype; keep the official IFrame API,
       `playsinline`, `rel=0`, `base http://localhost/`):
       - `GtkOverlay` child, start at 0×0/hidden; `set_media_playback_requires_user_gesture(false)`,
         hardware acceleration Always;
       - settings allow autoplay (the user clicked Play) and mute;
       - `report()` returns ready/state/time/duration/error/rate as JSON; poll on a GLib timeout
         only while the Video window is shown.
-- [ ] Implement `VideoPlayer` for WebKit:
+- [x] Implement `VideoPlayer` for WebKit:
       - `show(id, rect, zoom)`: load a new page for a new id, move/resize the widget to the
         egui picture rect (logical points; GTK overlay margins), show it; `hide`/`remove`;
       - `call("play"/"pause"/"rate"/"volume")`, `seek(micros)`; JS calls are fire-and-forget;
-      - `status()` returns the cached report; a JS error becomes a `Status.error` shown once in
-        a notice;
-      - no player when WebKit is unavailable; `video_supported()` false.
-- [ ] Place the view exactly under the Video window's picture rect each frame; hide when the
+      - `status()` returns the cached report; a JS error becomes a `VideoStatus.error` shown
+        once in a notice;
+      - no player when WebKit is unavailable (the library does not load and the app falls back
+        to eframe; `VideoPlayer::available` is false there); the Video window says so.
+- [x] Place the view exactly under the Video window's picture rect each frame; hide when the
       window is closed/hidden or the song changes. Keep it above the egui GLArea (GTK overlay);
-      menus/dialogs over the video are hidden behind it (browser-like) — document.
-- [ ] Drive it from `media_video`'s one-way rule (phase 1). No JS timers drive the score.
-- [ ] Volume: `state.volume` when the video is the resolved audible source (the default for a
+      menus/dialogs over the video are hidden behind it (browser-like) — documented in
+      `video.rs`.
+- [x] Drive it from `media_video`'s one-way rule (phase 1). No JS timers drive the score.
+- [x] Volume: `state.volume` when the video is the resolved audible source (the default for a
       linked video, and always available for a video-only share link), 0 when the recording or
       the tracks are heard. Switching the source applies at once, without a restart.
-- [ ] When the video is linked but the recording is missing (share link), the video is heard;
+- [x] When the video is linked but the recording is missing (share link), the video is heard;
       the score follows the points; no strip.
-- [ ] Handle the first-load wait: the Video window shows "Loading the video…"; playback can
-      start; on ready, seek to the desired time. If the video errors (removed, embedding
-      refused, no network), show the message in the Video window and keep the recording/tracks
-      audible.
-- [ ] Focus: clicking the WebView gives the YouTube controls the keyboard; clicking the score
-      returns it. Document; optionally add an Escape/focus shortcut later.
-- [ ] Test on Wayland and X11; capture a headless screenshot with a local page (no network) and
-      a manual YouTube test on the owner's machine.
+- [x] Handle the first-load wait: the page shows "Loading the video…"; playback can
+      start; on ready, the driver seeks to the desired time. If the video errors (removed,
+      embedding refused, no network), the page shows the message and the app reports it once;
+      the recording/tracks stay audible.
+- [x] Focus: clicking the WebView gives the YouTube controls the keyboard; clicking the score
+      returns it (the GLArea takes focus on its click). An Escape/focus shortcut is left open.
+- [ ] Test on Wayland and X11 with a real YouTube video; capture a headless screenshot with a
+      local page (no network). The unit tests and the headless start are done; the live check is
+      the owner's. No local-page smoke was added (it would need a test song carrying a video).
 
 **Phase 4 acceptance:** the owner's manual check: a song with a recording + video plays
 fluently, the window moves/resizes, pin sets the offset, 75 % speed and seeking stay aligned,

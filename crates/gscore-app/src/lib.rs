@@ -56,7 +56,7 @@ pub(crate) use web_time::{Instant, SystemTime, UNIX_EPOCH};
 #[cfg(not(target_arch = "wasm32"))]
 use web_time as _;
 
-pub use app::{DesktopHost, GuitarScoreApp, PracticeChoice};
+pub use app::{DesktopHost, GuitarScoreApp, PracticeChoice, VideoPlayer, VideoStatus};
 pub use document::{Document, GridData};
 pub use gscore_edit::Keymap;
 #[cfg(target_arch = "wasm32")]

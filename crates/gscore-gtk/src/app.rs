@@ -1,5 +1,6 @@
-//! The GTK 4 window: one GtkGLArea that egui draws into, the app's input and window
-//! commands, and the shared startup/shutdown.
+//! The GTK 4 window: a `GtkOverlay` with the `GtkGLArea` egui draws into and the hidden
+//! WebKitGTK view over the Video window, the app's input and window commands, and the
+//! shared startup/shutdown.
 //!
 //! A template from `gtk-egui-area` 0.3.0 (MIT, ilya-zlobintsev; see `THIRD_PARTY.md`)
 //! fixed for egui 0.37, this app's window commands and the EGL loader. The eframe window
@@ -139,8 +140,11 @@ pub(crate) fn run() -> i32 {
     );
     log::info!(
         target: startup::LOG_TARGET,
-        "video: no web view built in yet (WebKitGTK is phase 4), so the video window has no \
-         player and codecs (H.264/GStreamer) are not queried"
+        "video: WebKitGTK {}.{}.{} view over the egui Video window (H.264 needs GStreamer's \
+         gst-libav)",
+        webkit6::functions::major_version(),
+        webkit6::functions::minor_version(),
+        webkit6::functions::micro_version()
     );
     let mut automation = match automation {
         Some(asked) => match startup::Automation::start(asked) {
@@ -221,7 +225,13 @@ fn build(
     area.set_vexpand(true);
     area.set_focusable(true);
     area.set_can_focus(true);
-    window.set_child(Some(&area));
+    // The WebKit view (the Video window's picture) sits in an overlay above the egui GL
+    // area, as in the browser; it is hidden until a video is linked and shown.
+    let overlay = gtk4::Overlay::new();
+    overlay.set_child(Some(&area));
+    let video = crate::video::WebKitVideo::new(&area);
+    overlay.add_overlay(&video.widget());
+    window.set_child(Some(&overlay));
 
     let input = Rc::new(RefCell::new(Input::default()));
     {
@@ -274,6 +284,9 @@ fn build(
     let ctx = egui::Context::default();
     let startup = startup.borrow_mut().take()?;
     let mut app = startup.build(&ctx);
+    // The WebKit view is the app's video player from now on; the eframe fallback has none,
+    // and its Video window says so.
+    app.set_video_player(Some(Box::new(video)));
     if let Some(automation) = automation.borrow_mut().take() {
         automation.attach(&mut app);
     }

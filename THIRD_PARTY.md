@@ -34,6 +34,8 @@ This file documents all third-party assets used in the GuitarScore project.
 | serde_json | 1.0 | MIT OR Apache-2.0 | Reading the SMuFL font metadata in `gscore-layout` |
 | eframe, egui (wgpu renderer; `wayland`, `x11`, `accesskit`) | 0.37.0 | MIT OR Apache-2.0 | Desktop app window, widgets and rendering (only `gscore-app`) |
 | gtk4, gdk4, gdk4-x11 | 0.11.5 | MIT | GTK 4 window, GLArea and the X11 surface id (Linux only; only `gscore-gtk`) |
+| webkit6 (with javascriptcore6, soup3) | 0.6.1 | MIT | WebKitGTK 6.0 bindings: the YouTube view laid over the egui Video window (Linux only; only `gscore-gtk`) |
+| WebKitGTK 6.0 (system, dynamically linked) | 2.40 or newer | LGPL-2.1-or-later (WebKit's own source licences; not bundled) | The system web view the video plays in on Linux. The app uses the distribution's copy and does not ship it; H.264 needs GStreamer's `gst-libav`. |
 | egui_glow | 0.37.0 | MIT OR Apache-2.0 | Drawing egui with OpenGL into the GLArea (only `gscore-gtk`) |
 | libloading | 0.8 | ISC | Loading `libgscore_gtk.so` and `libEGL.so.1` (the approved unsafe exceptions; `gscore-gtk`, `gscore-gtk-loader`, `gscore-plugin`) |
 | raw-window-handle | 0.6.2 | MIT OR Apache-2.0 | The file dialogs' parent window (already in the lock file through winit) |

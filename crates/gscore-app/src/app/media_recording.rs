@@ -184,7 +184,7 @@ impl GuitarScoreApp {
         // One source is heard at a time. A video that this build cannot play falls back to
         // the recording (or the song), so a song with a kept video link is never silent.
         let mut heard = state.as_ref().map_or(Heard::Song, MediaState::heard);
-        if heard == Heard::Video && !self.video.player.available() {
+        if heard == Heard::Video && !self.video.available() {
             heard = if state.as_ref().is_some_and(|state| state.source.is_some()) {
                 Heard::Recording
             } else {

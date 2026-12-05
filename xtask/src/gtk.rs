@@ -7,7 +7,7 @@
 //! temporary directory and are removed afterwards. `--no-gtk` starts the eframe fallback;
 //! `--release` builds the release profile. Everything after `--` goes to `guitarscore`.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::{TaskResult, cmd};
@@ -68,11 +68,23 @@ pub(crate) fn run(root: &Path, args: &[String]) -> TaskResult {
         return Err(format!("cargo build failed ({built})"));
     }
 
-    let binary = root.join("target").join(profile).join("guitarscore");
+    let binary = target_dir(root).join(profile).join("guitarscore");
     if headless {
         run_headless(&binary, shot.as_deref(), no_gtk, keys, &rest)
     } else {
         run_visible(&binary, shot.as_deref(), no_gtk, keys, &rest)
+    }
+}
+
+/// Cargo's target directory, as `CARGO_TARGET_DIR` (relative to the workspace) or `target/`.
+/// The GTK library sits beside the binary, where the loader finds it.
+fn target_dir(root: &Path) -> PathBuf {
+    let dir =
+        std::env::var_os("CARGO_TARGET_DIR").map_or_else(|| root.join("target"), PathBuf::from);
+    if dir.is_absolute() {
+        dir
+    } else {
+        root.join(dir)
     }
 }
 

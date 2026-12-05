@@ -1,7 +1,7 @@
 //! The GuitarScore GTK 4 host, loaded as `libgscore_gtk.so`.
 //!
 //! `guitarscore` (the desktop binary) tries this library first on Linux; it draws the
-//! whole app into a `GtkGLArea` and is the future home of the WebKit video
+//! whole app into a `GtkGLArea` and lays WebKitGTK's YouTube view over the Video window
 //! (`docs/plan-gtk-video.md`). When the library is missing, GTK 4 cannot open a display,
 //! or `GSCORE_NO_GTK=1` asks for it, the binary keeps its eframe window exactly as before.
 //!
@@ -17,6 +17,7 @@ mod app;
 mod egl;
 mod host;
 mod input;
+mod video;
 
 use std::ffi::{c_char, c_int};
 use std::sync::OnceLock;

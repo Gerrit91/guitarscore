@@ -155,8 +155,11 @@ The Sync mode button in the strip decouples the audio from the score:
 
 Input-derived audio, paths, URLs, sync points and times are bounded and validated. Decoder and
 media failures disable only the media link and leave editing and ordinary playback available.
-Desktop video is the GTK 4 + WebKitGTK work (`docs/plan-gtk-video.md`); until that player is
-available, a song keeps its video link, says that the video needs a web view, and plays its
+Desktop video is the GTK 4 + WebKitGTK 6.0 work (`docs/plan-gtk-video.md`, `gscore-gtk`): the
+WebKit view sits over the egui Video window and follows the recording's time one way. A build
+whose window has no web view (the eframe fallback, or Windows/macOS until their system views
+are added) keeps a song's video link, says that the video needs a web view, and plays its
 recording (or its own tracks), never silence. Local desktop formats are those craft-audio
-decodes; browser codec support is the browser's. This is an intentional first-version limit,
-recorded in `docs/gaps.md` if it remains when M27 lands.
+decodes; browser codec support is the browser's. H.264 in the GTK view comes from GStreamer's
+`gst-libav` where the distribution packages it. This is an intentional first-version limit,
+recorded in `docs/gaps.md`.

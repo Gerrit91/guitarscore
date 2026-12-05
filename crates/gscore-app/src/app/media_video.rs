@@ -5,9 +5,10 @@
 //!
 //! The browser version plays it in YouTube's own embedded player (`web/youtube.js`), in a
 //! floating Video window that can be moved, resized and hidden. On the desktop the same
-//! window is drawn and the picture is a WebKitGTK view laid over it (`gscore-gtk`, Linux);
-//! where no player is available the window says so. The recording, the video or the song's
-//! own tracks is heard, one at a time (`MediaState::heard`).
+//! window is drawn and the picture is the host's video player laid over it
+//! ([`VideoPlayer`]: the browser's iframe, the GTK host's WebKitGTK view); where no player
+//! is installed the window says so. The recording, the video or the song's own tracks is
+//! heard, one at a time (`MediaState::heard`).
 
 use egui::Color32;
 use egui::{Align2, FontId, Margin, Pos2, Rect, RichText, Vec2, pos2, vec2};
@@ -17,6 +18,7 @@ use super::GuitarScoreApp;
 use super::media::{AudioSource, Heard, MediaState, VideoLink, offset_for_pin};
 use super::style;
 use super::tab::TabId;
+use super::video_player::{VideoPlayer, VideoStatus};
 
 /// The Video window's first size (its picture, 16:9, under the title bar).
 const FIRST_SIZE: Vec2 = vec2(480.0, 270.0);
@@ -34,7 +36,7 @@ const SETTLE: f64 = 1.0;
 const IN_PLACE_MICROS: i64 = 150_000;
 
 /// The Video window and the link dialog.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(super) struct VideoView {
     /// The window's top left corner (set once it is first shown).
     pos: Option<Pos2>,
@@ -54,8 +56,47 @@ pub(super) struct VideoView {
     link_offset: i64,
     /// The clock coupling.
     follow: Follow,
-    /// The page's player (the browser) or the desktop's WebKit view (none: no player).
-    pub(super) player: player::Player,
+    /// The host's player (the browser's iframe or the GTK host's WebKit view); `None` when
+    /// this window backend has no web view.
+    pub(super) player: Option<Box<dyn VideoPlayer>>,
+    /// The video id the player last loaded. A hidden window still unloads another song's
+    /// video, so its sound cannot linger.
+    shown_id: Option<String>,
+}
+
+impl Default for VideoView {
+    // Not derivable: the browser installs its page player by default, a desktop host
+    // installs one later (or has none).
+    #[allow(clippy::derivable_impls)]
+    fn default() -> Self {
+        Self {
+            pos: None,
+            size: None,
+            window: None,
+            hidden: false,
+            link_text: None,
+            link_problem: None,
+            link_focused: false,
+            link_offset: 0,
+            follow: Follow::default(),
+            // The browser's page always has its player (`web/youtube.js`); a desktop host
+            // installs one with `GuitarScoreApp::set_video_player` when it can.
+            #[cfg(target_arch = "wasm32")]
+            player: Some(Box::new(player::Player)),
+            #[cfg(not(target_arch = "wasm32"))]
+            player: None,
+            shown_id: None,
+        }
+    }
+}
+
+impl VideoView {
+    /// Whether the installed player (if any) can show a video.
+    pub(super) fn available(&self) -> bool {
+        self.player
+            .as_ref()
+            .is_some_and(|player| player.available())
+    }
 }
 
 /// The YouTube video id in `text`: a watch, short, embed or youtu.be link, or the bare id.
@@ -82,15 +123,6 @@ pub(super) fn video_id(text: &str) -> Option<String> {
         }
     }
     None
-}
-
-/// What the player says.
-#[derive(Debug, Clone, Default)]
-pub(super) struct Status {
-    pub(super) ready: bool,
-    pub(super) state: String,
-    pub(super) micros: i64,
-    pub(super) error: String,
 }
 
 impl GuitarScoreApp {
@@ -142,9 +174,8 @@ impl GuitarScoreApp {
         }
     }
 
-    /// Opens the dialog that asks for the video's link (the browser version's File menu).
-    /// A linked video comes back with its link and offset, to change them.
-    #[cfg(target_arch = "wasm32")]
+    /// Opens the dialog that asks for the video's link (Play Along › With a YouTube
+    /// Video…). A linked video comes back with its link and offset, to change them.
     pub(super) fn ask_for_video(&mut self) {
         let Some(document) = self.document() else {
             return;
@@ -325,26 +356,46 @@ impl GuitarScoreApp {
     /// (after the other windows).
     pub(super) fn show_video(&mut self, ctx: &egui::Context) {
         let Some((id, state)) = self.linked_video() else {
-            self.video.player.remove();
+            if let Some(player) = self.video.player.as_mut() {
+                player.remove();
+            }
+            self.video.shown_id = None;
             self.video.follow = Follow::default();
             return;
         };
-        // The player changes outside egui (its time, an ad, its own buttons): look again
-        // ten times a second.
-        ctx.request_repaint_after(std::time::Duration::from_millis(100));
         let picture = if self.video.hidden {
             None
         } else {
             self.video_window(ctx, &state)
         };
+        // The player changes outside egui (its time, an ad, its own buttons): look again
+        // ten times a second while the picture is shown. A hidden window is not polled.
         match picture {
-            #[cfg(target_arch = "wasm32")]
-            Some(rect) => self.video.player.show(&id, rect, ctx.zoom_factor()),
-            #[cfg(not(target_arch = "wasm32"))]
-            Some(_) => {
-                let _ = id;
+            Some(rect) => {
+                if let Some(player) = self.video.player.as_mut() {
+                    ctx.request_repaint_after(std::time::Duration::from_millis(100));
+                    player.show(&id, rect, ctx.zoom_factor());
+                    self.video.shown_id = Some(id);
+                }
             }
-            None => self.video.player.hide(),
+            None => {
+                // A hidden window keeps its own video's sound, but another song's video
+                // must not linger: unload a different id until the window is shown again.
+                if self
+                    .video
+                    .shown_id
+                    .as_deref()
+                    .is_some_and(|shown| shown != id)
+                {
+                    if let Some(player) = self.video.player.as_mut() {
+                        player.remove();
+                    }
+                    self.video.shown_id = None;
+                }
+                if let Some(player) = self.video.player.as_mut() {
+                    player.hide();
+                }
+            }
         }
         self.follow_video(ctx, &state);
     }
@@ -352,7 +403,7 @@ impl GuitarScoreApp {
     /// The window around the picture; returns where the picture goes (none: closed now).
     fn video_window(&mut self, ctx: &egui::Context, state: &MediaState) -> Option<Rect> {
         let show_audio = !self.shows_media_strip();
-        let player_available = self.video.player.available();
+        let player_available = self.video.available();
         let size = self.video.size.unwrap_or(FIRST_SIZE);
         let screen = ctx.content_rect();
         let pos = *self
@@ -426,7 +477,8 @@ impl GuitarScoreApp {
                     ui.painter().text(
                         rect.center(),
                         Align2::CENTER_CENTER,
-                        "The video needs a web view.\nOn Linux: GTK 4 and WebKitGTK 6.0.",
+                        "The video needs a web view.\nOn Linux: GTK 4 and WebKitGTK 6.0. \
+                         \nThe recording or the song plays instead.",
                         FontId::proportional(13.0),
                         Color32::LIGHT_GRAY,
                     );
@@ -465,7 +517,11 @@ impl GuitarScoreApp {
 
     /// The offset that pins the video where it is now to the recording's current time.
     fn current_video_offset(&mut self) -> Option<i64> {
-        let status = self.video.player.status();
+        let status = self
+            .video
+            .player
+            .as_mut()
+            .map_or_else(VideoStatus::default, |player| player.status());
         if !status.ready {
             self.notice = Some("The video is not ready yet: wait for it to load.".to_owned());
             return None;
@@ -519,6 +575,7 @@ mod follow {
 
     use super::super::GuitarScoreApp;
     use super::super::media::{Heard, MediaState, video_micros_at};
+    use super::super::video_player::VideoStatus;
 
     /// The coupling's memory between frames.
     #[derive(Debug, Default)]
@@ -529,6 +586,9 @@ mod follow {
         last_state: Option<PlayState>,
         /// When the video was last moved (egui time), so it is left alone while it loads.
         moved_at: f64,
+        /// The player was ready at the last frame: a page that just became ready is seeked
+        /// to where the recording is (playback may have started while it loaded).
+        ready: bool,
         /// The player's problem, reported once.
         reported: String,
     }
@@ -538,14 +598,18 @@ mod follow {
         /// recording's time plus the offset. The video never moves the score.
         pub(super) fn follow_video(&mut self, ctx: &egui::Context, state: &MediaState) {
             let now = ctx.input(|input| input.time);
-            let status = self.video.player.status();
+            let status = self
+                .video
+                .player
+                .as_mut()
+                .map_or_else(VideoStatus::default, |player| player.status());
             if !status.error.is_empty() && status.error != self.video.follow.reported {
                 self.video.follow.reported = status.error.clone();
                 self.notice = Some(format!("The video does not play: {}.", status.error));
             }
             // What is heard; while the video is unavailable, fall back to the recording or
             // the song instead of silence.
-            let video_ok = status.ready && status.error.is_empty();
+            let video_ok = status.usable();
             let heard = if state.heard() == Heard::Video && !video_ok {
                 if state.source.is_some() {
                     Heard::Recording
@@ -561,10 +625,18 @@ mod follow {
             } else {
                 0.0
             };
-            self.video.player.call("volume", &[volume]);
             let speed = self.playback.speed();
-            self.video.player.call("rate", &[f64::from(speed)]);
-            // The player is not ready yet: when it is, the first frame seeks it here.
+            // No web view: nothing to drive; the recording or the song is heard above.
+            let Some(player) = self.video.player.as_mut() else {
+                return;
+            };
+            player.call("volume", &[volume]);
+            player.call("rate", &[f64::from(speed)]);
+            // A page that just became ready is seeked to where the recording is: playback
+            // may have started while it loaded.
+            let just_ready = status.ready && !self.video.follow.ready;
+            self.video.follow.ready = status.ready;
+            // The player is not ready yet: the seek happens when it is.
             if !status.ready {
                 return;
             }
@@ -594,35 +666,35 @@ mod follow {
             });
             follow.last = Some((recording, now));
             follow.last_state = Some(app_state);
-            let video_plays = status.state == "playing";
+            let video_plays = status.playing();
             match app_state {
                 PlayState::Playing => {
                     let Some(desired) = desired else {
                         // The recording is still before the video's start: hold it there.
                         if video_plays {
-                            self.video.player.call("pause", &[]);
+                            player.call("pause", &[]);
                             follow.moved_at = now;
                         }
                         return;
                     };
-                    if started || jumped {
-                        // Play pressed in the app, a loop or a click: the video goes where
-                        // the score is. A paused video already there plays on in place (a
-                        // seek would make YouTube load again).
+                    if started || jumped || just_ready {
+                        // Play pressed in the app, a loop, a click, or a page that just became
+                        // ready: the video goes where the score is. A paused video already
+                        // there plays on in place (a seek would make YouTube load again).
                         let in_place = !video_plays
                             && (status.micros - desired).abs() <= super::IN_PLACE_MICROS;
                         if !in_place {
-                            self.video.player.seek(desired);
+                            player.seek(desired);
                             follow.moved_at = now;
                         }
-                        self.video.player.call("play", &[]);
+                        player.call("play", &[]);
                         return;
                     }
                     if !video_plays {
                         // An ad, buffering, or the player's own pause: playback drives, so
                         // ask it again once the last move has settled.
                         if now - follow.moved_at > super::SETTLE {
-                            self.video.player.call("play", &[]);
+                            player.call("play", &[]);
                             follow.moved_at = now;
                         }
                         return;
@@ -630,17 +702,18 @@ mod follow {
                     if now - follow.moved_at > super::SETTLE
                         && (status.micros - desired).abs() > super::DRIFT_MICROS
                     {
-                        self.video.player.seek(desired);
+                        player.seek(desired);
                         follow.moved_at = now;
                     }
                 }
                 PlayState::Paused | PlayState::Stopped => {
                     if video_plays {
-                        self.video.player.call("pause", &[]);
+                        player.call("pause", &[]);
                     }
-                    // The score jumped (a click, a count-in, Stop): show where it is.
-                    if jumped {
-                        self.video.player.seek(desired.unwrap_or(0));
+                    // The score jumped (a click, a count-in, Stop) or the page became
+                    // ready: show where the recording is.
+                    if jumped || just_ready {
+                        player.seek(desired.unwrap_or(0));
                         follow.moved_at = now;
                     }
                 }
@@ -660,17 +733,21 @@ mod player {
     use js_sys::{Array, Function, Reflect};
     use wasm_bindgen::{JsCast, JsValue};
 
-    use super::Status;
+    use super::{VideoPlayer, VideoStatus};
 
     /// The page's player (it keeps its own state).
     #[derive(Debug, Default)]
     pub(in super::super) struct Player;
 
-    impl Player {
-        pub(in super::super) fn available(&self) -> bool {
-            true
+    /// Seconds to microseconds, with a hostile (NaN/infinite) value read as 0.
+    fn micros(seconds: f64) -> i64 {
+        if !seconds.is_finite() || seconds <= 0.0 {
+            return 0;
         }
+        (seconds * 1e6).round().min(i64::MAX as f64) as i64
+    }
 
+    impl Player {
         fn page() -> Option<JsValue> {
             let video = Reflect::get(&js_sys::global(), &"guitarscoreVideo".into()).ok()?;
             video.is_object().then_some(video)
@@ -685,9 +762,15 @@ mod player {
             let args: Array = args.iter().collect();
             function.apply(&video, &args).ok()
         }
+    }
+
+    impl VideoPlayer for Player {
+        fn available(&self) -> bool {
+            true
+        }
 
         /// Shows video `id` where `rect` is (in egui points, `zoom` to CSS pixels).
-        pub(in super::super) fn show(&mut self, id: &str, rect: Rect, zoom: f32) {
+        fn show(&mut self, id: &str, rect: Rect, zoom: f32) {
             let css = |value: f32| JsValue::from_f64(f64::from(value * zoom));
             let _ = Self::js_call(
                 "show",
@@ -701,64 +784,43 @@ mod player {
             );
         }
 
-        pub(in super::super) fn hide(&mut self) {
+        fn hide(&mut self) {
             let _ = Self::js_call("hide", &[]);
         }
 
-        pub(in super::super) fn remove(&mut self) {
+        fn remove(&mut self) {
             let _ = Self::js_call("remove", &[]);
         }
 
         /// `play`, `pause`, `rate` or `volume` with its numbers.
-        pub(in super::super) fn call(&mut self, name: &str, args: &[f64]) {
+        fn call(&mut self, name: &str, args: &[f64]) {
             let args: Vec<JsValue> = args.iter().map(|arg| JsValue::from_f64(*arg)).collect();
             let _ = Self::js_call(name, &args);
         }
 
         /// Moves the video to `micros` into it.
-        pub(in super::super) fn seek(&mut self, micros: i64) {
+        fn seek(&mut self, micros: i64) {
             self.call("seek", &[micros.max(0) as f64 / 1e6]);
         }
 
-        pub(in super::super) fn status(&mut self) -> Status {
+        fn status(&mut self) -> VideoStatus {
             let fields = Self::js_call("status", &[])
                 .map(|value| Array::from(&value))
                 .unwrap_or_default();
             let number = |index: u32| fields.get(index).as_f64().unwrap_or(0.0);
-            Status {
+            let rate = number(5);
+            VideoStatus {
                 ready: fields.get(0).as_bool().unwrap_or(false),
                 state: fields.get(1).as_string().unwrap_or_default(),
-                micros: (number(2) * 1e6) as i64,
+                micros: micros(number(2)),
+                duration_micros: micros(number(3)),
                 error: fields.get(4).as_string().unwrap_or_default(),
+                rate: if rate.is_finite() && rate > 0.0 {
+                    rate
+                } else {
+                    1.0
+                },
             }
-        }
-    }
-}
-
-/// The desktop has no player until the GTK host (Linux) or a system web view (Windows and
-/// macOS, postponed) sets one. The window still opens and says what is missing.
-#[cfg(not(target_arch = "wasm32"))]
-mod player {
-    use super::Status;
-
-    #[derive(Debug, Default)]
-    pub(in super::super) struct Player;
-
-    impl Player {
-        pub(in super::super) fn available(&self) -> bool {
-            false
-        }
-
-        pub(in super::super) fn hide(&mut self) {}
-
-        pub(in super::super) fn remove(&mut self) {}
-
-        pub(in super::super) fn call(&mut self, _name: &str, _args: &[f64]) {}
-
-        pub(in super::super) fn seek(&mut self, _micros: i64) {}
-
-        pub(in super::super) fn status(&mut self) -> Status {
-            Status::default()
         }
     }
 }

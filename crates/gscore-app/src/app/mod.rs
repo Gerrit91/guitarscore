@@ -65,6 +65,7 @@ mod plugin_list;
 mod plugin_view;
 mod practice;
 mod share_dialog;
+mod video_player;
 pub use practice::PracticeChoice;
 mod recent;
 mod recovery;
@@ -125,6 +126,7 @@ pub(crate) use files::Then;
 pub use host::DesktopHost;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use song_loudness::{Loudness, gain_for as loudness_gain_for};
+pub use video_player::{VideoPlayer, VideoStatus};
 
 /// The GuitarScore application.
 #[derive(Debug)]
@@ -618,6 +620,14 @@ impl GuitarScoreApp {
             song_state::ViewState::of_song(song),
             song.media_state().map(str::to_owned),
         )
+    }
+
+    /// Installs the window backend's video player (`None`: this host has no web view, so
+    /// the Video window says so and the recording or the song's tracks are heard). The
+    /// browser installs its page player when the app is built; the GTK host installs its
+    /// WebKitGTK view here, right after [`GuitarScoreApp::with_settings`].
+    pub fn set_video_player(&mut self, player: Option<Box<dyn VideoPlayer>>) {
+        self.video.player = player;
     }
 
     /// The settings as they are now (including the view and window state).

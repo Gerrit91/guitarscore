@@ -9762,3 +9762,35 @@ still read, played and written back as it was.
   `test_editing` 55 passed; `test_app` 107 passed with the same 17 snapshot mismatches as
   before; app lib 404 passed with the two known mismatches; clippy green for app, GTK and CLI.
   Open: owner's live GTK check and the snapshot approval.
+
+## 2026-12-05 — WebKitGTK video (M27 phase 4)
+
+- **The trait first.** `crates/gscore-app/src/app/video_player.rs` defines the public
+  `VideoPlayer` (`available`, `show(id, rect, zoom)`, `hide`, `remove`, `seek`, `call`,
+  `status`) and `VideoStatus` (ready, state, time, duration, error, rate). `VideoView` holds
+  `Option<Box<dyn VideoPlayer>>`; the browser installs its `web/youtube.js` player by
+  default, a desktop host installs one with `GuitarScoreApp::set_video_player`, and the
+  eframe fallback installs none (the Video window says so and the recording or tracks play).
+  The desktop menu's "With a YouTube Video…" is now shown whenever a player exists, and the
+  wasm player's status reader also fills duration and rate.
+- **GTK host.** `crates/gscore-gtk/src/video.rs` puts a hidden `WebKitWebView` in the
+  window's new `GtkOverlay` above the `GLArea` (`app.rs`). The page is YouTube's official
+  IFrame API with `playsinline`, `rel=0` and `base http://localhost/`; it draws
+  "Loading the video…" and YouTube's error reason, and exposes `report/play/pause/seek/
+  rate/volume`. `show` loads a page only for a new id and places the widget at the egui
+  picture rect times egui's zoom (GTK logical pixels); `hide` stops the 100 ms status poll,
+  `remove` unloads; volume/rate come from the one-way driver, so the muted/`heard` rules are
+  unchanged. A JS error becomes one notice. Clicking the picture focuses the WebView;
+  clicking the score returns focus to the GLArea.
+- **Checks.** `cargo test -p gscore-gtk --lib` 9 passed (three new: placement, report
+  parsing, page/id); `cargo clippy -p gscore-app -p gscore-gtk --all-targets -- -D warnings`
+  green; the wasm app check (`--no-default-features --features web`) green; `gscore-app --lib`
+  407 passed with only the two known snapshot mismatches (`desktop_menu_question`,
+  `update_available`); the headless GTK shot started with the WebKit view hidden.
+- **Tooling.** `cargo xtask gtk` now reads `CARGO_TARGET_DIR`, so a parallel agent's
+  `target/agent-…` build also finds the binary and `libgscore_gtk.so` beside it.
+- **Open.** The owner's live YouTube check on Wayland/X11 (a song with a recording and a
+  video, pin, 75 % speed, seek/loop, save/reopen, a share link), and a headless screenshot
+  with a local page. The hidden WebView deliberately stops polling; audio keeps playing for
+  a page that is hidden but heard. Wayland/X11 focus details and IME inside the web view are
+  the owner's to try.
