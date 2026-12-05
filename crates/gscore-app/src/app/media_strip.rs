@@ -1522,7 +1522,9 @@ impl GuitarScoreApp {
                 pos2(area.left() + 8.0, area.bottom() - SCROLL_BAR_ROOM - 32.0),
                 vec2(28.0, 28.0),
             );
-            let volume = (state.volume * 127.0).round().clamp(0.0, 127.0) as u8;
+            let volume = (self.recording.view.volume.unwrap_or(state.volume) * 127.0)
+                .round()
+                .clamp(0.0, 127.0) as u8;
             let knob = ui
                 .add_enabled_ui(heard != Heard::Song, |ui| {
                     mixer::send_knob(
@@ -1538,6 +1540,7 @@ impl GuitarScoreApp {
                 .inner;
             if let Some((value, merge)) = knob.change {
                 let gain = f32::from(value) / 127.0;
+                self.recording.view.volume = Some(gain);
                 if heard != Heard::Song && !state.muted {
                     actions.push(Action::Gain(gain));
                 }
@@ -1550,6 +1553,9 @@ impl GuitarScoreApp {
                 } else {
                     Action::Write(next)
                 });
+            }
+            if knob.boundary {
+                self.recording.view.volume = None;
             }
             let mute_rect = Rect::from_min_size(
                 pos2(knob_rect.right() + 6.0, knob_rect.center().y - 9.0),
