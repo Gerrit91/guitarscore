@@ -9816,3 +9816,11 @@ still read, played and written back as it was.
   Checks: app lib 407 passed (the two known snapshots), `test_media_strip` 13 passed (its
   snapshot awaiting approval), GTK/loader tests, clippy, `cargo xtask layers`, the wasm app
   check, and the headless key check are green.
+
+## 2026-12-05 — GTK pointer drags
+
+`GtkGestureClick` handles motion itself and returns TRUE while the sequence is claimed, so
+the bubble-phase `EventControllerMotion` never received motion during a button press: sync
+markers, sliders and panel borders only reacted to clicks. The motion controller is now in
+the capture phase, before the gesture can stop the event. Release still comes from the click
+gesture. `xtask gtk --headless --keys` and the headless shot remain green.
