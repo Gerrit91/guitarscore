@@ -632,7 +632,10 @@ impl GuitarScoreApp {
                 .on_disabled_hover_text("Link a YouTube video first")
                 .clicked()
                 {
-                    actions.push(Action::PinVideo);
+                    actions.push(match now {
+                        Some(now) => Action::PinVideoAt(now),
+                        None => Action::PinVideo,
+                    });
                 }
             });
             if state.video.is_some()
