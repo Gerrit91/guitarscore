@@ -1518,9 +1518,28 @@ impl GuitarScoreApp {
         };
         if self.loaded_recording().is_some() {
             let area = ui.max_rect();
+            let box_rect = Rect::from_min_size(
+                pos2(area.left() + 4.0, area.bottom() - SCROLL_BAR_ROOM - 52.0),
+                vec2(108.0, 46.0),
+            );
+            // A solid box above the waveform, so the markers and playhead neither cover
+            // the knob and mute nor take their clicks. The shield is registered after the
+            // waveform and before the knob and mute; those two then sit on top of it.
+            ui.painter().rect_filled(box_rect, 4.0, tokens.panel);
+            ui.painter().rect_stroke(
+                box_rect,
+                4.0,
+                Stroke::new(1.0, tokens.line),
+                egui::StrokeKind::Inside,
+            );
+            let _shield = ui.interact(
+                box_rect,
+                ui.scope_id().with("media_volume_box"),
+                Sense::click_and_drag(),
+            );
             let knob_rect = Rect::from_min_size(
-                pos2(area.left() + 8.0, area.bottom() - SCROLL_BAR_ROOM - 32.0),
-                vec2(28.0, 28.0),
+                pos2(box_rect.left() + 6.0, box_rect.top() + 5.0),
+                vec2(26.0, 26.0),
             );
             let volume = (self.recording.view.volume.unwrap_or(state.volume) * 127.0)
                 .round()
@@ -1558,8 +1577,8 @@ impl GuitarScoreApp {
                 self.recording.view.volume = None;
             }
             let mute_rect = Rect::from_min_size(
-                pos2(knob_rect.right() + 6.0, knob_rect.center().y - 9.0),
-                vec2(24.0, 18.0),
+                pos2(knob_rect.right() + 4.0, knob_rect.center().y - 9.0),
+                vec2(22.0, 18.0),
             );
             let mute = ui
                 .put(mute_rect, style::mute_button(state.muted))
@@ -1577,6 +1596,17 @@ impl GuitarScoreApp {
                     ..state.clone()
                 }));
             }
+            ui.painter().text(
+                pos2(box_rect.left() + 6.0, box_rect.bottom() - 7.0),
+                Align2::LEFT_CENTER,
+                mixer::db_text(volume, mixer::TRACK_UNITY),
+                FontId::monospace(9.5),
+                if state.muted {
+                    tokens.text_weak
+                } else {
+                    tokens.text
+                },
+            );
         }
 
         for action in actions {
