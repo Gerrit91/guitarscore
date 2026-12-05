@@ -78,6 +78,8 @@ pub(super) struct StripView {
     zoom: f32,
     /// The marker being dragged.
     drag: Option<Drag>,
+    /// A rejected move was logged for the current drag (the debug log).
+    drag_rejected: bool,
     /// The volume while its slider is dragged (written to the song on release).
     pub(super) volume: Option<f32>,
     /// Where the context menu was opened, in recording microseconds, and the marker there.
@@ -1324,13 +1326,39 @@ impl GuitarScoreApp {
                             low,
                             high,
                         });
+                        view.drag_rejected = false;
+                        if std::env::var_os("GSCORE_DEBUG_DRAG").is_some() {
+                            log::info!(
+                                "strip drag bounds: index={index} old={} low={low} high={high} \
+                                 auto={}",
+                                point.media_micros,
+                                point.auto
+                            );
+                        }
                     }
                     if let (Some(drag), Some(at)) = (view.drag.as_mut(), pointer) {
                         let wanted = micros_of(at.x).clamp(drag.low, drag.high);
                         // A hand-set point may push automatic points; stop where that
                         // would put the points out of order.
-                        if move_point(&state.points, drag.index, wanted).is_some() {
+                        let accepted = move_point(&state.points, drag.index, wanted).is_some();
+                        if accepted {
                             drag.micros = wanted;
+                        } else if !view.drag_rejected
+                            && std::env::var_os("GSCORE_DEBUG_DRAG").is_some()
+                        {
+                            view.drag_rejected = true;
+                            log::info!(
+                                "strip drag rejected: index={} old={} wanted={wanted} low={} \
+                                 high={} auto={}",
+                                drag.index,
+                                drag.micros,
+                                drag.low,
+                                drag.high,
+                                state
+                                    .points
+                                    .get(drag.index)
+                                    .is_some_and(|point| point.auto)
+                            );
                         }
                         // Held near an edge of the view, the waveform scrolls on, so a
                         // marker can go anywhere when zoomed in.
