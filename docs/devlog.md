@@ -9855,3 +9855,11 @@ refactor was dropped in favour of the smaller capture-phase fix.
 - **Checks.** App lib 411 passed (the two known snapshots); `test_media_strip` 14 passed with
   its changed snapshot still awaiting the owner. The headless GTK shot shows the new strip
   and knob. Open: owner's feel check and the snapshot update.
+
+## 2026-12-06 — Sync strip volume box
+
+The level knob and mute now float on a solid rounded panel at the waveform's bottom-left,
+with a shield interaction registered after the waveform so marker lines and the playhead
+cannot cover them or take their clicks. The panel shows the level in dB
+(`mixer::db_text`), and the headless GTK shot confirms it is readable. Release artifacts
+rebuilt.
