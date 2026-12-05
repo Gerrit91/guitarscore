@@ -300,7 +300,15 @@ pub(crate) fn install_pointer(area: &gtk4::GLArea, input: &Rc<RefCell<Input>>) {
     zoom.connect_scale_changed({
         let input = Rc::clone(input);
         let previous = Rc::clone(&previous);
-        move |_gesture, scale| {
+        move |gesture, scale| {
+            // GTK can deliver a stray update after the gesture ended; it must not keep
+            // zooming while the user scrolls.
+            if !gesture.is_active() {
+                if std::env::var_os("GSCORE_DEBUG_POINTER").is_some() {
+                    log::info!("pinch scale={scale} ignored (inactive)");
+                }
+                return;
+            }
             if scale.is_finite() && scale > 0.0 {
                 let delta = scale / previous.get().max(f64::EPSILON);
                 previous.set(scale);
