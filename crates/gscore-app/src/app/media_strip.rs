@@ -1348,7 +1348,19 @@ impl GuitarScoreApp {
                         }
                     }
                     if response.drag_stopped() && std::env::var_os("GSCORE_DEBUG_DRAG").is_some() {
-                        log::info!("strip drag stopped; drag {:?}", view.drag);
+                        let index = view.drag.map(|drag| drag.index);
+                        let old = index
+                            .and_then(|index| state.points.get(index))
+                            .map(|point| point.media_micros);
+                        let wanted = view.drag.map(|drag| drag.micros);
+                        let moved = index.and_then(|index| {
+                            view.drag
+                                .and_then(|drag| move_point(&state.points, index, drag.micros))
+                        });
+                        log::info!(
+                            "strip drag stopped: index={index:?} old={old:?} wanted={wanted:?}                              move_point returned {}",
+                            if moved.is_some() { "Some" } else { "None" }
+                        );
                     }
                     if response.drag_stopped()
                         && let Some(drag) = view.drag.take()
