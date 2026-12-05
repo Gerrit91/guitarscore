@@ -9589,3 +9589,30 @@ missing, a notification says so and the strip offers Find the File…. Gone: the
 embedding step, the fallback that played the embedded copy, `Song::with_new_backing_track`
 and gscore-gp's writer of a new backing track. A Guitar Pro 8 file's own backing track is
 still read, played and written back as it was.
+
+## 2026-12-05 — M27 phase 1/2: recording sync with an optional video layer; eframe decoupled
+
+- **Media model.** `MediaState` keeps a recording source (local or GP8 backing track) and an
+  optional `VideoLink { video, offset_micros }`; `video_time = recording_time + offset`, set by
+  Pin the Video Here. `AudioSource` (`Auto`/`Recording`/`Video`/`Song`) chooses what is heard;
+  `Auto` prefers the video, then the recording, then the song. A missing or unready source
+  falls back, never to silence. The old `muted` flag is still read as `Song`.
+- **No video-only sync.** The strip is recording-only: the video spot, frame stepping, the
+  video timeline and `synced_at` are gone. The video window has Show/Pin controls; when no
+  strip shows (a video-only share) it has its own Recording/Video/Song row and volume slider.
+- **Share links.** The link keeps the video, offset, `hear` and points in the notes block,
+  never the recording; it also writes the points as GP8 `SyncPoint` automations in the GP XML
+  (`Song::with_share_sync_points`), tested round-trip. `files::without_video` is gone: a
+  desktop without a player keeps the video, says a web view is needed, and plays the recording
+  or the song.
+- **Playback.** The recording drives the video one way (play/pause/seek/rate); ads or a paused
+  video never pause the score. `MediaLink` carries `Heard`; the recording gain and video volume
+  come from it.
+- **Phase 2.** The app no longer depends on `eframe::Frame` in its UI: inherent `logic`,
+  `frame(ui, host)`, `raw_input_hook` and `shutdown`; a public `DesktopHost`/`EframeHost`;
+  startup, command line, logging and shutdown extracted into `startup.rs`/`logging.rs` for the
+  future GTK runner. `Tasks::show_dialogs` and `Tasks` are public. No behavior change.
+- Tests: `cargo test -p gscore-app --lib` 397 passed; only the two pre-existing snapshot
+  mismatches (`desktop_menu_question`, `update_available`) remain. `test_media_strip`'s
+  snapshot changed with the new controls and waits for the owner; clippy, wasm check and
+  `cargo xtask layers` are green. Phase 3 (`gscore-gtk`) is next.

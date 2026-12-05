@@ -135,6 +135,11 @@ Video on Windows/macOS is not part of this phase or this branch.
 
 ### Phase 1 — Media model: recording + optional video
 
+**Status: implemented 2026-12-05.** The media state, strip, share links (GP8 points + video
+offset), one-way video driver, audio source switch and missing-player fallbacks are in. The
+strip snapshot and the branch's pre-existing snapshots wait for the owner; the GTK player is
+phase 4.
+
 This is independent of GTK and can land first, also fixing the browser's video-only path.
 
 #### 1a. Typed state (`crates/gscore-app/src/app/media.rs`)
@@ -281,6 +286,10 @@ This is independent of GTK and can land first, also fixing the browser's video-o
 code involved yet.
 
 ### Phase 2 — Decouple the app from eframe
+
+**Status: implemented 2026-12-05** (branch `m27-phase2`, merged). The app has inherent
+`logic`/`frame`/`raw_input_hook`/`shutdown`, a public `DesktopHost`/`EframeHost`, and shared
+startup/logging/shutdown. `VideoPlayer` remains for phase 4.
 
 This is a mechanical refactor with no behavior change, and the enabler for a GTK host that
 does not depend on eframe's window.

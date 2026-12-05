@@ -36,6 +36,7 @@ mod grid;
 mod harmonic_diagram;
 mod harmonic_editor;
 mod history;
+mod host;
 mod icons;
 mod instrument;
 mod kit_room;
@@ -121,6 +122,7 @@ use crate::tasks::Tasks;
 use tab::Tab;
 
 pub(crate) use files::Then;
+pub use host::DesktopHost;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use song_loudness::{Loudness, gain_for as loudness_gain_for};
 
@@ -196,7 +198,7 @@ pub struct GuitarScoreApp {
     close_handled: Vec<tab::TabId>,
     /// Unsaved changes were dealt with: the window may close.
     may_close: bool,
-    /// The exit work ran (see [`Self::finish_exit`]).
+    /// The exit work ran (see [`Self::shutdown`]).
     exited: bool,
     /// The copies of unsaved songs handed to the page, for its crash screen.
     #[cfg(target_arch = "wasm32")]
@@ -993,8 +995,9 @@ impl GuitarScoreApp {
 
     /// Saves the settings and closes the tabs (on the desktop, their recovery folders).
     /// Once: on macOS it runs before the app terminates, and a later `on_exit` would save
-    /// the open files as none.
-    pub(super) fn finish_exit(&mut self) {
+    /// the open files as none. A window backend calls this when its window closes, before
+    /// the process-level shutdown ([`crate::startup::shutdown`] on the desktop).
+    pub fn shutdown(&mut self) {
         if self.exited {
             return;
         }
@@ -1206,36 +1209,37 @@ impl std::fmt::Debug for SystemAppearance {
     }
 }
 
-impl eframe::App for GuitarScoreApp {
-    /// Runs before every `ui`, and also while the window is minimized or hidden, where no
-    /// `ui` runs: a close then (logging out, the taskbar's Close) must still be held for
-    /// unsaved changes (`craft-quit`'s rule).
-    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+impl GuitarScoreApp {
+    /// Runs before every [`Self::frame`], and also while the window is minimized or hidden,
+    /// where no frame runs: a close then (logging out, the taskbar's Close) must still be
+    /// held for unsaved changes (`craft-quit`'s rule). A window backend calls this once per
+    /// iteration, before the frame.
+    pub fn logic(&mut self, ctx: &egui::Context) {
         self.handle_close_request(ctx);
     }
 
     /// A `ui.click`/`ui.key`/`ui.drag` from the automation channel becomes this frame's
-    /// input, as if a person had made it (M26).
-    fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+    /// input, as if a person had made it (M26). A window backend calls this with the input
+    /// it is about to hand egui, before [`Self::frame`].
+    pub fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
         #[cfg(not(target_arch = "wasm32"))]
         self.inject_control_input(ctx, raw_input);
         #[cfg(target_arch = "wasm32")]
         let _ = (ctx, raw_input);
     }
 
-    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+    /// The app's frame: input handling, playback, the interface and its windows. A window
+    /// backend calls this after [`Self::raw_input_hook`] and [`Self::logic`] with the root
+    /// `ui` egui built, and `host` for the services of its window.
+    pub fn frame(&mut self, ui: &mut egui::Ui, host: &mut dyn DesktopHost) {
         let ctx = ui.ctx().clone();
         // The app's window, for file dialogs and plugin editors to stay in front of.
         #[cfg(not(target_arch = "wasm32"))]
         {
-            use raw_window_handle::HasWindowHandle as _;
-            self.native_window = frame
-                .window_handle()
-                .ok()
-                .and_then(|handle| native_window_id(handle.as_raw()));
+            self.native_window = host.native_window_id();
         }
         #[cfg(target_arch = "wasm32")]
-        let _ = frame;
+        let _ = host;
         self.tick_settings(&ctx);
         self.begin_messages();
         // Wayland never tells the position; the size and the mode are kept regardless.
@@ -1420,42 +1424,38 @@ impl eframe::App for GuitarScoreApp {
         // A file dialog asked for this frame shows now, on the main thread, with the window
         // as its parent (none in tests, which have no window).
         #[cfg(not(target_arch = "wasm32"))]
-        {
-            use raw_window_handle::HasWindowHandle as _;
-            let window = frame.window_handle().is_ok().then_some(&*frame);
-            self.tasks.show_dialogs(window);
-        }
+        host.show_file_dialogs(&mut self.tasks);
         // A `ui.click`/`ui.key`/`ui.drag` from the automation channel is answered now that
         // this frame has drawn, with the state it produced (M26).
         #[cfg(not(target_arch = "wasm32"))]
         self.answer_control_input(&ctx);
     }
+}
+
+/// The eframe adapter: the app in eframe's window, which is the desktop host today.
+impl eframe::App for GuitarScoreApp {
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        GuitarScoreApp::logic(self, ctx);
+    }
+
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        GuitarScoreApp::raw_input_hook(self, ctx, raw_input);
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        let mut host = host::EframeHost::new(frame);
+        GuitarScoreApp::frame(self, ui, &mut host);
+    }
 
     #[cfg(not(target_arch = "wasm32"))]
     fn on_exit(&mut self) {
-        self.finish_exit();
+        self.shutdown();
     }
 
     // The browser renderer hands the glow context to `on_exit`; it is not needed.
     #[cfg(target_arch = "wasm32")]
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
-        self.finish_exit();
-    }
-}
-
-/// The native id another process can keep a window above: an X11 window's id, or a
-/// Win32 `HWND`. A Wayland surface has none (the plugin editor then floats on its own),
-/// nor has a macOS view (a pointer, meaningless in the plugin's process).
-#[cfg(not(target_arch = "wasm32"))]
-// An X11 window id is a `c_ulong`: `u64` on Linux, `u32` on Windows.
-#[allow(clippy::useless_conversion)]
-fn native_window_id(raw: raw_window_handle::RawWindowHandle) -> Option<u64> {
-    use raw_window_handle::RawWindowHandle;
-    match raw {
-        RawWindowHandle::Xlib(handle) => Some(u64::from(handle.window)).filter(|id| *id != 0),
-        RawWindowHandle::Xcb(handle) => Some(u64::from(handle.window.get())),
-        RawWindowHandle::Win32(handle) => u64::try_from(handle.hwnd.get()).ok(),
-        _ => None,
+        self.shutdown();
     }
 }
 
@@ -1495,33 +1495,6 @@ fn dialog_lock_sheet(ctx: &egui::Context) {
 mod tests {
     use super::*;
     use crate::settings::Settings;
-
-    #[cfg(not(target_arch = "wasm32"))]
-    #[test]
-    fn plugin_editors_get_the_windows_id_other_processes_can_use() {
-        use raw_window_handle::{
-            RawWindowHandle, WaylandWindowHandle, Win32WindowHandle, XcbWindowHandle,
-            XlibWindowHandle,
-        };
-        use std::num::{NonZeroIsize, NonZeroU32};
-        use std::ptr::NonNull;
-        assert_eq!(
-            native_window_id(RawWindowHandle::Xlib(XlibWindowHandle::new(0x360_0007))),
-            Some(0x360_0007)
-        );
-        assert_eq!(
-            native_window_id(RawWindowHandle::Xlib(XlibWindowHandle::new(0))),
-            None
-        );
-        let xcb = XcbWindowHandle::new(NonZeroU32::new(42).expect("not zero"));
-        assert_eq!(native_window_id(RawWindowHandle::Xcb(xcb)), Some(42));
-        let hwnd = Win32WindowHandle::new(NonZeroIsize::new(0x1234).expect("not zero"));
-        assert_eq!(native_window_id(RawWindowHandle::Win32(hwnd)), Some(0x1234));
-        // A Wayland surface is a pointer into this process: nothing to hand over.
-        let mut surface = 0_u8;
-        let wayland = WaylandWindowHandle::new(NonNull::from(&mut surface).cast());
-        assert_eq!(native_window_id(RawWindowHandle::Wayland(wayland)), None);
-    }
 
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
