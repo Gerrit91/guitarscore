@@ -25,6 +25,19 @@ removed, YouTube is browser-only, the desktop drops video links on open).
   as any browser. The video sits exactly in the egui window.
 - Owner tried it 2026-12-05: "very fluent and quality is good". Keys/IME are minimal.
 
+## Owner's decisions (2026-12-05)
+
+- **Go ahead:** native desktop video through GTK 4 + WebKitGTK (Linux first).
+- **Sync only to real audio.** A song is synced to a recording (local file or GP8 backing
+  track, synced automatically or by hand on its waveform). A YouTube video is an *optional
+  layer over that sync*: linked beside the recording, it plays at the recording's sync
+  points shifted by one offset (the video's time = the recording's time + offset), set by
+  pinning one moment. No sync points made against a video alone any more: the video-only
+  link with hand-made points (strip spot, frame steps on the video timeline) goes, in the
+  browser version too. Plan it with the owner before removing that code (what happens to
+  songs that already carry video-only points, the share link without a recording file).
+- Still to ask: the unsafe-code exception for the new crate; Windows/macOS video.
+
 ## Existing crate: gtk-egui-area
 
 `gtk-egui-area` 0.3.0 (MIT, github.com/ilya-zlobintsev/gtk-egui-area, updated 2026-04-01)
