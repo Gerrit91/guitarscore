@@ -208,6 +208,9 @@ pub(crate) fn install_pointer(area: &gtk4::GLArea, input: &Rc<RefCell<Input>>) {
         move |_motion, x, y| {
             let mut input = input.borrow_mut();
             let position = egui::pos2(x as f32, y as f32);
+            if std::env::var_os("GSCORE_DEBUG_POINTER").is_some() {
+                log::info!("pointer move {position:?}");
+            }
             input.pointer = Some(position);
             input.push(egui::Event::PointerMoved(position));
         }
@@ -227,6 +230,9 @@ pub(crate) fn install_pointer(area: &gtk4::GLArea, input: &Rc<RefCell<Input>>) {
     click.connect_pressed({
         let input = Rc::clone(input);
         move |gesture, _count, x, y| {
+            if std::env::var_os("GSCORE_DEBUG_POINTER").is_some() {
+                log::info!("pointer press {x},{y} button={}", gesture.current_button());
+            }
             if let Some(widget) = gesture.widget() {
                 widget.grab_focus();
             }
@@ -235,7 +241,12 @@ pub(crate) fn install_pointer(area: &gtk4::GLArea, input: &Rc<RefCell<Input>>) {
     });
     click.connect_released({
         let input = Rc::clone(input);
-        move |gesture, _count, x, y| push_button(&input, gesture, x, y, false)
+        move |gesture, _count, x, y| {
+            if std::env::var_os("GSCORE_DEBUG_POINTER").is_some() {
+                log::info!("pointer release {x},{y} button={}", gesture.current_button());
+            }
+            push_button(&input, gesture, x, y, false)
+        }
     });
     area.add_controller(click);
 

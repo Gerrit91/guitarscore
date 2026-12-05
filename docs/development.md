@@ -54,7 +54,8 @@ A plain `cargo run -p gscore-app` rebuilds only the binary, so the loader now re
 `GSCORE_GTK_KEYTEST=1 cargo gui` emits a Space key after startup for a live key-path check;
 `cargo xtask gtk --headless --keys -- FILE` runs that check headlessly.
 `GSCORE_DEBUG_DRAG=1 cargo gui` logs each sync-strip drag start and stop (the marker it
-found and the drag bounds) to the app log.
+found and the drag bounds) to the app log. `GSCORE_DEBUG_POINTER=1` also logs every pointer
+move/press/release the GTK area receives.
 
 When the library or GTK/WebKitGTK is missing, the app runs in its eframe window without
 video; `GSCORE_NO_GTK=1` forces that fallback for testing. The release tarball and AppImage
