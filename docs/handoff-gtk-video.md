@@ -36,7 +36,16 @@ removed, YouTube is browser-only, the desktop drops video links on open).
   link with hand-made points (strip spot, frame steps on the video timeline) goes, in the
   browser version too. Plan it with the owner before removing that code (what happens to
   songs that already carry video-only points, the share link without a recording file).
-- Still to ask: the unsafe-code exception for the new crate; Windows/macOS video.
+- Answered the same day:
+  - **No old songs:** the video feature was never released, so the video-only sync code
+    can simply go (no migration).
+  - **Share links:** the sync points travel as Guitar Pro 8 sync points in the GP XML (as
+    a GP8 backing track's do, `media_gp8.rs`); the video's id and offset ride along in the
+    app's state in the notes field, like our settings (`song_state`), and are read again.
+  - **Unsafe code in the GTK crate: allowed** (a second exception beside `gscore-plugin`;
+    when the library does not load, the app falls back to today's eframe window).
+  - **Windows and macOS get video too,** through their system web views (WebView2,
+    WKWebView), placed over the Video window like WebKitGTK on Linux.
 
 ## Existing crate: gtk-egui-area
 
