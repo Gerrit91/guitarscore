@@ -261,12 +261,9 @@ This is independent of GTK and can land first, also fixing the browser's video-o
       `sync_points` without the embedded-audio guard; keep `with_embedded_sync_points` for the
       normal save. Use `media_gp8::gp8_points(song, state, 0)` for a local recording and the
       file's padding for an embedded one; test both.
-- [x] Opening a share link: the notes state wins (video + offset + points). If an older share has
-      only GP8 points and no notes media, import them as media points with no recording/video
-      (read-only sync reference). The GP8 imported file path (`media_gp8::imported`) stays as it
-      is for real backing tracks.
-      *Note:* the GP8-only fallback is not implemented: the owner decided the video feature was
-      never released, so the notes state is authoritative.
+- [x] Opening a share link: the notes state wins (video + offset + points). An older share with
+      only GP8 points is not migrated: the owner decided the video feature was never released.
+      The GP8 imported file path (`media_gp8::imported`) stays as it is for real backing tracks.
 - [x] Add tests:
       - share link round trip keeps the video id/offset and the points;
       - the GP XML contains `<Type>SyncPoint</Type>` with the expected bar/frame offsets;
@@ -351,8 +348,8 @@ snapshot mismatches remain. The eframe app behaves as before; clippy, the wasm c
 - [x] The app (`guitarscore [FILE] [--control …]`) uses clap: `startup::CliArgs`,
       `parse_command_line_or_exit` (commit 9ac7e29f).
 - [x] `gscore-cli` already used clap.
-- [x] `cargo xtask` uses clap on branch `m27-xtask-clap` (fully clap: layers, ci, bench,
-      corpus, mac-app, web; `tones` passes through to its own parser).
+- [x] `cargo xtask` uses clap (merged 05409669; fully clap: layers, ci, bench, corpus,
+      mac-app, web; `tones` passes through to its own parser).
 - [ ] `tone_tool` and `examples/snapshot.rs` use clap on branch `m27-clap-tools` (in progress).
 
 ### Phase 3 — `gscore-gtk`: window, rendering and input
