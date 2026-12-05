@@ -9616,3 +9616,18 @@ still read, played and written back as it was.
   mismatches (`desktop_menu_question`, `update_available`) remain. `test_media_strip`'s
   snapshot changed with the new controls and waits for the owner; clippy, wasm check and
   `cargo xtask layers` are green. Phase 3 (`gscore-gtk`) is next.
+
+## 2026-12-05 — The tone tool and the snapshot example use clap
+
+- `cargo xtask tones` (`gscore_app::tone_tool`) is a clap `Parser` with a `Subcommand` enum
+  for list, programs, import, update, rse, normalize, check, mix and render;
+  `run(&[String])` stays the entry point `xtask/src/tones.rs` calls. Options, defaults
+  (`--ir keep`, `--target -20`, render kinds and notes, mix/render flags) and the checks
+  after parsing are unchanged. Help, an unknown command and a missing or bad option now
+  come from clap, and `--help`/`help` exit 0. `parse_import` and `parse_render` stay as
+  test-only wrappers over the same clap definitions.
+- `examples/snapshot.rs` is a clap `Parser` with the same `<FILE> <OUT.png>` positionals
+  and flags (a repeated `--click` included); `--help` prints without opening or rendering.
+- Tests: `cargo test -p gscore-app --lib tone_tool` 16 passed (one new clap test for the
+  defaults, `--ir`, the negative `--target` and `--dynamic`/`--notes`); `cargo check`
+  and `cargo clippy -p gscore-app --all-targets` green.
