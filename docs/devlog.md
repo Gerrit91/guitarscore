@@ -9879,3 +9879,12 @@ rebuilt.
 events use the event's own modifier state instead of the last key state, so a leftover Ctrl
 cannot turn later scrolling into zoom. `GSCORE_DEBUG_POINTER=1` logs pinch begin/end,
 scale/delta, and scroll modifiers. Release rebuilt.
+
+## 2026-12-06 — Sync strip tidying
+
+The recording's full path (light grey, elided, full path in the tooltip) moved from the
+controls row to the waveform's bottom-left. A speaker beside it shows or hides a smaller
+volume/mute panel (92×40; off by default), so the waveform stays clear while syncing. The
+YouTube link/pin/show controls moved to the right end of the icon row, and the strip's top
+margin and border grip were trimmed. The name is a real label, so the GP8 backing-track test
+still finds it; `test_media_strip` 14 passed with the changed snapshot awaiting the owner.
