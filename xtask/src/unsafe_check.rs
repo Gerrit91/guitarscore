@@ -1,23 +1,17 @@
-//! The workspace's exceptions to `unsafe_code = "forbid"`: `gscore-plugin` loads native
-//! plugin libraries (project decision, 2026-11-26; `docs/plugin-hosting.md`), and
-//! `gscore-web` embeds Chromium, whose painted frames come as a pointer (2026-12-04, the
-//! owner chose a bundled Chromium for the desktop video window).
+//! The workspace's one exception to `unsafe_code = "forbid"` (project decision,
+//! 2026-11-26; `docs/plugin-hosting.md`): `gscore-plugin` loads native plugin libraries.
 //!
-//! They cannot take `[workspace.lints]` as they are (a `forbid` cannot be allowed locally),
-//! so they copy them with `unsafe_code = "deny"`. This module checks that each copy matches
+//! It cannot take `[workspace.lints]` as they are (a `forbid` cannot be allowed locally),
+//! so it copies them with `unsafe_code = "deny"`. This module checks that the copy matches
 //! the workspace's table in every other entry, and that `unsafe_code` is allowed only in the
-//! files named here, in no other file of any crate.
+//! files the design note names, in no other file of any crate.
 
 use std::path::Path;
 
-/// The crates with the exception, and the only files (relative to the crate) that may
-/// allow `unsafe_code` in each.
-pub(crate) const UNSAFE_CRATES: &[(&str, &[&str])] = &[
-    ("gscore-plugin", PLUGIN_FILES),
-    ("gscore-web", &["src/lib.rs"]),
-];
-
-const PLUGIN_FILES: &[&str] = &[
+/// The crate with the exception.
+pub(crate) const UNSAFE_CRATE: &str = "gscore-plugin";
+/// The only files (relative to the crate) that may allow `unsafe_code`.
+const UNSAFE_FILES: &[&str] = &[
     "src/clap/library.rs",
     "src/clap/editor.rs",
     "src/pump.rs",
@@ -36,25 +30,13 @@ const PLUGIN_FILES: &[&str] = &[
     "examples/test_synth.rs",
 ];
 
-/// Whether `member` is one of [`UNSAFE_CRATES`].
-pub(crate) fn is_unsafe_crate(member: &str) -> bool {
-    UNSAFE_CRATES.iter().any(|(name, _)| *name == member)
-}
-
-/// Each exception crate's lints match the workspace's, `unsafe_code` = "deny" aside.
+/// The exception crate's lints match the workspace's, `unsafe_code` = "deny" aside.
 pub(crate) fn check_lints(root: &Path) -> Vec<String> {
-    UNSAFE_CRATES
-        .iter()
-        .flat_map(|(name, _)| check_crate_lints(root, name))
-        .collect()
-}
-
-fn check_crate_lints(root: &Path, unsafe_crate: &str) -> Vec<String> {
     let read = |path: &Path| {
         std::fs::read_to_string(path).map_err(|e| format!("cannot read {}: {e}", path.display()))
     };
     let workspace_path = root.join("Cargo.toml");
-    let crate_path = root.join("crates").join(unsafe_crate).join("Cargo.toml");
+    let crate_path = root.join("crates").join(UNSAFE_CRATE).join("Cargo.toml");
     let (workspace, manifest) = match (read(&workspace_path), read(&crate_path)) {
         (Ok(w), Ok(c)) => (w, c),
         (Err(e), _) | (_, Err(e)) => return vec![e],
@@ -79,12 +61,12 @@ fn check_crate_lints(root: &Path, unsafe_crate: &str) -> Vec<String> {
                 Some((_, v)) if v == expected => {}
                 Some((_, v)) => errors.push(format!(
                     "{}: [{theirs}] {key} = {v}, but must be {expected} (it copies the \
-                     workspace's lints; see xtask/src/unsafe_check.rs)",
+                     workspace's lints; see docs/plugin-hosting.md)",
                     crate_path.display()
                 )),
                 None => errors.push(format!(
                     "{}: [{theirs}] lacks {key} = {expected} (it copies the workspace's \
-                     lints; see xtask/src/unsafe_check.rs)",
+                     lints; see docs/plugin-hosting.md)",
                     crate_path.display()
                 )),
             }
@@ -93,7 +75,7 @@ fn check_crate_lints(root: &Path, unsafe_crate: &str) -> Vec<String> {
     errors
 }
 
-/// No file allows `unsafe_code` except the files [`UNSAFE_CRATES`] names.
+/// No file allows `unsafe_code` except [`UNSAFE_FILES`] of [`UNSAFE_CRATE`].
 pub(crate) fn check_sources(root: &Path, members: &[String]) -> Vec<String> {
     let mut errors = Vec::new();
     for member in members {
@@ -115,15 +97,14 @@ pub(crate) fn check_sources(root: &Path, members: &[String]) -> Vec<String> {
                 .strip_prefix(&dir)
                 .map(|p| p.to_string_lossy().replace('\\', "/"))
                 .unwrap_or_default();
-            let allowed = UNSAFE_CRATES
-                .iter()
-                .any(|(name, files)| name == member && files.contains(&relative.as_str()));
+            let allowed = member == UNSAFE_CRATE && UNSAFE_FILES.contains(&relative.as_str());
             for line_no in allows_unsafe(&text) {
                 if !allowed {
                     errors.push(format!(
-                        "{}:{line_no}: `unsafe_code` may only be allowed in the files \
-                         xtask/src/unsafe_check.rs names",
+                        "{}:{line_no}: `unsafe_code` may only be allowed in {UNSAFE_CRATE}'s \
+                         {} (docs/plugin-hosting.md)",
                         file.display(),
+                        UNSAFE_FILES.join(", ")
                     ));
                 }
             }

@@ -25,11 +25,6 @@ const LOG_TARGET: &str = "gscore_app";
 
 #[cfg(not(target_arch = "wasm32"))]
 fn main() -> ExitCode {
-    // One of the video player's Chromium processes (renderer, network …): the app's own
-    // program started again by Chromium. Before anything else, as Chromium requires.
-    if let Some(code) = gscore_web::run_helper_process() {
-        return ExitCode::from(u8::try_from(code).unwrap_or(1));
-    }
     // Started by GuitarScore itself to run one plugin apart from the app (M24): no window,
     // no settings, just the requests on stdin.
     if std::env::args_os().nth(1).as_deref() == Some(gscore_plugin::remote::HOST_FLAG.as_ref()) {
@@ -253,7 +248,6 @@ fn main() -> ExitCode {
     // outlives the app (at most a few seconds, however many plugins played).
     gscore_plugin::remote::wait_for_stopping_hosts(std::time::Duration::from_secs(4));
     // The video player's Chromium, if it was started (its page went with the app).
-    gscore_web::shut_down();
     // A stale connection file would make `gscore-cli mcp` try a dead port.
     if let Some(path) = automation_connection {
         gscore_automation::connection::remove(&path, std::process::id());

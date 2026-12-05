@@ -33,8 +33,6 @@ pub(crate) const LAYERS: &[(&str, u8)] = &[
     ("gscore-worklet", 4),
     ("gscore-session", 4),
     ("gscore-cli", 5),
-    // A web page inside the desktop app (bundled Chromium): the YouTube video window.
-    ("gscore-web", 4),
     ("gscore-app", 5),
 ];
 
@@ -99,10 +97,10 @@ pub(crate) fn run(root: &Path, skip_wasm: bool) -> TaskResult {
     }
 
     let mut errors = check_graph(&members, &deps);
-    // The unsafe exception crates copy the workspace's lints instead (`unsafe_check`).
+    // The plugin crate copies the workspace's lints instead (`unsafe_check`).
     let layered: Vec<String> = members
         .iter()
-        .filter(|m| !unsafe_check::is_unsafe_crate(m))
+        .filter(|m| m.as_str() != unsafe_check::UNSAFE_CRATE)
         .cloned()
         .collect();
     errors.extend(source_scan::check_manifests(root, &layered));

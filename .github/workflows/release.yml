@@ -159,9 +159,6 @@ jobs:
           stage="guitarscore-${{ env.TAG }}-x86_64-unknown-linux-gnu"
           mkdir -p "$stage/licenses"
           cp target/release/guitarscore target/release/gscore-cli "$stage/"
-          # The video window's Chromium beside the app, where it looks for it (libcef.so
-          # through the program's run path `$ORIGIN`).
-          cargo xtask cef-files "$stage"
           # Beside the binary, where gscore-audio looks for the bundled SoundFont.
           cp soundfont/FluidR3_GM.sf2 "$stage/"
           strip "$stage/guitarscore" "$stage/gscore-cli"
@@ -192,9 +189,6 @@ jobs:
                    "$appdir/usr/share/icons/hicolor/256x256/apps"
           cp target/release/guitarscore target/release/gscore-cli "$appdir/usr/bin/"
           cp soundfont/FluidR3_GM.sf2 "$appdir/usr/bin/"
-          # Chromium beside the app (the video window), before linuxdeploy so it sees
-          # libcef.so where the app finds it.
-          cargo xtask cef-files "$appdir/usr/bin"
           cp packaging/guitarscore.desktop "$appdir/usr/share/applications/"
           cp packaging/guitarscore.png "$appdir/usr/share/icons/hicolor/256x256/apps/"
           cp packaging/guitarscore.png "$appdir/guitarscore.png"
@@ -210,12 +204,7 @@ jobs:
             --exclude-library "libGL.so*" \
             --exclude-library "libEGL.so*" \
             --exclude-library "libgbm.so*" \
-            --exclude-library "libdrm.so*" \
-            --exclude-library "libnss3.so*" \
-            --exclude-library "libnssutil3.so*" \
-            --exclude-library "libsmime3.so*" \
-            --exclude-library "libnspr4.so*" \
-            --exclude-library "libcups.so*"
+            --exclude-library "libdrm.so*"
 
           # ALSA (libasound) must come from the host, never from the AppImage: it loads
           # its plugins (PipeWire, PulseAudio, JACK) from a folder fixed at its build, and
@@ -281,8 +270,6 @@ jobs:
           $stage = "guitarscore-${{ env.TAG }}-x86_64-pc-windows-msvc"
           New-Item -ItemType Directory -Force -Path "$stage\licenses" | Out-Null
           Copy-Item target\release\guitarscore.exe, target\release\gscore-cli.exe $stage
-          # The video window's Chromium beside the app, where Windows finds libcef.dll.
-          cargo xtask cef-files $stage
           Copy-Item soundfont\FluidR3_GM.sf2 $stage
           Copy-Item LICENSE, README.md, THIRD_PARTY.md $stage
           Copy-Item assets\fonts\bravura\OFL.txt "$stage\licenses\Bravura-OFL.txt"
@@ -327,12 +314,8 @@ jobs:
         with:
           key: release-macos
 
-      # CEF's C++ wrapper (gscore-web, the video window) builds with CMake and Ninja.
-      - name: Install Ninja
-        run: brew install ninja || true
-
-      # GuitarScore.app for both architectures: the programs joined with `lipo`, Chromium's
-      # framework and helper apps inside (the video window runs only from a bundle).
+      # GuitarScore.app for both architectures: the programs joined with `lipo`, the icon
+      # and the SoundFont inside.
       - name: Build GuitarScore.app
         run: cargo xtask mac-app dist/macos --version "${{ env.TAG }}" --soundfont soundfont/FluidR3_GM.sf2
 
@@ -347,10 +330,7 @@ jobs:
           cp assets/fonts/bravura/OFL.txt "$stage/licenses/Bravura-OFL.txt"
           cp assets/fonts/noto-sans/OFL.txt "$stage/licenses/NotoSans-OFL.txt"
           cp soundfont/FluidR3-LICENSE.txt "$stage/licenses/FluidR3-LICENSE.txt"
-          # Chromium's licence notices (the framework's own copy stays inside it too).
-          cp "dist/macos/GuitarScore.app/Contents/Frameworks/Chromium Embedded Framework.framework/Resources/CREDITS.html" \
-            "$stage/licenses/chromium-credits.html" 2>/dev/null || true
-          # ditto keeps the bundle's symbolic links and signature, which zip may not.
+          # ditto keeps the bundle's signature, which zip may not.
           ditto -c -k --keepParent "$stage" "$stage.zip"
           echo "archive=$stage.zip" >> "$GITHUB_OUTPUT"
 

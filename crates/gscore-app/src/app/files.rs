@@ -57,7 +57,13 @@ pub(super) enum Dialog {
 /// free-text notes ("Notices", which Guitar Pro keeps): it is taken out and put onto the
 /// tracks before the document exists, so every edit (and its undo) carries it from the
 /// start.
-pub(super) fn with_song_state(mut song: gscore_model::Song) -> gscore_model::Song {
+pub(super) fn with_song_state(song: gscore_model::Song) -> gscore_model::Song {
+    without_video(as_written(song))
+}
+
+/// The song with the app's state the file carries applied, as the file has it (the
+/// browser version opens it so; the desktop then drops a video link).
+pub(super) fn as_written(mut song: gscore_model::Song) -> gscore_model::Song {
     let (notes, state) = super::song_state::split(song.notes().map(str::to_owned));
     if state.is_some() {
         song = song.with_notes(notes);
@@ -72,6 +78,29 @@ pub(super) fn with_song_state(mut song: gscore_model::Song) -> gscore_model::Son
     {
         let _ = song.set_media_state(Some(media.to_json()));
     }
+    song
+}
+
+/// The song without a YouTube video link, on the desktop: videos play along in the browser
+/// version only. The link and its sync points are dropped quietly, as the file is opened
+/// (gone with the next save); a linked recording stays.
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn without_video(mut song: gscore_model::Song) -> gscore_model::Song {
+    let video = super::media::MediaState::of_song(&song).is_some_and(|state| {
+        matches!(
+            state.source,
+            Some(super::media::MediaSource::YouTube { .. })
+        )
+    });
+    if video {
+        log::info!(target: "gscore_app::video", "a YouTube link was dropped (browser version only)");
+        let _ = song.set_media_state(None);
+    }
+    song
+}
+
+#[cfg(target_arch = "wasm32")]
+fn without_video(song: gscore_model::Song) -> gscore_model::Song {
     song
 }
 
@@ -1206,6 +1235,20 @@ mod tests {
             "{:?}",
             app.status
         );
+    }
+
+    #[test]
+    fn a_video_link_is_dropped_on_the_desktop_and_a_recording_kept() {
+        let song = |media: &str| {
+            let mut song =
+                gscore_model::testing::song(&[gscore_model::testing::GUITAR_6], 2).expect("song");
+            let _ = song.set_media_state(Some(media.to_owned()));
+            song
+        };
+        let video = r#"{"source":{"kind":"youtube","video":"aB3_dE5-gH7"},"points":[{"measure":0,"media_micros":500000}]}"#;
+        assert_eq!(without_video(song(video)).media_state(), None);
+        let recording = r#"{"source":{"kind":"local","path":"/x/take.wav","name":"take.wav"}}"#;
+        assert!(without_video(song(recording)).media_state().is_some());
     }
 
     /// A tab with `measures` empty 4/4 bars on a six-string guitar, opened from `path`.

@@ -2,14 +2,13 @@
 //! the video's id with the song, beside the sync points, so a song passed on plays along
 //! with the same video for anyone who opens it.
 //!
-//! In the browser the video plays in YouTube's own embedded player (`web/youtube.js`), in
-//! a floating Video window that can be moved, resized and hidden; in the desktop app the same
-//! player runs in a bundled Chromium (`gscore-web`) drawn in the same window. The score follows
-//! the video's clock. Play, Pause, a loop and a click in the score move the video along;
+//! The browser version only: the video plays in YouTube's own embedded player
+//! (`web/youtube.js`), in a floating Video window that can be moved, resized and hidden. The
+//! desktop app has no video (see the desktop `player` below). The score follows the video's
+//! clock. Play, Pause, a loop and a click in the score move the video along;
 //! the player's own controls move the score; while the video does not play (an ad,
 //! buffering) the score waits.
 
-#[cfg(target_arch = "wasm32")]
 use egui::Color32;
 use egui::{Margin, Pos2, Rect, RichText, Vec2, pos2, vec2};
 use gscore_edit::Command;
@@ -48,7 +47,7 @@ pub(super) struct VideoView {
     link_times_from: String,
     /// The clock coupling.
     follow: Follow,
-    /// The player: the page's (browser) or the bundled Chromium's (desktop).
+    /// The page's player (the browser version; none on the desktop).
     player: player::Player,
 }
 
@@ -165,7 +164,8 @@ fn field_time(text: &str) -> Result<Option<i64>, ()> {
 }
 
 impl GuitarScoreApp {
-    /// The open song's video, if it links one and play along is on.
+    /// The open song's video, if it links one and play along is on (the browser version;
+    /// the desktop drops a video link when a song is opened, see `without_video`).
     pub(super) fn linked_video(&self) -> Option<(String, MediaState)> {
         let tab = self.tabs.get(self.active)?;
         let state = MediaState::of_song(tab.document.song())?;
@@ -185,8 +185,9 @@ impl GuitarScoreApp {
             .is_some_and(|state| matches!(state.source, Some(MediaSource::YouTube { .. })))
     }
 
-    /// Opens the dialog that asks for the video's link.
+    /// Opens the dialog that asks for the video's link (the browser version's File menu).
     /// A linked video comes back with its link and times, to change them.
+    #[cfg(target_arch = "wasm32")]
     pub(super) fn ask_for_video(&mut self) {
         let Some(document) = self.document() else {
             return;
@@ -338,14 +339,10 @@ impl GuitarScoreApp {
                         }
                         ui.add_space(4.0);
                         ui.label(
-                            RichText::new(if cfg!(target_arch = "wasm32") {
+                            RichText::new(
                                 "YouTube plays the video in its own player, ads included \
-                                 (none with YouTube Premium in this browser)."
-                            } else {
-                                "YouTube plays the video in its own player, ads included \
-                                 (none with YouTube Premium: File › Play Along › Sign In to \
-                                 YouTube…)."
-                            })
+                                 (none with YouTube Premium in this browser).",
+                            )
                             .weak()
                             .small(),
                         );
@@ -399,19 +396,7 @@ impl GuitarScoreApp {
     /// The floating Video window and the score following the video, once a frame (after
     /// the other windows).
     pub(super) fn show_video(&mut self, ctx: &egui::Context) {
-        let linked = self.linked_video();
-        #[cfg(not(target_arch = "wasm32"))]
-        if linked.is_none() && self.video.player.signing_in() {
-            // Signing in to YouTube without a video linked: the window shows the site.
-            if !self.video.hidden {
-                let _ = self.video_window(ctx, None);
-            }
-            if self.video.hidden {
-                self.video.player.remove();
-            }
-            return;
-        }
-        let Some((id, state)) = linked else {
+        let Some((id, state)) = self.linked_video() else {
             self.video.player.remove();
             self.video.follow = Follow::default();
             return;
@@ -422,29 +407,22 @@ impl GuitarScoreApp {
         let picture = if self.video.hidden {
             None
         } else {
-            self.video_window(ctx, Some(&id))
+            self.video_window(ctx)
         };
         match picture {
             #[cfg(target_arch = "wasm32")]
             Some(rect) => self.video.player.show(&id, rect, ctx.zoom_factor()),
             #[cfg(not(target_arch = "wasm32"))]
-            Some(_) => {}
+            Some(_) => {
+                let _ = id;
+            }
             None => self.video.player.hide(),
         }
         self.follow_video(ctx, &state);
     }
 
-    /// Opens YouTube's own page in the Video window, to sign in there (with YouTube
-    /// Premium the videos play without ads).
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(super) fn sign_in_to_youtube(&mut self) {
-        self.video.hidden = false;
-        self.video.player.sign_in();
-    }
-
     /// The window around the picture; returns where the picture goes (none: closed now).
-    /// The desktop's player draws video `id` there itself.
-    fn video_window(&mut self, ctx: &egui::Context, id: Option<&str>) -> Option<Rect> {
+    fn video_window(&mut self, ctx: &egui::Context) -> Option<Rect> {
         let size = self.video.size.unwrap_or(FIRST_SIZE);
         let screen = ctx.content_rect();
         let pos = *self
@@ -456,8 +434,6 @@ impl GuitarScoreApp {
         let mut picture = None;
         let mut moved = self.video.pos;
         let video = &mut self.video;
-        #[cfg(target_arch = "wasm32")]
-        let _ = id;
         let shown = egui::Window::new(title)
             .title_bar(false)
             .collapsible(false)
@@ -472,10 +448,7 @@ impl GuitarScoreApp {
                 }
                 let room = ui.available_size().max(MIN_SIZE);
                 let (rect, _) = ui.allocate_exact_size(room, egui::Sense::hover());
-                #[cfg(target_arch = "wasm32")]
                 ui.painter().rect_filled(rect, 0.0, Color32::BLACK);
-                #[cfg(not(target_arch = "wasm32"))]
-                video.player.show(ui, id, rect);
                 picture = Some(rect);
             });
         video.window = shown.map(|shown| shown.response.rect);
@@ -844,9 +817,35 @@ mod player {
     }
 }
 
+/// The desktop has no video player: a song's video plays along in the browser version
+/// only (a bundled Chromium was tried and dropped: no H.264, so many videos only in 360p,
+/// and its software-drawn picture was not fluid). Opened on the desktop, a song's video
+/// link is dropped (`without_video`); the shared code below sees no video.
 #[cfg(not(target_arch = "wasm32"))]
-#[path = "media_video_desktop.rs"]
-mod player;
+mod player {
+    use super::Status;
+
+    #[derive(Debug, Default)]
+    pub(in super::super) struct Player;
+
+    impl Player {
+        pub(in super::super) fn hide(&mut self) {}
+
+        pub(in super::super) fn remove(&mut self) {}
+
+        pub(in super::super) fn call(&mut self, _name: &str, _args: &[f64]) {}
+
+        pub(in super::super) fn seek(&mut self, _micros: i64) {}
+
+        pub(in super::super) fn status(&mut self) -> Status {
+            Status::default()
+        }
+    }
+
+    pub(in super::super) fn log(text: &str) {
+        log::info!(target: "gscore_app::video", "{text}");
+    }
+}
 
 impl GuitarScoreApp {
     /// Moves the video to `micros` without moving the score (a strip click where no sync

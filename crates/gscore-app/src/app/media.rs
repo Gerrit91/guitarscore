@@ -279,7 +279,7 @@ mod tests {
     fn through_a_link(song: &Song) -> Song {
         let payload = gscore_io::share_bytes(song).expect("shared");
         let read = gscore_io::import_shared_bytes(&payload).expect("read").song;
-        super::super::files::with_song_state(read)
+        super::super::files::as_written(read)
     }
 
     #[test]
@@ -295,6 +295,12 @@ mod tests {
         };
         let opened = through_a_link(&shared_song(Some(video.to_json())));
         assert_eq!(MediaState::of_song(&opened), Some(video));
+        // The desktop opens it without the video (browser version only).
+        #[cfg(not(target_arch = "wasm32"))]
+        assert_eq!(
+            MediaState::of_song(&super::super::files::with_song_state(opened)),
+            None
+        );
 
         for source in [
             MediaSource::Local {

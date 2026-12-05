@@ -383,7 +383,7 @@ fn page_socket(list: &str) -> Option<String> {
 
 /// The string value after `key` (`"key":"value"`), with the escapes we send (quotes and
 /// backslashes) decoded. Enough for CDP values; not a general JSON parser.
-pub(crate) fn json_string_field(text: &str, key: &str) -> Option<String> {
+fn json_string_field(text: &str, key: &str) -> Option<String> {
     let start = text.find(key)?.checked_add(key.len())?;
     let rest = text.get(start..)?;
     // JSON may put spaces after the colon (`"value": "ok"`).

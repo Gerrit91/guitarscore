@@ -79,44 +79,39 @@ Plan:
 
 ## Owner requests (built 2026-12-04, awaiting the owner's test)
 
-- **Desktop video (979f5a86, replaced 2026-12-04):** the first try, `gscore-video` with the
-  system's webview (WebKitGTK 4.1 on Linux), is gone: the owner wants nothing for users to
-  install and no window of its own. Now `crates/gscore-web` bundles Chromium (CEF, the
-  `cef` crate) and renders the player page off screen; `media_video_desktop.rs` draws it in
-  the same floating Video window as the browser build and passes it the pointer and, once
-  clicked, the keys (YouTube's buttons, Skip Ad, the sign-in form). The page is the browser
-  build's (`web/youtube.js`) served from `127.0.0.1` (YouTube refuses embeds without a web
-  address); its status comes back through the console ten times a second. Checked off
-  screen (example `cargo run -p gscore-web --example web_snapshot`): a YouTube video loads,
-  plays and is painted. **Not yet seen in the app on a real desktop: the owner's look.**
-  - Chromium's helper processes are the app's own program started again (`--type=…`,
-    `gscore_web::run_helper_process` first in `main`); macOS uses helper apps with the
-    small `gscore-web-helper` program inside `GuitarScore.app` (`cargo xtask mac-app`).
-  - Safety: a song file gives only a video id (checked when read, `media.rs`, and again
-    before the page gets it); the page and its frames may go only to their own local
-    address and `https` YouTube/Google sites (`on_before_browse`); popups are refused.
-  - Release size: `cargo xtask cef-files` ships only the run-time files, English only and
-    `libcef.so` stripped: ~330 MB unpacked, ~90 MB more in a compressed download. Further
-    ideas: a smaller CEF build of our own, `upx`-like packing is not wise for libcef.
-  - Linux: libcef needs the libraries Chrome needs (NSS, ATK, CUPS, GBM …), present on
-    every desktop; the app links libcef at start, so a system without them does not start
-    the app at all (to watch for).
-  - Sign In to YouTube… stays: the cookies are kept in `<config>/video`.
-  - Building CEF for Windows and macOS needs CMake and Ninja (CI has them; locally the
-    owner installs `cmake` for the Windows cross check). macOS is checked only in CI.
+- **Desktop video: dropped (2026-12-05, owner's decision).** Two tries, both removed:
+  `gscore-video` (the system's WebKitGTK; the owner wants nothing for users to install)
+  and `gscore-web`, a bundled Chromium (CEF) drawn off screen in the Video window. The
+  owner found the CEF one too clunky next to Songsterr, and measuring showed why:
+  - CEF's distributable builds have no H.264/AAC (patent-licensed): YouTube serves many
+    videos in HD only as H.264, so they played in 360p (a VP9/AV1 video reached 2160p).
+  - Off-screen drawing ran without the GPU (WebGL off): software decode, a frame copied
+    and converted per paint, 20–27 frames a second; 1080p cost ~70 % of a core.
+  - The page cannot pick a quality (`setPlaybackQuality` is a no-op); Auto follows the
+    player's pixel size (480x270: 480p, 1280x720: 720p, 1920x1080: 1080p).
+  The videos stay in the browser version (its own player: HD and fluid). The desktop has
+  no YouTube menu items; opening a song drops its video link and that link's sync points
+  quietly (`files::without_video`), so a song saved on the desktop loses a link made in
+  the browser. The shared follow and sync code stays compiled on the desktop (with a
+  player that does nothing), so its tests run there. macOS stays `GuitarScore.app`
+  (`cargo xtask mac-app`), without the Chromium framework and helpers.
+- **Video sync by hand (browser):** a strip click where no sync points say the bar puts
+  the white line and the video there and keeps the score; Left/Right step a frame (Shift: a
+  second); Play plays from it, Pause keeps it where the video stopped; a right-click on
+  the line pins the cursor's bar there. Stop or a click between sync points ends it.
 - **Live video crop (c599f47e):** a link with `t=` / `start=` pins bar 1 there when the
   song has no points; a song shorter than 60 % of its media is shown alone on the strip
   (10 s margin), with a "Show the whole video" toggle.
 - **T key (c599f47e):** with the strip's keyboard, T pins the bar starting nearest to now
   at the time heard (tap on downbeats). Shift + T stays the score's.
-- **File menu (7a42846e):** Import above Export, Share Link under Export, File › Play
-  Along (recording, video, sign-in, unlink), Close Tab above Quit.
+- **File menu (7a42846e):** Import above Export, Share Link under Export (a window with
+  the link and Copy; File › Import › Share Link… opens one), File › Play Along (recording;
+  video in the browser; unlink), Close Tab above Quit.
 - **No waveform for YouTube:** not possible from an embedded player (cross-origin; the
   YouTube API terms forbid analysing the audio). Sync by ear (T helps).
 - **Ad test:** the owner still has to run it (A: no blocker, B: Premium, C: uBlock).
 
-Still open from the link list: the manual-copy fallback when the clipboard is refused,
-and a real band file through a messenger.
+Still open from the link list: a real band file through a messenger.
 
 ## Update (review of the share link, 2026-12-04)
 

@@ -1,7 +1,6 @@
 //! Project tasks for GuitarScore, run as `cargo xtask <task>` (alias in `.cargo/config.toml`).
 
 mod cdp;
-mod cef;
 mod cmd;
 mod layers;
 mod mac_app;
@@ -43,14 +42,9 @@ Tasks:
   corpus [PATH...]      Save the GP7 files in testdata/ and corpus/ (or PATH) again and
                         fail if a save loses something that has no verdict yet
                         (`gscore-cli audit`; the verdicts are in gscore-io's audit)
-  cef-files DEST [--target TRIPLE]
-                        Copy the Chromium run-time files of the desktop video window
-                        (from the cef crate's download) into DEST, the release folder:
-                        English only, no headers, libcef stripped
   mac-app OUT [--version V] [--soundfont FILE]
                         (macOS) Build for Apple Silicon and Intel and put the app
-                        together as OUT/GuitarScore.app with Chromium's framework and
-                        helper apps, signed ad hoc";
+                        together as OUT/GuitarScore.app, signed ad hoc";
 
 /// Error type of every task: a message for the person running it.
 type TaskResult = Result<(), String>;
@@ -79,7 +73,6 @@ fn run(args: &[String]) -> TaskResult {
         "tones" => tones::run(&root, rest),
         "web" => web::run(&root, rest),
         "corpus" => corpus(&root, rest),
-        "cef-files" => cef::run(&root, rest),
         "mac-app" => mac_app::run(&root, rest),
         "help" | "--help" | "-h" => {
             println!("{USAGE}");

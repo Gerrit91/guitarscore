@@ -19,11 +19,6 @@ jobs:
     # The runner has no GPU, and the snapshot test in gscore-app renders through wgpu
     # (egui_kittest), which then aborts with "No adapter found". Mesa's lavapipe
     # (`mesa-vulkan-drivers`) is a CPU Vulkan adapter that egui_kittest prefers.
-    #
-    # The video window's bundled Chromium (gscore-web, the cef crate) downloads CEF while
-    # building (a few hundred MB, cached with the target folder) and needs no system
-    # package to build; the app's tests load libcef.so, whose libraries (NSS, GTK's ATK,
-    # CUPS …) the runner image has, as every desktop has.
     - name: Install system dependencies
       run: |
         sudo apt-get update
@@ -102,10 +97,6 @@ jobs:
       uses: swatinem/rust-cache@v2
       with:
         key: ci-macos
-
-    # CEF's C++ wrapper (gscore-web, the video window) builds with CMake and Ninja.
-    - name: Install Ninja
-      run: brew install ninja || true
 
     - name: Run clippy
       run: cargo clippy --workspace --all-targets -- -D warnings

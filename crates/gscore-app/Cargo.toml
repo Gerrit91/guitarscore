@@ -86,8 +86,6 @@ craft-platform = { git = "https://github.com/storytold/craft-libs", rev = "092a2
 ureq = { version = "3.5", default-features = false, features = ["rustls"] }
 # Plugin hosting (M24, experimental): the plugin thread and what it reports.
 gscore-plugin = { path = "../gscore-plugin" }
-# The video window: a bundled Chromium, drawn into the app (M27).
-gscore-web = { path = "../gscore-web" }
 # The app window's native id, which a plugin editor is kept above (the version eframe
 # already uses).
 raw-window-handle = "0.6"
