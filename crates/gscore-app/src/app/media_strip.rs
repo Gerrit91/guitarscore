@@ -1782,15 +1782,19 @@ pub(super) fn move_point(
     if let Some(point) = moved.get_mut(index) {
         point.media_micros = micros;
     }
-    // Every point must stay in recording order (two bars may share a time). A push that
-    // would cross a hand-set point stops the drag instead of reordering the sync; a strict
-    // `<=` here rejected every drag on a song whose automatic points already shared a time.
-    let mut last = i64::MIN;
-    for point in &moved {
-        if point.media_micros < last {
-            return None;
+    // A hand-set point must stay in recording order with every point (it pushes automatic
+    // ones). An automatic point is bounded by every distinct-time neighbour in
+    // `drag_bounds`, so a move inside those bounds can only pass another point that
+    // already shared its time: allow that, or two bars auto-synced to the same moment
+    // could never be pulled apart.
+    if !point.auto {
+        let mut last = i64::MIN;
+        for point in &moved {
+            if point.media_micros < last {
+                return None;
+            }
+            last = point.media_micros;
         }
-        last = point.media_micros;
     }
     Some(moved)
 }
@@ -2043,6 +2047,19 @@ mod tests {
         assert_eq!(resized_height(104.0, -50.0), 154.0);
         assert_eq!(resized_height(104.0, 50.0), STRIP_MIN_HEIGHT);
         assert_eq!(resized_height(STRIP_MAX_HEIGHT, -100.0), STRIP_MAX_HEIGHT);
+    }
+
+    #[test]
+    fn an_automatic_point_can_move_past_a_duplicate() {
+        let point = |media_micros| MediaPoint {
+            measure: 0,
+            beat: 0,
+            occurrence: 0,
+            media_micros,
+            auto: true,
+        };
+        let points = vec![point(1_000_000), point(1_000_000), point(2_000_000)];
+        assert!(move_point(&points, 0, 1_500_000).is_some());
     }
 
     #[test]
