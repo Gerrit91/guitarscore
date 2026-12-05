@@ -211,7 +211,7 @@ pub(in crate::app) fn pan_knob(
     index: usize,
     label: &str,
 ) -> PanKnob {
-    let hover = format!("Pan {} — drag left or right", pan_label(pan));
+    let hover = format!("Pan {} — drag up or down", pan_label(pan));
     knob(ui, rect, pan, ("pan", index), label, &hover, 64, false)
 }
 
@@ -226,11 +226,11 @@ pub(in crate::app) fn send_knob(
     what: &str,
     reset: u8,
 ) -> PanKnob {
-    let hover = format!("{what} {value} of 127 — drag left or right (double-click: {reset})");
+    let hover = format!("{what} {value} of 127 — drag up or down (double-click: {reset})");
     knob(ui, rect, value, id, label, &hover, reset, true)
 }
 
-/// A round knob over 0-127, dragged sideways. `fill` paints an arc from the minimum up to
+/// A round knob over 0-127, dragged up and down. `fill` paints an arc from the minimum up to
 /// the value (for amounts); without it only the pointer shows (for pan).
 #[allow(clippy::too_many_arguments)]
 fn knob(
@@ -261,7 +261,7 @@ fn knob(
     }
     let mut changed = None;
     if response.dragged() {
-        let delta = ui.input(|input| input.pointer.delta().x);
+        let delta = -ui.input(|input| input.pointer.delta().y);
         let step = (delta / 2.0).round() as i32;
         let new = i32::from(value).saturating_add(step).clamp(0, 127);
         if let Ok(new) = u8::try_from(new)
