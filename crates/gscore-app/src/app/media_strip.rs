@@ -41,8 +41,8 @@ pub(super) const STRIP_HEIGHT: f32 = 104.0;
 pub(super) const STRIP_MIN_HEIGHT: f32 = 88.0;
 /// The tallest the strip is dragged.
 pub(super) const STRIP_MAX_HEIGHT: f32 = 420.0;
-/// The waveform's least height.
-const WAVE_HEIGHT: f32 = 56.0;
+/// The waveform's least height (the strip can be dragged shorter; the waveform shrinks).
+const WAVE_HEIGHT: f32 = 24.0;
 /// Room under the waveform for its scroll bar.
 const SCROLL_BAR_ROOM: f32 = 10.0;
 /// How close (in points) the pointer must be to a marker to take it.
