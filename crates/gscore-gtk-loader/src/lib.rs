@@ -11,7 +11,7 @@
 
 #![allow(unsafe_code)]
 
-use std::ffi::{CString, c_char, c_int};
+use std::ffi::{CStr, CString, c_char, c_int};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -25,6 +25,8 @@ const LIBRARY_NAME: &str = "gscore_gtk.dll";
 
 /// The entry point the GTK library exports.
 const ENTRY_POINT: &[u8] = b"gscore_gtk_run\0";
+/// The build version the GTK library was compiled from.
+const VERSION_POINT: &[u8] = b"gscore_gtk_version\0";
 
 /// What asking the GTK host to run produced.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,6 +40,8 @@ pub enum Outcome {
 
 /// The type of the GTK library's C entry point.
 type RunFn = unsafe extern "C" fn(argc: c_int, argv: *const *const c_char) -> c_int;
+/// The type of the library's build-version entry point.
+type VersionFn = unsafe extern "C" fn() -> *const c_char;
 
 /// Why the last [`try_run`] did not use the GTK host, for the eframe path's log line.
 static REASON: OnceLock<String> = OnceLock::new();
@@ -69,6 +73,34 @@ pub fn try_run() -> Outcome {
             return Outcome::Unavailable;
         }
     };
+    // A `cdylib` built before the app's current commit embeds an older copy of the whole
+    // app: running it silently undoes recent fixes (keys, input, the strip). Ask the
+    // library which build it is and refuse a mismatch; `cargo gui` builds both together.
+    // SAFETY: the symbol, when present, is our `extern "C" fn() -> *const c_char`
+    // (the GTK crate's `gscore_gtk_version`).
+    let version: libloading::Symbol<'_, VersionFn> = match unsafe { library.get(VERSION_POINT) } {
+        Ok(version) => version,
+        Err(_) => {
+            note(&format!(
+                "{} is too old to say which build it is; rebuild it with `cargo gui`",
+                path.display()
+            ));
+            return Outcome::Unavailable;
+        }
+    };
+    // SAFETY: the symbol returns a NUL-terminated static string, as `gscore_gtk_version`
+    // documents; a null pointer means the library has no usable version.
+    let built = unsafe {
+        let pointer = version();
+        (!pointer.is_null()).then(|| CStr::from_ptr(pointer).to_string_lossy().into_owned())
+    };
+    if let Err(why) = check_version(built.as_deref(), gscore_version::VERSION) {
+        note(&format!(
+            "{}: {why}; rebuild it with `cargo gui`",
+            path.display()
+        ));
+        return Outcome::Unavailable;
+    }
     // SAFETY: the symbol, when present, is our `extern "C" fn(c_int, *const *const
     // c_char) -> c_int` (the GTK crate's `gscore_gtk_run`).
     let run: libloading::Symbol<'_, RunFn> = match unsafe { library.get(ENTRY_POINT) } {
@@ -133,6 +165,19 @@ fn chosen_path() -> Option<PathBuf> {
     let explicit = std::env::var_os("GSCORE_GTK_LIB").map(PathBuf::from);
     let exe = std::env::current_exe().ok();
     resolve(explicit, exe.as_deref(), disabled())
+}
+
+/// Whether the host's build version matches this app's. A library without one is refused:
+/// it predates the check and may be from any commit.
+fn check_version(built: Option<&str>, app: &str) -> Result<(), String> {
+    let Some(built) = built else {
+        return Err("it does not report a build version".to_owned());
+    };
+    if built == app {
+        Ok(())
+    } else {
+        Err(format!("it was built for {built}, but this app is {app}"))
+    }
 }
 
 /// The pure part of [`chosen_path`], for tests: the explicit path (even when it is wrong,
@@ -230,6 +275,15 @@ mod tests {
             None
         );
         assert_eq!(resolve(None, None, false), None);
+    }
+
+    #[test]
+    fn a_host_library_from_another_build_is_refused() {
+        assert!(check_version(Some("v0.4.1-146-gabc"), "v0.4.1-146-gabc").is_ok());
+        let stale = check_version(Some("v0.4.1-140-gdef"), "v0.4.1-146-gabc").unwrap_err();
+        assert!(stale.contains("v0.4.1-140-gdef"), "{stale}");
+        assert!(stale.contains("v0.4.1-146-gabc"), "{stale}");
+        assert!(check_version(None, "v0.4.1-146-gabc").is_err());
     }
 
     #[test]

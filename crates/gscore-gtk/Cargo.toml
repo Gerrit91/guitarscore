@@ -15,6 +15,7 @@ crate-type = ["cdylib"]
 # build never pulls a GTK dependency in (docs/plan-gtk-video.md phase 3).
 [target.'cfg(target_os = "linux")'.dependencies]
 gscore-app = { path = "../gscore-app" }
+gscore-version = { path = "../gscore-version" }
 # GTK 4.12 is the oldest API this window uses (Ubuntu 24.04/GNOME). The crate builds
 # against the system GTK: a missing GTK fails the build here, the runtime fallback is the
 # library's absence (the loader never finds it).

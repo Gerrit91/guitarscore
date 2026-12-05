@@ -19,6 +19,20 @@ mod host;
 mod input;
 
 use std::ffi::{c_char, c_int};
+use std::sync::OnceLock;
+
+/// The build version this host library was compiled from, for the loader's staleness check
+/// (a host built before the app's current commit must not run the newer binary's app).
+#[unsafe(no_mangle)]
+pub extern "C" fn gscore_gtk_version() -> *const c_char {
+    static VERSION: OnceLock<Vec<u8>> = OnceLock::new();
+    let bytes = VERSION.get_or_init(|| {
+        let mut bytes = gscore_version::VERSION.as_bytes().to_vec();
+        bytes.push(0);
+        bytes
+    });
+    bytes.as_ptr().cast()
+}
 
 /// Runs the app in a GTK 4 window; 0 is done, 78 means "not usable, use eframe".
 ///

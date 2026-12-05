@@ -10,6 +10,8 @@ description = "Finds and loads the GTK host library (libgscore_gtk.so) beside th
 [dependencies]
 # Opening the GTK host's shared library (docs/plan-gtk-video.md, phase 3).
 libloading = "0.8"
+# The app's build version, to refuse a stale host library built for another commit.
+gscore-version = { path = "../gscore-version" }
 
 # UNSAFE EXCEPTION (project decision, 2026-12-05; docs/plan-gtk-video.md). `libloading` is
 # unsafe by nature; this crate is the small, safe wrapper, and the eframe window is the

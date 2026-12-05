@@ -2709,6 +2709,7 @@ dependencies = [
  "gdk4",
  "gdk4-x11",
  "gscore-app",
+ "gscore-version",
  "gtk4",
  "libloading 0.8.9",
  "log",
@@ -2719,6 +2720,7 @@ dependencies = [
 name = "gscore-gtk-loader"
 version = "0.4.0"
 dependencies = [
+ "gscore-version",
  "libloading 0.8.9",
 ]
 
