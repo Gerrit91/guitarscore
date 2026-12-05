@@ -336,7 +336,7 @@ pub(crate) fn window_title_bar(
 /// it, and no text field has the keyboard. The key is taken out of the input, so only that
 /// one window closes.
 pub(crate) fn escape_closes(ctx: &egui::Context, window_id: egui::Id) -> bool {
-    if ctx.egui_wants_keyboard_input()
+    if ctx.text_edit_focused()
         || egui::Popup::is_any_open(ctx)
         || ctx.memory(|memory| memory.top_modal_layer().is_some())
     {

@@ -287,7 +287,7 @@ impl GuitarScoreApp {
             view.chosen = None;
             return;
         }
-        if ctx.egui_wants_keyboard_input() || egui::Popup::is_any_open(ctx) {
+        if ctx.text_edit_focused() || egui::Popup::is_any_open(ctx) {
             return;
         }
         let mut taken = Vec::new();

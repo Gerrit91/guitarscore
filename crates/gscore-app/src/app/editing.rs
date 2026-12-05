@@ -85,7 +85,9 @@ impl GuitarScoreApp {
             || tab.is_some_and(|tab| tab.track_panel.tuning_open())
             || tab.is_some_and(|tab| tab.edit_palette.staff.is_open())
             || tab.is_some_and(|tab| tab.edit_palette.takes_keys())
-            || ctx.egui_wants_keyboard_input()
+            // Only a text field takes the score's keys (Space, digits, arrows). A focused
+            // button or slider must not: the keyboard belongs to the score first.
+            || ctx.text_edit_focused()
             || egui::Popup::is_any_open(ctx)
         {
             return;
@@ -835,7 +837,10 @@ impl GuitarScoreApp {
         if let Err(error) = self.playback.stop() {
             self.notice = Some(error);
         }
-        self.return_to_play_origin(self.settings.return_on_stop);
+        // In the alternative sync mode Stop stops the audio only; the score cursor is the
+        // user's and does not go back.
+        let back = self.settings.return_on_stop && !self.sync_mode_active();
+        self.return_to_play_origin(back);
     }
 
     /// Playing reached the song's end (without Loop, which plays it again): the cursor
@@ -1313,12 +1318,6 @@ impl GuitarScoreApp {
     /// cursor on the last played beat.
     pub fn play_pause(&mut self) {
         let already_playing = self.playback.state() == PlayState::Playing;
-        if already_playing && self.settings.return_on_stop {
-            // Going back to the start is asked for: Space stops as well (it is the key
-            // users stop with), instead of pausing where it is.
-            self.stop_playback();
-            return;
-        }
         if already_playing {
             self.follow_playback();
         }

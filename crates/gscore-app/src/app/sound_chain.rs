@@ -2890,7 +2890,7 @@ impl GuitarScoreApp {
         if pressed_outside {
             window.board_keys = false;
         }
-        if !window.board_keys || ctx.egui_wants_keyboard_input() || egui::Popup::is_any_open(ctx) {
+        if !window.board_keys || ctx.text_edit_focused() || egui::Popup::is_any_open(ctx) {
             return;
         }
         let mut taken = Vec::new();
