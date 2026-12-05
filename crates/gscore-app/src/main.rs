@@ -27,6 +27,14 @@ fn main() -> ExitCode {
         let code = gscore_plugin::serve(input, output);
         return ExitCode::from(u8::try_from(code).unwrap_or(1));
     }
+    // On Linux the GTK host is tried first: it draws the same app in a GTK 4 window (the
+    // future home of the video). A missing library, a missing display or GSCORE_NO_GTK=1
+    // leaves the eframe window below; the library runs the whole app itself, including
+    // the log, the command line and the settings.
+    #[cfg(target_os = "linux")]
+    if let gscore_gtk_loader::Outcome::Ran(code) = gscore_gtk_loader::try_run() {
+        return ExitCode::from(u8::try_from(code).unwrap_or(1));
+    }
     // The log and the panic hook first, so a bad command line and a failure before the
     // window opens are recorded too; the log file follows once the arguments are read.
     let logger = startup::install_logging();
@@ -34,6 +42,11 @@ fn main() -> ExitCode {
     let startup::CommandLine { file, automation } =
         startup::parse_command_line_or_exit(std::env::args_os().skip(1));
     startup::attach_logging(logger, file.as_deref());
+    // Why the GTK host was not used, in the log file a bug report can carry.
+    #[cfg(target_os = "linux")]
+    if let Some(reason) = gscore_gtk_loader::last_reason() {
+        log::info!(target: startup::LOG_TARGET, "using the eframe window: {reason}");
+    }
     // The automation channel (M26): a development tool, never in a release build, and
     // never listening unless asked for.
     let mut automation = match automation {

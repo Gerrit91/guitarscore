@@ -7,6 +7,7 @@
 
 mod cdp;
 mod cmd;
+mod gtk;
 mod layers;
 mod mac_app;
 mod runner;
@@ -104,6 +105,29 @@ enum Task {
         #[arg(value_name = "PATH")]
         paths: Vec<String>,
     },
+    /// (Linux) Build and run the app in the GTK host
+    ///
+    /// Builds `gscore-gtk` and the app, then runs the app in the GTK window. `--shot`
+    /// saves the window as a PNG and quits; `--headless` runs under a private headless
+    /// compositor (no window on the desktop); `--no-gtk` starts the eframe fallback.
+    /// Everything after `--` goes to the app.
+    Gtk {
+        /// Save the window as `OUT.png:SECONDS` and quit
+        #[arg(long, value_name = "OUT.png:SECONDS")]
+        shot: Option<String>,
+        /// Start the eframe fallback instead of the GTK host
+        #[arg(long)]
+        no_gtk: bool,
+        /// Run under a private headless compositor (no window on the desktop)
+        #[arg(long)]
+        headless: bool,
+        /// Build and run the release profile
+        #[arg(long)]
+        release: bool,
+        /// Arguments for the app (after `--`)
+        #[arg(last = true, value_name = "ARGS")]
+        args: Vec<String>,
+    },
     /// (macOS) Build the app for Apple Silicon and Intel as OUT/GuitarScore.app
     ///
     /// Builds the app for Apple Silicon and Intel and puts it together as
@@ -159,6 +183,33 @@ fn run(cli: Cli) -> TaskResult {
         Task::Tones { args } => tones::run(&root, &args),
         Task::Web { options } => web::run(&root, options),
         Task::Corpus { paths } => corpus(&root, &paths),
+        Task::Gtk {
+            shot,
+            no_gtk,
+            headless,
+            release,
+            args,
+        } => {
+            let mut options = Vec::new();
+            if let Some(shot) = shot {
+                options.push("--shot".to_owned());
+                options.push(shot);
+            }
+            if no_gtk {
+                options.push("--no-gtk".to_owned());
+            }
+            if headless {
+                options.push("--headless".to_owned());
+            }
+            if release {
+                options.push("--release".to_owned());
+            }
+            if !args.is_empty() {
+                options.push("--".to_owned());
+                options.extend(args);
+            }
+            gtk::run(&root, &options)
+        }
         Task::MacApp {
             out,
             version,

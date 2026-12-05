@@ -1,0 +1,741 @@
+//! The GTK 4 window: one GtkGLArea that egui draws into, the app's input and window
+//! commands, and the shared startup/shutdown.
+//!
+//! A template from `gtk-egui-area` 0.3.0 (MIT, ilya-zlobintsev; see `THIRD_PARTY.md`)
+//! fixed for egui 0.37, this app's window commands and the EGL loader. The eframe window
+//! stays the fallback when this library is missing or the app is started with
+//! `GSCORE_NO_GTK=1`.
+
+use std::cell::RefCell;
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use gtk4::prelude::*;
+use gtk4::{gdk, glib};
+
+use gscore_app::{GuitarScoreApp, startup};
+
+use crate::host::GtkHost;
+use crate::input;
+
+/// What the GTK signal handlers collect between frames.
+pub(crate) struct Input {
+    pub(crate) events: Vec<egui::Event>,
+    pub(crate) dropped: Vec<PathBuf>,
+    pub(crate) modifiers: egui::Modifiers,
+    pub(crate) pointer: Option<egui::Pos2>,
+    pub(crate) held: HashSet<u32>,
+    pub(crate) focused: bool,
+    /// The user asked the window to close; the app answers with Close or CancelClose.
+    pub(crate) close_requested: bool,
+    /// The app answered Close: let GTK's next close request destroy the window.
+    pub(crate) allow_close: bool,
+    pub(crate) cursor: Option<egui::CursorIcon>,
+}
+
+impl Default for Input {
+    fn default() -> Self {
+        Self {
+            events: Vec::new(),
+            dropped: Vec::new(),
+            modifiers: egui::Modifiers::NONE,
+            pointer: None,
+            held: HashSet::new(),
+            focused: true,
+            close_requested: false,
+            allow_close: false,
+            cursor: None,
+        }
+    }
+}
+
+/// The window's egui side: context, app, painter and the GL objects that must outlive it.
+struct AppState {
+    ctx: egui::Context,
+    app: Option<GuitarScoreApp>,
+    host: GtkHost,
+    painter: Option<egui_glow::Painter>,
+    /// The EGL library the GL function pointers point into.
+    egl: Option<libloading::Library>,
+    im: gtk4::IMMulticontext,
+    start: Instant,
+    max_texture_side: usize,
+    /// The earliest of the repaints egui asked for, so timeouts do not pile up.
+    next_repaint: Option<Instant>,
+    input: Rc<RefCell<Input>>,
+}
+
+/// A file dropped on the window.
+#[derive(Debug)]
+struct NativeFile {
+    path: PathBuf,
+}
+
+impl egui::DroppedFile for NativeFile {
+    fn path(&self) -> &Path {
+        &self.path
+    }
+
+    fn bytes(&self) -> Result<Vec<u8>, String> {
+        std::fs::read(&self.path).map_err(|error| error.to_string())
+    }
+}
+
+/// Runs the app in a GTK window; the process exits with the returned code.
+pub(crate) fn run() -> i32 {
+    // GTK first: without a display (or GTK 4 itself) the eframe window is still tried.
+    if gtk4::init().is_err() {
+        eprintln!("guitarscore: GTK 4 cannot open a display; using the eframe window");
+        return 78;
+    }
+    glib::set_prgname(Some("guitarscore"));
+
+    let logger = startup::install_logging();
+    let startup::CommandLine { file, automation } =
+        startup::parse_command_line_or_exit(std::env::args_os().skip(1));
+    startup::attach_logging(logger, file.as_deref());
+    let mut automation = match automation {
+        Some(asked) => match startup::Automation::start(asked) {
+            Ok(automation) => Some(automation),
+            Err(message) => {
+                eprintln!("guitarscore: {message}");
+                return 1;
+            }
+        },
+        None => None,
+    };
+    let automation_connection = automation
+        .as_ref()
+        .and_then(startup::Automation::connection_path)
+        .map(Path::to_path_buf);
+    let (settings_store, settings, problem) = startup::load_settings();
+    let startup = startup::Startup::new(file, settings_store, settings, problem);
+
+    let application = gtk4::Application::builder().build();
+    // `connect_activate` may run again (a second launch); the app is built once.
+    let startup = Rc::new(RefCell::new(Some(startup)));
+    let automation = Rc::new(RefCell::new(automation.take()));
+    let window = Rc::new(RefCell::new(None::<Rc<RefCell<AppState>>>));
+    application.connect_activate({
+        let window = window.clone();
+        move |application| {
+            if let Some(existing) = window.borrow().as_ref() {
+                existing.borrow().host.window().present();
+                return;
+            }
+            if let Some(state) = build(application, &startup, &automation) {
+                *window.borrow_mut() = Some(state);
+            }
+        }
+    });
+    // `run_with_args` keeps GTK out of our command line (clap already read it) and off
+    // the file names it would otherwise treat as files to open itself.
+    let code = application.run_with_args::<&str>(&[]);
+    if let Some(state) = window.borrow_mut().take()
+        && let Some(mut app) = state.borrow_mut().app.take()
+    {
+        app.shutdown();
+    }
+    startup::shutdown(automation_connection.as_deref());
+    i32::from(code.get())
+}
+
+/// Builds the window, the area, the app and every signal handler. Returns `None` when the
+/// app was already built (a second activation).
+fn build(
+    application: &gtk4::Application,
+    startup: &Rc<RefCell<Option<startup::Startup>>>,
+    automation: &Rc<RefCell<Option<startup::Automation>>>,
+) -> Option<Rc<RefCell<AppState>>> {
+    let window_state = startup.borrow().as_ref().and_then(|s| s.settings().window);
+
+    let window = gtk4::ApplicationWindow::builder()
+        .application(application)
+        .title("GuitarScore")
+        .default_width(1100)
+        .default_height(800)
+        .build();
+    // The app draws its own title bar (song title, window buttons) and no frame.
+    window.set_decorated(false);
+    window.set_size_request(400, 300);
+    let width = window_state.map_or(1100, |state| {
+        state.width.round().clamp(1.0, 100_000.0) as i32
+    });
+    let height = window_state.map_or(800, |state| {
+        state.height.round().clamp(1.0, 100_000.0) as i32
+    });
+    window.set_default_size(width, height);
+    window.set_icon_name(Some("guitarscore"));
+    gtk4::Window::set_default_icon_name("guitarscore");
+
+    let area = gtk4::GLArea::new();
+    area.set_hexpand(true);
+    area.set_vexpand(true);
+    area.set_focusable(true);
+    area.set_can_focus(true);
+    window.set_child(Some(&area));
+
+    let input = Rc::new(RefCell::new(Input::default()));
+
+    // The IM context gives us dead keys, compose sequences and candidate windows.
+    let im = gtk4::IMMulticontext::new();
+    im.set_client_widget(Some(&area));
+    im.set_use_preedit(true);
+    area.connect_notify_local(Some("has-focus"), {
+        let im = im.clone();
+        move |area, _property| {
+            if area.has_focus() {
+                im.focus_in();
+            } else {
+                im.focus_out();
+            }
+        }
+    });
+    im.connect_commit({
+        let input = input.clone();
+        move |_im, text| {
+            input
+                .borrow_mut()
+                .events
+                .push(egui::Event::Ime(egui::ImeEvent::Commit(text.to_string())));
+        }
+    });
+    im.connect_preedit_changed({
+        let input = input.clone();
+        move |im| {
+            let (text, _attributes, _cursor) = im.preedit_string();
+            input
+                .borrow_mut()
+                .events
+                .push(egui::Event::Ime(egui::ImeEvent::Preedit {
+                    text: text.to_string(),
+                    active_range_chars: None,
+                }));
+        }
+    });
+
+    let ctx = egui::Context::default();
+    let startup = startup.borrow_mut().take()?;
+    let mut app = startup.build(&ctx);
+    if let Some(automation) = automation.borrow_mut().take() {
+        automation.attach(&mut app);
+    }
+
+    let state = Rc::new(RefCell::new(AppState {
+        ctx: ctx.clone(),
+        app: Some(app),
+        host: GtkHost::new(window.clone()),
+        painter: None,
+        egl: None,
+        im: im.clone(),
+        start: Instant::now(),
+        max_texture_side: 2048,
+        next_repaint: None,
+        input: input.clone(),
+    }));
+
+    // Repaints egui asks for, from any thread: wake the main context, which owns the area.
+    set_wake_area(&area);
+    ctx.set_request_repaint_callback(|_info| {
+        glib::source::idle_add_once(wake_main_area);
+    });
+
+    area.connect_realize({
+        let state = state.clone();
+        move |area| realize(area, &state)
+    });
+    area.connect_unrealize({
+        let state = state.clone();
+        move |area| unrealize(area, &state)
+    });
+    area.connect_render({
+        let state = state.clone();
+        let window = window.clone();
+        move |area, _context| {
+            render(area, &window, &state);
+            glib::Propagation::Stop
+        }
+    });
+    area.connect_resize(|area, _width, _height| area.queue_render());
+    area.connect_notify_local(Some("scale-factor"), |area, _property| area.queue_render());
+
+    input::install_keys(&area, &input, &im, display_is_x11(&window));
+    input::install_pointer(&area, &input);
+    input::install_drops(&area, &input);
+    input::install_focus(&window, &input);
+
+    window.connect_close_request({
+        let state = state.clone();
+        let input = input.clone();
+        let area = area.clone();
+        move |window| {
+            if input.borrow().allow_close {
+                return glib::Propagation::Proceed;
+            }
+            input.borrow_mut().close_requested = true;
+            // The app answers at once, also while the window is minimized or hidden.
+            run_logic_only(&state, window, &input);
+            area.queue_render();
+            glib::Propagation::Stop
+        }
+    });
+
+    window.present();
+    area.grab_focus();
+    if window_state.is_some_and(|state| state.fullscreen) {
+        window.fullscreen();
+    } else if window_state.is_none_or(|state| state.maximized) {
+        window.maximize();
+    }
+
+    shot_mode(&window);
+    Some(state)
+}
+
+fn realize(area: &gtk4::GLArea, state: &Rc<RefCell<AppState>>) {
+    area.make_current();
+    if let Some(error) = area.error() {
+        eprintln!("guitarscore: the GL area failed: {error}");
+        return;
+    }
+    let loaded = match crate::egl::load() {
+        Ok(loaded) => loaded,
+        Err(error) => {
+            eprintln!("guitarscore: {error}");
+            return;
+        }
+    };
+    let max_texture_side = crate::egl::max_texture_side(&loaded.gl);
+    let gl = Arc::new(loaded.gl);
+    match egui_glow::Painter::new(gl, "", None, false) {
+        Ok(painter) => {
+            let mut state = state.borrow_mut();
+            state.painter = Some(painter);
+            state.egl = Some(loaded._library);
+            state.max_texture_side = max_texture_side;
+        }
+        Err(error) => eprintln!("guitarscore: the egui painter could not start: {error}"),
+    }
+}
+
+fn unrealize(_area: &gtk4::GLArea, state: &Rc<RefCell<AppState>>) {
+    let mut state = state.borrow_mut();
+    if let Some(mut painter) = state.painter.take() {
+        painter.destroy();
+    }
+    state.egl = None;
+}
+
+/// One egui frame into the GL area, then egui's output commands.
+fn render(area: &gtk4::GLArea, window: &gtk4::ApplicationWindow, state: &Rc<RefCell<AppState>>) {
+    if area.error().is_some() || state.borrow().painter.is_none() {
+        return;
+    }
+    let scale = area.scale_factor() as f32;
+    let size = egui::vec2(area.width() as f32, area.height() as f32);
+    if !(size.x > 0.0 && size.y > 0.0) {
+        return;
+    }
+    state.borrow_mut().next_repaint = None;
+
+    let (mut output, primitives, pixels_per_point) = {
+        let mut state_ref = state.borrow_mut();
+        let state = &mut *state_ref;
+        let Some(app) = state.app.as_mut() else {
+            return;
+        };
+        let host = &mut state.host;
+        let ctx = state.ctx.clone();
+        let mut raw = build_raw_input(
+            state.start,
+            state.max_texture_side,
+            window,
+            &state.input,
+            scale,
+            size,
+            true,
+        );
+        app.raw_input_hook(&ctx, &mut raw);
+        let mut output = ctx.run_ui(raw, |ui| {
+            // `logic` reads this pass's input (the close request, focus, keys), as eframe
+            // calls it inside the pass too.
+            app.logic(ui.ctx());
+            app.frame(ui, host);
+        });
+        let pixels_per_point = output.pixels_per_point;
+        let primitives = ctx.tessellate(std::mem::take(&mut output.shapes), pixels_per_point);
+        (output, primitives, pixels_per_point)
+    };
+
+    let pixels = [
+        (size.x * scale).round().clamp(1.0, 100_000.0) as u32,
+        (size.y * scale).round().clamp(1.0, 100_000.0) as u32,
+    ];
+    {
+        let mut state = state.borrow_mut();
+        let background = state
+            .ctx
+            .global_style()
+            .visuals
+            .panel_fill
+            .to_normalized_gamma_f32();
+        if let Some(painter) = state.painter.as_mut() {
+            painter.clear(pixels, background);
+            painter.paint_and_update_textures(
+                pixels,
+                pixels_per_point,
+                &primitives,
+                &mut output.textures_delta,
+            );
+        }
+    }
+    apply_platform_output(
+        &output.platform_output,
+        area,
+        window,
+        state,
+        pixels_per_point,
+    );
+    let commands = output
+        .viewport_output
+        .get(&egui::ViewportId::ROOT)
+        .map(|viewport| viewport.commands.clone())
+        .unwrap_or_default();
+    apply_viewport_commands(window, &state.borrow().input, &commands);
+    let delay = output
+        .viewport_output
+        .get(&egui::ViewportId::ROOT)
+        .map_or(Duration::from_secs(1), |viewport| viewport.repaint_delay);
+    schedule_repaint(area, state, delay);
+}
+
+/// Builds this frame's [`egui::RawInput`] from the window and the collected events.
+fn build_raw_input(
+    start: Instant,
+    max_texture_side: usize,
+    window: &gtk4::ApplicationWindow,
+    input: &Rc<RefCell<Input>>,
+    scale: f32,
+    size: egui::Vec2,
+    take_input: bool,
+) -> egui::RawInput {
+    let mut input = input.borrow_mut();
+    let (events, dropped) = if take_input {
+        (
+            std::mem::take(&mut input.events),
+            std::mem::take(&mut input.dropped)
+                .into_iter()
+                .map(|path| Arc::new(NativeFile { path }) as egui::DroppedFileHandle)
+                .collect(),
+        )
+    } else {
+        (Vec::new(), Vec::new())
+    };
+    let state = toplevel_state(window);
+    let mut viewport = egui::ViewportInfo {
+        native_pixels_per_point: Some(scale),
+        inner_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+        // GTK 4 does not tell a toplevel's position (Wayland never has one; on X11 it is
+        // not exposed by the Rust bindings). The size and the mode are still remembered.
+        outer_rect: None,
+        monitor_size: None,
+        minimized: Some(state.contains(gdk::ToplevelState::MINIMIZED)),
+        maximized: Some(state.contains(gdk::ToplevelState::MAXIMIZED)),
+        fullscreen: Some(state.contains(gdk::ToplevelState::FULLSCREEN)),
+        focused: Some(window.is_active()),
+        ..egui::ViewportInfo::default()
+    };
+    if input.close_requested {
+        viewport.events.push(egui::ViewportEvent::Close);
+    }
+    egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+        max_texture_side: Some(max_texture_side),
+        time: Some(start.elapsed().as_secs_f64()),
+        events,
+        dropped_files: dropped,
+        focused: window.is_active(),
+        viewports: std::iter::once((egui::ViewportId::ROOT, viewport)).collect(),
+        ..egui::RawInput::default()
+    }
+}
+
+/// Applies `PlatformOutput`: clipboard, links, the cursor and the IME cursor's place.
+fn apply_platform_output(
+    output: &egui::PlatformOutput,
+    area: &gtk4::GLArea,
+    window: &gtk4::ApplicationWindow,
+    state: &Rc<RefCell<AppState>>,
+    pixels_per_point: f32,
+) {
+    for command in &output.commands {
+        match command {
+            egui::OutputCommand::CopyText(text) => {
+                if !text.is_empty() {
+                    area.clipboard().set_text(text);
+                }
+            }
+            egui::OutputCommand::TextSelectionSettled(text) => {
+                if !text.is_empty() {
+                    area.primary_clipboard().set_text(text);
+                }
+            }
+            egui::OutputCommand::OpenUrl(open) => {
+                gtk4::UriLauncher::new(&open.url).launch(
+                    Some(window),
+                    gdk::gio::Cancellable::NONE,
+                    |_result| {},
+                );
+            }
+            _ => {}
+        }
+    }
+    let cursor = output.cursor_icon;
+    {
+        let input = state.borrow().input.clone();
+        let mut input = input.borrow_mut();
+        if input.cursor != Some(cursor) {
+            input.cursor = Some(cursor);
+            area.set_cursor_from_name(Some(input::cursor_name(cursor)));
+        }
+    }
+    if let Some(ime_output) = &output.ime {
+        let ime = state.borrow().im.clone();
+        let rect = ime_output.cursor_rect;
+        let x = (rect.min.x * pixels_per_point).round() as i32;
+        let y = (rect.min.y * pixels_per_point).round() as i32;
+        let width = ((rect.max.x - rect.min.x) * pixels_per_point).ceil() as i32;
+        let height = ((rect.max.y - rect.min.y) * pixels_per_point).ceil() as i32;
+        ime.set_cursor_location(&gdk::Rectangle::new(x, y, width, height));
+    }
+}
+
+/// Applies one frame's `ViewportCommand`s to the GTK window.
+fn apply_viewport_commands(
+    window: &gtk4::ApplicationWindow,
+    input: &Rc<RefCell<Input>>,
+    commands: &[egui::ViewportCommand],
+) {
+    for command in commands {
+        match command {
+            egui::ViewportCommand::Close => {
+                {
+                    let mut input = input.borrow_mut();
+                    input.close_requested = false;
+                    input.allow_close = true;
+                }
+                // Destroy from the main loop, not from inside the GL render.
+                let window = window.clone();
+                glib::source::idle_add_local_once(move || window.close());
+            }
+            egui::ViewportCommand::CancelClose => input.borrow_mut().close_requested = false,
+            egui::ViewportCommand::Title(title) => window.set_title(Some(title)),
+            egui::ViewportCommand::Fullscreen(on) => {
+                if *on {
+                    window.fullscreen();
+                } else {
+                    window.unfullscreen();
+                }
+            }
+            egui::ViewportCommand::Minimized(on) => {
+                if *on {
+                    window.minimize();
+                } else {
+                    window.present();
+                }
+            }
+            egui::ViewportCommand::Maximized(on) => {
+                if *on {
+                    window.maximize();
+                } else {
+                    window.unmaximize();
+                }
+            }
+            egui::ViewportCommand::Visible(on) => {
+                if *on {
+                    window.present();
+                } else {
+                    window.set_visible(false);
+                }
+            }
+            egui::ViewportCommand::Focus => window.present(),
+            egui::ViewportCommand::StartDrag => begin_move(window, input.borrow().pointer),
+            egui::ViewportCommand::BeginResize(direction) => {
+                begin_resize(window, *direction, input.borrow().pointer)
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Runs the app's `logic` without drawing (a close request while minimized or hidden).
+fn run_logic_only(
+    state: &Rc<RefCell<AppState>>,
+    window: &gtk4::ApplicationWindow,
+    input: &Rc<RefCell<Input>>,
+) {
+    let mut state = state.borrow_mut();
+    let state = &mut *state;
+    let Some(app) = state.app.as_mut() else {
+        return;
+    };
+    let ctx = state.ctx.clone();
+    let raw = build_raw_input(
+        state.start,
+        state.max_texture_side,
+        window,
+        input,
+        1.0,
+        egui::vec2(window.width().max(1) as f32, window.height().max(1) as f32),
+        false,
+    );
+    let output = ctx.run_logic(&raw, |ctx| app.logic(ctx));
+    let commands = output
+        .viewport_commands
+        .get(&egui::ViewportId::ROOT)
+        .cloned()
+        .unwrap_or_default();
+    apply_viewport_commands(window, input, &commands);
+}
+
+fn begin_move(window: &gtk4::ApplicationWindow, pointer: Option<egui::Pos2>) {
+    let Some(toplevel) = toplevel(window) else {
+        return;
+    };
+    let Some(device) = pointer_device(window) else {
+        return;
+    };
+    let (x, y) = pointer.map_or((0.0, 0.0), |p| (f64::from(p.x), f64::from(p.y)));
+    toplevel.begin_move(&device, 1, x, y, gdk::CURRENT_TIME);
+}
+
+fn begin_resize(
+    window: &gtk4::ApplicationWindow,
+    direction: egui::ResizeDirection,
+    pointer: Option<egui::Pos2>,
+) {
+    let Some(toplevel) = toplevel(window) else {
+        return;
+    };
+    let edge = match direction {
+        egui::ResizeDirection::North => gdk::SurfaceEdge::North,
+        egui::ResizeDirection::South => gdk::SurfaceEdge::South,
+        egui::ResizeDirection::East => gdk::SurfaceEdge::East,
+        egui::ResizeDirection::West => gdk::SurfaceEdge::West,
+        egui::ResizeDirection::NorthEast => gdk::SurfaceEdge::NorthEast,
+        egui::ResizeDirection::SouthEast => gdk::SurfaceEdge::SouthEast,
+        egui::ResizeDirection::NorthWest => gdk::SurfaceEdge::NorthWest,
+        egui::ResizeDirection::SouthWest => gdk::SurfaceEdge::SouthWest,
+    };
+    let device = pointer_device(window);
+    let (x, y) = pointer.map_or((0.0, 0.0), |p| (f64::from(p.x), f64::from(p.y)));
+    toplevel.begin_resize(edge, device.as_ref(), 1, x, y, gdk::CURRENT_TIME);
+}
+
+/// The primary pointer device of the window's seat (drag and resize commands).
+fn pointer_device(window: &gtk4::ApplicationWindow) -> Option<gdk::Device> {
+    let display = WidgetExt::display(window);
+    let seat = DisplayExt::default_seat(&display)?;
+    SeatExt::pointer(&seat)
+}
+
+/// Whether GTK runs on X11 (or XWayland), where keycodes are X11 keycodes and the window
+/// has an id plugin editors can be kept above.
+fn display_is_x11(window: &gtk4::ApplicationWindow) -> bool {
+    use glib::prelude::ObjectExt;
+    WidgetExt::display(window).type_().name() == "GdkX11Display"
+}
+
+fn toplevel(window: &gtk4::ApplicationWindow) -> Option<gdk::Toplevel> {
+    window
+        .surface()
+        .and_then(|surface| surface.dynamic_cast::<gdk::Toplevel>().ok())
+}
+
+fn toplevel_state(window: &gtk4::ApplicationWindow) -> gdk::ToplevelState {
+    toplevel(window).map_or_else(gdk::ToplevelState::empty, |toplevel| toplevel.state())
+}
+
+/// Schedules the next frame; timeouts that a newer, earlier one overtakes are cheap no-ops.
+fn schedule_repaint(area: &gtk4::GLArea, state: &Rc<RefCell<AppState>>, delay: Duration) {
+    let now = Instant::now();
+    let deadline = now.checked_add(delay).unwrap_or(now);
+    {
+        let mut state = state.borrow_mut();
+        if state.next_repaint.is_some_and(|next| next <= deadline) {
+            return;
+        }
+        state.next_repaint = Some(deadline);
+    }
+    let area = area.clone();
+    glib::timeout_add_local_once(delay, move || area.queue_render());
+}
+
+thread_local! {
+    /// The area the repaint callback wakes. Set on the main thread; the idle source the
+    /// callback adds runs there and looks it up (the callback itself must be `Send`).
+    static WAKE_AREA: RefCell<Option<glib::WeakRef<gtk4::GLArea>>> = const { RefCell::new(None) };
+}
+
+fn set_wake_area(area: &gtk4::GLArea) {
+    WAKE_AREA.with(|slot| *slot.borrow_mut() = Some(area.downgrade()));
+}
+
+fn wake_main_area() {
+    WAKE_AREA.with(|slot| {
+        if let Some(area) = slot.borrow().as_ref().and_then(glib::WeakRef::upgrade) {
+            area.queue_render();
+        }
+    });
+}
+
+/// `GSCORE_GTK_SHOT=OUT.png:SECONDS`: save the window as a PNG and quit (a check without a
+/// screen; see `cargo xtask gtk --shot`). Not used by the app itself.
+fn shot_mode(window: &gtk4::ApplicationWindow) {
+    let Ok(spec) = std::env::var("GSCORE_GTK_SHOT") else {
+        return;
+    };
+    let (out, seconds) = spec.rsplit_once(':').unwrap_or((spec.as_str(), "20"));
+    let out = out.to_owned();
+    let seconds = seconds.parse::<u64>().unwrap_or(20);
+    let started = Instant::now();
+    let tries = Rc::new(RefCell::new(0_u32));
+    glib::timeout_add_local(Duration::from_millis(500), {
+        let window = window.clone();
+        move || {
+            if started.elapsed().as_secs() < seconds {
+                return glib::ControlFlow::Continue;
+            }
+            let paintable = gtk4::WidgetPaintable::new(Some(&window));
+            let width = window.width();
+            let height = window.height();
+            let snapshot = gtk4::Snapshot::new();
+            paintable.snapshot(&snapshot, f64::from(width), f64::from(height));
+            let saved = match (snapshot.to_node(), window.renderer()) {
+                (Some(node), Some(renderer)) => {
+                    let texture = renderer.render_texture(&node, None);
+                    texture.save_to_png(&out).is_ok()
+                }
+                _ => false,
+            };
+            if !saved {
+                let mut tries = tries.borrow_mut();
+                if *tries < 20 {
+                    *tries += 1;
+                    return glib::ControlFlow::Continue;
+                }
+            }
+            log::info!(
+                target: startup::LOG_TARGET,
+                "GTK shot: {} ({})",
+                out,
+                if saved { "saved" } else { "failed" }
+            );
+            window.close();
+            glib::ControlFlow::Break
+        }
+    });
+}

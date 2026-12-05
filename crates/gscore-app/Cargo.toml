@@ -96,6 +96,10 @@ raw-window-handle = "0.6"
 # Development only: the app refuses `--control` in a release build.
 gscore-automation = { path = "../gscore-automation" }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# The GTK 4 host (`libgscore_gtk.so`) is tried first; a missing library starts eframe.
+gscore-gtk-loader = { path = "../gscore-gtk-loader" }
+
 # Browser APIs: the wasm entry point, dialogs, downloads and persistent storage.
 [target.'cfg(target_os = "macos")'.dependencies]
 # Quitting on macOS through `NSApplication terminate:`, not by closing the window, which

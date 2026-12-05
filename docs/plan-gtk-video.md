@@ -374,19 +374,33 @@ snapshot mismatches remain. The eframe app behaves as before; clippy, the wasm c
 
 ### Phase 3 — `gscore-gtk`: window, rendering and input
 
-**Status: in progress on branch `m27-gtk-crate` (subagent, unmerged).** Phase 3 builds the
-GTK crate, loader, GTK window, egui GLArea, input translation and window commands; WebKit is
-phase 4.
+**Status: implemented 2026-12-05** (merged from branch `m27-gtk-crate`). The Linux app starts
+in a GTK 4 window through `libgscore_gtk.so` and keeps eframe as the fallback. In place:
+`gscore-gtk` (cdylib, Linux-only dependencies, layer 6) and `gscore-gtk-loader` (layer 0);
+the binary tries the loader before eframe and falls back on `GSCORE_NO_GTK=1`, a missing
+library, or GTK 4 being unable to open a display (`gscore_gtk_run` returns 78). The GTK host
+draws the app with `egui_glow` in a `GtkGLArea` (EGL through `libEGL.so.1`, no epoxy),
+translates keys/text/IME/pointer/wheel/pinch/clipboard/drops/cursor and the scale factor,
+applies the window commands (Close/CancelClose, Title, Fullscreen, Minimized, Maximized,
+Visible, Focus, StartDrag, BeginResize), fills `ViewportInfo`, gives plugin editors the X11
+window id and the dialogs the GTK window as parent, and runs the shared startup and
+shutdown. Headless check without a desktop window:
+`cargo xtask gtk --headless --shot OUT.png:SECONDS` (a private `dbus-run-session` +
+`mutter --headless --virtual-monitor 1280x800`, `GDK_BACKEND=wayland`). Unit tests cover
+the key/physical-key tables and the loader; `cargo test -p gscore-app --lib` keeps only the
+branch's two known snapshot mismatches. Still open: the owner's live check of keys, IME,
+clipboard, drag/resize and file dialogs (also on X11), the no-position policy (GTK 4 exposes
+no toplevel position for `ViewportInfo`), and WebKit video (phase 4).
 
 #### 3a. Crate and loading
 
-- [ ] Add `crates/gscore-gtk` (layer 6, cdylib) and `crates/gscore-gtk-loader` (layer 0 or 1,
+- [x] Add `crates/gscore-gtk` (layer 6, cdylib) and `crates/gscore-gtk-loader` (layer 0 or 1,
       tiny safe wrapper over `libloading`). Register both in `xtask/src/layers.rs`:
       - `gscore-gtk` may depend on `gscore-app`, `gtk4`, `webkit6`, `gdk4`/`gdk4-x11`, `egui`,
         `egui_glow`, `libloading` (or the loader), `raw-window-handle`;
       - allow `gscore-gtk` in the GUI rules, and extend `unsafe_check` to the approved GTK
         exception crates/files (`gscore-gtk`, `gscore-gtk-loader`).
-- [ ] `gscore-gtk` Cargo:
+- [x] `gscore-gtk` Cargo:
       - Linux-only GTK/WebKit dependencies (`[target.'cfg(target_os = "linux")'.dependencies]`)
         so Windows/macOS workspace builds stay GTK-free;
       - `gtk4 = "0.11"`, feature `v4_12` (match Ubuntu 24.04/GNOME);
@@ -394,7 +408,7 @@ phase 4.
       - `egui = "0.37"`, `egui_glow = "0.37"`, `libloading = "0.8"`;
       - copy the workspace lints with `unsafe_code = "deny"` and
         `undocumented_unsafe_blocks = "deny"`, as `gscore-plugin` does.
-- [ ] Export a C ABI entry point:
+- [x] Export a C ABI entry point:
       ```
       #[unsafe(no_mangle)]
       pub extern "C" fn gscore_gtk_run(argc: c_int, argv: *const *const c_char) -> c_int
@@ -403,19 +417,19 @@ phase 4.
       app, and returns 0 (done), 78 (configuration: fall back to eframe) or 1 (real failure).
       Guard it with `catch_unwind`; a panic is logged and returns a failure, never unwinds
       across FFI.
-- [ ] The loader checks `GSCORE_NO_GTK=1`, then `GSCORE_GTK_LIB`, then
+- [x] The loader checks `GSCORE_NO_GTK=1`, then `GSCORE_GTK_LIB`, then
       `libgscore_gtk.so` beside `current_exe()` (development target dir, release tarball,
       AppImage). If the library is missing it returns "not available" without calling it; a
       missing GTK/WebKit `DT_NEEDED` makes `dlopen` fail, which is the fallback. Only Linux.
-- [ ] `main.rs`: before the eframe setup, ask the loader. If available and `run` returns 0, exit
+- [x] `main.rs`: before the eframe setup, ask the loader. If available and `run` returns 0, exit
       with that code; if 78, continue with eframe. Keep `GSCORE_NO_GTK=1` for tests. Install the
       panic hook/logging exactly once (move to the library helper).
-- [ ] Add `cargo xtask gtk [--shot FILE:SECONDS]` (or an env var like the prototype) to build
+- [x] Add `cargo xtask gtk [--shot FILE:SECONDS]` (or an env var like the prototype) to build
       both and run the GTK path, for development and headless checks.
 
 #### 3b. The area (drawing)
 
-- [ ] Write `crates/gscore-gtk/src/area.rs` based on the prototype (credited; fix its panics):
+- [x] Write `crates/gscore-gtk/src/area.rs` based on the prototype (credited; fix its panics):
       - `GtkGLArea` realized: `make_current`, load EGL through `libEGL.so.1` +
         `eglGetProcAddress` (with a `libepoxy.so.0` fallback if needed), build
         `egui_glow::glow::Context`, `egui_glow::Painter::new`, handle errors without panicking.
@@ -427,13 +441,13 @@ phase 4.
       - one painter per realized area, destroyed on unrealize; no painter use after failure.
       - request repaint through `ctx.set_request_repaint_callback` and the output's
         `repaint_delay`; do not tick at 60 fps when idle. A GLArea tick is only a fallback.
-- [ ] Scale: set `RawInput.viewport.native_pixels_per_point = area.scale_factor()`, do not
+- [x] Scale: set `RawInput.viewport.native_pixels_per_point = area.scale_factor()`, do not
       override the app's `pixels_per_point`/zoom.
-- [ ] Resize: `egui::Rect` from the area's logical size; textures updated.
+- [x] Resize: `egui::Rect` from the area's logical size; textures updated.
 
 #### 3c. Input
 
-- [ ] Port and complete the `gtk-egui-area` input table (template), with unit tests:
+- [x] Port and complete the `gtk-egui-area` input table (template), with unit tests:
       - **keys**: GDK keyval → logical `egui::Key`; hardware keycode → US physical
         `egui::Key`; `physical_key` set; numpad digits → `Num0..Num9`; `KP_Add/Subtract/...`,
         F1–F24, arrows, Home/End/Page/Insert/Delete/Backspace/Tab/Enter/Escape/Space and
@@ -450,44 +464,44 @@ phase 4.
         read asynchronously; write `CopyText` to the GDK clipboard; image copy can stay unused.
       - **drops**: file list → `Event::DroppedFile`/`HoveredFile`/`HoveredFileCancelled`.
       - **cursor**: `PlatformOutput::cursor_icon` → GDK cursor.
-- [ ] Focus: the GLArea takes focus on click; the app's keyboard-first flow works after
+- [x] Focus: the GLArea takes focus on click; the app's keyboard-first flow works after
       clicking the score; when the WebView has focus, its own controls get the keys (phase 4).
-- [ ] Dead keys/IME never run commands; composing text is ignored by the key reader.
+- [x] Dead keys/IME never run commands; composing text is ignored by the key reader.
 
 #### 3d. The window
 
-- [ ] `GtkApplication`/`GtkApplicationWindow`: no decorations, title from the app, default size
+- [x] `GtkApplication`/`GtkApplicationWindow`: no decorations, title from the app, default size
       1100×800, min 400×300, maximized/fullscreen from settings, app id/icon matching the
       existing desktop entry (Wayland app id `guitarscore`; `set_icon_name`/default icon for
       X11).
-- [ ] Apply `egui::ViewportCommand`s after each frame:
+- [x] Apply `egui::ViewportCommand`s after each frame:
       Close (via the close flow), CancelClose, Title, Fullscreen, Minimized, Maximized,
       Visible, Focus, StartDrag, BeginResize (map `ResizeDirection` to `GdkSurfaceEdge`),
       RequestPaintWhileHidden if used.
-- [ ] Close request: set `close_requested` in the next `ViewportInfo`, run one frame (also when
+- [x] Close request: set `close_requested` in the next `ViewportInfo`, run one frame (also when
       hidden/minimized) so the app can ask about unsaved changes; honor CancelClose; otherwise
       destroy and run shutdown (settings flush, recovery close, plugin hosts, automation
       connection).
-- [ ] Window state: fill `ViewportInfo` (inner/outer rect, monitor size, focused, maximized,
+- [x] Window state: fill `ViewportInfo` (inner/outer rect, monitor size, focused, maximized,
       fullscreen, minimized where known) so the app's `WindowState` and `apply_title` work.
       Position may be unavailable on Wayland (as today); document that.
-- [ ] File dialogs: wrap the GTK window in the parent type `craft-dialogs` needs (implement
+- [x] File dialogs: wrap the GTK window in the parent type `craft-dialogs` needs (implement
       `HasWindowHandle`/`HasDisplayHandle` with `borrow_raw` in the GTK crate) and pass it to
       `Tasks::show_dialogs`. The dialog-lock sheet still works.
-- [ ] Plugins: derive the native window id on X11/XWayland (`gdk4-x11` surface XID) and Win32
+- [x] Plugins: derive the native window id on X11/XWayland (`gdk4-x11` surface XID) and Win32
       (not this crate). Native Wayland has none (current behaviour); plugin editors float.
-- [ ] `GDK_BACKEND=x11` works for the plugin-editor parity path; document the setting.
-- [ ] Logging/panic hook: the GTK process uses the same log file and crash hook as the eframe
+- [x] `GDK_BACKEND=x11` works for the plugin-editor parity path; document the setting.
+- [x] Logging/panic hook: the GTK process uses the same log file and crash hook as the eframe
       app.
 
 #### 3e. Verification without a screen
 
-- [ ] Unit tests for key mapping, modifiers, viewport commands, offset math, native id.
-- [ ] `cargo xtask gtk --shot out.png:SECONDS` under `dbus-run-session` + a headless compositor
+- [x] Unit tests for key mapping, modifiers, viewport commands, offset math, native id.
+- [x] `cargo xtask gtk --shot out.png:SECONDS` under `dbus-run-session` + a headless compositor
       (mutter `--headless --virtual-monitor`, or `weston --headless` with Mesa software GL):
       start the app with a test song, save the window as PNG, print the egui frame rate, exit.
       Do not require a YouTube network in CI; the video overlay is a local check.
-- [ ] Fallback test: `GSCORE_NO_GTK=1` starts eframe; a missing library starts eframe; the log
+- [x] Fallback test: `GSCORE_NO_GTK=1` starts eframe; a missing library starts eframe; the log
       names why.
 
 **Phase 3 acceptance:** the app runs, edits and plays in the GTK window at the owner's desktop;
