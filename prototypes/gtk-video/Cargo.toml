@@ -1,0 +1,17 @@
+# Prototype (m27-gtk-video): egui drawn inside a GTK 4 window, with WebKitGTK 6.0's view
+# laid over egui's "Video" window. Not part of the workspace: it only judges whether the
+# video feels like the browser's. Run: cargo run --release (needs GTK 4, WebKitGTK 6.0).
+[package]
+name = "gtk-video-prototype"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+gtk4 = { version = "0.11", features = ["v4_12"] }
+webkit6 = "0.6"
+libloading = "0.8"
+egui = { version = "0.37", features = ["default_fonts"] }
+egui_glow = "0.37"
