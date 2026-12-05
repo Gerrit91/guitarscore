@@ -499,6 +499,16 @@ const GDK_KP_SUBTRACT: u32 = 0xffad;
 const GDK_KP_DECIMAL: u32 = 0xffae;
 const GDK_KP_DIVIDE: u32 = 0xffaf;
 const GDK_KP_0: u32 = 0xffb0;
+/// The zoom factor since the previous pinch update, from GTK's cumulative scale.
+fn pinch_delta(previous: &Cell<f64>, scale: f64) -> Option<f32> {
+    if !scale.is_finite() || scale <= 0.0 {
+        return None;
+    }
+    let delta = scale / previous.get().max(f64::EPSILON);
+    previous.set(scale);
+    ((delta - 1.0).abs() > f64::EPSILON).then_some(delta as f32)
+}
+
 #[cfg(test)]
 const GDK_KP_7: u32 = 0xffb7;
 const GDK_KP_9: u32 = 0xffb9;
@@ -770,6 +780,17 @@ mod tests {
         assert_eq!(frames.get(), 1);
         input.push_dropped(std::path::PathBuf::from("/tmp/song.gp"));
         assert_eq!(frames.get(), 2);
+    }
+
+    #[test]
+    fn pinch_scale_becomes_a_per_frame_factor() {
+        let previous = Cell::new(1.0_f64);
+        assert_eq!(pinch_delta(&previous, 1.2), Some(1.2));
+        let next = pinch_delta(&previous, 1.4).expect("1.4 / 1.2 is a change");
+        assert!((next - 1.4 / 1.2).abs() < 1e-6, "{next}");
+        // The same cumulative scale again is not another zoom step.
+        assert_eq!(pinch_delta(&previous, 1.4), None);
+        assert_eq!(pinch_delta(&previous, 0.0), None);
     }
 
     #[test]
