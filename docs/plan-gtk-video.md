@@ -314,13 +314,14 @@ does not depend on eframe's window.
       player; GTK sets the WebKit player.
 - [ ] Extract startup from `main.rs` into `gscore-app` so both the eframe binary and the GTK
       library can use it:
-      - `pub fn parse_command_line(args) -> Result<CommandLine, String>`;
-      - `pub fn prepare(ctx: &egui::Context, options) -> Result<GuitarScoreApp, String>`:
-        settings, keymap, recovery, audio/SoundFont/MIDI, desktop entry, file association,
-        automation attach, initial notice;
-      - `pub fn shutdown(app)` for the plugin hosts/automation connection/settings flush.
-      Move `logging` out of `main.rs` into the library (`pub mod logging` or
-      `desktop::logging`).
+      - `startup::parse_command_line` (moved `CommandLine` and its tests);
+      - `startup::Startup` (`new`, `settings`, `build(ctx)`): settings, keymap, recovery,
+        audio/SoundFont/MIDI, desktop entry, file association, automation attach, notices;
+      - `startup::shutdown(automation_connection)` for the plugin hosts/automation
+        connection/settings flush, beside `GuitarScoreApp::shutdown`.
+      Move `logging` out of `main.rs` into the library (`pub mod logging`).
+      *(Implemented 2026-12-05 as `startup.rs`; the public names are `Startup`,
+      `parse_command_line`, `install_logging`, `attach_logging`, `load_settings`, `shutdown`.)*
 - [ ] Optional, if the library size matters: make `eframe` an optional feature of
       `gscore-app` (default on) so `gscore-gtk` can depend on `gscore-app` without winit/wgpu.
       This needs `about.rs`'s `eframe::icon_data` replaced (a tiny PNG decoder or no icon in the

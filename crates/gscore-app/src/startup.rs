@@ -10,6 +10,8 @@
 
 use std::path::{Path, PathBuf};
 
+use clap::Parser;
+
 use crate::{GuitarScoreApp, Settings, SettingsStore};
 
 /// The log target of `main`'s records: the binary is `guitarscore`, which the default
@@ -33,106 +35,92 @@ pub struct AutomationAsked {
     connection_file: Option<PathBuf>,
 }
 
+// The command line clap reads; [`CommandLine`] is built from it.
+//
+// `--control` takes an optional address. A word after it that is not an address stays the
+// file to open (as before); the value is therefore parsed here rather than by clap.
+#[derive(Debug, Parser)]
+#[command(
+    name = "guitarscore",
+    version = gscore_version::VERSION,
+    about = "GuitarScore: a guitar tablature editor",
+    after_help = "The automation channel is a development tool; release builds do not listen."
+)]
+struct CliArgs {
+    /// The Guitar Pro file to open
+    #[arg(value_name = "FILE")]
+    file: Option<PathBuf>,
+    /// Start the automation channel (development builds only), optionally at ADDR
+    #[arg(long, value_name = "ADDR", num_args = 0..=1, default_missing_value = "")]
+    control: Option<String>,
+    /// The automation channel's token
+    #[arg(long, value_name = "TOKEN", requires = "control")]
+    control_token: Option<String>,
+    /// Where to write the automation connection file
+    #[arg(long, value_name = "FILE", requires = "control")]
+    control_file: Option<PathBuf>,
+}
+
 /// Parses the arguments after the program name.
 pub fn parse_command_line(
     args: impl Iterator<Item = std::ffi::OsString>,
 ) -> Result<CommandLine, String> {
-    CommandLine::parse(args)
+    let cli = CliArgs::try_parse_from(program_and(args)).map_err(|error| error.to_string())?;
+    CommandLine::from_cli(cli)
+}
+
+/// Parses the arguments after the program name and exits as clap asks: 0 after `--help` or
+/// `--version`, 2 after a bad argument or a value that needs one.
+pub fn parse_command_line_or_exit(args: impl Iterator<Item = std::ffi::OsString>) -> CommandLine {
+    let cli = match CliArgs::try_parse_from(program_and(args)) {
+        Ok(cli) => cli,
+        Err(error) => error.exit(),
+    };
+    match CommandLine::from_cli(cli) {
+        Ok(parsed) => parsed,
+        Err(message) => {
+            eprintln!("guitarscore: {message}");
+            std::process::exit(2);
+        }
+    }
+}
+
+fn program_and(
+    args: impl Iterator<Item = std::ffi::OsString>,
+) -> impl Iterator<Item = std::ffi::OsString> {
+    std::iter::once(std::ffi::OsString::from("guitarscore")).chain(args)
 }
 
 impl CommandLine {
-    fn parse(args: impl Iterator<Item = std::ffi::OsString>) -> Result<Self, String> {
-        let mut parsed = CommandLine::default();
-        let mut automation = AutomationAsked::default();
-        let mut control = false;
-        let mut args = args.peekable();
-        while let Some(arg) = args.next() {
-            let text = arg.to_string_lossy();
-            if text == "--" {
-                for file in args.by_ref() {
-                    if parsed.file.is_some() {
-                        return Err(format!("unexpected argument {}", file.to_string_lossy()));
-                    }
-                    parsed.file = Some(PathBuf::from(file));
-                }
-                break;
+    fn from_cli(cli: CliArgs) -> Result<Self, String> {
+        let CliArgs {
+            mut file,
+            control,
+            control_token,
+            control_file,
+        } = cli;
+        let mut address = control;
+        // `--control song.gp`: a non-address after `--control` is the file, as before.
+        if let Some(value) = address.as_deref()
+            && !value.is_empty()
+            && value.parse::<std::net::SocketAddr>().is_err()
+        {
+            if file.is_some() {
+                return Err("--control needs an address such as 127.0.0.1:4317".to_owned());
             }
-            let (flag, inline) = match text.split_once('=') {
-                Some((flag, value)) if flag.starts_with("--") => (flag, Some(value.to_owned())),
-                _ => (text.as_ref(), None),
-            };
-            match flag {
-                "--control" => {
-                    control = true;
-                    automation.addr = inline.clone();
-                    // `--control ADDR` is accepted when the next word is an address (a
-                    // file name after it stays a file name).
-                    if automation.addr.is_none()
-                        && let Some(next) = args.peek()
-                    {
-                        let next = next.to_string_lossy();
-                        if next.parse::<std::net::SocketAddr>().is_ok() {
-                            automation.addr = Some(next.into_owned());
-                            let _ = args.next();
-                        }
-                    }
-                }
-                "--control-token" => {
-                    automation.token = Some(Self::value_of(
-                        &mut args,
-                        inline.as_deref(),
-                        "--control-token",
-                    )?);
-                }
-                "--control-file" => {
-                    automation.connection_file = Some(PathBuf::from(Self::value_of(
-                        &mut args,
-                        inline.as_deref(),
-                        "--control-file",
-                    )?));
-                }
-                "--help" | "-h" => {
-                    return Err(
-                        "usage: guitarscore [FILE]\n       \
-                         guitarscore --control [ADDR] [--control-token TOKEN] [--control-file FILE]\n"
-                            .to_owned(),
-                    );
-                }
-                other if other.starts_with('-') => {
-                    return Err(format!("unknown option {other}"));
-                }
-                _ => {
-                    if parsed.file.is_none() {
-                        parsed.file = Some(PathBuf::from(arg));
-                    } else {
-                        return Err(format!("unexpected argument {text}"));
-                    }
-                }
-            }
+            file = Some(PathBuf::from(value));
+            // `--control` itself was given: the default address.
+            address = Some(String::new());
         }
-        if control {
-            parsed.automation = Some(automation);
-        } else if automation.token.is_some() || automation.connection_file.is_some() {
+        if address.is_none() && (control_token.is_some() || control_file.is_some()) {
             return Err("--control-token and --control-file need --control".to_owned());
         }
-        Ok(parsed)
-    }
-
-    /// A flag's value: `--flag=value` or the next argument.
-    fn value_of(
-        args: &mut std::iter::Peekable<impl Iterator<Item = std::ffi::OsString>>,
-        inline: Option<&str>,
-        name: &str,
-    ) -> Result<String, String> {
-        if let Some(value) = inline {
-            return Ok(value.to_owned());
-        }
-        match args.next() {
-            Some(value) if !value.to_string_lossy().starts_with('-') => {
-                Ok(value.to_string_lossy().into_owned())
-            }
-            _ => Err(format!("{name} needs a value")),
-        }
+        let automation = address.map(|addr| AutomationAsked {
+            addr: (!addr.is_empty()).then_some(addr),
+            token: control_token,
+            connection_file: control_file,
+        });
+        Ok(CommandLine { file, automation })
     }
 }
 

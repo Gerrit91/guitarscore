@@ -30,14 +30,9 @@ fn main() -> ExitCode {
     // The log and the panic hook first, so a bad command line and a failure before the
     // window opens are recorded too; the log file follows once the arguments are read.
     let logger = startup::install_logging();
+    // clap prints help, version and bad arguments itself (0 or 2) and exits there.
     let startup::CommandLine { file, automation } =
-        match startup::parse_command_line(std::env::args_os().skip(1)) {
-            Ok(options) => options,
-            Err(message) => {
-                eprintln!("guitarscore: {message}");
-                return ExitCode::from(2);
-            }
-        };
+        startup::parse_command_line_or_exit(std::env::args_os().skip(1));
     startup::attach_logging(logger, file.as_deref());
     // The automation channel (M26): a development tool, never in a release build, and
     // never listening unless asked for.

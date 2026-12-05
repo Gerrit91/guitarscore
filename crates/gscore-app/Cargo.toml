@@ -66,6 +66,9 @@ toml_edit = { version = "0.25", features = ["serde"] }
 
 # Native file dialogs (XDG desktop portal on Linux, no GTK).
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# The app's command line (`guitarscore [FILE] [--control ...]`), the same clap gscore-cli
+# uses. Native only: the browser starts from the page.
+clap = { version = "4.6.7", features = ["derive"] }
 # The extra music fonts on the desktop only (the browser download stays small).
 gscore-layout = { path = "../gscore-layout", features = ["extra-music-fonts"] }
 # Native file dialogs (M26): queued and shown at the end of the frame on the main thread

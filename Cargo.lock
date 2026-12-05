@@ -2356,6 +2356,7 @@ dependencies = [
 name = "gscore-app"
 version = "0.4.0"
 dependencies = [
+ "clap",
  "craft-atomic",
  "craft-dialogs",
  "craft-platform",
