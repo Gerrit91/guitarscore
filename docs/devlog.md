@@ -9616,3 +9616,44 @@ still read, played and written back as it was.
   mismatches (`desktop_menu_question`, `update_available`) remain. `test_media_strip`'s
   snapshot changed with the new controls and waits for the owner; clippy, wasm check and
   `cargo xtask layers` are green. Phase 3 (`gscore-gtk`) is next.
+
+## 2026-12-05 — M27 phase 3: the app runs in a GTK 4 window (eframe fallback kept)
+
+- **Crates.** `gscore-gtk` (cdylib, Linux-only `gtk4`/`gdk4`/`gdk4-x11` 0.11 + `egui_glow`
+  0.37 + `libloading`) and `gscore-gtk-loader` (safe wrapper over `libloading`). Registered
+  in `xtask/src/layers.rs` (layers 6 and 0), in the restricted-dependency table, and in the
+  approved unsafe exception (`unsafe_code = "deny"`, `undocumented_unsafe_blocks = "deny"`;
+  files: the loader, `gscore-gtk`'s `lib.rs`/`egl.rs`/`host.rs`).
+- **Startup/fallback.** `main.rs` asks the loader first on Linux; `gscore_gtk_run` returns 0
+  (done), 78 (GTK cannot open a display; eframe) or 1 (failure), never unwinds. The loader
+  looks at `GSCORE_GTK_LIB`, else `libgscore_gtk.so` beside the executable; `GSCORE_NO_GTK=1`
+  skips it. The eframe log names why the GTK host was not used. Panics in the library are
+  caught at the C ABI and logged to the same log file.
+- **Host.** Borderless `GtkApplicationWindow` (own title bar, 1100x800, min 400x300,
+  maximized/fullscreen from settings, `guitarscore` icon/prgname), one `GtkGLArea` with
+  `egui_glow` (EGL via `eglGetProcAddress`, painter created on realize and destroyed on
+  unrealize), `RawInput` with monitor scale, time and `ViewportInfo`, `app.raw_input_hook` →
+  `app.logic` → `app.frame(ui, host)`, tessellation and painting, repaint through
+  `set_request_repaint_callback` plus the output's `repaint_delay`. Input: keyval→logical and
+  keycode→US-physical tables (numpad, F1–F24), text with AltGr, repeat, `GtkIMContext`
+  preedit/commit, pointer/click/wheel/pinch, `ModifiersChanged`, clipboard Copy/Cut/Paste,
+  OpenUrl, cursor icons, file drops and focus. Window commands: Close/CancelClose (the app's
+  close flow runs even while hidden), Title, Fullscreen, Minimized, Maximized, Visible,
+  Focus, StartDrag and BeginResize. `DesktopHost` gives the X11 XID (Wayland: none) and
+  parents dialogs to the GTK window. Shutdown runs `GuitarScoreApp::shutdown` and
+  `startup::shutdown` (plugin hosts, automation connection).
+- **Checks.** New unit tests: 5 input-table tests and 4 loader tests. `cargo fmt`, clippy
+  (`-D warnings`) for the two crates, `cargo test -p gscore-gtk -p gscore-gtk-loader`,
+  `cargo test -p gscore-app --lib` (397 passed; only `desktop_menu_question` and
+  `update_available` snapshots differ, as before), the wasm `gscore-app` check and
+  `cargo xtask layers` are green. A headless render (private `dbus-run-session` +
+  `mutter --headless --virtual-monitor 1280x800`, `GDK_BACKEND=wayland`,
+  `cargo xtask gtk --headless --shot out.png:2`) saved a 1280x800 PNG of the real empty
+  workspace and exited 0. Fallback: `GSCORE_NO_GTK=1` and a wrong `GSCORE_GTK_LIB` both
+  logged the reason and started eframe. The headless checks opened no window on any
+  desktop; two earlier exploratory runs before the owner asked for isolated displays did
+  briefly use the session display.
+- **Open.** The owner's live feel/input check (QWERTZ/AZERTY, numpad, IME, clipboard,
+  drag/resize, file dialogs) and an X11 run; GTK 4 exposes no toplevel position, so
+  `outer_rect` stays `None` (size/mode still remembered); Wayland plugin editors float as
+  before; WebKit video is phase 4.

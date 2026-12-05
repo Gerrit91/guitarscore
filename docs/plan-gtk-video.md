@@ -335,6 +335,24 @@ exactly as before; `cargo xtask ci` green.
 
 ### Phase 3 — `gscore-gtk`: window, rendering and input
 
+**Status: implemented 2026-12-05** (branch `m27-gtk-crate`). The Linux app starts in a
+GTK 4 window through `libgscore_gtk.so` and keeps eframe as the fallback. In place:
+`gscore-gtk` (cdylib, Linux-only dependencies, layer 6) and `gscore-gtk-loader` (layer 0);
+the binary tries the loader before eframe and falls back on `GSCORE_NO_GTK=1`, a missing
+library, or GTK 4 being unable to open a display (`gscore_gtk_run` returns 78). The GTK host
+draws the app with `egui_glow` in a `GtkGLArea` (EGL through `libEGL.so.1`, no epoxy),
+translates keys/text/IME/pointer/wheel/pinch/clipboard/drops/cursor and the scale factor,
+applies the window commands (Close/CancelClose, Title, Fullscreen, Minimized, Maximized,
+Visible, Focus, StartDrag, BeginResize), fills `ViewportInfo`, gives plugin editors the X11
+window id and the dialogs the GTK window as parent, and runs the shared startup and
+shutdown. Headless check without a desktop window:
+`cargo xtask gtk --headless --shot OUT.png:SECONDS` (a private `dbus-run-session` +
+`mutter --headless --virtual-monitor 1280x800`, `GDK_BACKEND=wayland`). Unit tests cover
+the key/physical-key tables and the loader; `cargo test -p gscore-app --lib` keeps only the
+branch's two known snapshot mismatches. Still open: the owner's live check of keys, IME,
+clipboard, drag/resize and file dialogs (also on X11), the no-position policy (GTK 4 exposes
+no toplevel position for `ViewportInfo`), and WebKit video (phase 4).
+
 #### 3a. Crate and loading
 
 - [ ] Add `crates/gscore-gtk` (layer 6, cdylib) and `crates/gscore-gtk-loader` (layer 0 or 1,

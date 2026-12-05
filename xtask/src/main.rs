@@ -2,6 +2,7 @@
 
 mod cdp;
 mod cmd;
+mod gtk;
 mod layers;
 mod mac_app;
 mod runner;
@@ -42,6 +43,11 @@ Tasks:
   corpus [PATH...]      Save the GP7 files in testdata/ and corpus/ (or PATH) again and
                         fail if a save loses something that has no verdict yet
                         (`gscore-cli audit`; the verdicts are in gscore-io's audit)
+  gtk [--shot OUT.png:SECONDS] [--no-gtk] [--headless] [--release] [-- ARGS...]
+                        (Linux) Build the GTK host and the app, then run the app in GTK;
+                        --shot saves the window as a PNG and quits, --headless runs under
+                        a private headless compositor (no window on the desktop), --no-gtk
+                        starts the eframe fallback, --release uses the release profile
   mac-app OUT [--version V] [--soundfont FILE]
                         (macOS) Build for Apple Silicon and Intel and put the app
                         together as OUT/GuitarScore.app, signed ad hoc";
@@ -73,6 +79,7 @@ fn run(args: &[String]) -> TaskResult {
         "tones" => tones::run(&root, rest),
         "web" => web::run(&root, rest),
         "corpus" => corpus(&root, rest),
+        "gtk" => gtk::run(&root, rest),
         "mac-app" => mac_app::run(&root, rest),
         "help" | "--help" | "-h" => {
             println!("{USAGE}");
