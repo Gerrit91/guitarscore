@@ -102,6 +102,8 @@ pub(crate) enum AudioSource {
     Auto,
     /// The local or embedded recording (the video is silent).
     Recording,
+    /// The recording and the song's own tracks together (the video is silent).
+    Both,
     /// The YouTube video (the recording and the song are silent).
     Video,
     /// The song's synthesized tracks (the recording and the video are silent).
@@ -118,6 +120,8 @@ impl AudioSource {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Heard {
     Recording,
+    /// The recording and the song's own tracks together.
+    Both,
     Video,
     Song,
 }
@@ -267,7 +271,9 @@ pub(crate) fn shareable(json: Option<String>) -> Option<String> {
     if state.video.is_none() && state.points.is_empty() {
         return None;
     }
-    let hear = if state.source.is_some() && state.hear == AudioSource::Recording {
+    let hear = if state.source.is_some()
+        && matches!(state.hear, AudioSource::Recording | AudioSource::Both)
+    {
         // The recording does not travel; let the video be heard instead.
         AudioSource::Auto
     } else {
@@ -354,10 +360,11 @@ impl MediaState {
         match self.hear {
             AudioSource::Auto => automatic,
             AudioSource::Recording if recording => Heard::Recording,
+            AudioSource::Both if recording => Heard::Both,
             AudioSource::Video if video => Heard::Video,
             AudioSource::Song => Heard::Song,
             // The chosen source is not there: hear what is.
-            AudioSource::Recording | AudioSource::Video => automatic,
+            AudioSource::Recording | AudioSource::Both | AudioSource::Video => automatic,
         }
     }
 
@@ -573,6 +580,10 @@ mod tests {
             Heard::Recording
         );
         assert_eq!(
+            recording(AudioSource::Both, Some(video(0))).heard(),
+            Heard::Both
+        );
+        assert_eq!(
             recording(AudioSource::Video, Some(video(0))).heard(),
             Heard::Video
         );
@@ -587,6 +598,12 @@ mod tests {
         );
         assert_eq!(
             recording(AudioSource::Recording, Some(video(0)))
+                .with_no_source()
+                .heard(),
+            Heard::Video
+        );
+        assert_eq!(
+            recording(AudioSource::Both, Some(video(0)))
                 .with_no_source()
                 .heard(),
             Heard::Video

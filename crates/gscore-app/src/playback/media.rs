@@ -137,13 +137,13 @@ impl Playback {
         match self.media.heard {
             Heard::Video => true,
             Heard::Recording => self.media.clip.is_some(),
-            Heard::Song => false,
+            Heard::Both | Heard::Song => false,
         }
     }
 
     /// The recording's level: its own level while it is heard, else silence.
     fn recording_gain(&self) -> f32 {
-        if self.media.heard == Heard::Recording {
+        if matches!(self.media.heard, Heard::Recording | Heard::Both) {
             self.media.gain
         } else {
             0.0
@@ -241,6 +241,11 @@ mod tests {
         );
         playback.set_heard(Heard::Video);
         assert!(playback.tracks_silent(), "the video is heard");
+        playback.set_heard(Heard::Both);
+        assert!(
+            !playback.tracks_silent(),
+            "the recording and the song are heard together"
+        );
         playback.set_heard(Heard::Song);
         assert!(
             !playback.tracks_silent(),
