@@ -1545,20 +1545,20 @@ impl GuitarScoreApp {
             pos2(speaker_rect.right() + 5.0, row.top()),
             pos2(row.right(), row.bottom()),
         );
-        let name_painter = ui.painter().with_clip_rect(name_rect);
-        name_painter.text(
-            pos2(name_rect.left(), row.center().y),
-            Align2::LEFT_CENTER,
-            name.clone(),
-            FontId::proportional(10.5),
-            tokens.text_weak,
+        let name_widget = ui.put(
+            name_rect,
+            egui::Label::new(
+                egui::RichText::new(name.clone())
+                    .size(10.5)
+                    .color(tokens.text_weak),
+            )
+            .truncate(),
         );
-        ui.interact(name_rect, ui.scope_id().with("media_name"), Sense::hover())
-            .on_hover_text(if name.is_empty() {
-                "The recording's file"
-            } else {
-                name.as_str()
-            });
+        name_widget.on_hover_text(if name.is_empty() {
+            "The recording's file"
+        } else {
+            name.as_str()
+        });
 
         if self.recording.view.show_volume && self.loaded_recording().is_some() {
             let box_rect =
@@ -2017,7 +2017,7 @@ fn source_label(state: &MediaState) -> String {
                 path.clone()
             }
         }
-        Some(MediaSource::Embedded { name }) => name.clone(),
+        Some(MediaSource::Embedded { name }) => format!("{name} (the file's backing track)"),
         None => String::new(),
     }
 }
