@@ -107,6 +107,9 @@ works properly (see "Postponed" at the end).
    `files::without_video` and avoids silent data loss.
 7. **Video code is Linux-first, and Windows/macOS is postponed** until Linux works properly;
    it is not part of this plan's completion.
+8. **Command lines use clap** (owner request, 2026-12-05): the app's `guitarscore [FILE]
+   [--control …]` (`startup::CliArgs`), `gscore-cli` (already), and `cargo xtask`. The
+   app's `--control song.gp` keeps treating a non-address as the file.
 
 ### Open for the owner (can be answered during phase 0)
 

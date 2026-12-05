@@ -36,6 +36,19 @@ offscreen, so a headless machine needs a Vulkan adapter; without a GPU, Mesa's l
 does it (`mesa-vulkan-drivers` on Debian/Ubuntu, `vulkan-swrast` on Arch, plus
 `libvulkan1`/`vulkan-icd-loader`).
 
+Desktop video on Linux is `gscore-gtk` (GTK 4 + WebKitGTK 6.0), loaded at start:
+
+```bash
+# Ubuntu/Debian build packages; the runtime libraries come with GNOME
+sudo apt install libgtk-4-dev libwebkitgtk-6.0-dev
+# H.264 in YouTube videos (runtime)
+sudo apt install gst-libav
+```
+
+When the library or GTK/WebKitGTK is missing, the app runs in its eframe window without
+video; `GSCORE_NO_GTK=1` forces that fallback for testing. The release tarball and AppImage
+ship `libgscore_gtk.so` and use the host's GTK/WebKitGTK, not their own copies.
+
 ## Workspace Structure
 
 The workspace is layered; a crate may only depend on crates in lower layers
