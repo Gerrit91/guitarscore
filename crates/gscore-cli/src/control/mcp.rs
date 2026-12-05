@@ -169,6 +169,35 @@ fn tools() -> Vec<Tool> {
             }),
         },
         Tool {
+            name: "guitarscore_drag",
+            method: "ui.drag",
+            description: "Drag with a mouse button held down, from one point to another (egui \
+                 points), as a person would: select bars, move a sync marker, resize the sync \
+                 strip. Returns the app's state after the frame that saw the drag.",
+            schema: json!({
+                "type": "object",
+                "properties": {
+                    "from": {
+                        "type": "object",
+                        "properties": {"x": {"type": "number"}, "y": {"type": "number"}},
+                        "required": ["x", "y"],
+                    },
+                    "to": {
+                        "type": "object",
+                        "properties": {"x": {"type": "number"}, "y": {"type": "number"}},
+                        "required": ["x", "y"],
+                    },
+                    "button": {"type": "string", "enum": ["left", "right", "middle"]},
+                    "steps": {"type": "integer", "minimum": 1, "maximum": 200},
+                    "shift": {"type": "boolean"},
+                    "alt": {"type": "boolean"},
+                    "ctrl": {"type": "boolean"},
+                    "command": {"type": "boolean"},
+                },
+                "required": ["from", "to"],
+            }),
+        },
+        Tool {
             name: "guitarscore_press_key",
             method: "ui.key",
             description: "Press a key in the app window (egui's key names: \"A\", \"5\", \"Enter\", \

@@ -780,12 +780,14 @@ impl Playback {
 
     /// Takes the tracks of `sequence` as the ones to render, for the tone tool's offline
     /// mix (playback does this when the synthesizer loads a sequence).
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn follow_for_export(&mut self, sequence: &Sequence) {
         self.tone_targets = targets(sequence);
     }
 
     /// What plays the song's track `track` in `sequence` with `rse_tones` mapped: the
     /// built-in tone's name, the kind's plain strings or the SoundFont, for the tone tool.
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn export_label(
         &self,
         sequence: &Sequence,

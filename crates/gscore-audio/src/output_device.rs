@@ -107,8 +107,19 @@ pub(crate) fn open_output(id: Option<&str>) -> Result<(cpal::Device, Option<Stri
             host.device_by_id(&id)
         });
         match device {
-            Some(device) => return Ok((device, None)),
+            Some(device) => {
+                log::info!(
+                    target: "gscore_audio::output",
+                    "audio output: {} ({id})",
+                    name_of(&device, id)
+                );
+                return Ok((device, None));
+            }
             None => {
+                log::warn!(
+                    target: "gscore_audio::output",
+                    "the chosen audio output {id} is not available; using the default"
+                );
                 notice = Some(
                     "The chosen audio output is not available; playing through the default \
                      output"
@@ -117,9 +128,18 @@ pub(crate) fn open_output(id: Option<&str>) -> Result<(cpal::Device, Option<Stri
             }
         }
     }
-    let device = default_host()
-        .default_output_device()
-        .ok_or_else(|| PlayError::Device("no audio output device found".to_owned()))?;
+    let device = default_host().default_output_device().ok_or_else(|| {
+        log::error!(
+            target: "gscore_audio::output",
+            "no audio output device found"
+        );
+        PlayError::Device("no audio output device found".to_owned())
+    })?;
+    log::info!(
+        target: "gscore_audio::output",
+        "audio output: {} (default)",
+        name_of(&device, "default")
+    );
     Ok((device, notice))
 }
 

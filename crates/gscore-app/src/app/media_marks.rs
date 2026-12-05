@@ -66,6 +66,9 @@ pub(super) enum MarkKey {
     /// Moves the chosen marker by this much.
     Nudge(i64),
     Toggle,
+    /// Pins the bar whose start is nearest to where playback is at the time heard now (T:
+    /// tapped on a downbeat while the song plays along).
+    Tap,
     Remove,
     Release,
 }
@@ -172,7 +175,12 @@ pub(super) fn nudge(
     let Some(index) = points.iter().position(|point| mark.pinned_by(point)) else {
         return points;
     };
-    let (low, high) = super::media_strip::drag_bounds(
+    // Nudging an automatic point by hand makes it a hand-set one; the marker keys keep it
+    // between its neighbours (only dragging pushes automatic points).
+    if let Some(point) = points.get_mut(index) {
+        point.auto = false;
+    }
+    let (low, high) = super::media_strip::drag_bounds_all(
         &points,
         index,
         range,
@@ -180,9 +188,26 @@ pub(super) fn nudge(
     );
     if let Some(point) = points.get_mut(index) {
         point.media_micros = point.media_micros.saturating_add(by).clamp(low, high);
-        point.auto = false;
     }
     points
+}
+
+/// The bar marker (a bar's start) nearest to `now` (a played tick) pinned at `at`, the time
+/// in the recording heard now; `None` when there is no bar.
+pub(super) fn tap(
+    points: &[MediaPoint],
+    ticks: &[Option<u64>],
+    marks: &[Placed],
+    now: u64,
+    at: i64,
+) -> Option<Vec<MediaPoint>> {
+    let nearest = marks
+        .iter()
+        .filter(|placed| placed.mark.beat == 0)
+        .min_by_key(|placed| placed.tick.abs_diff(now))?;
+    let mut points = points.to_vec();
+    super::media_strip::place_point(&mut points, ticks, pinned(nearest.mark, at), nearest.tick);
+    Some(points)
 }
 
 /// A sync point placed by hand pinning `mark` at `at`.
@@ -220,6 +245,7 @@ fn mark_key(key: Key, modifiers: Modifiers) -> Option<MarkKey> {
             })
         }
         Key::Enter if !modifiers.alt && !modifiers.shift => Some(MarkKey::Toggle),
+        Key::T if !modifiers.alt && !modifiers.shift => Some(MarkKey::Tap),
         Key::Delete | Key::Backspace if !modifiers.alt && !modifiers.shift => Some(MarkKey::Remove),
         Key::Escape => Some(MarkKey::Release),
         _ => None,
@@ -234,6 +260,12 @@ impl GuitarScoreApp {
             return;
         }
         let shown = self.shows_media_strip_now();
+        // A click in the Video window (its play button, an ad's Skip) keeps the keys here.
+        let video = if self.video.hidden {
+            None
+        } else {
+            self.video.window
+        };
         let view = &mut self.recording.view;
         let outside = |rect: Option<Rect>| {
             ctx.input(|input| {
@@ -244,12 +276,18 @@ impl GuitarScoreApp {
                         .is_some_and(|pos| rect.is_none_or(|rect| !rect.contains(pos)))
             })
         };
-        if outside(view.rect) || !shown {
+        let in_video = ctx.input(|input| {
+            input
+                .pointer
+                .interact_pos()
+                .is_some_and(|pos| video.is_some_and(|rect| rect.contains(pos)))
+        });
+        if (outside(view.rect) && !in_video) || !shown {
             view.keys = false;
             view.chosen = None;
             return;
         }
-        if ctx.egui_wants_keyboard_input() || egui::Popup::is_any_open(ctx) {
+        if ctx.text_edit_focused() || egui::Popup::is_any_open(ctx) {
             return;
         }
         let mut taken = Vec::new();
@@ -295,9 +333,26 @@ impl GuitarScoreApp {
         sequence: &Sequence,
         (now, lead, length): (u64, i64, i64),
     ) -> Option<Action> {
-        let view = &mut self.recording.view;
-        while !view.keys_taken.is_empty() {
+        let sync_mode = self.sync_mode_active();
+        while !self.recording.view.keys_taken.is_empty() {
+            let view = &mut self.recording.view;
             let key = view.keys_taken.remove(0);
+            // In the alternative sync mode the arrows search the audio, not the markers.
+            if sync_mode
+                && let MarkKey::Step {
+                    forward,
+                    points_only,
+                } = key
+            {
+                let by = if points_only { 5_000_000 } else { 1_000_000 };
+                let at = self
+                    .recording
+                    .view
+                    .sync_audio_micros
+                    .saturating_add(if forward { by } else { -by })
+                    .clamp(0, length);
+                return Some(Action::SeekAudio(at));
+            }
             let chosen = view
                 .chosen
                 .filter(|mark| marks.iter().any(|placed| placed.mark == *mark));
@@ -350,6 +405,13 @@ impl GuitarScoreApp {
                         tick,
                         at,
                     ))));
+                }
+                MarkKey::Tap => {
+                    let at = sequence.tempo.micros_at(now) as i64 - lead;
+                    if let Some(points) = tap(&state.points, ticks, marks, now, at) {
+                        view.last_nudge = None;
+                        return Some(Action::Write(write(points)));
+                    }
                 }
                 MarkKey::Remove => {
                     if let Some((mark, tick, at)) = target
@@ -536,6 +598,31 @@ mod tests {
     }
 
     #[test]
+    fn t_pins_the_nearest_bar_at_the_time_heard() {
+        let (song, sequence) = song(4);
+        let points = vec![point(0, 0, 0), point(5, 0, 20_000_000)];
+        let ticks = super::super::media_strip::point_ticks(&song, &sequence, &points);
+        let placed = marks(&sequence, &points, &ticks);
+        // Just before the second pass of bar 2 starts (played bar 4): that bar is pinned
+        // where it is heard, by hand.
+        let start = sequence.measures[3].start;
+        let now = start - 10;
+        let tapped = tap(&points, &ticks, &placed, now, 9_000_000).expect("a bar");
+        let new = tapped
+            .iter()
+            .find(|point| point.measure == 1 && point.occurrence == 1)
+            .expect("bar 2's second pass pinned");
+        assert_eq!(new.media_micros, 9_000_000);
+        assert!(!new.auto);
+        assert_eq!(tapped.len(), 3);
+        // Tapped again later: the same bar moves, no second point.
+        let ticks = super::super::media_strip::point_ticks(&song, &sequence, &tapped);
+        let again = tap(&tapped, &ticks, &placed, start + 5, 9_100_000).expect("a bar");
+        assert_eq!(again.len(), 3);
+        assert!(again.iter().any(|point| point.media_micros == 9_100_000));
+    }
+
+    #[test]
     fn alt_arrows_move_a_marker_between_its_neighbours() {
         let (song, sequence) = song(4);
         let points = vec![
@@ -599,6 +686,9 @@ mod tests {
             })
         );
         assert_eq!(mark_key(Key::Enter, Modifiers::NONE), Some(MarkKey::Toggle));
+        assert_eq!(mark_key(Key::T, Modifiers::NONE), Some(MarkKey::Tap));
+        // Shift + T stays the score's (tapping).
+        assert_eq!(mark_key(Key::T, Modifiers::SHIFT), None);
         // Ctrl + arrows and Space stay the score's.
         assert_eq!(mark_key(Key::ArrowLeft, Modifiers::CTRL), None);
         assert_eq!(mark_key(Key::Space, Modifiers::NONE), None);

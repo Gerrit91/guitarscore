@@ -643,23 +643,45 @@ fn files_that_cannot_be_opened_give_a_notice_not_a_crash() {
         let notice = harness.state().notice().expect("a notice");
         assert!(notice.contains(expected), "{notice}");
         assert!(harness.state().document().is_none());
-        harness.get_by_label("Dismiss");
+        assert!(
+            harness.state().messages_open(),
+            "an error opens the messages"
+        );
+        harness.get_by_label("Close Notifications");
     }
 }
 
 #[test]
-fn a_notice_also_shows_in_the_status_bar_beside_the_spinner() {
-    let mut harness = app_with(None);
+fn an_error_opens_the_messages_under_the_bell_and_stays_there() {
+    let mut harness = app_with(Some(testdata("basic/note_lengths.gp")));
+    harness
+        .state_mut()
+        .set_notice("Not saved: the folder is read-only");
+    harness.run();
     harness.state_mut().set_notice("Something went wrong");
     harness.run();
-    // The notice bar at the top and the status bar at the bottom both carry it.
-    assert!(
+    assert!(harness.state().messages_open());
+    harness.get_by_label_contains("Something went wrong");
+    harness.snapshot("messages");
+    harness.get_by_label("Close Notifications").click();
+    harness.run();
+    assert!(!harness.state().messages_open());
+    assert_eq!(
         harness
             .query_all_by_label_contains("Something went wrong")
-            .count()
-            >= 2
+            .count(),
+        0,
+        "closed, the message is out of the way"
     );
-    harness.get_by_label("Dismiss");
+    // The bell opens the list again; the message is still there.
+    harness.get_by_label("Notifications").click();
+    harness.run();
+    harness.get_by_label_contains("Something went wrong");
+    // Cleared, the window keeps its size and its footer, the buttons greyed out.
+    harness.get_by_label("Clear all").click();
+    harness.run();
+    harness.get_by_label("No notifications");
+    harness.snapshot("messages_empty");
 }
 
 #[test]
@@ -696,6 +718,20 @@ fn escape_closes_the_shared_windows() {
     assert!(
         harness.query_by_label("GuitarScore icon").is_none(),
         "Escape closes About"
+    );
+
+    // The application log
+    harness.get_by_label("Help").click();
+    harness.run();
+    harness.get_by_label("Show app logs…").click();
+    harness.run();
+    harness.get_by_label("Refresh");
+    harness.get_by_label("Close Application log");
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    assert!(
+        harness.query_by_label("Refresh").is_none(),
+        "Escape closes the application log"
     );
 
     // Settings
@@ -1658,7 +1694,7 @@ fn stop_goes_back_to_where_playback_started_when_asked() {
         gscore_play::PlayState::Stopped
     );
 
-    // Space while playing stops and goes back too.
+    // Space starts playback again, and Space pauses where it is: it never goes back.
     harness.key_press(egui::Key::Space);
     // One step, not `run`: once it plays, the meters keep the window repainting.
     harness.step();
@@ -1672,14 +1708,26 @@ fn stop_goes_back_to_where_playback_started_when_asked() {
     assert!(moved, "the cursor follows playback again");
     harness.key_press(egui::Key::Space);
     harness.run();
+    assert_eq!(
+        harness.state().playback().state(),
+        gscore_play::PlayState::Paused
+    );
+    assert!(
+        measure(harness.state()) >= 2,
+        "Space paused where it played"
+    );
+
+    // The toolbar's Stop is the one that goes back to where playback started.
+    harness.get_by_label("Stop").click();
+    harness.run();
     for _ in 0..10 {
         std::thread::sleep(Duration::from_millis(20));
         harness.step();
         assert_eq!(measure(harness.state()), 1);
     }
-    assert_ne!(
+    assert_eq!(
         harness.state().playback().state(),
-        gscore_play::PlayState::Playing
+        gscore_play::PlayState::Stopped
     );
 }
 
@@ -4591,9 +4639,9 @@ fn the_mixer_sets_reverb_and_chorus_with_one_undo_per_drag() {
 fn dismissing_an_open_error_shows_the_empty_workspace() {
     let mut harness = app_with(Some(testdata("basic/README.md")));
     assert!(harness.state().notice().is_some());
-    harness.get_by_label("Dismiss").click();
+    harness.get_by_label("Close Notifications").click();
     settle(&mut harness);
-    assert_eq!(harness.state().notice(), None);
+    assert!(!harness.state().messages_open());
     harness.get_by_label("Open a song");
 }
 

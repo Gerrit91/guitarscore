@@ -1,8 +1,15 @@
 //! Project tasks for GuitarScore, run as `cargo xtask <task>` (alias in `.cargo/config.toml`).
+//!
+//! The command line comes from clap: every task is a variant of [`Task`], its doc comment is
+//! its help, and [`run`] dispatches it. `web`'s options are clap arguments of their own
+//! (in `web.rs`); `mac-app` keeps its parser and gets its arguments from the typed fields;
+//! `tones` forwards its arguments to the `tones` example, which parses and documents them.
 
 mod cdp;
 mod cmd;
+mod gtk;
 mod layers;
+mod mac_app;
 mod runner;
 mod source_scan;
 mod tones;
@@ -13,41 +20,146 @@ mod web;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-const USAGE: &str = "\
-Usage: cargo xtask <task> [options]
+use clap::{Parser, Subcommand};
 
-Tasks:
-  layers [--skip-wasm]  Check crate layering, restricted dependencies, workspace lints,
-                        and that the core crates build for wasm32-unknown-unknown
-  ci [--skip-wasm] [--no-sandbox]
-                        Run the full definition-of-done: fmt, clippy, test, layers (on
-                        Linux the tests run as on the CI runner: no sound card, no
-                        SoundFont, no settings; --no-sandbox runs them plainly)
-  bench [FILE...]       Time opening, layout and editing in a release build and check the
-                        performance budgets. Files: the arguments, else GSCORE_BENCH_FILES
-                        (separated by ':'), else the files in testdata/basic. Then the
-                        modelled strings and the whole sound engine on a busy song
-  tones <command> [...] Import a saved tone from the settings into the built-in tone
-                        library (crates/gscore-app/data/tones.json) and map it to a
-                        General MIDI program. `cargo xtask tones help` for the commands
-  web [--out DIR] [--debug] [--no-wasm-opt] [--smoke]
-      [--soundfont PATH | --no-soundfont]
-                        Build the browser app (WebAssembly) and assemble the static site
-                        (index.html, guitarscore.js, guitarscore_bg.wasm, assets/,
-                        manifest.json, sw.js) in dist/web. Ships GeneralUser GS 2.0.3
-                        (downloaded once, checked, compressed with ffmpeg) unless
-                        --soundfont PATH (shipped as it is) or
-                        --no-soundfont is given; --smoke checks it in headless Chromium
-  corpus [PATH...]      Save the GP7 files in testdata/ and corpus/ (or PATH) again and
-                        fail if a save loses something that has no verdict yet
-                        (`gscore-cli audit`; the verdicts are in gscore-io's audit)";
+/// Project tasks for GuitarScore: the checks, builds and tools of the repository.
+#[derive(Debug, Parser)]
+#[command(
+    name = "xtask",
+    bin_name = "cargo xtask",
+    version,
+    about = "Project tasks for GuitarScore",
+    subcommand_required = true,
+    arg_required_else_help = true
+)]
+struct Cli {
+    #[command(subcommand)]
+    task: Task,
+}
+
+/// What `cargo xtask` was asked to do.
+#[derive(Debug, Subcommand)]
+enum Task {
+    /// Check crate layering, restricted dependencies and workspace lints
+    ///
+    /// Checks that every workspace crate is registered in the layer table, depends only on
+    /// workspace crates in lower layers, uses the restricted GUI, audio, plugin and Guitar
+    /// Pro crates only where the design notes allow, opts into the workspace lints, and that
+    /// the core crates build for wasm32-unknown-unknown.
+    Layers {
+        /// Skip the wasm32-unknown-unknown build check
+        #[arg(long)]
+        skip_wasm: bool,
+    },
+    /// Run the full definition of done: fmt, clippy, test, layers
+    ///
+    /// Runs the steps from AGENTS.md section 6 in order, stopping at the first failing one
+    /// (the tests all run, `--no-fail-fast`). On Linux, outside CI, the tests run as the CI
+    /// runner does: no sound card, no SoundFont, no settings.
+    Ci {
+        /// Skip the wasm32-unknown-unknown build check
+        #[arg(long)]
+        skip_wasm: bool,
+        /// Run the tests plainly, without the sandbox that hides devices and settings
+        #[arg(long)]
+        no_sandbox: bool,
+    },
+    /// Time opening, layout and editing in a release build and check the budgets
+    ///
+    /// Times opening, layout and editing in a release build and checks the performance
+    /// budgets, then the modelled strings and the whole sound engine on a busy song. The
+    /// files are the arguments, else those in GSCORE_BENCH_FILES (separated by ':'), else
+    /// the files in testdata/basic.
+    Bench {
+        /// The scores to benchmark (default: GSCORE_BENCH_FILES, else testdata/basic)
+        #[arg(value_name = "FILE")]
+        files: Vec<String>,
+    },
+    /// Import a saved tone into the built-in tone library
+    ///
+    /// Imports a saved tone from the settings into the built-in tone library
+    /// (crates/gscore-app/data/tones.json) and maps it to a General MIDI program.
+    /// `cargo xtask tones help` lists the commands.
+    Tones {
+        /// Arguments for the `tones` example (`cargo xtask tones help` for the commands)
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
+    /// Build the browser app (WebAssembly) and assemble the static site
+    ///
+    /// Builds the browser app (WebAssembly) and assembles the static site (index.html,
+    /// guitarscore.js, guitarscore_bg.wasm, assets/, manifest.json, sw.js) in dist/web.
+    /// Ships GeneralUser GS 2.0.3 (downloaded once, checked, compressed with ffmpeg) unless
+    /// --soundfont PATH (shipped as it is) or --no-soundfont is given.
+    Web {
+        #[command(flatten)]
+        options: web::Options,
+    },
+    /// Save the GP7 files in testdata/ and corpus/ again and audit the saves
+    ///
+    /// Saves the GP7 files in testdata/ and corpus/ (or PATH) again and fails if a save
+    /// loses something that has no verdict yet (`gscore-cli audit`; the verdicts are in
+    /// gscore-io's audit).
+    Corpus {
+        /// Files or folders to audit (default: testdata and corpus)
+        #[arg(value_name = "PATH")]
+        paths: Vec<String>,
+    },
+    /// (Linux) Build and run the app in the GTK host
+    ///
+    /// Builds `gscore-gtk` and the app, then runs the app in the GTK window. `--shot`
+    /// saves the window as a PNG and quits; `--headless` runs under a private headless
+    /// compositor (no window on the desktop); `--no-gtk` starts the eframe fallback.
+    /// Everything after `--` goes to the app.
+    Gtk {
+        /// Save the window as `OUT.png:SECONDS` and quit
+        #[arg(long, value_name = "OUT.png:SECONDS")]
+        shot: Option<String>,
+        /// Start the eframe fallback instead of the GTK host
+        #[arg(long)]
+        no_gtk: bool,
+        /// Run under a private headless compositor (no window on the desktop)
+        #[arg(long)]
+        headless: bool,
+        /// Build and run the release profile
+        #[arg(long)]
+        release: bool,
+        /// Emit a synthetic Space key after startup and check that the app saw it
+        #[arg(long)]
+        keys: bool,
+        /// Arguments for the app (after `--`)
+        #[arg(last = true, value_name = "ARGS")]
+        args: Vec<String>,
+    },
+    /// (macOS) Build the app for Apple Silicon and Intel as OUT/GuitarScore.app
+    ///
+    /// Builds the app for Apple Silicon and Intel and puts it together as
+    /// OUT/GuitarScore.app, signed ad hoc.
+    MacApp {
+        /// Where to put GuitarScore.app
+        out: PathBuf,
+        /// The version in Info.plist (a leading `v` is dropped)
+        #[arg(long, value_name = "V", default_value = "0.0.0")]
+        version: String,
+        /// The SoundFont to bundle as FluidR3_GM.sf2
+        #[arg(long, value_name = "FILE")]
+        soundfont: Option<PathBuf>,
+    },
+}
 
 /// Error type of every task: a message for the person running it.
 type TaskResult = Result<(), String>;
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    match run(&args) {
+    let cli = match Cli::try_parse() {
+        Ok(cli) => cli,
+        Err(err) => {
+            // clap prints help to stdout and errors to stderr.
+            let _ = err.print();
+            return ExitCode::from(u8::try_from(err.exit_code()).unwrap_or(1));
+        }
+    };
+    match run(cli) {
         Ok(()) => ExitCode::SUCCESS,
         Err(msg) => {
             eprintln!("xtask: error: {msg}");
@@ -56,53 +168,76 @@ fn main() -> ExitCode {
     }
 }
 
-fn run(args: &[String]) -> TaskResult {
+fn run(cli: Cli) -> TaskResult {
     let root = workspace_root()?;
-    let (task, rest) = match args.split_first() {
-        Some((task, rest)) => (task.as_str(), rest),
-        None => return Err(format!("no task given\n\n{USAGE}")),
-    };
-    match task {
-        "layers" => layers::run(&root, parse_skip_wasm(rest)?),
-        "ci" => ci(&root, parse_ci(rest)?),
-        "bench" => bench(&root, rest),
-        "tones" => tones::run(&root, rest),
-        "web" => web::run(&root, rest),
-        "corpus" => corpus(&root, rest),
-        "help" | "--help" | "-h" => {
-            println!("{USAGE}");
-            Ok(())
+    match cli.task {
+        Task::Layers { skip_wasm } => layers::run(&root, skip_wasm),
+        Task::Ci {
+            skip_wasm,
+            no_sandbox,
+        } => ci(
+            &root,
+            CiOptions {
+                skip_wasm,
+                no_sandbox,
+            },
+        ),
+        Task::Bench { files } => bench(&root, &files),
+        Task::Tones { args } => tones::run(&root, &args),
+        Task::Web { options } => web::run(&root, options),
+        Task::Corpus { paths } => corpus(&root, &paths),
+        Task::Gtk {
+            shot,
+            no_gtk,
+            headless,
+            release,
+            keys,
+            args,
+        } => {
+            let mut options = Vec::new();
+            if let Some(shot) = shot {
+                options.push("--shot".to_owned());
+                options.push(shot);
+            }
+            if no_gtk {
+                options.push("--no-gtk".to_owned());
+            }
+            if headless {
+                options.push("--headless".to_owned());
+            }
+            if release {
+                options.push("--release".to_owned());
+            }
+            if keys {
+                options.push("--keys".to_owned());
+            }
+            if !args.is_empty() {
+                options.push("--".to_owned());
+                options.extend(args);
+            }
+            gtk::run(&root, &options)
         }
-        other => Err(format!("unknown task `{other}`\n\n{USAGE}")),
-    }
-}
-
-/// Parses the only option the tasks take. Anything else is an error, never ignored.
-/// `ci`'s flags: `--skip-wasm` and `--no-sandbox`, in any order.
-fn parse_ci(args: &[String]) -> Result<CiOptions, String> {
-    let mut options = CiOptions::default();
-    for arg in args {
-        match arg.as_str() {
-            "--skip-wasm" => options.skip_wasm = true,
-            "--no-sandbox" => options.no_sandbox = true,
-            _ => return Err(format!("unexpected argument {arg:?}\n\n{USAGE}")),
+        Task::MacApp {
+            out,
+            version,
+            soundfont,
+        } => {
+            // `mac_app` keeps its own parser and takes an argument vector.
+            let mut args = vec![out.to_string_lossy().into_owned(), "--version".to_owned()];
+            args.push(version);
+            if let Some(soundfont) = soundfont {
+                args.push("--soundfont".to_owned());
+                args.push(soundfont.to_string_lossy().into_owned());
+            }
+            mac_app::run(&root, &args)
         }
     }
-    Ok(options)
 }
 
 #[derive(Debug, Default, Clone, Copy)]
 struct CiOptions {
     skip_wasm: bool,
     no_sandbox: bool,
-}
-
-fn parse_skip_wasm(args: &[String]) -> Result<bool, String> {
-    match args {
-        [] => Ok(false),
-        [flag] if flag == "--skip-wasm" => Ok(true),
-        other => Err(format!("unexpected arguments {other:?}\n\n{USAGE}")),
-    }
 }
 
 /// The workspace root is the parent of this crate's directory.
@@ -221,4 +356,43 @@ fn bench(root: &std::path::Path, files: &[String]) -> TaskResult {
         ],
         root,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_flags_reach_their_tasks() {
+        let cli = Cli::try_parse_from(["cargo xtask", "layers", "--skip-wasm"]).unwrap();
+        assert!(matches!(cli.task, Task::Layers { skip_wasm: true }));
+
+        let cli =
+            Cli::try_parse_from(["cargo xtask", "ci", "--skip-wasm", "--no-sandbox"]).unwrap();
+        assert!(matches!(
+            cli.task,
+            Task::Ci {
+                skip_wasm: true,
+                no_sandbox: true
+            }
+        ));
+
+        let cli = Cli::try_parse_from(["cargo xtask", "bench", "a.gp", "b.gp"]).unwrap();
+        assert!(matches!(cli.task, Task::Bench { files } if files == ["a.gp", "b.gp"]));
+
+        let cli = Cli::try_parse_from(["cargo xtask", "corpus", "testdata"]).unwrap();
+        assert!(matches!(cli.task, Task::Corpus { paths } if paths == ["testdata"]));
+    }
+
+    #[test]
+    fn tones_forwards_every_argument() {
+        let cli = Cli::try_parse_from(["cargo xtask", "tones", "help"]).unwrap();
+        assert!(matches!(cli.task, Task::Tones { args } if args == ["help"]));
+
+        let cli =
+            Cli::try_parse_from(["cargo xtask", "tones", "mix", "--own-volumes", "a.gp"]).unwrap();
+        assert!(
+            matches!(cli.task, Task::Tones { args } if args == ["mix", "--own-volumes", "a.gp"])
+        );
+    }
 }

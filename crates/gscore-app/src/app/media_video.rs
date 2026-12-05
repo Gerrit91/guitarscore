@@ -1,0 +1,854 @@
+//! A YouTube video linked to a song (M27): File › Play Along › With a YouTube Video… keeps
+//! the video's id and one offset with the song. The song is synced to a recording; the video
+//! is an optional layer over that sync. The video's time is the recording's time plus the
+//! offset, and playback drives it: no video clock moves the score.
+//!
+//! The browser version plays it in YouTube's own embedded player (`web/youtube.js`), in a
+//! floating Video window that can be moved, resized and hidden. On the desktop the same
+//! window is drawn and the picture is the host's video player laid over it
+//! ([`VideoPlayer`]: the browser's iframe, the GTK host's WebKitGTK view); where no player
+//! is installed the window says so. The recording, the video or the song's own tracks is
+//! heard, one at a time (`MediaState::heard`).
+
+use egui::Color32;
+use egui::{Align2, FontId, Margin, Pos2, Rect, RichText, Vec2, pos2, vec2};
+use gscore_edit::Command;
+
+use super::GuitarScoreApp;
+use super::media::{AudioSource, Heard, MediaState, VideoLink, offset_for_pin};
+use super::style;
+use super::tab::TabId;
+use super::video_player::{VideoPlayer, VideoStatus};
+
+/// The Video window's first size (its picture, 16:9, under the title bar).
+const FIRST_SIZE: Vec2 = vec2(480.0, 270.0);
+/// The smallest picture.
+const MIN_SIZE: Vec2 = vec2(240.0, 135.0);
+/// The score is moved to the video when they are further apart than this.
+const DRIFT_MICROS: i64 = 250_000;
+/// A score that moved this much more (or less) than its clock between two frames
+/// jumped (a loop, a click): the video follows it.
+const JUMP_MICROS: i64 = 400_000;
+/// After the video is moved, it is left alone for this long (seconds) while it loads.
+const SETTLE: f64 = 1.0;
+/// A paused video this close to where the score is plays on in place: a seek would make
+/// YouTube load again.
+const IN_PLACE_MICROS: i64 = 150_000;
+
+/// The Video window and the link dialog.
+#[derive(Debug)]
+pub(super) struct VideoView {
+    /// The window's top left corner (set once it is first shown).
+    pos: Option<Pos2>,
+    /// The picture's size, as dragged.
+    size: Option<Vec2>,
+    /// Where the window was last drawn (a click there leaves the sync strip's keys alone).
+    pub(super) window: Option<Rect>,
+    /// The window was closed: the strip's button shows it again.
+    pub(super) hidden: bool,
+    /// The link dialog's text, while it is open.
+    link_text: Option<String>,
+    /// Why the text is not a video, after Link was pressed.
+    link_problem: Option<String>,
+    /// The field was given the keys (once, when the dialog opened).
+    link_focused: bool,
+    /// The dialog's offset, in microseconds (edited in whole tenths of a second).
+    link_offset: i64,
+    /// The clock coupling.
+    follow: Follow,
+    /// The host's player (the browser's iframe or the GTK host's WebKit view); `None` when
+    /// this window backend has no web view.
+    pub(super) player: Option<Box<dyn VideoPlayer>>,
+    /// The video id the player last loaded. A hidden window still unloads another song's
+    /// video, so its sound cannot linger.
+    shown_id: Option<String>,
+}
+
+impl Default for VideoView {
+    // Not derivable: the browser installs its page player by default, a desktop host
+    // installs one later (or has none).
+    #[allow(clippy::derivable_impls)]
+    fn default() -> Self {
+        Self {
+            pos: None,
+            size: None,
+            window: None,
+            hidden: false,
+            link_text: None,
+            link_problem: None,
+            link_focused: false,
+            link_offset: 0,
+            follow: Follow::default(),
+            // The browser's page always has its player (`web/youtube.js`); a desktop host
+            // installs one with `GuitarScoreApp::set_video_player` when it can.
+            #[cfg(target_arch = "wasm32")]
+            player: Some(Box::new(player::Player)),
+            #[cfg(not(target_arch = "wasm32"))]
+            player: None,
+            shown_id: None,
+        }
+    }
+}
+
+impl VideoView {
+    /// Whether the installed player (if any) can show a video.
+    pub(super) fn available(&self) -> bool {
+        self.player
+            .as_ref()
+            .is_some_and(|player| player.available())
+    }
+}
+
+/// The YouTube video id in `text`: a watch, short, embed or youtu.be link, or the bare id.
+pub(super) fn video_id(text: &str) -> Option<String> {
+    let text = text.trim();
+    let is_id = |id: &str| {
+        id.len() == 11
+            && id
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+    };
+    if is_id(text) {
+        return Some(text.to_owned());
+    }
+    for marker in ["v=", "youtu.be/", "/embed/", "/shorts/", "/live/"] {
+        if let Some((_, rest)) = text.split_once(marker) {
+            let id: String = rest
+                .chars()
+                .take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+                .collect();
+            if is_id(&id) {
+                return Some(id);
+            }
+        }
+    }
+    None
+}
+
+impl GuitarScoreApp {
+    /// The open song's video, if it links one and play along is on.
+    pub(super) fn linked_video(&self) -> Option<(String, MediaState)> {
+        let tab = self.tabs.get(self.active)?;
+        let state = MediaState::of_song(tab.document.song())?;
+        match &state.video {
+            Some(video) if state.enabled => Some((video.video.clone(), state)),
+            _ => None,
+        }
+    }
+
+    /// Whether the open song links a YouTube video (play along on or off).
+    pub(super) fn links_video(&self) -> bool {
+        self.tabs
+            .get(self.active)
+            .and_then(|tab| MediaState::of_song(tab.document.song()))
+            .is_some_and(|state| state.video.is_some())
+    }
+
+    /// Shows `tab`'s linked video (the notification's button): switches to it if another
+    /// song is active, turns play along on if it was off (so the Video window is drawn),
+    /// and un-hides a window the user closed.
+    pub(super) fn show_linked_video(&mut self, tab: TabId) {
+        let Some(index) = self.tabs.iter().position(|open| open.id == tab) else {
+            return;
+        };
+        let Some(mut state) = self
+            .tabs
+            .get(index)
+            .and_then(|open| MediaState::of_song(open.document.song()))
+        else {
+            return;
+        };
+        if state.video.is_none() {
+            return;
+        }
+        self.switch_tab(index);
+        self.video.hidden = false;
+        if !state.enabled {
+            state.enabled = true;
+            self.apply_command(
+                Command::SetSongMedia {
+                    state: Some(state.to_json()),
+                },
+                false,
+            );
+        }
+    }
+
+    /// Opens the dialog that asks for the video's link (Play Along › With a YouTube
+    /// Video…). A linked video comes back with its link and offset, to change them.
+    pub(super) fn ask_for_video(&mut self) {
+        let Some(document) = self.document() else {
+            return;
+        };
+        let state = MediaState::of_song(document.song());
+        if state.as_ref().is_none_or(|state| state.source.is_none()) {
+            self.notice = Some(
+                "Link a recording first: a video follows the recording's sync points.".to_owned(),
+            );
+            return;
+        }
+        let linked = state.and_then(|state| state.video);
+        let view = &mut self.video;
+        view.link_problem = None;
+        view.link_focused = false;
+        view.link_offset = linked.as_ref().map_or(0, |video| video.offset_micros);
+        view.link_text = Some(match linked {
+            Some(video) => format!("https://youtu.be/{}", video.video),
+            None => String::new(),
+        });
+    }
+
+    /// Links the video `id` to the open song (one undo step), keeping its sync points and
+    /// its recording, and shows it.
+    fn link_video(&mut self, id: String, offset_micros: i64) {
+        let Some(tab) = self.tabs.get(self.active) else {
+            return;
+        };
+        let mut state = MediaState::of_song(tab.document.song()).unwrap_or_default();
+        state.video = Some(VideoLink {
+            video: id,
+            offset_micros,
+        });
+        state.enabled = true;
+        self.video.hidden = false;
+        self.apply_command(
+            Command::SetSongMedia {
+                state: Some(state.to_json()),
+            },
+            false,
+        );
+    }
+
+    /// The link dialog, while it is open.
+    pub(super) fn show_video_link_dialog(&mut self, ctx: &egui::Context) {
+        let Some(mut text) = self.video.link_text.take() else {
+            return;
+        };
+        let title = "Link a YouTube Video";
+        let mut close = false;
+        let mut link = false;
+        let mut use_current = false;
+        let mut pos = Some(style::centered_window_pos(ctx, vec2(460.0, 230.0)));
+        egui::Window::new(title)
+            .title_bar(false)
+            .collapsible(false)
+            .resizable(false)
+            .fixed_pos(pos.unwrap_or_default())
+            .frame(style::window_frame(ctx))
+            .show(ctx, |ui| {
+                if style::window_title_bar(ui, title, &mut pos) {
+                    close = true;
+                }
+                egui::Frame::new()
+                    .inner_margin(Margin::symmetric(16, 12))
+                    .show(ui, |ui| {
+                        ui.set_width(440.0);
+                        ui.label(
+                            "Paste the video's link. The video plays beside the song's \
+                             recording at one offset; Pin the Video Here in the sync strip sets \
+                             that offset from where the video is now.",
+                        );
+                        ui.add_space(6.0);
+                        let field = ui.add(
+                            egui::TextEdit::singleline(&mut text)
+                                .hint_text("https://www.youtube.com/watch?v=…")
+                                .desired_width(f32::INFINITY),
+                        );
+                        // The field has the keys when the dialog opens.
+                        if !self.video.link_focused {
+                            field.request_focus();
+                            self.video.link_focused = true;
+                        }
+                        if (field.has_focus() || field.lost_focus())
+                            && ui.input(|input| input.key_pressed(egui::Key::Enter))
+                        {
+                            link = true;
+                        }
+                        ui.add_space(6.0);
+                        let limit = gscore_play::MAX_MEDIA_MICROS as f64 / 1e6;
+                        let mut offset = self.video.link_offset as f64 / 1e6;
+                        ui.horizontal(|ui| {
+                            ui.label("Offset");
+                            let field = ui.add(
+                                egui::DragValue::new(&mut offset)
+                                    .speed(0.05)
+                                    .range(-limit..=limit)
+                                    .suffix(" s")
+                                    .fixed_decimals(2),
+                            );
+                            if field.changed() {
+                                self.video.link_offset =
+                                    (offset * 1e6).round().clamp(-limit * 1e6, limit * 1e6) as i64;
+                            }
+                            if field.has_focus()
+                                && ui.input(|input| input.key_pressed(egui::Key::Enter))
+                            {
+                                link = true;
+                            }
+                            if ui
+                                .button("Reset")
+                                .on_hover_text("The video starts where the recording does")
+                                .clicked()
+                            {
+                                self.video.link_offset = 0;
+                            }
+                            if ui
+                                .button("Use current")
+                                .on_hover_text(
+                                    "Take the video's time where it is now and the recording's \
+                                     current position as the offset",
+                                )
+                                .clicked()
+                            {
+                                use_current = true;
+                            }
+                        });
+                        ui.label(
+                            RichText::new(
+                                "The video's time is the recording's time plus this offset. \
+                                 YouTube plays it in its own player, ads included.",
+                            )
+                            .weak()
+                            .small(),
+                        );
+                        if let Some(problem) = &self.video.link_problem {
+                            ui.colored_label(ui.visuals().error_fg_color, problem);
+                        }
+                        ui.add_space(8.0);
+                        let row = vec2(ui.available_width(), ui.spacing().interact_size.y);
+                        let buttons = egui::Layout::right_to_left(egui::Align::Center);
+                        ui.allocate_ui_with_layout(row, buttons, |ui| {
+                            if ui
+                                .add_enabled(!text.trim().is_empty(), egui::Button::new("Link"))
+                                .clicked()
+                            {
+                                link = true;
+                            }
+                            if ui.button("Cancel").clicked() {
+                                close = true;
+                            }
+                        });
+                    });
+            });
+        if ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
+            close = true;
+        }
+        if use_current && let Some(offset) = self.current_video_offset() {
+            self.video.link_offset = offset;
+        }
+        if link {
+            match video_id(&text) {
+                Some(id) => {
+                    self.link_video(id, self.video.link_offset);
+                    return;
+                }
+                None => {
+                    self.video.link_problem = Some("That is not a YouTube video link.".to_owned());
+                }
+            }
+        }
+        if !close {
+            self.video.link_text = Some(text);
+        }
+    }
+
+    /// The floating Video window and the recording-time to video coupling, once a frame
+    /// (after the other windows).
+    pub(super) fn show_video(&mut self, ctx: &egui::Context) {
+        let Some((id, state)) = self.linked_video() else {
+            if let Some(player) = self.video.player.as_mut() {
+                player.remove();
+            }
+            self.video.shown_id = None;
+            self.video.follow = Follow::default();
+            return;
+        };
+        let picture = if self.video.hidden {
+            None
+        } else {
+            self.video_window(ctx, &state)
+        };
+        // The player changes outside egui (its time, an ad, its own buttons): look again
+        // ten times a second while the picture is shown. A hidden window is not polled.
+        match picture {
+            Some(rect) => {
+                if let Some(player) = self.video.player.as_mut() {
+                    ctx.request_repaint_after(std::time::Duration::from_millis(100));
+                    player.show(&id, rect, ctx.zoom_factor());
+                    self.video.shown_id = Some(id);
+                }
+            }
+            None => {
+                // A hidden window keeps its own video's sound, but another song's video
+                // must not linger: unload a different id until the window is shown again.
+                if self
+                    .video
+                    .shown_id
+                    .as_deref()
+                    .is_some_and(|shown| shown != id)
+                {
+                    if let Some(player) = self.video.player.as_mut() {
+                        player.remove();
+                    }
+                    self.video.shown_id = None;
+                }
+                if let Some(player) = self.video.player.as_mut() {
+                    player.hide();
+                }
+            }
+        }
+        self.follow_video(ctx, &state);
+    }
+
+    /// The window around the picture; returns where the picture goes (none: closed now).
+    fn video_window(&mut self, ctx: &egui::Context, state: &MediaState) -> Option<Rect> {
+        let show_audio = !self.shows_media_strip();
+        let player_available = self.video.available();
+        let size = self.video.size.unwrap_or(FIRST_SIZE);
+        let screen = ctx.content_rect();
+        let pos = *self
+            .video
+            .pos
+            .get_or_insert_with(|| pos2(screen.right() - size.x - 24.0, screen.top() + 120.0));
+        let title = "Video";
+        let mut closed = false;
+        let mut picture = None;
+        let mut moved = self.video.pos;
+        let mut write: Option<MediaState> = None;
+        let mut gain = None;
+        let mut volume = self.recording.view.volume.unwrap_or(state.volume) * 100.0;
+        let mut volume_done = false;
+        let video = &mut self.video;
+        let shown = egui::Window::new(title)
+            .title_bar(false)
+            .collapsible(false)
+            .resizable(true)
+            .min_size(MIN_SIZE)
+            .default_size(size)
+            .current_pos(pos)
+            .frame(style::window_frame(ctx))
+            .show(ctx, |ui| {
+                if style::window_title_bar(ui, title, &mut moved) {
+                    closed = true;
+                }
+                if show_audio {
+                    // Without the strip (a video-only song, or a hidden strip) the Video
+                    // window still chooses what is heard.
+                    ui.horizontal(|ui| {
+                        let heard = state.heard();
+                        let mut choices = vec![
+                            (AudioSource::Video, "Hear the video"),
+                            (AudioSource::Song, "Hear the song"),
+                        ];
+                        if state.source.is_some() {
+                            choices.insert(0, (AudioSource::Recording, "Hear the recording"));
+                        }
+                        for (source, label) in choices {
+                            let active = match source {
+                                AudioSource::Recording => heard == Heard::Recording,
+                                AudioSource::Video => heard == Heard::Video,
+                                AudioSource::Song => heard == Heard::Song,
+                                AudioSource::Auto => false,
+                            };
+                            if ui.selectable_label(active, label).clicked() && !active {
+                                write = Some(MediaState {
+                                    hear: source,
+                                    ..state.clone()
+                                });
+                            }
+                        }
+                        let slider = ui.add(
+                            egui::Slider::new(&mut volume, 0.0..=100.0)
+                                .suffix(" %")
+                                .fixed_decimals(0),
+                        );
+                        if slider.changed() {
+                            gain = Some(volume / 100.0);
+                        }
+                        if slider.drag_stopped() || (slider.changed() && !slider.dragged()) {
+                            volume_done = true;
+                        }
+                    });
+                }
+                let room = ui.available_size().max(MIN_SIZE);
+                let (rect, _) = ui.allocate_exact_size(room, egui::Sense::hover());
+                ui.painter().rect_filled(rect, 0.0, Color32::BLACK);
+                if !player_available {
+                    ui.painter().text(
+                        rect.center(),
+                        Align2::CENTER_CENTER,
+                        "The video needs a web view.\nOn Linux: GTK 4 and WebKitGTK 6.0. \
+                         \nThe recording or the song plays instead.",
+                        FontId::proportional(13.0),
+                        Color32::LIGHT_GRAY,
+                    );
+                }
+                picture = Some(rect);
+            });
+        video.window = shown.map(|shown| shown.response.rect);
+        video.pos = moved;
+        if let Some(rect) = picture {
+            video.size = Some(rect.size());
+        }
+        if closed {
+            video.hidden = true;
+            video.window = None;
+            return None;
+        }
+        if let Some(gain) = gain {
+            self.playback.set_media_gain(gain);
+        }
+        if volume_done {
+            self.recording.view.volume = Some(volume / 100.0);
+            let mut state = write.take().unwrap_or_else(|| state.clone());
+            state.volume = volume / 100.0;
+            write = Some(state);
+        }
+        if let Some(state) = write {
+            self.apply_command(
+                Command::SetSongMedia {
+                    state: Some(state.to_json()),
+                },
+                false,
+            );
+        }
+        picture
+    }
+
+    /// The offset that pins the video where it is now to the recording's current time.
+    fn current_video_offset(&mut self) -> Option<i64> {
+        let status = self
+            .video
+            .player
+            .as_mut()
+            .map_or_else(VideoStatus::default, |player| player.status());
+        if !status.ready {
+            self.notice = Some("The video is not ready yet: wait for it to load.".to_owned());
+            return None;
+        }
+        let state = self
+            .tabs
+            .get(self.active)
+            .and_then(|tab| MediaState::of_song(tab.document.song()))?;
+        let sequence = self.strip_sequence()?;
+        let lead = state.lead() as i64;
+        let recording = sequence.tempo.micros_at(self.playback.position()) as i64 - lead;
+        Some(offset_for_pin(status.micros, recording))
+    }
+
+    /// Moves the video to where the recording's time (plus the offset) is now, as one
+    /// offset (one undo step). The video must be ready.
+    pub(super) fn pin_video_here(&mut self) {
+        let Some(offset) = self.current_video_offset() else {
+            return;
+        };
+        let Some(tab) = self.tabs.get(self.active) else {
+            return;
+        };
+        let Some(mut state) = MediaState::of_song(tab.document.song()) else {
+            return;
+        };
+        let Some(video) = state.video.clone() else {
+            return;
+        };
+        state.video = Some(VideoLink {
+            offset_micros: offset,
+            ..video
+        });
+        self.apply_command(
+            Command::SetSongMedia {
+                state: Some(state.to_json()),
+            },
+            false,
+        );
+        self.status = Some(
+            "The video is pinned here: its time is the recording's time plus this offset \
+             (one undo step)."
+                .to_owned(),
+        );
+    }
+}
+
+/// The clock coupling: the recording drives the video.
+mod follow {
+    use gscore_play::PlayState;
+
+    use super::super::GuitarScoreApp;
+    use super::super::media::{Heard, MediaState, video_micros_at};
+    use super::super::video_player::VideoStatus;
+
+    /// The coupling's memory between frames.
+    #[derive(Debug, Default)]
+    pub(super) struct Follow {
+        /// The recording's time and the egui time at the last frame.
+        last: Option<(i64, f64)>,
+        /// The score's state at the last frame.
+        last_state: Option<PlayState>,
+        /// When the video was last moved (egui time), so it is left alone while it loads.
+        moved_at: f64,
+        /// The player was ready at the last frame: a page that just became ready is seeked
+        /// to where the recording is (playback may have started while it loaded).
+        ready: bool,
+        /// The player's problem, reported once.
+        reported: String,
+    }
+
+    impl GuitarScoreApp {
+        /// The score and the video kept together: playback moves the video to the
+        /// recording's time plus the offset. The video never moves the score.
+        pub(super) fn follow_video(&mut self, ctx: &egui::Context, state: &MediaState) {
+            let now = ctx.input(|input| input.time);
+            let status = self
+                .video
+                .player
+                .as_mut()
+                .map_or_else(VideoStatus::default, |player| player.status());
+            if !status.error.is_empty() && status.error != self.video.follow.reported {
+                self.video.follow.reported = status.error.clone();
+                self.notice = Some(format!("The video does not play: {}.", status.error));
+            }
+            // What is heard; while the video is unavailable, fall back to the recording or
+            // the song instead of silence.
+            let video_ok = status.usable();
+            let heard = if state.heard() == Heard::Video && !video_ok {
+                if state.source.is_some() {
+                    Heard::Recording
+                } else {
+                    Heard::Song
+                }
+            } else {
+                state.heard()
+            };
+            self.playback.set_heard(heard);
+            let volume = if heard == Heard::Video && !state.muted {
+                f64::from(state.volume) * 100.0
+            } else {
+                0.0
+            };
+            let speed = self.playback.speed();
+            // No web view: nothing to drive; the recording or the song is heard above.
+            let Some(player) = self.video.player.as_mut() else {
+                return;
+            };
+            player.call("volume", &[volume]);
+            player.call("rate", &[f64::from(speed)]);
+            // A page that just became ready is seeked to where the recording is: playback
+            // may have started while it loaded.
+            let just_ready = status.ready && !self.video.follow.ready;
+            self.video.follow.ready = status.ready;
+            // The player is not ready yet: the seek happens when it is.
+            if !status.ready {
+                return;
+            }
+            // The app's speed drives; if YouTube cannot play exactly that rate, the drift
+            // check below corrects the picture.
+            let Some(sequence) = self.playback.sequence().cloned() else {
+                return;
+            };
+            let lead = state.lead() as i64;
+            let offset = state.video.as_ref().map_or(0, |video| video.offset_micros);
+            let tick = self.playback.position();
+            let recording = sequence.tempo.micros_at(tick) as i64 - lead;
+            let desired = video_micros_at(recording, offset);
+            let app_state = self.playback.state();
+            let follow = &mut self.video.follow;
+            let started =
+                app_state == PlayState::Playing && follow.last_state != Some(PlayState::Playing);
+            let jumped = follow.last.is_some_and(|(micros, at)| {
+                let expected = ((now - at) * 1e6 * f64::from(speed)) as i64;
+                let moved = recording - micros;
+                let expected = if app_state == PlayState::Playing {
+                    expected
+                } else {
+                    0
+                };
+                (moved - expected).abs() > super::JUMP_MICROS
+            });
+            follow.last = Some((recording, now));
+            follow.last_state = Some(app_state);
+            let video_plays = status.playing();
+            match app_state {
+                PlayState::Playing => {
+                    let Some(desired) = desired else {
+                        // The recording is still before the video's start: hold it there.
+                        if video_plays {
+                            player.call("pause", &[]);
+                            follow.moved_at = now;
+                        }
+                        return;
+                    };
+                    if started || jumped || just_ready {
+                        // Play pressed in the app, a loop, a click, or a page that just became
+                        // ready: the video goes where the score is. A paused video already
+                        // there plays on in place (a seek would make YouTube load again).
+                        let in_place = !video_plays
+                            && (status.micros - desired).abs() <= super::IN_PLACE_MICROS;
+                        if !in_place {
+                            player.seek(desired);
+                            follow.moved_at = now;
+                        }
+                        player.call("play", &[]);
+                        return;
+                    }
+                    if !video_plays {
+                        // An ad, buffering, or the player's own pause: playback drives, so
+                        // ask it again once the last move has settled.
+                        if now - follow.moved_at > super::SETTLE {
+                            player.call("play", &[]);
+                            follow.moved_at = now;
+                        }
+                        return;
+                    }
+                    if now - follow.moved_at > super::SETTLE
+                        && (status.micros - desired).abs() > super::DRIFT_MICROS
+                    {
+                        player.seek(desired);
+                        follow.moved_at = now;
+                    }
+                }
+                PlayState::Paused | PlayState::Stopped => {
+                    if video_plays {
+                        player.call("pause", &[]);
+                    }
+                    // The score jumped (a click, a count-in, Stop) or the page became
+                    // ready: show where the recording is.
+                    if jumped || just_ready {
+                        player.seek(desired.unwrap_or(0));
+                        follow.moved_at = now;
+                    }
+                }
+            }
+        }
+    }
+}
+
+use follow::Follow;
+
+#[cfg(target_arch = "wasm32")]
+mod player {
+    //! The page's player (`globalThis.guitarscoreVideo`, `web/youtube.js`), in an element
+    //! laid over the app's canvas where the floating Video window has its room.
+
+    use egui::Rect;
+    use js_sys::{Array, Function, Reflect};
+    use wasm_bindgen::{JsCast, JsValue};
+
+    use super::{VideoPlayer, VideoStatus};
+
+    /// The page's player (it keeps its own state).
+    #[derive(Debug, Default)]
+    pub(in super::super) struct Player;
+
+    /// Seconds to microseconds, with a hostile (NaN/infinite) value read as 0.
+    fn micros(seconds: f64) -> i64 {
+        if !seconds.is_finite() || seconds <= 0.0 {
+            return 0;
+        }
+        (seconds * 1e6).round().min(i64::MAX as f64) as i64
+    }
+
+    impl Player {
+        fn page() -> Option<JsValue> {
+            let video = Reflect::get(&js_sys::global(), &"guitarscoreVideo".into()).ok()?;
+            video.is_object().then_some(video)
+        }
+
+        fn js_call(name: &str, args: &[JsValue]) -> Option<JsValue> {
+            let video = Self::page()?;
+            let function = Reflect::get(&video, &name.into())
+                .ok()?
+                .dyn_into::<Function>()
+                .ok()?;
+            let args: Array = args.iter().collect();
+            function.apply(&video, &args).ok()
+        }
+    }
+
+    impl VideoPlayer for Player {
+        fn available(&self) -> bool {
+            true
+        }
+
+        /// Shows video `id` where `rect` is (in egui points, `zoom` to CSS pixels).
+        fn show(&mut self, id: &str, rect: Rect, zoom: f32) {
+            let css = |value: f32| JsValue::from_f64(f64::from(value * zoom));
+            let _ = Self::js_call(
+                "show",
+                &[
+                    JsValue::from_str(id),
+                    css(rect.left()),
+                    css(rect.top()),
+                    css(rect.width()),
+                    css(rect.height()),
+                ],
+            );
+        }
+
+        fn hide(&mut self) {
+            let _ = Self::js_call("hide", &[]);
+        }
+
+        fn remove(&mut self) {
+            let _ = Self::js_call("remove", &[]);
+        }
+
+        /// `play`, `pause`, `rate` or `volume` with its numbers.
+        fn call(&mut self, name: &str, args: &[f64]) {
+            let args: Vec<JsValue> = args.iter().map(|arg| JsValue::from_f64(*arg)).collect();
+            let _ = Self::js_call(name, &args);
+        }
+
+        /// Moves the video to `micros` into it.
+        fn seek(&mut self, micros: i64) {
+            self.call("seek", &[micros.max(0) as f64 / 1e6]);
+        }
+
+        fn status(&mut self) -> VideoStatus {
+            let fields = Self::js_call("status", &[])
+                .map(|value| Array::from(&value))
+                .unwrap_or_default();
+            let number = |index: u32| fields.get(index).as_f64().unwrap_or(0.0);
+            let rate = number(5);
+            VideoStatus {
+                ready: fields.get(0).as_bool().unwrap_or(false),
+                state: fields.get(1).as_string().unwrap_or_default(),
+                micros: micros(number(2)),
+                duration_micros: micros(number(3)),
+                error: fields.get(4).as_string().unwrap_or_default(),
+                rate: if rate.is_finite() && rate > 0.0 {
+                    rate
+                } else {
+                    1.0
+                },
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn links_of_every_kind_give_the_video_id() {
+        for text in [
+            "aB3_dE5-gH7",
+            "https://www.youtube.com/watch?v=aB3_dE5-gH7",
+            "https://www.youtube.com/watch?list=PL1&v=aB3_dE5-gH7&t=42s",
+            "https://youtu.be/aB3_dE5-gH7?si=abc",
+            "https://www.youtube.com/embed/aB3_dE5-gH7",
+            "https://www.youtube.com/shorts/aB3_dE5-gH7",
+            "  https://m.youtube.com/watch?v=aB3_dE5-gH7  ",
+        ] {
+            assert_eq!(video_id(text).as_deref(), Some("aB3_dE5-gH7"), "{text}");
+        }
+        for text in [
+            "",
+            "hello",
+            "https://example.com/watch?v=short",
+            "aB3_dE5-gH<",
+        ] {
+            assert_eq!(video_id(text), None, "{text}");
+        }
+    }
+}

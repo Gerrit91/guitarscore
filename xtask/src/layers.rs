@@ -28,12 +28,15 @@ pub(crate) const LAYERS: &[(&str, u8)] = &[
     ("gscore-guitar", 2),
     ("gscore-plugin", 2),
     ("gscore-automation", 2),
+    ("gscore-gtk-loader", 1),
     ("gscore-edit", 3),
     ("gscore-audio", 3),
     ("gscore-worklet", 4),
     ("gscore-session", 4),
     ("gscore-cli", 5),
     ("gscore-app", 5),
+    // The GTK host depends on the app (and GTK); the eframe binary is still the fallback.
+    ("gscore-gtk", 6),
 ];
 
 /// Core crates that must compile for `wasm32-unknown-unknown` and stay free of fs/thread/time.
@@ -57,14 +60,15 @@ const TOOLS: &[&str] = &["xtask"];
 /// Crates that only the listed workspace crates may depend on directly:
 /// (allowed crates, restricted dependencies).
 const RESTRICTED: &[(&[&str], &[&str])] = &[
-    (&["gscore-app"], &["egui", "eframe", "winit", "rfd"]),
+    (&["gscore-app"], &["eframe", "winit", "rfd"]),
+    (&["gscore-app", "gscore-gtk"], &["egui"]),
     (
         &["gscore-audio"],
         &["cpal", "midir", "rustysynth", "lewton"],
     ),
     // Native plugin hosting: the one crate allowed `unsafe` (docs/plugin-hosting.md).
     (
-        &["gscore-plugin"],
+        &["gscore-plugin", "gscore-gtk", "gscore-gtk-loader"],
         &[
             "clack-host",
             "clack-extensions",
@@ -75,12 +79,21 @@ const RESTRICTED: &[(&[&str], &[&str])] = &[
             "x11rb",
         ],
     ),
+    // The GTK 4 host (docs/plan-gtk-video.md phase 3): only `gscore-gtk` draws egui in GTK
+    // and lays WebKitGTK's view over the Video window (phase 4).
+    (
+        &["gscore-gtk"],
+        &["gtk4", "gdk4", "gdk4-x11", "webkit6", "egui_glow"],
+    ),
     // Guitar Pro file internals: the model wraps them, gscore-io is the safe entry point.
     (&["gscore-model", "gscore-io"], &["gscore-gp"]),
 ];
 
 /// GUI crates that no crate below `gscore-app` may reach, even transitively.
 const GUI_CRATES: &[&str] = &["egui", "eframe", "winit", "rfd"];
+
+/// Crates that may use the GUI crates above directly: the app and its GTK host.
+const GUI_HOSTS: &[&str] = &["gscore-app", "gscore-gtk"];
 
 /// Dependency names (direct, and full transitive closure) of one crate.
 #[derive(Debug, Default)]
@@ -97,10 +110,10 @@ pub(crate) fn run(root: &Path, skip_wasm: bool) -> TaskResult {
     }
 
     let mut errors = check_graph(&members, &deps);
-    // The plugin crate copies the workspace's lints instead (`unsafe_check`).
+    // The exception crates copy the workspace's lints instead (`unsafe_check`).
     let layered: Vec<String> = members
         .iter()
-        .filter(|m| m.as_str() != unsafe_check::UNSAFE_CRATE)
+        .filter(|m| !unsafe_check::is_exception_crate(m))
         .cloned()
         .collect();
     errors.extend(source_scan::check_manifests(root, &layered));
@@ -174,11 +187,12 @@ fn check_graph(members: &[String], deps: &BTreeMap<String, Deps>) -> Vec<String>
                 }
             }
         }
-        if member != "gscore-app" {
+        if !GUI_HOSTS.contains(&member.as_str()) {
             for gui in GUI_CRATES {
                 if member_deps.transitive.contains(*gui) {
                     errors.push(format!(
-                        "`{member}` pulls in the GUI crate `{gui}` (only gscore-app may)"
+                        "`{member}` pulls in the GUI crate `{gui}` (only gscore-app and \
+                         gscore-gtk may)"
                     ));
                 }
             }

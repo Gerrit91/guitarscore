@@ -314,20 +314,10 @@ jobs:
         with:
           key: release-macos
 
-      - name: Build (both architectures)
-        run: |
-          for target in aarch64-apple-darwin x86_64-apple-darwin; do
-            cargo build --release --target "$target" --package gscore-app --bin guitarscore
-            cargo build --release --target "$target" --package gscore-cli
-          done
-          lipo -create \
-            target/aarch64-apple-darwin/release/guitarscore \
-            target/x86_64-apple-darwin/release/guitarscore \
-            -output target/release/guitarscore
-          lipo -create \
-            target/aarch64-apple-darwin/release/gscore-cli \
-            target/x86_64-apple-darwin/release/gscore-cli \
-            -output target/release/gscore-cli
+      # GuitarScore.app for both architectures: the programs joined with `lipo`, the icon
+      # and the SoundFont inside.
+      - name: Build GuitarScore.app
+        run: cargo xtask mac-app dist/macos --version "${{ env.TAG }}" --soundfont soundfont/FluidR3_GM.sf2
 
       - name: Package
         id: package
@@ -335,14 +325,14 @@ jobs:
           set -euo pipefail
           stage="guitarscore-${{ env.TAG }}-universal-apple-darwin"
           mkdir -p "$stage/licenses"
-          cp target/release/guitarscore target/release/gscore-cli "$stage/"
-          cp soundfont/FluidR3_GM.sf2 "$stage/"
+          ditto dist/macos/GuitarScore.app "$stage/GuitarScore.app"
           cp LICENSE README.md THIRD_PARTY.md "$stage/"
           cp assets/fonts/bravura/OFL.txt "$stage/licenses/Bravura-OFL.txt"
           cp assets/fonts/noto-sans/OFL.txt "$stage/licenses/NotoSans-OFL.txt"
           cp soundfont/FluidR3-LICENSE.txt "$stage/licenses/FluidR3-LICENSE.txt"
-          tar -czf "$stage.tar.gz" "$stage"
-          echo "archive=$stage.tar.gz" >> "$GITHUB_OUTPUT"
+          # ditto keeps the bundle's signature, which zip may not.
+          ditto -c -k --keepParent "$stage" "$stage.zip"
+          echo "archive=$stage.zip" >> "$GITHUB_OUTPUT"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v7

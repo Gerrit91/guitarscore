@@ -101,10 +101,6 @@ jobs:
     - name: Run clippy
       run: cargo clippy --workspace --all-targets -- -D warnings
 
-    # The release workflow's build step (without the universal binary `lipo` makes).
+    # The release workflow's build step: the GuitarScore.app bundle for both architectures.
     - name: Build as the release does
-      run: |
-        for target in aarch64-apple-darwin x86_64-apple-darwin; do
-          cargo build --release --target "$target" --package gscore-app --bin guitarscore
-          cargo build --release --target "$target" --package gscore-cli
-        done
+      run: cargo xtask mac-app dist/macos

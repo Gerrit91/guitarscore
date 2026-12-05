@@ -10,6 +10,8 @@ use std::sync::Arc;
 use gscore_model::Song;
 use gscore_play::{MediaSync, Sequence, SyncPoint};
 
+use crate::app::Heard;
+
 use super::Playback;
 
 /// The linked media as playback sees it.
@@ -25,9 +27,10 @@ pub(super) struct MediaLink {
     reported: Option<String>,
     /// The recording the synthesizer plays along (decoded), and its level (0: muted).
     clip: Option<Arc<gscore_audio::Clip>>,
+    /// The level of the recording or video while it is heard.
     gain: f32,
-    /// Whether the recording is heard instead of the song's tracks.
-    instead: bool,
+    /// What is heard instead of the song's tracks.
+    heard: Heard,
     /// How far into the piece the recording starts (bars before it), in microseconds.
     lead: u64,
 }
@@ -41,7 +44,7 @@ impl Default for MediaLink {
             reported: None,
             clip: None,
             gain: 1.0,
-            instead: false,
+            heard: Heard::Song,
             lead: 0,
         }
     }
@@ -106,7 +109,7 @@ impl Playback {
         }
     }
 
-    /// The recording's level, 0 to 1 (0: muted).
+    /// The recording's or video's level, 0 to 1.
     pub fn set_media_gain(&mut self, gain: f32) {
         let gain = if gain.is_finite() {
             gain.clamp(0.0, 1.0)
@@ -117,22 +120,33 @@ impl Playback {
             return;
         }
         self.media.gain = gain;
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(super::Active::Synth(player)) = &self.player {
-            let _ = player.set_recording_gain(gain);
+        self.send_recording_mix();
+    }
+
+    /// What is heard instead of the song's tracks: the recording, the video, or the song.
+    pub(crate) fn set_heard(&mut self, heard: Heard) {
+        if heard == self.media.heard {
+            return;
+        }
+        self.media.heard = heard;
+        self.send_recording_mix();
+    }
+
+    /// Whether the tracks are silent: only while the recording or the video is heard.
+    fn tracks_silent(&self) -> bool {
+        match self.media.heard {
+            Heard::Video => true,
+            Heard::Recording => self.media.clip.is_some(),
+            Heard::Song => false,
         }
     }
 
-    /// Whether the recording is heard instead of the song's tracks (the synthesizer keeps
-    /// the tracks playing when there is no recording to hear).
-    pub fn set_recording_instead(&mut self, instead: bool) {
-        if instead == self.media.instead {
-            return;
-        }
-        self.media.instead = instead;
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(super::Active::Synth(player)) = &self.player {
-            let _ = player.set_tracks_silent(instead);
+    /// The recording's level: its own level while it is heard, else silence.
+    fn recording_gain(&self) -> f32 {
+        if self.media.heard == Heard::Recording {
+            self.media.gain
+        } else {
+            0.0
         }
     }
 
@@ -142,10 +156,7 @@ impl Playback {
             return;
         }
         self.media.lead = micros;
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(super::Active::Synth(player)) = &self.player {
-            let _ = player.set_recording_lead(micros);
-        }
+        self.send_recording_mix();
     }
 
     /// Whether the output can play a recording (the built-in synthesizer).
@@ -158,17 +169,37 @@ impl Playback {
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(super::Active::Synth(player)) = &self.player {
             let _ = player.set_recording(self.media.clip.clone());
-            let _ = player.set_recording_gain(self.media.gain);
-            let _ = player.set_tracks_silent(self.media.instead);
+        }
+        #[cfg(target_arch = "wasm32")]
+        if let Some(super::Active::Web(player)) = &self.player {
+            player.set_recording(self.media.clip.as_deref());
+        }
+        self.send_recording_mix();
+    }
+
+    /// Gives the synthesizer how the recording is heard: its level, its lead, and whether
+    /// the tracks are silent meanwhile.
+    fn send_recording_mix(&self) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(super::Active::Synth(player)) = &self.player {
+            let _ = player.set_recording_gain(self.recording_gain());
+            let _ = player.set_tracks_silent(self.tracks_silent());
             let _ = player.set_recording_lead(self.media.lead);
+        }
+        #[cfg(target_arch = "wasm32")]
+        if let Some(super::Active::Web(player)) = &self.player {
+            player.set_recording_mix(self.recording_gain(), self.media.lead, self.tracks_silent());
         }
     }
 
     /// Whether a fresh start is counted in: not while following media or playing a
-    /// recording along, whose time is the recording's (clicks before it would put the two
+    /// recording (or a video) along, whose time is the recording's (clicks before it would put the two
     /// apart).
     pub(super) fn counts_in(&self) -> bool {
-        self.count_in && !self.media_linked() && self.media.clip.is_none()
+        self.count_in
+            && !self.media_linked()
+            && self.media.clip.is_none()
+            && self.media.heard != Heard::Video
     }
 
     /// `sequence` on the linked media's time, or as it is without media or when the map
@@ -199,6 +230,26 @@ impl Playback {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn the_tracks_fall_silent_only_with_something_to_hear() {
+        let mut playback = Playback::default();
+        playback.set_heard(Heard::Recording);
+        assert!(
+            !playback.tracks_silent(),
+            "no recording loaded: the song plays"
+        );
+        playback.set_heard(Heard::Video);
+        assert!(playback.tracks_silent(), "the video is heard");
+        playback.set_heard(Heard::Song);
+        assert!(
+            !playback.tracks_silent(),
+            "the song is heard, the video muted"
+        );
+        playback.set_heard(Heard::Video);
+        assert!(!playback.counts_in(), "the video's time starts at once");
+    }
+
     use gscore_model::{BeatIndex, MeasureIndex};
     use gscore_play::PPQ;
 

@@ -676,6 +676,35 @@ impl WebPlayer {
         self.sound(&SoundMessage::BusSettings(bus, knobs, level, muted))
     }
 
+    /// Plays `clip` along with the song (M27; `None`: no recording). Its samples are copied
+    /// once into a buffer that moves to the worklet.
+    pub fn set_recording(&self, clip: Option<&crate::Clip>) {
+        let posted = object("recording");
+        if let Some(clip) = clip {
+            let samples = js_sys::Int16Array::from(&clip.samples()[..]);
+            let buffer = samples.buffer();
+            set(&posted, "rate", &JsValue::from(clip.sample_rate()));
+            let channels = u32::try_from(clip.channels()).unwrap_or(0);
+            set(&posted, "channels", &JsValue::from(channels));
+            set(&posted, "samples", &buffer);
+            self.shared
+                .post_with_transfer(posted.into(), Some(js_sys::Array::of1(&buffer)));
+        } else {
+            self.send(posted.into());
+        }
+    }
+
+    /// How the recording is heard: its level (0 to 1), how far into the piece it starts
+    /// (microseconds) and whether the song's tracks are silent meanwhile.
+    pub fn set_recording_mix(&self, gain: f32, lead_micros: u64, tracks_silent: bool) {
+        let posted = object("recording-mix");
+        set(&posted, "gain", &JsValue::from(gain));
+        // Exact up to 2^53 µs (285 years).
+        set(&posted, "lead", &JsValue::from(lead_micros as f64));
+        set(&posted, "silent", &JsValue::from(tracks_silent));
+        self.send(posted.into());
+    }
+
     /// The song's track `track` sends `value` (0-127) into the compressor bus.
     pub fn set_comp_send(&self, track: usize, value: u8) -> Result<(), PlayError> {
         self.sound(&SoundMessage::CompSend(track, value))

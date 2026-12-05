@@ -780,8 +780,9 @@ impl SynthEngine {
                 instruments: &self.instruments,
             };
             self.mixer.mix(frames, &sources, &self.synth, l, r);
-            // Only with a recording to hear instead: the song is never silenced by itself.
-            if self.tracks_silent && self.recording.has_clip() {
+            // The tracks are silent while a recording (or a video, played outside) is heard
+            // instead; the app asks for it only then.
+            if self.tracks_silent {
                 l.fill(0.0);
                 r.fill(0.0);
             }

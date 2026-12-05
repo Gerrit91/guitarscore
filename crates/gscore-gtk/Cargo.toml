@@ -1,0 +1,66 @@
+[package]
+name = "gscore-gtk"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "The GTK 4 window that draws the GuitarScore app (Linux; loaded as libgscore_gtk.so)"
+
+[lib]
+# Loaded by `gscore-gtk-loader` at startup; on other platforms the crate builds empty.
+crate-type = ["cdylib"]
+
+# GTK 4, GDK and the X11 surface id are Linux-only, so a Windows or macOS workspace
+# build never pulls a GTK dependency in (docs/plan-gtk-video.md phase 3).
+[target.'cfg(target_os = "linux")'.dependencies]
+gscore-app = { path = "../gscore-app" }
+gscore-version = { path = "../gscore-version" }
+# GTK 4.12 is the oldest API this window uses (Ubuntu 24.04/GNOME). The crate builds
+# against the system GTK: a missing GTK fails the build here, the runtime fallback is the
+# library's absence (the loader never finds it).
+gtk4 = { version = "0.11", features = ["v4_12"] }
+gdk4 = "0.11"
+# The X11 surface's window id, which plugin editors are kept above (Wayland has none).
+gdk4-x11 = "0.11"
+# WebKitGTK 6.0 (the version GNOME's shell needs, so every current GNOME has it): the
+# YouTube view laid over the egui Video window (docs/plan-gtk-video.md phase 4).
+webkit6 = "0.6"
+egui = "0.37"
+egui_glow = "0.37"
+# The player's report is JSON, read with the same serde/serde_json the app uses.
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.149"
+# The same log the app writes (the GTK process uses its log file and crash hook).
+log = "0.4"
+# Loading libEGL.so.1 for the GL function pointers (approved unsafe exception).
+libloading = "0.8"
+raw-window-handle = "0.6"
+
+# UNSAFE EXCEPTION (project decision, 2026-12-05; docs/plan-gtk-video.md). Drawing egui in
+# a GtkGLArea needs an EGL loader and raw-window-handle conversions; the eframe window is
+# the fallback when this library does not load. The table below is the workspace's, word
+# for word, except `unsafe_code`, which is "deny" so that `src/lib.rs`, `src/egl.rs` and
+# `src/host.rs` may allow it. `cargo xtask layers` checks that this table matches the
+# workspace's and that no other file allows `unsafe_code`.
+[lints.rust]
+unsafe_code = "deny"
+unused_imports = "warn"
+unused_variables = "warn"
+unused_must_use = "warn"
+unused_qualifications = "warn"
+nonstandard_style = { level = "warn", priority = -1 }
+missing_debug_implementations = "warn"
+unused_crate_dependencies = "warn"
+unreachable_pub = "warn"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+unreachable = "deny"
+indexing_slicing = "deny"
+# Every unsafe block says why it is sound.
+undocumented_unsafe_blocks = "deny"

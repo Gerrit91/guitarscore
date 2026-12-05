@@ -85,7 +85,9 @@ impl GuitarScoreApp {
             || tab.is_some_and(|tab| tab.track_panel.tuning_open())
             || tab.is_some_and(|tab| tab.edit_palette.staff.is_open())
             || tab.is_some_and(|tab| tab.edit_palette.takes_keys())
-            || ctx.egui_wants_keyboard_input()
+            // Only a text field takes the score's keys (Space, digits, arrows). A focused
+            // button or slider must not: the keyboard belongs to the score first.
+            || ctx.text_edit_focused()
             || egui::Popup::is_any_open(ctx)
         {
             return;
@@ -782,6 +784,11 @@ impl GuitarScoreApp {
     /// Moves the cursor to the beat being played, so the page shows it and scrolls along.
     /// The shown track is followed; repeats and track switches come from the sequence.
     pub(super) fn follow_playback(&mut self) {
+        // In the alternative sync mode the audio has its own cursor: the score does not
+        // follow it.
+        if self.sync_mode_active() {
+            return;
+        }
         if self.playback.state() != PlayState::Playing {
             return;
         }
@@ -830,7 +837,10 @@ impl GuitarScoreApp {
         if let Err(error) = self.playback.stop() {
             self.notice = Some(error);
         }
-        self.return_to_play_origin(self.settings.return_on_stop);
+        // In the alternative sync mode Stop stops the audio only; the score cursor is the
+        // user's and does not go back.
+        let back = self.settings.return_on_stop && !self.sync_mode_active();
+        self.return_to_play_origin(back);
     }
 
     /// Playing reached the song's end (without Loop, which plays it again): the cursor
@@ -965,6 +975,7 @@ impl GuitarScoreApp {
     /// the player there too. `at_end` seeks to the very end of the score instead of the
     /// measure's start.
     pub(super) fn goto_measure(&mut self, measure: usize, at_end: bool) {
+        let sync_mode = self.sync_mode_active();
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
         };
@@ -997,6 +1008,10 @@ impl GuitarScoreApp {
             voice: at.voice,
             beat: at.beat,
         };
+        // In the alternative sync mode the audio cursor is independent of the score.
+        if sync_mode {
+            return;
+        }
         // A count-in is playing for the old place: count in again where the cursor went,
         // instead of stopping playback.
         if self.playback.count_in_pending() {
@@ -1303,12 +1318,6 @@ impl GuitarScoreApp {
     /// cursor on the last played beat.
     pub fn play_pause(&mut self) {
         let already_playing = self.playback.state() == PlayState::Playing;
-        if already_playing && self.settings.return_on_stop {
-            // Going back to the start is asked for: Space stops as well (it is the key
-            // users stop with), instead of pausing where it is.
-            self.stop_playback();
-            return;
-        }
         if already_playing {
             self.follow_playback();
         }
@@ -1332,17 +1341,13 @@ impl GuitarScoreApp {
         } else {
             self.loop_start().or_else(|| self.selection_start())
         };
+        let exact = self.exact_play_start(started.is_none());
         let Some(document) = self.tabs.get(self.active).map(|tab| &tab.document) else {
             return;
         };
         let from = started.unwrap_or_else(|| document.editor().cursor().position());
         let fresh = self.playback.state() == PlayState::Stopped;
-        // A place clicked on the recording's waveform plays from exactly there (the cursor
-        // is only the nearest beat to it). The browser has no strip to click yet.
-        let clicked = self
-            .clicked_tick()
-            .filter(|_| started.is_none() && self.playback.state() != PlayState::Playing);
-        self.playback.set_exact_start(clicked);
+        self.playback.set_exact_start(exact);
         let result = self.playback.play_pause(document.song(), Some(from));
         self.playback.set_exact_start(None);
         if let Err(error) = result {

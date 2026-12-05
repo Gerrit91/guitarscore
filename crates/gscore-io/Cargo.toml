@@ -9,6 +9,14 @@ repository.workspace = true
 [dependencies]
 gscore-model = { path = "../gscore-model" }
 gscore-gp = { path = "../gscore-gp" }
+# Records what is imported and exported (the app installs the writer). The facade alone:
+# bytes only, no file system or threads, so it builds for wasm.
+log = "0.4"
+# Share links: compact GPIF XML to a URL fragment. Brotli (MIT/Apache-2.0, pure Rust,
+# already in the lockfile through craft-i18n) compresses it; quick-xml parses the XML for
+# the sharing pass. Both build for wasm.
+brotli = "9"
+quick-xml = "0.42"
 
 [dev-dependencies]
 # Hostile-input sweeps with a time limit per case, so a reader that hangs fails the test

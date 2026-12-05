@@ -296,5 +296,28 @@ pub(super) fn convert_note(
         });
     }
 
+    // GuitarScore addition: the articulation and the written pitch, kept for the save
+    // (the open string and the transposition are filled in once the track is read).
+    s_note.gpif_articulation = g_note.instrument_articulation;
+    let spelled = |name: &str| {
+        property(name)
+            .and_then(|prop| prop.pitch.as_ref())
+            .map(|pitch| crate::model::note::SpelledPitch {
+                step: pitch.step.clone(),
+                accidental: pitch.accidental.clone().unwrap_or_default(),
+                octave: pitch.octave,
+            })
+    };
+    if let (Some(concert), Some(transposed)) = (spelled("ConcertPitch"), spelled("TransposedPitch"))
+    {
+        s_note.gpif_pitch = Some(Box::new(crate::model::note::KeptPitch {
+            string: s_note.string,
+            fret: s_note.value,
+            open: None,
+            transpose: 0,
+            concert,
+            transposed,
+        }));
+    }
     s_note
 }

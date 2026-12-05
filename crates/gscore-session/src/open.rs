@@ -81,16 +81,40 @@ pub fn open_with_bytes(path: &Path) -> Result<(Imported, Vec<u8>), OpenError> {
 pub fn open_bytes(name: &Path, bytes: Vec<u8>) -> Result<(Imported, Vec<u8>), OpenError> {
     let limit = u64::try_from(MAX_INPUT_BYTES).unwrap_or(u64::MAX);
     let size = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
+    log::info!(
+        target: "gscore_session::open",
+        "opening {} from memory ({size} bytes)",
+        name.display()
+    );
     if size > limit {
+        log::warn!(
+            target: "gscore_session::open",
+            "{} is {size} bytes; the limit is {limit}",
+            name.display()
+        );
         return Err(OpenError::TooLarge {
             path: name.to_path_buf(),
             size,
         });
     }
-    let imported = import_guitar_pro_from_bytes(&bytes).map_err(|error| OpenError::Import {
-        path: name.to_path_buf(),
-        error,
+    let imported = import_guitar_pro_from_bytes(&bytes).map_err(|error| {
+        log::warn!(
+            target: "gscore_session::open",
+            "cannot import {}: {error}",
+            name.display()
+        );
+        OpenError::Import {
+            path: name.to_path_buf(),
+            error,
+        }
     })?;
+    log::info!(
+        target: "gscore_session::open",
+        "opened {}: {} track(s), {} measure(s)",
+        name.display(),
+        imported.song.track_count(),
+        imported.song.measure_count()
+    );
     Ok((imported, bytes))
 }
 
@@ -109,9 +133,16 @@ where
     P: FnMut(u64, u64),
     C: Fn() -> bool,
 {
-    let read_error = |source| OpenError::Read {
-        path: path.to_path_buf(),
-        source,
+    let read_error = |source| {
+        log::warn!(
+            target: "gscore_session::open",
+            "cannot read {}: {source}",
+            path.display()
+        );
+        OpenError::Read {
+            path: path.to_path_buf(),
+            source,
+        }
     };
     let limit = u64::try_from(MAX_INPUT_BYTES).unwrap_or(u64::MAX);
     let too_large = |size| OpenError::TooLarge {
@@ -119,10 +150,25 @@ where
         size,
     };
     let size = std::fs::metadata(path).map_err(read_error)?.len();
+    log::info!(
+        target: "gscore_session::open",
+        "opening {} ({size} bytes)",
+        path.display()
+    );
     if size > limit {
+        log::warn!(
+            target: "gscore_session::open",
+            "{} is {size} bytes; the limit is {limit}",
+            path.display()
+        );
         return Err(too_large(size));
     }
     if cancelled() {
+        log::debug!(
+            target: "gscore_session::open",
+            "opening {} was cancelled before the read",
+            path.display()
+        );
         return Err(OpenError::Cancelled);
     }
     let mut file = std::fs::File::open(path).map_err(read_error)?;
@@ -148,12 +194,31 @@ where
     if cancelled() {
         return Err(OpenError::Cancelled);
     }
-    let imported = import_guitar_pro_from_bytes(&bytes).map_err(|error| OpenError::Import {
-        path: path.to_path_buf(),
-        error,
+    let imported = import_guitar_pro_from_bytes(&bytes).map_err(|error| {
+        log::warn!(
+            target: "gscore_session::open",
+            "cannot import {}: {error}",
+            path.display()
+        );
+        OpenError::Import {
+            path: path.to_path_buf(),
+            error,
+        }
     })?;
     if cancelled() {
+        log::debug!(
+            target: "gscore_session::open",
+            "opening {} was cancelled after the import",
+            path.display()
+        );
         return Err(OpenError::Cancelled);
     }
+    log::info!(
+        target: "gscore_session::open",
+        "opened {}: {} track(s), {} measure(s)",
+        path.display(),
+        imported.song.track_count(),
+        imported.song.measure_count()
+    );
     Ok((imported, bytes))
 }

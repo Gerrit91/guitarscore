@@ -29,6 +29,9 @@ gscore-model = { path = "../gscore-model" }
 gscore-edit = { path = "../gscore-edit" }
 gscore-layout = { path = "../gscore-layout" }
 gscore-session = { path = "../gscore-session" }
+# Share links (browser) and the app's own imports: the same bytes-only layer the session
+# uses.
+gscore-io = { path = "../gscore-io" }
 gscore-play = { path = "../gscore-play" }
 gscore-audio = { path = "../gscore-audio" }
 gscore-guitar = { path = "../gscore-guitar" }
@@ -49,6 +52,9 @@ crc32fast = "1.5"
 # `Instant` that also works in a browser (`performance.now()`); on native it is the
 # standard library's.
 web-time = "1.1"
+# The app log's records (M26, `craft-platform`'s `logs`; the version eframe already uses).
+# The facade alone: the browser has no log file, so its records go nowhere.
+log = "0.4"
 # The settings file (M26): `config.toml` with per-value repair, a backup, a broken file
 # moved aside, read-only for a newer build, merges with another running instance, and
 # `GUITARSCORE_CONFIG_DIR` (empty: nothing read or written). No egui. Git only, pinned to
@@ -60,6 +66,9 @@ toml_edit = { version = "0.25", features = ["serde"] }
 
 # Native file dialogs (XDG desktop portal on Linux, no GTK).
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# The app's command line (`guitarscore [FILE] [--control ...]`), the same clap gscore-cli
+# uses. Native only: the browser starts from the page.
+clap = { version = "4.6.7", features = ["derive"] }
 # The extra music fonts on the desktop only (the browser download stays small).
 gscore-layout = { path = "../gscore-layout", features = ["extra-music-fonts"] }
 # Native file dialogs (M26): queued and shown at the end of the frame on the main thread
@@ -70,8 +79,6 @@ gscore-layout = { path = "../gscore-layout", features = ["extra-music-fonts"] }
 craft-dialogs = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a" }
 # Atomic writes for the files the app writes itself (the export in `tasks.rs`) (M26).
 craft-atomic = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a" }
-# The app log's records (M26, `craft-platform`'s `logs`); the version eframe already uses.
-log = "0.4"
 # Platform services (M26): the file stamp for "changed on disk" before a save, and
 # `appearance`, the desktop's light or dark preference through the XDG Settings portal for
 # a score page "like the system".
@@ -89,6 +96,10 @@ raw-window-handle = "0.6"
 # Development only: the app refuses `--control` in a release build.
 gscore-automation = { path = "../gscore-automation" }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# The GTK 4 host (`libgscore_gtk.so`) is tried first; a missing library starts eframe.
+gscore-gtk-loader = { path = "../gscore-gtk-loader" }
+
 # Browser APIs: the wasm entry point, dialogs, downloads and persistent storage.
 [target.'cfg(target_os = "macos")'.dependencies]
 # Quitting on macOS through `NSApplication terminate:`, not by closing the window, which
@@ -101,6 +112,7 @@ wasm-bindgen = "0.2.130"
 wasm-bindgen-futures = "0.4"
 js-sys = "0.3"
 web-sys = { version = "0.3", features = [
+    "AudioBuffer",
     "AudioContext",
     "AudioContextOptions",
     "AudioDestinationNode",
@@ -112,6 +124,7 @@ web-sys = { version = "0.3", features = [
     "BeforeUnloadEvent",
     "Blob",
     "BlobPropertyBag",
+    "Clipboard",
     "console",
     "Document",
     "Element",
@@ -121,8 +134,12 @@ web-sys = { version = "0.3", features = [
     "HtmlAnchorElement",
     "HtmlCanvasElement",
     "HtmlElement",
+    "History",
+    "Location",
     "MessageEvent",
     "MessagePort",
+    "Navigator",
+    "OfflineAudioContext",
     "Performance",
     "Response",
     "Storage",
@@ -141,8 +158,6 @@ gscore-layout = { path = "../gscore-layout", features = ["test-support"] }
 gscore-model = { path = "../gscore-model", features = ["test-support"] }
 # A SoundFont built in code, for the synthesizer test.
 gscore-audio = { path = "../gscore-audio", features = ["test-support"] }
-# Every format the song-state block must survive, for the round-trip test.
-gscore-io = { path = "../gscore-io" }
 # Drives the UI headlessly and renders it offscreen for snapshots (no window).
 egui_kittest = { version = "0.37", features = ["wgpu", "snapshot", "eframe"] }
 # Saving the snapshot example's image as PNG (the version egui_kittest already uses).

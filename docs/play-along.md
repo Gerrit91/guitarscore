@@ -37,14 +37,29 @@ writes our points back as GP8 `SyncPoint` automations (bar fraction, frame at 44
 the padding, written and modified tempo), so Guitar Pro 8 plays the same sync; the backing
 track element and audio stay as read.
 
-A recording linked from a file of its own is embedded on Save as the GP file's Guitar Pro 8
-backing track (`Content/Assets/backing-track.<ext>`, a new `<BackingTrack>` right after the
-master track and an `<Assets>` entry; frames counted from where bar 1 is pinned, as Guitar
-Pro 8 counts them), with our sync points; the save reads the file, not the UI thread. The
-link stays saved in the notes block. A recording over 48 MiB is not embedded (a `.gp` file
-must stay under 64 MiB to open again): the save says so and keeps the link. A linked file
-that is missing when the song is opened (another computer) plays the copy in the file. A local source stores its
-path/name, never its audio bytes in the JSON. A YouTube source stores its URL/video id.
+A YouTube video is an optional layer over that sync (2026-12-05): its time is the recording's
+time plus one offset, `video_time = recording_time + offset`, set by pinning one moment. No
+sync points are made against a video alone; a video without a recording has no strip and no
+hand-made points. Playback drives the video; the video never moves the score.
+
+What is heard is one of `Recording`, `Video` or `Song` (`MediaState::heard`). `Auto` (the
+default) takes the video when one is linked, else the recording, else the song's tracks; a
+chosen source that is unavailable falls back to the next one instead of silence. This is what
+makes a share link useful without the recording file: the link carries the YouTube video and
+the sync points, so its recipient can play the video's audio in time without owning the audio
+the points were made against.
+
+A recording linked from a file of its own is never copied into the song: Save keeps its
+link (path and name) in the notes block, no audio (decided 2026-12-04; a recording is not
+the user's to pass on). Opened where the file is missing (another computer), the song tells
+so in a notification and the strip says File not found with the saved path; a click anywhere
+on the strip (or Find the File…) opens the recording picker, and the sync points stay. A
+local source stores its path/name, never its audio bytes in the JSON. Opening a song that
+carries a YouTube video link offers it in the notifications with a Show button (play along is
+turned on then if it was off). A share link (<File › Export › Share Link…>)
+drops the recording, keeps the video, its offset and the sync points in the notes block, and
+also writes the points as GP8 `SyncPoint` automations in the GP XML, so other readers (and
+Guitar Pro 8 with the recording) can use them.
 
 ## Playback
 
@@ -57,24 +72,38 @@ callback. Recording and score transport use the same audio-clock anchor and spee
 The browser uses `HTMLAudioElement` for local files, which gives codec support and the browser's
 pitch-preserving `playbackRate`. Its clock is polled, the score clock is corrected if it drifts,
 and the inverse media map positions the cursor. YouTube uses only the official IFrame Player
-API; no audio or video is downloaded, and synthesized tab tracks stay muted in this mode
-(maintainer decision, 2026-12-02). A webview dependency for the desktop is deliberately not
-introduced.
+API; no audio or video is downloaded. The recording's time (from the score's sync map) drives
+the video, corrected when it drifts; the video never drives the score. The synthesized tracks
+are silent while the recording or the video is actually heard, and the chosen source sets the
+recording's gain or the video's volume.
 
-Media playback requires the built-in synthesizer. With MIDI-only output the recording can be
-edited, but linked playback reports that the built-in audio output is needed rather than
-silently playing unsynchronized audio.
+Media playback requires the built-in synthesizer for the recording. With MIDI-only output the
+recording can be edited, but linked playback reports that the built-in audio output is needed
+rather than silently playing unsynchronized audio. A video can still be heard through its own
+player.
 
 ## Sync editor and limits
 
-While the open song links a recording, a strip above the song grid shows it: the recording's
-name, Play along, a Recording / Song switch (one of the two is heard, the other keeps the
-time), volume, Sync Automatically, Steady tempo, Clear Sync Points, zoom and the time. Below
-them the waveform, with two seconds before the recording's start (a pickup's rests are not
-recorded, so bar 1 may start before it), every played bar's start as a faint line (each pass
-of a repeated bar its own), the sync points as flags and the playhead. The grid's Master row
-draws each bar's first pass of the recording in its column, with the sync points and the
-position; the repeat signs and endings are drawn in the measure ruler.
+The strip starts hidden; the waveform icon in the grid header (or View › Sync strip) shows it,
+and the state is kept in the settings across restarts. While the open song links a recording,
+the strip above the song grid shows it: first the Enable (power) button (the song follows the
+recording's time), the recording's name with an Unlink icon, a Recording / Video / Song switch
+(one is heard, the others keep the recording's time), the same volume fader as the grid's rows
+with a mute button, the Sync mode (link) icon, Sync Automatically, Steady tempo, Clear Sync
+Points, zoom and the time in the player's bold font and size. A linked video adds Show the
+video and Pin the Video Here. Below them the waveform, with
+two seconds before the recording's start (a pickup's rests are not recorded, so bar 1 may
+start before it), every played bar's start as a faint line (each pass of a repeated bar its
+own), the sync points as flags and the playhead. The grid's Master row draws each bar's first
+pass of the recording in its column, with the sync points and the position; the repeat signs
+and endings are drawn in the measure ruler. A video without a recording (a share link) has no
+strip: its window still opens, and its own small row chooses whether the video or the song is
+heard and sets the volume.
+
+Pin the Video Here sets one offset from the video's current time and the recording's current
+time, `offset = video_time - recording_time`; the link dialog also shows and edits it. This is
+the only way to place a video: there is no video timeline, no frame stepping on a video and no
+sync point made against a video alone. The picture follows the recording, never the other way.
 
 Once a recording is decoded and the song has no sync points, the app syncs by itself
 (`gscore_audio::align_recording`: landmarks such as band entries and breaks paired first,
@@ -100,8 +129,37 @@ Corrections, after alphaTab's sync editor:
 
 Every change is a `SetSongMedia` command: it can be undone and is saved with the song.
 
+The markers show who set them: hand-set points are red, automatic ones blue (dimmed when
+they no longer fit the score). Dragging a hand-set marker pushes the automatic markers it
+crosses along by the same amount; it stops rather than cross another hand-set point. The
+marker keys keep an automatic marker between its neighbours (only dragging pushes). After a
+hand-set point changes or is created, Sync Automatically's icon turns yellow: a new automatic
+sync can now realign the automatic markers around the ones placed by hand. Dragging the
+strip's top border sets its height (with the resize cursor and no extra line, like the grid
+panel's border; the height is kept in the settings), and its time reads exactly like the
+player's (`MM:SS`, same font and size).
+
+### Alternative sync mode
+
+The Sync mode button in the strip decouples the audio from the score:
+
+- The audio has its own cursor. The arrow keys (Shift for 5 s, otherwise 1 s) and a click on
+  the waveform seek it; Play/Pause and Stop start and stop the recording. The score does not
+  play and its cursor does not follow. The recording is what is heard.
+- Click the grid or the score to choose the place in the score; the audio cursor does not
+  move.
+- Add Sync Point (the plus icon) adds a hand-set point at the audio cursor for the score's
+  current position; right-click the waveform and choose Add Sync Marker Here to use that
+  place instead.
+- Turn Sync mode off to return to playback that plays the audio along with the score.
+
 Input-derived audio, paths, URLs, sync points and times are bounded and validated. Decoder and
 media failures disable only the media link and leave editing and ordinary playback available.
-Unsupported desktop video embedding returns an actionable error. Local desktop formats are those
-craft-audio decodes; browser codec support is the browser's. This is an intentional first-version
-limit, recorded in `docs/gaps.md` if it remains when M27 lands.
+Desktop video is the GTK 4 + WebKitGTK 6.0 work (`docs/plan-gtk-video.md`, `gscore-gtk`): the
+WebKit view sits over the egui Video window and follows the recording's time one way. A build
+whose window has no web view (the eframe fallback, or Windows/macOS until their system views
+are added) keeps a song's video link, says that the video needs a web view, and plays its
+recording (or its own tracks), never silence. Local desktop formats are those craft-audio
+decodes; browser codec support is the browser's. H.264 in the GTK view comes from GStreamer's
+`gst-libav` where the distribution packages it. This is an intentional first-version limit,
+recorded in `docs/gaps.md`.

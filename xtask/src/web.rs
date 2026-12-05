@@ -10,6 +10,7 @@
 //! manifest.json       installable app metadata
 //! sw.js               service worker (offline app shell)
 //! recovery.js         the page's store of copies of unsaved songs (IndexedDB)
+//! youtube.js          the YouTube player a song can link (M27)
 //! ```
 //!
 //! `--smoke` opens the built page in a headless Chromium, waits for the editor's ready
@@ -29,8 +30,10 @@ use crate::{TaskResult, cmd};
 /// Where the build goes unless `--out` says otherwise.
 const DEFAULT_OUT: &str = "dist/web";
 
-pub(crate) fn run(root: &Path, args: &[String]) -> TaskResult {
-    let options = Options::parse(args)?;
+pub(crate) fn run(root: &Path, options: Options) -> TaskResult {
+    if options.out.as_os_str().is_empty() {
+        return Err("--out needs a directory".to_owned());
+    }
     let out = root.join(&options.out);
     println!(
         "web: building for wasm32-unknown-unknown ({})",
@@ -46,7 +49,7 @@ pub(crate) fn run(root: &Path, args: &[String]) -> TaskResult {
     let worklet = build_worklet(root, &options)?;
     bindgen(&worklet, &out, "worklet_synth")?;
     copy_shell(root, &out)?;
-    soundfont::install(root, &out, &options.soundfont)?;
+    soundfont::install(root, &out, &options.soundfont_source())?;
     stamp_service_worker(&out)?;
     if !options.no_wasm_opt {
         optimise(&out.join("guitarscore_bg.wasm"))?;
@@ -60,74 +63,43 @@ pub(crate) fn run(root: &Path, args: &[String]) -> TaskResult {
     Ok(())
 }
 
-/// What `cargo xtask web` was asked to do.
-#[derive(Debug, Clone)]
-struct Options {
-    /// Where the static site is assembled (relative to the workspace root).
+/// What `cargo xtask web` was asked to do. The fields are clap arguments: their doc
+/// comments are the help of `cargo xtask web --help`.
+#[derive(Debug, Clone, clap::Args)]
+pub(crate) struct Options {
+    /// Where the static site is assembled (relative to the workspace root)
+    #[arg(long, value_name = "DIR", default_value = DEFAULT_OUT)]
     out: PathBuf,
-    /// Build without optimisations (faster, much larger).
+    /// Build without optimisations (faster, much larger)
+    #[arg(long)]
     debug: bool,
-    /// Skip binaryen's `wasm-opt` (it is optional, but the size matters for the web).
+    /// Skip binaryen's `wasm-opt` (it is optional, but the size matters for the web)
+    #[arg(long)]
     no_wasm_opt: bool,
-    /// Open the result in a headless browser and check that it starts.
+    /// Open the result in a headless browser and check that it starts
+    #[arg(long)]
     smoke: bool,
-    /// Which SoundFont the site ships.
-    soundfont: soundfont::Source,
+    /// Ship this .sf2 as it is instead of the bundled GeneralUser GS
+    #[arg(long, value_name = "PATH", conflicts_with = "no_soundfont")]
+    soundfont: Option<PathBuf>,
+    /// Ship no SoundFont
+    #[arg(long)]
+    no_soundfont: bool,
 }
 
 impl Options {
-    fn parse(args: &[String]) -> Result<Self, String> {
-        let mut options = Options {
-            out: PathBuf::from(DEFAULT_OUT),
-            debug: false,
-            no_wasm_opt: false,
-            smoke: false,
-            soundfont: soundfont::Source::Bundled,
-        };
-        let mut rest = args.iter();
-        while let Some(arg) = rest.next() {
-            match arg.as_str() {
-                "--out" => {
-                    let Some(value) = rest.next() else {
-                        return Err("--out needs a directory".to_owned());
-                    };
-                    options.out = PathBuf::from(value);
-                }
-                "--debug" => options.debug = true,
-                "--no-wasm-opt" => options.no_wasm_opt = true,
-                "--smoke" => options.smoke = true,
-                "--soundfont" => {
-                    let Some(value) = rest.next() else {
-                        return Err("--soundfont needs a .sf2 file".to_owned());
-                    };
-                    if matches!(options.soundfont, soundfont::Source::None) {
-                        return Err("--soundfont and --no-soundfont cannot be combined".to_owned());
-                    }
-                    options.soundfont = soundfont::Source::Local(PathBuf::from(value));
-                }
-                "--no-soundfont" => {
-                    if matches!(options.soundfont, soundfont::Source::Local(_)) {
-                        return Err("--soundfont and --no-soundfont cannot be combined".to_owned());
-                    }
-                    options.soundfont = soundfont::Source::None;
-                }
-                other => {
-                    return Err(format!(
-                        "unexpected argument `{other}`\n\nusage: cargo xtask web \
-                         [--out DIR] [--debug] [--no-wasm-opt] [--smoke] \
-                         [--soundfont PATH | --no-soundfont]"
-                    ));
-                }
-            }
-        }
-        if options.out.as_os_str().is_empty() {
-            return Err("--out needs a directory".to_owned());
-        }
-        Ok(options)
-    }
-
     fn profile(&self) -> &'static str {
         if self.debug { "debug" } else { "release" }
+    }
+
+    /// Which SoundFont the site ships. clap rejects `--soundfont` together with
+    /// `--no-soundfont`, so a given file wins over both defaults.
+    fn soundfont_source(&self) -> soundfont::Source {
+        match (&self.soundfont, self.no_soundfont) {
+            (Some(path), _) => soundfont::Source::Local(path.clone()),
+            (None, true) => soundfont::Source::None,
+            (None, false) => soundfont::Source::Bundled,
+        }
     }
 }
 
@@ -240,6 +212,7 @@ fn copy_shell(root: &Path, out: &Path) -> Result<(), String> {
         "worklet-polyfills.js",
         "worklet-check.html",
         "recovery.js",
+        "youtube.js",
     ] {
         let from = source.join(name);
         let to = out.join(name);
@@ -590,4 +563,72 @@ fn which(names: &[&str]) -> Option<std::ffi::OsString> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::Parser as _;
+
+    /// `Options` is flattened into xtask's subcommand; the test parses it on its own.
+    #[derive(Debug, clap::Parser)]
+    struct Web {
+        #[command(flatten)]
+        options: Options,
+    }
+
+    fn parse(args: &[&str]) -> Result<Options, clap::Error> {
+        let mut argv = vec!["web"];
+        argv.extend_from_slice(args);
+        Web::try_parse_from(argv).map(|web| web.options)
+    }
+
+    #[test]
+    fn the_defaults_are_the_bundled_build() {
+        let options = parse(&[]).expect("the defaults parse");
+        assert_eq!(options.out, PathBuf::from(DEFAULT_OUT));
+        assert!(!options.debug);
+        assert!(!options.no_wasm_opt);
+        assert!(!options.smoke);
+        assert!(matches!(
+            options.soundfont_source(),
+            soundfont::Source::Bundled
+        ));
+        assert_eq!(options.profile(), "release");
+    }
+
+    #[test]
+    fn each_option_reaches_the_build() {
+        let options = parse(&["--out", "dist/other", "--debug", "--no-wasm-opt", "--smoke"])
+            .expect("the options parse");
+        assert_eq!(options.out, PathBuf::from("dist/other"));
+        assert!(options.debug);
+        assert!(options.no_wasm_opt);
+        assert!(options.smoke);
+        assert_eq!(options.profile(), "debug");
+    }
+
+    #[test]
+    fn the_soundfont_choice_is_one_of_three() {
+        assert!(matches!(
+            parse(&["--soundfont", "a.sf2"])
+                .expect("a local font parses")
+                .soundfont_source(),
+            soundfont::Source::Local(path) if path == Path::new("a.sf2")
+        ));
+        assert!(matches!(
+            parse(&["--no-soundfont"])
+                .expect("no font parses")
+                .soundfont_source(),
+            soundfont::Source::None
+        ));
+        assert!(
+            parse(&["--soundfont", "a.sf2", "--no-soundfont"]).is_err(),
+            "the two choices cannot be combined"
+        );
+        assert!(
+            parse(&["--no-sound-font"]).is_err(),
+            "an unknown option must not be ignored"
+        );
+    }
 }

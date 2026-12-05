@@ -863,6 +863,9 @@ pub struct Settings {
     pub show_track_panel: bool,
     /// Whether the edit palette (left panel) is shown.
     pub show_edit_panel: bool,
+    /// Whether the sync strip is shown (off at first; it can be opened for any song, with
+    /// or without a linked recording).
+    pub show_sync_strip: bool,
     /// How the score fills the window: pages or an endless surface, vertical or horizontal.
     pub score_view: crate::state::ScoreView,
     /// The old on/off page switch from settings files written before the view modes. Only
@@ -883,6 +886,8 @@ pub struct Settings {
     pub grid_height_chosen: Option<f32>,
     /// Height the mixer view was dragged to; `None` uses its default.
     pub mixer_height_chosen: Option<f32>,
+    /// Height the recording's sync strip was dragged to; `None` uses its default.
+    pub sync_strip_height_chosen: Option<f32>,
     /// Width of the track panel, as last dragged.
     pub track_panel_width: Option<f32>,
     /// Width of the edit palette, as last dragged.
@@ -1045,6 +1050,7 @@ impl Default for Settings {
             grid_zoom: 1.0,
             show_track_panel: true,
             show_edit_panel: true,
+            show_sync_strip: false,
             score_view: crate::state::ScoreView::PageVertical,
             legacy_page_view: None,
             hide_empty_staves: true,
@@ -1052,6 +1058,7 @@ impl Default for Settings {
             grid_track_column: crate::state::GRID_TRACK_COLUMN,
             grid_height_chosen: None,
             mixer_height_chosen: None,
+            sync_strip_height_chosen: None,
             track_panel_width: None,
             edit_panel_width: None,
             window: None,
@@ -1139,6 +1146,7 @@ impl Settings {
         self.grid_zoom = view.grid_zoom;
         self.show_track_panel = view.show_track_panel;
         self.show_edit_panel = view.show_edit_panel;
+        self.show_sync_strip = view.show_sync_strip;
         self.score_view = view.score_view;
         self.legacy_page_view = None;
         self.hide_empty_staves = view.hide_empty_staves;
@@ -1157,6 +1165,7 @@ impl Settings {
         view.set_grid_zoom(self.grid_zoom);
         view.show_track_panel = self.show_track_panel;
         view.show_edit_panel = self.show_edit_panel;
+        view.show_sync_strip = self.show_sync_strip;
         view.score_view = match self.legacy_page_view {
             Some(false) => crate::state::ScoreView::ScreenVertical,
             _ => self.score_view,
@@ -1266,6 +1275,11 @@ impl Settings {
             && !(height.is_finite() && height > 0.0)
         {
             self.mixer_height_chosen = None;
+        }
+        if let Some(height) = self.sync_strip_height_chosen
+            && !(height.is_finite() && height > 0.0)
+        {
+            self.sync_strip_height_chosen = None;
         }
         if let Some(width) = self.track_panel_width
             && !(width.is_finite() && width > 0.0)
@@ -1788,6 +1802,7 @@ mod tests {
         view.theme = ThemeChoice::Dark;
         view.set_zoom(1.5);
         view.show_track_grid = false;
+        view.show_sync_strip = true;
         let mut settings = Settings::from_view(&view);
         let mut restored = ViewState::default();
         settings.apply_to_view(&mut restored);
@@ -1799,6 +1814,20 @@ mod tests {
         assert_eq!(settings.zoom, 1.0);
         assert_eq!(settings.grid_height_chosen, None);
         assert_eq!(settings.autosave_seconds, DEFAULT_AUTOSAVE_SECONDS);
+    }
+
+    #[test]
+    fn the_sync_strip_is_hidden_at_first_and_its_state_is_kept() {
+        assert!(!Settings::default().show_sync_strip);
+        let settings = Settings {
+            show_sync_strip: true,
+            sync_strip_height_chosen: Some(144.0),
+            ..Settings::default()
+        };
+        let text = serde_json::to_string(&settings).expect("serialize");
+        let back: Settings = serde_json::from_str(&text).expect("read back");
+        assert!(back.show_sync_strip);
+        assert_eq!(back.sync_strip_height_chosen, Some(144.0));
     }
 
     #[test]

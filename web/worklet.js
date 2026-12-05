@@ -81,6 +81,24 @@ class GuitarScoreSynth extends AudioWorkletProcessor {
         case "sound":
           this.synth.sound(new Uint8Array(message.bytes));
           break;
+        case "recording":
+          if (message.samples) {
+            this.synth.set_recording(
+              message.rate >>> 0,
+              message.channels >>> 0,
+              new Int16Array(message.samples),
+            );
+          } else {
+            this.synth.clear_recording();
+          }
+          break;
+        case "recording-mix":
+          this.synth.set_recording_mix(
+            Number(message.gain),
+            Number(message.lead) || 0,
+            Boolean(message.silent),
+          );
+          break;
         case "midi":
           this.synth.send_midi(
             message.status & 0xff,

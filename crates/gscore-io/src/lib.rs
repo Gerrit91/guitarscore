@@ -15,8 +15,10 @@ pub mod error;
 pub mod export;
 pub mod format;
 pub mod import;
+pub mod share;
 
 pub use error::IoError;
 pub use export::export_to_bytes;
 pub use format::{FileFormat, detect_format};
 pub use import::{Imported, MAX_INPUT_BYTES, import_guitar_pro_from_bytes};
+pub use share::{MAX_SHARE_BYTES, import_shared_bytes, share_bytes};

@@ -328,13 +328,7 @@ fn track_header(
         .sound
         .map_or((104, 64), |sound| (sound.volume, sound.pan));
     let mut volume = volume_value;
-    let volume_response = ui.put(
-        volume_rect,
-        egui::Slider::new(&mut volume, 0..=127)
-            .show_value(false)
-            .trailing_fill(true)
-            .handle_shape(egui::style::HandleShape::Rect { aspect_ratio: 0.5 }),
-    );
+    let volume_response = ui.put(volume_rect, mixer::volume_slider(&mut volume, 0..=127));
     ui.ctx()
         .accesskit_node_builder(volume_response.id, |node| node.set_label("Volume"));
     volume_response.clone().on_hover_text(format!(

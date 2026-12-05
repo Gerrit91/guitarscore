@@ -67,6 +67,8 @@ pub struct Track {
     pub percussion_track: bool,
     pub twelve_stringed_guitar_track: bool,
     pub banjo_track: bool,
+    /// The MIDI port, counted from 0 as GP6/GP7 count it (GP3-5 files count from 1; their
+    /// reader and writer convert).
     pub port: u8,
     pub fret_count: u8,
     /// GuitarScore addition: the parts of this track's first staff that GuitarScore does
@@ -136,6 +138,10 @@ pub struct Track {
     /// lyric track (backing vocals): `(line, start bar from 1, text)`, as
     /// [`crate::model::Lyrics::lines`]; written back on the track.
     pub gpif_lyrics: Vec<(u8, u16, String)>,
+    /// GuitarScore addition: the track's GP7 `<InstrumentSet>` exactly as the file had it
+    /// (its articulation table, which Guitar Pro 7 needs to show the track's notes at all).
+    /// Written back while the track keeps its instrument type.
+    pub gpif_instrument_set: Option<String>,
     /// GuitarScore addition: the track's own sound settings as an opaque JSON payload
     /// (`gscore-app`'s `TrackSound`), which the Guitar Pro format has no field for. It is
     /// never written to a Guitar Pro file; the app saves it in the song's notes block.
@@ -300,7 +306,7 @@ impl Default for Track {
             staff_kept: StaffKept::default(),
             gpif_diagram_ids: Vec::new(),
             color: 0xff0000,
-            port: 1,
+            port: 0,
             indicate_tuning: false,
             use_rse: false,
             rse: TrackRse::default(),
@@ -323,6 +329,7 @@ impl Default for Track {
             gpif_systems_default: None,
             gpif_bypassed_automations: None,
             gpif_lyrics: Vec::new(),
+            gpif_instrument_set: None,
             sound_state: None,
             staves: Vec::new(),
         }

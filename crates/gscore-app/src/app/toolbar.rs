@@ -162,6 +162,7 @@ impl GuitarScoreApp {
                 .layout(Layout::left_to_right(Align::Center)),
             |ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
+                ui.set_row_height(row.height());
                 self.file_and_edit(ui);
                 self.panel_toggles(ui);
                 self.score_view_button(ui);
@@ -169,7 +170,7 @@ impl GuitarScoreApp {
         );
         let left_end = left.response.rect.right();
 
-        // Right: settings rightmost, zoom before it (laid out right to left).
+        // Right: settings rightmost, the messages' bell before it (laid out right to left).
         let right_row = row_at(layout.right);
         let right = ui.scope_builder(
             UiBuilder::new()
@@ -177,9 +178,13 @@ impl GuitarScoreApp {
                 .layout(Layout::right_to_left(Align::Center)),
             |ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
+                // The row's full height from the start: centred on a row that only grows
+                // with the framed transposition, the first buttons would sit higher.
+                ui.set_row_height(right_row.height());
                 if icons::toolbar_button(ui, Icon::Settings, "Settings", "Settings…").clicked() {
                     self.open_settings_window();
                 }
+                self.bell(ui);
                 if icons::toolbar_button(ui, Icon::Tuner, "Tuner", "Tuner: a reference tone…")
                     .clicked()
                 {
@@ -593,7 +598,8 @@ impl GuitarScoreApp {
                 Icon::ReturnOnStop,
                 "Back to start on stop",
                 "Stop puts the cursor back where playback started (or where a click moved \
-                 it while playing); off, it stays on the last played beat and Space pauses",
+                 it while playing); off, it stays on the last played beat. Space always \
+                 pauses",
                 back,
             )
             .clicked()
@@ -926,21 +932,29 @@ pub(super) fn time_text(micros: u64) -> String {
     format!("{minutes:02}:{seconds:02}")
 }
 
+/// Time text painted as the player paints it (the transport and the sync strip):
+/// the bold font, the same size, and a fixed width so a counting clock does not shift it.
+pub(super) fn time_text_readout(ui: &mut egui::Ui, text: &str, label: &str) -> egui::Response {
+    let tokens = style::tokens(ui);
+    let font = FontId::new(12.0, FontFamily::Name(crate::fonts::BOLD.into()));
+    let galley = ui
+        .painter()
+        .layout_no_wrap(text.to_owned(), font, tokens.text_weak);
+    let (rect, response) =
+        ui.allocate_exact_size(vec2(TIME_WIDTH, galley.size().y), Sense::hover());
+    ui.painter().galley(rect.min, galley, tokens.text_weak);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, label));
+    response
+}
+
 /// The time position and total, painted (with one accessible label).
 fn time_readout(ui: &mut egui::Ui, elapsed: u64, total: u64) {
-    let tokens = style::tokens(ui);
     let elapsed_text = time_text(elapsed);
     let total_text = time_text(total);
     let text = format!("{elapsed_text} / {total_text}");
     let label = format!("Time {elapsed_text} of {total_text}");
-    let font = FontId::new(12.0, FontFamily::Name(crate::fonts::BOLD.into()));
-    let galley = ui.painter().layout_no_wrap(text, font, tokens.text_weak);
-    // A fixed width, so the transport does not shift while the clock counts.
-    let (rect, response) =
-        ui.allocate_exact_size(vec2(TIME_WIDTH, galley.size().y), Sense::hover());
-    ui.painter().galley(rect.min, galley, tokens.text_weak);
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &label));
-    response.on_hover_text("Position and total length; a measure selection sets the total");
+    time_text_readout(ui, &text, &label)
+        .on_hover_text("Position and total length; a measure selection sets the total");
 }
 
 /// " (Ctrl+Z)": the keys `keymap` binds to `action`, for a tooltip; empty if none.

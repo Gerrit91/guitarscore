@@ -17,12 +17,19 @@ mod export;
 mod file_types;
 mod fonts;
 mod keys;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod logging;
 mod playback;
 mod plugins;
+mod recording_store;
 mod rse_sound;
 mod settings;
 mod settings_file;
+#[cfg(target_arch = "wasm32")]
+mod share_link;
 mod song_store;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod startup;
 mod state;
 mod tasks;
 #[cfg(test)]
@@ -49,7 +56,7 @@ pub(crate) use web_time::{Instant, SystemTime, UNIX_EPOCH};
 #[cfg(not(target_arch = "wasm32"))]
 use web_time as _;
 
-pub use app::{GuitarScoreApp, PracticeChoice};
+pub use app::{DesktopHost, GuitarScoreApp, PracticeChoice, VideoPlayer, VideoStatus};
 pub use document::{Document, GridData};
 pub use gscore_edit::Keymap;
 #[cfg(target_arch = "wasm32")]
@@ -62,6 +69,7 @@ pub use settings::{
 };
 pub use settings_file::{SettingsStore, open as open_settings};
 pub use state::{MeasureSelection, ScoreView, ThemeChoice, ViewState, ZOOM_RANGE};
+pub use tasks::Tasks;
 
 /// The app icon as a 256 px PNG (`packaging/guitarscore.svg` rendered): the window icon
 /// and the picture in Help › About.

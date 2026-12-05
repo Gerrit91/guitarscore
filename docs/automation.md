@@ -176,8 +176,8 @@ stderr only. Point an MCP client at it:
 Tools: `guitarscore_info`, `guitarscore_state`, `guitarscore_issues`,
 `guitarscore_open_song`, `guitarscore_set_cursor`, `guitarscore_play`,
 `guitarscore_stop`, `guitarscore_screenshot`, `guitarscore_render_audio`,
-`guitarscore_find_control` (`ui.find`), `guitarscore_click` (`ui.click`, by name or place)
-and `guitarscore_press_key` (`ui.key`). Each is one
+`guitarscore_find_control` (`ui.find`), `guitarscore_click` (`ui.click`, by name or place),
+`guitarscore_drag` (`ui.drag`) and `guitarscore_press_key` (`ui.key`). Each is one
 request on the channel; the text content is the pretty-printed result, and an app error is
 `isError: true` with the message. The server reconnects on the next call if the app was
 restarted. It is not shipped in releases (it talks to a channel that release builds do not

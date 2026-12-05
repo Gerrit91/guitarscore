@@ -19,65 +19,47 @@ use crate::playback::Playback;
 use super::*;
 
 /// What `mix` was asked to do.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Args)]
 pub(super) struct MixArgs {
+    /// The songs to measure
+    #[arg(value_name = "FILE", required = true)]
     files: Vec<PathBuf>,
-    /// Only the first this many seconds of each song (`None`: all of it).
+    /// Only the first N seconds of each song
+    #[arg(long, value_name = "N", value_parser = parse_seconds)]
     seconds: Option<f32>,
-    /// Keep the song's own volumes instead of setting every track to 0 dB.
+    /// Keep the songs' own track volumes instead of setting every track to 0 dB
+    #[arg(long)]
     own_volumes: bool,
-    /// Render only the drum tracks alone (and the whole mix): the drum bus and the master
-    /// are tuned in minutes instead of a quarter of an hour.
+    /// Render only the drum tracks alone (and the whole mix)
+    #[arg(long)]
     drums_only: bool,
-    /// Render no track alone: only the whole mix, plain and levelled.
+    /// Render only the whole mix (and as the automatic song loudness plays it)
+    #[arg(long)]
     mix_only: bool,
-    /// Only this track (1-based, as printed).
+    /// Render only track N (as numbered in the output), no mix
+    #[arg(long, value_name = "N", value_parser = parse_track)]
     track: Option<usize>,
-    /// Also write each rendering into this folder, to listen to it.
+    /// Also write every rendering to DIR as a WAV file, to listen to it
+    #[arg(long, value_name = "DIR")]
     out: Option<PathBuf>,
-    /// Play as this machine does: its settings' string sounds and chains, saved tones,
-    /// drum parts, buses and master chain, instead of a fresh machine's.
+    /// Play as this machine does (its settings' sounds, tones, buses and master chain)
+    /// instead of a fresh machine
+    #[arg(long)]
     machine: bool,
 }
 
-pub(super) fn parse_mix(args: &[String]) -> Result<MixArgs, String> {
-    let mut mix = MixArgs::default();
-    let mut rest = args.iter();
-    while let Some(argument) = rest.next() {
-        match argument.as_str() {
-            "--seconds" => {
-                let text = next_value(&mut rest, argument)?;
-                let seconds: f32 = text
-                    .parse()
-                    .ok()
-                    .filter(|s: &f32| s.is_finite() && *s > 0.0)
-                    .ok_or_else(|| format!("`{text}` is not a length in seconds"))?;
-                mix.seconds = Some(seconds);
-            }
-            "--own-volumes" => mix.own_volumes = true,
-            "--drums-only" => mix.drums_only = true,
-            "--mix-only" => mix.mix_only = true,
-            "--track" => {
-                let text = next_value(&mut rest, argument)?;
-                let track: usize = text
-                    .parse()
-                    .ok()
-                    .filter(|&t: &usize| t > 0)
-                    .ok_or_else(|| format!("`{text}` is not a track number"))?;
-                mix.track = Some(track);
-            }
-            "--out" => mix.out = Some(PathBuf::from(next_value(&mut rest, argument)?)),
-            "--machine" => mix.machine = true,
-            other if other.starts_with("--") => {
-                return Err(format!("unknown option `{other}`\n\n{USAGE}"));
-            }
-            file => mix.files.push(PathBuf::from(file)),
-        }
-    }
-    if mix.files.is_empty() {
-        return Err(format!("`mix` needs at least one song file\n\n{USAGE}"));
-    }
-    Ok(mix)
+fn parse_seconds(text: &str) -> Result<f32, String> {
+    text.parse()
+        .ok()
+        .filter(|s: &f32| s.is_finite() && *s > 0.0)
+        .ok_or_else(|| format!("`{text}` is not a length in seconds"))
+}
+
+fn parse_track(text: &str) -> Result<usize, String> {
+    text.parse()
+        .ok()
+        .filter(|&t: &usize| t > 0)
+        .ok_or_else(|| format!("`{text}` is not a track number"))
 }
 
 /// The rate the songs are rendered at.

@@ -13,42 +13,6 @@ use crate::tone_library;
 
 use super::*;
 
-pub(super) fn parse_normalize(args: &[String]) -> Result<NormalizeArgs, String> {
-    let mut normalize = NormalizeArgs::default();
-    let mut rest = args.iter();
-    while let Some(argument) = rest.next() {
-        match argument.as_str() {
-            "--settings" => {
-                normalize.options.settings = Some(PathBuf::from(next_value(&mut rest, argument)?));
-            }
-            "--file" => {
-                normalize.options.file = Some(PathBuf::from(next_value(&mut rest, argument)?));
-            }
-            "--tone" => normalize.tone = Some(next_value(&mut rest, argument)?),
-            "--target" => normalize.target_db = parse_db(&next_value(&mut rest, argument)?)?,
-            "--static" => normalize.static_levels = true,
-            "--dry-run" => normalize.dry_run = true,
-            "--soundfont" => {
-                normalize.soundfont = Some(PathBuf::from(next_value(&mut rest, argument)?));
-            }
-            other => return Err(format!("unknown option `{other}`\n\n{USAGE}")),
-        }
-    }
-    Ok(normalize)
-}
-
-fn parse_db(text: &str) -> Result<f32, String> {
-    let db: f32 = text
-        .parse()
-        .map_err(|_| format!("`{text}` is not a level in dB"))?;
-    if !db.is_finite() || !(-60.0..=0.0).contains(&db) {
-        return Err(format!(
-            "`{text}` is not a target loudness from -60 to 0 LUFS"
-        ));
-    }
-    Ok(db)
-}
-
 pub(super) fn run_normalize(args: NormalizeArgs) -> Result<(), String> {
     let settings_file = settings_path(args.options.settings.as_deref())?;
     // A fresh machine has no settings file yet: the defaults still give every kind a level.

@@ -6,54 +6,21 @@ use crate::tone_library::{ToneEntry, ToneSource};
 
 use super::*;
 
+/// Parses `import`'s arguments on their own (tests), through the same clap definition the
+/// root command uses.
+#[cfg(test)]
 pub(super) fn parse_import(args: &[String]) -> Result<ImportArgs, String> {
-    let mut import = ImportArgs::default();
-    let mut rest = args.iter();
-    while let Some(argument) = rest.next() {
-        match argument.as_str() {
-            "--settings" => {
-                import.options.settings = Some(PathBuf::from(next_value(&mut rest, argument)?));
-            }
-            "--file" => {
-                import.options.file = Some(PathBuf::from(next_value(&mut rest, argument)?));
-            }
-            "--preset" => import.preset = Some(next_value(&mut rest, argument)?),
-            "--program" => import.program = Some(parse_program(&next_value(&mut rest, argument)?)?),
-            "--name" | "--family" | "--description" => {
-                return Err(format!(
-                    "`{argument}` is gone: every program's tone has a fixed name, family and \
-                     description (`cargo xtask tones programs` lists them); `import` only \
-                     fills in its sound"
-                ));
-            }
-            "--rse" => import.rse.push(next_value(&mut rest, argument)?),
-            "--ir" => {
-                let text = next_value(&mut rest, argument)?;
-                match text.as_str() {
-                    "drop" => import.drop_irs = true,
-                    "keep" => import.drop_irs = false,
-                    other => {
-                        return Err(format!(
-                            "`--ir {other}` is not understood; use `keep` or `drop`"
-                        ));
-                    }
-                }
-            }
-            "--dry-run" => import.dry_run = true,
-            other => return Err(format!("unknown option `{other}`\n\n{USAGE}")),
-        }
-    }
-    Ok(import)
+    parse_flat("import", args)
 }
 
 pub(super) fn run_import(args: ImportArgs) -> Result<(), String> {
     let preset_name = args
         .preset
         .as_deref()
-        .ok_or_else(|| format!("`import` needs `--preset NAME`\n\n{USAGE}"))?;
+        .ok_or_else(|| "`import` needs `--preset NAME`".to_owned())?;
     let program = args
         .program
-        .ok_or_else(|| format!("`import` needs `--program N` (24-39)\n\n{USAGE}"))?;
+        .ok_or_else(|| "`import` needs `--program N` (24-39)".to_owned())?;
     if !(24..=39).contains(&program) {
         return Err(format!(
             "program {program} is not a guitar or bass program (24-39)"

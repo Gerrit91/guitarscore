@@ -25,8 +25,11 @@ pub(super) struct Updates {
     asked: bool,
     /// The check that is running, if any.
     running: Option<Running>,
-    /// A newer release to tell the user about.
+    /// A newer release to tell the user about (its window is shown).
     found: Option<Release>,
+    /// A newer release the daily check found: a message behind the bell tells about it,
+    /// and its button shows the window.
+    waiting: Option<Release>,
     /// This build's version (another one in tests, so snapshots do not follow the commit).
     current: Current,
     /// A newer release given by a test instead of GitHub.
@@ -60,7 +63,8 @@ impl GuitarScoreApp {
     }
 
     /// Whether the first-start question about updates is still to be answered in this run
-    /// (other first-start questions wait for it).
+    /// (other first-start questions wait for it; the desktop menu's).
+    #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn update_question_pending(&self) -> bool {
         self.updates.automatic && self.settings.check_for_updates.is_none() && !self.updates.asked
     }
@@ -160,8 +164,15 @@ impl GuitarScoreApp {
         match answer.and_then(|json| update::newer_release(&json, current)) {
             Ok(Some(release)) => {
                 let skipped = self.settings.skipped_update.as_deref() == Some(&release.tag);
-                if manual || !skipped {
+                if manual {
                     self.updates.found = Some(release);
+                } else if !skipped {
+                    // Found on its own: the bell tells, without a window over the work.
+                    self.inform_with(
+                        format!("{} is available.", release.title),
+                        super::messages::MessageAction::ShowUpdate,
+                    );
+                    self.updates.waiting = Some(release);
                 }
             }
             Ok(None) if manual => {
@@ -172,6 +183,13 @@ impl GuitarScoreApp {
             }
             // An automatic check stays quiet: being offline is normal.
             Ok(None) | Err(_) => {}
+        }
+    }
+
+    /// Shows the window about the release the daily check found (a message's button).
+    pub(super) fn show_waiting_update(&mut self) {
+        if let Some(release) = self.updates.waiting.take() {
+            self.updates.found = Some(release);
         }
     }
 
@@ -326,10 +344,19 @@ mod tests {
 
     #[test]
     fn a_newer_release_is_shown() {
+        // Found by the daily check: the bell tells, the window waits for its button.
         let mut app = app_answering(answer("v99.0.0"));
         checked(&mut app, false);
+        assert!(app.updates.found.is_none());
+        assert!(!app.inbox.open, "information does not open the list");
+        assert_eq!(app.notice(), Some("GuitarScore v99.0.0 is available."));
+        app.show_waiting_update();
         let release = app.updates.found.clone().unwrap();
         assert_eq!(release.tag, "v99.0.0");
+        // Asked for: the window at once.
+        let mut app = app_answering(answer("v99.0.0"));
+        checked(&mut app, true);
+        assert!(app.updates.found.is_some());
     }
 
     #[test]

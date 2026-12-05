@@ -147,3 +147,30 @@ fn samples_are_clipped_and_nan_is_silence() {
     assert_eq!(quantize(f32::INFINITY), 32767);
     assert_eq!(quantize(0.5), 16384);
 }
+
+/// The browser's decoder hands over planar channels: they become the same 16-bit
+/// recording and overview a decoded file does, a centre channel mixed in, the limits held.
+#[test]
+fn channels_from_the_browser_make_a_recording() {
+    let left: Vec<f32> = (0..2_000).map(|i| (i as f32 / 2_000.0) - 0.5).collect();
+    let right: Vec<f32> = left.iter().map(|x| -x).collect();
+    let recording = recording_from_channels(48_000, &[left.clone(), right]).unwrap();
+    assert_eq!(recording.channels(), 2);
+    assert_eq!(recording.frames(), 2_000);
+    assert_eq!(recording.sample_rate(), 48_000);
+    assert_eq!(recording.peaks().len(), 2_000_usize.div_ceil(PEAK_FRAMES));
+    assert_eq!(recording.samples()[0], quantize(-0.5));
+    assert_eq!(recording.samples()[1], quantize(0.5));
+    assert!(recording.clip().is_some());
+
+    let mono = recording_from_channels(44_100, &[left]).unwrap();
+    assert_eq!(mono.channels(), 1);
+    assert!(matches!(
+        recording_from_channels(0, &[vec![0.0]]),
+        Err(RecordingError::Unsupported(_))
+    ));
+    assert!(matches!(
+        recording_from_channels(48_000, &[]),
+        Err(RecordingError::Malformed(_))
+    ));
+}

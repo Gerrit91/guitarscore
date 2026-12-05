@@ -58,6 +58,34 @@ fn mono_wav(path: &Path, rate: u32, samples: &[i16]) {
     std::fs::write(path, out).unwrap();
 }
 
+/// The strip starts hidden; these tests show it as the grid's icon or the View menu does.
+fn show_strip(harness: &mut Harness<'static, GuitarScoreApp>) {
+    harness.state_mut().view_mut().show_sync_strip = true;
+}
+
+/// Runs frames until background jobs are done.
+fn settle(harness: &mut Harness<'static, GuitarScoreApp>) {
+    let started = Instant::now();
+    harness.run();
+    while harness.state().is_busy() {
+        assert!(started.elapsed() < Duration::from_secs(30), "timed out");
+        harness.step();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    harness.run();
+}
+
+/// `note_lengths.gp` in a window, with no recording linked.
+fn open_song() -> Harness<'static, GuitarScoreApp> {
+    let file =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../testdata/basic/note_lengths.gp");
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1100.0, 720.0))
+        .build_eframe(move |cc| GuitarScoreApp::new(&cc.egui_ctx, Some(file)));
+    settle(&mut harness);
+    harness
+}
+
 /// `note_lengths.gp` linked to a generated recording, bar 1 pinned at 0.5 s and bar 5 at
 /// 8.5 s, decoded and shown.
 fn linked(gpu: bool) -> (Harness<'static, GuitarScoreApp>, PathBuf) {
@@ -84,6 +112,7 @@ fn linked_with(gpu: bool, step_dt: Option<f32>) -> (Harness<'static, GuitarScore
         None => builder,
     };
     let mut harness = builder.build_eframe(|cc| GuitarScoreApp::new(&cc.egui_ctx, Some(file)));
+    show_strip(&mut harness);
     let settle = |harness: &mut Harness<'static, GuitarScoreApp>| {
         let started = Instant::now();
         harness.run();
@@ -141,7 +170,7 @@ fn steady_tempo_is_kept_with_the_song() {
 #[test]
 fn a_linked_recording_shows_its_strip_and_clearing_unpins_it() {
     let (mut harness, dir) = linked(false);
-    assert!(harness.query_by_label("Play along").is_some());
+    assert!(harness.query_by_label("Enable").is_some());
     harness.get_by_label("Clear Sync Points").click();
     harness.run();
     let song = harness
@@ -180,6 +209,49 @@ fn the_strip_matches_its_snapshot() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+#[test]
+fn the_grid_icon_opens_the_strip_without_a_recording() {
+    let mut harness = open_song();
+    harness.state_mut().view_mut().show_sync_strip = false;
+    harness.run();
+    assert!(!harness.state().view().show_sync_strip, "hidden at first");
+    // The grid header's waveform icon is enabled for a song, recording or not.
+    harness.get_by_label("Sync strip").click();
+    harness.run();
+    assert!(harness.state().view().show_sync_strip, "the icon opened it");
+    assert!(
+        harness.query_by_label("Link a Recording…").is_some(),
+        "it offers the recording picker"
+    );
+}
+
+#[test]
+fn the_strip_border_drags_its_height_like_the_grid_panel() {
+    let mut harness = open_song();
+    show_strip(&mut harness);
+    harness.run();
+    // The top border is the drag handle: no extra line of its own, as the grid's border.
+    let border = harness.get_by_label("Resize the sync strip").rect();
+    let from = border.center();
+    let to = from + egui::vec2(0.0, -40.0);
+    harness.hover_at(from);
+    harness.run();
+    harness.drag_at(from);
+    harness.step();
+    harness.hover_at(from + (to - from) * 0.5);
+    harness.step();
+    harness.hover_at(to);
+    harness.step();
+    harness.drop_at(to);
+    harness.run();
+    let height = harness
+        .state()
+        .settings()
+        .sync_strip_height_chosen
+        .expect("the border drag set the strip's height");
+    assert!(height > 120.0, "the strip grew from 104 to {height}");
+}
+
 /// A recording of the song itself (rendered with a test SoundFont) starting 2 s in and
 /// played 10 % slower is synced by itself once linked: bar 1 lands at 2 s.
 #[test]
@@ -189,6 +261,7 @@ fn a_linked_recording_of_the_song_syncs_itself() {
     let mut harness = Harness::builder()
         .with_size(egui::vec2(1100.0, 720.0))
         .build_eframe(|cc| GuitarScoreApp::new(&cc.egui_ctx, Some(file)));
+    show_strip(&mut harness);
     let settle = |harness: &mut Harness<'static, GuitarScoreApp>| {
         let started = Instant::now();
         harness.run_steps(4);
@@ -415,11 +488,42 @@ fn the_first_marker_drags_before_the_recordings_start() {
 }
 
 #[test]
+fn an_automatic_marker_can_be_dragged_too() {
+    let (mut harness, dir) = linked(false);
+    let state = serde_json::json!({
+        "source": {"kind": "local", "path": dir.join("take.wav").to_string_lossy(), "name": "take.wav"},
+        "points": [
+            {"measure": 0, "media_micros": 500_000, "auto": true},
+            {"measure": 4, "media_micros": 8_500_000, "auto": true},
+        ],
+    });
+    harness
+        .state_mut()
+        .document_mut()
+        .unwrap()
+        .editor_mut()
+        .execute_command(Command::SetSongMedia {
+            state: Some(state.to_string()),
+        })
+        .unwrap();
+    harness.run_steps(3);
+    let y = 560.0;
+    drag(
+        &mut harness,
+        egui::pos2(x_at(0.5, FIT) + 1.0, y),
+        egui::pos2(x_at(1.5, FIT), y),
+    );
+    let micros = point_micros(&harness, 0);
+    assert!((micros - 1_500_000).abs() < 60_000, "bar 1 at {micros} µs");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn a_marker_held_at_the_edge_scrolls_the_zoomed_waveform() {
     let (mut harness, dir) = linked(false);
     // Zoomed in about five seconds to the view: bar 5 (8.5 s) is out of sight.
     for _ in 0..3 {
-        harness.get_by_label("+").click();
+        harness.get_by_label("Zoom the waveform in").click();
         harness.run_steps(2);
     }
     let y = 560.0;
@@ -743,6 +847,7 @@ fn a_gp8_backing_track_plays_along_and_its_edited_sync_is_saved_for_guitar_pro()
     let mut harness = Harness::builder()
         .with_size(egui::vec2(1100.0, 720.0))
         .build_eframe(|cc| GuitarScoreApp::new(&cc.egui_ctx, Some(path.clone())));
+    show_strip(&mut harness);
     let settle = |harness: &mut Harness<'static, GuitarScoreApp>| {
         let started = Instant::now();
         harness.run_steps(4);
@@ -802,7 +907,7 @@ fn a_gp8_backing_track_plays_along_and_its_edited_sync_is_saved_for_guitar_pro()
 }
 
 #[test]
-fn a_linked_recording_is_saved_into_the_file_for_guitar_pro_and_plays_from_it() {
+fn a_linked_recording_is_saved_as_a_link_only_and_reported_when_missing() {
     let dir = std::env::temp_dir().join(format!("gscore-embed-take-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let wav = dir.join("take.wav");
@@ -830,6 +935,7 @@ fn a_linked_recording_is_saved_into_the_file_for_guitar_pro_and_plays_from_it() 
             .build_eframe(move |cc| GuitarScoreApp::new(&cc.egui_ctx, Some(path)))
     };
     let mut harness = open(&path);
+    show_strip(&mut harness);
     settle(&mut harness);
     // The take linked, bar 1 at 0.5 s and bar 5 at 8.5 s, then saved.
     let state = serde_json::json!({
@@ -855,31 +961,88 @@ fn a_linked_recording_is_saved_into_the_file_for_guitar_pro_and_plays_from_it() 
     assert!(!harness.state().document().unwrap().is_dirty());
     drop(harness);
 
-    // The file holds the take as its backing track, its frames counted from bar 1 as
-    // Guitar Pro 8 counts them.
+    // The file holds the link only (in the state block, read below): no audio goes into a
+    // saved song.
     let saved = gscore_session::open(&path).unwrap().song;
-    let audio = saved.embedded_audio().expect("the take is in the file");
-    assert_eq!(audio.bytes, std::fs::read(&wav).unwrap().as_slice());
-    assert_eq!(audio.asset_path, Some("Content/Assets/backing-track.wav"));
-    assert_eq!(audio.frame_padding, -22_050);
-    let frames: Vec<(i32, Option<i64>)> = saved
-        .embedded_sync_points()
-        .map(|point| (point.bar_index, point.frame_offset))
-        .collect();
-    assert_eq!(frames, vec![(0, Some(0)), (4, Some(352_800))]);
-    // The link is saved too.
     assert!(
-        saved.media_state().is_none(),
-        "kept in the notes, read by the app"
+        saved.embedded_audio().is_none(),
+        "the take is not in the file"
     );
 
-    // Without the take on disk (another computer) the song plays the copy in the file.
+    // Without the take on disk (another computer): a notification says so, and the strip
+    // offers to find the file; the sync points stay.
     std::fs::remove_file(&wav).unwrap();
     let mut harness = open(&path);
+    show_strip(&mut harness);
     settle(&mut harness);
     settle(&mut harness);
-    assert!(harness.query_by_label_contains("take.wav").is_some());
-    assert!(harness.query_by_label("Find the File…").is_none());
+    assert!(harness.state().messages_open(), "the notification is shown");
+    // Named in the notification and in the strip, which says the file is missing.
+    assert!(harness.query_all_by_label_contains("take.wav").count() >= 2);
+    assert!(
+        harness.query_by_label_contains("File not found").is_some(),
+        "the strip names the missing file"
+    );
+    assert!(harness.query_by_label("Find the File…").is_some());
     assert_eq!(point_micros(&harness, 4), 8_500_000);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_marker_drags_in_a_tall_strip_with_the_owner_layout() {
+    // The owner's strip is 164 points tall in a 1280x800 window. The existing drag tests
+    // use the 1100x720 default and a 104-point strip; this one keeps the taller geometry
+    // so a layout-dependent hit test cannot hide.
+    let dir = std::env::temp_dir().join(format!("gscore-tall-strip-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let wav = dir.join("take.wav");
+    beats_wav(&wav);
+    let file =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../testdata/basic/note_lengths.gp");
+    let settings = gscore_app::Settings {
+        show_sync_strip: true,
+        sync_strip_height_chosen: Some(163.742_19),
+        ..gscore_app::Settings::default()
+    };
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1280.0, 800.0))
+        .build_eframe(move |cc| {
+            GuitarScoreApp::with_settings(
+                &cc.egui_ctx,
+                Some(file),
+                gscore_edit::Keymap::default(),
+                None,
+                settings,
+                None,
+            )
+        });
+    settle(&mut harness);
+    let state = serde_json::json!({
+        "source": {"kind": "local", "path": wav.to_string_lossy(), "name": "take.wav"},
+        "points": [
+            {"measure": 0, "media_micros": 500_000},
+            {"measure": 4, "media_micros": 8_500_000},
+        ],
+    });
+    harness
+        .state_mut()
+        .document_mut()
+        .unwrap()
+        .editor_mut()
+        .execute_command(Command::SetSongMedia {
+            state: Some(state.to_string()),
+        })
+        .unwrap();
+    settle(&mut harness);
+    let rect = harness
+        .state()
+        .sync_strip_rect()
+        .expect("the strip is drawn");
+    let x = rect.left() + 2.5 * (rect.width() / 22.0) + 7.0;
+    let y = rect.top() + 35.0;
+    let before = point_micros(&harness, 0);
+    drag(&mut harness, egui::pos2(x, y), egui::pos2(x + 60.0, y));
+    let after = point_micros(&harness, 0);
+    assert!(after > before + 500_000, "{before} -> {after}");
     let _ = std::fs::remove_dir_all(dir);
 }
