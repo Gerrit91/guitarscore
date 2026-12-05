@@ -18,6 +18,7 @@ cargo xtask ci   # everything a change must pass: fmt, clippy, tests, layer and 
 cargo gui testdata/basic/note_lengths.gp      # build the GTK host + app and start it (a cargo alias)
 cargo xtask gtk --release -- FILE              # the same, with the GTK task's own options
 cargo xtask gtk --headless --shot /tmp/out.png:2  # headless render, no window on the desktop
+cargo xtask gtk --headless --keys -- FILE      # synthetic Space; fails if the app never sees it
 gscore-cli gui testdata/basic/note_lengths.gp # start the built app from the command line
 cargo xtask web                                # the browser build in dist/web (docs/web.md)
 cargo xtask web --smoke                        # also check it in headless Chromium
@@ -46,6 +47,12 @@ sudo apt install libgtk-4-dev libwebkitgtk-6.0-dev
 # H.264 in YouTube videos (runtime)
 sudo apt install gst-libav
 ```
+
+Build the host with the app: `cargo gui` (or `cargo build -p gscore-app -p gscore-gtk`).
+A plain `cargo run -p gscore-app` rebuilds only the binary, so the loader now refuses a
+`libgscore_gtk.so` built for another commit and falls back to eframe with a log line.
+`GSCORE_GTK_KEYTEST=1 cargo gui` emits a Space key after startup for a live key-path check;
+`cargo xtask gtk --headless --keys -- FILE` runs that check headlessly.
 
 When the library or GTK/WebKitGTK is missing, the app runs in its eframe window without
 video; `GSCORE_NO_GTK=1` forces that fallback for testing. The release tarball and AppImage

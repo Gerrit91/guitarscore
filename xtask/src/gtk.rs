@@ -20,6 +20,7 @@ pub(crate) fn run(root: &Path, args: &[String]) -> TaskResult {
     let mut no_gtk = false;
     let mut release = false;
     let mut headless = false;
+    let mut keys = false;
     let mut rest = Vec::new();
     let mut arguments = args.iter();
     while let Some(argument) = arguments.next() {
@@ -35,6 +36,7 @@ pub(crate) fn run(root: &Path, args: &[String]) -> TaskResult {
             "--no-gtk" => no_gtk = true,
             "--release" => release = true,
             "--headless" => headless = true,
+            "--keys" => keys = true,
             "--" => {
                 rest.extend(arguments.by_ref().cloned());
                 break;
@@ -43,6 +45,14 @@ pub(crate) fn run(root: &Path, args: &[String]) -> TaskResult {
         }
     }
 
+    // The key self-test needs the app to quit on its own: a shot after four seconds is
+    // enough for it to emit Space and for the app to act on it.
+    if keys && shot.is_none() {
+        shot = Some(format!(
+            "{}:4",
+            std::env::temp_dir().join("gscore-gtk-keys.png").display()
+        ));
+    }
     let profile = if release { "release" } else { "debug" };
     let mut build = Command::new(cmd::cargo());
     build
@@ -60,19 +70,28 @@ pub(crate) fn run(root: &Path, args: &[String]) -> TaskResult {
 
     let binary = root.join("target").join(profile).join("guitarscore");
     if headless {
-        run_headless(&binary, shot.as_deref(), no_gtk, &rest)
+        run_headless(&binary, shot.as_deref(), no_gtk, keys, &rest)
     } else {
-        run_visible(&binary, shot.as_deref(), no_gtk, &rest)
+        run_visible(&binary, shot.as_deref(), no_gtk, keys, &rest)
     }
 }
 
-fn run_visible(binary: &Path, shot: Option<&str>, no_gtk: bool, rest: &[String]) -> TaskResult {
+fn run_visible(
+    binary: &Path,
+    shot: Option<&str>,
+    no_gtk: bool,
+    keys: bool,
+    rest: &[String],
+) -> TaskResult {
     let mut run = Command::new(binary);
     if let Some(shot) = shot {
         run.env("GSCORE_GTK_SHOT", shot);
     }
     if no_gtk {
         run.env("GSCORE_NO_GTK", "1");
+    }
+    if keys {
+        run.env("GSCORE_GTK_KEYTEST", "1");
     }
     run.args(rest);
     let started = run
@@ -87,7 +106,13 @@ fn run_visible(binary: &Path, shot: Option<&str>, no_gtk: bool, rest: &[String])
 
 /// Runs the app under its own headless compositor. The temporary runtime, settings and
 /// state folders keep the person's session and files untouched.
-fn run_headless(binary: &Path, shot: Option<&str>, no_gtk: bool, rest: &[String]) -> TaskResult {
+fn run_headless(
+    binary: &Path,
+    shot: Option<&str>,
+    no_gtk: bool,
+    keys: bool,
+    rest: &[String],
+) -> TaskResult {
     let temp = std::env::temp_dir().join(format!("gscore-gtk-headless-{}", std::process::id()));
     let runtime = temp.join("runtime");
     let config = temp.join("config");
@@ -141,14 +166,36 @@ done
     if no_gtk {
         run.env("GSCORE_NO_GTK", "1");
     }
+    if keys {
+        run.env("GSCORE_GTK_KEYTEST", "1");
+    }
     let started = run
         .status()
         .map_err(|error| format!("cannot run dbus-run-session: {error}"))?;
+    let key_seen = keys
+        && log_contains(
+            &config.join("logs"),
+            &["key self-test handler", "logical=Some(Space)"],
+        );
     let _ = std::fs::remove_dir_all(&temp);
-    if started.success() {
-        eprintln!("gtk: headless run finished (compositor {HEADLESS_MONITOR})");
-        Ok(())
-    } else {
-        Err(format!("the headless GTK run failed ({started})"))
+    if !started.success() {
+        return Err(format!("the headless GTK run failed ({started})"));
     }
+    if keys && !key_seen {
+        return Err("the GTK key self-test did not see Space reach the app".to_owned());
+    }
+    eprintln!("gtk: headless run finished (compositor {HEADLESS_MONITOR})");
+    Ok(())
+}
+
+/// Whether one of the `gscore*.log` files in `dir` contains every `needle`.
+fn log_contains(dir: &Path, needles: &[&str]) -> bool {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    entries
+        .filter_map(Result::ok)
+        .filter(|entry| entry.file_name().to_string_lossy().starts_with("gscore"))
+        .filter_map(|entry| std::fs::read_to_string(entry.path()).ok())
+        .any(|text| needles.iter().all(|needle| text.contains(needle)))
 }

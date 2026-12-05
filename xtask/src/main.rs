@@ -124,6 +124,9 @@ enum Task {
         /// Build and run the release profile
         #[arg(long)]
         release: bool,
+        /// Emit a synthetic Space key after startup and check that the app saw it
+        #[arg(long)]
+        keys: bool,
         /// Arguments for the app (after `--`)
         #[arg(last = true, value_name = "ARGS")]
         args: Vec<String>,
@@ -188,6 +191,7 @@ fn run(cli: Cli) -> TaskResult {
             no_gtk,
             headless,
             release,
+            keys,
             args,
         } => {
             let mut options = Vec::new();
@@ -203,6 +207,9 @@ fn run(cli: Cli) -> TaskResult {
             }
             if release {
                 options.push("--release".to_owned());
+            }
+            if keys {
+                options.push("--keys".to_owned());
             }
             if !args.is_empty() {
                 options.push("--".to_owned());
