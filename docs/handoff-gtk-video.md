@@ -23,7 +23,7 @@ removed, YouTube is browser-only, the desktop drops video links on open).
   `GSCORE_PROTO_SHOT=OUT.png:SECONDS` saves the window, muted): egui at 60 frames a
   second, YouTube playing, every quality up to 2160p offered; Auto picks 480p at 640x360
   as any browser. The video sits exactly in the egui window.
-- Not done: the owner's look and feel test; HD at a larger window; keys/IME are minimal.
+- Owner tried it 2026-12-05: "very fluent and quality is good". Keys/IME are minimal.
 
 ## Existing crate: gtk-egui-area
 
