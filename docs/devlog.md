@@ -9835,3 +9835,23 @@ more than 6 points from the line, so nothing happened, while panel borders and b
 `a_marker_drags_in_a_tall_strip_with_the_owner_layout` (164-point strip, 1280x800, press on
 the flag's label). The GTK motion and key fixes from earlier remain; the pointer controller
 refactor was dropped in favour of the smaller capture-phase fix.
+
+## 2026-12-06 — Sync panel menu, level knob, Both, video offset
+
+- **Menu.** File › Play Along is now **Sync Audio…**: Link Audio…, Unlink Audio (greyed
+  with a reason when nothing is linked) and Link YouTube Video… (greyed until audio is
+  linked; the tooltip says which), then the video window and unlink actions.
+- **Trash.** The unlink action moved to the right of Enable and is the trash icon; it asks
+  before removing the recording and its sync points (one undo step, a linked video stays).
+  Clear Sync Points is now an ordinary text button.
+- **Layout.** Sync mode (the link icon) sits before Sync Automatically. The wide volume
+  slider is gone: a small knob at the waveform's bottom-left sets the level, with the mute
+  button beside it.
+- **Both.** `AudioSource::Both`/`Heard::Both` hears the recording and the song's tracks
+  together; the recording's gain applies and the tracks stay audible.
+- **Video.** Link YouTube Video and Pin Here icons sit beside the recording name. The Video
+  window has frame-back/forward buttons (30 fps), and right-clicking the waveform offers
+  Sync YouTube Video Here, which pins the current video frame at that recording place.
+- **Checks.** App lib 411 passed (the two known snapshots); `test_media_strip` 14 passed with
+  its changed snapshot still awaiting the owner. The headless GTK shot shows the new strip
+  and knob. Open: owner's feel check and the snapshot update.
