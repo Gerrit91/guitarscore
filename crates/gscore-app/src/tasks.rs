@@ -302,8 +302,11 @@ fn remember_path(last: &Arc<Mutex<Option<PathBuf>>>, path: &std::path::Path) {
 }
 
 /// Background jobs and the channel they report through.
+///
+/// Public so a desktop host ([`crate::DesktopHost::show_file_dialogs`]) can show the file
+/// dialogs queued here; its other methods stay inside the crate.
 #[derive(Debug)]
-pub(crate) struct Tasks {
+pub struct Tasks {
     sender: Sender<Event>,
     receiver: Receiver<Event>,
     /// Jobs started and not reported yet.
@@ -370,7 +373,7 @@ impl Tasks {
     /// loop inside the event handler (which aborted the app there). Without a window
     /// (tests), dialogs float on their own.
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn show_dialogs<W>(&mut self, window: Option<&W>)
+    pub fn show_dialogs<W>(&mut self, window: Option<&W>)
     where
         W: raw_window_handle::HasWindowHandle + raw_window_handle::HasDisplayHandle,
     {

@@ -19,7 +19,7 @@ use web_time::SystemTime;
 const MAX_FILE_BYTES: u64 = 4 * 1024 * 1024;
 
 /// The installed app log.
-pub(crate) struct Log {
+pub struct Log {
     names: LogNames,
     filter: Filter,
     stderr: bool,
@@ -41,7 +41,7 @@ struct State {
 }
 
 /// Installs the app logger and returns it, or `None` when another logger was installed first.
-pub(crate) fn install() -> Option<&'static Log> {
+pub fn install() -> Option<&'static Log> {
     static LOG: OnceLock<Log> = OnceLock::new();
     let names = LogNames::new("gscore");
     let spec = std::env::var("RUST_LOG")
@@ -68,7 +68,7 @@ pub(crate) fn install() -> Option<&'static Log> {
 
 impl Log {
     /// Rotates the logs in `dir` and sends records to the fresh file; returns its path.
-    pub(crate) fn attach_dir(&self, dir: &Path) -> Result<PathBuf, String> {
+    pub fn attach_dir(&self, dir: &Path) -> Result<PathBuf, String> {
         let file =
             rotate(dir, self.names).map_err(|error| format!("{}: {error}", dir.display()))?;
         let path = file.path.clone();
@@ -84,7 +84,7 @@ impl Log {
     }
 
     /// No log file this run: records stay on standard error only.
-    pub(crate) fn stderr_only(&self) {
+    pub fn stderr_only(&self) {
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         state.dir = None;
         state.file = None;
@@ -132,6 +132,14 @@ impl Log {
             // file on the next record.
             state.file = None;
         }
+    }
+}
+
+impl std::fmt::Debug for Log {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Log")
+            .field("max_bytes", &self.max_bytes)
+            .finish_non_exhaustive()
     }
 }
 

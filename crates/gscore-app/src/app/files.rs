@@ -824,7 +824,7 @@ impl GuitarScoreApp {
         self.may_close = true;
         #[cfg(target_os = "macos")]
         {
-            self.finish_exit();
+            self.shutdown();
             if craft_quit::quit() {
                 return;
             }
@@ -1209,11 +1209,11 @@ mod tests {
     #[test]
     fn the_exit_work_runs_once_and_keeps_the_open_files() {
         let mut app = app_with_tabs(2);
-        app.finish_exit();
+        app.shutdown();
         assert_eq!(app.settings.open_files.len(), 2);
         // A second run (on macOS `on_exit` after the quit's own) finds no tabs left and
         // must not save that as "nothing open".
-        app.finish_exit();
+        app.shutdown();
         assert_eq!(app.settings.open_files.len(), 2);
     }
 
