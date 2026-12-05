@@ -1272,6 +1272,12 @@ impl GuitarScoreApp {
                     // Where the button went down: a drag starts only once the pointer has
                     // moved a little, by then often off the thin marker.
                     let pressed = ui.input(|input| input.pointer.press_origin()).or(pointer);
+                    if response.drag_started() && std::env::var_os("GSCORE_DEBUG_DRAG").is_some() {
+                        log::info!(
+                            "strip drag started at {pressed:?}; marker {:?}",
+                            pressed.and_then(|at| near(at.x))
+                        );
+                    }
                     if response.drag_started()
                         && let Some(at) = pressed
                         && let Some(index) = near(at.x)
@@ -1317,6 +1323,9 @@ impl GuitarScoreApp {
                             view.scroll_to = Some((scrolled + step).max(0.0));
                             ui.ctx().request_repaint();
                         }
+                    }
+                    if response.drag_stopped() && std::env::var_os("GSCORE_DEBUG_DRAG").is_some() {
+                        log::info!("strip drag stopped; drag {:?}", view.drag);
                     }
                     if response.drag_stopped()
                         && let Some(drag) = view.drag.take()
