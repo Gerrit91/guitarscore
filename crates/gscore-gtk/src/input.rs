@@ -309,18 +309,11 @@ pub(crate) fn install_pointer(area: &gtk4::GLArea, input: &Rc<RefCell<Input>>) {
                 }
                 return;
             }
-            if scale.is_finite() && scale > 0.0 {
-                let delta = scale / previous.get().max(f64::EPSILON);
-                previous.set(scale);
+            if let Some(delta) = pinch_delta(&previous, scale) {
                 if std::env::var_os("GSCORE_DEBUG_POINTER").is_some() {
-                    log::info!(
-                        "pinch scale={scale} delta={delta} previous={}",
-                        previous.get()
-                    );
+                    log::info!("pinch scale={scale} delta={delta}");
                 }
-                if (delta - 1.0).abs() > f64::EPSILON {
-                    input.borrow_mut().push(egui::Event::Zoom(delta as f32));
-                }
+                input.borrow_mut().push(egui::Event::Zoom(delta));
             }
         }
     });
