@@ -21,10 +21,6 @@ use super::media_strip::Action;
 /// One Alt + arrow step, and one with Shift too, in microseconds.
 const NUDGE_MICROS: i64 = 10_000;
 const NUDGE_SHIFT_MICROS: i64 = 100_000;
-/// How far an arrow key moves a chosen video spot: one frame of a 30 fps video, or a
-/// second with Shift.
-const SPOT_FRAME_MICROS: i64 = 33_333;
-const SPOT_SECOND_MICROS: i64 = 1_000_000;
 
 /// A marker: a beat of one pass through the score (bar markers are on beat 0).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -348,24 +344,6 @@ impl GuitarScoreApp {
                 ..state.clone()
             };
             match key {
-                // A chosen video spot and no marker: the arrows move the video, frame
-                // by frame (a second with Shift), to find the exact place to pin.
-                MarkKey::Step {
-                    forward,
-                    points_only,
-                } if chosen.is_none() && view.spot.is_some() => {
-                    let by = if points_only {
-                        SPOT_SECOND_MICROS
-                    } else {
-                        SPOT_FRAME_MICROS
-                    };
-                    if let Some((_, micros)) = view.spot.as_mut() {
-                        *micros = (*micros + if forward { by } else { -by }).clamp(0, length);
-                        let micros = *micros;
-                        view.reveal = true;
-                        self.show_video_at(micros);
-                    }
-                }
                 MarkKey::Step {
                     forward,
                     points_only,

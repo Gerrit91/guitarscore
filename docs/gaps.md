@@ -66,11 +66,14 @@ in AGENTS.md section 9.
   through the pitch wheel, which moves every note sounding on the track and assumes the
   plugin's range is MIDI's ±2 semitones. Notes start on 64-frame blocks. Drum-part plugin
   latency is made up for up to four kits.
-- **Play along with media (M27, 2026-12-02).** The headless sync map, GP8 sync-data exposure
-  and undoable persisted media state are built (`docs/play-along.md`), but there is no recording
-  playback, sync editor, browser bridge or YouTube player yet. Recordings decode with
-  craft-audio (WAV, AIFF, FLAC, MP3, Ogg, Opus, M4A, at most 30 minutes); YouTube will be
-  media-only through the official IFrame player. Continuation: `docs/handoff-m27.md`.
+- **Play along with media (M27, 2026-12-05).** Recording playback, the sync strip, GP8
+  backing-track sync, automatic sync and the browser's YouTube player are built
+  (`docs/play-along.md`). A video is an optional layer over a recording: its time is the
+  recording's plus one offset, set by pinning; the video never drives the score. Desktop
+  video is the GTK 4 + WebKitGTK work (`docs/plan-gtk-video.md`); until it is available the
+  link is kept, the window says a web view is needed, and the recording or the song plays.
+  Windows/macOS video is postponed until Linux works. Recordings decode with craft-audio
+  (WAV, AIFF, FLAC, MP3, Ogg, Opus, M4A, at most 30 minutes).
 
 ## Files
 

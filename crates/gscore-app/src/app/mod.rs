@@ -43,6 +43,7 @@ mod logs;
 mod lyrics_editor;
 mod master_chain_window;
 mod media;
+pub(crate) use media::Heard;
 mod media_gp8;
 mod media_marks;
 mod media_recording;

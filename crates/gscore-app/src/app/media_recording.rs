@@ -15,7 +15,7 @@ use gscore_audio::Recording;
 use gscore_edit::Command;
 
 use super::GuitarScoreApp;
-use super::media::{MediaSource, MediaState};
+use super::media::{Heard, MediaSource, MediaState};
 use super::tab::TabId;
 
 /// What playback was given of the open song's recording.
@@ -82,11 +82,33 @@ impl GuitarScoreApp {
         }
     }
 
-    /// Whether the open song links media.
+    /// Whether the open song links a recording.
     pub(super) fn links_recording(&self) -> bool {
-        self.tabs
-            .get(self.active)
-            .is_some_and(|tab| MediaState::of_song(tab.document.song()).is_some())
+        self.tabs.get(self.active).is_some_and(|tab| {
+            MediaState::of_song(tab.document.song()).is_some_and(|state| state.source.is_some())
+        })
+    }
+
+    /// Takes the video away from the open song, keeping its recording and sync points (one
+    /// undo step).
+    pub(super) fn unlink_video(&mut self) {
+        let Some(tab) = self.tabs.get(self.active) else {
+            return;
+        };
+        let Some(mut state) = MediaState::of_song(tab.document.song()) else {
+            return;
+        };
+        if state.video.is_none() {
+            return;
+        }
+        state.video = None;
+        let keep = state.source.is_some() || !state.points.is_empty();
+        self.apply_command(
+            Command::SetSongMedia {
+                state: keep.then(|| state.to_json()),
+            },
+            false,
+        );
     }
 
     /// Hands the open song's recording and its level to playback when the song changed
@@ -139,19 +161,19 @@ impl GuitarScoreApp {
                 .map(|(_, extension)| extension.to_owned());
             Some((audio.bytes.to_vec(), extension))
         });
-        let gain = state
-            .as_ref()
-            .map_or(1.0, |state| if state.muted { 0.0 } else { state.volume });
+        let gain = state.as_ref().map_or(1.0, |state| state.volume);
         self.playback.set_media_gain(gain);
-        // Either the recording or the song: hearing both seldom sounds right.
-        self.playback
-            .set_recording_instead(state.as_ref().is_some_and(|state| !state.muted));
-        // A video is heard from its player (the browser's, or the desktop's Chromium).
-        self.playback.set_media_video(
-            state
-                .as_ref()
-                .is_some_and(|state| matches!(state.source, Some(MediaSource::YouTube { .. }))),
-        );
+        // One source is heard at a time. A video that this build cannot play falls back to
+        // the recording (or the song), so a song with a kept video link is never silent.
+        let mut heard = state.as_ref().map_or(Heard::Song, MediaState::heard);
+        if heard == Heard::Video && !self.video.player.available() {
+            heard = if state.as_ref().is_some_and(|state| state.source.is_some()) {
+                Heard::Recording
+            } else {
+                Heard::Song
+            };
+        }
+        self.playback.set_heard(heard);
         if wanted == self.recording.path {
             return;
         }

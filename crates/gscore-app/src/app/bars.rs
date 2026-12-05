@@ -207,10 +207,16 @@ impl GuitarScoreApp {
                         }
                         #[cfg(target_arch = "wasm32")]
                         if ui
-                            .button("With a YouTube Video…")
+                            .add_enabled(
+                                self.links_recording(),
+                                egui::Button::new("With a YouTube Video…"),
+                            )
                             .on_hover_text(
                                 "Play the song along with a YouTube video of it, in a window \
                                  that can be moved; the song keeps the link",
+                            )
+                            .on_disabled_hover_text(
+                                "Link a recording first: a video follows the recording's sync",
                             )
                             .clicked()
                         {
@@ -218,15 +224,11 @@ impl GuitarScoreApp {
                             ui.close();
                         }
                         ui.separator();
-                        let unlink = if self.links_video() {
-                            "Unlink the Video"
-                        } else {
-                            "Unlink the Recording"
-                        };
-                        if ui
-                            .add_enabled(self.links_recording(), egui::Button::new(unlink))
-                            .clicked()
-                        {
+                        if self.links_video() && ui.button("Unlink the Video").clicked() {
+                            self.unlink_video();
+                            ui.close();
+                        }
+                        if self.links_recording() && ui.button("Unlink the Recording").clicked() {
                             self.unlink_recording();
                             ui.close();
                         }
@@ -314,10 +316,10 @@ impl GuitarScoreApp {
                 }
                 ui.checkbox(&mut self.view.show_track_panel, "Track panel");
                 ui.checkbox(&mut self.view.show_edit_panel, "Edit palette");
-                // Only while the song plays along with something (M27).
-                if self.links_media() {
+                // Only while the song plays along with a recording (M27).
+                if self.links_recording() {
                     ui.checkbox(&mut self.view.show_sync_strip, "Sync strip")
-                        .on_hover_text("The strip with the recording or video and the sync points");
+                        .on_hover_text("The strip with the recording and the sync points");
                 }
                 let key = self
                     .keymap

@@ -1,7 +1,8 @@
 //! The sync strip (M27 step 3): a band above the song grid while the open song links a
-//! recording. A row of controls (play along, mute, volume, automatic sync, zoom) above the
-//! recording's waveform, on which the score's bars are drawn where they play now, the sync
-//! points as markers, and the playhead.
+//! recording. A row of controls (play along, what is heard, volume, automatic sync, zoom)
+//! above the recording's waveform, on which the score's bars are drawn where they play now,
+//! the sync points as markers, and the playhead. A linked video is shown and pinned from
+//! here, but it never provides sync points of its own.
 //!
 //! - Dragging a marker moves its time in the recording (one undo step per drag; it stays
 //!   between its neighbours and a few points away from them on screen, so the points keep
@@ -29,7 +30,7 @@ use std::sync::Arc;
 
 use super::GuitarScoreApp;
 use super::icons::{self, Icon};
-use super::media::{MAX_LEAD_MICROS, MediaPoint, MediaState};
+use super::media::{AudioSource, Heard, MAX_LEAD_MICROS, MediaPoint, MediaState};
 use super::media_marks::{self, Mark, MarkKey};
 use super::style;
 use super::tab::TabId;
@@ -70,7 +71,7 @@ pub(super) struct StripView {
     /// The marker being dragged.
     drag: Option<Drag>,
     /// The volume while its slider is dragged (written to the song on release).
-    volume: Option<f32>,
+    pub(super) volume: Option<f32>,
     /// Where the context menu was opened, in recording microseconds, and the marker there.
     menu: Option<(i64, Option<usize>)>,
     /// How far the waveform is scrolled, and where to scroll it next frame (zooming keeps
@@ -84,10 +85,6 @@ pub(super) struct StripView {
     /// cursor the click put on the nearest beat: while the cursor stays there, the position
     /// line shows that place and playing starts from it.
     clicked: Option<(TabId, gscore_edit::Cursor, u64)>,
-    /// A video's place chosen by a click where no sync points say which bar plays (micros
-    /// into the video), for the song in that tab: the white line and the video stay there
-    /// while a bar is chosen in the score and pinned, until Stop; Play plays the video from it.
-    pub(super) spot: Option<(TabId, i64)>,
     /// The strip has the keyboard (a click on the waveform gave it; a press elsewhere
     /// takes it away), for the song in this tab, and where the strip is on screen.
     pub(super) keys: bool,
@@ -131,13 +128,13 @@ pub(super) enum Action {
     WriteOn(MediaState),
     Gain(f32),
     Seek(u64),
-    /// A click where no sync points say which bar plays: the score stays; a video shows
-    /// that moment (micros into the media).
-    Unsynced(i64),
     Relink,
     AutoSync,
     /// Shows or hides the Video window.
     ToggleVideo,
+    /// Puts the video where it is now at the recording's current time (one offset, one
+    /// undo step).
+    PinVideo,
 }
 
 /// What the song grid's master row shows of the linked recording: each bar's first pass
@@ -153,20 +150,9 @@ pub(super) struct MasterWave {
     pub(super) position: Option<(usize, f32)>,
 }
 
-/// Whether sync points say which bar plays at `micros` of the media: it lies between two
-/// of them (a little past the last and before the first counts too).
-fn synced_at(points: &[MediaPoint], micros: i64) -> bool {
-    const SLACK_MICROS: i64 = 2_000_000;
-    let times = points.iter().map(|point| point.media_micros);
-    let (Some(first), Some(last)) = (times.clone().min(), times.max()) else {
-        return false;
-    };
-    points.len() >= 2 && (first - SLACK_MICROS..=last + SLACK_MICROS).contains(&micros)
-}
-
 impl GuitarScoreApp {
     /// The open song's sequence on the recording's time, built once per revision.
-    fn strip_sequence(&mut self) -> Option<Arc<Sequence>> {
+    pub(super) fn strip_sequence(&mut self) -> Option<Arc<Sequence>> {
         let tab = self.tabs.get(self.active)?;
         let key = (tab.id, tab.document.editor().revision());
         match &self.recording.view.sequence {
@@ -209,34 +195,14 @@ impl GuitarScoreApp {
         )
     }
 
-    /// The video's place chosen on the strip for the open song, if one is.
-    pub(super) fn recording_spot(&self) -> Option<i64> {
-        let (id, micros) = self.recording.view.spot?;
-        let tab = self.tabs.get(self.active)?;
-        (tab.id == id).then_some(micros)
-    }
-
     /// The exact tick Play starts from, when it does not resume or start from a loop or
-    /// selection (`from_cursor`): a place clicked on a recording's waveform (the cursor is
-    /// only the nearest beat to it), or a video's spot chosen on the strip.
+    /// selection (`from_cursor`): a place clicked on the recording's waveform (the cursor
+    /// is only the nearest beat to it).
     pub(super) fn exact_play_start(&mut self, from_cursor: bool) -> Option<u64> {
         if !from_cursor || self.playback.state() == PlayState::Playing {
             return None;
         }
-        self.clicked_tick().or_else(|| self.spot_tick())
-    }
-
-    /// The played tick of the video's spot chosen on the strip: Play starts there.
-    pub(super) fn spot_tick(&mut self) -> Option<u64> {
-        let micros = self.recording_spot()?;
-        let sequence = self.strip_sequence()?;
-        let song = self.document()?.song();
-        let lead = MediaState::of_song(song)?.lead() as i64;
-        Some(
-            sequence
-                .tempo
-                .tick_at(u64::try_from(micros + lead).unwrap_or(0)),
-        )
+        self.clicked_tick()
     }
 
     /// The exact place last clicked on the waveform, while the cursor is still on the beat
@@ -299,18 +265,11 @@ impl GuitarScoreApp {
         })
     }
 
-    /// Whether the strip shows: the open song links a recording or a video, and the strip
-    /// is not hidden (View › Sync Strip).
+    /// Whether the strip shows: the open song links a recording, and the strip is not hidden
+    /// (View › Sync Strip). A video without a recording has no strip (there is no waveform
+    /// to sync against).
     pub(super) fn shows_media_strip(&self) -> bool {
-        self.view.show_sync_strip && self.links_media()
-    }
-
-    /// Whether the open song links a recording or a video.
-    pub(super) fn links_media(&self) -> bool {
-        self.tabs
-            .get(self.active)
-            .and_then(|tab| MediaState::of_song(tab.document.song()))
-            .is_some_and(|state| state.source.is_some())
+        self.view.show_sync_strip && self.links_recording()
     }
 
     /// The strip's contents.
@@ -331,16 +290,9 @@ impl GuitarScoreApp {
         // The piece's clock runs `lead` ahead of the recording's (bars before it).
         let lead = state.lead() as i64;
         let tab_id = tab.id;
-        let spot = self
-            .recording
-            .view
-            .spot
-            .and_then(|(tab, micros)| (tab == tab_id).then_some(micros));
-        let now = spot.or_else(|| {
-            sequence.as_deref().and_then(|sequence| {
-                let tick = self.position_tick(sequence)?;
-                Some(sequence.tempo.micros_at(tick) as i64 - lead)
-            })
+        let now = sequence.as_deref().and_then(|sequence| {
+            let tick = self.position_tick(sequence)?;
+            Some(sequence.tempo.micros_at(tick) as i64 - lead)
         });
         let cursor_measure = tab.document.editor().cursor().measure.get();
         let ticks = sequence
@@ -359,7 +311,6 @@ impl GuitarScoreApp {
             let length = self
                 .loaded_recording()
                 .map(|recording| recording.duration_micros() as i64)
-                .or_else(|| self.video_length_micros())
                 .unwrap_or(0);
             if let Some(action) =
                 self.mark_keys(&state, &marks, &ticks, sequence, (now_tick, lead, length))
@@ -375,28 +326,17 @@ impl GuitarScoreApp {
                 Some(super::media::MediaSource::Local { path, name }) => {
                     (if name.is_empty() { path } else { name }).clone()
                 }
-                Some(super::media::MediaSource::YouTube { video, .. }) => {
-                    format!("YouTube {video}")
-                }
                 Some(super::media::MediaSource::Embedded { name }) => {
                     format!("{name} (the file's backing track)")
                 }
                 None => String::new(),
             };
-            let video = matches!(
-                state.source,
-                Some(super::media::MediaSource::YouTube { .. })
+            ui.label(egui::RichText::new(name).strong()).on_hover_text(
+                "The recording the song plays along with (File › Play Along › Unlink the \
+                     Recording takes it away)",
             );
-            ui.label(egui::RichText::new(name).strong())
-                .on_hover_text(if video {
-                    "The video the song plays along with (File › Play Along › Unlink the Video \
-                     takes it away)"
-                } else {
-                    "The recording the song plays along with (File › Play Along › Unlink the \
-                     Recording takes it away)"
-                });
-            if video
-                && icons::toggle_button(
+            if state.video.is_some() {
+                if icons::toggle_button(
                     ui,
                     Icon::Eye,
                     "Show the video",
@@ -404,8 +344,20 @@ impl GuitarScoreApp {
                     !self.video.hidden,
                 )
                 .clicked()
-            {
-                actions.push(Action::ToggleVideo);
+                {
+                    actions.push(Action::ToggleVideo);
+                }
+                if icons::toolbar_button(
+                    ui,
+                    Icon::Link,
+                    "Pin the video here",
+                    "Put the video where it is now at the recording's current position, as one \
+                     offset (one undo step); the rest follows from that",
+                )
+                .clicked()
+                {
+                    actions.push(Action::PinVideo);
+                }
             }
             if icons::toggle_button(
                 ui,
@@ -422,28 +374,45 @@ impl GuitarScoreApp {
                     ..state.clone()
                 }));
             }
-            // Either the recording or the song is heard; the song keeps the recording's
-            // time either way.
+            // What is heard: the recording, the video, or the song's own tracks. Only one
+            // at a time; the score keeps the recording's time either way.
             ui.add_enabled_ui(state.enabled, |ui| {
-                for (muted, icon, label, hint) in [
+                let heard = state.heard();
+                for (source, label, hint) in [
                     (
-                        false,
-                        Icon::Waveform,
-                        "Hear the recording",
-                        "Hear the recording; the song's tracks are silent",
+                        AudioSource::Recording,
+                        "Recording",
+                        "Hear the recording; the video and the song's tracks are silent",
                     ),
                     (
-                        true,
-                        Icon::SongNote,
-                        "Hear the song",
-                        "Hear the song's tracks at the recording's time; the recording is silent",
+                        AudioSource::Video,
+                        "Video",
+                        "Hear the video; the recording and the song's tracks are silent",
+                    ),
+                    (
+                        AudioSource::Song,
+                        "Song",
+                        "Hear the song's tracks at the recording's time; the recording and the \
+                         video are silent",
                     ),
                 ] {
-                    if icons::toggle_button(ui, icon, label, hint, state.muted == muted).clicked()
-                        && state.muted != muted
+                    if source == AudioSource::Video && state.video.is_none() {
+                        continue;
+                    }
+                    let active = match source {
+                        AudioSource::Recording => heard == Heard::Recording,
+                        AudioSource::Video => heard == Heard::Video,
+                        AudioSource::Song => heard == Heard::Song,
+                        AudioSource::Auto => false,
+                    };
+                    if ui
+                        .selectable_label(active, label)
+                        .on_hover_text(hint)
+                        .clicked()
+                        && !active
                     {
                         actions.push(Action::Write(MediaState {
-                            muted,
+                            hear: source,
                             ..state.clone()
                         }));
                     }
@@ -451,16 +420,20 @@ impl GuitarScoreApp {
             });
             let mut volume = self.recording.view.volume.unwrap_or(state.volume) * 100.0;
             let slider = ui
-                .add_sized(
-                    vec2(110.0, 18.0),
-                    egui::Slider::new(&mut volume, 0.0..=100.0)
-                        .suffix(" %")
-                        .fixed_decimals(0),
-                )
-                .on_hover_text("The recording's volume");
+                .add_enabled_ui(state.heard() != Heard::Song, |ui| {
+                    ui.add_sized(
+                        vec2(110.0, 18.0),
+                        egui::Slider::new(&mut volume, 0.0..=100.0)
+                            .suffix(" %")
+                            .fixed_decimals(0),
+                    )
+                })
+                .inner
+                .on_hover_text("The recording's or the video's volume")
+                .on_disabled_hover_text("The song's own tracks have their own levels");
             if slider.changed() {
                 self.recording.view.volume = Some(volume / 100.0);
-                if !state.muted {
+                if state.heard() != Heard::Song {
                     actions.push(Action::Gain(volume / 100.0));
                 }
             }
@@ -489,10 +462,6 @@ impl GuitarScoreApp {
                 .inner
                 .on_disabled_hover_text(if syncing {
                     "Listening to the recording…"
-                } else if video {
-                    "A YouTube video cannot be synced automatically: its player does not let \
-                     the app hear it. Press T on each downbeat while it plays, or right-click \
-                     the timeline to pin the cursor's bar there."
                 } else {
                     "Waiting for the recording to be read"
                 });
@@ -554,10 +523,7 @@ impl GuitarScoreApp {
                 {
                     self.view.show_sync_strip = false;
                 }
-                let length = self
-                    .loaded_recording()
-                    .map(|r| r.duration_micros() as i64)
-                    .or_else(|| self.video_length_micros());
+                let length = self.loaded_recording().map(|r| r.duration_micros() as i64);
                 if let (Some(now), Some(length)) = (now, length) {
                     ui.label(
                         egui::RichText::new(format!(
@@ -569,23 +535,19 @@ impl GuitarScoreApp {
                         .monospace(),
                     );
                 }
-                if self.recording.view.croppable {
-                    let what = if video { "video" } else { "recording" };
-                    if icons::toggle_button(
+                if self.recording.view.croppable
+                    && icons::toggle_button(
                         ui,
                         Icon::WholeTimeline,
-                        &format!("Show the whole {what}"),
-                        &format!(
-                            "The song is a short part of the {what}: only its part is shown. \
-                             On: the whole {what}"
-                        ),
+                        "Show the whole recording",
+                        "The song is a short part of the recording: only its part is shown. \
+                         On: the whole recording",
                         self.recording.view.whole,
                     )
                     .clicked()
-                    {
-                        self.recording.view.whole = !self.recording.view.whole;
-                        self.recording.view.zoom = 0.0;
-                    }
+                {
+                    self.recording.view.whole = !self.recording.view.whole;
+                    self.recording.view.zoom = 0.0;
                 }
                 let zoom = &mut self.recording.view.zoom;
                 let zoom_in = ui
@@ -634,16 +596,11 @@ impl GuitarScoreApp {
 
         // The waveform, as tall as the strip was dragged.
         let wave_height = (ui.available_height() - SCROLL_BAR_ROOM).max(WAVE_HEIGHT);
-        // A recording's waveform, or a video's bare timeline (its length from its player).
+        // The recording's waveform (a video has no waveform to sync against).
         let recording = self.loaded_recording().cloned();
-        let video = matches!(
-            state.source,
-            Some(super::media::MediaSource::YouTube { .. })
-        );
         let length = recording
             .as_ref()
-            .map(|recording| recording.duration_micros() as i64)
-            .or_else(|| self.video_length_micros().filter(|_| video));
+            .map(|recording| recording.duration_micros() as i64);
         match length {
             None => {
                 let (rect, _) =
@@ -651,7 +608,6 @@ impl GuitarScoreApp {
                 ui.painter().rect_filled(rect, 2.0, tokens.grid_line);
                 let (text, relink) = match &self.recording.error {
                     Some(error) => (error.clone(), true),
-                    None if video && state.enabled => ("Loading the video…".to_owned(), false),
                     None if state.enabled => ("Reading the recording…".to_owned(), false),
                     None => ("Play along is off.".to_owned(), false),
                 };
@@ -679,18 +635,11 @@ impl GuitarScoreApp {
                 let length = length.max(1);
                 let pre = PRE_ROLL_MICROS.max(lead + PRE_ROLL_MICROS / 2);
                 // The shown stretch: the whole recording, or only the song's part of it.
-                // The song's start and end in the video as the link dialog has them, else
-                // where its first bar and its end play.
-                let (start, end) = match &state.source {
-                    Some(super::media::MediaSource::YouTube { start, end, .. }) => (*start, *end),
-                    _ => (None, None),
-                };
                 let song = sequence.as_deref().and_then(|sequence| {
                     song_span(
-                        start.unwrap_or(sequence.tempo.micros_at(0) as i64 - lead),
-                        end.unwrap_or(sequence.tempo.micros_at(sequence.end) as i64 - lead),
+                        sequence.tempo.micros_at(0) as i64 - lead,
+                        sequence.tempo.micros_at(sequence.end) as i64 - lead,
                         (-pre, length),
-                        start.is_some() || end.is_some(),
                     )
                 });
                 self.recording.view.croppable = song.is_some();
@@ -1027,36 +976,19 @@ impl GuitarScoreApp {
                             ..state.clone()
                         }));
                     }
-                    // The score follows a click only between two sync points, where they
-                    // say which bar plays: elsewhere the bar would be a guess from the
-                    // written tempo, and moving the cursor there would change the bar a
-                    // right-click pins.
+                    // The score follows a click: the recording is heard through the
+                    // score's playback, so the click moves it there.
                     if response.clicked()
                         && let Some(at) = pointer
                         && let Some(sequence) = sequence.as_deref()
                     {
-                        let micros = micros_of(at.x);
-                        let on_spot = spot.is_some_and(|spot| (x_of(spot) - at.x).abs() <= 12.0);
-                        // A recording is heard only through the score's playback: there the
-                        // click still moves the score.
-                        if video && on_spot {
-                            // Back on the white line: the keys again, the spot as it is.
-                            view.chosen = None;
-                        } else if !video || synced_at(&state.points, micros) {
-                            let piece = u64::try_from(micros + lead).unwrap_or(0);
-                            actions.push(Action::Seek(sequence.tempo.tick_at(piece)));
-                        } else {
-                            actions.push(Action::Unsynced(micros));
-                        }
+                        let piece = u64::try_from(micros_of(at.x) + lead).unwrap_or(0);
+                        actions.push(Action::Seek(sequence.tempo.tick_at(piece)));
                     }
                     if response.secondary_clicked()
                         && let Some(at) = pointer
                     {
-                        // On the white line of a chosen video spot: exactly its time.
-                        let micros = spot
-                            .filter(|spot| (x_of(*spot) - at.x).abs() <= 12.0)
-                            .unwrap_or_else(|| micros_of(at.x));
-                        view.menu = Some((micros, near(at.x)));
+                        view.menu = Some((micros_of(at.x), near(at.x)));
                     }
                     let menu = view.menu;
                     response.context_menu(|ui| {
@@ -1128,26 +1060,10 @@ impl GuitarScoreApp {
                     true,
                 ),
                 Action::Gain(gain) => self.playback.set_media_gain(gain),
-                Action::Seek(tick) => {
-                    self.recording.view.spot = None;
-                    self.seek_from_strip(tick);
-                }
-                Action::Unsynced(micros) => {
-                    if let Some(tab) = self.tabs.get(self.active) {
-                        self.recording.view.spot = Some((tab.id, micros));
-                    }
-                    // The arrows now move the spot, not a marker near the click.
-                    self.recording.view.chosen = None;
-                    self.show_video_at(micros);
-                    self.status = Some(
-                        "The video is here now: the Left and Right arrow keys step it frame by \
-                         frame (with Shift, a second). Click the bar in the score that plays here, then right-click \
-                         the white line: Pin Bar Here."
-                            .to_owned(),
-                    );
-                }
+                Action::Seek(tick) => self.seek_from_strip(tick),
                 Action::Relink => self.link_recording(ui.ctx()),
                 Action::ToggleVideo => self.video.hidden = !self.video.hidden,
+                Action::PinVideo => self.pin_video_here(),
                 Action::AutoSync => self.sync_automatically(ui.ctx()),
             }
         }
@@ -1264,14 +1180,14 @@ pub(super) fn place_point(
 
 /// The part of a recording (`whole`: its first and last microsecond shown) that a song
 /// playing from `first` to `last` in it takes, with a margin either side; `None` when the
-/// song fills most of the recording anyway (unless `chosen`: the times were set by hand).
-fn song_span(first: i64, last: i64, whole: (i64, i64), chosen: bool) -> Option<(i64, i64)> {
+/// song fills most of the recording anyway.
+fn song_span(first: i64, last: i64, whole: (i64, i64)) -> Option<(i64, i64)> {
     let from = first.saturating_sub(SONG_MARGIN_MICROS).max(whole.0);
     let to = last.saturating_add(SONG_MARGIN_MICROS).min(whole.1);
     let all = whole.1.saturating_sub(whole.0) as f64;
     let short = ((to - from) as f64) < all * SONG_SPAN_SHARE;
     let cut = from > whole.0 || to < whole.1;
-    (to > from && cut && (short || chosen)).then_some((from, to))
+    (to > from && cut && short).then_some((from, to))
 }
 
 /// Which pass of its measure the played bar `index` is (0: its first).
@@ -1485,222 +1401,29 @@ fn draw_bars(
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
-
-    use egui_kittest::kittest::Queryable;
-
-    use crate::document::Document;
-
-    /// An app with one 8-bar song linked to a YouTube video, no sync points.
-    fn app_with_video(ctx: &egui::Context) -> GuitarScoreApp {
-        let mut app = GuitarScoreApp::with_settings(
-            ctx,
-            None,
-            crate::Keymap::default(),
-            None,
-            crate::Settings::default(),
-            None,
-        );
-        let song =
-            gscore_model::testing::song(&[gscore_model::testing::GUITAR_6], 8).expect("song");
-        app.push_tab(Document::new(
-            PathBuf::from("video.gp"),
-            song,
-            gscore_session::FileFormat::Gp,
-        ));
-        let state = r#"{"source":{"kind":"youtube","video":"aB3_dE5-gH7"}}"#;
-        app.document_mut()
-            .expect("a document")
-            .editor_mut()
-            .execute_command(Command::SetSongMedia {
-                state: Some(state.to_owned()),
-            })
-            .expect("media is set");
-        app
-    }
-
-    /// The linked video's sync points, as (bar, micros).
-    fn video_points(app: &GuitarScoreApp) -> Vec<(usize, i64)> {
-        let song = app.document().expect("a document").song();
-        MediaState::of_song(song)
-            .map(|state| {
-                state
-                    .points
-                    .iter()
-                    .map(|point| (point.measure, point.media_micros))
-                    .collect()
-            })
-            .unwrap_or_default()
-    }
-
-    fn key(harness: &mut egui_kittest::Harness<'static, GuitarScoreApp>, key: egui::Key) {
-        for pressed in [true, false] {
-            harness.event(egui::Event::Key {
-                key,
-                physical_key: None,
-                pressed,
-                repeat: false,
-                modifiers: egui::Modifiers::NONE,
-            });
-            harness.step();
-        }
-        harness.run_steps(2);
-    }
-
-    fn press_at(
-        harness: &mut egui_kittest::Harness<'static, GuitarScoreApp>,
-        at: egui::Pos2,
-        button: egui::PointerButton,
-    ) {
-        harness.event(egui::Event::PointerMoved(at));
-        harness.step();
-        for pressed in [true, false] {
-            harness.event(egui::Event::PointerButton {
-                pos: at,
-                button,
-                pressed,
-                modifiers: egui::Modifiers::NONE,
-            });
-            harness.step();
-        }
-        harness.run_steps(2);
-    }
-
-    /// The owner's way to sync a video: click the strip where the video should be, step it
-    /// frame by frame, choose the bar in the score, and pin that bar exactly there.
-    #[test]
-    fn a_video_spot_is_chosen_stepped_played_from_and_pinned() {
-        let mut harness = egui_kittest::Harness::builder()
-            .with_size(vec2(1100.0, 720.0))
-            .build_eframe(|cc| {
-                let mut app = app_with_video(&cc.egui_ctx);
-                // The Video window stays closed (no Chromium in a test); the strip knows
-                // the video's length as the player would tell it.
-                app.video.hidden = true;
-                app.set_video_length_for_test(120_000_000);
-                app
-            });
-        harness.run_steps(4);
-        let strip = harness
-            .state()
-            .recording
-            .view
-            .rect
-            .expect("the strip shows");
-        // A click on the strip: the video's spot is there; the score's cursor stays.
-        let cursor = harness.state().document().unwrap().editor().cursor();
-        let at = strip.center();
-        press_at(&mut harness, at, egui::PointerButton::Primary);
-        let spot = harness.state().recording_spot().expect("a spot is chosen");
-        assert!(spot > 0, "{spot}");
-        assert_eq!(
-            harness.state().document().unwrap().editor().cursor(),
-            cursor
-        );
-        // The arrows step it a frame; Shift a second.
-        key(&mut harness, egui::Key::ArrowRight);
-        key(&mut harness, egui::Key::ArrowRight);
-        assert_eq!(harness.state().recording_spot(), Some(spot + 2 * 33_333));
-        key(&mut harness, egui::Key::ArrowLeft);
-        let spot = spot + 33_333;
-        assert_eq!(harness.state().recording_spot(), Some(spot));
-        // Play would start there, to the score's tick (a fraction of a frame).
-        let start = harness.state_mut().exact_play_start(true).expect("a start");
-        let sequence = harness.state_mut().strip_sequence().expect("a sequence");
-        let tick_micros = sequence.tempo.micros_at(start + 1) - sequence.tempo.micros_at(start);
-        let played = sequence.tempo.micros_at(start) as i64;
-        assert!(
-            (played - spot).abs() <= tick_micros as i64,
-            "{played} for {spot}"
-        );
-        // Bar 3 is chosen in the score (its first beat): the spot stays.
-        if let Some(tab) = harness.state_mut().tabs.get_mut(0) {
-            let mut cursor = tab.document.editor().cursor();
-            cursor.measure = MeasureIndex::new(2);
-            cursor.beat = BeatIndex::new(0);
-            tab.document.editor_mut().set_cursor(cursor);
-        }
-        harness.run_steps(2);
-        assert_eq!(harness.state().recording_spot(), Some(spot));
-        // A right-click near the white line pins bar 3 at the spot's exact time.
-        press_at(
-            &mut harness,
-            at + vec2(4.0, 0.0),
-            egui::PointerButton::Secondary,
-        );
-        harness.get_by_label("Pin Bar 3 Here").click();
-        harness.run_steps(3);
-        assert_eq!(video_points(harness.state()), [(2, spot)]);
-    }
+    use super::*;
 
     #[test]
-    fn play_starts_at_a_videos_chosen_spot_not_at_the_cursor() {
-        let mut app = app_with_video(&egui::Context::default());
-        assert_eq!(app.exact_play_start(true), None, "no spot: the cursor");
-        let tab = app.tabs[app.active].id;
-        let spot = 5_250_000;
-        app.recording.view.spot = Some((tab, spot));
-        let sequence = app.strip_sequence().expect("a sequence");
-        let start = app.exact_play_start(true).expect("Play starts at the spot");
-        assert_eq!(sequence.tempo.micros_at(start) as i64, spot);
-        // A loop or selection, or resuming, keep their own start.
-        assert_eq!(app.exact_play_start(false), None);
-        // Another tab's spot is not its song's.
-        let song =
-            gscore_model::testing::song(&[gscore_model::testing::GUITAR_6], 8).expect("song");
-        app.push_tab(Document::new(
-            PathBuf::from("other.gp"),
-            song,
-            gscore_session::FileFormat::Gp,
-        ));
-        assert_ne!(app.tabs[app.active].id, tab);
-        assert_eq!(app.exact_play_start(true), None);
-    }
-
-    #[test]
-    fn a_song_short_in_its_video_is_shown_alone() {
+    fn a_song_short_in_its_recording_is_shown_alone() {
         let minute = 60_000_000;
-        // A four-minute song at 20 minutes into an hour's concert.
+        // A four-minute song at 20 minutes into an hour's recording.
         assert_eq!(
-            song_span(20 * minute, 24 * minute, (-2_000_000, 60 * minute), false),
+            song_span(20 * minute, 24 * minute, (-2_000_000, 60 * minute)),
             Some((
                 20 * minute - SONG_MARGIN_MICROS,
                 24 * minute + SONG_MARGIN_MICROS
             ))
         );
-        // The song fills its recording: the whole recording, no choice.
+        // The song fills its recording: the whole recording.
         assert_eq!(
-            song_span(0, 3 * minute, (-2_000_000, 3 * minute + 5_000_000), false),
+            song_span(0, 3 * minute, (-2_000_000, 3 * minute + 5_000_000)),
             None
         );
-        // Times set in the link dialog cut even a long part of the video.
+        // The margin stays inside the recording.
         assert_eq!(
-            song_span(minute, 9 * minute, (-2_000_000, 10 * minute), true),
-            Some((minute - SONG_MARGIN_MICROS, 9 * minute + SONG_MARGIN_MICROS))
-        );
-        // The margin stays inside the video.
-        assert_eq!(
-            song_span(2_000_000, 4 * minute, (-2_000_000, 60 * minute), false),
+            song_span(2_000_000, 4 * minute, (-2_000_000, 60 * minute)),
             Some((-2_000_000, 4 * minute + SONG_MARGIN_MICROS))
         );
-    }
-
-    #[test]
-    fn the_score_follows_a_click_only_between_sync_points() {
-        let point = |measure, seconds: i64| MediaPoint {
-            measure,
-            beat: 0,
-            occurrence: 0,
-            media_micros: seconds * 1_000_000,
-            auto: false,
-        };
-        assert!(!synced_at(&[], 10_000_000));
-        assert!(!synced_at(&[point(0, 10)], 10_000_000));
-        let points = [point(0, 10), point(40, 100)];
-        assert!(synced_at(&points, 50_000_000));
-        assert!(synced_at(&points, 101_000_000));
-        assert!(!synced_at(&points, 5_000_000));
-        assert!(!synced_at(&points, 200_000_000));
     }
 
     #[test]
@@ -1720,8 +1443,6 @@ mod tests {
         // Play pressed with the line out of sight: shown once.
         assert!(follows_playhead((false, false), 1300.0, view));
     }
-
-    use super::*;
 
     fn point(measure: usize, occurrence: usize, media_micros: i64) -> MediaPoint {
         MediaPoint {

@@ -58,11 +58,10 @@ pub(super) enum Dialog {
 /// tracks before the document exists, so every edit (and its undo) carries it from the
 /// start.
 pub(super) fn with_song_state(song: gscore_model::Song) -> gscore_model::Song {
-    without_video(as_written(song))
+    as_written(song)
 }
 
-/// The song with the app's state the file carries applied, as the file has it (the
-/// browser version opens it so; the desktop then drops a video link).
+/// The song with the app's state the file carries applied, as the file has it.
 pub(super) fn as_written(mut song: gscore_model::Song) -> gscore_model::Song {
     let (notes, state) = super::song_state::split(song.notes().map(str::to_owned));
     if state.is_some() {
@@ -78,29 +77,6 @@ pub(super) fn as_written(mut song: gscore_model::Song) -> gscore_model::Song {
     {
         let _ = song.set_media_state(Some(media.to_json()));
     }
-    song
-}
-
-/// The song without a YouTube video link, on the desktop: videos play along in the browser
-/// version only. The link and its sync points are dropped quietly, as the file is opened
-/// (gone with the next save); a linked recording stays.
-#[cfg(not(target_arch = "wasm32"))]
-pub(super) fn without_video(mut song: gscore_model::Song) -> gscore_model::Song {
-    let video = super::media::MediaState::of_song(&song).is_some_and(|state| {
-        matches!(
-            state.source,
-            Some(super::media::MediaSource::YouTube { .. })
-        )
-    });
-    if video {
-        log::info!(target: "gscore_app::video", "a YouTube link was dropped (browser version only)");
-        let _ = song.set_media_state(None);
-    }
-    song
-}
-
-#[cfg(target_arch = "wasm32")]
-fn without_video(song: gscore_model::Song) -> gscore_model::Song {
     song
 }
 
@@ -580,12 +556,20 @@ impl GuitarScoreApp {
     }
 
     /// `tab`'s song as a share link carries it: our own state as Save writes it (tones,
-    /// mixer, views), the media only if it is a YouTube video (see
-    /// [`super::media::shareable`]), and no backing track's sync points (no audio goes
-    /// along).
+    /// mixer, views), the video and its offset with the sync points (see
+    /// [`super::media::shareable`]), and the sync points also as GP8 `SyncPoint`
+    /// automations in the GP XML, without the recording itself.
     #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))] // the browser's File menu
     pub(super) fn song_to_share(&self, tab: &Tab) -> gscore_model::Song {
-        let song = tab.document.song().clone();
+        let mut song = tab.document.song().clone();
+        // The sync points travel as GP8 automations too, so other readers (and Guitar Pro
+        // 8 with the recording) can use them; no audio goes along.
+        if let Some(media) = super::media::MediaState::of_song(&song) {
+            let padding = song.embedded_audio().map_or(0, |audio| audio.frame_padding);
+            if let Some(points) = super::media_gp8::gp8_points(&song, &media, padding) {
+                song = song.with_share_sync_points(&points);
+            }
+        }
         let state = self.song_state(tab).and_then(|state| {
             super::song_state::SongState::new(
                 state.tracks,
@@ -1238,17 +1222,78 @@ mod tests {
     }
 
     #[test]
-    fn a_video_link_is_dropped_on_the_desktop_and_a_recording_kept() {
+    fn a_video_link_is_kept_when_it_is_opened() {
         let song = |media: &str| {
             let mut song =
                 gscore_model::testing::song(&[gscore_model::testing::GUITAR_6], 2).expect("song");
             let _ = song.set_media_state(Some(media.to_owned()));
             song
         };
-        let video = r#"{"source":{"kind":"youtube","video":"aB3_dE5-gH7"},"points":[{"measure":0,"media_micros":500000}]}"#;
-        assert_eq!(without_video(song(video)).media_state(), None);
+        let video =
+            r#"{"video":{"video":"aB3_dE5-gH7"},"points":[{"measure":0,"media_micros":500000}]}"#;
+        assert!(as_written(song(video)).media_state().is_some());
         let recording = r#"{"source":{"kind":"local","path":"/x/take.wav","name":"take.wav"}}"#;
-        assert!(without_video(song(recording)).media_state().is_some());
+        assert!(as_written(song(recording)).media_state().is_some());
+    }
+
+    #[test]
+    fn a_share_link_writes_the_sync_points_as_gp8_automations() {
+        use super::super::media::{MediaPoint, MediaSource, MediaState, VideoLink};
+
+        let mut app = app_with_song("song.gp", 4);
+        let state = MediaState {
+            source: Some(MediaSource::Local {
+                path: "/x/take.wav".to_owned(),
+                name: "take.wav".to_owned(),
+            }),
+            video: Some(VideoLink {
+                video: "aB3_dE5-gH7".to_owned(),
+                offset_micros: 1_500_000,
+            }),
+            points: vec![
+                MediaPoint {
+                    measure: 0,
+                    beat: 0,
+                    occurrence: 0,
+                    media_micros: 500_000,
+                    auto: false,
+                },
+                MediaPoint {
+                    measure: 2,
+                    beat: 0,
+                    occurrence: 0,
+                    media_micros: 5_000_000,
+                    auto: true,
+                },
+            ],
+            ..MediaState::default()
+        };
+        app.apply_command(
+            gscore_edit::Command::SetSongMedia {
+                state: Some(state.to_json()),
+            },
+            false,
+        );
+        let tab = app.tabs.first().expect("a tab");
+        let shared = app.song_to_share(tab);
+        // The points travel in the GP XML as GP8 automations...
+        let gp8: Vec<_> = shared.embedded_sync_points().collect();
+        assert_eq!(gp8.len(), 2);
+        assert_eq!(gp8.first().map(|point| point.bar), Some(0));
+        assert!(
+            gp8.first()
+                .is_some_and(|point| point.frame_offset.is_some())
+        );
+        // ...and the video and offset in the notes, without the recording.
+        let payload = gscore_io::share_bytes(&shared).expect("shared");
+        let read = gscore_io::import_shared_bytes(&payload).expect("read").song;
+        // A shared song opens through the notes state, as Open does.
+        let opened = as_written(read.clone());
+        let media = MediaState::of_song(&opened).expect("media");
+        assert_eq!(media.source, None);
+        assert_eq!(media.video, state.video);
+        assert_eq!(media.points, state.points);
+        assert_eq!(read.embedded_sync_points().count(), 2);
     }
 
     /// A tab with `measures` empty 4/4 bars on a six-string guitar, opened from `path`.
