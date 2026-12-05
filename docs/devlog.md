@@ -9708,3 +9708,57 @@ still read, played and written back as it was.
   drag/resize, file dialogs) and an X11 run; GTK 4 exposes no toplevel position, so
   `outer_rect` stays `None` (size/mode still remembered); Wayland plugin editors float as
   before; WebKit video is phase 4.
+
+## 2026-12-05 — GTK input wakeup, space/Stop, media links (M27)
+
+- **Keys in the GTK window.** Input events were queued between frames but never asked the
+  GL area for one, so a key press waited for egui's next scheduled repaint (or nothing
+  happened while idle): Space did not play and digits did not enter frets. Every event now
+  goes through `Input::push`/`push_dropped`, which calls a weak `GLArea::queue_render`;
+  IME commit and preedit do the same. Regression test `an_event_asks_for_a_frame`. The GTK
+  headless render still works (`cargo xtask gtk --headless --shot …`).
+- **Logging.** The `[?]` thread field was the fallback for every unnamed thread. The
+  installer's thread is `main`, named threads keep their names, other threads show
+  `ThreadId(n)`. The GTK startup line names `GTK 4.24.2 (wayland-0), egui_glow`; the video
+  line says no WebKit player is built in yet, so H.264/GStreamer support is not queried.
+- **Transport.** Space always pauses in place; the player's Stop is what returns to the
+  play origin (when "Back to start on stop" is on, and never in the alternative sync mode).
+  Tooltips and the `stop_goes_back…` test say so.
+- **Media links.** Opening a song with a YouTube link adds an informational notification
+  ("… links a YouTube video … It can be shown beside the score.") whose Show button turns
+  play along on if needed and un-hides the Video window. A linked recording that is not on
+  disk shows `File not found` and its saved path in the strip; a click anywhere there (or
+  Find the File…) opens the recording picker. New tests:
+  `opening_a_song_with_a_video_link_offers_to_show_it`,
+  `a_recording_path_and_video_link_survive_a_save_and_open` (state block in the GP notices,
+  no audio bytes), and the widened missing-recording strip test. The recording check runs
+  once per revision (`RecordingLink::missing`), not per frame.
+- **Checks.** `cargo test -p gscore-app --lib` 406 passed (the two known snapshot
+  mismatches); `test_editing` 55 passed; `test_media_strip` 10 passed, its `media_strip`
+  snapshot still awaits the owner; clippy `-D warnings` for app, GTK and CLI; GTK unit
+  tests 6 passed; headless GTK shot exited 0. Open: owner's live GTK key/IME check and the
+  pending window snapshots.
+
+## 2026-12-05 — Sync strip controls, resize and hidden-by-default (M27)
+
+- **Hidden at first, remembered.** `show_sync_strip` defaults to false in `Settings` and
+  `ViewState`; the grid header's waveform icon (enabled for any open song, recording or not)
+  and View › Sync strip toggle it, and both write the settings at once. Tests updated to show
+  the strip explicitly; `the_grid_icon_opens_the_strip_without_a_recording` covers the icon.
+- **Resizing.** The strip is an exact-size bottom panel again, but its top border is a 6 px
+  drag handle drawn by `sync_strip_border` (resize cursor, no line). The old grip updated the
+  height from inside the content, after the panel had chosen its size, and the post-show
+  height write put the old value back, so it never moved. The handle now runs before the
+  content; a height the window clamps is stored when the border is not being dragged.
+  `the_strip_border_drags_its_height_like_the_grid_panel` drags the border from 104 to 144.
+- **Controls.** Enable (power icon) is the first control; the old link icon now switches Sync
+  mode; an Unlink icon unlinks the recording while keeping sync points and a linked video.
+  The media volume is the grid rows' fader (`mixer::volume_slider`, 0–127, dB tooltip) with a
+  mute button backed by `MediaState::muted` (saved with the song; video volume and recording
+  gain both honour it). The strip's `MM:SS` uses the player's bold 12 pt readout.
+- **Marker dragging.** The GTK wakeup fix also restores pointer drags (markers, sliders, panel
+  borders): motion events were queued without a frame. Eframe's marker drag tests still pass.
+- **Checks.** `test_media_strip` 12 passed, only its known `media_strip` snapshot mismatch;
+  `test_editing` 55 passed; `test_app` 107 passed with the same 17 snapshot mismatches as
+  before; app lib 404 passed with the two known mismatches; clippy green for app, GTK and CLI.
+  Open: owner's live GTK check and the snapshot approval.
