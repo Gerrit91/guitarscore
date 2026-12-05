@@ -4,8 +4,9 @@ use crate::chain_settings::{BlockSetting, Tone};
 use crate::settings::kind_from_id;
 use crate::tone_library;
 
-use super::import::{drop_impulse_responses, run_import};
+use super::import::{drop_impulse_responses, parse_import, run_import};
 use super::normalize::run_normalize;
+use super::render::parse_render;
 use super::rse::{RseArgs, run_rse};
 use super::update::run_update;
 use super::*;
@@ -575,4 +576,65 @@ fn render_needs_a_folder_and_takes_a_tone_or_a_kind() {
     assert!(parse_render(&args(&["--out", "x", "--kind", "banjo"])).is_err());
     assert!(parse_render(&args(&["--out", "x", "--tone"])).is_err());
     assert!(parse_render(&args(&["--out", "x", "--kind", "bass", "--tone", "Slap"])).is_ok());
+}
+
+#[test]
+fn the_clap_command_line_keeps_the_documented_options_and_defaults() {
+    let args = |list: &[&str]| -> Vec<String> { list.iter().map(|s| (*s).to_owned()).collect() };
+    // `--help` and `help` print and succeed; a bad or missing command is still an error.
+    assert!(run(&args(&["--help"])).is_ok());
+    assert!(run(&args(&["help"])).is_ok());
+    assert!(run(&args(&["--list"])).is_err());
+    assert!(run(&args(&[])).is_err());
+
+    // `--ir` keeps a preset's impulse responses unless `drop`, and refuses anything else.
+    let keep = parse_import(&args(&["--preset", "My Lead", "--program", "30"])).unwrap();
+    assert!(!keep.drop_irs, "keep is the default");
+    let drop = parse_import(&args(&[
+        "--preset",
+        "My Lead",
+        "--program",
+        "30",
+        "--ir",
+        "drop",
+    ]))
+    .unwrap();
+    assert!(drop.drop_irs);
+    assert!(
+        parse_import(&args(&[
+            "--preset",
+            "X",
+            "--program",
+            "30",
+            "--ir",
+            "sometimes"
+        ]))
+        .is_err()
+    );
+    // A General MIDI program above 127 is refused, as before.
+    assert!(parse_import(&args(&["--preset", "X", "--program", "200"])).is_err());
+
+    // A negative normalize target is a value, not a flag; the default is unchanged, and
+    // the old range still holds.
+    let negative: NormalizeArgs = parse_flat("normalize", &args(&["--target", "-18"])).unwrap();
+    assert!((negative.target_db + 18.0).abs() < 1e-6);
+    let default: NormalizeArgs = parse_flat("normalize", &args(&[])).unwrap();
+    assert!((default.target_db - DEFAULT_TARGET_DB).abs() < 1e-6);
+    assert!(parse_flat::<NormalizeArgs>("normalize", &args(&["--target", "5"])).is_err());
+
+    // `--dynamic` still needs `--notes`, and a kind of string is still checked.
+    assert!(parse_render(&args(&["--out", "x", "--dynamic", "ff"])).is_err());
+    assert!(
+        parse_render(&args(&[
+            "--out",
+            "x",
+            "--kind",
+            "bass",
+            "--notes",
+            "1:0,2:3",
+            "--dynamic",
+            "ff",
+        ]))
+        .is_ok()
+    );
 }

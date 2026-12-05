@@ -7,24 +7,6 @@ use crate::settings::{kind_from_id, kind_id};
 use super::import::{drop_impulse_responses, preset_digest};
 use super::*;
 
-pub(super) fn parse_update(args: &[String]) -> Result<UpdateArgs, String> {
-    let mut update = UpdateArgs::default();
-    let mut rest = args.iter();
-    while let Some(argument) = rest.next() {
-        match argument.as_str() {
-            "--settings" => {
-                update.options.settings = Some(PathBuf::from(next_value(&mut rest, argument)?));
-            }
-            "--file" => {
-                update.options.file = Some(PathBuf::from(next_value(&mut rest, argument)?));
-            }
-            "--dry-run" => update.dry_run = true,
-            other => return Err(format!("unknown option `{other}`\n\n{USAGE}")),
-        }
-    }
-    Ok(update)
-}
-
 pub(super) fn run_update(args: UpdateArgs) -> Result<(), String> {
     let settings_file = settings_path(args.options.settings.as_deref())?;
     let settings = load_settings(&settings_file)?;

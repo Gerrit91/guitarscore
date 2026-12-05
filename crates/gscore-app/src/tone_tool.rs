@@ -17,6 +17,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+use clap::{Args, Parser, Subcommand};
 use gscore_play::StringKind;
 
 use crate::chain_settings::{BlockChoice, ChainSetting};
@@ -33,122 +34,136 @@ mod rse;
 mod tests;
 mod update;
 
-use import::{SourceState, parse_import, run_import, source_state};
-use mix::{parse_mix, run_mix};
-use normalize::{parse_normalize, run_normalize};
-use render::{parse_render, run_render};
-use rse::{parse_rse, run_rse};
-use update::{parse_update, run_update};
+use import::{SourceState, run_import, source_state};
+use mix::{MixArgs, run_mix};
+use normalize::run_normalize;
+use render::{RenderArgs, run_render};
+use rse::{RseArgs, run_rse};
+use update::run_update;
 
-const USAGE: &str = "\
-Usage: cargo xtask tones <command> [options]
+/// The command line after `cargo xtask tones`.
+#[derive(Debug, Parser)]
+#[command(
+    name = "gscore tones",
+    about = "The built-in tone library's import tool (data/tones.json)",
+    after_help = "The library is embedded with include_str!, so this tool edits it without \
+                  touching Rust code; nothing here runs in the application."
+)]
+struct Cli {
+    #[command(subcommand)]
+    command: ToneCommand,
+}
 
-Commands:
-  list [--settings FILE] [--file FILE]
-      The saved tones in the settings file, with the built-in tones imported from each
-      one and the programs that start on them.
-  programs [--settings FILE] [--file FILE]
-      The guitar and bass programs (24-39) with their General MIDI names, the kind of
-      string each plays and the built-in tone it starts on; `(none)` plays the plain
-      strings. `[saved: NAME]` is the saved tone the built-in one was imported from; it
-      says so when that saved tone has changed since (run `update`) or is gone.
-  import --preset NAME --program N [options]
-      Copy the saved tone NAME exactly as dialed in (its string sound and its chain) into
-      program N's (24-39) built-in tone. The tone keeps its fixed name, family and
-      description (`programs` lists them; they are changed in code, never by an import)
-      and remembers the saved tone it came from. Every program's tone stands on its own:
-      importing one saved tone for two programs makes two tones. The saved tone must be
-      of the kind of string the program plays. Nothing is levelled; run `normalize`
-      afterwards for that.
-      --rse SOUND          also start tracks made with Guitar Pro's RSE sound SOUND on
-                           it (see `rse`; may be given more than once)
-      --ir drop|keep       `drop` takes a preset's impulse responses out: a Cab block
-                           plays its built-in cabinet, a room block goes; `keep` (the default) stores the
-                           paths and warns, since the files are not bundled yet
-      --dry-run            print what would change, write nothing
-  update [--dry-run]
-      Copy every imported tone's saved tone again where it has changed since the import
-      (`programs` shows which). The built-in name, family and description stay; a tone
-      whose saved tone is gone is left as it is. Run `normalize` afterwards.
-  rse [PATH...]
-      Guitar Pro's RSE sounds as placeholders for the built-in tones. Without a PATH: the
-      sounds mapped to a tone. With Guitar Pro files or folders: every RSE sound their
-      guitar and bass tracks use (`Distortion Guitar/Hard Rock`: the instrument and the
-      sound's name), how many tracks use it, the kind of string and the tone it starts
-      on. A track made with a mapped sound starts on that tone instead of its program's;
-      a tone the song carries still wins.
-  rse --map SOUND --tone NAME [--dry-run]
-      Start tracks made with the RSE sound SOUND on the built-in tone NAME (`--map` may
-      be given more than once). The tone must be of the kind of string the track plays.
-  rse --unmap SOUND [--dry-run]
-      Forget the tone of the RSE sound SOUND.
-  normalize [--tone NAME] [--target DB] [--static] [--dry-run] [--soundfont FILE]
-      Level every built-in tone with the others. By default each tone plays a reference
-      phrase of its kind (four bars of chords and single notes, a bass line for a bass)
-      through the engine, its own strings with the recorded plucks and its chain, and its
-      output level is set so the phrase's loudness reaches `--target` (default -20 LUFS;
-      acoustic tones 3.5 dB higher, as their parts are mostly played softer);
-      the level is the chain's output knob, so no amp or drive setting is touched. Prints the measured level and the output
-      deviation of every tone. --static cancels the chains' level trims at the output knob
-      instead (no rendering), --tone limits it to one tone, --dry-run writes nothing.
-      --soundfont FILE builds the engine with that SoundFont (default: the one the app
-      finds; the modelled strings measured do not play it).
-  mix FILE... [--seconds N] [--own-volumes] [--drums-only] [--mix-only] [--track N] [--out DIR] [--machine]
-      How loud each track of the songs comes out on a fresh machine (the built-in tones,
-      drum parts, room and buses), every track at 0 dB: each track rendered alone, then
-      the whole mix, as integrated loudness (LUFS, ITU-R BS.1770) and peak.
-      --seconds N    only the first N seconds of each song
-      --own-volumes  keep the songs' own track volumes
-      --drums-only   render only the drum tracks alone (and the whole mix)
-      --mix-only     render only the whole mix (and as the automatic song loudness plays it)
-      --track N      render only track N (as numbered in the output), no mix
-      --out DIR      also write every rendering to DIR as a WAV file, to listen to it
-      --machine      play as this machine does (its settings' sounds, tones, buses and
-                     master chain) instead of a fresh machine
-  render --out DIR [--tone NAME] [--kind KIND] [--notes S:F,...] [--dynamic D] [--file FILE]
-      Each built-in tone (or the one named, or those of one kind: nylon, steel, electric,
-      bass) playing its kind's reference phrase, the one `normalize` levels on, into
-      DIR/NAME.wav: to hear the tones side by side. --notes plays these single notes
-      instead (STRING:FRET, string 1 the highest, each a whole note), at --dynamic (ppp to
-      fff; default mf), to hear one string and fret alone.
-  check [--file FILE]
-      Validate the embedded library (every tone under its program's fixed name, family
-      and description, known kinds) and list the impulse responses it still points at.
-
-Options common to every command:
-  --settings FILE   the settings file to read, config.toml or an old settings.json
-                    (default: the app's)
-  --file FILE       the tone library to edit (default: crates/gscore-app/data/tones.json)";
+#[derive(Debug, Subcommand)]
+enum ToneCommand {
+    /// The saved tones in the settings file, with the built-in tones imported from each one
+    List(Options),
+    /// The guitar and bass programs (24-39) with their names, string kinds and tones
+    ///
+    /// `(none)` plays the plain strings. `[saved: NAME]` is the saved tone the built-in one
+    /// was imported from; it says so when that saved tone has changed since (run
+    /// `update`) or is gone.
+    Programs(Options),
+    /// Copy one saved tone into a program's built-in tone
+    ///
+    /// The tone is copied exactly as dialed in (its string sound and its chain). It keeps
+    /// its fixed name, family and description (`programs` lists them; they are changed in
+    /// code, never by an import) and remembers the saved tone it came from. Every
+    /// program's tone stands on its own: importing one saved tone for two programs makes
+    /// two tones. The saved tone must be of the kind of string the program plays. Nothing
+    /// is levelled; run `normalize` afterwards for that.
+    Import(ImportArgs),
+    /// Copy every imported tone's saved tone again where it changed since the import
+    ///
+    /// `programs` shows which. The built-in name, family and description stay; a tone
+    /// whose saved tone is gone is left as it is. Run `normalize` afterwards.
+    Update(UpdateArgs),
+    /// Guitar Pro's RSE sounds: list them and map them to tones
+    ///
+    /// Without a PATH: the sounds mapped to a tone. With Guitar Pro files or folders:
+    /// every RSE sound their guitar and bass tracks use (`Distortion Guitar/Hard Rock`:
+    /// the instrument and the sound's name), how many tracks use it, the kind of string
+    /// and the tone it starts on. A track made with a mapped sound starts on that tone
+    /// instead of its program's; a tone the song carries still wins.
+    Rse(RseArgs),
+    /// Level every built-in tone with the others
+    ///
+    /// By default each tone plays a reference phrase of its kind (four bars of chords and
+    /// single notes, a bass line for a bass) through the engine, its own strings with the
+    /// recorded plucks and its chain, and its output level is set so the phrase's loudness
+    /// reaches `--target` (default -20 LUFS; acoustic tones 3.5 dB higher, as their parts
+    /// are mostly played softer). The level is the chain's output knob, so no amp or drive
+    /// setting is touched. Prints the measured level and the output deviation of every
+    /// tone.
+    Normalize(NormalizeArgs),
+    /// Validate the embedded library and list the impulse responses it still points at
+    ///
+    /// Every tone must be under its program's fixed name, family and description, with a
+    /// known kind.
+    Check(Options),
+    /// How loud each track of the songs comes out on a fresh machine
+    ///
+    /// Every track at 0 dB: each track rendered alone, then the whole mix, as integrated
+    /// loudness (LUFS, ITU-R BS.1770) and peak.
+    Mix(MixArgs),
+    /// Each built-in tone playing its kind's reference phrase into WAV files
+    ///
+    /// The phrase `normalize` levels them on, into DIR/NAME.wav, to hear the tones side by
+    /// side.
+    Render(RenderArgs),
+}
 
 /// The largest settings or library file the tool reads (far above a real one).
 const MAX_FILE_BYTES: u64 = 8 * 1024 * 1024;
 
 /// What every command may be given.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Args)]
 struct Options {
-    /// The settings file to read; `None`: the app's own.
+    /// The settings file to read, config.toml or an old settings.json
+    /// (default: the app's)
+    #[arg(long, value_name = "FILE")]
     settings: Option<PathBuf>,
-    /// The tone library to edit; `None`: the embedded one.
+    /// The tone library to edit (default: crates/gscore-app/data/tones.json)
+    #[arg(long, value_name = "FILE")]
     file: Option<PathBuf>,
 }
 
 /// What `import` was asked to do.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Args)]
 struct ImportArgs {
+    #[command(flatten)]
     options: Options,
+    /// The name of the saved tone to copy exactly as dialed in
+    #[arg(long, value_name = "NAME", required = true)]
     preset: Option<String>,
+    /// The guitar or bass program (24-39) whose built-in tone is filled in
+    #[arg(long, value_name = "N", value_parser = parse_program, required = true)]
     program: Option<u8>,
-    /// Replace a preset's impulse responses with the computed blocks.
+    /// Take a preset's impulse responses out: a Cab block plays its built-in cabinet, a
+    /// room block goes
+    #[arg(
+        long = "ir",
+        value_name = "MODE",
+        value_parser = parse_ir,
+        action = clap::ArgAction::Set,
+        default_value = "keep"
+    )]
     drop_irs: bool,
-    /// Guitar Pro's RSE sounds that start on the imported tone too.
+    /// Also start tracks made with this Guitar Pro RSE sound on the tone (may be repeated)
+    #[arg(long, value_name = "SOUND")]
     rse: Vec<String>,
+    /// Print what would change, write nothing
+    #[arg(long)]
     dry_run: bool,
 }
 
 /// What `update` was asked to do.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Args)]
 struct UpdateArgs {
+    #[command(flatten)]
     options: Options,
+    /// Print what would change, write nothing
+    #[arg(long)]
     dry_run: bool,
 }
 
@@ -164,18 +179,30 @@ const DEFAULT_TARGET_DB: f32 = -20.0;
 const ACOUSTIC_TARGET_LIFT_DB: f32 = 3.5;
 
 /// What `normalize` was asked to do.
-#[derive(Debug)]
+#[derive(Debug, Args)]
 struct NormalizeArgs {
+    #[command(flatten)]
     options: Options,
-    /// Only this tone, by name.
+    /// Only this tone, by name
+    #[arg(long, value_name = "NAME")]
     tone: Option<String>,
-    /// The loudness the measured reference phrase should reach, LUFS.
+    /// The loudness the measured reference phrase should reach, LUFS
+    #[arg(
+        long = "target",
+        value_name = "DB",
+        value_parser = parse_db,
+        default_value_t = DEFAULT_TARGET_DB,
+        allow_hyphen_values = true
+    )]
     target_db: f32,
-    /// Level with the cheap estimate instead of rendering the reference note.
+    /// Level with the cheap estimate instead of rendering the reference note
+    #[arg(long = "static")]
     static_levels: bool,
+    /// Print what would change, write nothing
+    #[arg(long)]
     dry_run: bool,
-    /// The SoundFont the engine is built with (`None`: the one the app would find). The
-    /// modelled strings measured do not use it, but the engine needs one.
+    /// Build the engine with this SoundFont (default: the one the app finds)
+    #[arg(long, value_name = "FILE")]
     soundfont: Option<PathBuf>,
 }
 
@@ -194,68 +221,51 @@ impl Default for NormalizeArgs {
 
 /// Runs the tool with the arguments after `tones`.
 pub fn run(args: &[String]) -> Result<(), String> {
-    let (command, rest) = match args.split_first() {
-        Some((command, rest)) => (command.as_str(), rest),
-        None => return Err(format!("no command given\n\n{USAGE}")),
+    let argv = std::iter::once("gscore tones".to_owned()).chain(args.iter().cloned());
+    let cli = match Cli::try_parse_from(argv) {
+        Ok(cli) => cli,
+        // `--help` and `help`: print it and succeed, as clap asks; anything else is an
+        // error message for the caller to print.
+        Err(error) => return clap_outcome(error),
     };
-    match command {
-        "list" => run_list(parse_options(rest)?),
-        "programs" => run_programs(parse_options(rest)?),
-        "import" => run_import(parse_import(rest)?),
-        "update" => run_update(parse_update(rest)?),
-        "rse" => run_rse(parse_rse(rest)?),
-        "normalize" => run_normalize(parse_normalize(rest)?),
-        "check" => run_check(parse_options(rest)?),
-        "mix" => run_mix(parse_mix(rest)?),
-        "render" => run_render(parse_render(rest)?),
-        "help" | "--help" | "-h" => {
-            println!("{USAGE}");
-            Ok(())
-        }
-        other => {
-            // `--list` and the like: the commands are plain words.
-            let word = other.trim_start_matches('-');
-            let hint = if [
-                "list",
-                "programs",
-                "import",
-                "update",
-                "rse",
-                "normalize",
-                "check",
-                "mix",
-                "render",
-            ]
-            .contains(&word)
-            {
-                format!(" (did you mean `{word}`?)")
-            } else {
-                String::new()
-            };
-            Err(format!("unknown command `{other}`{hint}\n\n{USAGE}"))
-        }
+    match cli.command {
+        ToneCommand::List(options) => run_list(options),
+        ToneCommand::Programs(options) => run_programs(options),
+        ToneCommand::Import(args) => run_import(args),
+        ToneCommand::Update(args) => run_update(args),
+        ToneCommand::Rse(args) => run_rse(args),
+        ToneCommand::Normalize(args) => run_normalize(args),
+        ToneCommand::Check(options) => run_check(options),
+        ToneCommand::Mix(args) => run_mix(args),
+        ToneCommand::Render(args) => run_render(args),
     }
 }
 
-fn parse_options(args: &[String]) -> Result<Options, String> {
-    let mut options = Options::default();
-    let mut rest = args.iter();
-    while let Some(argument) = rest.next() {
-        match argument.as_str() {
-            "--settings" => {
-                options.settings = Some(PathBuf::from(next_value(&mut rest, argument)?))
-            }
-            "--file" => options.file = Some(PathBuf::from(next_value(&mut rest, argument)?)),
-            other => return Err(format!("unknown option `{other}`\n\n{USAGE}")),
-        }
+fn clap_outcome(error: clap::Error) -> Result<(), String> {
+    use clap::error::ErrorKind;
+    if matches!(
+        error.kind(),
+        ErrorKind::DisplayHelp | ErrorKind::DisplayVersion
+    ) {
+        let _ = error.print();
+        Ok(())
+    } else {
+        Err(error.to_string().trim_end().to_owned())
     }
-    Ok(options)
 }
 
-fn next_value(rest: &mut std::slice::Iter<'_, String>, flag: &str) -> Result<String, String> {
-    rest.next()
-        .cloned()
-        .ok_or_else(|| format!("`{flag}` needs a value"))
+/// Parses one command's own arguments (tests and one-off command lines), sharing the clap
+/// definition the root command uses.
+#[cfg(test)]
+fn parse_flat<T>(name: &'static str, args: &[String]) -> Result<T, String>
+where
+    T: Args + clap::FromArgMatches,
+{
+    let command = T::augment_args(clap::Command::new(name).no_binary_name(true));
+    let matches = command
+        .try_get_matches_from(args.iter().cloned())
+        .map_err(|error| error.to_string().trim_end().to_owned())?;
+    T::from_arg_matches(&matches).map_err(|error| error.to_string())
 }
 
 fn parse_program(text: &str) -> Result<u8, String> {
@@ -266,6 +276,26 @@ fn parse_program(text: &str) -> Result<u8, String> {
         return Err(format!("`{text}` is not a General MIDI program (0-127)"));
     }
     Ok(program)
+}
+
+fn parse_ir(text: &str) -> Result<bool, String> {
+    match text {
+        "drop" => Ok(true),
+        "keep" => Ok(false),
+        other => Err(format!("`{other}` is not understood; use `keep` or `drop`")),
+    }
+}
+
+fn parse_db(text: &str) -> Result<f32, String> {
+    let db: f32 = text
+        .parse()
+        .map_err(|_| format!("`{text}` is not a level in dB"))?;
+    if !db.is_finite() || !(-60.0..=0.0).contains(&db) {
+        return Err(format!(
+            "`{text}` is not a target loudness from -60 to 0 LUFS"
+        ));
+    }
+    Ok(db)
 }
 
 /// The settings file: `explicit`, else the app's `config.toml`, else (the app has not run
