@@ -9616,3 +9616,22 @@ still read, played and written back as it was.
   mismatches (`desktop_menu_question`, `update_available`) remain. `test_media_strip`'s
   snapshot changed with the new controls and waits for the owner; clippy, wasm check and
   `cargo xtask layers` are green. Phase 3 (`gscore-gtk`) is next.
+
+## 2026-12-05 — `cargo xtask` parses its command line with clap
+
+- `xtask/src/main.rs` no longer has the hand-written `USAGE` and dispatch: `Cli`/`Task`
+  (clap derive) define every task and its options, so `cargo xtask --help`,
+  `cargo xtask <task> --help` and `cargo xtask help <task>` document them. `clap 4.6.7`
+  (derive, the version `gscore-cli` uses) added to `xtask/Cargo.toml`; the crate stays
+  otherwise dependency-light.
+- Typed: `layers --skip-wasm`, `ci --skip-wasm --no-sandbox`, `bench FILE...`,
+  `corpus PATH...`, and `mac-app OUT --version V --soundfont FILE` (the typed fields build
+  the argument vector `mac_app::run` still parses). `web` is fully clap too
+  (`web::Options`, `--soundfont` conflicts with `--no-soundfont`); `tones` stays a
+  pass-through (`trailing_var_arg`, hyphen values allowed), so `cargo xtask tones help`
+  still reaches the example's help. Task logic is unchanged.
+- Usage errors now exit 2 with clap's message (before: 1 with the usage text); `--version`
+  prints the workspace version. Tests: 22 (+5: flags reach their task, web defaults/options/
+  SoundFont choice, tones forwarding). `cargo fmt`, clippy `-D warnings`, `cargo test -p
+  xtask` and `cargo xtask layers` pass; `cargo xtask --help`, `ci --help`, `web --help` and
+  `tones help` were checked by hand.
