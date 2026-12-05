@@ -25,6 +25,16 @@ removed, YouTube is browser-only, the desktop drops video links on open).
   as any browser. The video sits exactly in the egui window.
 - Not done: the owner's look and feel test; HD at a larger window; keys/IME are minimal.
 
+## Existing crate: gtk-egui-area
+
+`gtk-egui-area` 0.3.0 (MIT, github.com/ilya-zlobintsev/gtk-egui-area, updated 2026-04-01)
+is an egui widget for GTK 4: the GLArea drawing and GTK→egui input the prototype does by
+hand. Not usable as is: egui 0.34 (we use 0.37) and the `epoxy` crate, which no longer
+builds (a yanked dependency). Proposed first step of the real build: update it to egui
+0.37 with an EGL loader (as the prototype) and offer that upstream (the owner opens the
+pull request; we do no GitHub interaction); meanwhile a credited copy, or its input
+translation as the reference for our own layer.
+
 ## If the owner wants it (about a week, measured against eframe's use in the app)
 
 1. Crate `gscore-gtk` (cdylib, `gtk4` 0.11 + `webkit6` 0.6), loaded at start; when GTK 4 or
