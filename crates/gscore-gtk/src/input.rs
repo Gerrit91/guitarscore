@@ -15,19 +15,45 @@ use gtk4::{gdk, glib};
 use crate::app::Input;
 
 /// Installs the key controller and the GTK input method context.
+///
+/// The IM context is fed from a capture-phase legacy controller, not from
+/// `EventControllerKey::set_im_context`: GTK lets the IM filter a key **before** the
+/// `key-pressed` signal and then suppresses the signal entirely (`gtk_event_controller_key_handle_event`).
+/// That silently swallowed Space, letters and digits (the app never saw them), while arrows
+/// passed. Here the key controller sees every key; the IM's commit text is carried to the
+/// key handler, which emits it right after the `Key` event.
 pub(crate) fn install_keys(
     area: &gtk4::GLArea,
     input: &Rc<RefCell<Input>>,
     im: &gtk4::IMMulticontext,
+    im_commit: &Rc<RefCell<Option<String>>>,
     x11: bool,
 ) {
+    // Capture phase: the IM sees the key first and may emit `commit`/`preedit`, but it
+    // cannot stop the key controller below from reporting the key.
+    let im_keys = gtk4::EventControllerLegacy::new();
+    im_keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
+    im_keys.connect_event({
+        let im = gtk4::IMMulticontext::clone(im);
+        move |_controller, event| {
+            if matches!(
+                event.event_type(),
+                gdk::EventType::KeyPress | gdk::EventType::KeyRelease
+            ) {
+                im.filter_keypress(event);
+            }
+            glib::Propagation::Proceed
+        }
+    });
+    area.add_controller(im_keys);
+
     let controller = gtk4::EventControllerKey::new();
-    controller.set_im_context(Some(im));
     let area_owner: gtk4::GLArea = area.clone();
 
     controller.connect_key_pressed({
         let input = Rc::clone(input);
         let im = gtk4::IMMulticontext::clone(im);
+        let im_commit = Rc::clone(im_commit);
         move |_controller, key, keycode, state| {
             let modifiers = gdk_modifiers(state);
             let physical = physical_key(x11, keycode);
@@ -44,6 +70,13 @@ pub(crate) fn install_keys(
                 }
                 !held.held.insert(key.into_glib())
             };
+            if std::env::var_os("GSCORE_GTK_KEYTEST").is_some() {
+                log::info!(
+                    "key self-test handler: key={:#x} keycode={keycode} logical={logical:?} \
+                     modifiers={modifiers:?}",
+                    key.into_glib()
+                );
+            }
             if let Some(logical) = logical {
                 if is_cut_command(modifiers, logical) {
                     input.borrow_mut().push(egui::Event::Cut);
@@ -77,6 +110,11 @@ pub(crate) fn install_keys(
             } else {
                 None
             };
+            // The IM may have committed a character (or a composed sequence) for this key;
+            // it belongs right after the Key event, which the keymap reads as the typed
+            // text. Without a commit, the key's own character is the text (a layout that
+            // types without an IM, or a key the IM leaves alone).
+            let committed = im_commit.borrow_mut().take();
             let mut input = input.borrow_mut();
             if let Some(logical) = logical {
                 input.push(egui::Event::Key {
@@ -87,7 +125,9 @@ pub(crate) fn install_keys(
                     modifiers,
                 });
             }
-            if let Some(character) = typed {
+            if let Some(text) = committed {
+                input.push(egui::Event::Text(text));
+            } else if let Some(character) = typed {
                 input.push(egui::Event::Text(character.to_string()));
             }
             glib::Propagation::Proceed
@@ -96,7 +136,10 @@ pub(crate) fn install_keys(
 
     controller.connect_key_released({
         let input = Rc::clone(input);
+        let im_commit = Rc::clone(im_commit);
         move |_controller, key, _keycode, state| {
+            // A release cannot carry text; drop any commit the IM produced for it.
+            let _ = im_commit.borrow_mut().take();
             let mut input = input.borrow_mut();
             input.held.remove(&key.into_glib());
             let modifiers = gdk_modifiers(state);
@@ -133,7 +176,24 @@ pub(crate) fn install_keys(
         }
     });
 
-    area.add_controller(controller);
+    area.add_controller(controller.clone());
+
+    // A deterministic check for the GTK key path: emit the same signal a real Space press
+    // produces and log that the handler ran. `GSCORE_GTK_KEYTEST=1 cargo gui` makes a
+    // live check possible; the headless run exercises it without a keyboard.
+    if std::env::var_os("GSCORE_GTK_KEYTEST").is_some() {
+        glib::timeout_add_local_once(std::time::Duration::from_millis(1200), move || {
+            let handled: bool = controller.emit_by_name(
+                "key-pressed",
+                &[
+                    &u32::from(b' '),
+                    &u32::from(b' '),
+                    &gdk::ModifierType::empty(),
+                ],
+            );
+            log::info!("key self-test: emitted Space, handled={handled}");
+        });
+    }
 }
 
 /// Installs the pointer, scrolling and pinch controllers.

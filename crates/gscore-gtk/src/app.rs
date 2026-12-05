@@ -249,12 +249,13 @@ fn build(
             }
         }
     });
+    // Committed text is handed to the key handler, which puts it right after the `Key`
+    // event (the keymap reads the two together); the IM is fed in the capture phase.
+    let im_commit: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
     im.connect_commit({
-        let input = input.clone();
+        let im_commit = Rc::clone(&im_commit);
         move |_im, text| {
-            input
-                .borrow_mut()
-                .push(egui::Event::Ime(egui::ImeEvent::Commit(text.to_string())));
+            *im_commit.borrow_mut() = Some(text.to_string());
         }
     });
     im.connect_preedit_changed({
@@ -315,7 +316,7 @@ fn build(
     area.connect_resize(|area, _width, _height| area.queue_render());
     area.connect_notify_local(Some("scale-factor"), |area, _property| area.queue_render());
 
-    input::install_keys(&area, &input, &im, display_is_x11(&window));
+    input::install_keys(&area, &input, &im, &im_commit, display_is_x11(&window));
     input::install_pointer(&area, &input);
     input::install_drops(&area, &input);
     input::install_focus(&window, &input);
