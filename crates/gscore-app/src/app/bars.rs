@@ -310,10 +310,14 @@ impl GuitarScoreApp {
                 ui.checkbox(&mut self.view.show_track_grid, "Track grid");
                 ui.checkbox(&mut self.view.show_track_panel, "Track panel");
                 ui.checkbox(&mut self.view.show_edit_panel, "Edit palette");
-                // Only while the song plays along with a recording (M27).
-                if self.links_recording() {
-                    ui.checkbox(&mut self.view.show_sync_strip, "Sync strip")
-                        .on_hover_text("The strip with the recording and the sync points");
+                // The strip can open without a recording: it then offers the recording picker.
+                if self.document().is_some()
+                    && ui
+                        .checkbox(&mut self.view.show_sync_strip, "Sync strip")
+                        .on_hover_text("The strip with the recording and the sync points")
+                        .changed()
+                {
+                    self.save_settings();
                 }
                 let key = self
                     .keymap

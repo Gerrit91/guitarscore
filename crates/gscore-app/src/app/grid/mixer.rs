@@ -116,7 +116,7 @@ pub(super) fn paint_activity(ui: &egui::Ui, rect: Rect, level: f32) {
 }
 
 /// The MIDI volume at which a track plays at full level (0 dB).
-pub(super) const TRACK_UNITY: u8 = 127;
+pub(crate) const TRACK_UNITY: u8 = 127;
 /// The bottom of the meter scale, in dBFS.
 pub(super) const FLOOR_DB: f32 = -60.0;
 
@@ -144,8 +144,21 @@ pub(super) fn volume_from_db(db: f32, unity: u8) -> u8 {
     volume.round().clamp(0.0, 127.0) as u8
 }
 
+/// The volume slider's look, shared by the grid's rows and the sync strip's media volume:
+/// no number beside it (the dB text is drawn or shown in the tooltip), a trailing fill and
+/// a rectangular handle.
+pub(crate) fn volume_slider<Num: egui::emath::Numeric>(
+    value: &mut Num,
+    range: std::ops::RangeInclusive<Num>,
+) -> egui::Slider<'_> {
+    egui::Slider::new(value, range)
+        .show_value(false)
+        .trailing_fill(true)
+        .handle_shape(egui::style::HandleShape::Rect { aspect_ratio: 0.5 })
+}
+
 /// The gain as text: "0.0 dB", "−12.0 dB", "+4.7 dB", "−∞ dB".
-pub(super) fn db_text(volume: u8, unity: u8) -> String {
+pub(crate) fn db_text(volume: u8, unity: u8) -> String {
     let db = db_value(volume, unity);
     if !db.is_finite() {
         return "−∞ dB".to_owned();

@@ -863,7 +863,8 @@ pub struct Settings {
     pub show_track_panel: bool,
     /// Whether the edit palette (left panel) is shown.
     pub show_edit_panel: bool,
-    /// Whether the sync strip is shown while a song links a recording or a video.
+    /// Whether the sync strip is shown (off at first; it can be opened for any song, with
+    /// or without a linked recording).
     pub show_sync_strip: bool,
     /// How the score fills the window: pages or an endless surface, vertical or horizontal.
     pub score_view: crate::state::ScoreView,
@@ -1049,7 +1050,7 @@ impl Default for Settings {
             grid_zoom: 1.0,
             show_track_panel: true,
             show_edit_panel: true,
-            show_sync_strip: true,
+            show_sync_strip: false,
             score_view: crate::state::ScoreView::PageVertical,
             legacy_page_view: None,
             hide_empty_staves: true,
@@ -1801,6 +1802,7 @@ mod tests {
         view.theme = ThemeChoice::Dark;
         view.set_zoom(1.5);
         view.show_track_grid = false;
+        view.show_sync_strip = true;
         let mut settings = Settings::from_view(&view);
         let mut restored = ViewState::default();
         settings.apply_to_view(&mut restored);
@@ -1812,6 +1814,20 @@ mod tests {
         assert_eq!(settings.zoom, 1.0);
         assert_eq!(settings.grid_height_chosen, None);
         assert_eq!(settings.autosave_seconds, DEFAULT_AUTOSAVE_SECONDS);
+    }
+
+    #[test]
+    fn the_sync_strip_is_hidden_at_first_and_its_state_is_kept() {
+        assert!(!Settings::default().show_sync_strip);
+        let settings = Settings {
+            show_sync_strip: true,
+            sync_strip_height_chosen: Some(144.0),
+            ..Settings::default()
+        };
+        let text = serde_json::to_string(&settings).expect("serialize");
+        let back: Settings = serde_json::from_str(&text).expect("read back");
+        assert!(back.show_sync_strip);
+        assert_eq!(back.sync_strip_height_chosen, Some(144.0));
     }
 
     #[test]

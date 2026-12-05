@@ -52,8 +52,11 @@ the points were made against.
 A recording linked from a file of its own is never copied into the song: Save keeps its
 link (path and name) in the notes block, no audio (decided 2026-12-04; a recording is not
 the user's to pass on). Opened where the file is missing (another computer), the song tells
-so in a notification and the strip offers Find the File…; the sync points stay. A local source stores its
-path/name, never its audio bytes in the JSON. A share link (<File › Export › Share Link…>)
+so in a notification and the strip says File not found with the saved path; a click anywhere
+on the strip (or Find the File…) opens the recording picker, and the sync points stay. A
+local source stores its path/name, never its audio bytes in the JSON. Opening a song that
+carries a YouTube video link offers it in the notifications with a Show button (play along is
+turned on then if it was off). A share link (<File › Export › Share Link…>)
 drops the recording, keeps the video, its offset and the sync points in the notes block, and
 also writes the points as GP8 `SyncPoint` automations in the GP XML, so other readers (and
 Guitar Pro 8 with the recording) can use them.
@@ -81,10 +84,14 @@ player.
 
 ## Sync editor and limits
 
-While the open song links a recording, a strip above the song grid shows it: the recording's
-name, Play along, a Recording / Video / Song switch (one is heard, the others keep the
-recording's time), volume, Sync Automatically, Steady tempo, Clear Sync Points, zoom and the
-time. A linked video adds Show the video and Pin the Video Here. Below them the waveform, with
+The strip starts hidden; the waveform icon in the grid header (or View › Sync strip) shows it,
+and the state is kept in the settings across restarts. While the open song links a recording,
+the strip above the song grid shows it: first the Enable (power) button (the song follows the
+recording's time), the recording's name with an Unlink icon, a Recording / Video / Song switch
+(one is heard, the others keep the recording's time), the same volume fader as the grid's rows
+with a mute button, the Sync mode (link) icon, Sync Automatically, Steady tempo, Clear Sync
+Points, zoom and the time in the player's bold font and size. A linked video adds Show the
+video and Pin the Video Here. Below them the waveform, with
 two seconds before the recording's start (a pickup's rests are not recorded, so bar 1 may
 start before it), every played bar's start as a faint line (each pass of a repeated bar its
 own), the sync points as flags and the playhead. The grid's Master row draws each bar's first
@@ -127,9 +134,10 @@ they no longer fit the score). Dragging a hand-set marker pushes the automatic m
 crosses along by the same amount; it stops rather than cross another hand-set point. The
 marker keys keep an automatic marker between its neighbours (only dragging pushes). After a
 hand-set point changes or is created, Sync Automatically's icon turns yellow: a new automatic
-sync can now realign the automatic markers around the ones placed by hand. The strip's top
-grip sets its height (it is kept in the settings), the waveform icon in the grid header shows
-or hides it, and its time reads like the player's (`MM:SS`).
+sync can now realign the automatic markers around the ones placed by hand. Dragging the
+strip's top border sets its height (with the resize cursor and no extra line, like the grid
+panel's border; the height is kept in the settings), and its time reads exactly like the
+player's (`MM:SS`, same font and size).
 
 ### Alternative sync mode
 

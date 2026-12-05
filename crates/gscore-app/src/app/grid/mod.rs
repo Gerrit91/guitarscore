@@ -182,7 +182,7 @@ impl GuitarScoreApp {
                 .collect(),
             _ => Vec::new(),
         };
-        let sync_strip_available = self.links_recording();
+        let sync_strip_available = self.document().is_some();
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
         };
@@ -472,6 +472,8 @@ impl GuitarScoreApp {
             GridAction::ToggleMixer => self.toggle_mixer(),
             GridAction::ToggleSyncStrip => {
                 self.view.show_sync_strip = !self.view.show_sync_strip;
+                // The strip's state is remembered across restarts, like the mixer's.
+                self.save_settings();
             }
             GridAction::BreakMerge => {
                 if let Some(tab) = self.tabs.get_mut(self.active) {

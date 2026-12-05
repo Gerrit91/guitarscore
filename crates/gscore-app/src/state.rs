@@ -219,7 +219,8 @@ pub struct ViewState {
     pub show_track_panel: bool,
     /// Whether the edit palette (the left panel) is shown.
     pub show_edit_panel: bool,
-    /// Whether the sync strip is shown while the song links a recording or a video.
+    /// Whether the sync strip is shown (off at first; it can be opened for any song, with
+    /// or without a linked recording).
     pub show_sync_strip: bool,
     /// How the score is shown: pages or one endless surface, vertical or horizontal.
     pub score_view: ScoreView,
@@ -249,7 +250,7 @@ impl Default for ViewState {
             grid_zoom: 1.0,
             show_track_panel: true,
             show_edit_panel: true,
-            show_sync_strip: true,
+            show_sync_strip: false,
             score_view: ScoreView::PageVertical,
             hide_empty_staves: true,
             multi_bar_rests: true,

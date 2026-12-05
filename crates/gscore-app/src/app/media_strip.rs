@@ -29,8 +29,9 @@ use gscore_play::{PlayState, Sequence, SyncPoint, resolve_point};
 use std::sync::Arc;
 
 use super::GuitarScoreApp;
+use super::grid::mixer;
 use super::icons::{self, Icon};
-use super::media::{AudioSource, Heard, MAX_LEAD_MICROS, MediaPoint, MediaState};
+use super::media::{AudioSource, Heard, MAX_LEAD_MICROS, MediaPoint, MediaSource, MediaState};
 use super::media_marks::{self, Mark, MarkKey};
 use super::style;
 use super::tab::TabId;
@@ -99,7 +100,7 @@ pub(super) struct StripView {
     /// Where the audio cursor is while sync mode is stopped (microseconds into the
     /// recording).
     pub(super) sync_audio_micros: i64,
-    /// The strip's height when its top grip drag started.
+    /// The strip's height when its top border drag started.
     resize_from: Option<f32>,
     pub(super) keys_tab: Option<TabId>,
     pub(super) rect: Option<Rect>,
@@ -142,6 +143,8 @@ pub(super) enum Action {
     Gain(f32),
     Seek(u64),
     Relink,
+    /// Unlinks the recording, keeping its sync points and a linked video.
+    UnlinkRecording,
     AutoSync,
     /// Shows or hides the Video window.
     ToggleVideo,
@@ -260,6 +263,38 @@ impl GuitarScoreApp {
         let (id, cursor, tick) = self.recording.view.clicked?;
         let tab = self.tabs.get(self.active)?;
         (tab.id == id && tab.document.editor().cursor() == cursor).then_some(tick)
+    }
+
+    /// The strip when the song has no recording yet: the waveform's place says so and a
+    /// click (or the button) opens the same recording picker as File › Play Along.
+    fn no_audio_strip(&mut self, ui: &mut egui::Ui) {
+        let tokens = style::tokens(ui);
+        let rect = ui.available_rect_before_wrap();
+        let response = ui.allocate_rect(rect, Sense::click());
+        if response.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        ui.ctx().accesskit_node_builder(response.id, |node| {
+            node.set_role(egui::Role::Button);
+            node.set_label("No audio linked");
+        });
+        ui.painter().rect_filled(rect, 2.0, tokens.grid_line);
+        ui.painter().text(
+            rect.center() - vec2(0.0, 18.0),
+            Align2::CENTER_CENTER,
+            "No audio linked",
+            FontId::proportional(14.0),
+            tokens.text_weak,
+        );
+        let button = Rect::from_center_size(rect.center() + vec2(0.0, 14.0), vec2(210.0, 26.0));
+        if ui
+            .put(button, egui::Button::new("Link a Recording…"))
+            .on_hover_text("Choose the recording to play the song along with")
+            .clicked()
+            || response.clicked()
+        {
+            self.link_recording(ui.ctx());
+        }
     }
 
     /// Turns the alternative sync mode on or off. Entering it keeps the audio where it is,
@@ -390,19 +425,23 @@ impl GuitarScoreApp {
         })
     }
 
-    /// Whether the strip shows: the open song links a recording, and the strip is not hidden
-    /// (View › Sync Strip). A video without a recording has no strip (there is no waveform
-    /// to sync against).
+    /// Whether the strip shows: it is on (View › Sync Strip or the grid's waveform icon) and
+    /// a song is open. A song without a recording shows "no audio linked" and offers the
+    /// recording picker there.
     pub(super) fn shows_media_strip(&self) -> bool {
-        self.view.show_sync_strip && self.links_recording()
+        self.view.show_sync_strip && self.document().is_some()
     }
 
-    /// The strip's contents.
-    pub(super) fn media_strip(&mut self, ui: &mut egui::Ui) {
-        // The strip's top grip sets its height; the panel uses `exact_size` so the height
-        // is kept from frame to frame (and saved in the settings).
+    /// The strip's top border: a drag sets its height, with the resize cursor and the
+    /// panel's own line (no extra grip line, as the grid's border has none). Returns
+    /// whether the border is being dragged, so the panel's clamped height is not written
+    /// back over it on the frame it changes.
+    pub(super) fn sync_strip_border(&mut self, ui: &mut egui::Ui) -> bool {
         let height = self.panel_sizes.strip.unwrap_or(STRIP_HEIGHT);
         let grip = ui.allocate_response(vec2(ui.available_width(), 6.0), Sense::drag());
+        grip.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::Splitter, true, "Resize the sync strip")
+        });
         if grip.hovered() || grip.dragged() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
         }
@@ -411,29 +450,38 @@ impl GuitarScoreApp {
         }
         if grip.dragged()
             && let Some(start) = self.recording.view.resize_from
+            && let Some((origin, now)) = ui.input(|input| {
+                input
+                    .pointer
+                    .press_origin()
+                    .zip(input.pointer.interact_pos())
+            })
         {
-            self.panel_sizes.strip = Some(resized_height(start, grip.drag_delta().y));
+            let drag_y = now.y - origin.y;
+            self.panel_sizes.strip = Some(resized_height(start, drag_y));
             ui.ctx().request_repaint();
         }
         if grip.drag_stopped() {
             self.recording.view.resize_from = None;
+            self.save_settings();
         }
-        let center = grip.rect.center();
-        ui.painter().line_segment(
-            [
-                pos2(center.x - 18.0, center.y),
-                pos2(center.x + 18.0, center.y),
-            ],
-            Stroke::new(1.0, ui.visuals().weak_text_color()),
-        );
+        grip.dragged() || grip.drag_stopped()
+    }
 
+    /// The strip's contents.
+    pub(super) fn media_strip(&mut self, ui: &mut egui::Ui) {
         let Some(tab) = self.tabs.get(self.active) else {
             return;
         };
         let song = tab.document.song();
         let Some(state) = MediaState::of_song(song) else {
+            self.no_audio_strip(ui);
             return;
         };
+        if state.source.is_none() {
+            self.no_audio_strip(ui);
+            return;
+        }
         let sequence = self.strip_sequence();
         let Some(tab) = self.tabs.get(self.active) else {
             return;
@@ -495,11 +543,27 @@ impl GuitarScoreApp {
         // The controls.
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
+            // The first control: the media on or off (the song follows its time).
+            if icons::toggle_button(
+                ui,
+                Icon::Power,
+                "Enable",
+                "Play along with the recording: the song follows its time. Off: the song \
+                 plays at its own tempo, without the recording",
+                state.enabled,
+            )
+            .clicked()
+            {
+                actions.push(Action::Write(MediaState {
+                    enabled: !state.enabled,
+                    ..state.clone()
+                }));
+            }
             let name = match &state.source {
-                Some(super::media::MediaSource::Local { path, name }) => {
+                Some(MediaSource::Local { path, name }) => {
                     (if name.is_empty() { path } else { name }).clone()
                 }
-                Some(super::media::MediaSource::Embedded { name }) => {
+                Some(MediaSource::Embedded { name }) => {
                     format!("{name} (the file's backing track)")
                 }
                 None => String::new(),
@@ -512,6 +576,17 @@ impl GuitarScoreApp {
                     "The recording the song plays along with (File › Play Along › Unlink the \
                      Recording takes it away)"
                 });
+            if icons::toolbar_button(
+                ui,
+                Icon::Unlink,
+                "Unlink the recording",
+                "Unlink the recording from the song (one undo step); its sync points and a \
+                 linked video stay, and File › Play Along links it again",
+            )
+            .clicked()
+            {
+                actions.push(Action::UnlinkRecording);
+            }
             if state.video.is_some() {
                 if icons::toggle_button(
                     ui,
@@ -536,35 +611,22 @@ impl GuitarScoreApp {
                     actions.push(Action::PinVideo);
                 }
             }
-            if icons::toggle_button(
-                ui,
-                Icon::Link,
-                "Play along",
-                "Play along with the recording: the song follows its time. Off: the song \
-                 plays at its own tempo, without the recording",
-                state.enabled,
-            )
-            .clicked()
-            {
-                actions.push(Action::Write(MediaState {
-                    enabled: !state.enabled,
-                    ..state.clone()
-                }));
-            }
             ui.add_enabled_ui(self.loaded_recording().is_some() && state.enabled, |ui| {
-                if ui
-                    .add(egui::Button::selectable(sync_mode, "Sync mode"))
-                    .on_hover_text(
-                        "Alternative sync: the audio and the score are decoupled. Search the \
-                         audio with the arrows or a click, choose the place in the score, then \
-                         add a sync point; the score does not play or follow meanwhile",
-                    )
-                    .on_disabled_hover_text(if state.enabled {
-                        "Waiting for the recording to be read"
-                    } else {
-                        "Play along is off"
-                    })
-                    .clicked()
+                if icons::toggle_button(
+                    ui,
+                    Icon::Link,
+                    "Sync mode",
+                    "Alternative sync: the audio and the score are decoupled. Search the \
+                     audio with the arrows or a click, choose the place in the score, then \
+                     add a sync point; the score does not play or follow meanwhile",
+                    sync_mode,
+                )
+                .on_disabled_hover_text(if state.enabled {
+                    "Waiting for the recording to be read"
+                } else {
+                    "Play along is off"
+                })
+                .clicked()
                 {
                     actions.push(Action::ToggleSyncMode);
                 }
@@ -628,28 +690,50 @@ impl GuitarScoreApp {
                     }
                 }
             });
-            let mut volume = self.recording.view.volume.unwrap_or(state.volume) * 100.0;
             let heard = if sync_mode {
                 Heard::Recording
             } else {
                 state.heard()
             };
+            // The mute, then the same volume fader as the grid's rows.
+            let mute = ui
+                .add(style::mute_button(state.muted))
+                .on_hover_text(if state.muted {
+                    "Unmute the recording and the video"
+                } else {
+                    "Mute the recording and the video"
+                });
+            ui.ctx().accesskit_node_builder(mute.id, |node| {
+                node.set_label(if state.muted { "Unmute" } else { "Mute" });
+            });
+            if mute.clicked() {
+                actions.push(Action::Write(MediaState {
+                    muted: !state.muted,
+                    ..state.clone()
+                }));
+            }
+            let mut volume = (self.recording.view.volume.unwrap_or(state.volume) * 127.0)
+                .round()
+                .clamp(0.0, 127.0) as u8;
             let slider = ui
                 .add_enabled_ui(heard != Heard::Song, |ui| {
                     ui.add_sized(
                         vec2(110.0, 18.0),
-                        egui::Slider::new(&mut volume, 0.0..=100.0)
-                            .suffix(" %")
-                            .fixed_decimals(0),
+                        mixer::volume_slider(&mut volume, 0..=127),
                     )
                 })
                 .inner
-                .on_hover_text("The recording's or the video's volume")
+                .on_hover_text(format!(
+                    "Volume {volume} — {}{}",
+                    mixer::db_text(volume, mixer::TRACK_UNITY),
+                    if state.muted { " (muted)" } else { "" }
+                ))
                 .on_disabled_hover_text("The song's own tracks have their own levels");
             if slider.changed() {
-                self.recording.view.volume = Some(volume / 100.0);
-                if heard != Heard::Song {
-                    actions.push(Action::Gain(volume / 100.0));
+                let gain = f32::from(volume) / 127.0;
+                self.recording.view.volume = Some(gain);
+                if heard != Heard::Song && !state.muted {
+                    actions.push(Action::Gain(gain));
                 }
             }
             if (slider.drag_stopped() || (slider.changed() && !slider.dragged()))
@@ -741,14 +825,12 @@ impl GuitarScoreApp {
             ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
                 let length = self.loaded_recording().map(|r| r.duration_micros() as i64);
                 if let (Some(now), Some(length)) = (now, length) {
-                    ui.label(
-                        egui::RichText::new(format!(
-                            "{} / {}",
-                            strip_time(now.min(length)),
-                            strip_time(length)
-                        ))
-                        .color(tokens.text_weak)
-                        .monospace(),
+                    let elapsed = strip_time(now.min(length));
+                    let total = strip_time(length);
+                    let text = format!("{elapsed} / {total}");
+                    let label = format!("Recording time {elapsed} of {total}");
+                    super::toolbar::time_text_readout(ui, &text, &label).on_hover_text(
+                        "The recording's position and length (the score runs with it)",
                     );
                 }
                 if self.recording.view.croppable
@@ -819,21 +901,83 @@ impl GuitarScoreApp {
             .map(|recording| recording.duration_micros() as i64);
         match length {
             None => {
-                let (rect, _) =
-                    ui.allocate_exact_size(vec2(ui.available_width(), wave_height), Sense::hover());
-                ui.painter().rect_filled(rect, 2.0, tokens.grid_line);
-                let (text, relink) = match &self.recording.error {
-                    Some(error) => (error.clone(), true),
-                    None if state.enabled => ("Reading the recording…".to_owned(), false),
-                    None => ("Play along is off.".to_owned(), false),
+                // A linked file that is not there is named with its path (the song came
+                // from another machine, or the file was moved), and the whole band opens
+                // the picker, as the strip without a recording does. A file that is there
+                // but cannot be decoded keeps the same offer; the error says why.
+                let path = match &state.source {
+                    Some(MediaSource::Local { path, .. }) if !path.is_empty() => {
+                        Some(path.as_str())
+                    }
+                    _ => None,
                 };
-                ui.painter().text(
-                    rect.left_center() + vec2(10.0, 0.0),
+                let missing = self.recording.missing && path.is_some();
+                let error = self.recording.error.as_deref();
+                let (title, detail) = if missing {
+                    (
+                        "File not found".to_owned(),
+                        path.unwrap_or_default().to_owned(),
+                    )
+                } else if let Some(error) = error {
+                    ("The recording cannot be read".to_owned(), error.to_owned())
+                } else if state.enabled {
+                    ("Reading the recording…".to_owned(), String::new())
+                } else {
+                    ("Play along is off.".to_owned(), String::new())
+                };
+                let relink = missing || error.is_some();
+                let (rect, response) = ui.allocate_exact_size(
+                    vec2(ui.available_width(), wave_height),
+                    if relink {
+                        Sense::click()
+                    } else {
+                        Sense::hover()
+                    },
+                );
+                if relink {
+                    if response.hovered() {
+                        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                    }
+                    // The text is painted, not a widget: name the clickable band for
+                    // screen readers and tests.
+                    ui.ctx().accesskit_node_builder(response.id, |node| {
+                        node.set_role(egui::Role::Button);
+                        node.set_label(if detail.is_empty() {
+                            title.clone()
+                        } else {
+                            format!("{title}: {detail}")
+                        });
+                    });
+                }
+                ui.painter().rect_filled(rect, 2.0, tokens.grid_line);
+                let left = rect.left() + 10.0;
+                let middle = if detail.is_empty() {
+                    rect.center().y
+                } else {
+                    rect.center().y - 9.0
+                };
+                let room = rect.right() - if relink { 142.0 } else { 10.0 };
+                let painter = ui.painter().with_clip_rect(Rect::from_min_max(
+                    pos2(left, rect.top()),
+                    pos2(room, rect.bottom()),
+                ));
+                painter.text(
+                    pos2(left, middle),
                     Align2::LEFT_CENTER,
-                    text,
+                    title,
                     FontId::proportional(13.0),
                     tokens.text_weak,
                 );
+                if !detail.is_empty() {
+                    painter.text(
+                        pos2(left, rect.center().y + 9.0),
+                        Align2::LEFT_CENTER,
+                        detail,
+                        FontId::monospace(11.0),
+                        tokens.text_weak,
+                    );
+                }
+                let mut clicked = response.clicked();
                 if relink {
                     let button = Rect::from_min_size(
                         pos2(rect.right() - 130.0, rect.center().y - 11.0),
@@ -841,10 +985,16 @@ impl GuitarScoreApp {
                     );
                     if ui
                         .put(button, egui::Button::new("Find the File…"))
+                        .on_hover_text(
+                            "Choose the recording again; the sync points stay with the song",
+                        )
                         .clicked()
                     {
-                        actions.push(Action::Relink);
+                        clicked = true;
                     }
+                }
+                if clicked {
+                    actions.push(Action::Relink);
                 }
             }
             Some(length) => {
@@ -1306,6 +1456,7 @@ impl GuitarScoreApp {
                 Action::Gain(gain) => self.playback.set_media_gain(gain),
                 Action::Seek(tick) => self.seek_from_strip(tick),
                 Action::Relink => self.link_recording(ui.ctx()),
+                Action::UnlinkRecording => self.unlink_recording(),
                 Action::ToggleVideo => self.video.hidden = !self.video.hidden,
                 Action::PinVideo => self.pin_video_here(),
                 Action::ToggleSyncMode => self.toggle_sync_mode(tab_id, now, ui.ctx()),
@@ -1622,7 +1773,7 @@ fn bounds(
     (low.min(this.media_micros), high.max(this.media_micros))
 }
 
-/// The height after dragging the strip's top grip by `drag_y` (positive is down).
+/// The height after dragging the strip's top border by `drag_y` (positive is down).
 pub(super) fn resized_height(start: f32, drag_y: f32) -> f32 {
     (start - drag_y).clamp(STRIP_MIN_HEIGHT, STRIP_MAX_HEIGHT)
 }
@@ -1815,10 +1966,40 @@ mod tests {
     }
 
     #[test]
-    fn the_strip_grip_keeps_its_height_inside_the_limits() {
+    fn the_strip_border_keeps_its_height_inside_the_limits() {
         assert_eq!(resized_height(104.0, -50.0), 154.0);
         assert_eq!(resized_height(104.0, 50.0), STRIP_MIN_HEIGHT);
         assert_eq!(resized_height(STRIP_MAX_HEIGHT, -100.0), STRIP_MAX_HEIGHT);
+    }
+
+    #[test]
+    fn the_strip_shows_without_a_recording_to_offer_the_picker() {
+        use std::path::PathBuf;
+
+        use crate::document::Document;
+
+        let ctx = egui::Context::default();
+        let mut app = GuitarScoreApp::with_settings(
+            &ctx,
+            None,
+            crate::Keymap::default(),
+            None,
+            crate::Settings::default(),
+            None,
+        );
+        let song =
+            gscore_model::testing::song(&[gscore_model::testing::GUITAR_6], 2).expect("song");
+        app.push_tab(Document::new(
+            PathBuf::from("song.gp"),
+            song,
+            gscore_session::FileFormat::Gp,
+        ));
+        assert!(!app.links_recording());
+        assert!(!app.shows_media_strip(), "the strip starts hidden");
+        app.view.show_sync_strip = true;
+        assert!(app.shows_media_strip());
+        app.view.show_sync_strip = false;
+        assert!(!app.shows_media_strip());
     }
 
     #[test]

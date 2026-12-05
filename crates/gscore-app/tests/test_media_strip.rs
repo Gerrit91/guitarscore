@@ -58,6 +58,34 @@ fn mono_wav(path: &Path, rate: u32, samples: &[i16]) {
     std::fs::write(path, out).unwrap();
 }
 
+/// The strip starts hidden; these tests show it as the grid's icon or the View menu does.
+fn show_strip(harness: &mut Harness<'static, GuitarScoreApp>) {
+    harness.state_mut().view_mut().show_sync_strip = true;
+}
+
+/// Runs frames until background jobs are done.
+fn settle(harness: &mut Harness<'static, GuitarScoreApp>) {
+    let started = Instant::now();
+    harness.run();
+    while harness.state().is_busy() {
+        assert!(started.elapsed() < Duration::from_secs(30), "timed out");
+        harness.step();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    harness.run();
+}
+
+/// `note_lengths.gp` in a window, with no recording linked.
+fn open_song() -> Harness<'static, GuitarScoreApp> {
+    let file =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../testdata/basic/note_lengths.gp");
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1100.0, 720.0))
+        .build_eframe(move |cc| GuitarScoreApp::new(&cc.egui_ctx, Some(file)));
+    settle(&mut harness);
+    harness
+}
+
 /// `note_lengths.gp` linked to a generated recording, bar 1 pinned at 0.5 s and bar 5 at
 /// 8.5 s, decoded and shown.
 fn linked(gpu: bool) -> (Harness<'static, GuitarScoreApp>, PathBuf) {
@@ -84,6 +112,7 @@ fn linked_with(gpu: bool, step_dt: Option<f32>) -> (Harness<'static, GuitarScore
         None => builder,
     };
     let mut harness = builder.build_eframe(|cc| GuitarScoreApp::new(&cc.egui_ctx, Some(file)));
+    show_strip(&mut harness);
     let settle = |harness: &mut Harness<'static, GuitarScoreApp>| {
         let started = Instant::now();
         harness.run();
@@ -141,7 +170,7 @@ fn steady_tempo_is_kept_with_the_song() {
 #[test]
 fn a_linked_recording_shows_its_strip_and_clearing_unpins_it() {
     let (mut harness, dir) = linked(false);
-    assert!(harness.query_by_label("Play along").is_some());
+    assert!(harness.query_by_label("Enable").is_some());
     harness.get_by_label("Clear Sync Points").click();
     harness.run();
     let song = harness
@@ -180,6 +209,49 @@ fn the_strip_matches_its_snapshot() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+#[test]
+fn the_grid_icon_opens_the_strip_without_a_recording() {
+    let mut harness = open_song();
+    harness.state_mut().view_mut().show_sync_strip = false;
+    harness.run();
+    assert!(!harness.state().view().show_sync_strip, "hidden at first");
+    // The grid header's waveform icon is enabled for a song, recording or not.
+    harness.get_by_label("Sync strip").click();
+    harness.run();
+    assert!(harness.state().view().show_sync_strip, "the icon opened it");
+    assert!(
+        harness.query_by_label("Link a Recording…").is_some(),
+        "it offers the recording picker"
+    );
+}
+
+#[test]
+fn the_strip_border_drags_its_height_like_the_grid_panel() {
+    let mut harness = open_song();
+    show_strip(&mut harness);
+    harness.run();
+    // The top border is the drag handle: no extra line of its own, as the grid's border.
+    let border = harness.get_by_label("Resize the sync strip").rect();
+    let from = border.center();
+    let to = from + egui::vec2(0.0, -40.0);
+    harness.hover_at(from);
+    harness.run();
+    harness.drag_at(from);
+    harness.step();
+    harness.hover_at(from + (to - from) * 0.5);
+    harness.step();
+    harness.hover_at(to);
+    harness.step();
+    harness.drop_at(to);
+    harness.run();
+    let height = harness
+        .state()
+        .settings()
+        .sync_strip_height_chosen
+        .expect("the border drag set the strip's height");
+    assert!(height > 120.0, "the strip grew from 104 to {height}");
+}
+
 /// A recording of the song itself (rendered with a test SoundFont) starting 2 s in and
 /// played 10 % slower is synced by itself once linked: bar 1 lands at 2 s.
 #[test]
@@ -189,6 +261,7 @@ fn a_linked_recording_of_the_song_syncs_itself() {
     let mut harness = Harness::builder()
         .with_size(egui::vec2(1100.0, 720.0))
         .build_eframe(|cc| GuitarScoreApp::new(&cc.egui_ctx, Some(file)));
+    show_strip(&mut harness);
     let settle = |harness: &mut Harness<'static, GuitarScoreApp>| {
         let started = Instant::now();
         harness.run_steps(4);
@@ -743,6 +816,7 @@ fn a_gp8_backing_track_plays_along_and_its_edited_sync_is_saved_for_guitar_pro()
     let mut harness = Harness::builder()
         .with_size(egui::vec2(1100.0, 720.0))
         .build_eframe(|cc| GuitarScoreApp::new(&cc.egui_ctx, Some(path.clone())));
+    show_strip(&mut harness);
     let settle = |harness: &mut Harness<'static, GuitarScoreApp>| {
         let started = Instant::now();
         harness.run_steps(4);
@@ -830,6 +904,7 @@ fn a_linked_recording_is_saved_as_a_link_only_and_reported_when_missing() {
             .build_eframe(move |cc| GuitarScoreApp::new(&cc.egui_ctx, Some(path)))
     };
     let mut harness = open(&path);
+    show_strip(&mut harness);
     settle(&mut harness);
     // The take linked, bar 1 at 0.5 s and bar 5 at 8.5 s, then saved.
     let state = serde_json::json!({
@@ -867,11 +942,16 @@ fn a_linked_recording_is_saved_as_a_link_only_and_reported_when_missing() {
     // offers to find the file; the sync points stay.
     std::fs::remove_file(&wav).unwrap();
     let mut harness = open(&path);
+    show_strip(&mut harness);
     settle(&mut harness);
     settle(&mut harness);
     assert!(harness.state().messages_open(), "the notification is shown");
-    // Named in the notification and in the strip.
-    assert_eq!(harness.query_all_by_label_contains("take.wav").count(), 2);
+    // Named in the notification and in the strip, which says the file is missing.
+    assert!(harness.query_all_by_label_contains("take.wav").count() >= 2);
+    assert!(
+        harness.query_by_label_contains("File not found").is_some(),
+        "the strip names the missing file"
+    );
     assert!(harness.query_by_label("Find the File…").is_some());
     assert_eq!(point_micros(&harness, 4), 8_500_000);
     let _ = std::fs::remove_dir_all(dir);

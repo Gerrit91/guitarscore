@@ -160,7 +160,7 @@ pub(super) fn header(
                         "Show or hide the recording's sync strip",
                         view.sync_strip,
                     )
-                    .on_disabled_hover_text("Link a recording to show its sync strip")
+                    .on_disabled_hover_text("Open a song to show its sync strip")
                     .clicked()
                     {
                         actions.push(GridAction::ToggleSyncStrip);

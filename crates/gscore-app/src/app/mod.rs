@@ -1099,26 +1099,33 @@ impl GuitarScoreApp {
                 }
             }
         }
-        // The sync strip, above the grid, while the song links a recording (M27).
+        // The sync strip, above the grid (M27). Its top edge is the drag border (drawn like
+        // the grid's: a cursor, no extra line); the panel keeps the exact height set there.
         if self.shows_media_strip() {
-            // Its top grip drags it taller; the height is kept exactly and saved.
             let default = media_strip::STRIP_HEIGHT;
+            let mut resizing = false;
             let panel = egui::Panel::bottom("media_strip")
                 .exact_size(self.panel_sizes.strip.unwrap_or(default))
                 .frame(style::panel_frame(&ctx))
                 .show(ui, |ui| {
+                    resizing = self.sync_strip_border(ui);
                     egui::Frame::new()
                         .inner_margin(egui::Margin {
                             left: 8,
                             right: 8,
-                            top: 8,
+                            top: 2,
                             bottom: 4,
                         })
                         .show(ui, |ui| self.media_strip(ui));
                 });
-            let height = panel.response.rect.height();
-            if self.panel_sizes.strip.is_some() || (height - default).abs() > 1.0 {
-                self.panel_sizes.strip = Some(height);
+            // Like the grid: a height the window clamped (a smaller window) is kept too,
+            // but never the one the border's drag is on its way to.
+            if !resizing {
+                let height = panel.response.rect.height();
+                let stored = self.panel_sizes.strip.unwrap_or(default);
+                if (height - stored).abs() > 1.0 {
+                    self.panel_sizes.strip = Some(height);
+                }
             }
         }
         // A narrow window (a phone) has room for the score and one side panel only.

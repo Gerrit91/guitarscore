@@ -123,6 +123,10 @@ pub(crate) enum Icon {
     Solo,
     /// Play along with the linked recording (two chain links).
     Link,
+    /// Enable or disable the linked recording and video (a power symbol).
+    Power,
+    /// Unlink the recording (two chain links with a break through them).
+    Unlink,
     /// Sync the bars to the recording by ear (bar markers dropped onto a waveform).
     AutoSync,
     /// The app's messages (a bell).
@@ -1276,6 +1280,46 @@ pub(crate) fn paint(painter: &Painter, rect: Rect, color: Color32, icon: Icon) {
                 let rect = Rect::from_center_size(center + offset, link);
                 painter.rect_stroke(rect, size * 0.14, stroke, egui::StrokeKind::Middle);
             }
+        }
+        Icon::Power => {
+            // A ring open at the top, with the switch line through the gap.
+            let radius = size * 0.36;
+            let gap = 0.55;
+            let points: Vec<Pos2> = (0..=20)
+                .map(|step| {
+                    let share = step as f32 / 20.0;
+                    let angle = -std::f32::consts::FRAC_PI_2
+                        + gap
+                        + (std::f32::consts::TAU - 2.0 * gap) * share;
+                    center + vec2(radius * angle.cos(), radius * angle.sin())
+                })
+                .collect();
+            painter.add(Shape::line(points, stroke));
+            painter.line_segment(
+                [
+                    center + vec2(0.0, -size * 0.46),
+                    center + vec2(0.0, -size * 0.06),
+                ],
+                stroke,
+            );
+        }
+        Icon::Unlink => {
+            // The link's two rings with a break drawn through the middle.
+            let link = vec2(size * 0.52, size * 0.28);
+            for offset in [
+                vec2(-size * 0.17, size * 0.0),
+                vec2(size * 0.17, size * 0.0),
+            ] {
+                let rect = Rect::from_center_size(center + offset, link);
+                painter.rect_stroke(rect, size * 0.14, stroke, egui::StrokeKind::Middle);
+            }
+            painter.line_segment(
+                [
+                    center + vec2(-size * 0.42, size * 0.42),
+                    center + vec2(size * 0.42, -size * 0.42),
+                ],
+                stroke,
+            );
         }
         Icon::AutoSync => {
             // A flat wave along the bottom and two bar markers (a line with a head) on it.

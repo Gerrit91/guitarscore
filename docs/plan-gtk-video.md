@@ -295,8 +295,16 @@ This is independent of GTK and can land first, also fixing the browser's video-o
       automatic markers it crosses, and stops at another hand-set point.
 - [x] Sync Automatically turns yellow after a hand-set marker changes or is created, until it
       is used.
-- [x] The strip is resized by a visible top grip and keeps its height in the settings.
-- [x] The strip's time reads like the playback player's (`MM:SS`).
+- [x] The strip starts hidden; the grid header's waveform icon or View › Sync strip shows it,
+      and the state is remembered in the settings across restarts.
+- [x] The strip's top border is the drag handle (resize cursor, no extra line, like the grid
+      panel's border) and its height is kept in the settings.
+- [x] The strip's time reads exactly like the playback player's (`MM:SS`, same bold font and
+      size).
+- [x] The first control is Enable (power icon); the old link icon now switches Sync mode. An
+      Unlink icon removes the recording (keeping the sync points and a linked video).
+- [x] The media volume uses the grid rows' fader and a mute button; `MediaState::muted` keeps
+      the level for unmuting.
 - [x] In the View menu the Mixer sits under Practice view.
 - [x] Alternative sync mode: the audio has its own cursor (arrows, waveform click,
       Play/Pause/Stop) while the score does not play or follow; clicking the grid/score moves
@@ -386,11 +394,13 @@ Visible, Focus, StartDrag, BeginResize), fills `ViewportInfo`, gives plugin edit
 window id and the dialogs the GTK window as parent, and runs the shared startup and
 shutdown. Headless check without a desktop window:
 `cargo xtask gtk --headless --shot OUT.png:SECONDS` (a private `dbus-run-session` +
-`mutter --headless --virtual-monitor 1280x800`, `GDK_BACKEND=wayland`). Unit tests cover
-the key/physical-key tables and the loader; `cargo test -p gscore-app --lib` keeps only the
-branch's two known snapshot mismatches. Still open: the owner's live check of keys, IME,
-clipboard, drag/resize and file dialogs (also on X11), the no-position policy (GTK 4 exposes
-no toplevel position for `ViewportInfo`), and WebKit video (phase 4).
+`mutter --headless --virtual-monitor 1280x800`, `GDK_BACKEND=wayland`). Every input event
+asks the GL area for a frame (`Input::push` → `queue_render`): without that, a key press
+waited for egui's next scheduled repaint (or did nothing while idle). Unit tests cover the
+key/physical-key tables, that wakeup and the loader; `cargo test -p gscore-app --lib` keeps
+only the branch's two known snapshot mismatches. Still open: the owner's live check of
+keys, IME, clipboard, drag/resize and file dialogs (also on X11), the no-position policy
+(GTK 4 exposes no toplevel position for `ViewportInfo`), and WebKit video (phase 4).
 
 #### 3a. Crate and loading
 
