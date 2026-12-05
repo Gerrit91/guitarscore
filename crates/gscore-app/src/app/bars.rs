@@ -223,6 +223,17 @@ impl GuitarScoreApp {
                             self.ask_for_video();
                             ui.close();
                         }
+                        if self.links_video() {
+                            let label = if self.video.hidden {
+                                "Show the Video Window"
+                            } else {
+                                "Hide the Video Window"
+                            };
+                            if ui.button(label).clicked() {
+                                self.video.hidden = !self.video.hidden;
+                                ui.close();
+                            }
+                        }
                         ui.separator();
                         if self.links_video() && ui.button("Unlink the Video").clicked() {
                             self.unlink_video();

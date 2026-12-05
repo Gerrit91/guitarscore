@@ -165,6 +165,7 @@ impl GuitarScoreApp {
         let title = "Link a YouTube Video";
         let mut close = false;
         let mut link = false;
+        let mut use_current = false;
         let mut pos = Some(style::centered_window_pos(ctx, vec2(460.0, 230.0)));
         egui::Window::new(title)
             .title_bar(false)
@@ -229,6 +230,16 @@ impl GuitarScoreApp {
                             {
                                 self.video.link_offset = 0;
                             }
+                            if ui
+                                .button("Use current")
+                                .on_hover_text(
+                                    "Take the video's time where it is now and the recording's \
+                                     current position as the offset",
+                                )
+                                .clicked()
+                            {
+                                use_current = true;
+                            }
                         });
                         ui.label(
                             RichText::new(
@@ -259,6 +270,9 @@ impl GuitarScoreApp {
             });
         if ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
             close = true;
+        }
+        if use_current && let Some(offset) = self.current_video_offset() {
+            self.video.link_offset = offset;
         }
         if link {
             match video_id(&text) {
@@ -418,9 +432,29 @@ impl GuitarScoreApp {
         picture
     }
 
+    /// The offset that pins the video where it is now to the recording's current time.
+    fn current_video_offset(&mut self) -> Option<i64> {
+        let status = self.video.player.status();
+        if !status.ready {
+            self.notice = Some("The video is not ready yet: wait for it to load.".to_owned());
+            return None;
+        }
+        let state = self
+            .tabs
+            .get(self.active)
+            .and_then(|tab| MediaState::of_song(tab.document.song()))?;
+        let sequence = self.strip_sequence()?;
+        let lead = state.lead() as i64;
+        let recording = sequence.tempo.micros_at(self.playback.position()) as i64 - lead;
+        Some(offset_for_pin(status.micros, recording))
+    }
+
     /// Moves the video to where the recording's time (plus the offset) is now, as one
     /// offset (one undo step). The video must be ready.
     pub(super) fn pin_video_here(&mut self) {
+        let Some(offset) = self.current_video_offset() else {
+            return;
+        };
         let Some(tab) = self.tabs.get(self.active) else {
             return;
         };
@@ -430,17 +464,6 @@ impl GuitarScoreApp {
         let Some(video) = state.video.clone() else {
             return;
         };
-        let status = self.video.player.status();
-        if !status.ready {
-            self.notice = Some("The video is not ready yet: wait for it to load.".to_owned());
-            return;
-        }
-        let Some(sequence) = self.strip_sequence() else {
-            return;
-        };
-        let lead = state.lead() as i64;
-        let recording = sequence.tempo.micros_at(self.playback.position()) as i64 - lead;
-        let offset = offset_for_pin(status.micros, recording);
         state.video = Some(VideoLink {
             offset_micros: offset,
             ..video

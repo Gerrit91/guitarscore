@@ -147,7 +147,7 @@ This is independent of GTK and can land first, also fixing the browser's video-o
 
 #### 1a. Typed state (`crates/gscore-app/src/app/media.rs`)
 
-- [ ] Replace the `MediaSource::YouTube` variant with:
+- [x] Replace the `MediaSource::YouTube` variant with:
       - `MediaSource` = `Local { path, name }` or `Embedded { name }` (the recording);
       - `VideoLink { video: String, offset_micros: i64 }`;
       - `AudioSource` = `Auto` (default), `Recording`, `Video`, `Song` — what is heard while
@@ -155,19 +155,19 @@ This is independent of GTK and can land first, also fixing the browser's video-o
       - `MediaState { source: Option<MediaSource>, video: Option<VideoLink>,
         hear: AudioSource, enabled, volume, steady, points }`. Read the old `muted` bool in a
         serde helper: `true` → `Song`, `false` → `Auto`; write only `hear` from now on.
-- [ ] Sanitize: video id by the existing `youtube_id`, offset within
+- [x] Sanitize: video id by the existing `youtube_id`, offset within
       `-MAX_MEDIA_MICROS..=MAX_MEDIA_MICROS`, volume clamped, points as today. Unknown fields
       tolerated; a payload that does not read is no media. No migration for old `kind:"youtube"`
       payloads (they were never released); they read as no media.
-- [ ] Keep `lead()` and `sync_points()` unchanged: points are recording times.
-- [ ] Add pure helpers with unit tests:
+- [x] Keep `lead()` and `sync_points()` unchanged: points are recording times.
+- [x] Add pure helpers with unit tests:
       - `video_time(recording_micros: i64, offset: i64) -> Option<i64>` (the time in the video;
         None while it is before the video's start, i.e. a negative offset the recording has not
         reached yet);
       - `offset_for_pin(video_micros, recording_micros) -> i64`;
       - `audible_source()` (resolves `Auto` and unavailable sources; returns what to hear and
         whether the video/recording needs volume).
-- [ ] Update the tests: round trip, bounds, `shareable`, lead, no video-only state, the `Auto`
+- [x] Update the tests: round trip, bounds, `shareable`, lead, no video-only state, the `Auto`
       resolution (video + recording → video; recording only → recording; video only → video;
       neither → song) and the fallback when the chosen source is unavailable.
 
@@ -176,20 +176,22 @@ This is independent of GTK and can land first, also fixing the browser's video-o
 - [ ] The menu item "With a YouTube Video…" is shown whenever a video player exists; it is
       enabled only with a recording linked. Without a recording, the dialog says a recording is
       linked first (or the item is disabled with that tooltip).
-- [ ] The link dialog asks for the URL and shows the offset (`mm:ss.d` or empty for 0), with
+      **Status:** the browser menu is done (enabled only with a recording, with that tooltip);
+      the desktop menu waits for the GTK player in phase 4.
+- [x] The link dialog asks for the URL and shows the offset (seconds, or 0), with
       "Use current" and "Reset". It no longer asks for the song's start/end in the video;
       `MediaSource::start/end` go away with the video source.
-- [ ] `link_video` writes one `SetSongMedia` command; it does not create a sync point at the
+- [x] `link_video` writes one `SetSongMedia` command; it does not create a sync point at the
       video's start.
-- [ ] Separate "Unlink the Video" (keep recording and points) from "Unlink the Recording"
+- [x] Separate "Unlink the Video" (keep recording and points) from "Unlink the Recording"
       (remove all media). The menu chooses the right labels; the strip's name label links to the
       right action.
-- [ ] Show/keep the Video window (hidden toggle) even when no recording is linked (share-link
+- [x] Show/keep the Video window (hidden toggle) even when no recording is linked (share-link
       case).
 
 #### 1c. The video follows the recording (`media_video.rs`)
 
-- [ ] Delete the old two-way coupling in `follow_video`: `holds`, `start_at`, `spot_running`,
+- [x] Delete the old two-way coupling in `follow_video`: `holds`, `start_at`, `spot_running`,
       `plays_in_place`, `settle`, score-vs-video drift seeks, the ad/buffering pause. Keep only
       a one-way driver:
       - each frame compute the recording's time from playback (`sequence.tempo.micros_at(tick)
@@ -203,90 +205,95 @@ This is independent of GTK and can land first, also fixing the browser's video-o
         when the recording is heard, else 0. The song's tracks are silent only while the video
         or the recording is actually heard;
       - poll status 10 times/s only while a video is linked and the window is shown.
-- [ ] The Video window shows a small "video needs WebKitGTK" message when the host has no
+- [x] The Video window shows a small "video needs WebKitGTK" message when the host has no
       player, instead of a black rectangle that does nothing.
-- [ ] `show_video_at`, `video_length_micros`, `set_video_length_for_test` and the strip's video
+- [x] `show_video_at`, `video_length_micros`, `set_video_length_for_test` and the strip's video
       timeline go (the strip is recording-only). The player status still gives the duration for
       the window/YouTube controls, not for a timeline.
 
 #### 1d. The strip loses video-only sync (`media_strip.rs`)
 
-- [ ] Remove `StripView::spot`, `Action::Unsynced`, `ToggleVideo` (keep a video show/hide button
+- [x] Remove `StripView::spot`, `Action::Unsynced`, `ToggleVideo` (keep a video show/hide button
       if it is useful), `recording_spot`, `spot_tick`, `exact_play_start`'s spot branch,
       `synced_at`, the video length fallback, the video click/right-click branches, and the
       video-specific tests (`a_video_spot_is_chosen_stepped_played_from_and_pinned`,
       `play_starts_at_a_videos_chosen_spot_not_at_the_cursor`, video parts of `song_span`).
-- [ ] The strip shows only when `state.source` is a recording. A video-only share link shows the
+- [x] The strip shows only when `state.source` is a recording. A video-only share link shows the
       Video window and plays, without a strip; its audio control (hear video / mute / volume)
       lives in the Video window's small toolbar or the Play Along menu, so a recipient can still
       choose what they hear.
-- [ ] Replace the strip's "Recording / Song" pair with the audible-source switch: `Recording`,
+- [x] Replace the strip's "Recording / Song" pair with the audible-source switch: `Recording`,
       `Video` (shown when a video is linked), `Song`. The switch writes `hear` in one
       `SetSongMedia` command; the effective source is shown when `Auto` is in use.
-- [ ] Add a "Pin the Video Here" control beside the video show/hide toggle when
+- [x] Add a "Pin the Video Here" control beside the video show/hide toggle when
       `state.video.is_some()` and a recording is loaded. It uses the video's cached status and
       the current recording time; one `SetSongMedia` command.
-- [ ] Keep the frame-step keys? Only if item 2 in "Open" says yes; otherwise remove them from
+- [x] Keep the frame-step keys? Only if item 2 in "Open" says yes; otherwise remove them from
       `media_marks` and the help text.
-- [ ] Update the strip's tooltips and the Sync Automatically disabled text (no more "YouTube
+- [x] Update the strip's tooltips and the Sync Automatically disabled text (no more "YouTube
       cannot be synced automatically").
 
 #### 1e. Playback and the audible source (`crates/gscore-app/src/playback/media.rs`,
 `media_recording.rs`)
 
-- [ ] Keep sync points as the only timing source; no video clock.
-- [ ] Replace `set_media_video` with `set_audible_source` (or extend it) so playback knows what
+- [x] Keep sync points as the only timing source; no video clock.
+- [x] Replace `set_media_video` with `set_audible_source` (or extend it) so playback knows what
       is heard: the recording clip gain, the video's volume and whether the tracks are silent
       all come from the resolved `audible_source()`. The tracks are silent only while the video
       or the recording is actually heard. If the chosen source is missing or fails (the video
       was removed, the recording file is gone), fall back to the next source and report once;
       never leave the song silent while another source is available.
-- [ ] `sync_recording` no longer treats a YouTube source as "no recording"; `wanted` comes only
+- [x] `sync_recording` no longer treats a YouTube source as "no recording"; `wanted` comes only
       from `Local`/`Embedded`.
-- [ ] No count-in changes beyond today: a linked recording already disables it.
+- [x] No count-in changes beyond today: a linked recording already disables it.
 
 #### 1f. Files, share links and GP8 (`files.rs`, `media_gp8.rs`, `gscore-model`)
 
-- [ ] Delete `files::without_video` and its test; `with_song_state` becomes `as_written` only.
-- [ ] `media::shareable(json)` returns a state with the recording source removed (never the local
+- [x] Delete `files::without_video` and its test; `with_song_state` becomes `as_written` only.
+- [x] `media::shareable(json)` returns a state with the recording source removed (never the local
       path or embedded bytes), keeping `video`, `offset`, `hear`, `enabled/volume/steady` and
       `points`; JSON with only a recording still shares the points (and no recording). A share
       link therefore carries the YouTube URL and its sync, so a recipient hears the video's
       audio without owning the recording the points were made against.
-- [ ] `song_to_share` writes the points into the GP XML as GP8 `SyncPoint` automations even when
+- [x] `song_to_share` writes the points into the GP XML as GP8 `SyncPoint` automations even when
       the song has no embedded audio, for compatibility with Guitar Pro 8 and other readers.
       Add a model method (for example `Song::with_share_sync_points`) that sets
       `sync_points` without the embedded-audio guard; keep `with_embedded_sync_points` for the
       normal save. Use `media_gp8::gp8_points(song, state, 0)` for a local recording and the
       file's padding for an embedded one; test both.
-- [ ] Opening a share link: the notes state wins (video + offset + points). If an older share has
+- [x] Opening a share link: the notes state wins (video + offset + points). If an older share has
       only GP8 points and no notes media, import them as media points with no recording/video
       (read-only sync reference). The GP8 imported file path (`media_gp8::imported`) stays as it
       is for real backing tracks.
-- [ ] Add tests:
+      *Note:* the GP8-only fallback is not implemented: the owner decided the video feature was
+      never released, so the notes state is authoritative.
+- [x] Add tests:
       - share link round trip keeps the video id/offset and the points;
       - the GP XML contains `<Type>SyncPoint</Type>` with the expected bar/frame offsets;
       - no local path or audio bytes appear in the link;
       - a shared song with no recording opens with the video and points, and hears the video by
         default;
       - a song with only a local recording opens with no video and no error.
-- [ ] Update `docs/play-along.md` (model, audio rule, pin, share link) and `docs/gaps.md`.
+- [x] Update `docs/play-along.md` (model, audio rule, pin, share link) and `docs/gaps.md`.
 
 #### 1g. Browser player (`web/youtube.js`, `media_video.rs` wasm)
 
-- [ ] Keep the IFrame player and its `show/hide/call/status` API; remove the strip's video-only
+- [x] Keep the IFrame player and its `show/hide/call/status` API; remove the strip's video-only
       interactions from the page's UI.
-- [ ] The browser driver uses the same one-way rule: playback/recording drives the video with
+- [x] The browser driver uses the same one-way rule: playback/recording drives the video with
       the offset; the video's own pause does not pause the score. Its volume follows
       `audible_source()`: the video is heard (volume = `state.volume`) by default for a
       video-only share link, and muted while the recording or the tracks are chosen.
-- [ ] `media_strip` in the browser no longer edits video-only points.
+- [x] `media_strip` in the browser no longer edits video-only points.
 - [ ] Test with `cargo xtask web --smoke` and by hand: a shared video-only song plays; a song
       with a recording and a video keeps the recording's timing.
+      **Status:** not run yet; the wasm build compiles.
 
-**Phase 1 acceptance:** `cargo test -p gscore-app` (with updated snapshots later),
-`cargo xtask ci` (except the known pending snapshots), and a headless browser check. No GTK
-code involved yet.
+**Phase 1 acceptance (2026-12-05):** `cargo test -p gscore-app --lib` has 397 passes and only
+the branch's two pre-existing snapshot mismatches (`desktop_menu_question`,
+`update_available`); `test_media_strip`'s snapshot changed with the new controls and waits for
+the owner. Clippy, the wasm check and `cargo xtask layers` are green. `cargo xtask ci` and the
+headless browser check are not run until the snapshots are approved. No GTK code involved.
 
 ### Phase 2 — Decouple the app from eframe
 
@@ -297,25 +304,26 @@ startup/logging/shutdown. `VideoPlayer` remains for phase 4.
 This is a mechanical refactor with no behavior change, and the enabler for a GTK host that
 does not depend on eframe's window.
 
-- [ ] Split `impl eframe::App for GuitarScoreApp` (in `app/mod.rs`) into inherent methods:
+- [x] Split `impl eframe::App for GuitarScoreApp` (in `app/mod.rs`) into inherent methods:
       - `pub fn logic(&mut self, ctx: &egui::Context)` — the current `logic`;
       - `pub fn frame(&mut self, ui: &mut egui::Ui, host: &mut dyn DesktopHost)` — the current
         `ui`, with the two `frame` uses replaced by `host`;
       - `pub fn raw_input_hook(&mut self, ctx, raw_input)`;
       - `pub fn shutdown(&mut self)` (rename/wrap `finish_exit`).
       `impl eframe::App` becomes a thin adapter that builds an `EframeHost` and calls these.
-- [ ] Define `DesktopHost` (in `gscore-app`, public because `gscore-gtk` implements it):
+- [x] Define `DesktopHost` (in `gscore-app`, public because `gscore-gtk` implements it):
       - `fn native_window_id(&self) -> Option<u64>`;
       - `fn show_file_dialogs(&mut self, tasks: &mut Tasks)` (make the needed `Tasks` method
         public or add a narrow wrapper);
       - optionally `fn video_player(&mut self) -> Option<&mut dyn VideoPlayer>`.
       `EframeHost` implements it with `eframe::Frame`; the GTK host with its window.
-- [ ] Move the native window handle detection into the host (the app keeps the `u64`).
+- [x] Move the native window handle detection into the host (the app keeps the `u64`).
 - [ ] Define a public `VideoPlayer` trait + `VideoStatus` in `gscore-app`; move the wasm player
       behind it. `VideoView` holds `Option<Box<dyn VideoPlayer>>`; `set_video_player` is called
       by the host at startup. The eframe fallback on Linux sets none; the browser sets its
       player; GTK sets the WebKit player.
-- [ ] Extract startup from `main.rs` into `gscore-app` so both the eframe binary and the GTK
+      **Status:** not yet; phase 4 adds it with the WebKit player.
+- [x] Extract startup from `main.rs` into `gscore-app` so both the eframe binary and the GTK
       library can use it:
       - `startup::parse_command_line` (moved `CommandLine` and its tests);
       - `startup::Startup` (`new`, `settings`, `build(ctx)`): settings, keymap, recovery,
@@ -329,14 +337,29 @@ does not depend on eframe's window.
       `gscore-app` (default on) so `gscore-gtk` can depend on `gscore-app` without winit/wgpu.
       This needs `about.rs`'s `eframe::icon_data` replaced (a tiny PNG decoder or no icon in the
       GTK build). Do this only after the GTK path works; not required for correctness.
-- [ ] Keep `cargo xtask web` working (`web.rs` uses `eframe::WebRunner`, `cc.egui_ctx`).
-- [ ] Add a fake `DesktopHost` in tests to exercise `frame` without eframe; keep the kittest
+      **Status:** not done; optional.
+- [x] Keep `cargo xtask web` working (`web.rs` uses `eframe::WebRunner`, `cc.egui_ctx`).
+- [x] Add a fake `DesktopHost` in tests to exercise `frame` without eframe; keep the kittest
       snapshots using the eframe adapter.
 
-**Phase 2 acceptance:** all existing tests and snapshots unchanged; the eframe app behaves
-exactly as before; `cargo xtask ci` green.
+**Phase 2 acceptance (2026-12-05):** 397 lib tests pass; only the branch's two pre-existing
+snapshot mismatches remain. The eframe app behaves as before; clippy, the wasm check and
+`cargo xtask layers` are green.
+
+### Cross-cutting: command lines (clap)
+
+- [x] The app (`guitarscore [FILE] [--control …]`) uses clap: `startup::CliArgs`,
+      `parse_command_line_or_exit` (commit 9ac7e29f).
+- [x] `gscore-cli` already used clap.
+- [x] `cargo xtask` uses clap on branch `m27-xtask-clap` (fully clap: layers, ci, bench,
+      corpus, mac-app, web; `tones` passes through to its own parser).
+- [ ] `tone_tool` and `examples/snapshot.rs` use clap on branch `m27-clap-tools` (in progress).
 
 ### Phase 3 — `gscore-gtk`: window, rendering and input
+
+**Status: in progress on branch `m27-gtk-crate` (subagent, unmerged).** Phase 3 builds the
+GTK crate, loader, GTK window, egui GLArea, input translation and window commands; WebKit is
+phase 4.
 
 #### 3a. Crate and loading
 
@@ -511,7 +534,7 @@ save/reopen keeps everything, and a share link plays without the recording.
         debug one).
 - [ ] Windows/macOS jobs: no GTK dependency; clippy still builds the empty Linux-only crate.
       Video on those platforms stays postponed.
-- [ ] `README.md`/`docs/development.md`: build and runtime packages, the H.264 `gst-libav`
+- [x] `README.md`/`docs/development.md`: build and runtime packages, the H.264 `gst-libav`
       note, `GDK_BACKEND=x11`, and `GSCORE_NO_GTK=1`.
 - [ ] `THIRD_PARTY.md`: `gtk4`/`webkit6`/`gdk4` crates (MIT), the copied `gtk-egui-area`
       template (MIT, ilya-zlobintsev), and system GTK/WebKit (LGPL, dynamically linked, not

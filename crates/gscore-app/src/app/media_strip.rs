@@ -331,10 +331,14 @@ impl GuitarScoreApp {
                 }
                 None => String::new(),
             };
-            ui.label(egui::RichText::new(name).strong()).on_hover_text(
-                "The recording the song plays along with (File › Play Along › Unlink the \
-                     Recording takes it away)",
-            );
+            ui.label(egui::RichText::new(name).strong())
+                .on_hover_text(if state.video.is_some() {
+                    "The recording and the linked video the song plays along with (File › Play \
+                     Along unlinks either)"
+                } else {
+                    "The recording the song plays along with (File › Play Along › Unlink the \
+                     Recording takes it away)"
+                });
             if state.video.is_some() {
                 if icons::toggle_button(
                     ui,
