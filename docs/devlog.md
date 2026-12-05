@@ -9824,3 +9824,14 @@ the bubble-phase `EventControllerMotion` never received motion during a button p
 markers, sliders and panel borders only reacted to clicks. The motion controller is now in
 the capture phase, before the gesture can stop the event. Release still comes from the click
 gesture. `xtask gtk --headless --keys` and the headless shot remain green.
+
+## 2026-12-05 — Why sync markers would not drag
+
+The drag hit test took only a pointer within 6 points of a marker's **line**, but the
+visible target is the flag label that extends to its right. Clicking the number was always
+more than 6 points from the line, so nothing happened, while panel borders and buttons
+(large targets) worked. The top 20 points now accept the whole flag (`line - 6` to
+`flag + 44`); below that the thin line keeps its 6-point grab. Regression test:
+`a_marker_drags_in_a_tall_strip_with_the_owner_layout` (164-point strip, 1280x800, press on
+the flag's label). The GTK motion and key fixes from earlier remain; the pointer controller
+refactor was dropped in favour of the smaller capture-phase fix.
