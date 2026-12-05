@@ -80,8 +80,10 @@ pub(super) struct StripView {
     drag: Option<Drag>,
     /// A rejected move was logged for the current drag (the debug log).
     drag_rejected: bool,
-    /// The volume while its slider is dragged (written to the song on release).
+    /// The volume while its knob is dragged (written to the song on release).
     pub(super) volume: Option<f32>,
+    /// The little volume/mute panel is shown (the speaker beside the file name toggles it).
+    pub(super) show_volume: bool,
     /// Where the context menu was opened, in recording microseconds, and the marker there.
     menu: Option<(i64, Option<usize>)>,
     /// How far the waveform is scrolled, and where to scroll it next frame (zooming keeps
@@ -447,7 +449,7 @@ impl GuitarScoreApp {
     /// back over it on the frame it changes.
     pub(super) fn sync_strip_border(&mut self, ui: &mut egui::Ui) -> bool {
         let height = self.panel_sizes.strip.unwrap_or(STRIP_HEIGHT);
-        let grip = ui.allocate_response(vec2(ui.available_width(), 6.0), Sense::drag());
+        let grip = ui.allocate_response(vec2(ui.available_width(), 4.0), Sense::drag());
         grip.widget_info(|| {
             egui::WidgetInfo::labeled(egui::Role::Splitter, true, "Resize the sync strip")
         });
@@ -585,70 +587,6 @@ impl GuitarScoreApp {
             .clicked()
             {
                 actions.push(Action::UnlinkRecording);
-            }
-            let name = match &state.source {
-                Some(MediaSource::Local { path, name }) => {
-                    (if name.is_empty() { path } else { name }).clone()
-                }
-                Some(MediaSource::Embedded { name }) => {
-                    format!("{name} (the file's backing track)")
-                }
-                None => String::new(),
-            };
-            ui.label(egui::RichText::new(name).strong())
-                .on_hover_text(if state.video.is_some() {
-                    "The recording and the linked video the song plays along with (File › Sync \
-                     Audio unlinks either)"
-                } else {
-                    "The recording the song plays along with (File › Sync Audio › Unlink \
-                     Audio takes it away)"
-                });
-            // Link or change the YouTube video (needs a player), then pin it where it is
-            // now to the recording's current position.
-            let video_available = self.video.available();
-            ui.add_enabled_ui(video_available, |ui| {
-                if icons::toolbar_button(
-                    ui,
-                    Icon::Video,
-                    "Link YouTube video",
-                    "Link a YouTube video to the song (or change its link)",
-                )
-                .on_disabled_hover_text(
-                    "This build has no video player (GTK 4 + WebKitGTK 6.0 on Linux)",
-                )
-                .clicked()
-                {
-                    self.ask_for_video();
-                }
-            });
-            ui.add_enabled_ui(state.video.is_some(), |ui| {
-                if icons::toolbar_button(
-                    ui,
-                    Icon::Pin,
-                    "Sync the video here",
-                    "Put the video's current frame at the recording's current position, as one \
-                     offset (one undo step); the rest follows from that",
-                )
-                .on_disabled_hover_text("Link a YouTube video first")
-                .clicked()
-                {
-                    actions.push(match now {
-                        Some(now) => Action::PinVideoAt(now),
-                        None => Action::PinVideo,
-                    });
-                }
-            });
-            if state.video.is_some()
-                && icons::toggle_button(
-                    ui,
-                    Icon::Eye,
-                    "Show the video",
-                    "Show or hide the video's window (it can be moved and resized)",
-                    !self.video.hidden,
-                )
-                .clicked()
-            {
-                actions.push(Action::ToggleVideo);
             }
             if sync_mode
                 && icons::toolbar_button(
@@ -812,6 +750,52 @@ impl GuitarScoreApp {
                 }));
             }
             ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                // The YouTube controls sit at the right end of the icon line.
+                let video_available = self.video.available();
+                ui.add_enabled_ui(video_available, |ui| {
+                    if icons::toolbar_button(
+                        ui,
+                        Icon::Video,
+                        "Link YouTube video",
+                        "Link a YouTube video to the song (or change its link)",
+                    )
+                    .on_disabled_hover_text(
+                        "This build has no video player (GTK 4 + WebKitGTK 6.0 on Linux)",
+                    )
+                    .clicked()
+                    {
+                        self.ask_for_video();
+                    }
+                });
+                ui.add_enabled_ui(state.video.is_some(), |ui| {
+                    if icons::toolbar_button(
+                        ui,
+                        Icon::Pin,
+                        "Sync the video here",
+                        "Put the video's current frame at the recording's current position, as \
+                         one offset (one undo step); the rest follows from that",
+                    )
+                    .on_disabled_hover_text("Link a YouTube video first")
+                    .clicked()
+                    {
+                        actions.push(match now {
+                            Some(now) => Action::PinVideoAt(now),
+                            None => Action::PinVideo,
+                        });
+                    }
+                });
+                if state.video.is_some()
+                    && icons::toggle_button(
+                        ui,
+                        Icon::Eye,
+                        "Show the video",
+                        "Show or hide the video's window (it can be moved and resized)",
+                        !self.video.hidden,
+                    )
+                    .clicked()
+                {
+                    actions.push(Action::ToggleVideo);
+                }
                 let length = self.loaded_recording().map(|r| r.duration_micros() as i64);
                 if let (Some(now), Some(length)) = (now, length) {
                     let elapsed = strip_time(now.min(length));
@@ -1512,22 +1496,75 @@ impl GuitarScoreApp {
             }
         }
 
-        // The recording's level as a small knob in the waveform's bottom-left corner, with
-        // the mute beside it, instead of a wide slider in the controls row.
+        // The file name and a speaker at the waveform's bottom-left. The speaker toggles a
+        // small volume/mute panel above them, so the waveform stays clear while syncing.
         let heard = if sync_mode {
             Heard::Recording
         } else {
             state.heard()
         };
-        if self.loaded_recording().is_some() {
-            let area = ui.max_rect();
-            let box_rect = Rect::from_min_size(
-                pos2(area.left() + 4.0, area.bottom() - SCROLL_BAR_ROOM - 52.0),
-                vec2(108.0, 46.0),
-            );
+        let name = source_label(&state);
+        let area = ui.max_rect();
+        let row = Rect::from_min_size(
+            pos2(area.left() + 8.0, area.bottom() - SCROLL_BAR_ROOM - 18.0),
+            vec2(area.width() - 16.0, 16.0),
+        );
+        let speaker_rect =
+            Rect::from_center_size(pos2(row.left() + 8.0, row.center().y), vec2(18.0, 18.0));
+        let speaker = ui.interact(
+            speaker_rect,
+            ui.scope_id().with("media_speaker"),
+            Sense::click(),
+        );
+        if speaker.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        let speaker_color = if self.recording.view.show_volume {
+            tokens.accent
+        } else {
+            tokens.text_weak
+        };
+        icons::paint(
+            ui.painter(),
+            speaker_rect.shrink(1.0),
+            speaker_color,
+            Icon::Volume,
+        );
+        ui.ctx().accesskit_node_builder(speaker.id, |node| {
+            node.set_label(if self.recording.view.show_volume {
+                "Hide the volume and mute"
+            } else {
+                "Show the volume and mute"
+            });
+            node.set_role(egui::Role::Button);
+        });
+        if speaker.clicked() {
+            self.recording.view.show_volume = !self.recording.view.show_volume;
+        }
+        let name_rect = Rect::from_min_max(
+            pos2(speaker_rect.right() + 5.0, row.top()),
+            pos2(row.right(), row.bottom()),
+        );
+        let name_painter = ui.painter().with_clip_rect(name_rect);
+        name_painter.text(
+            pos2(name_rect.left(), row.center().y),
+            Align2::LEFT_CENTER,
+            name.clone(),
+            FontId::proportional(10.5),
+            tokens.text_weak,
+        );
+        ui.interact(name_rect, ui.scope_id().with("media_name"), Sense::hover())
+            .on_hover_text(if name.is_empty() {
+                "The recording's file"
+            } else {
+                name.as_str()
+            });
+
+        if self.recording.view.show_volume && self.loaded_recording().is_some() {
+            let box_rect =
+                Rect::from_min_size(pos2(row.left(), row.top() - 46.0), vec2(92.0, 40.0));
             // A solid box above the waveform, so the markers and playhead neither cover
-            // the knob and mute nor take their clicks. The shield is registered after the
-            // waveform and before the knob and mute; those two then sit on top of it.
+            // the knob and mute nor take their clicks.
             ui.painter().rect_filled(box_rect, 4.0, tokens.panel);
             ui.painter().rect_stroke(
                 box_rect,
@@ -1541,8 +1578,8 @@ impl GuitarScoreApp {
                 Sense::click_and_drag(),
             );
             let knob_rect = Rect::from_min_size(
-                pos2(box_rect.left() + 6.0, box_rect.top() + 5.0),
-                vec2(26.0, 26.0),
+                pos2(box_rect.left() + 5.0, box_rect.top() + 4.0),
+                vec2(22.0, 22.0),
             );
             let volume = (self.recording.view.volume.unwrap_or(state.volume) * 127.0)
                 .round()
@@ -1580,8 +1617,8 @@ impl GuitarScoreApp {
                 self.recording.view.volume = None;
             }
             let mute_rect = Rect::from_min_size(
-                pos2(knob_rect.right() + 4.0, knob_rect.center().y - 9.0),
-                vec2(22.0, 18.0),
+                pos2(knob_rect.right() + 4.0, knob_rect.center().y - 8.0),
+                vec2(20.0, 16.0),
             );
             let mute = ui
                 .put(mute_rect, style::mute_button(state.muted))
@@ -1600,7 +1637,7 @@ impl GuitarScoreApp {
                 }));
             }
             ui.painter().text(
-                pos2(box_rect.left() + 6.0, box_rect.bottom() - 7.0),
+                pos2(box_rect.left() + 5.0, box_rect.bottom() - 7.0),
                 Align2::LEFT_CENTER,
                 mixer::db_text(volume, mixer::TRACK_UNITY),
                 FontId::monospace(9.5),
@@ -1969,6 +2006,22 @@ fn marker_color(auto: bool) -> Color32 {
 
 /// A time as the playback player writes it (`MM:SS`), with a minus before the recording's
 /// start.
+/// The linked recording as shown in the strip: its full path when it has one, else its
+/// name (the waveform clips it; the tooltip has it all).
+fn source_label(state: &MediaState) -> String {
+    match &state.source {
+        Some(MediaSource::Local { path, name }) => {
+            if path.is_empty() {
+                name.clone()
+            } else {
+                path.clone()
+            }
+        }
+        Some(MediaSource::Embedded { name }) => name.clone(),
+        None => String::new(),
+    }
+}
+
 fn strip_time(micros: i64) -> String {
     let sign = if micros < 0 { "-" } else { "" };
     format!("{sign}{}", super::toolbar::time_text(micros.unsigned_abs()))

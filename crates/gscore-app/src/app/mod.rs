@@ -1123,7 +1123,7 @@ impl GuitarScoreApp {
                         .inner_margin(egui::Margin {
                             left: 8,
                             right: 8,
-                            top: 2,
+                            top: 0,
                             bottom: 4,
                         })
                         .show(ui, |ui| self.media_strip(ui));

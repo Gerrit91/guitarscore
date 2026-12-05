@@ -129,6 +129,8 @@ pub(crate) enum Icon {
     Video,
     /// A pushpin: put the video's current frame at a place in the recording.
     Pin,
+    /// A loudspeaker: show or hide the recording's volume and mute.
+    Volume,
     /// Sync the bars to the recording by ear (bar markers dropped onto a waveform).
     AutoSync,
     /// The app's messages (a bell).
@@ -1319,6 +1321,35 @@ pub(crate) fn paint(painter: &Painter, rect: Rect, color: Color32, icon: Icon) {
                 color,
                 Stroke::NONE,
             ));
+        }
+        Icon::Volume => {
+            // A small speaker with two sound arcs.
+            let body = Rect::from_center_size(
+                center + vec2(-size * 0.22, 0.0),
+                vec2(size * 0.18, size * 0.24),
+            );
+            painter.rect_filled(body, 1.0, color);
+            painter.add(Shape::convex_polygon(
+                vec![
+                    body.right_top(),
+                    center + vec2(size * 0.08, -size * 0.24),
+                    center + vec2(size * 0.08, size * 0.24),
+                    body.right_bottom(),
+                ],
+                color,
+                Stroke::NONE,
+            ));
+            for radius in [size * 0.18, size * 0.3] {
+                let points: Vec<Pos2> = (0..=8)
+                    .map(|step| {
+                        let angle = -0.7 + 1.4 * step as f32 / 8.0;
+                        center
+                            + vec2(size * 0.12, 0.0)
+                            + vec2(radius * angle.cos(), radius * angle.sin())
+                    })
+                    .collect();
+                painter.add(Shape::line(points, stroke));
+            }
         }
         Icon::Pin => {
             // A round head with a needle; the pin leans a little.
