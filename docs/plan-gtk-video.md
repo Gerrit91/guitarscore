@@ -350,7 +350,9 @@ snapshot mismatches remain. The eframe app behaves as before; clippy, the wasm c
 - [x] `gscore-cli` already used clap.
 - [x] `cargo xtask` uses clap (merged 05409669; fully clap: layers, ci, bench, corpus,
       mac-app, web; `tones` passes through to its own parser).
-- [ ] `tone_tool` and `examples/snapshot.rs` use clap on branch `m27-clap-tools` (in progress).
+- [x] `tone_tool` (cargo xtask tones) and `examples/snapshot.rs` use clap (merged
+      1c91de1a). The only remaining hand check is the hidden plugin-host flag in
+      `main.rs`, which is not a user command line.
 
 ### Phase 3 — `gscore-gtk`: window, rendering and input
 
