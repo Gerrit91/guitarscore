@@ -1172,6 +1172,63 @@ fn the_rest_tile_enters_a_rest_of_the_chosen_length_in_an_empty_bar() {
 }
 
 #[test]
+fn the_rest_tile_respects_a_beat_selection_and_keeps_the_bar_length() {
+    let mut harness = app_with(&testdata("basic/note_lengths.gp"));
+    let cursor = harness.state().document().unwrap().editor().cursor();
+    let measure = {
+        let song = harness.state().document().unwrap().song();
+        (0..song.measure_count())
+            .find(|index| {
+                song.staff(cursor.track, cursor.staff)
+                    .and_then(|staff| staff.measure(MeasureIndex::new(*index)))
+                    .and_then(|measure| measure.voice(cursor.voice))
+                    .is_some_and(|voice| voice.beats().len() >= 2)
+            })
+            .expect("a bar with two beats")
+    };
+    let measure = MeasureIndex::new(measure);
+    let before = {
+        let song = harness.state().document().unwrap().song();
+        song.staff(cursor.track, cursor.staff)
+            .and_then(|staff| staff.measure(measure))
+            .and_then(|measure| measure.voice(cursor.voice))
+            .map_or(0, |voice| voice.beats().len())
+    };
+    let selection = gscore_edit::Selection::Beats {
+        track: cursor.track,
+        staff: cursor.staff,
+        voice: cursor.voice,
+        anchor: gscore_edit::BeatSpot {
+            measure,
+            beat: BeatIndex::new(0),
+        },
+        focus: gscore_edit::BeatSpot {
+            measure,
+            beat: BeatIndex::new(1),
+        },
+    };
+    harness
+        .state_mut()
+        .document_mut()
+        .unwrap()
+        .editor_mut()
+        .set_selection(Some(selection));
+    harness.run();
+    harness.get_by_label("Rest").click();
+    harness.run();
+    let song = harness.state().document().unwrap().song();
+    let voice = song
+        .staff(cursor.track, cursor.staff)
+        .and_then(|staff| staff.measure(measure))
+        .and_then(|measure| measure.voice(cursor.voice))
+        .expect("the selected voice");
+    let beats: Vec<_> = voice.beats().collect();
+    assert_eq!(beats.len(), before, "no rest was added at the end");
+    assert_eq!(beats[0].kind(), gscore_model::BeatKind::Rest);
+    assert_eq!(beats[1].kind(), gscore_model::BeatKind::Rest);
+}
+
+#[test]
 fn a_second_click_on_the_rest_tile_brings_the_notes_back() {
     let mut harness = app_with(&testdata("basic/note_lengths.gp"));
     let at = harness
