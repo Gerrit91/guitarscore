@@ -8,9 +8,11 @@ repository.workspace = true
 publish = false
 description = "Project tasks for GuitarScore (run as `cargo xtask <task>`)"
 
-# Deliberately dependency-free apart from the one craft-libs library below: the tasks shell
-# out to `cargo` and `rustc`.
+# Otherwise dependency-light: the tasks shell out to `cargo` and `rustc`. clap only parses
+# the command line, as `gscore-cli` does (same version); the craft-libs library is below.
 [dependencies]
+# The command line: tasks, options and help (derive).
+clap = { version = "4.6.7", features = ["derive"] }
 # SHA-256 for the downloaded SoundFont (`fetch::sha256_hex`), instead of our own 173 lines
 # (M26). The `fetch` feature brings the fetch stack (tar, flate2, sha2); it is a build tool,
 # so none of it ships. Maintainer approval 2026-12-03; the craft-libs commit the other
