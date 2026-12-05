@@ -18,6 +18,7 @@ use gscore_session::FoundSession;
 
 use super::GuitarScoreApp;
 use super::alert::{AlertIcon, Answer, Reply, alert};
+use super::messages::MessageAction;
 use super::tab::{Tab, TabId};
 use crate::document::Document;
 use crate::settings::{FilePosition, same_file};
@@ -617,6 +618,32 @@ impl GuitarScoreApp {
         self.closing_window = false;
     }
 
+    /// Offers a video link the just-opened song carries in the notifications. The song is
+    /// usable without it (and this build may have no player yet), so it is information
+    /// with a button that shows the video, not a failure.
+    fn offer_linked_video(&mut self, path: &Path) {
+        let video = self.tabs.last().and_then(|tab| {
+            super::media::MediaState::of_song(tab.document.song())
+                .and_then(|state| state.video)
+                .map(|video| (tab.id, video))
+        });
+        let Some((tab, video)) = video else {
+            return;
+        };
+        let name = path.file_name().map_or_else(
+            || "The song".to_owned(),
+            |name| name.to_string_lossy().into_owned(),
+        );
+        self.inform_with(
+            format!(
+                "{name} links a YouTube video (https://youtu.be/{}). It can be shown beside \
+                 the score.",
+                video.video
+            ),
+            MessageAction::ShowVideo(tab),
+        );
+    }
+
     /// Handles finished background jobs.
     pub(super) fn handle_events(&mut self, ctx: &egui::Context) {
         let was_opening = self.tasks.open_progress().is_some();
@@ -653,6 +680,7 @@ impl GuitarScoreApp {
                         if let Some(tab) = self.tabs.last_mut() {
                             tab.disk = opened.disk;
                         }
+                        self.offer_linked_video(&recent);
                         // Back to where the file was left last time (its cursor and
                         // selection), if the settings remember it.
                         self.restore_position(&recent);
@@ -1234,6 +1262,73 @@ mod tests {
         assert!(as_written(song(video)).media_state().is_some());
         let recording = r#"{"source":{"kind":"local","path":"/x/take.wav","name":"take.wav"}}"#;
         assert!(as_written(song(recording)).media_state().is_some());
+    }
+
+    #[test]
+    fn opening_a_song_with_a_video_link_offers_to_show_it() {
+        use super::super::media::{MediaState, VideoLink};
+
+        let mut app = app_with_song("song.gp", 2);
+        let state = MediaState {
+            video: Some(VideoLink {
+                video: "aB3_dE5-gH7".to_owned(),
+                offset_micros: 0,
+            }),
+            ..MediaState::default()
+        };
+        app.apply_command(
+            gscore_edit::Command::SetSongMedia {
+                state: Some(state.to_json()),
+            },
+            false,
+        );
+        let tab = app.tabs.first().expect("a tab").id;
+        app.offer_linked_video(Path::new("Band Song.gp"));
+        let latest = app.inbox.latest().expect("a notification");
+        assert!(latest.text.contains("Band Song.gp"), "{}", latest.text);
+        assert!(
+            latest.text.contains("youtu.be/aB3_dE5-gH7"),
+            "{}",
+            latest.text
+        );
+        assert_eq!(latest.action, Some(MessageAction::ShowVideo(tab)));
+    }
+
+    #[test]
+    fn a_recording_path_and_video_link_survive_a_save_and_open() {
+        use super::super::media::{MediaPoint, MediaSource, MediaState, VideoLink};
+
+        let mut app = app_with_song("song.gp", 4);
+        let state = MediaState {
+            source: Some(MediaSource::Local {
+                path: "/music/take.wav".to_owned(),
+                name: "take.wav".to_owned(),
+            }),
+            video: Some(VideoLink {
+                video: "aB3_dE5-gH7".to_owned(),
+                offset_micros: -1_500_000,
+            }),
+            points: vec![MediaPoint {
+                measure: 0,
+                beat: 0,
+                occurrence: 0,
+                media_micros: 500_000,
+                auto: false,
+            }],
+            ..MediaState::default()
+        };
+        app.apply_command(
+            gscore_edit::Command::SetSongMedia {
+                state: Some(state.to_json()),
+            },
+            false,
+        );
+        let tab = app.tabs.first().expect("a tab");
+        let song = app.song_with_state(tab);
+        let bytes = gscore_io::export_to_bytes(&song, gscore_io::FileFormat::Gp).expect("save");
+        let imported = gscore_io::import_guitar_pro_from_bytes(&bytes).expect("open");
+        let opened = as_written(imported.song);
+        assert_eq!(MediaState::of_song(&opened), Some(state));
     }
 
     #[test]

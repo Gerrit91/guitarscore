@@ -32,6 +32,9 @@ pub(super) struct RecordingLink {
     pub(super) syncing: Option<Arc<AtomicBool>>,
     /// Why the wanted file could not be read (shown in the sync strip).
     pub(super) error: Option<String>,
+    /// The linked local file was not on disk when the song was last looked at (the song
+    /// came from another machine, or the file moved); the strip names its path.
+    pub(super) missing: bool,
     /// The sync strip's own state.
     pub(super) view: super::media_strip::StripView,
 }
@@ -71,15 +74,27 @@ impl GuitarScoreApp {
         );
     }
 
-    /// Takes the recording and its sync points away from the open song (one undo step).
+    /// Takes the recording away from the open song (one undo step). Its sync points and a
+    /// linked video stay (a share link may carry them; relinking the file brings the
+    /// recording back), and `None` is written only when nothing is left.
     pub(super) fn unlink_recording(&mut self) {
-        let linked = self
-            .tabs
-            .get(self.active)
-            .is_some_and(|tab| tab.document.song().media_state().is_some());
-        if linked {
-            self.apply_command(Command::SetSongMedia { state: None }, false);
+        let Some(tab) = self.tabs.get(self.active) else {
+            return;
+        };
+        let Some(mut state) = MediaState::of_song(tab.document.song()) else {
+            return;
+        };
+        if state.source.is_none() {
+            return;
         }
+        state.source = None;
+        let keep = state.video.is_some() || !state.points.is_empty();
+        self.apply_command(
+            Command::SetSongMedia {
+                state: keep.then(|| state.to_json()),
+            },
+            false,
+        );
     }
 
     /// Whether the open song links a recording.
@@ -123,11 +138,11 @@ impl GuitarScoreApp {
         }
         self.recording.synced = key;
         let sync_mode = self.recording.view.sync_mode == key.map(|(id, _)| id);
-        let state = self
+        let media = self
             .tabs
             .get(self.active)
-            .and_then(|tab| MediaState::of_song(tab.document.song()))
-            .filter(|state| state.enabled);
+            .and_then(|tab| MediaState::of_song(tab.document.song()));
+        let state = media.clone().filter(|state| state.enabled);
         // A file is known by its path; a song's own backing track (a Guitar Pro 8 file's)
         // by the song's file and the asset's name (its bytes are read from the song). A
         // linked file is never copied into the song: one that is not there (the song on
@@ -162,7 +177,9 @@ impl GuitarScoreApp {
                 .map(|(_, extension)| extension.to_owned());
             Some((audio.bytes.to_vec(), extension))
         });
-        let gain = state.as_ref().map_or(1.0, |state| state.volume);
+        let gain = state
+            .as_ref()
+            .map_or(1.0, |state| if state.muted { 0.0 } else { state.volume });
         self.playback.set_media_gain(gain);
         // One source is heard at a time. A video that this build cannot play falls back to
         // the recording (or the song), so a song with a kept video link is never silent.
@@ -179,6 +196,18 @@ impl GuitarScoreApp {
             heard = Heard::Recording;
         }
         self.playback.set_heard(heard);
+        // Checked once per revision, not per frame: the strip names the path until the
+        // file is found again (Find the File… links it and starts a decode).
+        #[cfg(not(target_arch = "wasm32"))]
+        let missing = media.as_ref().is_some_and(|state| match &state.source {
+            Some(MediaSource::Local { path, .. }) if !path.is_empty() => {
+                !std::path::Path::new(path).exists()
+            }
+            _ => false,
+        });
+        #[cfg(target_arch = "wasm32")]
+        let missing = false;
+        self.recording.missing = missing;
         if wanted == self.recording.path {
             return;
         }

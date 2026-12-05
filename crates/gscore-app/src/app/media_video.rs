@@ -16,6 +16,7 @@ use gscore_edit::Command;
 use super::GuitarScoreApp;
 use super::media::{AudioSource, Heard, MediaState, VideoLink, offset_for_pin};
 use super::style;
+use super::tab::TabId;
 
 /// The Video window's first size (its picture, 16:9, under the title bar).
 const FIRST_SIZE: Vec2 = vec2(480.0, 270.0);
@@ -109,6 +110,36 @@ impl GuitarScoreApp {
             .get(self.active)
             .and_then(|tab| MediaState::of_song(tab.document.song()))
             .is_some_and(|state| state.video.is_some())
+    }
+
+    /// Shows `tab`'s linked video (the notification's button): switches to it if another
+    /// song is active, turns play along on if it was off (so the Video window is drawn),
+    /// and un-hides a window the user closed.
+    pub(super) fn show_linked_video(&mut self, tab: TabId) {
+        let Some(index) = self.tabs.iter().position(|open| open.id == tab) else {
+            return;
+        };
+        let Some(mut state) = self
+            .tabs
+            .get(index)
+            .and_then(|open| MediaState::of_song(open.document.song()))
+        else {
+            return;
+        };
+        if state.video.is_none() {
+            return;
+        }
+        self.switch_tab(index);
+        self.video.hidden = false;
+        if !state.enabled {
+            state.enabled = true;
+            self.apply_command(
+                Command::SetSongMedia {
+                    state: Some(state.to_json()),
+                },
+                false,
+            );
+        }
     }
 
     /// Opens the dialog that asks for the video's link (the browser version's File menu).
@@ -525,7 +556,7 @@ mod follow {
                 state.heard()
             };
             self.playback.set_heard(heard);
-            let volume = if heard == Heard::Video {
+            let volume = if heard == Heard::Video && !state.muted {
                 f64::from(state.volume) * 100.0
             } else {
                 0.0

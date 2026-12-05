@@ -174,6 +174,10 @@ pub(crate) struct MediaState {
     pub enabled: bool,
     /// The recording's (or video's) level, 0 to 1.
     pub volume: f32,
+    /// The recording and the video are silent (the song's own tracks are unaffected); the
+    /// level stays where it is, so unmuting restores it.
+    #[serde(rename = "mute", default, skip_serializing_if = "is_false")]
+    pub muted: bool,
     /// The band kept to a click: Sync Automatically spaces the bars between those placed
     /// by hand by the written tempo, instead of where the music puts them.
     #[serde(skip_serializing_if = "is_false")]
@@ -190,7 +194,11 @@ struct RawMediaState {
     source: Option<MediaSource>,
     video: Option<VideoLink>,
     hear: Option<AudioSource>,
+    /// The old "hear the song" switch (`muted` in old payloads).
     muted: Option<bool>,
+    /// The recording and video are silent, the level kept for unmuting.
+    #[serde(default)]
+    mute: bool,
     enabled: bool,
     volume: f32,
     steady: bool,
@@ -204,6 +212,7 @@ impl Default for RawMediaState {
             video: None,
             hear: None,
             muted: None,
+            mute: false,
             enabled: true,
             volume: 1.0,
             steady: false,
@@ -226,6 +235,7 @@ impl From<RawMediaState> for MediaState {
             hear,
             enabled: raw.enabled,
             volume: raw.volume,
+            muted: raw.mute,
             steady: raw.steady,
             points: raw.points,
         }
@@ -240,6 +250,7 @@ impl Default for MediaState {
             hear: AudioSource::Auto,
             enabled: true,
             volume: 1.0,
+            muted: false,
             steady: false,
             points: Vec::new(),
         }
@@ -509,6 +520,8 @@ mod tests {
             .expect("a state");
         assert_eq!(song.hear, AudioSource::Song);
         assert_eq!(song.heard(), Heard::Song);
+        // The old key is not the new mute (which serializes as `mute`).
+        assert!(!song.muted);
         let state = MediaState::from_json(r#"{"muted":false}"#).expect("a state");
         assert_eq!(state.hear, AudioSource::Auto);
         assert_eq!(state.heard(), Heard::Song);
@@ -622,6 +635,7 @@ mod tests {
             hear: AudioSource::Video,
             enabled: true,
             volume: 0.5,
+            muted: true,
             steady: true,
             points: vec![
                 point(0, 0, 1_500_000),

@@ -13,6 +13,7 @@ use egui::{Align, Color32, Layout, Rect, RichText, Sense, Stroke, pos2, vec2};
 use super::GuitarScoreApp;
 use super::icons::{self, Icon};
 use super::style;
+use super::tab::TabId;
 use super::tiles;
 use crate::Instant;
 
@@ -50,6 +51,8 @@ pub(super) struct Message {
 pub(super) enum MessageAction {
     /// Shows the newer release found by the daily check (its notes and download).
     ShowUpdate,
+    /// Shows tab `TabId`'s linked YouTube video (turning play along on if it is off).
+    ShowVideo(TabId),
     /// Reloads the page into the new build waiting in the browser (only made there).
     #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     Reload,
@@ -59,6 +62,7 @@ impl MessageAction {
     fn label(self) -> &'static str {
         match self {
             Self::ShowUpdate => "Show",
+            Self::ShowVideo(_) => "Show",
             Self::Reload => "Reload",
         }
     }
@@ -334,6 +338,7 @@ impl GuitarScoreApp {
                 self.inbox.close();
                 match action {
                     MessageAction::ShowUpdate => self.show_waiting_update(),
+                    MessageAction::ShowVideo(tab) => self.show_linked_video(tab),
                     #[cfg(target_arch = "wasm32")]
                     MessageAction::Reload => crate::web::take_update(),
                     #[cfg(not(target_arch = "wasm32"))]
