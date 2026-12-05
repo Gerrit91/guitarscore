@@ -9794,3 +9794,25 @@ still read, played and written back as it was.
   with a local page. The hidden WebView deliberately stops polling; audio keeps playing for
   a page that is hidden but heard. Wayland/X11 focus details and IME inside the web view are
   the owner's to try.
+
+## 2026-12-05 — GTK keys and the stale host library
+
+- **Keys.** `GtkEventControllerKey` filters every key through its IM context *before* it
+  emits `key-pressed`, and returns without the signal when the IM handles the key. Space,
+  letters and digits were therefore swallowed (arrows passed). The IM is now fed by a
+  capture-phase `EventControllerLegacy`; the key controller has no IM context, so it reports
+  every key, and the IM's committed text is carried to the key handler and pushed directly
+  after the `Key` event (the keymap reads the pair). IME preedit/commit still work.
+  `cargo xtask gtk --headless --keys -- FILE` emits the same `key-pressed` signal a real
+  Space produces, reads the run log, and fails if the handler never saw it. The headless run
+  with `note_lengths.gp` reached `play_pause` (ALSA then reported no device).
+- **Stale host.** The debug `libgscore_gtk.so` was from 14:58 while the binary was 15:43: a
+  cdylib embeds its own copy of `gscore-app`, so every recent fix disappeared. The host now
+  exports its build version and the loader refuses a library from another commit (or one
+  too old to report it), logs why and falls back to eframe. `cargo gui` builds both; the
+  debug and release pairs were rebuilt.
+- **Phase 4** (WebKitGTK video) is merged from its worktree: `VideoPlayer`/`VideoStatus`, the
+  WebKit view over the egui Video window, the desktop link menu, `webkit6` and the docs.
+  Checks: app lib 407 passed (the two known snapshots), `test_media_strip` 13 passed (its
+  snapshot awaiting approval), GTK/loader tests, clippy, `cargo xtask layers`, the wasm app
+  check, and the headless key check are green.
