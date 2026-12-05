@@ -158,6 +158,8 @@ pub(super) enum Action {
     /// Puts the video where it is now at the recording's current time (one offset, one
     /// undo step).
     PinVideo,
+    /// Puts the video where it is now at the recording time clicked on the waveform.
+    PinVideoAt(i64),
     /// Turns the alternative sync mode on or off.
     ToggleSyncMode,
     /// Seeks the audio cursor (sync mode only), without moving the score cursor.
@@ -273,7 +275,7 @@ impl GuitarScoreApp {
     }
 
     /// The strip when the song has no recording yet: the waveform's place says so and a
-    /// click (or the button) opens the same recording picker as File › Play Along.
+    /// click (or the button) opens the same recording picker as File › Sync Audio › Link Audio.
     fn no_audio_strip(&mut self, ui: &mut egui::Ui) {
         let tokens = style::tokens(ui);
         let rect = ui.available_rect_before_wrap();
@@ -572,6 +574,18 @@ impl GuitarScoreApp {
                     ..state.clone()
                 }));
             }
+            // The trash removes the recording and its sync points, after asking.
+            if icons::toolbar_button(
+                ui,
+                Icon::Delete,
+                "Unlink audio",
+                "Remove the recording and its sync points from the song (asks first; one undo \
+                 step)",
+            )
+            .clicked()
+            {
+                actions.push(Action::UnlinkRecording);
+            }
             let name = match &state.source {
                 Some(MediaSource::Local { path, name }) => {
                     (if name.is_empty() { path } else { name }).clone()
@@ -583,25 +597,46 @@ impl GuitarScoreApp {
             };
             ui.label(egui::RichText::new(name).strong())
                 .on_hover_text(if state.video.is_some() {
-                    "The recording and the linked video the song plays along with (File › Play \
-                     Along unlinks either)"
+                    "The recording and the linked video the song plays along with (File › Sync \
+                     Audio unlinks either)"
                 } else {
-                    "The recording the song plays along with (File › Play Along › Unlink the \
-                     Recording takes it away)"
+                    "The recording the song plays along with (File › Sync Audio › Unlink \
+                     Audio takes it away)"
                 });
-            if icons::toolbar_button(
-                ui,
-                Icon::Unlink,
-                "Unlink the recording",
-                "Unlink the recording from the song (one undo step); its sync points and a \
-                 linked video stay, and File › Play Along links it again",
-            )
-            .clicked()
-            {
-                actions.push(Action::UnlinkRecording);
-            }
-            if state.video.is_some() {
-                if icons::toggle_button(
+            // Link or change the YouTube video (needs a player), then pin it where it is
+            // now to the recording's current position.
+            let video_available = self.video.available();
+            ui.add_enabled_ui(video_available, |ui| {
+                if icons::toolbar_button(
+                    ui,
+                    Icon::Video,
+                    "Link YouTube video",
+                    "Link a YouTube video to the song (or change its link)",
+                )
+                .on_disabled_hover_text(
+                    "This build has no video player (GTK 4 + WebKitGTK 6.0 on Linux)",
+                )
+                .clicked()
+                {
+                    self.ask_for_video();
+                }
+            });
+            ui.add_enabled_ui(state.video.is_some(), |ui| {
+                if icons::toolbar_button(
+                    ui,
+                    Icon::Pin,
+                    "Sync the video here",
+                    "Put the video's current frame at the recording's current position, as one \
+                     offset (one undo step); the rest follows from that",
+                )
+                .on_disabled_hover_text("Link a YouTube video first")
+                .clicked()
+                {
+                    actions.push(Action::PinVideo);
+                }
+            });
+            if state.video.is_some()
+                && icons::toggle_button(
                     ui,
                     Icon::Eye,
                     "Show the video",
@@ -609,21 +644,74 @@ impl GuitarScoreApp {
                     !self.video.hidden,
                 )
                 .clicked()
-                {
-                    actions.push(Action::ToggleVideo);
-                }
-                if icons::toolbar_button(
+            {
+                actions.push(Action::ToggleVideo);
+            }
+            if sync_mode
+                && icons::toolbar_button(
                     ui,
-                    Icon::Link,
-                    "Pin the video here",
-                    "Put the video where it is now at the recording's current position, as one \
-                     offset (one undo step); the rest follows from that",
+                    Icon::Add,
+                    "Add sync point",
+                    "Add a sync point at the audio position for the score's cursor",
                 )
                 .clicked()
-                {
-                    actions.push(Action::PinVideo);
-                }
+            {
+                actions.push(Action::AddSyncPoint(None));
             }
+            // What is heard: the recording, the song, both, or the video. Only one
+            // choice; the score keeps the recording's time either way.
+            let heard = if sync_mode {
+                Heard::Recording
+            } else {
+                state.heard()
+            };
+            ui.add_enabled_ui(state.enabled && !sync_mode, |ui| {
+                for (source, label, hint) in [
+                    (
+                        AudioSource::Recording,
+                        "Recording",
+                        "Hear the recording; the video and the song's tracks are silent",
+                    ),
+                    (
+                        AudioSource::Video,
+                        "Video",
+                        "Hear the video; the recording and the song's tracks are silent",
+                    ),
+                    (
+                        AudioSource::Song,
+                        "Song",
+                        "Hear the song's tracks at the recording's time; the recording and the \
+                         video are silent",
+                    ),
+                    (
+                        AudioSource::Both,
+                        "Both",
+                        "Hear the recording and the song's tracks together; the video is silent",
+                    ),
+                ] {
+                    if source == AudioSource::Video && state.video.is_none() {
+                        continue;
+                    }
+                    let active = match source {
+                        AudioSource::Recording => heard == Heard::Recording,
+                        AudioSource::Both => heard == Heard::Both,
+                        AudioSource::Video => heard == Heard::Video,
+                        AudioSource::Song => heard == Heard::Song,
+                        AudioSource::Auto => false,
+                    };
+                    if ui
+                        .selectable_label(active, label)
+                        .on_hover_text(hint)
+                        .clicked()
+                        && !active
+                    {
+                        actions.push(Action::Write(MediaState {
+                            hear: source,
+                            ..state.clone()
+                        }));
+                    }
+                }
+            });
             ui.add_enabled_ui(self.loaded_recording().is_some() && state.enabled, |ui| {
                 if icons::toggle_button(
                     ui,
@@ -644,119 +732,6 @@ impl GuitarScoreApp {
                     actions.push(Action::ToggleSyncMode);
                 }
             });
-            if sync_mode
-                && icons::toolbar_button(
-                    ui,
-                    Icon::Add,
-                    "Add sync point",
-                    "Add a sync point at the audio position for the score's cursor",
-                )
-                .clicked()
-            {
-                actions.push(Action::AddSyncPoint(None));
-            }
-            // What is heard: the recording, the video, or the song's own tracks. Only one
-            // at a time; the score keeps the recording's time either way.
-            ui.add_enabled_ui(state.enabled && !sync_mode, |ui| {
-                let heard = if sync_mode {
-                    Heard::Recording
-                } else {
-                    state.heard()
-                };
-                for (source, label, hint) in [
-                    (
-                        AudioSource::Recording,
-                        "Recording",
-                        "Hear the recording; the video and the song's tracks are silent",
-                    ),
-                    (
-                        AudioSource::Video,
-                        "Video",
-                        "Hear the video; the recording and the song's tracks are silent",
-                    ),
-                    (
-                        AudioSource::Song,
-                        "Song",
-                        "Hear the song's tracks at the recording's time; the recording and the \
-                         video are silent",
-                    ),
-                ] {
-                    if source == AudioSource::Video && state.video.is_none() {
-                        continue;
-                    }
-                    let active = match source {
-                        AudioSource::Recording => heard == Heard::Recording,
-                        AudioSource::Video => heard == Heard::Video,
-                        AudioSource::Song => heard == Heard::Song,
-                        AudioSource::Auto => false,
-                    };
-                    if ui
-                        .selectable_label(active, label)
-                        .on_hover_text(hint)
-                        .clicked()
-                        && !active
-                    {
-                        actions.push(Action::Write(MediaState {
-                            hear: source,
-                            ..state.clone()
-                        }));
-                    }
-                }
-            });
-            let heard = if sync_mode {
-                Heard::Recording
-            } else {
-                state.heard()
-            };
-            // The mute, then the same volume fader as the grid's rows.
-            let mute = ui
-                .add(style::mute_button(state.muted))
-                .on_hover_text(if state.muted {
-                    "Unmute the recording and the video"
-                } else {
-                    "Mute the recording and the video"
-                });
-            ui.ctx().accesskit_node_builder(mute.id, |node| {
-                node.set_label(if state.muted { "Unmute" } else { "Mute" });
-            });
-            if mute.clicked() {
-                actions.push(Action::Write(MediaState {
-                    muted: !state.muted,
-                    ..state.clone()
-                }));
-            }
-            let mut volume = (self.recording.view.volume.unwrap_or(state.volume) * 127.0)
-                .round()
-                .clamp(0.0, 127.0) as u8;
-            let slider = ui
-                .add_enabled_ui(heard != Heard::Song, |ui| {
-                    ui.add_sized(
-                        vec2(110.0, 18.0),
-                        mixer::volume_slider(&mut volume, 0..=127),
-                    )
-                })
-                .inner
-                .on_hover_text(format!(
-                    "Volume {volume} — {}{}",
-                    mixer::db_text(volume, mixer::TRACK_UNITY),
-                    if state.muted { " (muted)" } else { "" }
-                ))
-                .on_disabled_hover_text("The song's own tracks have their own levels");
-            if slider.changed() {
-                let gain = f32::from(volume) / 127.0;
-                self.recording.view.volume = Some(gain);
-                if heard != Heard::Song && !state.muted {
-                    actions.push(Action::Gain(gain));
-                }
-            }
-            if (slider.drag_stopped() || (slider.changed() && !slider.dragged()))
-                && let Some(volume) = self.recording.view.volume.take()
-            {
-                actions.push(Action::Write(MediaState {
-                    volume,
-                    ..state.clone()
-                }));
-            }
             ui.separator();
             let syncing = self.syncing();
             let can_sync = self.loaded_recording().is_some() && !syncing;
@@ -814,16 +789,14 @@ impl GuitarScoreApp {
                 }));
             }
             let clear = ui
-                .add_enabled_ui(!state.points.is_empty(), |ui| {
-                    icons::toolbar_button(
-                        ui,
-                        Icon::Delete,
-                        "Clear Sync Points",
-                        "Clear the sync points: the song plays at its own tempo from the \
-                         recording's start",
-                    )
-                })
-                .inner
+                .add_enabled(
+                    !state.points.is_empty(),
+                    egui::Button::new("Clear Sync Points").small(),
+                )
+                .on_hover_text(
+                    "Clear the sync points: the song plays at its own tempo from the \
+                     recording's start",
+                )
                 .on_disabled_hover_text(
                     "No sync points yet. Press T on a downbeat while the song plays along, \
                      double-click a bar's marker, or right-click the timeline to pin the \
@@ -1515,9 +1488,88 @@ impl GuitarScoreApp {
                             }));
                             ui.close();
                         }
+                        if state.video.is_some() {
+                            ui.separator();
+                            if ui
+                                .button("Sync YouTube Video Here")
+                                .on_hover_text(
+                                    "Put the video's current frame at this place of the \
+                                     recording, as one offset (one undo step). Step the video \
+                                     with the frame buttons in its window first",
+                                )
+                                .clicked()
+                            {
+                                actions.push(Action::PinVideoAt(micros));
+                                ui.close();
+                            }
+                        }
                     });
                 });
                 self.recording.view.scrolled = shown.state.clamped_offset().x;
+            }
+        }
+
+        // The recording's level as a small knob in the waveform's bottom-left corner, with
+        // the mute beside it, instead of a wide slider in the controls row.
+        let heard = if sync_mode {
+            Heard::Recording
+        } else {
+            state.heard()
+        };
+        if self.loaded_recording().is_some() {
+            let area = ui.max_rect();
+            let knob_rect = Rect::from_min_size(
+                pos2(area.left() + 8.0, area.bottom() - SCROLL_BAR_ROOM - 32.0),
+                vec2(28.0, 28.0),
+            );
+            let volume = (state.volume * 127.0).round().clamp(0.0, 127.0) as u8;
+            let knob = ui
+                .add_enabled_ui(heard != Heard::Song, |ui| {
+                    mixer::send_knob(
+                        ui,
+                        knob_rect,
+                        volume,
+                        ("media_volume", 0),
+                        "Volume",
+                        "The recording's and the video's volume",
+                        127,
+                    )
+                })
+                .inner;
+            if let Some((value, merge)) = knob.change {
+                let gain = f32::from(value) / 127.0;
+                if heard != Heard::Song && !state.muted {
+                    actions.push(Action::Gain(gain));
+                }
+                let next = MediaState {
+                    volume: gain,
+                    ..state.clone()
+                };
+                actions.push(if merge {
+                    Action::WriteOn(next)
+                } else {
+                    Action::Write(next)
+                });
+            }
+            let mute_rect = Rect::from_min_size(
+                pos2(knob_rect.right() + 6.0, knob_rect.center().y - 9.0),
+                vec2(24.0, 18.0),
+            );
+            let mute = ui
+                .put(mute_rect, style::mute_button(state.muted))
+                .on_hover_text(if state.muted {
+                    "Unmute the recording and the video"
+                } else {
+                    "Mute the recording and the video"
+                });
+            ui.ctx().accesskit_node_builder(mute.id, |node| {
+                node.set_label(if state.muted { "Unmute" } else { "Mute" });
+            });
+            if mute.clicked() {
+                actions.push(Action::Write(MediaState {
+                    muted: !state.muted,
+                    ..state.clone()
+                }));
             }
         }
 
@@ -1528,9 +1580,10 @@ impl GuitarScoreApp {
                 Action::Gain(gain) => self.playback.set_media_gain(gain),
                 Action::Seek(tick) => self.seek_from_strip(tick),
                 Action::Relink => self.link_recording(ui.ctx()),
-                Action::UnlinkRecording => self.unlink_recording(),
+                Action::UnlinkRecording => self.ask_unlink_recording(),
                 Action::ToggleVideo => self.video.hidden = !self.video.hidden,
                 Action::PinVideo => self.pin_video_here(),
+                Action::PinVideoAt(micros) => self.pin_video_at(micros),
                 Action::ToggleSyncMode => self.toggle_sync_mode(tab_id, now, ui.ctx()),
                 Action::SeekAudio(micros) => self.seek_audio(micros),
                 Action::AddSyncPoint(at) => {

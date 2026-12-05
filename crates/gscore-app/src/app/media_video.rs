@@ -1,4 +1,4 @@
-//! A YouTube video linked to a song (M27): File › Play Along › With a YouTube Video… keeps
+//! A YouTube video linked to a song (M27): File › Sync Audio › Link YouTube Video… keeps
 //! the video's id and one offset with the song. The song is synced to a recording; the video
 //! is an optional layer over that sync. The video's time is the recording's time plus the
 //! offset, and playback drives it: no video clock moves the score.
@@ -15,6 +15,7 @@ use egui::{Align2, FontId, Margin, Pos2, Rect, RichText, Vec2, pos2, vec2};
 use gscore_edit::Command;
 
 use super::GuitarScoreApp;
+use super::icons::{self, Icon};
 use super::media::{AudioSource, Heard, MediaState, VideoLink, offset_for_pin};
 use super::style;
 use super::tab::TabId;
@@ -24,6 +25,8 @@ use super::video_player::{VideoPlayer, VideoStatus};
 const FIRST_SIZE: Vec2 = vec2(480.0, 270.0);
 /// The smallest picture.
 const MIN_SIZE: Vec2 = vec2(240.0, 135.0);
+/// One frame at 30 fps, for the video's frame stepping.
+const FRAME_MICROS: i64 = 1_000_000 / 30;
 /// The score is moved to the video when they are further apart than this.
 const DRIFT_MICROS: i64 = 250_000;
 /// A score that moved this much more (or less) than its clock between two frames
@@ -174,7 +177,7 @@ impl GuitarScoreApp {
         }
     }
 
-    /// Opens the dialog that asks for the video's link (Play Along › With a YouTube
+    /// Opens the dialog that asks for the video's link (Sync Audio › Link YouTube
     /// Video…). A linked video comes back with its link and offset, to change them.
     pub(super) fn ask_for_video(&mut self) {
         let Some(document) = self.document() else {
@@ -416,6 +419,7 @@ impl GuitarScoreApp {
         let mut moved = self.video.pos;
         let mut write: Option<MediaState> = None;
         let mut gain = None;
+        let mut frame_step: Option<i64> = None;
         let mut volume = self.recording.view.volume.unwrap_or(state.volume) * 100.0;
         let mut volume_done = false;
         let video = &mut self.video;
@@ -431,6 +435,29 @@ impl GuitarScoreApp {
                 if style::window_title_bar(ui, title, &mut moved) {
                     closed = true;
                 }
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    if icons::toolbar_button(
+                        ui,
+                        Icon::PreviousBar,
+                        "Previous frame",
+                        "Step one frame back in the video, to place its picture exactly",
+                    )
+                    .clicked()
+                    {
+                        frame_step = Some(-FRAME_MICROS);
+                    }
+                    if icons::toolbar_button(
+                        ui,
+                        Icon::NextBar,
+                        "Next frame",
+                        "Step one frame forward in the video, to place its picture exactly",
+                    )
+                    .clicked()
+                    {
+                        frame_step = Some(FRAME_MICROS);
+                    }
+                });
                 if show_audio {
                     // Without the strip (a video-only song, or a hidden strip) the Video
                     // window still chooses what is heard.
@@ -441,11 +468,13 @@ impl GuitarScoreApp {
                             (AudioSource::Song, "Hear the song"),
                         ];
                         if state.source.is_some() {
+                            choices.insert(0, (AudioSource::Both, "Hear both"));
                             choices.insert(0, (AudioSource::Recording, "Hear the recording"));
                         }
                         for (source, label) in choices {
                             let active = match source {
                                 AudioSource::Recording => heard == Heard::Recording,
+                                AudioSource::Both => heard == Heard::Both,
                                 AudioSource::Video => heard == Heard::Video,
                                 AudioSource::Song => heard == Heard::Song,
                                 AudioSource::Auto => false,
@@ -495,6 +524,16 @@ impl GuitarScoreApp {
             video.window = None;
             return None;
         }
+        if let Some(delta) = frame_step
+            && let Some(player) = self.video.player.as_mut()
+        {
+            let status = player.status();
+            if status.ready {
+                player.seek(status.micros.saturating_add(delta).max(0));
+            } else {
+                self.notice = Some("The video is not ready yet: wait for it to load.".to_owned());
+            }
+        }
         if let Some(gain) = gain {
             self.playback.set_media_gain(gain);
         }
@@ -539,7 +578,24 @@ impl GuitarScoreApp {
     /// Moves the video to where the recording's time (plus the offset) is now, as one
     /// offset (one undo step). The video must be ready.
     pub(super) fn pin_video_here(&mut self) {
-        let Some(offset) = self.current_video_offset() else {
+        let Some(tab) = self.tabs.get(self.active) else {
+            return;
+        };
+        let Some(state) = MediaState::of_song(tab.document.song()) else {
+            return;
+        };
+        let Some(sequence) = self.strip_sequence() else {
+            return;
+        };
+        let lead = state.lead() as i64;
+        let recording = sequence.tempo.micros_at(self.playback.position()) as i64 - lead;
+        self.pin_video_at(recording);
+    }
+
+    /// Pins the video's current frame at `recording_micros` of the recording (the
+    /// waveform's right-click place), as one offset (one undo step).
+    pub(super) fn pin_video_at(&mut self, recording_micros: i64) {
+        let Some(offset) = self.video_offset_at(recording_micros) else {
             return;
         };
         let Some(tab) = self.tabs.get(self.active) else {
@@ -566,6 +622,20 @@ impl GuitarScoreApp {
              (one undo step)."
                 .to_owned(),
         );
+    }
+
+    /// The offset that puts the video's current frame at `recording_micros`.
+    fn video_offset_at(&mut self, recording_micros: i64) -> Option<i64> {
+        let status = self
+            .video
+            .player
+            .as_mut()
+            .map_or_else(VideoStatus::default, |player| player.status());
+        if !status.ready {
+            self.notice = Some("The video is not ready yet: wait for it to load.".to_owned());
+            return None;
+        }
+        Some(offset_for_pin(status.micros, recording_micros))
     }
 }
 

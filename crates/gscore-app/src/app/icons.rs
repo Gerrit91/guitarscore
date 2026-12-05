@@ -125,8 +125,10 @@ pub(crate) enum Icon {
     Link,
     /// Enable or disable the linked recording and video (a power symbol).
     Power,
-    /// Unlink the recording (two chain links with a break through them).
-    Unlink,
+    /// A video (a screen with a play triangle): link a YouTube video.
+    Video,
+    /// A pushpin: put the video's current frame at a place in the recording.
+    Pin,
     /// Sync the bars to the recording by ear (bar markers dropped onto a waveform).
     AutoSync,
     /// The app's messages (a bell).
@@ -1303,20 +1305,39 @@ pub(crate) fn paint(painter: &Painter, rect: Rect, color: Color32, icon: Icon) {
                 stroke,
             );
         }
-        Icon::Unlink => {
-            // The link's two rings with a break drawn through the middle.
-            let link = vec2(size * 0.52, size * 0.28);
-            for offset in [
-                vec2(-size * 0.17, size * 0.0),
-                vec2(size * 0.17, size * 0.0),
-            ] {
-                let rect = Rect::from_center_size(center + offset, link);
-                painter.rect_stroke(rect, size * 0.14, stroke, egui::StrokeKind::Middle);
-            }
+        Icon::Video => {
+            // A screen with a play triangle.
+            let screen = Rect::from_center_size(center, vec2(size * 0.82, size * 0.58));
+            painter.rect_stroke(screen, size * 0.08, stroke, egui::StrokeKind::Middle);
+            let half = size * 0.15;
+            painter.add(Shape::convex_polygon(
+                vec![
+                    center + vec2(-half * 0.6, -half),
+                    center + vec2(half, 0.0),
+                    center + vec2(-half * 0.6, half),
+                ],
+                color,
+                Stroke::NONE,
+            ));
+        }
+        Icon::Pin => {
+            // A round head with a needle; the pin leans a little.
+            painter.circle_stroke(
+                center + vec2(-size * 0.08, -size * 0.13),
+                size * 0.2,
+                stroke,
+            );
             painter.line_segment(
                 [
-                    center + vec2(-size * 0.42, size * 0.42),
-                    center + vec2(size * 0.42, -size * 0.42),
+                    center + vec2(size * 0.02, size * 0.04),
+                    center + vec2(size * 0.3, size * 0.36),
+                ],
+                stroke,
+            );
+            painter.line_segment(
+                [
+                    center + vec2(size * 0.02, size * 0.04),
+                    center + vec2(size * 0.16, -size * 0.04),
                 ],
                 stroke,
             );

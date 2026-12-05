@@ -187,12 +187,15 @@ impl GuitarScoreApp {
                 if share {
                     self.share_link_active(ui.ctx());
                 }
-                // Playing along with a recording or a video (M27).
+                // Syncing the song to a recording and an optional video (M27).
                 ui.separator();
                 ui.add_enabled_ui(has_document, |ui| {
-                    ui.menu_button("Play Along", |ui| {
+                    let has_audio = self.links_recording();
+                    let has_video = self.links_video();
+                    let video_available = self.video.available();
+                    ui.menu_button("Sync Audio…", |ui| {
                         if ui
-                            .button("With a Recording…")
+                            .button("Link Audio…")
                             .on_hover_text(if cfg!(target_arch = "wasm32") {
                                 "Play the song along with a recording of it (WAV, MP3, M4A, \
                                  …); the browser keeps a copy, so it plays again after a reload"
@@ -205,25 +208,39 @@ impl GuitarScoreApp {
                             self.link_recording(ui.ctx());
                             ui.close();
                         }
-                        if self.video.available()
-                            && ui
-                                .add_enabled(
-                                    self.links_recording(),
-                                    egui::Button::new("With a YouTube Video…"),
-                                )
-                                .on_hover_text(
-                                    "Play the song along with a YouTube video of it, in a \
-                                     window that can be moved; the song keeps the link",
-                                )
-                                .on_disabled_hover_text(
-                                    "Link a recording first: a video follows the recording's sync",
-                                )
-                                .clicked()
+                        if ui
+                            .add_enabled(has_audio, egui::Button::new("Unlink Audio"))
+                            .on_hover_text(
+                                "Take the recording and its sync points away from the song \
+                                 (one undo step); a linked YouTube video stays",
+                            )
+                            .on_disabled_hover_text("No audio is linked to this song")
+                            .clicked()
+                        {
+                            self.ask_unlink_recording();
+                            ui.close();
+                        }
+                        ui.separator();
+                        if ui
+                            .add_enabled(
+                                has_audio && video_available,
+                                egui::Button::new("Link YouTube Video…"),
+                            )
+                            .on_hover_text(
+                                "Play the song along with a YouTube video of it, in a window \
+                                 that can be moved; the video follows the recording's sync",
+                            )
+                            .on_disabled_hover_text(if !has_audio {
+                                "Link audio first: the video follows the recording's sync points"
+                            } else {
+                                "This build has no video player (GTK 4 + WebKitGTK 6.0 on Linux)"
+                            })
+                            .clicked()
                         {
                             self.ask_for_video();
                             ui.close();
                         }
-                        if self.links_video() {
+                        if has_video {
                             let label = if self.video.hidden {
                                 "Show the Video Window"
                             } else {
@@ -233,15 +250,10 @@ impl GuitarScoreApp {
                                 self.video.hidden = !self.video.hidden;
                                 ui.close();
                             }
-                        }
-                        ui.separator();
-                        if self.links_video() && ui.button("Unlink the Video").clicked() {
-                            self.unlink_video();
-                            ui.close();
-                        }
-                        if self.links_recording() && ui.button("Unlink the Recording").clicked() {
-                            self.unlink_recording();
-                            ui.close();
+                            if ui.button("Unlink YouTube Video").clicked() {
+                                self.unlink_video();
+                                ui.close();
+                            }
                         }
                     });
                 });

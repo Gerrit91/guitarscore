@@ -47,6 +47,8 @@ pub(super) enum Dialog {
     /// Another program changed `path` since it was opened or saved here; replace it?
     #[cfg(not(target_arch = "wasm32"))]
     ChangedOnDisk { path: PathBuf },
+    /// Take the recording and its sync points away from the song?
+    UnlinkAudio,
     /// A document was not closed normally; restore it?
     Recover(Box<FoundSession>),
     /// The browser kept a copy of a song whose page went with unsaved edits; restore it?
@@ -945,6 +947,7 @@ impl GuitarScoreApp {
             Dialog::Losses { path, details } => self.losses_dialog(ctx, path, &details),
             #[cfg(not(target_arch = "wasm32"))]
             Dialog::ChangedOnDisk { path } => self.changed_on_disk_dialog(ctx, path),
+            Dialog::UnlinkAudio => self.unlink_recording_dialog(ctx),
             Dialog::Recover(session) => self.recover_dialog(ctx, *session),
             #[cfg(target_arch = "wasm32")]
             Dialog::RecoverCopy(copy) => self.recover_copy_dialog(ctx, copy),

@@ -15,6 +15,8 @@ use gscore_audio::Recording;
 use gscore_edit::Command;
 
 use super::GuitarScoreApp;
+use super::alert::{AlertIcon, Answer, Reply, alert};
+use super::files::Dialog;
 use super::media::{Heard, MediaSource, MediaState};
 use super::tab::TabId;
 
@@ -74,9 +76,48 @@ impl GuitarScoreApp {
         );
     }
 
-    /// Takes the recording away from the open song (one undo step). Its sync points and a
-    /// linked video stay (a share link may carry them; relinking the file brings the
-    /// recording back), and `None` is written only when nothing is left.
+    /// Asks before taking the recording and its sync points away.
+    pub(super) fn ask_unlink_recording(&mut self) {
+        if self.links_recording() {
+            self.dialog = Some(Dialog::UnlinkAudio);
+        }
+    }
+
+    /// The question shown before unlinking the audio.
+    pub(super) fn unlink_recording_dialog(&mut self, ctx: &egui::Context) {
+        let reply = alert(
+            ctx,
+            "Unlink the audio",
+            AlertIcon::Warning,
+            "Remove the recording and its sync points?",
+            |ui| {
+                ui.label(
+                    "The recording's link and the sync points made against it are removed                      from the song. Undo brings them back. A linked YouTube video stays, but                      it loses the recording it was synced to.",
+                );
+            },
+            &[
+                Answer {
+                    text: "Unlink",
+                    main: true,
+                },
+                Answer {
+                    text: "Cancel",
+                    main: false,
+                },
+            ],
+        );
+        match reply {
+            Reply::Answer(0) => {
+                self.dialog = None;
+                self.unlink_recording();
+            }
+            Reply::Answer(_) | Reply::Closed => self.dialog = None,
+            Reply::Open => {}
+        }
+    }
+
+    /// Takes the recording and its sync points away from the open song (one undo step),
+    /// keeping a linked video. `None` is written when nothing is left.
     pub(super) fn unlink_recording(&mut self) {
         let Some(tab) = self.tabs.get(self.active) else {
             return;
@@ -88,7 +129,12 @@ impl GuitarScoreApp {
             return;
         }
         state.source = None;
-        let keep = state.video.is_some() || !state.points.is_empty();
+        state.points.clear();
+        if self.recording.view.sync_mode == Some(tab.id) {
+            self.recording.view.sync_mode = None;
+            self.recording.synced = None;
+        }
+        let keep = state.video.is_some();
         self.apply_command(
             Command::SetSongMedia {
                 state: keep.then(|| state.to_json()),
@@ -430,6 +476,50 @@ mod tests {
             gscore_session::FileFormat::Gp,
         ));
         (ctx, app)
+    }
+
+    #[test]
+    fn unlinking_audio_asks_first_and_keeps_the_video() {
+        use super::super::media::{MediaPoint, VideoLink};
+
+        let (_ctx, mut app) = app();
+        let media = MediaState {
+            source: Some(MediaSource::Local {
+                path: "/x/take.wav".to_owned(),
+                name: "take.wav".to_owned(),
+            }),
+            video: Some(VideoLink {
+                video: "aB3_dE5-gH7".to_owned(),
+                offset_micros: 0,
+            }),
+            points: vec![MediaPoint {
+                measure: 0,
+                beat: 0,
+                occurrence: 0,
+                media_micros: 500_000,
+                auto: false,
+            }],
+            ..MediaState::default()
+        };
+        app.apply_command(
+            Command::SetSongMedia {
+                state: Some(media.to_json()),
+            },
+            false,
+        );
+        app.ask_unlink_recording();
+        assert!(matches!(app.dialog, Some(Dialog::UnlinkAudio)));
+        assert!(
+            app.links_recording(),
+            "nothing is removed before the answer"
+        );
+
+        app.unlink_recording();
+        let state = MediaState::of_song(app.document().expect("a document").song())
+            .expect("the video keeps the media state");
+        assert!(state.source.is_none());
+        assert!(state.points.is_empty());
+        assert!(state.video.is_some());
     }
 
     /// A short mono 16-bit WAV file.

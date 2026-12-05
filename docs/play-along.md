@@ -86,12 +86,13 @@ player.
 
 The strip starts hidden; the waveform icon in the grid header (or View › Sync strip) shows it,
 and the state is kept in the settings across restarts. While the open song links a recording,
-the strip above the song grid shows it: first the Enable (power) button (the song follows the
-recording's time), the recording's name with an Unlink icon, a Recording / Video / Song switch
-(one is heard, the others keep the recording's time), the same volume fader as the grid's rows
-with a mute button, the Sync mode (link) icon, Sync Automatically, Steady tempo, Clear Sync
-Points, zoom and the time in the player's bold font and size. A linked video adds Show the
-video and Pin the Video Here. Below them the waveform, with
+the strip above the song grid shows it: first Enable (power: the song follows the recording's
+time) and the trash that unlinks the recording and its sync points after asking, then the
+recording's name, Link YouTube Video and Pin the Video Here, a Recording / Song / Both /
+Video switch (one choice; Both hears the recording and the song together), Sync mode, Sync
+Automatically, Steady tempo, a Clear Sync Points button, zoom and the time in the player's
+bold font and size; a linked video also adds Show the video. The volume is a small knob at
+the waveform's bottom-left with the mute button beside it. Below them the waveform, with
 two seconds before the recording's start (a pickup's rests are not recorded, so bar 1 may
 start before it), every played bar's start as a faint line (each pass of a repeated bar its
 own), the sync points as flags and the playhead. The grid's Master row draws each bar's first
@@ -100,10 +101,13 @@ and endings are drawn in the measure ruler. A video without a recording (a share
 strip: its window still opens, and its own small row chooses whether the video or the song is
 heard and sets the volume.
 
-Pin the Video Here sets one offset from the video's current time and the recording's current
-time, `offset = video_time - recording_time`; the link dialog also shows and edits it. This is
-the only way to place a video: there is no video timeline, no frame stepping on a video and no
-sync point made against a video alone. The picture follows the recording, never the other way.
+The Video window has frame-back and frame-forward buttons (one frame at 30 fps) to find the
+picture exactly. Pin the Video Here (the pin icon beside Link YouTube Video) sets one offset
+from the video's current frame and the recording's current time; right-clicking a place on the
+waveform offers Sync YouTube Video Here to use that place instead. The link dialog also shows
+and edits the offset, `offset = video_time - recording_time`. This is the only way to place a
+video: there is no video timeline and no sync point made against a video alone. The picture
+follows the recording, never the other way.
 
 Once a recording is decoded and the song has no sync points, the app syncs by itself
 (`gscore_audio::align_recording`: landmarks such as band entries and breaks paired first,
@@ -141,7 +145,9 @@ player's (`MM:SS`, same font and size).
 
 ### Alternative sync mode
 
-The Sync mode button in the strip decouples the audio from the score:
+File › Sync Audio… has Link Audio…, Unlink Audio (greyed when no audio is linked) and Link
+YouTube Video… (greyed until audio is linked, with the reason in the tooltip), plus the video
+window and unlink actions. The strip's Sync mode button decouples the audio from the score:
 
 - The audio has its own cursor. The arrow keys (Shift for 5 s, otherwise 1 s) and a click on
   the waveform seek it; Play/Pause and Stop start and stop the recording. The score does not
