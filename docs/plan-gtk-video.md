@@ -552,7 +552,7 @@ save/reopen keeps everything, and a share link plays without the recording.
       runtime documentation, not the build.
 - [ ] `cargo xtask ci`: build `gscore-gtk` (and the loader) so link/compile errors show; keep
       the headless GTK shot out of the sandboxed tests unless it is stable on the runner.
-- [ ] `cargo xtask layers`: new crates, GUI allowances, unsafe exceptions, wasm unaffected.
+- [x] `cargo xtask layers`: new crates, GUI allowances, unsafe exceptions, wasm unaffected.
 - [ ] Release Linux:
       - build and copy `libgscore_gtk.so` beside `guitarscore` in the tarball and AppImage;
       - AppImage: exclude `libgtk-4*`, `libgdk-4*`, `libglib-2.0*`, `libgio-2.0*`,
@@ -567,11 +567,11 @@ save/reopen keeps everything, and a share link plays without the recording.
       Video on those platforms stays postponed.
 - [x] `README.md`/`docs/development.md`: build and runtime packages, the H.264 `gst-libav`
       note, `GDK_BACKEND=x11`, and `GSCORE_NO_GTK=1`.
-- [ ] `THIRD_PARTY.md`: `gtk4`/`webkit6`/`gdk4` crates (MIT), the copied `gtk-egui-area`
+- [x] `THIRD_PARTY.md`: `gtk4`/`webkit6`/`gdk4` crates (MIT), the copied `gtk-egui-area`
       template (MIT, ilya-zlobintsev), and system GTK/WebKit (LGPL, dynamically linked, not
       bundled). Add `wry`/WebView2/WKWebView rows if/when the postponed Windows/macOS work is
       picked up.
-- [ ] Devlog entry with numbers (frame rate, sizes, build deps) and open items; update
+- [x] Devlog entry with numbers (frame rate, sizes, build deps) and open items; update
       `docs/gaps.md`/`docs/parity.md`.
 - [ ] Coordinate the 68 pending snapshots from `m27-browser-recording`: after the strip/media
       UI changes, run `UPDATE_SNAPSHOTS=1` once with the owner's approval and look at every
