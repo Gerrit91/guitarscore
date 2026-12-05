@@ -987,3 +987,62 @@ fn a_linked_recording_is_saved_as_a_link_only_and_reported_when_missing() {
     assert_eq!(point_micros(&harness, 4), 8_500_000);
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn a_marker_drags_in_a_tall_strip_with_the_owner_layout() {
+    // The owner's strip is 164 points tall in a 1280x800 window. The existing drag tests
+    // use the 1100x720 default and a 104-point strip; this one keeps the taller geometry
+    // so a layout-dependent hit test cannot hide.
+    let dir = std::env::temp_dir().join(format!("gscore-tall-strip-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let wav = dir.join("take.wav");
+    beats_wav(&wav);
+    let file =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../testdata/basic/note_lengths.gp");
+    let settings = gscore_app::Settings {
+        show_sync_strip: true,
+        sync_strip_height_chosen: Some(163.742_19),
+        ..gscore_app::Settings::default()
+    };
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1280.0, 800.0))
+        .build_eframe(move |cc| {
+            GuitarScoreApp::with_settings(
+                &cc.egui_ctx,
+                Some(file),
+                gscore_edit::Keymap::default(),
+                None,
+                settings,
+                None,
+            )
+        });
+    settle(&mut harness);
+    let state = serde_json::json!({
+        "source": {"kind": "local", "path": wav.to_string_lossy(), "name": "take.wav"},
+        "points": [
+            {"measure": 0, "media_micros": 500_000},
+            {"measure": 4, "media_micros": 8_500_000},
+        ],
+    });
+    harness
+        .state_mut()
+        .document_mut()
+        .unwrap()
+        .editor_mut()
+        .execute_command(Command::SetSongMedia {
+            state: Some(state.to_string()),
+        })
+        .unwrap();
+    settle(&mut harness);
+    let rect = harness
+        .state()
+        .sync_strip_rect()
+        .expect("the strip is drawn");
+    let x = rect.left() + 2.5 * (rect.width() / 22.0) + 7.0;
+    let y = rect.top() + 35.0;
+    let before = point_micros(&harness, 0);
+    drag(&mut harness, egui::pos2(x, y), egui::pos2(x + 60.0, y));
+    let after = point_micros(&harness, 0);
+    assert!(after > before + 500_000, "{before} -> {after}");
+    let _ = std::fs::remove_dir_all(dir);
+}

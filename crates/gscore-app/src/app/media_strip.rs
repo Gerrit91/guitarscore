@@ -46,8 +46,13 @@ pub(super) const STRIP_MAX_HEIGHT: f32 = 420.0;
 const WAVE_HEIGHT: f32 = 24.0;
 /// Room under the waveform for its scroll bar.
 const SCROLL_BAR_ROOM: f32 = 10.0;
-/// How close (in points) the pointer must be to a marker to take it.
+/// How close (in points) the pointer must be to a marker line to take it.
 const MARKER_GRAB: f32 = 6.0;
+/// How far right of a marker line a press may land on its flag (the label), not only on
+/// the thin line; a flag is up to a few characters wide.
+const FLAG_GRAB: f32 = 44.0;
+/// The top band of the waveform where the flags are drawn.
+const FLAG_BAND_HEIGHT: f32 = 20.0;
 /// The closest zoom, in points per second of the recording.
 const MAX_ZOOM: f32 = 400.0;
 /// One zoom step.
@@ -466,6 +471,12 @@ impl GuitarScoreApp {
             self.save_settings();
         }
         grip.dragged() || grip.drag_stopped()
+    }
+
+    /// The strip's content rectangle (its controls and waveform), once drawn; for tests
+    /// and the automation channel.
+    pub fn sync_strip_rect(&self) -> Option<Rect> {
+        self.recording.view.rect
     }
 
     /// The strip's contents.
@@ -1094,11 +1105,21 @@ impl GuitarScoreApp {
                             (index, x_of(micros))
                         })
                         .collect();
-                    let near = |x: f32| {
+                    // A press on a flag's label counts as a press on its line: the flag
+                    // stretches right of the line, and clicking the visible number is what
+                    // a person does.
+                    let near = |at: egui::Pos2| {
+                        let flag_band = at.y <= rect.top() + FLAG_BAND_HEIGHT;
                         markers
                             .iter()
-                            .filter(|(_, at)| (at - x).abs() <= MARKER_GRAB)
-                            .min_by(|a, b| (a.1 - x).abs().total_cmp(&(b.1 - x).abs()))
+                            .filter(|(_, x)| {
+                                if flag_band {
+                                    at.x >= *x - MARKER_GRAB && at.x <= *x + FLAG_GRAB
+                                } else {
+                                    (at.x - *x).abs() <= MARKER_GRAB
+                                }
+                            })
+                            .min_by(|a, b| (a.1 - at.x).abs().total_cmp(&(b.1 - at.x).abs()))
                             .map(|(index, _)| *index)
                     };
                     // Every marker's x (each played bar's start, and the sync points).
@@ -1115,15 +1136,17 @@ impl GuitarScoreApp {
                         })
                         .unwrap_or_default();
                     // The marker at `x`: a sync point's first, else a bar's.
-                    let mark_at = |x: f32| {
-                        near(x)
+                    let mark_at = |at: egui::Pos2| {
+                        near(at)
                             .and_then(|index| state.points.get(index))
                             .map(Mark::of_point)
                             .or_else(|| {
                                 mark_xs
                                     .iter()
-                                    .filter(|(_, at)| (at - x).abs() <= MARKER_GRAB)
-                                    .min_by(|a, b| (a.1 - x).abs().total_cmp(&(b.1 - x).abs()))
+                                    .filter(|(_, x)| (x - at.x).abs() <= MARKER_GRAB)
+                                    .min_by(|a, b| {
+                                        (a.1 - at.x).abs().total_cmp(&(b.1 - at.x).abs())
+                                    })
                                     .map(|(mark, _)| *mark)
                             })
                     };
@@ -1138,7 +1161,7 @@ impl GuitarScoreApp {
                     let hovered = view
                         .drag
                         .map(|drag| drag.index)
-                        .or_else(|| response.hover_pos().and_then(|at| near(at.x)));
+                        .or_else(|| response.hover_pos().and_then(near));
                     let on_top =
                         |index: usize| hovered == Some(index) || chosen_point == Some(index);
                     // A chosen bar that is no sync point: a line and a flag of its own.
@@ -1265,7 +1288,7 @@ impl GuitarScoreApp {
 
                     let pointer = response.interact_pointer_pos();
                     if let Some(at) = response.hover_pos()
-                        && (near(at.x).is_some() || view.drag.is_some())
+                        && (near(at).is_some() || view.drag.is_some())
                     {
                         ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
                     }
@@ -1275,12 +1298,12 @@ impl GuitarScoreApp {
                     if response.drag_started() && std::env::var_os("GSCORE_DEBUG_DRAG").is_some() {
                         log::info!(
                             "strip drag started at {pressed:?}; marker {:?}",
-                            pressed.and_then(|at| near(at.x))
+                            pressed.and_then(near)
                         );
                     }
                     if response.drag_started()
                         && let Some(at) = pressed
-                        && let Some(index) = near(at.x)
+                        && let Some(index) = near(at)
                         && let Some(point) = state.points.get(index)
                     {
                         view.chosen = Some(Mark::of_point(point));
@@ -1349,14 +1372,14 @@ impl GuitarScoreApp {
                     if (response.clicked() || response.double_clicked())
                         && let Some(at) = pointer
                     {
-                        view.chosen = mark_at(at.x);
+                        view.chosen = mark_at(at);
                         view.keys = true;
                         view.keys_tab = Some(tab_id);
                         view.last_nudge = None;
                     }
                     if response.double_clicked()
                         && let Some(at) = pointer
-                        && let Some(mark) = mark_at(at.x)
+                        && let Some(mark) = mark_at(at)
                         && let Some(sequence) = sequence.as_deref()
                         && let Some((tick, micros)) =
                             media_marks::where_now(&marks, mark, sequence, lead)
@@ -1384,7 +1407,7 @@ impl GuitarScoreApp {
                     if response.secondary_clicked()
                         && let Some(at) = pointer
                     {
-                        view.menu = Some((micros_of(at.x), near(at.x)));
+                        view.menu = Some((micros_of(at.x), near(at)));
                     }
                     let menu = view.menu;
                     response.context_menu(|ui| {
