@@ -25,6 +25,8 @@ pub struct Log {
     stderr: bool,
     /// Bytes one file may hold before the writer rotates it.
     max_bytes: u64,
+    /// The thread that installed the logger, shown as `main` (Rust does not name it).
+    main: std::thread::ThreadId,
     state: Mutex<State>,
 }
 
@@ -54,6 +56,7 @@ pub fn install() -> Option<&'static Log> {
         filter,
         stderr: true,
         max_bytes: MAX_FILE_BYTES,
+        main: std::thread::current().id(),
         state: Mutex::new(State {
             dir: None,
             file: None,
@@ -153,10 +156,21 @@ impl log::Log for Log {
             return;
         }
         let thread = std::thread::current();
+        // Rust does not name the main thread; a thread spawned without a name has none to
+        // show either. The main one is `main`, the others their names or ids, so the old
+        // `?` (the same for every unnamed thread) is gone.
+        let name = if thread.id() == self.main {
+            "main".to_owned()
+        } else {
+            thread
+                .name()
+                .map(str::to_owned)
+                .unwrap_or_else(|| format!("{:?}", thread.id()))
+        };
         let line = format_line(
             &timestamp(SystemTime::now()),
             record.level(),
-            thread.name().unwrap_or("?"),
+            &name,
             record.target(),
             &record.args().to_string(),
         );
@@ -182,6 +196,7 @@ mod tests {
             filter: Filter::parse("debug"),
             stderr: false,
             max_bytes,
+            main: std::thread::current().id(),
             state: Mutex::new(State {
                 dir: None,
                 file: None,

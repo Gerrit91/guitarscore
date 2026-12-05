@@ -47,6 +47,10 @@ fn main() -> ExitCode {
     if let Some(reason) = gscore_gtk_loader::last_reason() {
         log::info!(target: startup::LOG_TARGET, "using the eframe window: {reason}");
     }
+    log::info!(
+        target: startup::LOG_TARGET,
+        "window backend: eframe (winit, wgpu)"
+    );
     // The automation channel (M26): a development tool, never in a release build, and
     // never listening unless asked for.
     let mut automation = match automation {

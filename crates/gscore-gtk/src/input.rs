@@ -40,17 +40,17 @@ pub(crate) fn install_keys(
                 let mut held = input.borrow_mut();
                 if held.modifiers != modifiers {
                     held.modifiers = modifiers;
-                    held.events.push(egui::Event::ModifiersChanged(modifiers));
+                    held.push(egui::Event::ModifiersChanged(modifiers));
                 }
                 !held.held.insert(key.into_glib())
             };
             if let Some(logical) = logical {
                 if is_cut_command(modifiers, logical) {
-                    input.borrow_mut().events.push(egui::Event::Cut);
+                    input.borrow_mut().push(egui::Event::Cut);
                     return glib::Propagation::Stop;
                 }
                 if is_copy_command(modifiers, logical) {
-                    input.borrow_mut().events.push(egui::Event::Copy);
+                    input.borrow_mut().push(egui::Event::Copy);
                     return glib::Propagation::Stop;
                 }
                 if is_paste_command(modifiers, logical) {
@@ -61,7 +61,7 @@ pub(crate) fn install_keys(
                             if let Ok(Some(text)) = text {
                                 let text = text.to_string().replace("\r\n", "\n");
                                 if !text.is_empty() {
-                                    events.borrow_mut().events.push(egui::Event::Paste(text));
+                                    events.borrow_mut().push(egui::Event::Paste(text));
                                 }
                             }
                         },
@@ -79,7 +79,7 @@ pub(crate) fn install_keys(
             };
             let mut input = input.borrow_mut();
             if let Some(logical) = logical {
-                input.events.push(egui::Event::Key {
+                input.push(egui::Event::Key {
                     key: logical,
                     physical_key: physical,
                     pressed: true,
@@ -88,7 +88,7 @@ pub(crate) fn install_keys(
                 });
             }
             if let Some(character) = typed {
-                input.events.push(egui::Event::Text(character.to_string()));
+                input.push(egui::Event::Text(character.to_string()));
             }
             glib::Propagation::Proceed
         }
@@ -102,7 +102,7 @@ pub(crate) fn install_keys(
             let modifiers = gdk_modifiers(state);
             if input.modifiers != modifiers {
                 input.modifiers = modifiers;
-                input.events.push(egui::Event::ModifiersChanged(modifiers));
+                input.push(egui::Event::ModifiersChanged(modifiers));
             }
             // A released key keeps the logical key it was pressed with where the layout
             // lets us; without one, egui only needs the matching release for keys it saw.
@@ -110,7 +110,7 @@ pub(crate) fn install_keys(
             let Some(logical) = logical else {
                 return;
             };
-            input.events.push(egui::Event::Key {
+            input.push(egui::Event::Key {
                 key: logical,
                 physical_key: None,
                 pressed: false,
@@ -127,7 +127,7 @@ pub(crate) fn install_keys(
             let modifiers = gdk_modifiers(state);
             if input.modifiers != modifiers {
                 input.modifiers = modifiers;
-                input.events.push(egui::Event::ModifiersChanged(modifiers));
+                input.push(egui::Event::ModifiersChanged(modifiers));
             }
             glib::Propagation::Proceed
         }
@@ -145,7 +145,7 @@ pub(crate) fn install_pointer(area: &gtk4::GLArea, input: &Rc<RefCell<Input>>) {
             let mut input = input.borrow_mut();
             let position = egui::pos2(x as f32, y as f32);
             input.pointer = Some(position);
-            input.events.push(egui::Event::PointerMoved(position));
+            input.push(egui::Event::PointerMoved(position));
         }
     });
     motion.connect_leave({
@@ -153,7 +153,7 @@ pub(crate) fn install_pointer(area: &gtk4::GLArea, input: &Rc<RefCell<Input>>) {
         move |_motion| {
             let mut input = input.borrow_mut();
             input.pointer = None;
-            input.events.push(egui::Event::PointerGone);
+            input.push(egui::Event::PointerGone);
         }
     });
     area.add_controller(motion);
@@ -186,7 +186,7 @@ pub(crate) fn install_pointer(area: &gtk4::GLArea, input: &Rc<RefCell<Input>>) {
                 egui::MouseWheelUnit::Line
             };
             let modifiers = input.modifiers;
-            input.events.push(egui::Event::MouseWheel {
+            input.push(egui::Event::MouseWheel {
                 unit,
                 delta: egui::vec2(-dx as f32, -dy as f32),
                 phase: egui::TouchPhase::Move,
@@ -204,10 +204,7 @@ pub(crate) fn install_pointer(area: &gtk4::GLArea, input: &Rc<RefCell<Input>>) {
         let input = Rc::clone(input);
         move |_gesture, scale| {
             if scale.is_finite() && scale > 0.0 {
-                input
-                    .borrow_mut()
-                    .events
-                    .push(egui::Event::Zoom(scale as f32));
+                input.borrow_mut().push(egui::Event::Zoom(scale as f32));
             }
         }
     });
@@ -225,7 +222,7 @@ pub(crate) fn install_drops(area: &gtk4::GLArea, input: &Rc<RefCell<Input>>) {
         let mut any = false;
         for file in files.files() {
             if let Some(path) = file.path() {
-                input.borrow_mut().dropped.push(path);
+                input.borrow_mut().push_dropped(path);
                 any = true;
             }
         }
@@ -243,7 +240,7 @@ pub(crate) fn install_focus(window: &gtk4::ApplicationWindow, input: &Rc<RefCell
             let mut input = input.borrow_mut();
             if input.focused != focused {
                 input.focused = focused;
-                input.events.push(egui::Event::WindowFocused(focused));
+                input.push(egui::Event::WindowFocused(focused));
             }
         }
     });
@@ -267,7 +264,7 @@ fn push_button(
     let position = egui::pos2(x as f32, y as f32);
     input.pointer = Some(position);
     let modifiers = input.modifiers;
-    input.events.push(egui::Event::PointerButton {
+    input.push(egui::Event::PointerButton {
         pos: position,
         button,
         pressed,
@@ -632,6 +629,23 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
 
     use super::*;
+
+    /// Input arrives between frames: every event must ask the window to draw, or egui
+    /// would only see the key when some other repaint happens (a key press did nothing
+    /// until the pointer moved).
+    #[test]
+    fn an_event_asks_for_a_frame() {
+        let frames = Rc::new(std::cell::Cell::new(0_u32));
+        let counter = Rc::clone(&frames);
+        let mut input = Input::default();
+        input.set_wake(Rc::new(move || {
+            counter.set(counter.get().saturating_add(1));
+        }));
+        input.push(egui::Event::PointerGone);
+        assert_eq!(frames.get(), 1);
+        input.push_dropped(std::path::PathBuf::from("/tmp/song.gp"));
+        assert_eq!(frames.get(), 2);
+    }
 
     #[test]
     fn letters_and_digits_are_logical_keys() {

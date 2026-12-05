@@ -34,6 +34,35 @@ pub(crate) struct Input {
     /// The app answered Close: let GTK's next close request destroy the window.
     pub(crate) allow_close: bool,
     pub(crate) cursor: Option<egui::CursorIcon>,
+    /// Asks the window for a frame. Every event that arrives between frames goes through
+    /// [`Input::push`], which calls this: GTK does not redraw a `GtkGLArea` by itself, so
+    /// without it a key press would wait for egui's next scheduled repaint (or forever).
+    wake: Option<Rc<dyn Fn()>>,
+}
+
+impl Input {
+    /// Pushes an event and asks for the frame that will hand it to egui.
+    pub(crate) fn push(&mut self, event: egui::Event) {
+        self.events.push(event);
+        self.wake();
+    }
+
+    /// Queues a dropped file and asks for the frame that opens it.
+    pub(crate) fn push_dropped(&mut self, path: PathBuf) {
+        self.dropped.push(path);
+        self.wake();
+    }
+
+    /// Sets what asks for a frame (the GL area, once it exists).
+    pub(crate) fn set_wake(&mut self, wake: Rc<dyn Fn()>) {
+        self.wake = Some(wake);
+    }
+
+    fn wake(&self) {
+        if let Some(wake) = &self.wake {
+            wake();
+        }
+    }
 }
 
 impl Default for Input {
@@ -48,6 +77,7 @@ impl Default for Input {
             close_requested: false,
             allow_close: false,
             cursor: None,
+            wake: None,
         }
     }
 }
@@ -97,6 +127,21 @@ pub(crate) fn run() -> i32 {
     let startup::CommandLine { file, automation } =
         startup::parse_command_line_or_exit(std::env::args_os().skip(1));
     startup::attach_logging(logger, file.as_deref());
+    let backend = gdk::Display::default()
+        .map(|display| display.name().to_string())
+        .unwrap_or_else(|| "no display".to_owned());
+    log::info!(
+        target: startup::LOG_TARGET,
+        "window backend: GTK {}.{}.{} ({backend}), egui_glow",
+        gtk4::major_version(),
+        gtk4::minor_version(),
+        gtk4::micro_version()
+    );
+    log::info!(
+        target: startup::LOG_TARGET,
+        "video: no web view built in yet (WebKitGTK is phase 4), so the video window has no \
+         player and codecs (H.264/GStreamer) are not queried"
+    );
     let mut automation = match automation {
         Some(asked) => match startup::Automation::start(asked) {
             Ok(automation) => Some(automation),
@@ -179,6 +224,16 @@ fn build(
     window.set_child(Some(&area));
 
     let input = Rc::new(RefCell::new(Input::default()));
+    {
+        // A weak area: the input is held by the area's controllers, so a strong reference
+        // here would keep the window (and its GL resources) alive after it closes.
+        let area = area.downgrade();
+        input.borrow_mut().set_wake(Rc::new(move || {
+            if let Some(area) = area.upgrade() {
+                area.queue_render();
+            }
+        }));
+    }
 
     // The IM context gives us dead keys, compose sequences and candidate windows.
     let im = gtk4::IMMulticontext::new();
@@ -199,7 +254,6 @@ fn build(
         move |_im, text| {
             input
                 .borrow_mut()
-                .events
                 .push(egui::Event::Ime(egui::ImeEvent::Commit(text.to_string())));
         }
     });
@@ -209,7 +263,6 @@ fn build(
             let (text, _attributes, _cursor) = im.preedit_string();
             input
                 .borrow_mut()
-                .events
                 .push(egui::Event::Ime(egui::ImeEvent::Preedit {
                     text: text.to_string(),
                     active_range_chars: None,
@@ -285,6 +338,22 @@ fn build(
 
     window.present();
     area.grab_focus();
+    // Focus is sometimes settled only after the window is mapped (and after maximizing);
+    // without it the GL area receives no key events.
+    glib::idle_add_local_once({
+        let area = area.clone();
+        move || {
+            area.grab_focus();
+        }
+    });
+    window.connect_notify_local(Some("is-active"), {
+        let area = area.clone();
+        move |window, _property| {
+            if window.is_active() {
+                area.grab_focus();
+            }
+        }
+    });
     if window_state.is_some_and(|state| state.fullscreen) {
         window.fullscreen();
     } else if window_state.is_none_or(|state| state.maximized) {
@@ -566,9 +635,54 @@ fn apply_viewport_commands(
             egui::ViewportCommand::BeginResize(direction) => {
                 begin_resize(window, *direction, input.borrow().pointer)
             }
+            egui::ViewportCommand::Screenshot(callback) => {
+                if let Some(image) = screenshot_image(window) {
+                    callback.clone().complete(Arc::new(image));
+                } else {
+                    log::warn!(
+                        target: startup::LOG_TARGET,
+                        "the window could not be captured for a screenshot"
+                    );
+                }
+            }
             _ => {}
         }
     }
+}
+
+/// The whole window (the egui GL area and any web view over it) as an egui image, for the
+/// automation channel's `screenshot` request.
+fn screenshot_image(window: &gtk4::ApplicationWindow) -> Option<egui::ColorImage> {
+    use gdk4::prelude::TextureExtManual as _;
+
+    let width = window.width();
+    let height = window.height();
+    if width <= 0 || height <= 0 {
+        return None;
+    }
+    let paintable = gtk4::WidgetPaintable::new(Some(window));
+    let snapshot = gtk4::Snapshot::new();
+    paintable.snapshot(&snapshot, f64::from(width), f64::from(height));
+    let node = snapshot.to_node()?;
+    let renderer = window.renderer()?;
+    let texture = renderer.render_texture(&node, None);
+    let texture_width = usize::try_from(texture.width()).ok()?;
+    let texture_height = usize::try_from(texture.height()).ok()?;
+    let stride = texture_width.checked_mul(4)?;
+    let len = stride.checked_mul(texture_height)?;
+    let mut bgra = vec![0_u8; len];
+    // `download` asserts on a wrong size; the checks above keep it inside the bounds.
+    texture.download(&mut bgra, stride);
+    // GdkTexture downloads ARGB32 premultiplied (BGRA on little-endian); egui wants RGBA.
+    let mut rgba = Vec::with_capacity(len);
+    for pixel in bgra.as_chunks::<4>().0 {
+        let &[blue, green, red, alpha] = pixel;
+        rgba.extend_from_slice(&[red, green, blue, alpha]);
+    }
+    Some(egui::ColorImage::from_rgba_premultiplied(
+        [texture_width, texture_height],
+        &rgba,
+    ))
 }
 
 /// Runs the app's `logic` without drawing (a close request while minimized or hidden).
