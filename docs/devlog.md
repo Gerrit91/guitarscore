@@ -9863,3 +9863,12 @@ with a shield interaction registered after the waveform so marker lines and the 
 cannot cover them or take their clicks. The panel shows the level in dB
 (`mixer::db_text`), and the headless GTK shot confirms it is readable. Release artifacts
 rebuilt.
+
+## 2026-12-06 — Vertical knobs, pinch zoom
+
+- Every round knob (pan, sends, amp and effect knobs, the sync panel's volume) now turns by
+  dragging **up and down** (up is more), as in Cubase. `mixer::knob` and
+  `string_sound::round_knob` use `-pointer.delta().y`; hints and comments say so.
+- GTK pinch sent `GtkGestureZoom`'s **cumulative** scale as egui's per-frame `Zoom` factor,
+  so a pinch multiplied the zoom on every update and left the score stuck in zoom mode.
+  Send the ratio to the previous update and reset it at gesture begin/end. Release rebuilt.
