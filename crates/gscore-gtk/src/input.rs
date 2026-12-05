@@ -243,7 +243,10 @@ pub(crate) fn install_pointer(area: &gtk4::GLArea, input: &Rc<RefCell<Input>>) {
         let input = Rc::clone(input);
         move |gesture, _count, x, y| {
             if std::env::var_os("GSCORE_DEBUG_POINTER").is_some() {
-                log::info!("pointer release {x},{y} button={}", gesture.current_button());
+                log::info!(
+                    "pointer release {x},{y} button={}",
+                    gesture.current_button()
+                );
             }
             push_button(&input, gesture, x, y, false)
         }
