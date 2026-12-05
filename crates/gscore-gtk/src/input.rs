@@ -5,7 +5,7 @@
 //! clipboard, file drops and pointer gestures for this app. The pure tables at the
 //! bottom have unit tests and do not need GTK initialised.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use gtk4::glib::translate::IntoGlib;
@@ -276,15 +276,32 @@ pub(crate) fn install_pointer(area: &gtk4::GLArea, input: &Rc<RefCell<Input>>) {
     });
     area.add_controller(scroll);
 
-    // Trackpad pinch: the strip and the score view zoom with it.
+    // Trackpad pinch: the strip and the score view zoom with it. GTK reports the
+    // gesture's *cumulative* scale, while egui expects the factor since the last frame;
+    // sending the cumulative value multiplied the zoom on every update and could leave the
+    // view stuck. Send the ratio and reset it when the gesture starts or ends.
     let zoom = gtk4::GestureZoom::new();
+    let previous = Rc::new(Cell::new(1.0_f64));
+    zoom.connect_begin({
+        let previous = Rc::clone(&previous);
+        move |_gesture, _sequence| previous.set(1.0)
+    });
     zoom.connect_scale_changed({
         let input = Rc::clone(input);
+        let previous = Rc::clone(&previous);
         move |_gesture, scale| {
             if scale.is_finite() && scale > 0.0 {
-                input.borrow_mut().push(egui::Event::Zoom(scale as f32));
+                let delta = scale / previous.get().max(f64::EPSILON);
+                previous.set(scale);
+                if (delta - 1.0).abs() > f64::EPSILON {
+                    input.borrow_mut().push(egui::Event::Zoom(delta as f32));
+                }
             }
         }
+    });
+    zoom.connect_end({
+        let previous = Rc::clone(&previous);
+        move |_gesture, _sequence| previous.set(1.0)
     });
     area.add_controller(zoom);
 }
@@ -713,7 +730,7 @@ mod tests {
     /// until the pointer moved).
     #[test]
     fn an_event_asks_for_a_frame() {
-        let frames = Rc::new(std::cell::Cell::new(0_u32));
+        let frames = Rc::new(Cell::new(0_u32));
         let counter = Rc::clone(&frames);
         let mut input = Input::default();
         input.set_wake(Rc::new(move || {
