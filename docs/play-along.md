@@ -124,7 +124,8 @@ and returns when the dialog closes.
 **Sync a video by hand.** Audio is synced first. Go to the bar in the score (for example bar
 5); while the score is stopped the video is free, so play and search it with YouTube's own
 controls, the window's Play/Pause, the frame buttons, the arrows or `j`/`l` — the score does
-not move. For a video decoupled while the score is paused or playing, the **Decouple video**
+not move. Starting the video in its own player while the score is stopped enters this search
+mode by itself. For a video decoupled while the score is paused or playing, the **Decouple video**
 toggle keeps the score out of the way (it also pauses the score if it was playing). When the
 frame is the one for that bar, click **Sync Video Here** (or the strip's pin). It computes
 `offset = video_time - the score's recording time` with the reported frame time, pauses and

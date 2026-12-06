@@ -1209,21 +1209,24 @@ fn a_decoupled_video_is_not_paused_or_seeked_by_the_stopped_score() {
         "the stopped score paused the video: {calls:?}"
     );
 
-    // Decoupled, the video stays free over several frames, including the window's own
-    // Play (which is the video's, not the score's).
-    harness.get_by_label("Decouple video").click();
-    harness.run();
+    // Starting the video while the score is stopped puts it in search mode; the frame
+    // buttons move it and the score stays still.
     fake_state.lock().unwrap().calls.clear();
-    fake_state.lock().unwrap().status.state = "playing".to_owned();
-    harness.run();
-    harness.run();
+    harness.get_by_label("Next frame").click();
     harness.run();
     let calls = fake_state.lock().unwrap().calls.clone();
+    let seek = calls
+        .iter()
+        .find_map(|call| call.strip_prefix("seek:"))
+        .and_then(|micros| micros.parse::<i64>().ok())
+        .expect("the next-frame button sought the video");
     assert!(
-        !calls
-            .iter()
-            .any(|call| call.starts_with("pause") || call.starts_with("seek")),
-        "a decoupled video was driven: {calls:?}"
+        (seek - (5_000_000 + 1_000_000 / 30)).abs() <= 2_000,
+        "next frame from 5 s: {seek}"
+    );
+    assert!(
+        !calls.iter().any(|call| call.starts_with("pause")),
+        "searching paused the video: {calls:?}"
     );
     assert_eq!(
         harness.state().playback().state(),
@@ -1287,6 +1290,18 @@ fn syncing_the_video_from_a_bar_uses_the_score_place() {
     assert!(
         calls.iter().any(|call| call.starts_with("pause")),
         "pinning should pause the searched video: {calls:?}"
+    );
+    // The chosen frame stays: pinning must not seek it to the old offset's place.
+    let seeks: Vec<i64> = calls
+        .iter()
+        .filter_map(|call| call.strip_prefix("seek:"))
+        .filter_map(|micros| micros.parse().ok())
+        .collect();
+    assert!(
+        seeks
+            .iter()
+            .all(|micros| (*micros - 5_000_000).abs() <= 100_000),
+        "the pinned frame moved: {seeks:?}"
     );
 
     let _ = std::fs::remove_dir_all(dir);

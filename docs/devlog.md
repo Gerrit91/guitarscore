@@ -9942,9 +9942,23 @@ still finds it; `test_media_strip` 14 passed with the changed snapshot awaiting 
   **Decouple video** toggle (pauses the score if it was playing) and a **Sync Video Here**
   button. A decoupled video is never paused or seeked by the score.
 - Pinning now uses the score's place (playback time or, while stopped, the cursor/clicked
-  tick), pauses and re-couples the video, and records `offset = video_time -
-  recording_time`; the next score play drives the video from that frame. Stop re-couples and
-  pauses; the main Play/Space re-couples and starts the score.
+  tick), pauses and re-couples the video **without seeking away from the chosen frame** (the
+  offset read in that frame is still the old one), and records `offset = video_time -
+  recording_time`; the next score play drives the video from that frame. Starting the video
+  in its own player while the score is stopped enters search mode automatically. Stop
+  re-couples and pauses; the main Play/Space re-couples and starts the score.
 - Tests with a fake player: `a_decoupled_video_is_not_paused_or_seeked_by_the_stopped_score`
   and `syncing_the_video_from_a_bar_uses_the_score_place` (bar 5 of the fixture is 8.5 s in
   the recording; a 5 s video frame must pin to −3.5 s).
+
+## 2026-12-06 — Handoff closed: snapshots, CI, browser smoke
+
+- Regenerated the 68 pending snapshots (menu bar padding, strip hide button, disabled-toggle
+  look) and the new grouped-source sync strip; `cargo xtask ci` is green. The strip snapshot
+  now closes the audio-error notification and links a fixed recording path, so its file label
+  no longer changes with the process id between runs.
+- `cargo xtask web --smoke` is green (the browser build and worklet).
+- `docs/handoff-gtk-video.md` is closed out: the Linux host, input, WebKit player, fallback,
+  window commands and the manual video search/pin are done; the owner's ear/eye checks, the
+  Windows cross clippy (no Windows target on this machine) and Windows/macOS web views remain
+  owner/handover items.

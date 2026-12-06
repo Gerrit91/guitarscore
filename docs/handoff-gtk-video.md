@@ -1,7 +1,41 @@
-# Handoff: desktop video through GTK 4 + WebKitGTK (prototype, 2026-12-05)
+# Handoff: desktop video through GTK 4 + WebKitGTK (closed 2026-12-06)
 
 Branch `m27-gtk-video`, off `m27-browser-recording` (536abcae: the bundled Chromium was
 removed, YouTube is browser-only, the desktop drops video links on open).
+
+## Status (2026-12-06)
+
+The Linux desktop route is built and on branch `m27-gtk-video`:
+
+- [x] `gscore-gtk` cdylib (GTK 4 + WebKitGTK 6.0), loaded at start; a missing host falls
+  back to eframe with a log line. The loader refuses a host built for another commit.
+- [x] Input GTK → egui: keys, IME (a capture-phase legacy controller feeds the IM without
+  swallowing keys), pointer/motion/drag, scroll, pinch (per-frame scale), modifiers,
+  numpad, logical keys on QWERTY/QWERTZ/AZERTY, clipboard, file drops, focus, scale factor
+  and redraw timing. Window commands: Close, CancelClose, Title, Fullscreen, Minimized,
+  Maximized, Visible, Focus, StartDrag.
+- [x] The Video window's player is the WebKit view on Linux; the eframe fallback has none
+  and says so. The view hides behind Settings and the other app windows/dialogs.
+- [x] Sync only to real audio; a YouTube video is one offset over the recording. Search the
+  video on its own (the stopped score leaves it alone; **Decouple video** for a paused or
+  playing score), frame-step, then **Sync Video Here** at the score's bar. Pinning pauses
+  and re-couples; playing the score drives the video. Fake-player tests cover the
+  decoupling and a bar-5 pin.
+- [x] CI/release: the GTK host is built beside the app (`cargo gui` /
+  `cargo xtask gtk`); packaging needs `libgtk-4-dev` and `libwebkitgtk-6.0-dev` (Ubuntu
+  24.04 has them). H.264 comes from GStreamer's `gst-libav`.
+- [x] The 68 pending snapshots were regenerated (menu bar padding, strip hide button,
+  disabled-toggle look, the new grouped-source sync strip) and `cargo xtask ci` is green.
+  The strip snapshot now closes the audio-error notification and uses a fixed recording
+  path, so it no longer drifts between runs.
+- [x] `cargo xtask web --smoke` is green (browser build and worklet).
+- [ ] Owner's ear/eye: the Video window's feel against Firefox, frame precision while
+  pinning, plugin editors under XWayland. Owner-only.
+- [ ] Windows cross clippy: not run on this machine (no rustup/Windows target installed;
+  cmake is present). Rerun before the Windows handover; Windows/macOS system-web-view
+  players (WebView2/WKWebView) are still to be built.
+- [ ] Idea, not decided: automatic sync of a video from a recording (one offset from an
+  automatic audio sync) in the browser build too.
 
 ## Why this route
 
@@ -80,13 +114,9 @@ or XWayland, with winit as with GTK (reparent the editor's window into ours at a
 GTK 4 has no X11 embedding widget (GtkSocket is gone). Windows/macOS embed native child
 windows either way.
 
-## Still open on m27-browser-recording
+## Still open on the old branch
 
-- 68 snapshot tests wait for the owner's look (menu bar padding, strip hide button), then
-  `UPDATE_SNAPSHOTS=1`; everything else in `cargo xtask ci` is green.
-- Owner to try: Share Link window and File › Import › Share Link…; the browser video sync
-  (strip click, Left/Right a frame, Play/Pause from the spot, right-click Pin Bar Here).
-- Windows cross clippy once the owner installs cmake (no longer needed without CEF; rerun
-  the cross check anyway before handover).
-- Idea, not decided: "sync the video from a recording" (auto sync on a local file, moved to
-  the video with one offset) in the browser version.
+Everything from that list is either done above, covered by tests, or owner-only. The
+browser's Share Link window and its video sync are tested headlessly (`cargo xtask web
+--smoke`); the owner's manual try is still worthwhile. Nothing here needs code on this
+branch.

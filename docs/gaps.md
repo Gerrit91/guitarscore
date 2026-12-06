@@ -69,13 +69,16 @@ in AGENTS.md section 9.
 - **Play along with media (M27, 2026-12-05).** Recording playback, the sync strip, GP8
   backing-track sync, automatic sync and the browser's YouTube player are built
   (`docs/play-along.md`). A video is an optional layer over a recording: its time is the
-  recording's plus one offset, set by pinning; the video never drives the score. Desktop
-  video on Linux is built: the GTK 4 + WebKitGTK 6.0 window lays YouTube's own player over
-  the egui Video window (`docs/plan-gtk-video.md`). A host without a web view (eframe, or
-  Windows/macOS until their system views are added) keeps the link, says a web view is
-  needed, and plays the recording or the song. Windows/macOS video is postponed until Linux
-  has had its live check. Recordings decode with craft-audio
-  (WAV, AIFF, FLAC, MP3, Ogg, Opus, M4A, at most 30 minutes).
+  recording's plus one offset, set by pinning; the video never drives the score. The video
+  can be searched on its own — the stopped score leaves it alone, and **Decouple video**
+  keeps a playing score from following while a frame is found — then **Sync Video Here**
+  pins that frame at the score's bar. Desktop video on Linux is built: the GTK 4 +
+  WebKitGTK 6.0 window lays YouTube's own player over the egui Video window
+  (`docs/handoff-gtk-video.md`). A host without a web view (eframe, or Windows/macOS until
+  their system views are added) keeps the link, says a web view is needed, and plays the
+  recording or the song. Windows/macOS video is postponed until Linux has had its live
+  check. Recordings decode with craft-audio (WAV, AIFF, FLAC, MP3, Ogg, Opus, M4A, at most
+  30 minutes).
 
 ## Files
 

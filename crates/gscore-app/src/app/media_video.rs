@@ -590,6 +590,16 @@ impl GuitarScoreApp {
         }
     }
 
+    /// Re-couples after pinning: the video is already on the chosen frame, so it only
+    /// pauses and leaves the frame there (a seek would use the offset read before the pin
+    /// was written).
+    fn recouple_video_keeping_frame(&mut self) {
+        self.video.browsing = false;
+        if let Some(player) = self.video.player.as_mut() {
+            player.call("pause", &[]);
+        }
+    }
+
     /// The floating Video window and the recording-time to video coupling, once a frame
     /// (after the other windows).
     pub(super) fn show_video(&mut self, ctx: &egui::Context) {
@@ -985,8 +995,9 @@ impl GuitarScoreApp {
             false,
         );
         // Pinning ends the search: the video follows the score again, starting from the
-        // chosen frame. Paused until the score plays.
-        self.recouple_video();
+        // chosen frame. It is already there, so do not seek it (the state read this frame
+        // still carries the old offset); pause it until the score plays.
+        self.recouple_video_keeping_frame();
         self.status = Some(
             "The video is pinned here: its time is the recording's time plus this offset \
              (one undo step). Play the score and the video follows."
@@ -1067,6 +1078,19 @@ mod follow {
                 0.0
             };
             let speed = self.playback.speed();
+            // The score's place as the strip shows it: the playback position, or the
+            // cursor/clicked tick while the score is stopped (the same place pinning uses).
+            // Computed before the player is borrowed, since it reads the document.
+            let sequence = self.playback.sequence().cloned();
+            let lead = state.lead() as i64;
+            let offset = state.video.as_ref().map_or(0, |video| video.offset_micros);
+            let recording = sequence.as_ref().map(|sequence| {
+                let tick = self
+                    .position_tick(sequence)
+                    .unwrap_or_else(|| self.playback.position());
+                sequence.tempo.micros_at(tick) as i64 - lead
+            });
+            let desired = recording.and_then(|recording| video_micros_at(recording, offset));
             // No web view: nothing to drive; the recording or the song is heard above.
             let Some(player) = self.video.player.as_mut() else {
                 return;
@@ -1088,14 +1112,9 @@ mod follow {
             }
             // The app's speed drives; if YouTube cannot play exactly that rate, the drift
             // check below corrects the picture.
-            let Some(sequence) = self.playback.sequence().cloned() else {
+            let Some(recording) = recording else {
                 return;
             };
-            let lead = state.lead() as i64;
-            let offset = state.video.as_ref().map_or(0, |video| video.offset_micros);
-            let tick = self.playback.position();
-            let recording = sequence.tempo.micros_at(tick) as i64 - lead;
-            let desired = video_micros_at(recording, offset);
             let app_state = self.playback.state();
             let follow = &mut self.video.follow;
             let started =
@@ -1165,9 +1184,12 @@ mod follow {
                 }
                 PlayState::Stopped => {
                     // The score is not moving, so the video may be searched and played on
-                    // its own (its own controls, the window's, the arrow keys). Do not
-                    // pause it; only show the score's place when the score jumps or the
-                    // page has just loaded. Stop pauses it explicitly.
+                    // its own. Starting it in its own player puts the window in search
+                    // mode; do not pause or move it. Stop pauses it explicitly.
+                    if video_plays && !self.video.browsing {
+                        self.video.browsing = true;
+                        return;
+                    }
                     if jumped || just_ready {
                         player.seek(desired.unwrap_or(0));
                         follow.moved_at = now;
