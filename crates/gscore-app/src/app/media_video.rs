@@ -1124,73 +1124,19 @@ impl GuitarScoreApp {
         self.video.window = Some(rect);
         self.video.layer = None;
 
-        ui.horizontal(|ui| {
+        // The row: -10 s, frame back, Play, frame forward, +10 s on the left; the offset,
+        // Sync Video Here and Float on the right. The right side is laid out first, so a
+        // narrow pane keeps Float and Sync reachable; the offset text gives way first.
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if icons::toolbar_button(
                 ui,
-                Icon::Back10,
-                "Back 10 seconds",
-                "Jump ten seconds back in the video (J)",
+                Icon::WindowRestore,
+                "Float the video",
+                "Undock the video into a floating window (drag it anywhere)",
             )
             .clicked()
             {
-                seek_step = Some(-SEEK_JUMP_MICROS);
-            }
-            if icons::toolbar_button(
-                ui,
-                Icon::PreviousBar,
-                "Previous frame",
-                "Step one frame back in the video (,), to place its picture exactly",
-            )
-            .clicked()
-            {
-                seek_step = Some(-FRAME_MICROS);
-            }
-            if icons::toolbar_button(
-                ui,
-                Icon::NextBar,
-                "Next frame",
-                "Step one frame forward in the video (.), to place its picture exactly",
-            )
-            .clicked()
-            {
-                seek_step = Some(FRAME_MICROS);
-            }
-            if icons::toolbar_button(
-                ui,
-                Icon::Forward10,
-                "Forward 10 seconds",
-                "Jump ten seconds forward in the video (L)",
-            )
-            .clicked()
-            {
-                seek_step = Some(SEEK_JUMP_MICROS);
-            }
-            let (icon, label, tip) = if score_playing {
-                (
-                    Icon::Pause,
-                    "Pause",
-                    "Pause the song; the video pauses with it",
-                )
-            } else if video_playing {
-                (
-                    Icon::Pause,
-                    "Pause",
-                    "Pause the video (the score stays where it is)",
-                )
-            } else {
-                (
-                    Icon::Play,
-                    "Play",
-                    "Play the video (the score stays where it is); the main Play starts \
-                     the song and the video follows",
-                )
-            };
-            if icons::toolbar_button(ui, icon, label, tip).clicked() {
-                if score_playing {
-                    play_pause = true;
-                } else {
-                    video_play = true;
-                }
+                float_here = true;
             }
             if icons::toolbar_button(
                 ui,
@@ -1204,17 +1150,87 @@ impl GuitarScoreApp {
             {
                 pin_here = true;
             }
-            ui.label(RichText::new(offset_text(offset)).small().weak());
-            if icons::toolbar_button(
+            let text = RichText::new(offset_text(offset)).small().weak();
+            let galley = egui::WidgetText::from(text.clone()).into_galley(
                 ui,
-                Icon::WindowRestore,
-                "Float the video",
-                "Undock the video into a floating window (drag it anywhere)",
-            )
-            .clicked()
-            {
-                float_here = true;
+                Some(egui::TextWrapMode::Extend),
+                f32::INFINITY,
+                egui::TextStyle::Small,
+            );
+            let spacing = ui.spacing().item_spacing.x;
+            let left = 5.0 * (icons::BUTTON.x + spacing);
+            if ui.available_width() >= left + galley.size().x + spacing {
+                ui.label(text);
             }
+            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                if icons::toolbar_button(
+                    ui,
+                    Icon::Back10,
+                    "Back 10 seconds",
+                    "Jump ten seconds back in the video (J)",
+                )
+                .clicked()
+                {
+                    seek_step = Some(-SEEK_JUMP_MICROS);
+                }
+                if icons::toolbar_button(
+                    ui,
+                    Icon::PreviousBar,
+                    "Previous frame",
+                    "Step one frame back in the video (,), to place its picture exactly",
+                )
+                .clicked()
+                {
+                    seek_step = Some(-FRAME_MICROS);
+                }
+                let (icon, label, tip) = if score_playing {
+                    (
+                        Icon::Pause,
+                        "Pause",
+                        "Pause the song; the video pauses with it",
+                    )
+                } else if video_playing {
+                    (
+                        Icon::Pause,
+                        "Pause",
+                        "Pause the video (the score stays where it is)",
+                    )
+                } else {
+                    (
+                        Icon::Play,
+                        "Play",
+                        "Play the video (the score stays where it is); the main Play starts \
+                         the song and the video follows",
+                    )
+                };
+                if icons::toolbar_button(ui, icon, label, tip).clicked() {
+                    if score_playing {
+                        play_pause = true;
+                    } else {
+                        video_play = true;
+                    }
+                }
+                if icons::toolbar_button(
+                    ui,
+                    Icon::NextBar,
+                    "Next frame",
+                    "Step one frame forward in the video (.), to place its picture exactly",
+                )
+                .clicked()
+                {
+                    seek_step = Some(FRAME_MICROS);
+                }
+                if icons::toolbar_button(
+                    ui,
+                    Icon::Forward10,
+                    "Forward 10 seconds",
+                    "Jump ten seconds forward in the video (L)",
+                )
+                .clicked()
+                {
+                    seek_step = Some(SEEK_JUMP_MICROS);
+                }
+            });
         });
 
         if let Some(delta) = seek_step {

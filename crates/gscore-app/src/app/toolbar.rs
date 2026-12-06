@@ -475,10 +475,10 @@ impl GuitarScoreApp {
             if !compact
                 && ui
                     .add_enabled_ui(has_song, |ui| {
-                        icons::toolbar_button(ui, Icon::ToStart, "Go to start", "Top of the score")
+                        icons::toolbar_button(ui, Icon::ToStart, "Go to start", "First bar")
                     })
                     .inner
-                    .on_disabled_hover_text("Top of the score")
+                    .on_disabled_hover_text("First bar")
                     .clicked()
             {
                 to_start = true;
@@ -529,10 +529,10 @@ impl GuitarScoreApp {
             if !compact
                 && ui
                     .add_enabled_ui(has_song, |ui| {
-                        icons::toolbar_button(ui, Icon::ToEnd, "Go to end", "End of the score")
+                        icons::toolbar_button(ui, Icon::ToEnd, "Go to end", "Last bar")
                     })
                     .inner
-                    .on_disabled_hover_text("End of the score")
+                    .on_disabled_hover_text("Last bar")
                     .clicked()
             {
                 to_end = true;

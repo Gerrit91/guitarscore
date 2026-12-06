@@ -409,6 +409,9 @@ impl GuitarScoreApp {
         };
         let count = points.len();
         let kept = points.iter().filter(|point| !point.3).count();
+        // Told only the first time (a recording just linked): syncing again while the
+        // markers are being corrected shows its result on the strip.
+        let first = state.points.is_empty();
         state.points = points
             .into_iter()
             .map(
@@ -427,6 +430,9 @@ impl GuitarScoreApp {
             },
             false,
         );
+        if !first {
+            return;
+        }
         self.inform(if kept == 0 {
             format!(
                 "The song follows the recording: {count} bars placed. Drag a marker to \

@@ -529,10 +529,15 @@ impl GuitarScoreApp {
     /// clamped height is not written back over it on the frame it changes.
     pub(super) fn sync_strip_border(&mut self, ui: &mut egui::Ui) -> bool {
         let height = self.panel_sizes.strip.unwrap_or(STRIP_HEIGHT);
-        let grip = ui.allocate_response(vec2(ui.available_width(), 4.0), Sense::drag());
+        let grip = ui.allocate_response(vec2(ui.available_width(), 4.0), Sense::click_and_drag());
         grip.widget_info(|| {
             egui::WidgetInfo::labeled(egui::Role::Splitter, true, "Resize the sync strip")
         });
+        // A double-click puts the strip back to its first height.
+        if grip.double_clicked() {
+            self.panel_sizes.strip = None;
+            self.save_settings();
+        }
         // The grid's panel draws its separator just outside the frame; draw the same line
         // at the top of the grip, bright while it is dragged or hovered.
         let stroke = if grip.dragged() {

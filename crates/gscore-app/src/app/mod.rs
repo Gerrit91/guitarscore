@@ -1110,6 +1110,25 @@ impl GuitarScoreApp {
                     id,
                 )
             };
+            // A double-click on the border puts the grid back to its first height.
+            let fit_id = if mixer {
+                "mixer_fit".to_owned()
+            } else {
+                format!("track_grid_fit_{}", tracks.min(grid::OPEN_ROWS))
+            };
+            let reset = panel_border_double_clicked(ui, &id);
+            if reset {
+                forget_panel(ui, &id);
+                forget_panel(ui, &fit_id);
+                if mixer {
+                    self.panel_sizes.mixer = None;
+                } else {
+                    self.panel_sizes.grid = None;
+                    self.panel_sizes.grid_tracks = None;
+                }
+                self.save_settings();
+                ui.ctx().request_repaint();
+            }
             let panel = egui::Panel::bottom(id)
                 .resizable(true)
                 .min_size(min)
@@ -1157,8 +1176,12 @@ impl GuitarScoreApp {
                         let response = ui.interact(
                             handle,
                             ui.scope_id().with("video_dock_split"),
-                            egui::Sense::drag(),
+                            egui::Sense::click_and_drag(),
                         );
+                        // A double-click puts the pane back to its first width.
+                        if response.double_clicked() {
+                            self.video.dock_width = None;
+                        }
                         response.widget_info(|| {
                             egui::WidgetInfo::labeled(
                                 egui::Role::Splitter,
@@ -1172,8 +1195,11 @@ impl GuitarScoreApp {
                         }
                         // Always a border, so the split can be found; brighter while it
                         // is hovered or dragged.
-                        let stroke = if active {
-                            egui::Stroke::new(2.0, ui.visuals().selection.bg_fill)
+                        // The same lines as the panels' own borders.
+                        let stroke = if response.dragged() {
+                            ui.style().visuals.widgets.active.fg_stroke
+                        } else if active {
+                            ui.style().visuals.widgets.hovered.fg_stroke
                         } else {
                             ui.style().visuals.widgets.noninteractive.bg_stroke
                         };
@@ -1187,8 +1213,9 @@ impl GuitarScoreApp {
                     }
                 });
             let height = panel.response.rect.height();
-            // A height other than the fitting one means the user dragged the edge.
-            if chosen.is_some() || (height - fit).abs() > 1.0 {
+            // A height other than the fitting one means the user dragged the edge (not on
+            // the frame a double-click reset it: the panel still had its old height).
+            if !reset && (chosen.is_some() || (height - fit).abs() > 1.0) {
                 if mixer {
                     self.panel_sizes.mixer = Some(height);
                 } else {
@@ -1241,6 +1268,11 @@ impl GuitarScoreApp {
             // width (or a broken one) must not cover the window and put the edge out of
             // reach. The remembered width is where the panel starts; the room left is how
             // far it may be dragged, so shrinking it does not narrow what it can grow to.
+            if panel_border_double_clicked(ui, "track_panel") {
+                forget_panel(ui, "track_panel");
+                self.panel_sizes.track_panel = None;
+                self.save_settings();
+            }
             let room = (ui.available_width() - 500.0).max(200.0);
             let width = panel_width(self.panel_sizes.track_panel, 280.0, room);
             let panel = egui::Panel::right("track_panel")
@@ -1255,6 +1287,11 @@ impl GuitarScoreApp {
             self.panel_sizes.track_panel = Some(panel.response.rect.width());
         }
         if self.view.show_edit_panel && self.document().is_some() {
+            if panel_border_double_clicked(ui, "edit_palette") {
+                forget_panel(ui, "edit_palette");
+                self.panel_sizes.edit_panel = None;
+                self.save_settings();
+            }
             let room = (ui.available_width() - 300.0).max(200.0);
             let width = panel_width(self.panel_sizes.edit_panel, 250.0, room);
             let panel = egui::Panel::left("edit_palette")
@@ -1852,4 +1889,24 @@ mod tests {
         assert_eq!(chosen_grid_height(Some(420.0), None, 1), None);
         assert_eq!(chosen_grid_height(None, Some(6), 6), None);
     }
+}
+
+/// The id egui gives the panel `salt` shown in `ui`.
+fn panel_id(ui: &egui::Ui, salt: &str) -> egui::Id {
+    ui.scope_id().with_salt(egui::IdSalt::new(salt))
+}
+
+/// Whether the resize border of the panel `salt` (shown in `ui`) was double-clicked in the
+/// last frame: the panel goes back to its first size.
+fn panel_border_double_clicked(ui: &egui::Ui, salt: &str) -> bool {
+    ui.ctx()
+        .read_response(panel_id(ui, salt).with("__resize"))
+        .is_some_and(|response| response.double_clicked())
+}
+
+/// Forgets the size egui keeps for the panel `salt`, so its default size counts again.
+fn forget_panel(ui: &egui::Ui, salt: &str) {
+    let id = panel_id(ui, salt);
+    ui.ctx()
+        .data_mut(|data| data.remove::<egui::containers::panel::PanelState>(id));
 }

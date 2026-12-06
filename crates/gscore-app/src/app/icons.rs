@@ -483,24 +483,25 @@ pub(crate) fn paint(painter: &Painter, rect: Rect, color: Color32, icon: Icon) {
             ));
         }
         Icon::ReturnOnStop => {
-            // Where playback started, as a bar on the left; an arrow comes round from
-            // below and turns back towards it at the top.
-            let bar_x = center.x - size * 0.36;
+            // Where playback started, as a bar at the bottom; an arrow comes round from
+            // the left and turns back down towards it (the first design turned a quarter
+            // to the left).
+            let bar_y = center.y + size * 0.36;
             painter.line_segment(
                 [
-                    pos2(bar_x, center.y - size * 0.4),
-                    pos2(bar_x, center.y + size * 0.4),
+                    pos2(center.x - size * 0.4, bar_y),
+                    pos2(center.x + size * 0.4, bar_y),
                 ],
                 Stroke::new(stroke.width * 1.4, color),
             );
             let deg = |d: f32| d.to_radians();
-            let turn = center + vec2(size * 0.1, 0.0);
+            let turn = center - vec2(0.0, size * 0.1);
             paint_arc_arrow(
                 painter,
                 turn,
                 size * 0.3,
-                deg(120.0),
-                deg(-90.0),
+                deg(30.0),
+                deg(-180.0),
                 size,
                 color,
             );
