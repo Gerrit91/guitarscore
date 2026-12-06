@@ -234,6 +234,9 @@
     <noscript>GuitarScore needs JavaScript and WebAssembly.</noscript>
     <script type="module">
       import init from "./guitarscore.js";
+      // A share link's fragment, as the page was opened with it: the app reads it once and
+      // takes it out of the address, so the reload into a new build (below) must put it back.
+      const openedWith = location.hash;
       import { startRecovery } from "./recovery.js";
       // The YouTube player a song can link (globalThis.guitarscoreVideo).
       import "./youtube.js";
@@ -410,6 +413,12 @@
         navigator.serviceWorker.addEventListener("controllerchange", () => {
           if (!replacing || reloading || crashed) return;
           reloading = true;
+          // The first visit after a deploy runs the old build from the cache, which has
+          // already opened the shared song and cleared the link: without it the new build
+          // would start on an empty page. (A page in use has the song open; no link then.)
+          if (!touched && openedWith.startsWith("#s=")) {
+            history.replaceState(null, "", location.pathname + location.search + openedWith);
+          }
           location.reload();
         });
 

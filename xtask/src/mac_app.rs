@@ -4,8 +4,8 @@
 //! ```text
 //! GuitarScore.app/Contents/
 //!   Info.plist
-//!   MacOS/guitarscore, gscore-cli, FluidR3_GM.sf2 (when given)
-//!   Resources/guitarscore.icns
+//!   MacOS/guitarscore, gscore-cli
+//!   Resources/guitarscore.icns, FluidR3_GM.sf2 (when given)
 //! ```
 //!
 //! Its programs and then the bundle are signed ad hoc at the end (Apple Silicon runs only
@@ -59,7 +59,11 @@ pub(crate) fn run(root: &Path, args: &[String]) -> TaskResult {
         )?;
     }
     if let Some(soundfont) = &options.soundfont {
-        copy(soundfont, &contents.join("MacOS").join("FluidR3_GM.sf2"))?;
+        // In Resources, not MacOS: everything in MacOS must be signed code.
+        copy(
+            soundfont,
+            &contents.join("Resources").join("FluidR3_GM.sf2"),
+        )?;
     }
     write(
         &contents.join("Info.plist"),

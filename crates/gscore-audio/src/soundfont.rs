@@ -89,11 +89,19 @@ pub fn find_soundfont_in(
 fn bundled_soundfonts(exe: &Path) -> Vec<PathBuf> {
     let dir = exe.parent().unwrap_or(Path::new("."));
     let mut found: Vec<PathBuf> = Vec::new();
-    let default = dir.join("FluidR3_GM.sf2");
-    if default.is_file() {
-        found.push(default);
+    // A macOS app keeps data in `Contents/Resources`: a file in `Contents/MacOS` must be
+    // signed code, so the SoundFont cannot lie beside the executable there.
+    let mut dirs = vec![dir.to_path_buf()];
+    if dir.file_name().is_some_and(|name| name == "MacOS") {
+        dirs.extend(dir.parent().map(|contents| contents.join("Resources")));
     }
-    found.extend(all_sf2(&dir.join("soundfonts")));
+    for dir in &dirs {
+        let default = dir.join("FluidR3_GM.sf2");
+        if default.is_file() {
+            found.push(default);
+        }
+        found.extend(all_sf2(&dir.join("soundfonts")));
+    }
     found.sort();
     found.dedup();
     found
@@ -191,7 +199,14 @@ fn is_bundled_with_an_app(soundfont: &Path, exe: &Path) -> bool {
     } else {
         dir
     };
+    // A macOS app's SoundFont is in `Contents/Resources`, its executable in `Contents/MacOS`.
+    let macos_dir = app_dir
+        .file_name()
+        .is_some_and(|name| name == "Resources")
+        .then(|| app_dir.parent().map(|contents| contents.join("MacOS")))
+        .flatten();
     app_dir.join(exe_name).is_file()
+        || macos_dir.is_some_and(|macos| macos.join(exe_name).is_file())
 }
 
 /// The SoundFont bundled with `exe` that matches `saved`: the same file name, in the same
@@ -356,6 +371,23 @@ mod tests {
         );
         let _ = std::fs::remove_dir_all(root);
         let _ = std::fs::remove_dir_all(home);
+    }
+
+    #[test]
+    fn a_macos_app_bundles_its_soundfont_in_resources() {
+        let contents = temp_dir("bundled-macos").join("GuitarScore.app/Contents");
+        std::fs::create_dir_all(contents.join("MacOS")).unwrap();
+        std::fs::create_dir_all(contents.join("Resources")).unwrap();
+        let exe = contents.join("MacOS/guitarscore");
+        std::fs::write(&exe, b"x").unwrap();
+        let font = contents.join("Resources/FluidR3_GM.sf2");
+        std::fs::write(&font, b"x").unwrap();
+        assert_eq!(bundled_soundfonts(&exe), vec![font.clone()]);
+        // A saved path from another copy of the app is replaced by this one's.
+        let old = contents.join("../../Old.app/Contents/Resources/FluidR3_GM.sf2");
+        assert_eq!(same_bundled(&old, &exe), Some(font.clone()));
+        assert!(is_bundled_with_an_app(&font, &exe));
+        let _ = std::fs::remove_dir_all(contents);
     }
 
     #[test]
