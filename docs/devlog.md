@@ -9985,3 +9985,34 @@ still finds it; `test_media_strip` 14 passed with the changed snapshot awaiting 
   (2 passed). Open: `cargo xtask bench`/corpus on the owner's side (no hot path or GP
   media changed), the owner's AppImage/video check, and the Windows/macOS web views
   (postponed).
+
+## 2026-12-06 — Windows and macOS video (wry over the system web views)
+
+- **Player.** `crates/gscore-app/src/app/webview_video.rs` (Windows/macOS only) hosts
+  WebView2/WKWebView as a child of eframe's window through `wry` 0.58 (MIT OR Apache-2.0),
+  target-gated so Linux never builds it. It implements the same `VideoPlayer` trait, places
+  the view at the Video window's picture in physical pixels (`set_pixels_per_point` was
+  added to the trait; the GTK and browser hosts ignore it), hides it with the window, and
+  reads the page's pushed report over wry's IPC. A custom `guitarscore://localhost/`
+  protocol serves the page (wry maps it to `http://guitarscore.localhost` on Windows), so
+  it has a real origin instead of `about:blank`, which YouTube refuses. A failed creation
+  (an old Windows without WebView2) installs no player, so the Video window's notice stays
+  and the recording or the song is heard.
+- **Shared page.** The YouTube page and its report parser moved to
+  `crates/gscore-app/src/app/video_page.rs`; `gscore-gtk` and the new host both use them, so
+  the page cannot drift between platforms. The page now also posts its report through
+  `window.ipc` every 100 ms while polling is on; the GTK host keeps its GLib timeout and
+  asks for `report()`.
+- **Dependency/layers.** `wry` is a `cfg(windows/macos)` dependency of `gscore-app`; the
+  layers check allows it only there and counts it as a GUI crate. It is not used on Linux
+  because its backend is WebKitGTK 4.1/GTK 3, not the GTK 4 + WebKitGTK 6.0 host.
+- **Checks.** `cargo xtask ci` is green (fmt, clippy, the host build, the workspace tests in
+  the CI sandbox, layers and both wasm checks; 124 test binaries OK), as is a
+  `--target wasm32-unknown-unknown` check of `gscore-app` with the `web` feature. Cross
+  clippy is green
+  for `x86_64-pc-windows-msvc` (cargo-xwin), `aarch64-apple-darwin` and
+  `x86_64-apple-darwin` (`--workspace --all-targets -D warnings`), using the toolchain and
+  SDK stubs in `~/.cache/gscore-cross`. A debug `cargo xwin build` of the Windows binary
+  links too (WebView2's loader included); macOS linking is the CI job's. Open: real
+  Windows/macOS runs (feel, WebView2 missing, pin/75 %, save/reopen) and the macOS
+  custom-scheme origin if YouTube refuses it.

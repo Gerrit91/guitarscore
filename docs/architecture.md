@@ -23,7 +23,8 @@ crates in lower layers; `cargo xtask layers` enforces this with the table in
 | 6 | `gscore-gtk` | the Linux GTK 4 + WebKitGTK window: egui drawn in a `GtkGLArea`, the video in an overlay; loaded as `libgscore_gtk.so` |
 
 Dependency restrictions: only `gscore-app` and `gscore-gtk` may use egui, and only
-`gscore-app` may use eframe, winit or rfd; only `gscore-gtk` may use `gtk4`, `gdk4`,
+`gscore-app` may use eframe, winit, rfd or `wry` (the Windows/macOS system web view);
+only `gscore-gtk` may use `gtk4`, `gdk4`,
 `gdk4-x11`, `webkit6` or `egui_glow`; only `gscore-audio` may use `cpal`, `midir` or
 `rustysynth`; only `gscore-model` and `gscore-io` may use `gscore-gp`. The crates up to
 `gscore-edit`, plus `gscore-audio` and `gscore-worklet`, build for

@@ -132,7 +132,7 @@ guitarscore/
     gscore-gtk/               # L6: the Linux GTK 4 + WebKitGTK window (egui in a GLArea, video in an overlay); unsafe for EGL and raw handles
 ```
 
-Dependency restrictions enforced by the layers check: only `gscore-app` and `gscore-gtk` may use egui, and only `gscore-app` may use eframe, winit, or rfd; only `gscore-gtk` may use `gtk4`, `gdk4`, `gdk4-x11`, `webkit6` or `egui_glow`; only `gscore-audio` may use `cpal`, `midir`, or `rustysynth`; only `gscore-plugin`, `gscore-gtk` and `gscore-gtk-loader` may use `clack-*` or `libloading`; nothing below `gscore-app` may use a GUI crate; only `gscore-model` and `gscore-io` may use `gscore-gp` (and only `gscore-io` may use `gscore_model::interop`).
+Dependency restrictions enforced by the layers check: only `gscore-app` and `gscore-gtk` may use egui, and only `gscore-app` may use eframe, winit, rfd or `wry` (the Windows/macOS system web view); only `gscore-gtk` may use `gtk4`, `gdk4`, `gdk4-x11`, `webkit6` or `egui_glow`; only `gscore-audio` may use `cpal`, `midir`, or `rustysynth`; only `gscore-plugin`, `gscore-gtk` and `gscore-gtk-loader` may use `clack-*` or `libloading`; nothing below `gscore-app` may use a GUI crate; only `gscore-model` and `gscore-io` may use `gscore-gp` (and only `gscore-io` may use `gscore_model::interop`).
 
 ### Key design decisions
 

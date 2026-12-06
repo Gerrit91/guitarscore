@@ -6,9 +6,9 @@
 //! The browser version plays it in YouTube's own embedded player (`web/youtube.js`), in a
 //! floating Video window that can be moved, resized and hidden. On the desktop the same
 //! window is drawn and the picture is the host's video player laid over it
-//! ([`VideoPlayer`]: the browser's iframe, the GTK host's WebKitGTK view); where no player
-//! is installed the window says so. The recording, the video or the song's own tracks is
-//! heard, one at a time (`MediaState::heard`).
+//! ([`VideoPlayer`]: the browser's iframe, the GTK host's WebKitGTK view, the Windows/macOS
+//! system web view); where no player is installed the window says so. The recording, the
+//! video or the song's own tracks is heard, one at a time (`MediaState::heard`).
 
 use egui::Color32;
 use egui::{Align2, FontId, Margin, Pos2, Rect, RichText, Vec2, pos2, vec2};
@@ -41,6 +41,29 @@ const SETTLE: f64 = 1.0;
 /// A paused video this close to where the score is plays on in place: a seek would make
 /// YouTube load again.
 const IN_PLACE_MICROS: i64 = 150_000;
+
+/// What the Video window says when this window backend has no web view.
+fn missing_web_view_text() -> &'static str {
+    #[cfg(target_os = "linux")]
+    return "The video needs a web view.\nLinux: GTK 4 and WebKitGTK 6.0.\n\
+            The recording or the song plays instead.";
+    #[cfg(target_os = "windows")]
+    return "The video needs a web view.\nWindows: the WebView2 Runtime.\n\
+            The recording or the song plays instead.";
+    #[cfg(target_os = "macos")]
+    return "The video needs a web view.\nmacOS: system WebKit.\n\
+            The recording or the song plays instead.";
+    #[cfg(target_arch = "wasm32")]
+    return "The video needs a web view.\nThis browser cannot show the video.\n\
+            The recording or the song plays instead.";
+    #[cfg(not(any(
+        target_os = "linux",
+        target_os = "windows",
+        target_os = "macos",
+        target_arch = "wasm32"
+    )))]
+    return "The video needs a web view.\nThe recording or the song plays instead.";
+}
 
 /// The Video window and the link dialog.
 #[derive(Debug)]
@@ -633,6 +656,7 @@ impl GuitarScoreApp {
             Some(rect) => {
                 if let Some(player) = self.video.player.as_mut() {
                     ctx.request_repaint_after(std::time::Duration::from_millis(100));
+                    player.set_pixels_per_point(ctx.pixels_per_point());
                     player.show(&id, rect, ctx.zoom_factor());
                     self.video.shown_id = Some(id);
                 }
@@ -861,8 +885,7 @@ impl GuitarScoreApp {
                     ui.painter().text(
                         rect.center(),
                         Align2::CENTER_CENTER,
-                        "The video needs a web view.\nOn Linux: GTK 4 and WebKitGTK 6.0. \
-                         \nThe recording or the song plays instead.",
+                        missing_web_view_text(),
                         FontId::proportional(13.0),
                         Color32::LIGHT_GRAY,
                     );

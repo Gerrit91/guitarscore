@@ -85,12 +85,15 @@ const RESTRICTED: &[(&[&str], &[&str])] = &[
         &["gscore-gtk"],
         &["gtk4", "gdk4", "gdk4-x11", "webkit6", "egui_glow"],
     ),
+    // Windows/macOS video: only the app hosts the system web view (WebView2/WKWebView) as
+    // a child of eframe's window; Linux uses `gscore-gtk` instead.
+    (&["gscore-app"], &["wry"]),
     // Guitar Pro file internals: the model wraps them, gscore-io is the safe entry point.
     (&["gscore-model", "gscore-io"], &["gscore-gp"]),
 ];
 
 /// GUI crates that no crate below `gscore-app` may reach, even transitively.
-const GUI_CRATES: &[&str] = &["egui", "eframe", "winit", "rfd"];
+const GUI_CRATES: &[&str] = &["egui", "eframe", "winit", "rfd", "wry"];
 
 /// Crates that may use the GUI crates above directly: the app and its GTK host.
 const GUI_HOSTS: &[&str] = &["gscore-app", "gscore-gtk"];

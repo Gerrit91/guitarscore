@@ -36,6 +36,9 @@ This file documents all third-party assets used in the GuitarScore project.
 | gtk4, gdk4, gdk4-x11 | 0.11.5 | MIT | GTK 4 window, GLArea and the X11 surface id (Linux only; only `gscore-gtk`) |
 | webkit6 (with javascriptcore6, soup3) | 0.6.1 | MIT | WebKitGTK 6.0 bindings: the YouTube view laid over the egui Video window (Linux only; only `gscore-gtk`) |
 | WebKitGTK 6.0 (system, dynamically linked) | 2.40 or newer | LGPL-2.1-or-later (WebKit's own source licences; not bundled) | The system web view the video plays in on Linux. The app uses the distribution's copy and does not ship it; H.264 needs GStreamer's `gst-libav`. |
+| wry (with `dpi`, `http`, `raw-window-handle`) | 0.58.2 | MIT OR Apache-2.0 | The Windows/macOS system web view as a child of the eframe window: WebView2 and WKWebView wrappers for the video (only `gscore-app`, only those platforms). Linux does not use it (its backend is WebKitGTK 4.1/GTK 3). |
+| WebView2 Runtime (system, Windows) | Evergreen | Microsoft's redistributable terms (not bundled) | The system web view the video plays in on Windows. Current Windows 10/11 ship it; without it the app keeps running without video and says so. |
+| WKWebView (system, macOS) | system | Apple system framework (not bundled) | The system web view the video plays in on macOS. |
 | egui_glow | 0.37.0 | MIT OR Apache-2.0 | Drawing egui with OpenGL into the GLArea (only `gscore-gtk`) |
 | libloading | 0.8 | ISC | Loading `libgscore_gtk.so` and `libEGL.so.1` (the approved unsafe exceptions; `gscore-gtk`, `gscore-gtk-loader`, `gscore-plugin`) |
 | raw-window-handle | 0.6.2 | MIT OR Apache-2.0 | The file dialogs' parent window (already in the lock file through winit) |

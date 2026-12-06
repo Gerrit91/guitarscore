@@ -106,6 +106,13 @@ fn main() -> ExitCode {
         options,
         Box::new(move |cc| {
             let mut app = startup.build(&cc.egui_ctx);
+            // Windows/macOS video (M27): the system web view as a child of this window.
+            // Without one (an old Windows without WebView2) the app keeps running and the
+            // Video window says what is missing. Linux installs its player in the GTK host.
+            #[cfg(any(target_os = "windows", target_os = "macos"))]
+            if let Some(player) = gscore_app::desktop_video_player(cc) {
+                app.set_video_player(Some(player));
+            }
             // The automation channel (M26) starts answering from the first frame.
             if let Some(automation) = automation.take() {
                 automation.attach(&mut app);

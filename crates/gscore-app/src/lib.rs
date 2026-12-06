@@ -56,6 +56,9 @@ pub(crate) use web_time::{Instant, SystemTime, UNIX_EPOCH};
 #[cfg(not(target_arch = "wasm32"))]
 use web_time as _;
 
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+pub use app::desktop_video_player;
+pub use app::video_page;
 pub use app::{DesktopHost, GuitarScoreApp, PracticeChoice, VideoPlayer, VideoStatus};
 pub use document::{Document, GridData};
 pub use gscore_edit::Keymap;

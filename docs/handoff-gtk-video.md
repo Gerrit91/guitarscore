@@ -29,6 +29,10 @@ The Linux desktop route is built and on branch `m27-gtk-video`:
   The strip snapshot now closes the audio-error notification and uses a fixed recording
   path, so it no longer drifts between runs.
 - [x] `cargo xtask web --smoke` is green (browser build and worklet).
+- [x] Windows and macOS video (2026-12-06): `wry` over the system WebView2/WKWebView as a
+  child of eframe's window, the shared page and `VideoPlayer` trait, physical-pixel
+  placement; cross-clippy green for both platforms.
+- [ ] Real Windows/macOS runs (owner): feel, a missing WebView2, pin/75 %, save/reopen.
 - [ ] Owner's ear/eye: the Video window's feel against Firefox, frame precision while
   pinning, plugin editors under XWayland. Owner-only.
 - [ ] Windows cross clippy: not run on this machine (no rustup/Windows target installed;
@@ -122,11 +126,13 @@ code task on this branch:
 - **Owner's live checks.** Feel against Firefox, frame precision while pinning, the
   Wayland/X11 paths, a real song at 75 % speed, save/reopen, a share link without the
   recording, and plugin editors under XWayland.
-- **Windows cross clippy and real-machine checks.** No Windows target on this machine;
-  rerun before the Windows handover.
-- **Windows/macOS video.** Their system web views (WebView2, WKWebView) implementing the
-  same `VideoPlayer` trait are postponed until the Linux route has had its live check
-  (`docs/plan-gtk-video.md`, "Postponed").
+- **Windows/macOS real-machine checks.** The video is implemented there (2026-12-06):
+  `wry` over WebView2/WKWebView in `crates/gscore-app/src/app/webview_video.rs`, with the
+  page shared with the GTK host. Cross-clippy for `x86_64-pc-windows-msvc`,
+  `aarch64-apple-darwin` and `x86_64-apple-darwin` is green locally; a real Windows and
+  macOS run (feel, WebView2 missing, pin/75 %, save/reopen) is still the owner's. Watch the
+  macOS custom-scheme origin: if YouTube refuses it (error 153), the page says so; the
+  fallback is a loopback HTTP origin or the direct embed with a `Referer` header.
 - **Wayland plugin editors** still float (no X11 window id); `GDK_BACKEND=x11` gives the
   old parity. Native Wayland stays the default.
 - **IME edge cases** (dead keys, composition around focus changes) are covered by the

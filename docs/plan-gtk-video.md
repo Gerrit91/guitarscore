@@ -1,17 +1,18 @@
 # Implementation plan: native desktop video (GTK 4 + WebKitGTK)
 
-Status: implemented 2026-12-06. Branch: `m27-gtk-video`, off `m27-browser-recording`
-(536abcae). The background, the route and the owner's decisions are in
-[`handoff-gtk-video.md`](handoff-gtk-video.md); this file is the work breakdown. What is
-left is owner-only (live video/AppImage checks, Windows/macOS web views, Windows cross
-clippy) or deliberately optional (the eframe feature split).
+Status: implemented 2026-12-06 (Linux in phases 0-6; Windows/macOS in phase 7). Branch:
+`m27-gtk-video`, off `m27-browser-recording` (536abcae). The background, the route and the
+owner's decisions are in [`handoff-gtk-video.md`](handoff-gtk-video.md); this file is the
+work breakdown. What is left is owner-only live checks on the real machines (feel,
+Wayland/X11, the AppImage, Windows/macOS) or deliberately optional (the eframe feature
+split).
 
 ## 1. Goal and definition of done
 
 **Goal:** on Linux, a song can play along with a linked YouTube video in the app's own window,
 with the video laid over egui's Video window as in the browser, while the app keeps today's
-eframe window when GTK 4 or WebKitGTK 6.0 is not usable. Windows and macOS are postponed until
-Linux works properly; their system web views are not part of this plan's completion.
+eframe window when GTK 4 or WebKitGTK 6.0 is not usable. Windows and macOS use their
+system web views (WebView2, WKWebView) over the eframe window (phase 7).
 
 **Done when:**
 
@@ -53,8 +54,8 @@ libgscore_gtk.so (GTK 4 + WebKitGTK) ---+
 fallback: eframe/winit window as today (no video on Linux)
 ```
 
-On Windows/macOS the shell stays eframe/winit; video there is postponed until the Linux path
-works properly (see "Postponed" at the end).
+On Windows/macOS the shell stays eframe/winit, with the system web view as a child of it
+(see phase 7 at the end).
 
 ## 3. Decisions and open questions
 
@@ -69,8 +70,10 @@ works properly (see "Postponed" at the end).
   travel in the app's state in the notes field.
 - `unsafe` is allowed in the GTK crate; the app falls back to eframe when the library does not
   load.
-- Windows and macOS will get video through their system web views, but only after Linux works
-  properly; that work is postponed and not part of this plan's completion.
+- Windows and macOS get video through their system web views too (added 2026-12-06, phase 7):
+  `wry` over WebView2/WKWebView as a child of the eframe window. Linux keeps the GTK 4 +
+  WebKitGTK 6.0 host, because wry's Linux backend is WebKitGTK 4.1 on GTK 3 (the version the
+  prototype rejected).
 - Do not offer the `gtk-egui-area` update upstream for now. Use its code as a template and
   attribute it; the upstream PR can happen once the feature works.
 
@@ -111,8 +114,10 @@ works properly (see "Postponed" at the end).
 6. **Keep the video link when no player exists.** Do not drop it on open. A song opened where
    GTK/WebKit is missing keeps the link, shows a notice, and plays the recording. This replaces
    `files::without_video` and avoids silent data loss.
-7. **Video code is Linux-first, and Windows/macOS is postponed** until Linux works properly;
-   it is not part of this plan's completion.
+7. **Windows/macOS use `wry` over the system web views**, scoped to those platforms only
+   (2026-12-06). Linux keeps `gscore-gtk`: wry's Linux backend is WebKitGTK 4.1 on GTK 3,
+   which the prototype rejected. The shared page and the one-way sync are the same on all
+   three hosts.
 8. **Command lines use clap** (owner request, 2026-12-05): the app's `guitarscore [FILE]
    [--control …]` (`startup::CliArgs`), `gscore-cli` (already), and `cargo xtask`. The
    app's `--control song.gp` keeps treating a non-address as the file.
@@ -141,7 +146,7 @@ share-link model is decided, and the unsafe exception for the GTK integration wa
 The only optional items still open are the pin-nudge and Wayland UX questions in §3; they can be
 answered while phase 1/3 are in progress.
 
-Video on Windows/macOS is not part of this phase or this branch.
+Video on Windows/macOS was added later, in phase 7.
 
 ### Phase 1 — Media model: recording + optional video
 
@@ -597,13 +602,12 @@ The owner's AppImage check on GNOME is the only open item.
       - the bundle's `gscore-gtk` cdylib is built for the release target (not the host's
         debug one).
 - [x] Windows/macOS jobs: no GTK dependency; clippy still builds the empty Linux-only crate.
-      Video on those platforms stays postponed.
+      Video there is the `wry` host of phase 7 (cross-clippy run locally 2026-12-06).
 - [x] `README.md`/`docs/development.md`: build and runtime packages, the H.264 `gst-libav`
       note, `GDK_BACKEND=x11`, and `GSCORE_NO_GTK=1`.
 - [x] `THIRD_PARTY.md`: `gtk4`/`webkit6`/`gdk4` crates (MIT), the copied `gtk-egui-area`
       template (MIT, ilya-zlobintsev), and system GTK/WebKit (LGPL, dynamically linked, not
-      bundled). Add `wry`/WebView2/WKWebView rows if/when the postponed Windows/macOS work is
-      picked up.
+      bundled). `wry`, the WebView2 Runtime and WKWebView have rows too (phase 7).
 - [x] Devlog entry with numbers (frame rate, sizes, build deps) and open items; update
       `docs/gaps.md`/`docs/parity.md`.
 - [x] Coordinate the 68 pending snapshots from `m27-browser-recording`: after the strip/media
@@ -626,23 +630,35 @@ the GTK unsafe exception; the handoff lists what is owner-only or postponed.
 - [x] Update `AGENTS.md` section 2/5 for the approved GTK unsafe crates and the new layer; update
       `docs/development.md` and `docs/architecture.md`.
 - [x] Write a short handoff with what remains (Wayland plugin editors, IME edge cases, snapshots,
-      and Windows/macOS video as postponed work).
+      and the real-machine checks).
 
-### Postponed: Windows and macOS video
+### Phase 7 — Windows and macOS video
 
-Not part of this plan's completion. Pick this up only after Linux works properly; the outlines
-below are kept so the decisions are not lost.
+**Status: implemented 2026-12-06.** `wry` 0.58 (MIT OR Apache-2.0) hosts the system web view
+as a child of the eframe window: WebView2 on Windows, WKWebView on macOS. The player
+(`crates/gscore-app/src/app/webview_video.rs`) implements the same `VideoPlayer` trait,
+places the view at the Video window's picture in physical pixels, shows/hides it with the
+window, and reads the page's pushed report over wry's IPC. A tiny custom protocol serves
+the page, so it has a real origin (`http://guitarscore.localhost` on Windows,
+`guitarscore://localhost` on macOS) instead of `about:blank`, which YouTube refuses. The
+page and its parser are shared with the GTK host (`app/video_page.rs`), so the three hosts
+cannot drift apart. Linux deliberately does not use wry (its backend is WebKitGTK 4.1/GTK
+3). When the system web view cannot be created (an old Windows without WebView2), no player
+is installed; the Video window says what is missing and the recording or the song keeps
+playing.
 
-- [ ] Evaluate `wry` as a child web view over the existing eframe/winit window
-      (`WebViewBuilder::build_as_child`), with `webview2-com`/`objc2-web-kit` as the fallback.
-      Ask for dependency approval with license/status.
-- [ ] Implement the same `VideoPlayer` trait over the child web view; place it at the Video
+- [x] Use `wry` as a child web view over the existing eframe/winit window
+      (`WebViewBuilder::build_as_child`), target-gated to Windows/macOS so Linux never builds
+      it. Direct `webview2-com`/`objc2-web-kit` bindings stay the fallback if wry becomes
+      unusable.
+- [x] Implement the same `VideoPlayer` trait over the child web view; place it at the Video
       window's rect in physical pixels; hide/show with the window; keep the WebView2 runtime
       requirement (present on current Windows) and WKWebView (system) documented.
-- [ ] The app already runs eframe on these platforms; no GTK shell. The page and the one-way
+- [x] The app already runs eframe on these platforms; no GTK shell. The page and the one-way
       sync are shared with Linux/the browser.
-- [ ] Release: WebView2 Runtime note for Windows; no extra bundle; macOS uses the system
-      WebKit. Test on real machines (the handoff notes the owner's machines).
+- [x] Release: WebView2 Runtime note for Windows; no extra bundle; macOS uses the system
+      WebKit. The Windows/macOS CI jobs lint and build it; the real-machine checks are the
+      owner's.
 
 ## 5. Test plan
 
@@ -654,7 +670,9 @@ below are kept so the decisions are not lost.
   - `SetSongMedia` command undo/redo (existing helper);
   - no video-only sync points; a video-only state is not produced by the UI;
   - strip tests after the video-spot removal; pin sets one offset;
-  - browser player status/time math (pure).
+  - browser player status/time math (pure);
+  - the shared YouTube page and report parser (`video_page`), including the IPC post;
+  - Windows/macOS physical-pixel placement (`video_placement`, tested on Linux too).
 - `gscore-gtk`:
   - gdk keyval/keycode → egui key/physical/modifiers, numpad, repeat;
   - viewport command mapping; close request/CancelClose; native id;
@@ -679,7 +697,9 @@ below are kept so the decisions are not lost.
   file drop, window drag/resize/fullscreen/minimize, dialogs.
 - Pull `libgscore_gtk.so`/rename it and check the eframe fallback; uninstall WebKitGTK in a
   container and check the notice + recording playback.
-- Windows/macOS real-machine checks happen when the postponed video work is picked up.
+- Windows: link a video and check the Video window moves/resizes with it, the pin and 75 %
+  speed stay aligned, save/reopen keeps it, and a machine without the WebView2 Runtime keeps
+  the recording with the notice. macOS: the same with the system WKWebView.
 
 ## 6. Risks and mitigations
 
@@ -688,6 +708,7 @@ below are kept so the decisions are not lost.
 | GTK key/IME translation differs from winit, breaking the keyboard-first workflow. | Port the complete table, unit-test it, compare with egui-winit, test on the three layouts + IME; keep the eframe path as the reference. |
 | WebKitGTK/GTK version on the user's distro differs or is missing. | Runtime dlopen with eframe fallback; build with `gtk4` `v4_12` APIs; test in a container with and without WebKit. |
 | H.264 missing (`gst-libav`) so some videos are 360p. | Document the package; the video still plays; no bundled codecs. |
+| macOS custom-scheme origin (`guitarscore://localhost`) refused by YouTube (error 153). | The page shows YouTube's own error; if the owner's Mac check hits it, serve the page from a loopback HTTP origin or load the embed directly with a `Referer` header. The Windows origin is already `http://guitarscore.localhost`. |
 | Duplicated app code in the main binary and the GTK cdylib (size). | Accept initially; optional eframe feature split in phase 2; measure release size. |
 | App startup/logging/settings extracted twice. | One `gscore-app` startup helper used by both; no second settings writer. |
 | GTK window close loses unsaved work. | Close-request path runs the app's `handle_close_request`; tests for cancel/save; recovery journal unchanged. |
@@ -709,9 +730,10 @@ below are kept so the decisions are not lost.
 | 4 | WebKit video | 1, 3 |
 | 5 | CI, release, docs | 3, 4 |
 | 6 | Cleanup/handoff | 5 |
+| 7 | Windows/macOS system web views (`wry`) | 1, 2 |
 
-Phases 1 and 2 can run in parallel. Phases 0–5 are the Linux implementation; phase 6 closes it.
-Windows/macOS video is postponed and listed separately above.
+Phases 1 and 2 can run in parallel. Phases 0–5 are the Linux implementation; phase 6 closes
+it; phase 7 adds Windows/macOS on the same app code and page.
 
 ## 8. First concrete step
 

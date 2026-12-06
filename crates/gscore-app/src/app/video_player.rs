@@ -65,6 +65,12 @@ pub trait VideoPlayer: std::fmt::Debug {
     /// web view is missing instead of drawing a black rectangle.
     fn available(&self) -> bool;
 
+    /// The window's physical pixels per egui point (native scale times the interface
+    /// zoom). A host whose native view is placed in physical pixels (the Windows/macOS
+    /// system web view) needs it; the GTK and browser hosts keep their own logical scaling
+    /// and ignore it.
+    fn set_pixels_per_point(&mut self, _pixels_per_point: f32) {}
+
     /// Shows video `id` where the Video window's picture is: `rect` in egui points, with
     /// `zoom` egui's zoom factor, which turns points into the widget's logical pixels. A
     /// new id loads a new page; the same id only moves the picture.

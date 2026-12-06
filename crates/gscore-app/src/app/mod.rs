@@ -65,7 +65,11 @@ mod plugin_list;
 mod plugin_view;
 mod practice;
 mod share_dialog;
+pub mod video_page;
+mod video_placement;
 mod video_player;
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+mod webview_video;
 pub use practice::PracticeChoice;
 mod recent;
 mod recovery;
@@ -127,6 +131,8 @@ pub use host::DesktopHost;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use song_loudness::{Loudness, gain_for as loudness_gain_for};
 pub use video_player::{VideoPlayer, VideoStatus};
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+pub use webview_video::desktop_video_player;
 
 /// The GuitarScore application.
 #[derive(Debug)]

@@ -61,6 +61,16 @@ When the library or GTK/WebKitGTK is missing, the app runs in its eframe window 
 video; `GSCORE_NO_GTK=1` forces that fallback for testing. The release tarball and AppImage
 ship `libgscore_gtk.so` and use the host's GTK/WebKitGTK, not their own copies.
 
+Windows and macOS host the video in the system web view as a child of eframe's window:
+`wry` (MIT OR Apache-2.0) over WebView2 on Windows and WKWebView on macOS
+(`crates/gscore-app/src/app/webview_video.rs`). It is a target-only dependency, so Linux
+never builds it (wry's Linux backend would be WebKitGTK 4.1 on GTK 3). The page and the
+report parser are shared with the GTK host in `app/video_page.rs`; a small
+`guitarscore://localhost/` protocol (mapped by wry to `http://guitarscore.localhost` on
+Windows) gives it a real origin, because YouTube refuses `about:blank`. Windows 10/11 ship
+the WebView2 Runtime; if it is missing, no player is installed and the Video window says
+so. Nothing extra is bundled on either platform.
+
 ## Workspace Structure
 
 The workspace is layered; a crate may only depend on crates in lower layers

@@ -71,7 +71,9 @@ Desktop video on Linux uses GTK 4 and WebKitGTK 6.0. To build it, install
 `libgtk-4-dev` and `libwebkitgtk-6.0-dev` (Ubuntu/Debian; GNOME already has the runtime
 libraries). Without them the app builds and runs in its eframe window, without video. For
 H.264 videos, install GStreamer's `gst-libav` at runtime; without it YouTube may offer only
-low qualities.
+low qualities. On Windows and macOS the video uses the system web view (WebView2, which
+current Windows 10/11 ship, and the system WKWebView); nothing extra is bundled, and a
+machine without WebView2 keeps the recording with a notice.
 
 For sound, the app needs a General MIDI SoundFont (release builds include one), for
 example `pacman -S soundfont-fluid`. Keys, sound and the `gscore-cli` command-line tool
