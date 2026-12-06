@@ -681,7 +681,7 @@ impl GuitarScoreApp {
     /// video is the user's: the frame buttons and YouTube's own controls search it without
     /// the score pulling it back.
     pub(super) fn recouple_video(&mut self) {
-        self.video.follow = Follow::default();
+        self.video.follow.reset();
         if let Some(player) = self.video.player.as_mut() {
             player.call("pause", &[]);
         }
@@ -1346,7 +1346,7 @@ mod follow {
     use super::super::video_player::VideoStatus;
 
     /// The coupling's memory between frames.
-    #[derive(Debug, Default)]
+    #[derive(Debug)]
     pub(super) struct Follow {
         /// The recording's time and the egui time at the last frame.
         last: Option<(i64, f64)>,
@@ -1360,7 +1360,58 @@ mod follow {
         ready: bool,
         /// The player's problem, reported once.
         reported: String,
+        /// How far ahead of the score a seek aims, in seconds: what the player was seen to
+        /// lag after its seeks (it needs that long to start again, then plays that far
+        /// behind). Learned from the drift each correction found, so it only grows by what
+        /// is really missing and settles where the video is on the score.
+        bias: f64,
+        /// Whether a seek aims ahead by the learned bias. Only the browser's player
+        /// has been seen to lag by it (about 0.7 s after every seek); the desktop's follows
+        /// the score without it.
+        pub(super) compensate: bool,
     }
+
+    impl Follow {
+        /// A drift correction found the video `lag_micros` (content time) behind the score
+        /// (negative: ahead) once it had settled: the next seeks aim that much further.
+        fn learn(&mut self, lag_micros: i64, speed: f32) {
+            if !self.compensate {
+                return;
+            }
+            let wall = lag_micros as f64 / 1e6 / f64::from(speed.max(0.1));
+            self.bias = (self.bias + wall).clamp(0.0, MAX_BIAS);
+        }
+
+        /// How far ahead of the score a seek aims, in microseconds.
+        fn ahead(&self, speed: f32) -> i64 {
+            (self.bias * f64::from(speed) * 1e6) as i64
+        }
+
+        /// Forgets the coupling's state but keeps what was learned about the player.
+        pub(super) fn reset(&mut self) {
+            *self = Self {
+                bias: self.bias,
+                compensate: self.compensate,
+                ..Self::default()
+            };
+        }
+    }
+
+    impl Default for Follow {
+        fn default() -> Self {
+            Self {
+                last: None,
+                last_state: None,
+                moved_at: 0.0,
+                ready: false,
+                reported: String::new(),
+                bias: 0.0,
+                compensate: cfg!(target_arch = "wasm32"),
+            }
+        }
+    }
+    /// The furthest a seek aims ahead, in seconds.
+    const MAX_BIAS: f64 = 2.5;
 
     impl GuitarScoreApp {
         /// The score and the video kept together: playback moves the video to the
@@ -1445,6 +1496,7 @@ mod follow {
                 (moved - expected).abs() > super::JUMP_MICROS
             });
             let was_playing = follow.last_state == Some(PlayState::Playing);
+            let ahead = follow.ahead(speed);
             follow.last = Some((recording, now));
             follow.last_state = Some(app_state);
             match app_state {
@@ -1464,7 +1516,7 @@ mod follow {
                         let in_place = !video_plays
                             && (status.micros - desired).abs() <= super::IN_PLACE_MICROS;
                         if !in_place {
-                            player.seek(desired);
+                            player.seek(desired + ahead);
                             follow.moved_at = now;
                         }
                         player.call("play", &[]);
@@ -1482,7 +1534,10 @@ mod follow {
                     if now - follow.moved_at > super::SETTLE
                         && (status.micros - desired).abs() > super::DRIFT_MICROS
                     {
-                        player.seek(desired);
+                        // Settled and still off: aim further by what is missing, so the
+                        // next seek lands on the score (the player's start delay).
+                        follow.learn(desired - status.micros, speed);
+                        player.seek(desired + follow.ahead(speed));
                         follow.moved_at = now;
                     }
                 }
@@ -1499,6 +1554,54 @@ mod follow {
                     // (`recouple_video`); starting it afterwards searches it on its own.
                 }
             }
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::Follow;
+
+        fn follow() -> Follow {
+            Follow {
+                compensate: true,
+                ..Follow::default()
+            }
+        }
+
+        #[test]
+        fn a_seek_aims_ahead_by_the_lag_found_after_it_settled() {
+            let mut follow = follow();
+            assert_eq!(follow.ahead(1.0), 0, "nothing is known yet");
+            follow.learn(700_000, 1.0);
+            assert_eq!(follow.ahead(1.0), 700_000);
+            assert_eq!(
+                follow.ahead(2.0),
+                1_400_000,
+                "at double speed it is twice as far"
+            );
+            // A seek that overshot (the video is ahead) takes back what it added.
+            follow.learn(-100_000, 1.0);
+            assert_eq!(follow.ahead(1.0), 600_000);
+            // It stays within bounds.
+            follow.learn(-5_000_000, 1.0);
+            assert_eq!(follow.ahead(1.0), 0);
+            follow.learn(9_000_000, 1.0);
+            assert_eq!(follow.ahead(1.0), 2_500_000);
+        }
+
+        #[test]
+        fn the_desktop_player_is_not_compensated_and_a_reset_keeps_what_was_learned() {
+            let mut desktop = Follow {
+                compensate: false,
+                ..Follow::default()
+            };
+            desktop.learn(700_000, 1.0);
+            assert_eq!(desktop.ahead(1.0), 0);
+            let mut follow = follow();
+            follow.learn(700_000, 1.0);
+            follow.reset();
+            assert_eq!(follow.ahead(1.0), 700_000);
+            assert!(follow.compensate);
         }
     }
 }

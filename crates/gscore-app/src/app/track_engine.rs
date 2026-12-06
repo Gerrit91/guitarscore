@@ -738,28 +738,26 @@ impl GuitarScoreApp {
     }
 
     /// Hands the open song's media sync points to playback (none when it links no media or
-    /// the link is off); a change retimes the sequence in place. The browser has no media
-    /// playback yet, so it has no sync points to hand over.
+    /// the link is off); a change retimes the sequence in place. The browser needs them as
+    /// much as the desktop: without them the score plays at its written tempo and drifts
+    /// from a video synced to it.
     pub(super) fn sync_song_media(&mut self) {
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            let Some(tab) = self.tabs.get(self.active) else {
-                return;
-            };
-            let song = tab.document.song();
-            let state = super::media::MediaState::of_song(song);
-            let points = state
-                .as_ref()
-                .map(super::media::MediaState::sync_points)
-                .unwrap_or_default();
-            let lead = state
-                .as_ref()
-                .filter(|state| state.enabled)
-                .map_or(0, super::media::MediaState::lead);
-            self.playback.set_recording_lead(lead);
-            if let Err(error) = self.playback.set_media_points(song, points) {
-                self.notice = Some(error);
-            }
+        let Some(tab) = self.tabs.get(self.active) else {
+            return;
+        };
+        let song = tab.document.song();
+        let state = super::media::MediaState::of_song(song);
+        let points = state
+            .as_ref()
+            .map(super::media::MediaState::sync_points)
+            .unwrap_or_default();
+        let lead = state
+            .as_ref()
+            .filter(|state| state.enabled)
+            .map_or(0, super::media::MediaState::lead);
+        self.playback.set_recording_lead(lead);
+        if let Err(error) = self.playback.set_media_points(song, points) {
+            self.notice = Some(error);
         }
     }
 

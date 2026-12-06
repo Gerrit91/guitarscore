@@ -1883,3 +1883,37 @@ fn the_native_picture_never_leaves_the_window_or_the_app() {
     }
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// A song that links only a video (the browser has no recordings) keeps the whole strip:
+/// its volume and mute stay reachable, and the waveform's place offers to link audio.
+#[test]
+fn a_song_with_only_a_video_keeps_the_whole_strip() {
+    let (mut harness, dir) = linked(false);
+    harness
+        .state_mut()
+        .set_video_player(Some(Box::new(FakeVideo::new(5_000_000))));
+    let state = serde_json::json!({
+        "video": {"video": "dQw4w9WgXcQ", "offset_micros": 0},
+    });
+    harness
+        .state_mut()
+        .document_mut()
+        .unwrap()
+        .editor_mut()
+        .execute_command(Command::SetSongMedia {
+            state: Some(state.to_string()),
+        })
+        .unwrap();
+    harness.run_steps(4);
+    for label in ["Volume", "Show the video", "Enable"] {
+        assert!(
+            harness.query_all_by_label(label).count() > 0,
+            "the strip lost its {label} button without a recording"
+        );
+    }
+    assert!(
+        harness.query_by_label("No audio linked").is_some(),
+        "the waveform's place does not say there is no audio"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}

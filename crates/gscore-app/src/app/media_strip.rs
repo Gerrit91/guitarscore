@@ -586,7 +586,9 @@ impl GuitarScoreApp {
             self.no_audio_strip(ui);
             return;
         };
-        if state.source.is_none() {
+        // A song with only a video keeps the whole strip (the speaker, what is heard, the
+        // video's buttons); the waveform's place then offers to link a recording.
+        if state.source.is_none() && state.video.is_none() {
             self.no_audio_strip(ui);
             return;
         }
@@ -1159,7 +1161,10 @@ impl GuitarScoreApp {
                 };
                 let missing = self.recording.missing && path.is_some();
                 let error = self.recording.error.as_deref();
-                let (title, detail) = if missing {
+                let no_audio = state.source.is_none();
+                let (title, detail) = if no_audio {
+                    ("No audio linked".to_owned(), String::new())
+                } else if missing {
                     (
                         "File not found".to_owned(),
                         path.unwrap_or_default().to_owned(),
@@ -1171,7 +1176,7 @@ impl GuitarScoreApp {
                 } else {
                     ("Audio is off.".to_owned(), String::new())
                 };
-                let relink = missing || error.is_some();
+                let relink = no_audio || missing || error.is_some();
                 let (rect, response) = ui.allocate_exact_size(
                     vec2(ui.available_width(), wave_height),
                     if relink {
@@ -1203,7 +1208,7 @@ impl GuitarScoreApp {
                 } else {
                     rect.center().y - 9.0
                 };
-                let room = rect.right() - if relink { 142.0 } else { 10.0 };
+                let room = rect.right() - if relink { 154.0 } else { 10.0 };
                 let painter = ui.painter().with_clip_rect(Rect::from_min_max(
                     pos2(left, rect.top()),
                     pos2(room, rect.bottom()),
@@ -1227,14 +1232,23 @@ impl GuitarScoreApp {
                 let mut clicked = response.clicked();
                 if relink {
                     let button = Rect::from_min_size(
-                        pos2(rect.right() - 130.0, rect.center().y - 11.0),
-                        vec2(120.0, 22.0),
+                        pos2(rect.right() - 142.0, rect.center().y - 11.0),
+                        vec2(132.0, 22.0),
                     );
                     if ui
-                        .put(button, egui::Button::new("Find the File…"))
-                        .on_hover_text(
-                            "Choose the recording again; the sync points stay with the song",
+                        .put(
+                            button,
+                            egui::Button::new(if no_audio {
+                                "Link a Recording…"
+                            } else {
+                                "Find the File…"
+                            }),
                         )
+                        .on_hover_text(if no_audio {
+                            "Link audio…"
+                        } else {
+                            "Choose the recording again; the sync points stay with the song"
+                        })
                         .clicked()
                     {
                         clicked = true;

@@ -94,8 +94,12 @@ globalThis.guitarscoreVideo = {
   show(id, x, y, w, h) {
     const element = hostElement();
     if (id !== video) create(id);
+    // The page's loading screen is below this element (it is added later and has a
+    // z-index): keep the video away until the screen is gone, the app shows it every frame.
+    const loading = document.getElementById("loading");
+    const covered = Boolean(loading) && !loading.classList.contains("hidden");
     Object.assign(element.style, {
-      display: "block",
+      display: covered ? "none" : "block",
       left: `${x}px`,
       top: `${y}px`,
       width: `${Math.max(1, w)}px`,
