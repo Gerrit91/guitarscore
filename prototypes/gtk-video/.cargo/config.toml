@@ -1,3 +1,0 @@
-# The repository's build folder, not one of its own (disk).
-[build]
-target-dir = "../../target"

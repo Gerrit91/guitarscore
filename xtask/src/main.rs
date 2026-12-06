@@ -263,6 +263,16 @@ fn ci(root: &std::path::Path, options: CiOptions) -> TaskResult {
             "-D",
             "warnings",
         ],
+        // The GTK host is a cdylib: clippy lints it, but only a real build checks the
+        // final link (EGL, GTK and WebKit symbols). On Windows/macOS the crate builds
+        // empty, so this stays a cheap no-op there.
+        &[
+            "build",
+            "--package",
+            "gscore-gtk",
+            "--package",
+            "gscore-gtk-loader",
+        ],
     ];
     for step in steps {
         println!("==> cargo {}", step.join(" "));

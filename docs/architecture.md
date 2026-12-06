@@ -9,6 +9,7 @@ crates in lower layers; `cargo xtask layers` enforces this with the table in
 | 0 | `gscore-version` | the build version baked in at compile time |
 | 0 | `gscore-gp` | Guitar Pro song data, reading and writing GP3-5, GPX and GP7, and reading TuxGuitar 2.x (derived from `guitarpro`, MIT; changes in `docs/guitarpro.md`, `docs/tuxguitar.md`) |
 | 1 | `gscore-model` | the document model: wraps the Guitar Pro song with views, positions, checked edits, issues and invariants |
+| 1 | `gscore-gtk-loader` | finds and loads `libgscore_gtk.so` beside the app; a missing library leaves the eframe window |
 | 2 | `gscore-io` | bytes to model and back: format detection, size limits, `catch_unwind` around the reader |
 | 2 | `gscore-layout` | model to positioned draw operations: pages, systems, notation and tab; SVG and PDF output |
 | 2 | `gscore-play` | the sequencer: model to timed MIDI events, the metronome, SMF export, the `Player` trait |
@@ -19,11 +20,14 @@ crates in lower layers; `cargo xtask layers` enforces this with the table in
 | 4 | `gscore-worklet` | the synthesizer compiled into the browser's AudioWorklet |
 | 5 | `gscore-cli` | the headless tool |
 | 5 | `gscore-app` | the egui/eframe application, desktop and browser |
+| 6 | `gscore-gtk` | the Linux GTK 4 + WebKitGTK window: egui drawn in a `GtkGLArea`, the video in an overlay; loaded as `libgscore_gtk.so` |
 
-Dependency restrictions: only `gscore-app` may use egui, eframe, winit or rfd; only
-`gscore-audio` may use `cpal`, `midir` or `rustysynth`; only `gscore-model` and `gscore-io`
-may use `gscore-gp`. The crates up to `gscore-edit`, plus `gscore-audio` and
-`gscore-worklet`, build for `wasm32-unknown-unknown` (checked by `cargo xtask layers`).
+Dependency restrictions: only `gscore-app` and `gscore-gtk` may use egui, and only
+`gscore-app` may use eframe, winit or rfd; only `gscore-gtk` may use `gtk4`, `gdk4`,
+`gdk4-x11`, `webkit6` or `egui_glow`; only `gscore-audio` may use `cpal`, `midir` or
+`rustysynth`; only `gscore-model` and `gscore-io` may use `gscore-gp`. The crates up to
+`gscore-edit`, plus `gscore-audio` and `gscore-worklet`, build for
+`wasm32-unknown-unknown` (checked by `cargo xtask layers`).
 
 ## Model (`gscore-model`)
 

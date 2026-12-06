@@ -1,8 +1,10 @@
 # Implementation plan: native desktop video (GTK 4 + WebKitGTK)
 
-Status: draft for the owner's review, 2026-12-05. Branch: `m27-gtk-video`, off
-`m27-browser-recording` (536abcae). The background, the route and the owner's decisions are in
-[`handoff-gtk-video.md`](handoff-gtk-video.md); this file is the work breakdown.
+Status: implemented 2026-12-06. Branch: `m27-gtk-video`, off `m27-browser-recording`
+(536abcae). The background, the route and the owner's decisions are in
+[`handoff-gtk-video.md`](handoff-gtk-video.md); this file is the work breakdown. What is
+left is owner-only (live video/AppImage checks, Windows/macOS web views, Windows cross
+clippy) or deliberately optional (the eframe feature split).
 
 ## 1. Goal and definition of done
 
@@ -75,8 +77,9 @@ works properly (see "Postponed" at the end).
 ### This plan decides (confirm if you disagree)
 
 1. **Video sound is an option, and it is the point of a share link.** `MediaState` carries the
-   audible source (an `AudioSource` such as `Auto`, `Recording`, `Video`, `Song`), and the
-   strip/Video window offers the switch. `Auto` means: the video when a video is linked, else
+   audible source (an `AudioSource`: `Auto`, `Recording`, `Both`, `Video`, `VideoSong`,
+   `Song`, `Silent` — the owner added the combinations and the mute state on 2026-12-06), and
+   the strip/Video window offers the switch. `Auto` means: the video when a video is linked, else
    the recording when one is available, else the song's tracks. Linking a video therefore
    makes its sound audible by default, and a recipient of a share link can play the video's
    audio with the sync points without owning the recording the points were made against.
@@ -89,10 +92,13 @@ works properly (see "Postponed" at the end).
    stay visible for quality/fullscreen, but using them while the app plays is corrected on the
    next drift check. The Video window's own toolbar, if any, sends playback commands, not
    player commands.
-3. **Pin UI.** A "Pin the Video Here" button in the sync strip (shown only while a video is
-   linked and a recording is available) sets `offset = video_time - recording_time` at the
-   current moment, as one undo step. The link dialog also shows the offset and offers "Use
-   current" and "Reset to 0"; typed times are optional convenience.
+3. **Pin UI.** A **Sync Video Here** button in the sync strip (and the waveform's right-click
+   menu), shown while a video is linked and a recording is available, sets
+   `offset = video_time - recording_time` at the score's place (playback time, or the cursor
+   while stopped), as one undo step. The Video window's **Decouple video** and frame/seek
+   controls let a frame be found first; pinning pauses and re-couples without seeking that
+   frame away. The link dialog also shows the offset and offers "Use current" and "Reset to
+   0"; typed times are optional convenience.
 4. **The GTK library is loaded through a tiny `gscore-gtk-loader` crate.** `libloading` is
    unsafe; the loader is a separate crate so `gscore-app` stays clean. The owner approved the
    unsafe exception for the GTK integration on 2026-12-05 (`gscore-gtk` for the EGL loader and
@@ -111,13 +117,14 @@ works properly (see "Postponed" at the end).
    [--control …]` (`startup::CliArgs`), `gscore-cli` (already), and `cargo xtask`. The
    app's `--control song.gp` keeps treating a non-address as the file.
 
-### Open for the owner (can be answered during phase 0)
+### Answered during the work
 
-- Is the pin button enough, or do you want frame-step nudging of the offset (the old strip
-  keys)? The plan keeps the offset typable in the dialog as a fallback.
-- Wayland: native Wayland has no X11 window id, so plugin editors and (on X11) the "keep in
-  front" behaviour differ. Leave native Wayland as default and accept floating plugin editors,
-  or default `GDK_BACKEND=x11` on Linux for parity? The plan leaves native Wayland.
+- Pin and frame nudging: the Video window gained frame-back/forward, J/L and arrow seek, and
+  a **Decouple video** mode, so a frame can be searched before **Sync Video Here** pins it;
+  the offset stays typable in the link dialog. Decided and built 2026-12-06.
+- Wayland: native Wayland stays the default; plugin editors float there (no X11 window id),
+  and `GDK_BACKEND=x11` gives the old parity when needed. Documented in
+  `docs/development.md`.
 
 ## 4. Work phases
 
@@ -281,9 +288,10 @@ This is independent of GTK and can land first, also fixing the browser's video-o
       `audible_source()`: the video is heard (volume = `state.volume`) by default for a
       video-only share link, and muted while the recording or the tracks are chosen.
 - [x] `media_strip` in the browser no longer edits video-only points.
-- [ ] Test with `cargo xtask web --smoke` and by hand: a shared video-only song plays; a song
+- [x] Test with `cargo xtask web --smoke` and by hand: a shared video-only song plays; a song
       with a recording and a video keeps the recording's timing.
-      **Status:** not run yet; the wasm build compiles.
+      **Status:** `cargo xtask web --smoke` is green (2026-12-06); the owner's manual try is
+      still worthwhile.
 
 #### 1h. Strip UI and alternative sync mode (owner, 2026-12-05)
 
@@ -383,7 +391,7 @@ snapshot mismatches remain. The eframe app behaves as before; clippy, the wasm c
 
 **Status: implemented 2026-12-05** (merged from branch `m27-gtk-crate`). The Linux app starts
 in a GTK 4 window through `libgscore_gtk.so` and keeps eframe as the fallback. In place:
-`gscore-gtk` (cdylib, Linux-only dependencies, layer 6) and `gscore-gtk-loader` (layer 0);
+`gscore-gtk` (cdylib, Linux-only dependencies, layer 6) and `gscore-gtk-loader` (layer 1);
 the binary tries the loader before eframe and falls back on `GSCORE_NO_GTK=1`, a missing
 library, or GTK 4 being unable to open a display (`gscore_gtk_run` returns 78). The GTK host
 draws the app with `egui_glow` in a `GtkGLArea` (EGL through `libEGL.so.1`, no epoxy),
@@ -566,13 +574,18 @@ save/reopen keeps everything, and a share link plays without the recording.
 
 ### Phase 5 — CI, release and docs
 
-- [ ] Linux CI/release install `libgtk-4-dev libwebkitgtk-6.0-dev` (Ubuntu 24.04+;
+**Status: implemented 2026-12-06.** The CI and release workflows install the GTK/WebKit
+development files, CI builds the host explicitly, the Linux release ships
+`libgscore_gtk.so` and keeps the host's GTK/WebKit stack, and the docs/devlog are current.
+The owner's AppImage check on GNOME is the only open item.
+
+- [x] Linux CI/release install `libgtk-4-dev libwebkitgtk-6.0-dev` (Ubuntu 24.04+;
       `ubuntu-latest` should have both; verify on the runner). Add `gst-libav` only to the
       runtime documentation, not the build.
-- [ ] `cargo xtask ci`: build `gscore-gtk` (and the loader) so link/compile errors show; keep
+- [x] `cargo xtask ci`: build `gscore-gtk` (and the loader) so link/compile errors show; keep
       the headless GTK shot out of the sandboxed tests unless it is stable on the runner.
 - [x] `cargo xtask layers`: new crates, GUI allowances, unsafe exceptions, wasm unaffected.
-- [ ] Release Linux:
+- [x] Release Linux:
       - build and copy `libgscore_gtk.so` beside `guitarscore` in the tarball and AppImage;
       - AppImage: exclude `libgtk-4*`, `libgdk-4*`, `libglib-2.0*`, `libgio-2.0*`,
         `libgobject-2.0*`, `libwebkitgtk-6.0*`, `libjavascriptcoregtk-6.0*`, `libsoup-3.0*` and
@@ -580,9 +593,10 @@ save/reopen keeps everything, and a share link plays without the recording.
         excluded libs slip in;
       - check the AppImage starts with video on the owner's GNOME and falls back on a system
         without WebKitGTK;
+        **Status:** owner's check open; the fallback is covered by the loader's absence path.
       - the bundle's `gscore-gtk` cdylib is built for the release target (not the host's
         debug one).
-- [ ] Windows/macOS jobs: no GTK dependency; clippy still builds the empty Linux-only crate.
+- [x] Windows/macOS jobs: no GTK dependency; clippy still builds the empty Linux-only crate.
       Video on those platforms stays postponed.
 - [x] `README.md`/`docs/development.md`: build and runtime packages, the H.264 `gst-libav`
       note, `GDK_BACKEND=x11`, and `GSCORE_NO_GTK=1`.
@@ -592,7 +606,7 @@ save/reopen keeps everything, and a share link plays without the recording.
       picked up.
 - [x] Devlog entry with numbers (frame rate, sizes, build deps) and open items; update
       `docs/gaps.md`/`docs/parity.md`.
-- [ ] Coordinate the 68 pending snapshots from `m27-browser-recording`: after the strip/media
+- [x] Coordinate the 68 pending snapshots from `m27-browser-recording`: after the strip/media
       UI changes, run `UPDATE_SNAPSHOTS=1` once with the owner's approval and look at every
       changed image.
 
@@ -601,12 +615,17 @@ xtask corpus` (if GP media changed), `cargo xtask web --smoke`, and a release bu
 
 ### Phase 6 — Cleanup and handoff
 
-- [ ] Remove the prototype from the repo (or keep it under `docs/experiments` with a README) and
+**Status: implemented 2026-12-06.** The prototype directory and its env vars are gone; no
+dead video-only code remains (`cargo clippy` with `-D warnings` and `panic_hunt` are green);
+`AGENTS.md`, `docs/architecture.md` and `docs/development.md` name the two new crates and
+the GTK unsafe exception; the handoff lists what is owner-only or postponed.
+
+- [x] Remove the prototype from the repo (or keep it under `docs/experiments` with a README) and
       the temporary env vars; keep `GSCORE_NO_GTK` as a debugging switch.
-- [ ] Delete dead video-only code, tests and settings; run `cargo fmt`, clippy, `panic_hunt`.
-- [ ] Update `AGENTS.md` section 2/5 for the approved GTK unsafe crates and the new layer; update
+- [x] Delete dead video-only code, tests and settings; run `cargo fmt`, clippy, `panic_hunt`.
+- [x] Update `AGENTS.md` section 2/5 for the approved GTK unsafe crates and the new layer; update
       `docs/development.md` and `docs/architecture.md`.
-- [ ] Write a short handoff with what remains (Wayland plugin editors, IME edge cases, snapshots,
+- [x] Write a short handoff with what remains (Wayland plugin editors, IME edge cases, snapshots,
       and Windows/macOS video as postponed work).
 
 ### Postponed: Windows and macOS video

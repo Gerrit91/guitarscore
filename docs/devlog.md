@@ -9962,3 +9962,26 @@ still finds it; `test_media_strip` 14 passed with the changed snapshot awaiting 
   window commands and the manual video search/pin are done; the owner's ear/eye checks, the
   Windows cross clippy (no Windows target on this machine) and Windows/macOS web views remain
   owner/handover items.
+
+## 2026-12-06 — Phase 5 CI/release and phase 6 cleanup
+
+- **CI.** Ubuntu installs `libgtk-4-dev` and `libwebkitgtk-6.0-dev` (the GTK host is a
+  workspace member, so clippy and the tests compile it); a separate step builds
+  `gscore-gtk`/`gscore-gtk-loader` so the cdylib link is checked. `cargo xtask ci` got the
+  same build step; Windows/macOS stay GTK-free (the crate builds empty there).
+- **Release.** The Linux job builds the host in `--release` and ships `libgscore_gtk.so`
+  beside `guitarscore` in the tarball and AppImage. The AppImage excludes the GTK/WebKit
+  stack (`libgtk-4`, `libgdk-4`, `libgsk-4`, `libglib`/`libgio`/`libgobject`/`libgmodule`,
+  `libwebkitgtk-6.0`, `libjavascriptcoregtk-6.0`, `libsoup-3.0`) and fails if one slips in,
+  as it already does for ALSA.
+- **Cleanup.** `prototypes/gtk-video` and its `GSCORE_PROTO_SHOT` switch are gone (`GSCORE_NO_GTK`
+  stays). `AGENTS.md` names both new crates, the layer table and the second unsafe
+  exception; `docs/architecture.md` lists them and the dependency rules;
+  `docs/handoff-gtk-video.md` gained the remaining owner-only/postponed list and says the
+  prototype was removed.
+- **Checks.** `cargo xtask ci` is green (fmt, clippy, the host build, the workspace tests in
+  the CI sandbox, layers and both wasm checks; 124 test binaries OK), as are
+  `cargo test -p gscore-gtk -p gscore-gtk-loader` (10 + 5 passed) and `panic_hunt`
+  (2 passed). Open: `cargo xtask bench`/corpus on the owner's side (no hot path or GP
+  media changed), the owner's AppImage/video check, and the Windows/macOS web views
+  (postponed).

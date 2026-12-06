@@ -48,7 +48,7 @@ The Linux desktop route is built and on branch `m27-gtk-video`:
   idea is: the whole app window is GTK 4, egui draws into a `GtkGLArea`, and the WebKit
   view sits in a `GtkOverlay` above it, moved every frame to egui's Video window.
 
-## Prototype (`prototypes/gtk-video`, outside the workspace, shares `target/`)
+## Prototype (removed 2026-12-06; was `prototypes/gtk-video`)
 
 - `cargo run --release -- [VIDEO_ID]` (Big Buck Bunny without one). Owner: run it and
   compare the feel with Firefox; move/resize the Video window, Play/Pause/Back 5 s.
@@ -113,6 +113,31 @@ GTK does not make plugin editors easier: Linux VST3/CLAP editors want an X11 par
 or XWayland, with winit as with GTK (reparent the editor's window into ours at a rect);
 GTK 4 has no X11 embedding widget (GtkSocket is gone). Windows/macOS embed native child
 windows either way.
+
+## Remaining after this branch (2026-12-06)
+
+The Linux implementation is closed; what is left is owner-only or postponed work, not a
+code task on this branch:
+
+- **Owner's live checks.** Feel against Firefox, frame precision while pinning, the
+  Wayland/X11 paths, a real song at 75 % speed, save/reopen, a share link without the
+  recording, and plugin editors under XWayland.
+- **Windows cross clippy and real-machine checks.** No Windows target on this machine;
+  rerun before the Windows handover.
+- **Windows/macOS video.** Their system web views (WebView2, WKWebView) implementing the
+  same `VideoPlayer` trait are postponed until the Linux route has had its live check
+  (`docs/plan-gtk-video.md`, "Postponed").
+- **Wayland plugin editors** still float (no X11 window id); `GDK_BACKEND=x11` gives the
+  old parity. Native Wayland stays the default.
+- **IME edge cases** (dead keys, composition around focus changes) are covered by the
+  input table and the capture-phase controller, but only a live test on the owner's
+  layouts confirms them.
+- **A local-page headless video screenshot** was not added (it would need a test song with
+  a local video); the headless start and the unit tests stand in for it.
+
+Packaging and CI are done: the workflows install `libgtk-4-dev`/`libwebkitgtk-6.0-dev`,
+build `gscore-gtk`, ship `libgscore_gtk.so` in the tarball and AppImage, and fail the
+AppImage build if a GTK/WebKit library is bundled instead of coming from the host.
 
 ## Still open on the old branch
 

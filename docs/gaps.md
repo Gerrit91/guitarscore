@@ -74,10 +74,12 @@ in AGENTS.md section 9.
   keeps a playing score from following while a frame is found — then **Sync Video Here**
   pins that frame at the score's bar. Desktop video on Linux is built: the GTK 4 +
   WebKitGTK 6.0 window lays YouTube's own player over the egui Video window
-  (`docs/handoff-gtk-video.md`). A host without a web view (eframe, or Windows/macOS until
-  their system views are added) keeps the link, says a web view is needed, and plays the
-  recording or the song. Windows/macOS video is postponed until Linux has had its live
-  check. Recordings decode with craft-audio (WAV, AIFF, FLAC, MP3, Ogg, Opus, M4A, at most
+  (`docs/handoff-gtk-video.md`). The Linux release ships `libgscore_gtk.so` beside the
+  binary (tarball and AppImage) and uses the host's GTK/WebKitGTK stack, never a bundled
+  copy; CI installs the development files and builds the host. A host without a web view
+  (eframe, or Windows/macOS until their system views are added) keeps the link, says a web
+  view is needed, and plays the recording or the song. Windows/macOS video is postponed
+  until Linux has had its live check. Recordings decode with craft-audio (WAV, AIFF, FLAC, MP3, Ogg, Opus, M4A, at most
   30 minutes).
 
 ## Files
