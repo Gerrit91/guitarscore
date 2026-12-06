@@ -536,10 +536,10 @@ fn a_chain_change_is_an_undo_step_and_marks_the_song_modified() {
     harness.drag_at(knob);
     harness.step();
     for step in 1..=10 {
-        harness.hover_at(knob + egui::vec2(6.0 * step as f32, 0.0));
+        harness.hover_at(knob + egui::vec2(0.0, -6.0 * step as f32));
         harness.step();
     }
-    harness.drop_at(knob + egui::vec2(60.0, 0.0));
+    harness.drop_at(knob + egui::vec2(0.0, -60.0));
     harness.run();
     let after = chain_mix(&harness);
     assert!((after - before).abs() > 0.01, "{before} to {after}");
@@ -1531,6 +1531,7 @@ fn a_saved_tone_clicked_on_a_bass_track_plays_and_is_the_current_one() {
         ("Amped Bass", gscore_app::chain_settings::BlockChoice::Amp),
         ("Dry Bass", gscore_app::chain_settings::BlockChoice::Empty),
     ] {
+        close_notifications(&mut harness);
         // The filter stays open after the first pick.
         if harness.query_by_label("Filter tone presets").is_none() {
             harness.get_by_label("Filter the tone presets").click();
@@ -2040,10 +2041,10 @@ fn a_b_switches_to_the_tone_as_it_was_and_back() {
     harness.drag_at(centre);
     harness.step();
     for step in 1..=130 {
-        harness.hover_at(centre + egui::vec2(2.0 * step as f32, 0.0));
+        harness.hover_at(centre + egui::vec2(0.0, -2.0 * step as f32));
         harness.step();
     }
-    harness.drop_at(centre + egui::vec2(260.0, 0.0));
+    harness.drop_at(centre + egui::vec2(0.0, -260.0));
     harness.run();
     assert_eq!(knob(&harness), 4.0, "the slow drag reached the end");
     assert_eq!(heard(&harness), Some(4));
@@ -2563,7 +2564,17 @@ fn the_built_in_entry_forgets_a_tracks_tone() {
 }
 
 /// Types `text` into the track panel's picker filter and clicks the row `row`.
+/// Closes the Notifications window if a warning opened it (here: the modelled strings need
+/// the built-in synthesizer, which the tests do not start); it lies over the track panel.
+fn close_notifications(harness: &mut Harness<'static, GuitarScoreApp>) {
+    if harness.state().messages_open() {
+        harness.get_by_label("Close Notifications").click();
+        harness.run();
+    }
+}
+
 fn pick_in_track_panel(harness: &mut Harness<'static, GuitarScoreApp>, text: &str, row: &str) {
+    close_notifications(harness);
     harness.get_by_label("Filter the tone presets").click();
     harness.run();
     harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
@@ -2571,6 +2582,7 @@ fn pick_in_track_panel(harness: &mut Harness<'static, GuitarScoreApp>, text: &st
     harness.run();
     harness.get_by_label(row).click();
     harness.run();
+    close_notifications(harness);
 }
 
 /// Types `text` into the track panel's General MIDI program filter and clicks the row `row`.

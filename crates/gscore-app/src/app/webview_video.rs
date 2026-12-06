@@ -1,0 +1,284 @@
+//! The Windows and macOS video player: the system web view as a child of eframe's window.
+//!
+//! WebView2 (Windows) and WKWebView (macOS) show YouTube's own player, exactly as the GTK
+//! host does on Linux (`gscore-gtk`): the same [`youtube_page`](super::video_page) and the
+//! same one-way rule in `media_video` (the recording drives the picture; the picture never
+//! drives the score). The view is a native child window/subview, so it sits above egui's
+//! drawing like the browser's iframe and is placed every frame at the Video window's
+//! picture, in physical pixels.
+//!
+//! wry is used only here: on Linux its backend is WebKitGTK 4.1 on GTK 3, while the Linux
+//! host is GTK 4 + WebKitGTK 6.0 (`docs/plan-gtk-video.md`). When the system web view
+//! cannot be created (Windows without the WebView2 Runtime), no player is installed and
+//! the Video window says so; the recording or the song's tracks keep playing.
+
+#![cfg(any(target_os = "windows", target_os = "macos"))]
+
+use std::borrow::Cow;
+use std::cell::RefCell;
+use std::fmt;
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::sync::{Arc, Mutex, PoisonError};
+
+use egui::Rect;
+use raw_window_handle::HasWindowHandle;
+
+use super::video_page::{parse_report, valid_video_id, youtube_page};
+use super::video_placement::{Placement, physical};
+use super::video_player::{VideoPlayer, VideoStatus};
+
+/// The page's own address. It is served by the custom protocol below, which gives the page
+/// a real origin (`http://guitarscore.localhost` on Windows, `guitarscore://localhost` on
+/// macOS). `load_html` would leave it on `about:blank`, an opaque origin YouTube refuses.
+const PAGE_URL: &str = "guitarscore://localhost/";
+
+/// A black page while no video is linked; the view starts hidden.
+const BLANK: &str = "<!DOCTYPE html><html><body style=\"margin:0;background:#000\"></body></html>";
+
+/// Builds the player for an eframe window, or `None` when the system has no usable web
+/// view. A failure is logged and leaves the Video window's notice in place.
+pub fn desktop_video_player<W: HasWindowHandle>(parent: &W) -> Option<Box<dyn VideoPlayer>> {
+    match WebViewVideo::new(parent) {
+        Ok(video) => Some(Box::new(video)),
+        Err(error) => {
+            log::warn!("video: {error}");
+            None
+        }
+    }
+}
+
+/// The system web view showing one linked YouTube video.
+pub(crate) struct WebViewVideo {
+    web: wry::WebView,
+    /// Kept alive with the view: dropping a `WebContext` takes some actions away on macOS.
+    _context: wry::WebContext,
+    /// The page's last pushed report (the page's IPC handler writes it).
+    status: Rc<RefCell<VideoStatus>>,
+    /// The HTML the custom protocol serves; `show` writes the new video's page here.
+    page: Arc<Mutex<String>>,
+    /// The video id the page has (a new one loads a new page).
+    loaded: Option<String>,
+    /// Where the view was last placed, so a still frame does not move it.
+    placed: Option<Placement>,
+    /// `false` while the view is hidden (the window is closed or another window covers it).
+    visible: bool,
+    /// The window's physical pixels per egui point (native scale times the interface zoom).
+    pixels_per_point: f32,
+}
+
+impl WebViewVideo {
+    fn new<W: HasWindowHandle>(parent: &W) -> Result<Self, String> {
+        let status = Rc::new(RefCell::new(VideoStatus::default()));
+        let handler_status = Rc::clone(&status);
+        let page = Arc::new(Mutex::new(BLANK.to_owned()));
+        let handler_page = Arc::clone(&page);
+        let mut context = wry::WebContext::new(data_directory());
+        // A broken window handle must not take the app down: wry documents a panic there.
+        let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            wry::WebViewBuilder::new_with_web_context(&mut context)
+                .with_html(BLANK)
+                .with_visible(false)
+                .with_focused(false)
+                .with_custom_protocol("guitarscore".to_owned(), move |_id, _request| {
+                    let html = handler_page
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .clone();
+                    wry::http::Response::builder()
+                        .header("Content-Type", "text/html; charset=utf-8")
+                        .body(Cow::Owned(html.into_bytes()))
+                        .unwrap_or_else(|_| wry::http::Response::new(Cow::Owned(Vec::new())))
+                })
+                .with_ipc_handler(move |request: wry::http::Request<String>| {
+                    if let Some(report) = parse_report(request.body())
+                        && let Ok(mut status) = handler_status.try_borrow_mut()
+                    {
+                        *status = report;
+                    }
+                })
+                .build_as_child(parent)
+        }));
+        let web = match built {
+            Ok(Ok(web)) => web,
+            Ok(Err(error)) => {
+                return Err(format!("cannot create the system web view: {error}"));
+            }
+            Err(_) => {
+                return Err("the system web view panicked while it was created".to_owned());
+            }
+        };
+        Ok(Self {
+            web,
+            _context: context,
+            status,
+            page,
+            loaded: None,
+            placed: None,
+            visible: false,
+            pixels_per_point: 1.0,
+        })
+    }
+
+    /// Places the view at the Video window's picture, in physical pixels.
+    fn place(&mut self, rect: Rect) {
+        let placement = physical(rect, self.pixels_per_point);
+        if self.placed == Some(placement) {
+            return;
+        }
+        let bounds = wry::Rect {
+            position: wry::dpi::PhysicalPosition::new(placement.x, placement.y).into(),
+            size: wry::dpi::PhysicalSize::new(placement.width, placement.height).into(),
+        };
+        if let Err(error) = self.web.set_bounds(bounds) {
+            log::debug!("video: cannot place the web view: {error}");
+        }
+        self.placed = Some(placement);
+    }
+
+    /// Runs a page command; a failure is not a video error (the page may still be loading,
+    /// and its own report says why).
+    fn evaluate(&self, script: &str) {
+        if let Err(error) = self.web.evaluate_script(script) {
+            log::debug!("video: cannot run the page script: {error}");
+        }
+    }
+
+    /// Records an error for the app to show once; the recording or the song keeps playing.
+    fn error(&self, message: String) {
+        if let Ok(mut status) = self.status.try_borrow_mut() {
+            status.ready = false;
+            status.error = message;
+        }
+    }
+}
+
+impl VideoPlayer for WebViewVideo {
+    fn available(&self) -> bool {
+        true
+    }
+
+    fn set_pixels_per_point(&mut self, pixels_per_point: f32) {
+        if pixels_per_point.is_finite() && pixels_per_point > 0.0 {
+            self.pixels_per_point = pixels_per_point;
+        }
+    }
+
+    fn show(&mut self, id: &str, rect: Rect, _zoom: f32) {
+        if !valid_video_id(id) {
+            if let Ok(mut status) = self.status.try_borrow_mut() {
+                *status = VideoStatus {
+                    error: "The video link is not a YouTube video.".to_owned(),
+                    ..VideoStatus::default()
+                };
+            }
+            return;
+        }
+        if self.loaded.as_deref() != Some(id) {
+            self.loaded = Some(id.to_owned());
+            if let Ok(mut status) = self.status.try_borrow_mut() {
+                *status = VideoStatus::default();
+            }
+            self.placed = None;
+            *self.page.lock().unwrap_or_else(PoisonError::into_inner) = youtube_page(id);
+            // The query changes the URL (a same-URL navigation may be ignored); the custom
+            // protocol serves the page for any path.
+            let url = format!("{PAGE_URL}?video={id}");
+            if let Err(error) = self.web.load_url(&url) {
+                self.error(format!("The video page could not load: {error}"));
+            }
+        }
+        self.place(rect);
+        if !self.visible {
+            self.visible = true;
+            if let Err(error) = self.web.set_visible(true) {
+                log::debug!("video: cannot show the web view: {error}");
+            }
+            self.evaluate("if (typeof guitarscore === 'object') guitarscore.poll(true);");
+        }
+    }
+
+    fn hide(&mut self) {
+        if !self.visible {
+            return;
+        }
+        self.visible = false;
+        self.placed = None;
+        self.evaluate("if (typeof guitarscore === 'object') guitarscore.poll(false);");
+        if let Err(error) = self.web.set_visible(false) {
+            log::debug!("video: cannot hide the web view: {error}");
+        }
+    }
+
+    fn remove(&mut self) {
+        self.hide();
+        if self.loaded.take().is_some() {
+            if let Ok(mut status) = self.status.try_borrow_mut() {
+                *status = VideoStatus::default();
+            }
+            // Unloads the page, so its sound cannot linger after the link is removed.
+            if let Err(error) = self.web.load_url("about:blank") {
+                log::debug!("video: cannot unload the web view: {error}");
+            }
+        }
+    }
+
+    fn seek(&mut self, micros: i64) {
+        let seconds = micros.max(0) as f64 / 1e6;
+        self.evaluate(&format!(
+            "if (typeof guitarscore === 'object') guitarscore.seek({seconds});"
+        ));
+    }
+
+    fn call(&mut self, name: &str, args: &[f64]) {
+        let script = match name {
+            "play" => "if (typeof guitarscore === 'object') guitarscore.play();".to_owned(),
+            "pause" => "if (typeof guitarscore === 'object') guitarscore.pause();".to_owned(),
+            // YouTube rounds a rate it does not offer; the driver corrects the picture.
+            "rate" => {
+                let rate = args.first().copied().filter(|rate| rate.is_finite());
+                let rate = rate.unwrap_or(1.0).clamp(0.25, 2.0);
+                format!("if (typeof guitarscore === 'object') guitarscore.rate({rate});")
+            }
+            // 0 to 100; 0 mutes.
+            "volume" => {
+                let volume = args.first().copied().filter(|volume| volume.is_finite());
+                let volume = volume.unwrap_or(0.0).clamp(0.0, 100.0);
+                format!("if (typeof guitarscore === 'object') guitarscore.volume({volume});")
+            }
+            _ => return,
+        };
+        self.evaluate(&script);
+    }
+
+    fn status(&mut self) -> VideoStatus {
+        // A re-entrant IPC callback could hold the mutable borrow for a moment; an
+        // unreachable report is the loading state, never a panic.
+        self.status
+            .try_borrow()
+            .map(|status| status.clone())
+            .unwrap_or_default()
+    }
+}
+
+impl fmt::Debug for WebViewVideo {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("WebViewVideo")
+            .field("loaded", &self.loaded)
+            .field("visible", &self.visible)
+            .field("pixels_per_point", &self.pixels_per_point)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Where WebView2/WKWebView keep their data, so a song's links and YouTube's own state
+/// survive a restart. A read-only or isolated config directory falls back to the system's
+/// temporary directory (WebView2 must have somewhere writable).
+fn data_directory() -> Option<PathBuf> {
+    let config = gscore_session::default_config_dir().map(|dir| dir.join("webview"));
+    let temp = std::env::temp_dir().join("guitarscore-webview");
+    config
+        .into_iter()
+        .chain(std::iter::once(temp))
+        .find(|dir| std::fs::create_dir_all(dir).is_ok())
+}

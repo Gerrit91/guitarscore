@@ -24,6 +24,7 @@ This file documents all third-party assets used in the GuitarScore project.
 |------|-------|--------|--------|---------|
 | `vendor/rustysynth/` | RustySynth 1.3.8 (SoundFont synthesizer), forked: each MIDI channel rendered apart, no `unsafe`; see `vendor/rustysynth/FORK.md` | Nobuaki Tanaka | https://github.com/sinshu/rustysynth, crates.io release 1.3.8 | MIT (`vendor/rustysynth/LICENSE.txt`) |
 | `crates/gscore-gp/` | Code derived from guitarpro 0.4.4 (Guitar Pro reader/writer), see `docs/guitarpro.md` | slundi | https://github.com/slundi/guitarpro, commit `b62be7c5e4bedb0c6eb283ac40aa8371adab5c2a` | MIT (`crates/gscore-gp/LICENSE-guitarpro`) |
+| `crates/gscore-gtk/src/` | The GLArea drawing loop, the GTK→egui input tables and the EGL loader are adapted from gtk-egui-area 0.3.0 (egui 0.37, EGL instead of epoxy, this app's input and window commands) | ilya-zlobintsev | https://github.com/ilya-zlobintsev/gtk-egui-area, crates.io 0.3.0 | MIT |
 
 ## Tools and Libraries
 
@@ -32,6 +33,15 @@ This file documents all third-party assets used in the GuitarScore project.
 | clap (with `derive`) | 4.6.7 | MIT OR Apache-2.0 | Argument parsing and help for `gscore-cli` (only that crate) |
 | serde_json | 1.0 | MIT OR Apache-2.0 | Reading the SMuFL font metadata in `gscore-layout` |
 | eframe, egui (wgpu renderer; `wayland`, `x11`, `accesskit`) | 0.37.0 | MIT OR Apache-2.0 | Desktop app window, widgets and rendering (only `gscore-app`) |
+| gtk4, gdk4, gdk4-x11 | 0.11.5 | MIT | GTK 4 window, GLArea and the X11 surface id (Linux only; only `gscore-gtk`) |
+| webkit6 (with javascriptcore6, soup3) | 0.6.1 | MIT | WebKitGTK 6.0 bindings: the YouTube view laid over the egui Video window (Linux only; only `gscore-gtk`) |
+| WebKitGTK 6.0 (system, dynamically linked) | 2.40 or newer | LGPL-2.1-or-later (WebKit's own source licences; not bundled) | The system web view the video plays in on Linux. The app uses the distribution's copy and does not ship it; H.264 needs GStreamer's `gst-libav`. |
+| wry (with `dpi`, `http`, `raw-window-handle`) | 0.58.2 | MIT OR Apache-2.0 | The Windows/macOS system web view as a child of the eframe window: WebView2 and WKWebView wrappers for the video (only `gscore-app`, only those platforms). Linux does not use it (its backend is WebKitGTK 4.1/GTK 3). |
+| WebView2 Runtime (system, Windows) | Evergreen | Microsoft's redistributable terms (not bundled) | The system web view the video plays in on Windows. Current Windows 10/11 ship it; without it the app keeps running without video and says so. |
+| WKWebView (system, macOS) | system | Apple system framework (not bundled) | The system web view the video plays in on macOS. |
+| egui_glow | 0.37.0 | MIT OR Apache-2.0 | Drawing egui with OpenGL into the GLArea (only `gscore-gtk`) |
+| libloading | 0.8 | ISC | Loading `libgscore_gtk.so` and `libEGL.so.1` (the approved unsafe exceptions; `gscore-gtk`, `gscore-gtk-loader`, `gscore-plugin`) |
+| raw-window-handle | 0.6.2 | MIT OR Apache-2.0 | The file dialogs' parent window (already in the lock file through winit) |
 | midir | 0.11.1 | MIT | MIDI output (ALSA sequencer via the system's libasound on Linux; only `gscore-audio`) |
 | rfd | 0.17.2 | MIT | Native file dialogs; XDG desktop portal on Linux (only `gscore-app`) |
 | egui_kittest (dev) | 0.37.0 | MIT OR Apache-2.0 | Headless UI tests and offscreen snapshots of the app |

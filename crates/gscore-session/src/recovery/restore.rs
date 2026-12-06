@@ -91,6 +91,12 @@ pub fn find_sessions(root: &Path) -> Vec<FoundSession> {
         })
         .collect();
     found.sort_by_key(|session| std::cmp::Reverse(session.modified));
+    log::info!(
+        target: "gscore_session::recovery",
+        "{} recoverable session(s) in {}",
+        found.len(),
+        root.display()
+    );
     found
 }
 
@@ -127,7 +133,7 @@ pub fn recover(session: &FoundSession) -> Result<Recovered, String> {
 
     let total = commands.len();
     let place = read_place(dir);
-    match (from_base, from_snapshot) {
+    let recovered = match (from_base, from_snapshot) {
         (Ok((editor, replayed)), _) if replayed == total => Ok(Recovered {
             editor,
             source: source.clone(),
@@ -166,7 +172,30 @@ pub fn recover(session: &FoundSession) -> Result<Recovered, String> {
             place: place.clone(),
         }),
         (Err(error), _) => Err(error),
+    };
+    match &recovered {
+        Ok(recovered) => log::info!(
+            target: "gscore_session::recovery",
+            "recovered {}: {} journal entry(s) replayed, {} lost, {}",
+            recovered
+                .source
+                .as_ref()
+                .map_or_else(|| "a new song".to_owned(), |path| path.display().to_string()),
+            recovered.replayed,
+            recovered.lost,
+            if recovered.from_snapshot {
+                "from the snapshot"
+            } else {
+                "from the base"
+            }
+        ),
+        Err(error) => log::warn!(
+            target: "gscore_session::recovery",
+            "cannot recover {}: {error}",
+            dir.display()
+        ),
     }
+    recovered
 }
 
 /// Removes the recovery folder of `session` (after it was recovered into a new journal,
@@ -179,8 +208,17 @@ pub fn discard(session: &FoundSession) -> Result<(), String> {
         )
     })?;
     drop(lock);
-    std::fs::remove_dir_all(&session.dir)
-        .map_err(|e| format!("cannot remove {}: {e}", session.dir.display()))
+    std::fs::remove_dir_all(&session.dir).map_err(|e| {
+        let problem = format!("cannot remove {}: {e}", session.dir.display());
+        log::warn!(target: "gscore_session::recovery", "{problem}");
+        problem
+    })?;
+    log::info!(
+        target: "gscore_session::recovery",
+        "discarded the recovery folder {}",
+        session.dir.display()
+    );
+    Ok(())
 }
 
 /// Whether `dir` (without its metadata) was last changed long ago: left half made by a

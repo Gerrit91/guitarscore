@@ -85,7 +85,9 @@ impl GuitarScoreApp {
             || tab.is_some_and(|tab| tab.track_panel.tuning_open())
             || tab.is_some_and(|tab| tab.edit_palette.staff.is_open())
             || tab.is_some_and(|tab| tab.edit_palette.takes_keys())
-            || ctx.egui_wants_keyboard_input()
+            // Only a text field takes the score's keys (Space, digits, arrows). A focused
+            // button or slider must not: the keyboard belongs to the score first.
+            || ctx.text_edit_focused()
             || egui::Popup::is_any_open(ctx)
         {
             return;
@@ -292,6 +294,36 @@ impl GuitarScoreApp {
             self.run_palette_action(id);
             ctx.request_repaint();
             return;
+        }
+        // In Sync mode the audio takes over the transport's navigation: the bar keys and
+        // the top and end of the score move the audio cursor, while the score stays where
+        // the user left it (as with a click on the waveform).
+        if let Action::Plain(id) = action
+            && self.sync_mode_active()
+        {
+            let moved = match id {
+                ActionId::PreviousMeasure => {
+                    self.seek_audio_bars(-1);
+                    true
+                }
+                ActionId::NextMeasure => {
+                    self.seek_audio_bars(1);
+                    true
+                }
+                ActionId::CursorHome => {
+                    self.seek_audio_start();
+                    true
+                }
+                ActionId::CursorEnd => {
+                    self.seek_audio_end();
+                    true
+                }
+                _ => false,
+            };
+            if moved {
+                ctx.request_repaint();
+                return;
+            }
         }
         // View actions do not touch the song, so they work without an open document.
         if let Action::Plain(id) = action {
@@ -782,6 +814,11 @@ impl GuitarScoreApp {
     /// Moves the cursor to the beat being played, so the page shows it and scrolls along.
     /// The shown track is followed; repeats and track switches come from the sequence.
     pub(super) fn follow_playback(&mut self) {
+        // In the alternative sync mode the audio has its own cursor: the score does not
+        // follow it.
+        if self.sync_mode_active() {
+            return;
+        }
         if self.playback.state() != PlayState::Playing {
             return;
         }
@@ -826,11 +863,28 @@ impl GuitarScoreApp {
     /// Stops playback, leaving the cursor on the last played beat, or putting it back
     /// where playback started when the setting asks for it.
     pub fn stop_playback(&mut self) {
+        // Stop also stops the video and re-couples it at the score's place.
+        self.recouple_video();
         self.follow_playback();
+        let was_active = self.playback.state() != PlayState::Stopped;
         if let Err(error) = self.playback.stop() {
             self.notice = Some(error);
         }
-        self.return_to_play_origin(self.settings.return_on_stop);
+        // In Sync mode Stop stops the audio only; the score cursor is the user's and does
+        // not go back. The audio cursor follows Return on Stop: it goes back to where the
+        // audio playback started, or stays at the stop when the setting is off.
+        let sync = self.sync_mode_active();
+        let back = self.settings.return_on_stop && !sync;
+        self.return_to_play_origin(back);
+        if sync {
+            let start = self.recording.view.sync_start_micros.take();
+            if was_active
+                && self.settings.return_on_stop
+                && let Some(start) = start
+            {
+                self.recording.view.sync_audio_micros = start;
+            }
+        }
     }
 
     /// Playing reached the song's end (without Loop, which plays it again): the cursor
@@ -838,16 +892,21 @@ impl GuitarScoreApp {
     pub(super) fn poll_song_end(&mut self) {
         let playing = self.playback.state() == PlayState::Playing;
         let ended = !self.playback.loop_selection() && self.playback.at_song_end();
-        let Some(origin) = self
+        let mut ended_now = false;
+        if let Some(origin) = self
             .tabs
             .get_mut(self.active)
             .and_then(|tab| tab.play_origin.as_mut())
-        else {
-            return;
-        };
-        if playing {
-            origin.played = true;
-        } else if ended && origin.played {
+        {
+            if playing {
+                origin.played = true;
+            } else if ended && origin.played {
+                ended_now = true;
+            }
+        }
+        if ended_now {
+            // The song reached its end: the video stops with it, not playing on alone.
+            self.recouple_video();
             self.return_to_play_origin(true);
         }
     }
@@ -965,6 +1024,7 @@ impl GuitarScoreApp {
     /// the player there too. `at_end` seeks to the very end of the score instead of the
     /// measure's start.
     pub(super) fn goto_measure(&mut self, measure: usize, at_end: bool) {
+        let sync_mode = self.sync_mode_active();
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
         };
@@ -997,6 +1057,10 @@ impl GuitarScoreApp {
             voice: at.voice,
             beat: at.beat,
         };
+        // In the alternative sync mode the audio cursor is independent of the score.
+        if sync_mode {
+            return;
+        }
         // A count-in is playing for the old place: count in again where the cursor went,
         // instead of stopping playback.
         if self.playback.count_in_pending() {
@@ -1028,8 +1092,13 @@ impl GuitarScoreApp {
         self.move_play_origin_to_cursor();
     }
 
-    /// Moves to the previous bar (and seeks there while playing or paused).
+    /// Moves to the previous bar (and seeks there while playing or paused). In Sync mode
+    /// it moves the audio cursor a bar back; the score stays where it is.
     pub fn previous_bar(&mut self) {
+        if self.sync_mode_active() {
+            self.seek_audio_bars(-1);
+            return;
+        }
         let Some(document) = self.tabs.get(self.active).map(|tab| &tab.document) else {
             return;
         };
@@ -1037,8 +1106,13 @@ impl GuitarScoreApp {
         self.goto_measure(measure, false);
     }
 
-    /// Moves to the next bar (and seeks there while playing or paused).
+    /// Moves to the next bar (and seeks there while playing or paused). In Sync mode it
+    /// moves the audio cursor a bar on; the score stays where it is.
     pub fn next_bar(&mut self) {
+        if self.sync_mode_active() {
+            self.seek_audio_bars(1);
+            return;
+        }
         let Some(document) = self.tabs.get(self.active).map(|tab| &tab.document) else {
             return;
         };
@@ -1046,13 +1120,23 @@ impl GuitarScoreApp {
         self.goto_measure(measure, false);
     }
 
-    /// Moves to the top of the score (and seeks there while playing or paused).
+    /// Moves to the top of the score (and seeks there while playing or paused). In Sync
+    /// mode it seeks the audio to the recording's start.
     pub fn go_to_start(&mut self) {
+        if self.sync_mode_active() {
+            self.seek_audio_start();
+            return;
+        }
         self.goto_measure(0, false);
     }
 
-    /// Moves to the end of the score (and seeks there while playing or paused).
+    /// Moves to the end of the score (and seeks there while playing or paused). In Sync
+    /// mode it seeks the audio to the recording's end.
     pub fn go_to_end(&mut self) {
+        if self.sync_mode_active() {
+            self.seek_audio_end();
+            return;
+        }
         let Some(document) = self.tabs.get(self.active).map(|tab| &tab.document) else {
             return;
         };
@@ -1302,6 +1386,9 @@ impl GuitarScoreApp {
     /// Starts playback of the open song at the cursor, or pauses it. Pausing leaves the
     /// cursor on the last played beat.
     pub fn play_pause(&mut self) {
+        // The score is the master: starting or pausing it re-couples the video, which then
+        // follows (or stays still). A video searched on its own is paused here.
+        self.recouple_video();
         let already_playing = self.playback.state() == PlayState::Playing;
         if already_playing && self.settings.return_on_stop {
             // Going back to the start is asked for: Space stops as well (it is the key
@@ -1326,23 +1413,24 @@ impl GuitarScoreApp {
             }
         }
         // Pausing then playing resumes at the cursor; a fresh start plays from the
-        // selection's first note when there is a selection.
-        let started = if self.playback.state() == PlayState::Paused {
+        // selection's first note when there is a selection. In Sync mode the audio has
+        // its own cursor: a loop or selection must not move where it starts.
+        let started = if self.sync_mode_active() || self.playback.state() == PlayState::Paused {
             None
         } else {
             self.loop_start().or_else(|| self.selection_start())
         };
+        let exact = self.exact_play_start(started.is_none());
         let Some(document) = self.tabs.get(self.active).map(|tab| &tab.document) else {
             return;
         };
         let from = started.unwrap_or_else(|| document.editor().cursor().position());
         let fresh = self.playback.state() == PlayState::Stopped;
-        // A place clicked on the recording's waveform plays from exactly there (the cursor
-        // is only the nearest beat to it). The browser has no strip to click yet.
-        let clicked = self
-            .clicked_tick()
-            .filter(|_| started.is_none() && self.playback.state() != PlayState::Playing);
-        self.playback.set_exact_start(clicked);
+        if fresh && self.sync_mode_active() {
+            // Stop comes back to where this playback starts.
+            self.recording.view.sync_start_micros = Some(self.recording.view.sync_audio_micros);
+        }
+        self.playback.set_exact_start(exact);
         let result = self.playback.play_pause(document.song(), Some(from));
         self.playback.set_exact_start(None);
         if let Err(error) = result {

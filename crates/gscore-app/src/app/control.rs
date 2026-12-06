@@ -341,7 +341,7 @@ impl GuitarScoreApp {
             if let PendingKind::Open(path) = &entry.kind {
                 // A tab appearing is the success; the app's own open runs in the
                 // background and pushes the tab when it is done. Without a tab and with
-                // nothing running, the open failed (its message is in the notice bar).
+                // nothing running, the open failed (its message is behind the bell).
                 let arrived = self.find_open_tab(path).is_some();
                 let failed = !arrived
                     && (now > entry.deadline

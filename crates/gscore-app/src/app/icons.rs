@@ -30,10 +30,14 @@ pub(crate) enum Icon {
     ReturnOnStop,
     /// Go to the top of the score (a bar and a left-pointing triangle).
     ToStart,
+    /// Back ten seconds (a counter-clockwise arrow with 10).
+    Back10,
     /// One bar back (two left-pointing triangles).
     PreviousBar,
     /// One bar forward (two right-pointing triangles).
     NextBar,
+    /// Forward ten seconds (a clockwise arrow with 10).
+    Forward10,
     /// Go to the end of the score (a right-pointing triangle and a bar).
     ToEnd,
     /// Save (a floppy disk).
@@ -121,6 +125,33 @@ pub(crate) enum Icon {
     Mute,
     /// Solo (headphones).
     Solo,
+    /// Play along with the linked recording (two chain links).
+    Link,
+    /// Enable or disable the linked recording and video (a power symbol).
+    Power,
+    /// A video (a screen with a play triangle): link a YouTube video.
+    Video,
+    /// One sync marker (a flag on a stem, no waveform line): add a sync point.
+    SyncMarker,
+    /// A sync marker whose flag is a video screen: put the video's frame at a sync point.
+    VideoSync,
+    /// A loudspeaker: show or hide the recording's volume and mute.
+    Volume,
+    /// Sync the bars to the recording by ear (bar markers dropped onto a waveform).
+    AutoSync,
+    /// The app's messages (a bell).
+    Bell,
+    /// The whole recording or video, not only the song's part (a long timeline with a
+    /// short stretch of it filled).
+    WholeTimeline,
+    /// A recording's waveform (the sync strip).
+    Waveform,
+    /// A CD: the linked recording.
+    Disc,
+    /// A camera: the linked video.
+    Camera,
+    /// Beamed notes: the song's own tracks.
+    Notes,
 }
 
 /// The size of the compact icon buttons in the panels and the toolbar.
@@ -140,6 +171,18 @@ pub(crate) fn toolbar_button(ui: &mut egui::Ui, icon: Icon, label: &str, tip: &s
     sized_button(ui, icon, label, tip, BUTTON, TOOLBAR_SHRINK)
 }
 
+/// A toolbar button whose icon is drawn in `color` (for a state the user should notice,
+/// such as a sync that can now be realigned).
+pub(crate) fn toolbar_button_tinted(
+    ui: &mut egui::Ui,
+    icon: Icon,
+    label: &str,
+    tip: &str,
+    color: Color32,
+) -> Response {
+    sized_button_tinted(ui, icon, label, tip, BUTTON, TOOLBAR_SHRINK, Some(color))
+}
+
 /// A button larger than the compact ones, for an action that must not be overlooked (a
 /// track's sound chain).
 pub(crate) fn large_button(ui: &mut egui::Ui, icon: Icon, label: &str, tip: &str) -> Response {
@@ -154,6 +197,18 @@ fn sized_button(
     size: Vec2,
     shrink: f32,
 ) -> Response {
+    sized_button_tinted(ui, icon, label, tip, size, shrink, None)
+}
+
+fn sized_button_tinted(
+    ui: &mut egui::Ui,
+    icon: Icon,
+    label: &str,
+    tip: &str,
+    size: Vec2,
+    shrink: f32,
+    tint: Option<Color32>,
+) -> Response {
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     ui.ctx().accesskit_node_builder(response.id, |node| {
         node.set_label(label);
@@ -166,7 +221,7 @@ fn sized_button(
     paint(
         ui.painter(),
         rect.shrink(shrink),
-        visuals.fg_stroke.color,
+        tint.unwrap_or(visuals.fg_stroke.color),
         icon,
     );
     response.on_hover_text(tip)
@@ -286,13 +341,14 @@ fn sized_toggle(
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, label));
     let visuals = ui.style().interact(&response);
-    if on {
+    let enabled = ui.is_enabled();
+    if on && enabled {
         ui.painter().rect_filled(
             rect,
             4.0,
             ui.visuals().selection.bg_fill.gamma_multiply(0.35),
         );
-    } else if response.hovered() {
+    } else if response.hovered() && enabled {
         ui.painter().rect_filled(rect, 4.0, visuals.weak_bg_fill);
     }
     paint(
@@ -463,6 +519,24 @@ pub(crate) fn paint(painter: &Painter, rect: Rect, color: Color32, icon: Icon) {
                 pos2(rect.left() + size * 0.6, center.y),
                 size * 0.3,
                 false,
+                color,
+            );
+        }
+        Icon::Back10 | Icon::Forward10 => {
+            // A circular arrow round "10": the ten-second jump, outside the frame steps.
+            let radius = size * 0.4;
+            let deg = |d: f32| d.to_radians();
+            let (from, to) = if matches!(icon, Icon::Back10) {
+                (deg(150.0), deg(-150.0))
+            } else {
+                (deg(-150.0), deg(150.0))
+            };
+            paint_arc_arrow(painter, center, radius, from, to, size, color);
+            painter.text(
+                center,
+                egui::Align2::CENTER_CENTER,
+                "10",
+                egui::FontId::proportional(size * 0.32),
                 color,
             );
         }
@@ -1220,6 +1294,276 @@ pub(crate) fn paint(painter: &Painter, rect: Rect, color: Color32, icon: Icon) {
                 [pos2(near, center.y + arm), pos2(far, center.y - arm)],
                 stroke,
             );
+        }
+        Icon::Waveform => {
+            // A recording's waveform: bars of different heights about a middle line.
+            let heights = [0.18, 0.42, 0.7, 0.36, 0.86, 0.52, 0.24, 0.6, 0.3];
+            let step = size * 0.9 / heights.len() as f32;
+            for (index, height) in heights.iter().enumerate() {
+                let x = center.x - size * 0.45 + step * (index as f32 + 0.5);
+                let half = size * 0.5 * height;
+                painter.line_segment([pos2(x, center.y - half), pos2(x, center.y + half)], stroke);
+            }
+        }
+        Icon::Disc => {
+            // A CD: the disc, its spindle hole, a data ring and a shiny highlight.
+            painter.circle_stroke(center, size * 0.43, stroke);
+            painter.circle_stroke(center, size * 0.13, stroke);
+            painter.circle_filled(center, size * 0.035, color);
+            // A short bright arc across the upper left of the surface.
+            let glint: Vec<Pos2> = (0..=6)
+                .map(|step| {
+                    let angle = -2.35 + 0.75 * step as f32 / 6.0;
+                    center + vec2(size * 0.29 * angle.cos(), size * 0.29 * angle.sin())
+                })
+                .collect();
+            painter.add(Shape::line(glint, stroke));
+        }
+        Icon::Camera => {
+            // A film camera: a body, two reels on top and the lens at the front.
+            let body = Rect::from_center_size(
+                center + vec2(-size * 0.03, size * 0.1),
+                vec2(size * 0.64, size * 0.4),
+            );
+            painter.rect_stroke(body, size * 0.06, stroke, egui::StrokeKind::Middle);
+            for reel in [-size * 0.18, size * 0.1] {
+                let reel_center = center + vec2(reel, -size * 0.2);
+                painter.circle_stroke(reel_center, size * 0.14, stroke);
+                painter.circle_filled(reel_center, size * 0.035, color);
+            }
+            let lens = Rect::from_center_size(
+                center + vec2(size * 0.34, size * 0.1),
+                vec2(size * 0.14, size * 0.22),
+            );
+            painter.rect_stroke(lens, size * 0.02, stroke, egui::StrokeKind::Middle);
+        }
+        Icon::Notes => {
+            // Two beamed eighth notes.
+            let left = center + vec2(-size * 0.24, size * 0.2);
+            let right = center + vec2(size * 0.22, size * 0.1);
+            let head = size * 0.11;
+            painter.circle_filled(left, head, color);
+            painter.circle_filled(right, head, color);
+            let (left_stem, right_stem) = (
+                pos2(left.x + head * 0.85, center.y - size * 0.28),
+                pos2(right.x + head * 0.85, center.y - size * 0.4),
+            );
+            painter.line_segment([pos2(left.x + head * 0.85, left.y), left_stem], stroke);
+            painter.line_segment([pos2(right.x + head * 0.85, right.y), right_stem], stroke);
+            painter.line_segment([left_stem, right_stem], stroke);
+        }
+        Icon::Link => {
+            // Two rounded links, overlapping on the diagonal.
+            let link = vec2(size * 0.52, size * 0.28);
+            for offset in [
+                vec2(-size * 0.17, size * 0.0),
+                vec2(size * 0.17, size * 0.0),
+            ] {
+                let rect = Rect::from_center_size(center + offset, link);
+                painter.rect_stroke(rect, size * 0.14, stroke, egui::StrokeKind::Middle);
+            }
+        }
+        Icon::Power => {
+            // A ring open at the top, with the switch line through the gap.
+            let radius = size * 0.36;
+            let gap = 0.55;
+            let points: Vec<Pos2> = (0..=20)
+                .map(|step| {
+                    let share = step as f32 / 20.0;
+                    let angle = -std::f32::consts::FRAC_PI_2
+                        + gap
+                        + (std::f32::consts::TAU - 2.0 * gap) * share;
+                    center + vec2(radius * angle.cos(), radius * angle.sin())
+                })
+                .collect();
+            painter.add(Shape::line(points, stroke));
+            painter.line_segment(
+                [
+                    center + vec2(0.0, -size * 0.46),
+                    center + vec2(0.0, -size * 0.06),
+                ],
+                stroke,
+            );
+        }
+        Icon::Video => {
+            // A screen with a play triangle.
+            let screen = Rect::from_center_size(center, vec2(size * 0.82, size * 0.58));
+            painter.rect_stroke(screen, size * 0.08, stroke, egui::StrokeKind::Middle);
+            let half = size * 0.15;
+            painter.add(Shape::convex_polygon(
+                vec![
+                    center + vec2(-half * 0.6, -half),
+                    center + vec2(half, 0.0),
+                    center + vec2(-half * 0.6, half),
+                ],
+                color,
+                Stroke::NONE,
+            ));
+        }
+        Icon::Volume => {
+            // A loudspeaker: a box with a cone, and two sound arcs.
+            let body = Rect::from_center_size(
+                center + vec2(-size * 0.28, 0.0),
+                vec2(size * 0.16, size * 0.22),
+            );
+            painter.rect_filled(body, 1.0, color);
+            painter.add(Shape::convex_polygon(
+                vec![
+                    body.right_top(),
+                    center + vec2(size * 0.02, -size * 0.3),
+                    center + vec2(size * 0.02, size * 0.3),
+                    body.right_bottom(),
+                ],
+                color,
+                Stroke::NONE,
+            ));
+            let mouth = center + vec2(size * 0.04, 0.0);
+            for (radius, span) in [(size * 0.16, 0.75), (size * 0.28, 0.7)] {
+                let points: Vec<Pos2> = (0..=8)
+                    .map(|step| {
+                        let share = step as f32 / 8.0;
+                        let angle = -span + 2.0 * span * share;
+                        mouth + vec2(radius * angle.cos(), radius * angle.sin())
+                    })
+                    .collect();
+                painter.add(Shape::line(points, stroke));
+            }
+        }
+        Icon::SyncMarker => {
+            // One sync marker: a flag on a stem, as the markers in the strip (without the
+            // waveform line the AutoSync icon has).
+            let top = center.y - size * 0.36;
+            let head = size * 0.15;
+            painter.line_segment(
+                [
+                    pos2(center.x, top + head),
+                    pos2(center.x, center.y + size * 0.4),
+                ],
+                stroke,
+            );
+            painter.add(Shape::convex_polygon(
+                vec![
+                    pos2(center.x - size * 0.16, top),
+                    pos2(center.x + size * 0.16, top),
+                    pos2(center.x, top + head * 1.2),
+                ],
+                color,
+                Stroke::NONE,
+            ));
+        }
+        Icon::VideoSync => {
+            // The same marker, but its flag is a video screen with a play triangle: pin
+            // the video's frame here.
+            let screen = Rect::from_center_size(
+                center + vec2(0.0, -size * 0.24),
+                vec2(size * 0.52, size * 0.32),
+            );
+            painter.line_segment(
+                [
+                    pos2(center.x, screen.bottom()),
+                    pos2(center.x, center.y + size * 0.4),
+                ],
+                stroke,
+            );
+            painter.rect_stroke(screen, size * 0.05, stroke, egui::StrokeKind::Middle);
+            let half = size * 0.09;
+            painter.add(Shape::convex_polygon(
+                vec![
+                    screen.center() + vec2(-half * 0.6, -half),
+                    screen.center() + vec2(half, 0.0),
+                    screen.center() + vec2(-half * 0.6, half),
+                ],
+                color,
+                Stroke::NONE,
+            ));
+        }
+        Icon::AutoSync => {
+            // A flat wave along the bottom and two bar markers (a line with a head) on it.
+            let base = center.y + size * 0.24;
+            let wave: Vec<Pos2> = (0..=24)
+                .map(|step| {
+                    let share = step as f32 / 24.0;
+                    let x = center.x - size * 0.46 + size * 0.92 * share;
+                    pos2(
+                        x,
+                        base - size * 0.1 * (share * 4.0 * std::f32::consts::TAU).sin(),
+                    )
+                })
+                .collect();
+            painter.add(Shape::line(wave, stroke));
+            for x in [center.x - size * 0.2, center.x + size * 0.24] {
+                let top = center.y - size * 0.42;
+                painter.line_segment(
+                    [pos2(x, top + size * 0.14), pos2(x, base + size * 0.14)],
+                    stroke,
+                );
+                painter.add(Shape::convex_polygon(
+                    vec![
+                        pos2(x - size * 0.1, top),
+                        pos2(x + size * 0.1, top),
+                        pos2(x, top + size * 0.16),
+                    ],
+                    color,
+                    Stroke::NONE,
+                ));
+            }
+        }
+        Icon::WholeTimeline => {
+            // A long timeline between two end ticks, a short stretch of it filled.
+            let half = size * 0.42;
+            painter.line_segment(
+                [
+                    pos2(center.x - half, center.y),
+                    pos2(center.x + half, center.y),
+                ],
+                stroke,
+            );
+            for side in [-1.0_f32, 1.0] {
+                let x = center.x + side * half;
+                painter.line_segment(
+                    [
+                        pos2(x, center.y - size * 0.18),
+                        pos2(x, center.y + size * 0.18),
+                    ],
+                    stroke,
+                );
+            }
+            painter.rect_filled(
+                Rect::from_min_max(
+                    pos2(center.x - size * 0.08, center.y - size * 0.12),
+                    pos2(center.x + size * 0.14, center.y + size * 0.12),
+                ),
+                1.0,
+                color,
+            );
+        }
+        Icon::Bell => {
+            // A bell: a dome flaring out to a rim, the rim's line, and the clapper below.
+            let rim_y = center.y + size * 0.22;
+            let mut outline = Vec::new();
+            for step in 0..=20 {
+                let angle = std::f32::consts::PI * (1.0 + step as f32 / 20.0);
+                outline.push(center + vec2(0.0, -size * 0.12) + Vec2::angled(angle) * size * 0.26);
+            }
+            let left = pos2(center.x - size * 0.26, center.y - size * 0.12);
+            let right = pos2(center.x + size * 0.26, center.y - size * 0.12);
+            let mut shape = vec![pos2(center.x - size * 0.4, rim_y)];
+            shape.push(pos2(left.x, rim_y - size * 0.12));
+            shape.push(left);
+            shape.extend(outline);
+            shape.push(right);
+            shape.push(pos2(right.x, rim_y - size * 0.12));
+            shape.push(pos2(center.x + size * 0.4, rim_y));
+            shape.push(pos2(center.x - size * 0.4, rim_y));
+            painter.add(Shape::line(shape, stroke));
+            painter.line_segment(
+                [
+                    pos2(center.x, center.y - size * 0.44),
+                    pos2(center.x, center.y - size * 0.38),
+                ],
+                stroke,
+            );
+            painter.circle_filled(pos2(center.x, rim_y + size * 0.12), size * 0.08, color);
         }
         Icon::Solo => {
             // Headphones: the band over the top and a cup at each end.

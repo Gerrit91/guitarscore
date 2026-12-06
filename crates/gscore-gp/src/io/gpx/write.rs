@@ -171,6 +171,12 @@ pub(crate) fn write_gp_bytes(song: &crate::io::Song) -> GpResult<Vec<u8>> {
     use craft_zip::Compression;
 
     let xml = gp7_gpif(&song.write_gpif_xml()?, song.gpif_audio_tracks.as_deref())?;
+    // Repeated rhythms, notes and beats once, as Guitar Pro's own files have them (a
+    // fraction of the size). Guitar Pro 7 refused such files while the kept elements'
+    // ids had gaps; numbered 0, 1, 2, ... (c3a85cf6) it opens them (owner's check,
+    // 2026-12-04). Voices and bars are shared in share links only.
+    let xml =
+        crate::io::gpif_share::share_identical(&xml, crate::io::gpif_share::Sharing::GuitarPro)?;
     // `craft-zip` dates every entry 1980-01-01 (ZIP's earliest date), as Guitar Pro's own
     // archives carry no date either: the same song saves to the same bytes, whatever the
     // clock says. It also refuses a name the archive already has, which `zip` would keep

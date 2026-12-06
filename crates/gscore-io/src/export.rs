@@ -20,12 +20,16 @@ pub fn export_to_bytes(song: &Song, format: FileFormat) -> Result<Vec<u8>, IoErr
     song.synchronize_lyrics();
     let gp = interop::as_gp(&song);
     if matches!(format, FileFormat::Tg | FileFormat::Midi) {
+        log::warn!(
+            target: "gscore_io::export",
+            "refusing to write {format}: it can be read but not written"
+        );
         return Err(IoError::UnsupportedFormat(
             "TuxGuitar and MIDI files can be read but not written; save as Guitar Pro 7+ (.gp)"
                 .to_owned(),
         ));
     }
-    contain(format, "writer", || match format {
+    let bytes = contain(format, "writer", || match format {
         FileFormat::Gp => gp.write_gp(),
         FileFormat::Gpx => gp.write_gpx(),
         FileFormat::Gp5 => gp.write((5, 1, 0), None),
@@ -38,6 +42,17 @@ pub fn export_to_bytes(song: &Song, format: FileFormat) -> Result<Vec<u8>, IoErr
                 .into())
         }
     })
+    .inspect_err(|error| {
+        log::warn!(target: "gscore_io::export", "{format}: {error}");
+    })?;
+    log::debug!(
+        target: "gscore_io::export",
+        "{format}: wrote {} bytes ({} track(s), {} measure(s))",
+        bytes.len(),
+        song.track_count(),
+        song.measure_count()
+    );
+    Ok(bytes)
 }
 
 #[cfg(test)]

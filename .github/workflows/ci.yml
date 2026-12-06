@@ -19,11 +19,17 @@ jobs:
     # The runner has no GPU, and the snapshot test in gscore-app renders through wgpu
     # (egui_kittest), which then aborts with "No adapter found". Mesa's lavapipe
     # (`mesa-vulkan-drivers`) is a CPU Vulkan adapter that egui_kittest prefers.
+    #
+    # The GTK 4 host (`gscore-gtk`) is a workspace member, so clippy and the tests compile
+    # it on Linux: its build needs the GTK 4 and WebKitGTK 6.0 development files. Ubuntu
+    # 24.04 (`ubuntu-latest`) carries both; the version strings are checked by pkg-config
+    # in `cargo xtask layers` (GTK 4.12+, the oldest API the window uses).
     - name: Install system dependencies
       run: |
         sudo apt-get update
         sudo apt-get install -y --no-install-recommends \
-          libasound2-dev pkg-config libvulkan1 mesa-vulkan-drivers
+          libasound2-dev pkg-config libvulkan1 mesa-vulkan-drivers \
+          libgtk-4-dev libwebkitgtk-6.0-dev
 
     - name: Install Rust
       uses: dtolnay/rust-toolchain@stable
@@ -40,7 +46,13 @@ jobs:
       
     - name: Run clippy
       run: cargo clippy --workspace --all-targets -- -D warnings
-      
+
+    # Clippy lints the crate, but a cdylib's final link (the EGL/GTK/WebKit symbol
+    # resolution) is only exercised by a real build. Building the loader too proves the
+    # binary's start-up dependency.
+    - name: Build the GTK host
+      run: cargo build --package gscore-gtk --package gscore-gtk-loader
+
     - name: Run tests
       run: cargo test --workspace --no-fail-fast
       
@@ -101,10 +113,6 @@ jobs:
     - name: Run clippy
       run: cargo clippy --workspace --all-targets -- -D warnings
 
-    # The release workflow's build step (without the universal binary `lipo` makes).
+    # The release workflow's build step: the GuitarScore.app bundle for both architectures.
     - name: Build as the release does
-      run: |
-        for target in aarch64-apple-darwin x86_64-apple-darwin; do
-          cargo build --release --target "$target" --package gscore-app --bin guitarscore
-          cargo build --release --target "$target" --package gscore-cli
-        done
+      run: cargo xtask mac-app dist/macos

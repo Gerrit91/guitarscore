@@ -17,6 +17,31 @@ use crate::Settings;
 /// Whether a song has unsaved edits, as of the last frame.
 static UNSAVED: AtomicBool = AtomicBool::new(false);
 
+/// Whether the page has a new build waiting to take over (`guitarscoreUpdateWaiting`, set
+/// by `web/index.html`). Taking it tells the page the app offers it (its fallback bar stays
+/// hidden).
+pub(crate) fn take_update_offer() -> bool {
+    let global = js_sys::global();
+    let waiting = js_sys::Reflect::get(&global, &"guitarscoreUpdateWaiting".into())
+        .ok()
+        .and_then(|value| value.as_bool())
+        .unwrap_or(false);
+    if waiting {
+        let _ = js_sys::Reflect::set(&global, &"guitarscoreUpdateWaiting".into(), &false.into());
+        let _ = js_sys::Reflect::set(&global, &"guitarscoreUpdateOffered".into(), &"app".into());
+    }
+    waiting
+}
+
+/// Lets the waiting new build take over; the page then reloads into it (asking first if a
+/// song has unsaved edits).
+pub(crate) fn take_update() {
+    let taken = js_sys::Reflect::get(&js_sys::global(), &"guitarscoreTakeUpdate".into());
+    if let Ok(function) = taken.and_then(|value| value.dyn_into::<js_sys::Function>()) {
+        let _ = function.call0(&JsValue::NULL);
+    }
+}
+
 /// Tells the page whether a song has unsaved edits (the app calls it every frame).
 pub(crate) fn set_unsaved(unsaved: bool) {
     UNSAVED.store(unsaved, Ordering::Relaxed);
@@ -101,10 +126,34 @@ pub async fn start() -> Result<(), JsValue> {
             settings,
             Some(settings_store),
         );
-        // The notice bar is for problems (it is drawn as an error); the empty page
+        // The messages are for problems (one opens their list); the empty page
         // already says how to open a song.
         if let Some(problem) = problem {
             app.set_notice(problem);
+        }
+        // A share link in the page's `#s=` fragment opens as a new unsaved tab.
+        if let Some(payload) = crate::share_link::fragment() {
+            match gscore_io::import_shared_bytes(&payload) {
+                Ok(imported) => {
+                    let title = imported.song.title().trim();
+                    let name = if title.is_empty() {
+                        "Shared song.gp".to_owned()
+                    } else {
+                        let safe: String = title
+                            .chars()
+                            .map(|character| match character {
+                                '/' | '\\' | ':' => '-',
+                                other => other,
+                            })
+                            .collect();
+                        format!("{safe}.gp")
+                    };
+                    app.open_shared(std::path::PathBuf::from(name), imported, &cc.egui_ctx);
+                }
+                Err(error) => {
+                    app.set_notice(format!("The shared link could not be opened: {error}"))
+                }
+            }
         }
         // Start downloading the bundled SoundFont now, not on the first Play: it is about
         // several MB. The AudioContext starts suspended (no user gesture yet); Play resumes it.

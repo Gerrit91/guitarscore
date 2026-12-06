@@ -11,6 +11,9 @@ gscore-io = { path = "../gscore-io" }
 gscore-model = { path = "../gscore-model" }
 gscore-edit = { path = "../gscore-edit" }
 gscore-version = { path = "../gscore-version" }
+# The app's log records (the `log` facade; the app installs the writer). No file or
+# thread work here, so it builds for wasm.
+log = "0.4"
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.149"
 # Where the settings folder is (M26): the same rules as the app's settings store

@@ -68,6 +68,8 @@ pub(super) enum GridAction {
     NewTrack { at: usize },
     /// Switch between the measure grid and the mixer.
     ToggleMixer,
+    /// Show or hide the sync strip above the grid (only while a recording is linked).
+    ToggleSyncStrip,
     /// Run a command, then show `track` (a track that was added or moved).
     CommandShowing { command: Command, track: usize },
     /// A slider drag started or ended: the next command starts a new undo step.
@@ -180,6 +182,8 @@ impl GuitarScoreApp {
                 .collect(),
             _ => Vec::new(),
         };
+        let sync_strip_available = self.document().is_some();
+        let sync_mode = self.sync_mode_active();
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
         };
@@ -201,7 +205,11 @@ impl GuitarScoreApp {
         let rows = rows::track_rows(document, &shown);
         let master = document.song().master_mix();
         let measure_count = document.song().measure_count();
-        let playing = self.playback.current_measure().map(|m| m.saturating_sub(1));
+        let playing = if sync_mode {
+            None
+        } else {
+            self.playback.current_measure().map(|m| m.saturating_sub(1))
+        };
         let estimates: Vec<f32> = (0..rows.len())
             .map(|index| self.playback.track_level(TrackIndex::new(index)))
             .collect();
@@ -403,6 +411,8 @@ impl GuitarScoreApp {
                 ),
                 shown_track: tab.track,
                 mixer: self.view.grid_mixer,
+                sync_strip: self.view.show_sync_strip,
+                sync_strip_available,
                 zoom: self.view.grid_zoom,
                 metronome: (
                     self.playback.metronome_volume(),
@@ -465,6 +475,11 @@ impl GuitarScoreApp {
             }
             GridAction::NewTrack { at } => self.begin_new_track(at),
             GridAction::ToggleMixer => self.toggle_mixer(),
+            GridAction::ToggleSyncStrip => {
+                self.view.show_sync_strip = !self.view.show_sync_strip;
+                // The strip's state is remembered across restarts, like the mixer's.
+                self.save_settings();
+            }
             GridAction::BreakMerge => {
                 if let Some(tab) = self.tabs.get_mut(self.active) {
                     tab.document.editor_mut().break_merge();
@@ -577,17 +592,19 @@ impl GuitarScoreApp {
     /// track (or the measure that is already playing) keeps playback going where it is; only
     /// a different measure seeks.
     fn move_cursor_to(&mut self, track: usize, measure: usize) {
+        let sync_mode = self.sync_mode_active();
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
         };
         let document = &mut tab.document;
-        let playing_measure = if self.playback.state() == gscore_play::PlayState::Playing {
-            self.playback
-                .current_measure()
-                .map(|measure| measure.saturating_sub(1))
-        } else {
-            None
-        };
+        let playing_measure =
+            if !sync_mode && self.playback.state() == gscore_play::PlayState::Playing {
+                self.playback
+                    .current_measure()
+                    .map(|measure| measure.saturating_sub(1))
+            } else {
+                None
+            };
         let same_measure = playing_measure == Some(measure);
         let mut cursor = document.editor().cursor();
         cursor.track = TrackIndex::new(track);
@@ -719,6 +736,7 @@ impl GuitarScoreApp {
     /// Selects the measures of `selection` (the grid and the page share it) and, while
     /// playing, moves playback to its first measure unless that one is already playing.
     pub(super) fn select_measures(&mut self, selection: MeasureSelection) {
+        let sync_mode = self.sync_mode_active();
         if let Some(tab) = self.tabs.get_mut(self.active) {
             tab.selection = Some(selection);
             tab.document
@@ -734,13 +752,14 @@ impl GuitarScoreApp {
         }
         // While playing, playback goes to the selection's first measure, unless
         // that measure is already playing (the selection just follows it).
-        let playing_measure = if self.playback.state() == gscore_play::PlayState::Playing {
-            self.playback
-                .current_measure()
-                .map(|measure| measure.saturating_sub(1))
-        } else {
-            None
-        };
+        let playing_measure =
+            if !sync_mode && self.playback.state() == gscore_play::PlayState::Playing {
+                self.playback
+                    .current_measure()
+                    .map(|measure| measure.saturating_sub(1))
+            } else {
+                None
+            };
         if playing_measure != Some(selection.start()) {
             let track = self.tabs.get(self.active).map_or(0, |tab| tab.track);
             self.jump_playback_to(track, selection.start());
@@ -748,6 +767,10 @@ impl GuitarScoreApp {
     }
 
     fn jump_playback_to(&mut self, track: usize, measure: usize) {
+        // In the alternative sync mode a click in the grid moves only the score cursor.
+        if self.sync_mode_active() {
+            return;
+        }
         let Some(tab) = self.tabs.get(self.active) else {
             return;
         };
@@ -923,6 +946,9 @@ pub(super) struct GridView {
     selection_color: Color32,
     shown_track: usize,
     mixer: bool,
+    /// Whether the sync strip above the grid is shown, and whether a recording can show it.
+    sync_strip: bool,
+    sync_strip_available: bool,
     /// The width of one measure column, relative to a square cell (0.2 to 3).
     zoom: f32,
     /// The metronome's volume and how loud it sounds right now (both 0 to 1).

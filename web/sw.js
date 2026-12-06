@@ -32,6 +32,7 @@ const SHELL = [
   "./worklet.js",
   "./worklet-polyfills.js",
   "./recovery.js",
+  "./youtube.js",
   "./worklet_synth.js",
   "./worklet_synth_bg.wasm",
   "./manifest.json",

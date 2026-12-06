@@ -415,10 +415,10 @@ fn a_drum_parts_pan_knob_moves_it_in_the_kit_as_one_undo_step() {
     harness.drag_at(start);
     harness.run();
     for step in 1..=4 {
-        harness.hover_at(start - egui::vec2(10.0 * step as f32, 0.0));
+        harness.hover_at(start + egui::vec2(0.0, 10.0 * step as f32));
         harness.run();
     }
-    harness.drop_at(start - egui::vec2(40.0, 0.0));
+    harness.drop_at(start + egui::vec2(0.0, 40.0));
     harness.run();
     assert!(pan(&harness) < 50, "turned to the left: {}", pan(&harness));
     let editor = harness.state().document().unwrap().editor();
@@ -456,10 +456,10 @@ fn a_drum_parts_room_knob_sends_it_into_the_kits_room_as_one_undo_step() {
     harness.drag_at(start);
     harness.run();
     for step in 1..=4 {
-        harness.hover_at(start + egui::vec2(8.0 * step as f32, 0.0));
+        harness.hover_at(start + egui::vec2(0.0, -8.0 * step as f32));
         harness.run();
     }
-    harness.drop_at(start + egui::vec2(32.0, 0.0));
+    harness.drop_at(start + egui::vec2(0.0, -32.0));
     harness.run();
     assert!(room(&harness) > 0, "sent into the room");
     let editor = harness.state().document().unwrap().editor();
@@ -544,10 +544,10 @@ fn a_drum_kits_room_knob_sends_the_whole_kit_as_one_undo_step() {
     harness.drag_at(start);
     harness.run();
     for step in 1..=4 {
-        harness.hover_at(start + egui::vec2(8.0 * step as f32, 0.0));
+        harness.hover_at(start + egui::vec2(0.0, -8.0 * step as f32));
         harness.run();
     }
-    harness.drop_at(start + egui::vec2(32.0, 0.0));
+    harness.drop_at(start + egui::vec2(0.0, -32.0));
     harness.run();
     assert!(song_room_send(&harness) > 0, "the whole kit is sent");
     let editor = harness.state().document().unwrap().editor();

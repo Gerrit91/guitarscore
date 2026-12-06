@@ -1,0 +1,42 @@
+[package]
+name = "gscore-gtk-loader"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Finds and loads the GTK host library (libgscore_gtk.so) beside the app"
+
+[dependencies]
+# Opening the GTK host's shared library (docs/plan-gtk-video.md, phase 3).
+libloading = "0.8"
+# The app's build version, to refuse a stale host library built for another commit.
+gscore-version = { path = "../gscore-version" }
+
+# UNSAFE EXCEPTION (project decision, 2026-12-05; docs/plan-gtk-video.md). `libloading` is
+# unsafe by nature; this crate is the small, safe wrapper, and the eframe window is the
+# fallback when the library is missing or cannot be loaded. The table below is the
+# workspace's, word for word, except `unsafe_code`, which is "deny" so that `src/lib.rs`
+# may allow it. `cargo xtask layers` checks that this table matches the workspace's and
+# that no other file allows `unsafe_code`.
+[lints.rust]
+unsafe_code = "deny"
+unused_imports = "warn"
+unused_variables = "warn"
+unused_must_use = "warn"
+unused_qualifications = "warn"
+nonstandard_style = { level = "warn", priority = -1 }
+missing_debug_implementations = "warn"
+unused_crate_dependencies = "warn"
+unreachable_pub = "warn"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+unreachable = "deny"
+indexing_slicing = "deny"
+# Every unsafe block says why it is sound.
+undocumented_unsafe_blocks = "deny"

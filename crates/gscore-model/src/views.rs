@@ -594,6 +594,17 @@ impl<'a> NoteView<'a> {
         }
     }
 
+    /// Whether this note was made by tying, to hold the note through a rest (see
+    /// [`gscore_gp::Note::tie_filled`]).
+    pub(crate) fn is_tie_filled(&self) -> bool {
+        self.inner.tie_filled
+    }
+
+    /// The tie action that marked this note, or 0 (see [`gscore_gp::Note::tie_chain`]).
+    pub(crate) fn tie_chain(&self) -> u64 {
+        self.inner.tie_chain
+    }
+
     /// The grace note attached to this note (GP6/GP7 grace beats are attached when the
     /// file is read where possible; see [`BeatView::is_grace`] for the rest).
     pub fn grace(&self) -> Option<Grace> {

@@ -33,7 +33,7 @@ pub(super) struct KnobEdit {
     pub(super) released: bool,
 }
 
-/// A round knob: drag sideways (or use the arrow keys) to turn it, double-click for the
+/// A round knob: drag up or down (or use the arrow keys) to turn it, double-click for the
 /// default. Its name and its value are under it, the explanation on hover. `logarithmic`
 /// spreads frequencies (and other wide ranges) evenly.
 #[allow(clippy::too_many_arguments)]
@@ -101,13 +101,13 @@ pub(super) fn round_knob(
         }
         edit.released = true;
     } else if response.dragged() {
-        // Right or up turns it up; 240 px of movement cover the range. Where the drag has
+        // Up turns it up; 240 px of movement cover the range. Where the drag has
         // got to is kept apart from the value: a knob in steps (a count) rounds its value,
         // and small movements added to the rounded value would never reach the next step.
         let drag_id = response.id.with("drag_share");
         let movement = ui.input(|input| {
             let delta = input.pointer.delta();
-            delta.x - delta.y
+            -delta.y
         });
         let start = if response.drag_started() {
             None

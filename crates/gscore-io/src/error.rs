@@ -13,6 +13,9 @@ pub enum IoError {
     UnsupportedFormat(String),
     /// The file parsed, but the song breaks the model's invariants.
     InvalidSong(ModelError),
+    /// A share link's payload is damaged, too large, or in a format this build does not
+    /// know.
+    Share(String),
 }
 
 impl fmt::Display for IoError {
@@ -21,6 +24,7 @@ impl fmt::Display for IoError {
             IoError::GuitarProError(msg) => write!(f, "GuitarPro error: {msg}"),
             IoError::UnsupportedFormat(msg) => write!(f, "Unsupported format: {msg}"),
             IoError::InvalidSong(err) => write!(f, "{err}"),
+            IoError::Share(msg) => write!(f, "Share link: {msg}"),
         }
     }
 }

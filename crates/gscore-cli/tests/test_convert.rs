@@ -62,6 +62,32 @@ fn info_without_format(file: &Path) -> String {
         .join("\n")
 }
 
+/// `converted` without the instrument names a GP7 save adds: Guitar Pro names every
+/// instrument (by its type, "Steel Guitar"), so a track the original left unnamed comes
+/// back named. Only such a name, in front of the strings, is taken out.
+fn without_added_instrument_names(converted: &str, original: &str) -> String {
+    converted
+        .lines()
+        .zip(original.lines().chain(std::iter::repeat("")))
+        .map(|(line, before)| {
+            if line == before {
+                return line.to_owned();
+            }
+            let Some((head, rest)) = line.split_once(": ").and_then(|(track, rest)| {
+                let (name, rest) = rest.split_once(": ")?;
+                Some((format!("{track}: {name}: "), rest))
+            }) else {
+                return line.to_owned();
+            };
+            match rest.split_once(", ") {
+                Some((_, strings)) if before == format!("{head}{strings}") => before.to_owned(),
+                _ => line.to_owned(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 #[test]
 fn every_test_file_converts_to_gp7_unchanged() {
     let dir = temp_dir("all");
@@ -77,7 +103,10 @@ fn every_test_file_converts_to_gp7_unchanged() {
         .unwrap_or_else(|e| panic!("{relative}: {e}"));
         assert!(message.starts_with("Saved"), "{relative}: {message}");
         assert_eq!(
-            info_without_format(&output),
+            without_added_instrument_names(
+                &info_without_format(&output),
+                &info_without_format(&input)
+            ),
             info_without_format(&input),
             "{relative}"
         );

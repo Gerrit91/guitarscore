@@ -185,7 +185,7 @@ pub(crate) fn exported(song: &Song, state: &MediaState) -> Option<Vec<EmbeddedSy
 }
 
 /// `state`'s points as GP8 sync points, their frames counted from `padding` frames into the
-/// recording (see [`new_padding`]).
+/// recording (the backing track's own frame padding).
 pub(crate) fn gp8_points(
     song: &Song,
     state: &MediaState,
@@ -253,20 +253,6 @@ pub(crate) fn gp8_points(
         })
         .collect();
     Some(points)
-}
-
-/// The frame padding for a backing track embedded anew: as Guitar Pro 8 counts, the frames
-/// start where bar 1 is pinned (its padding the negative of that place), from the
-/// recording's start when it is not pinned.
-pub(crate) fn new_padding(state: &MediaState) -> i64 {
-    state
-        .points
-        .iter()
-        .find(|point| point.measure == 0 && point.beat == 0 && point.occurrence == 0)
-        .and_then(|point| {
-            i64::try_from(i128::from(point.media_micros) * GP8_FRAMES_PER_SECOND / 1_000_000).ok()
-        })
-        .map_or(0, |frames| frames.saturating_neg())
 }
 
 /// How much faster than written the recording plays from one (tick, media time) to the

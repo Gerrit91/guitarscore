@@ -202,6 +202,7 @@ pub(super) fn show(
         ui.checkbox(&mut view.show_track_grid, "Track grid");
         ui.checkbox(&mut view.show_track_panel, "Track panel");
         ui.checkbox(&mut view.show_edit_panel, "Edit palette");
+        ui.checkbox(&mut view.show_sync_strip, "Sync strip");
     });
 }
 

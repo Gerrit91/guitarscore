@@ -41,6 +41,38 @@ pub struct Synth {
     /// Knob changes are folded into what they change, so it does not grow while a knob
     /// is dragged.
     sounds: Vec<SoundMessage>,
+    /// The recording played along (M27) and how: kept, like `sounds`, for a later engine.
+    recording: RecordingSetting,
+}
+
+/// The recording played along with the song and how it is heard.
+#[derive(Debug)]
+struct RecordingSetting {
+    clip: Option<Arc<gscore_audio::Clip>>,
+    gain: f32,
+    lead: u64,
+    tracks_silent: bool,
+}
+
+impl Default for RecordingSetting {
+    fn default() -> Self {
+        RecordingSetting {
+            clip: None,
+            gain: 1.0,
+            lead: 0,
+            tracks_silent: false,
+        }
+    }
+}
+
+impl RecordingSetting {
+    /// Gives `engine` the recording and its settings.
+    fn apply(&self, engine: &mut SynthEngine) {
+        drop(engine.set_recording(self.clip.clone()));
+        engine.set_recording_gain(self.gain);
+        engine.set_recording_lead(self.lead);
+        engine.set_tracks_silent(self.tracks_silent);
+    }
 }
 
 /// Playback requests made while the SoundFont was still loading.
@@ -78,6 +110,7 @@ impl Synth {
             sequence: None,
             pending: Pending::default(),
             sounds: Vec::new(),
+            recording: RecordingSetting::default(),
         })
     }
 
@@ -90,6 +123,7 @@ impl Synth {
         for sound in &self.sounds {
             engine.apply_sound(sound.clone());
         }
+        self.recording.apply(&mut engine);
         if let Some(sequence) = &self.sequence {
             let _ = engine.load(Arc::clone(sequence));
         }
@@ -141,6 +175,47 @@ impl Synth {
         }
         remember(&mut self.sounds, message);
         Ok(())
+    }
+
+    /// Plays a recording along with the song (M27): 16-bit samples, interleaved when
+    /// `channels` is 2, at `sample_rate`. Samples that make no clip (another channel
+    /// count, a broken length) take the recording away.
+    pub fn set_recording(&mut self, sample_rate: u32, channels: u32, samples: &[i16]) {
+        let channels = usize::try_from(channels).unwrap_or(0);
+        self.recording.clip =
+            gscore_audio::Clip::new(sample_rate, channels, Arc::from(samples)).map(Arc::new);
+        if let Some(engine) = &mut self.engine {
+            drop(engine.set_recording(self.recording.clip.clone()));
+        }
+    }
+
+    /// Takes the recording away.
+    pub fn clear_recording(&mut self) {
+        self.recording.clip = None;
+        if let Some(engine) = &mut self.engine {
+            drop(engine.set_recording(None));
+        }
+    }
+
+    /// How the recording is heard: its level (0 to 1), how far into the piece it starts
+    /// (microseconds) and whether the song's tracks are silent meanwhile.
+    pub fn set_recording_mix(&mut self, gain: f32, lead: f64, tracks_silent: bool) {
+        self.recording.gain = if gain.is_finite() {
+            gain.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        self.recording.lead = if lead.is_finite() && lead > 0.0 {
+            lead.min(u64::MAX as f64) as u64
+        } else {
+            0
+        };
+        self.recording.tracks_silent = tracks_silent;
+        if let Some(engine) = &mut self.engine {
+            engine.set_recording_gain(self.recording.gain);
+            engine.set_recording_lead(self.recording.lead);
+            engine.set_tracks_silent(tracks_silent);
+        }
     }
 
     /// Sends one MIDI message now: a live volume or pan change. `status` is the high nibble

@@ -8,11 +8,17 @@
 
 use std::path::{Path, PathBuf};
 
+/// The browser version a link made on the desktop opens in (the release's GitHub Pages
+/// site, which takes the song from the link's `#s=`).
+#[cfg(not(target_arch = "wasm32"))]
+const PUBLIC_SITE: &str = "https://gerrit91.github.io/guitarscore/";
+
 use gscore_model::SongTextField;
 use gscore_session::FoundSession;
 
 use super::GuitarScoreApp;
 use super::alert::{AlertIcon, Answer, Reply, alert};
+use super::messages::MessageAction;
 use super::tab::{Tab, TabId};
 use crate::document::Document;
 use crate::settings::{FilePosition, same_file};
@@ -41,6 +47,8 @@ pub(super) enum Dialog {
     /// Another program changed `path` since it was opened or saved here; replace it?
     #[cfg(not(target_arch = "wasm32"))]
     ChangedOnDisk { path: PathBuf },
+    /// Take the recording and its sync points away from the song?
+    UnlinkAudio,
     /// A document was not closed normally; restore it?
     Recover(Box<FoundSession>),
     /// The browser kept a copy of a song whose page went with unsaved edits; restore it?
@@ -52,39 +60,12 @@ pub(super) enum Dialog {
 /// free-text notes ("Notices", which Guitar Pro keeps): it is taken out and put onto the
 /// tracks before the document exists, so every edit (and its undo) carries it from the
 /// start.
-/// The recording linked to `song` from a file of its own, to embed in the saved `.gp` file
-/// as its Guitar Pro 8 backing track with our sync points; and those points for the backing
-/// track it has already, should the recording not be readable.
-fn recording_to_embed(
-    song: &gscore_model::Song,
-) -> Option<(
-    crate::tasks::EmbedRecording,
-    Option<Vec<gscore_model::EmbeddedSyncPoint>>,
-)> {
-    let state = super::media::MediaState::of_song(song)?;
-    let Some(super::media::MediaSource::Local { path, .. }) = &state.source else {
-        return None;
-    };
-    if path.is_empty() {
-        return None;
-    }
-    let padding = super::media_gp8::new_padding(&state);
-    let points = super::media_gp8::gp8_points(song, &state, padding).unwrap_or_default();
-    let fallback = song
-        .embedded_audio()
-        .and_then(|audio| super::media_gp8::gp8_points(song, &state, audio.frame_padding));
-    Some((
-        crate::tasks::EmbedRecording {
-            path: PathBuf::from(path),
-            enabled: state.enabled,
-            padding,
-            points,
-        },
-        fallback,
-    ))
+pub(super) fn with_song_state(song: gscore_model::Song) -> gscore_model::Song {
+    as_written(song)
 }
 
-pub(super) fn with_song_state(mut song: gscore_model::Song) -> gscore_model::Song {
+/// The song with the app's state the file carries applied, as the file has it.
+pub(super) fn as_written(mut song: gscore_model::Song) -> gscore_model::Song {
     let (notes, state) = super::song_state::split(song.notes().map(str::to_owned));
     if state.is_some() {
         song = song.with_notes(notes);
@@ -126,6 +107,31 @@ impl GuitarScoreApp {
                 self.notice = None;
             }
             Err(error) => self.notice = Some(format!("Could not create a song: {error}")),
+        }
+    }
+
+    /// Opens a song read from a share link, as a new unsaved tab.
+    pub(crate) fn open_shared(
+        &mut self,
+        path: PathBuf,
+        imported: gscore_io::Imported,
+        ctx: &egui::Context,
+    ) {
+        #[cfg(target_arch = "wasm32")]
+        if let Err(error) = self.tasks.open_imported(path, imported, ctx) {
+            self.notice = Some(error);
+        }
+        // The desktop: a tab with no file yet (Save asks where), named after the song.
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let _ = ctx;
+            self.push_tab(Document::unsaved(
+                path,
+                with_song_state(imported.song),
+                gscore_session::FileFormat::Gp,
+            ));
+            self.notice = None;
+            self.status = Some("Opened the shared song".to_owned());
         }
     }
 
@@ -233,6 +239,58 @@ impl GuitarScoreApp {
     /// Shows the open dialog.
     pub(super) fn ask_open(&mut self, ctx: &egui::Context) {
         if let Err(error) = self.tasks.pick_file(ctx) {
+            self.notice = Some(error);
+        }
+    }
+
+    /// Puts the active song into a link and copies it (File › Share Link): the page's own
+    /// address in the browser, the public browser version's from the desktop (the link
+    /// opens the song there).
+    pub(super) fn share_link_active(&mut self, ctx: &egui::Context) {
+        let Some(tab) = self.tabs.get(self.active) else {
+            return;
+        };
+        let song = self.song_to_share(tab);
+        let payload = match gscore_io::share_bytes(&song) {
+            Ok(payload) => payload,
+            Err(error) => {
+                self.notice = Some(format!("The link could not be made: {error}"));
+                return;
+            }
+        };
+        #[cfg(target_arch = "wasm32")]
+        let url = match crate::share_link::url(&payload) {
+            Ok(url) => url,
+            Err(error) => {
+                self.notice = Some(error);
+                return;
+            }
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        let url = format!("{PUBLIC_SITE}#s={}", crate::base64::encode_url(&payload));
+        log::info!(
+            target: "gscore_app::share",
+            "share link: {} track(s), {} bytes, {} characters",
+            song.track_count(),
+            payload.len(),
+            url.chars().count()
+        );
+        // Shown in a window with a Copy button: a copy alone says nothing when the
+        // clipboard refuses it, and the link can be selected by hand there.
+        self.share_dialog = Some(super::share_dialog::ShareDialog::Made { url, copied: false });
+        ctx.request_repaint();
+    }
+
+    /// Shows the MIDI import dialog (File › Import › MIDI).
+    pub(super) fn ask_import_midi(&mut self, ctx: &egui::Context) {
+        if let Err(error) = self.tasks.pick_midi(ctx) {
+            self.notice = Some(error);
+        }
+    }
+
+    /// Shows the TuxGuitar import dialog (File › Import › TuxGuitar).
+    pub(super) fn ask_import_tuxguitar(&mut self, ctx: &egui::Context) {
+        if let Err(error) = self.tasks.pick_tuxguitar(ctx) {
             self.notice = Some(error);
         }
     }
@@ -395,6 +453,15 @@ impl GuitarScoreApp {
         use crate::export::ExportFormat;
         match format {
             ExportFormat::Pdf => self.start_pdf_export(path, ctx),
+            ExportFormat::Ascii => {
+                let Some(tab) = self.tabs.get(self.active) else {
+                    return;
+                };
+                let song = tab.document.song().clone();
+                if let Err(error) = self.tasks.export_ascii(song, path, ctx) {
+                    self.notice = Some(error);
+                }
+            }
             ExportFormat::Midi => {
                 let Some(tab) = self.tabs.get(self.active) else {
                     return;
@@ -491,6 +558,33 @@ impl GuitarScoreApp {
         song.with_notes(notes)
     }
 
+    /// `tab`'s song as a share link carries it: our own state as Save writes it (tones,
+    /// mixer, views), the video and its offset with the sync points (see
+    /// [`super::media::shareable`]), and the sync points also as GP8 `SyncPoint`
+    /// automations in the GP XML, without the recording itself.
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))] // the browser's File menu
+    pub(super) fn song_to_share(&self, tab: &Tab) -> gscore_model::Song {
+        let mut song = tab.document.song().clone();
+        // The sync points travel as GP8 automations too, so other readers (and Guitar Pro
+        // 8 with the recording) can use them; no audio goes along.
+        if let Some(media) = super::media::MediaState::of_song(&song) {
+            let padding = song.embedded_audio().map_or(0, |audio| audio.frame_padding);
+            if let Some(points) = super::media_gp8::gp8_points(&song, &media, padding) {
+                song = song.with_share_sync_points(&points);
+            }
+        }
+        let state = self.song_state(tab).and_then(|state| {
+            super::song_state::SongState::new(
+                state.tracks,
+                state.buses,
+                state.views,
+                super::media::shareable(state.media),
+            )
+        });
+        let notes = super::song_state::encode(song.notes().map(str::to_owned), state.as_ref());
+        song.with_notes(notes)
+    }
+
     /// Saves the tab being saved to `path` in the background.
     fn start_save(&mut self, path: PathBuf, allow_losses: bool, ctx: &egui::Context) {
         // What the plugins' open editors changed is in the song first.
@@ -505,17 +599,13 @@ impl GuitarScoreApp {
             return;
         };
         let song = self.song_with_state(tab);
-        let embed = recording_to_embed(&song);
         // Which state is written, so undoing back to it later counts as saved.
         let Some(tab) = self.tabs.get_mut(index) else {
             self.abandon_save();
             return;
         };
         let revision = tab.document.save_started();
-        if let Err(error) = self
-            .tasks
-            .save(song, path, revision, allow_losses, embed, ctx)
-        {
+        if let Err(error) = self.tasks.save(song, path, revision, allow_losses, ctx) {
             self.notice = Some(error);
             self.abandon_save();
         }
@@ -528,6 +618,32 @@ impl GuitarScoreApp {
         self.after_save = None;
         self.saving_tab = None;
         self.closing_window = false;
+    }
+
+    /// Offers a video link the just-opened song carries in the notifications. The song is
+    /// usable without it (and this build may have no player yet), so it is information
+    /// with a button that shows the video, not a failure.
+    fn offer_linked_video(&mut self, path: &Path) {
+        let video = self.tabs.last().and_then(|tab| {
+            super::media::MediaState::of_song(tab.document.song())
+                .and_then(|state| state.video)
+                .map(|video| (tab.id, video))
+        });
+        let Some((tab, video)) = video else {
+            return;
+        };
+        let name = path.file_name().map_or_else(
+            || "The song".to_owned(),
+            |name| name.to_string_lossy().into_owned(),
+        );
+        self.inform_with(
+            format!(
+                "{name} links a YouTube video (https://youtu.be/{}). It can be shown beside \
+                 the score.",
+                video.video
+            ),
+            MessageAction::ShowVideo(tab),
+        );
     }
 
     /// Handles finished background jobs.
@@ -566,6 +682,7 @@ impl GuitarScoreApp {
                         if let Some(tab) = self.tabs.last_mut() {
                             tab.disk = opened.disk;
                         }
+                        self.offer_linked_video(&recent);
                         // Back to where the file was left last time (its cursor and
                         // selection), if the settings remember it.
                         self.restore_position(&recent);
@@ -603,15 +720,11 @@ impl GuitarScoreApp {
                     path: Some(path),
                 } => self.use_impulse(track, kind, place, part, path),
                 Event::PickedImpulse { path: None, .. } => {}
-                #[cfg(not(target_arch = "wasm32"))]
                 Event::PickedRecording(Some(path)) => self.use_picked_recording(path),
-                #[cfg(not(target_arch = "wasm32"))]
                 Event::PickedRecording(None) => {}
-                #[cfg(not(target_arch = "wasm32"))]
                 Event::DecodedRecording { path, result } => {
                     self.recording_decoded(path, result, ctx)
                 }
-                #[cfg(not(target_arch = "wasm32"))]
                 Event::AutoSynced { path, result } => self.auto_synced(path, result),
                 Event::PickedBusImpulse(Some(path)) => self.use_bus_impulse(path),
                 Event::PickedBusImpulse(None) => {}
@@ -725,7 +838,7 @@ impl GuitarScoreApp {
         self.may_close = true;
         #[cfg(target_os = "macos")]
         {
-            self.finish_exit();
+            self.shutdown();
             if craft_quit::quit() {
                 return;
             }
@@ -834,6 +947,7 @@ impl GuitarScoreApp {
             Dialog::Losses { path, details } => self.losses_dialog(ctx, path, &details),
             #[cfg(not(target_arch = "wasm32"))]
             Dialog::ChangedOnDisk { path } => self.changed_on_disk_dialog(ctx, path),
+            Dialog::UnlinkAudio => self.unlink_recording_dialog(ctx),
             Dialog::Recover(session) => self.recover_dialog(ctx, *session),
             #[cfg(target_arch = "wasm32")]
             Dialog::RecoverCopy(copy) => self.recover_copy_dialog(ctx, copy),
@@ -1110,11 +1224,11 @@ mod tests {
     #[test]
     fn the_exit_work_runs_once_and_keeps_the_open_files() {
         let mut app = app_with_tabs(2);
-        app.finish_exit();
+        app.shutdown();
         assert_eq!(app.settings.open_files.len(), 2);
         // A second run (on macOS `on_exit` after the quit's own) finds no tabs left and
         // must not save that as "nothing open".
-        app.finish_exit();
+        app.shutdown();
         assert_eq!(app.settings.open_files.len(), 2);
     }
 
@@ -1136,6 +1250,148 @@ mod tests {
             "{:?}",
             app.status
         );
+    }
+
+    #[test]
+    fn a_video_link_is_kept_when_it_is_opened() {
+        let song = |media: &str| {
+            let mut song =
+                gscore_model::testing::song(&[gscore_model::testing::GUITAR_6], 2).expect("song");
+            let _ = song.set_media_state(Some(media.to_owned()));
+            song
+        };
+        let video =
+            r#"{"video":{"video":"aB3_dE5-gH7"},"points":[{"measure":0,"media_micros":500000}]}"#;
+        assert!(as_written(song(video)).media_state().is_some());
+        let recording = r#"{"source":{"kind":"local","path":"/x/take.wav","name":"take.wav"}}"#;
+        assert!(as_written(song(recording)).media_state().is_some());
+    }
+
+    #[test]
+    fn opening_a_song_with_a_video_link_offers_to_show_it() {
+        use super::super::media::{MediaState, VideoLink};
+
+        let mut app = app_with_song("song.gp", 2);
+        let state = MediaState {
+            video: Some(VideoLink {
+                video: "aB3_dE5-gH7".to_owned(),
+                offset_micros: 0,
+            }),
+            ..MediaState::default()
+        };
+        app.apply_command(
+            gscore_edit::Command::SetSongMedia {
+                state: Some(state.to_json()),
+            },
+            false,
+        );
+        let tab = app.tabs.first().expect("a tab").id;
+        app.offer_linked_video(Path::new("Band Song.gp"));
+        let latest = app.inbox.latest().expect("a notification");
+        assert!(latest.text.contains("Band Song.gp"), "{}", latest.text);
+        assert!(
+            latest.text.contains("youtu.be/aB3_dE5-gH7"),
+            "{}",
+            latest.text
+        );
+        assert_eq!(latest.action, Some(MessageAction::ShowVideo(tab)));
+    }
+
+    #[test]
+    fn a_recording_path_and_video_link_survive_a_save_and_open() {
+        use super::super::media::{MediaPoint, MediaSource, MediaState, VideoLink};
+
+        let mut app = app_with_song("song.gp", 4);
+        let state = MediaState {
+            source: Some(MediaSource::Local {
+                path: "/music/take.wav".to_owned(),
+                name: "take.wav".to_owned(),
+            }),
+            video: Some(VideoLink {
+                video: "aB3_dE5-gH7".to_owned(),
+                offset_micros: -1_500_000,
+            }),
+            points: vec![MediaPoint {
+                measure: 0,
+                beat: 0,
+                occurrence: 0,
+                media_micros: 500_000,
+                auto: false,
+            }],
+            ..MediaState::default()
+        };
+        app.apply_command(
+            gscore_edit::Command::SetSongMedia {
+                state: Some(state.to_json()),
+            },
+            false,
+        );
+        let tab = app.tabs.first().expect("a tab");
+        let song = app.song_with_state(tab);
+        let bytes = gscore_io::export_to_bytes(&song, gscore_io::FileFormat::Gp).expect("save");
+        let imported = gscore_io::import_guitar_pro_from_bytes(&bytes).expect("open");
+        let opened = as_written(imported.song);
+        assert_eq!(MediaState::of_song(&opened), Some(state));
+    }
+
+    #[test]
+    fn a_share_link_writes_the_sync_points_as_gp8_automations() {
+        use super::super::media::{MediaPoint, MediaSource, MediaState, VideoLink};
+
+        let mut app = app_with_song("song.gp", 4);
+        let state = MediaState {
+            source: Some(MediaSource::Local {
+                path: "/x/take.wav".to_owned(),
+                name: "take.wav".to_owned(),
+            }),
+            video: Some(VideoLink {
+                video: "aB3_dE5-gH7".to_owned(),
+                offset_micros: 1_500_000,
+            }),
+            points: vec![
+                MediaPoint {
+                    measure: 0,
+                    beat: 0,
+                    occurrence: 0,
+                    media_micros: 500_000,
+                    auto: false,
+                },
+                MediaPoint {
+                    measure: 2,
+                    beat: 0,
+                    occurrence: 0,
+                    media_micros: 5_000_000,
+                    auto: true,
+                },
+            ],
+            ..MediaState::default()
+        };
+        app.apply_command(
+            gscore_edit::Command::SetSongMedia {
+                state: Some(state.to_json()),
+            },
+            false,
+        );
+        let tab = app.tabs.first().expect("a tab");
+        let shared = app.song_to_share(tab);
+        // The points travel in the GP XML as GP8 automations...
+        let gp8: Vec<_> = shared.embedded_sync_points().collect();
+        assert_eq!(gp8.len(), 2);
+        assert_eq!(gp8.first().map(|point| point.bar), Some(0));
+        assert!(
+            gp8.first()
+                .is_some_and(|point| point.frame_offset.is_some())
+        );
+        // ...and the video and offset in the notes, without the recording.
+        let payload = gscore_io::share_bytes(&shared).expect("shared");
+        let read = gscore_io::import_shared_bytes(&payload).expect("read").song;
+        // A shared song opens through the notes state, as Open does.
+        let opened = as_written(read.clone());
+        let media = MediaState::of_song(&opened).expect("media");
+        assert_eq!(media.source, None);
+        assert_eq!(media.video, state.video);
+        assert_eq!(media.points, state.points);
+        assert_eq!(read.embedded_sync_points().count(), 2);
     }
 
     /// A tab with `measures` empty 4/4 bars on a six-string guitar, opened from `path`.

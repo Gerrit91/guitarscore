@@ -132,6 +132,7 @@ impl GuitarScoreApp {
         let tip = format!("{label}{}", self.key_hint(action));
         ui.add_enabled_ui(enabled, |ui| icons::toolbar_button(ui, icon, label, &tip))
             .inner
+            .on_disabled_hover_text(&tip)
             .clicked()
     }
 
@@ -162,6 +163,7 @@ impl GuitarScoreApp {
                 .layout(Layout::left_to_right(Align::Center)),
             |ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
+                ui.set_row_height(row.height());
                 self.file_and_edit(ui);
                 self.panel_toggles(ui);
                 self.score_view_button(ui);
@@ -169,7 +171,7 @@ impl GuitarScoreApp {
         );
         let left_end = left.response.rect.right();
 
-        // Right: settings rightmost, zoom before it (laid out right to left).
+        // Right: settings rightmost, the messages' bell before it (laid out right to left).
         let right_row = row_at(layout.right);
         let right = ui.scope_builder(
             UiBuilder::new()
@@ -177,12 +179,14 @@ impl GuitarScoreApp {
                 .layout(Layout::right_to_left(Align::Center)),
             |ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
+                // The row's full height from the start: centred on a row that only grows
+                // with the framed transposition, the first buttons would sit higher.
+                ui.set_row_height(right_row.height());
                 if icons::toolbar_button(ui, Icon::Settings, "Settings", "Settings…").clicked() {
                     self.open_settings_window();
                 }
-                if icons::toolbar_button(ui, Icon::Tuner, "Tuner", "Tuner: a reference tone…")
-                    .clicked()
-                {
+                self.bell(ui);
+                if icons::toolbar_button(ui, Icon::Tuner, "Tuner", "Tuner").clicked() {
                     self.open_tuner();
                 }
                 self.transpose_controls(ui);
@@ -292,12 +296,12 @@ impl GuitarScoreApp {
                 ui,
                 (
                     "Transpose down a semitone",
-                    "A semitone lower (the tablature stays)",
+                    "A semitone lower",
                     has_song && down,
                 ),
                 (
                     "Transpose up a semitone",
-                    "A semitone higher (the tablature stays)",
+                    "A semitone higher",
                     has_song && up,
                 ),
             );
@@ -354,18 +358,13 @@ impl GuitarScoreApp {
                 Some(step) => format!("The song sounds {step:+} semitones from what is written"),
                 None => "The tracks are transposed differently".to_owned(),
             });
-            let tip = if !switchable {
-                "Transposition on/off: set a transposition first (− and + beside this)"
-            } else if active {
-                "Transposition on: click to hear the song as written"
-            } else {
-                "Transposition off: click to hear it transposed"
-            };
+            let tip = "Transposition";
             let fork = ui
                 .add_enabled_ui(switchable, |ui| {
                     icons::toggle_button(ui, Icon::TuningFork, "Transposition", tip, active)
                 })
-                .inner;
+                .inner
+                .on_disabled_hover_text("Transposition\nSet a transposition first");
             if fork.clicked() {
                 self.perform_action(Action::Plain(ActionId::ToggleTransposition), ui.ctx());
             }
@@ -376,14 +375,13 @@ impl GuitarScoreApp {
     /// Open, save, undo and redo.
     fn file_and_edit(&mut self, ui: &mut egui::Ui) {
         style::toolbar_group(ui, |ui| {
-            if icons::toolbar_button(ui, Icon::NewSong, "New song", "Start a new score").clicked() {
+            if icons::toolbar_button(ui, Icon::NewSong, "New song", "New song").clicked() {
                 self.new_song(ui.ctx());
             }
-            if icons::toolbar_button(ui, Icon::Open, "Open", "Open a Guitar Pro file…").clicked()
-            {
+            if icons::toolbar_button(ui, Icon::Open, "Open", "Open a file…").clicked() {
                 self.ask_open(ui.ctx());
             }
-            let tip = format!("Save the file{}", self.key_hint(ActionId::Save));
+            let tip = format!("Save{}", self.key_hint(ActionId::Save));
             if icons::toolbar_button(ui, Icon::Save, "Save", &tip).clicked() {
                 self.request(Request::Save, ui.ctx());
             }
@@ -438,19 +436,19 @@ impl GuitarScoreApp {
                 (
                     Icon::PanelLeft,
                     "Show palette",
-                    "Show or hide the edit palette",
+                    "Edit palette",
                     &mut view.show_edit_panel,
                 ),
                 (
                     Icon::PanelBottom,
                     "Show song grid",
-                    "Show or hide the tracks and song grid",
+                    "Song grid",
                     &mut view.show_track_grid,
                 ),
                 (
                     Icon::PanelRight,
                     "Show track panel",
-                    "Show or hide the track panel",
+                    "Track panel",
                     &mut view.show_track_panel,
                 ),
             ] {
@@ -480,15 +478,17 @@ impl GuitarScoreApp {
                         icons::toolbar_button(ui, Icon::ToStart, "Go to start", "Top of the score")
                     })
                     .inner
+                    .on_disabled_hover_text("Top of the score")
                     .clicked()
             {
                 to_start = true;
             }
             if ui
                 .add_enabled_ui(has_song, |ui| {
-                    icons::toolbar_button(ui, Icon::PreviousBar, "Previous bar", "One bar back")
+                    icons::toolbar_button(ui, Icon::PreviousBar, "Previous bar", "Previous bar")
                 })
                 .inner
+                .on_disabled_hover_text("Previous bar")
                 .clicked()
             {
                 previous = true;
@@ -498,10 +498,11 @@ impl GuitarScoreApp {
             } else {
                 (Icon::Play, "Play")
             };
-            let tip = format!("{label}{}", self.key_hint(ActionId::PlayPause));
+            let tip = label;
             let play = ui
-                .add_enabled_ui(has_song, |ui| icons::toolbar_button(ui, icon, label, &tip))
-                .inner;
+                .add_enabled_ui(has_song, |ui| icons::toolbar_button(ui, icon, label, tip))
+                .inner
+                .on_disabled_hover_text(tip);
             if play.clicked() {
                 self.play_pause();
             }
@@ -510,15 +511,17 @@ impl GuitarScoreApp {
                 .add_enabled_ui(has_song, |ui| {
                     icons::toolbar_button(ui, Icon::Stop, "Stop", &tip)
                 })
-                .inner;
+                .inner
+                .on_disabled_hover_text(&tip);
             if stop.clicked() {
                 self.stop_playback();
             }
             if ui
                 .add_enabled_ui(has_song, |ui| {
-                    icons::toolbar_button(ui, Icon::NextBar, "Next bar", "One bar forward")
+                    icons::toolbar_button(ui, Icon::NextBar, "Next bar", "Next bar")
                 })
                 .inner
+                .on_disabled_hover_text("Next bar")
                 .clicked()
             {
                 next = true;
@@ -529,21 +532,17 @@ impl GuitarScoreApp {
                         icons::toolbar_button(ui, Icon::ToEnd, "Go to end", "End of the score")
                     })
                     .inner
+                    .on_disabled_hover_text("End of the score")
                     .clicked()
             {
                 to_end = true;
             }
             let metronome_clicked = ui
                 .add_enabled_ui(has_song, |ui| {
-                    icons::toggle_button(
-                        ui,
-                        Icon::Metronome,
-                        "Metronome",
-                        "Click on every beat while playing",
-                        metronome,
-                    )
+                    icons::toggle_button(ui, Icon::Metronome, "Metronome", "Metronome", metronome)
                 })
                 .inner
+                .on_disabled_hover_text("Metronome")
                 .clicked();
             if metronome_clicked {
                 toggle_metronome = true;
@@ -559,11 +558,12 @@ impl GuitarScoreApp {
                                 ui,
                                 Icon::CountIn,
                                 "Count-in",
-                                "Clicks before playback starts",
+                                "Count-in",
                                 count_in,
                             )
                         })
                         .inner
+                        .on_disabled_hover_text("Count-in")
                         .clicked();
                     self.count_in_options(ui);
                     clicked
@@ -574,15 +574,10 @@ impl GuitarScoreApp {
             }
             if ui
                 .add_enabled_ui(can_loop, |ui| {
-                    icons::toggle_button(
-                        ui,
-                        Icon::Loop,
-                        "Loop selection",
-                        "Loop the selected bars (the whole song when nothing is selected)",
-                        looping,
-                    )
+                    icons::toggle_button(ui, Icon::Loop, "Loop selection", "Loop", looping)
                 })
                 .inner
+                .on_disabled_hover_text("Loop")
                 .clicked()
             {
                 toggle_loop = true;
@@ -591,9 +586,10 @@ impl GuitarScoreApp {
             if icons::toggle_button(
                 ui,
                 Icon::ReturnOnStop,
-                "Back to start on stop",
-                "Stop puts the cursor back where playback started (or where a click moved \
-                 it while playing); off, it stays on the last played beat and Space pauses",
+                "Return on Stop",
+                "Return on Stop: Stop puts the cursor back where playback started (or \
+                 where a click moved it while playing). Off, it stays on the last played \
+                 beat",
                 back,
             )
             .clicked()
@@ -648,7 +644,7 @@ impl GuitarScoreApp {
         let arrow = dropdown_arrow(ui, height);
         ui.ctx()
             .accesskit_node_builder(arrow.id, |node| node.set_label("Count-in options"));
-        let arrow = arrow.on_hover_text("Count-in length, and counting in a loop again");
+        let arrow = arrow.on_hover_text("Count-in options");
         let mut bars = self.playback.count_in_bars();
         let mut loops = self.playback.count_in_loops();
         egui::Popup::menu(&arrow)
@@ -683,7 +679,7 @@ impl GuitarScoreApp {
             ui,
             Icon::SpeedTrainer,
             "Speed trainer",
-            "Speed trainer: play a loop faster every few passes",
+            "Speed trainer",
             trainer.enabled,
         );
         let mut changed = trainer;
@@ -750,8 +746,8 @@ impl GuitarScoreApp {
             .accesskit_node_builder(response.id, |node| node.set_label("Playback speed"));
         ui.ctx()
             .accesskit_node_builder(list.id, |node| node.set_label("Speed steps"));
-        list.on_hover_text("The usual speeds, in steps of 10 %");
-        let mut tip = "Playback speed; the written tempo stays as it is".to_owned();
+        list.on_hover_text("Speed steps");
+        let mut tip = "Playback speed".to_owned();
         if trainer.enabled {
             tip.push_str(&format!(
                 "\nSpeed trainer: +{} % every {} passes, up to {:.0} %",
@@ -837,7 +833,7 @@ impl GuitarScoreApp {
             ui.allocate_exact_size(vec2(MEASURE_WIDTH, galley.size().y), Sense::hover());
         ui.painter().galley(rect.min, galley, tokens.text);
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &label));
-        response.on_hover_text("The measure being played, or the cursor's");
+        response.on_hover_text("Measure");
         // How full that bar is in the cursor's track and voice.
         if fits(READOUT_FILL)
             && let Some(fill) = bar_fill(
@@ -880,7 +876,7 @@ impl GuitarScoreApp {
                         .size(12.0)
                         .color(tokens.text_weak),
                 )
-                .on_hover_text("Tempo at this point");
+                .on_hover_text("Tempo");
             },
         );
         ui.add_space(6.0);
@@ -926,21 +922,28 @@ pub(super) fn time_text(micros: u64) -> String {
     format!("{minutes:02}:{seconds:02}")
 }
 
+/// Time text painted as the player paints it (the transport and the sync strip):
+/// the bold font, the same size, and a fixed width so a counting clock does not shift it.
+pub(super) fn time_text_readout(ui: &mut egui::Ui, text: &str, label: &str) -> egui::Response {
+    let tokens = style::tokens(ui);
+    let font = FontId::new(12.0, FontFamily::Name(crate::fonts::BOLD.into()));
+    let galley = ui
+        .painter()
+        .layout_no_wrap(text.to_owned(), font, tokens.text_weak);
+    let (rect, response) =
+        ui.allocate_exact_size(vec2(TIME_WIDTH, galley.size().y), Sense::hover());
+    ui.painter().galley(rect.min, galley, tokens.text_weak);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, label));
+    response
+}
+
 /// The time position and total, painted (with one accessible label).
 fn time_readout(ui: &mut egui::Ui, elapsed: u64, total: u64) {
-    let tokens = style::tokens(ui);
     let elapsed_text = time_text(elapsed);
     let total_text = time_text(total);
     let text = format!("{elapsed_text} / {total_text}");
     let label = format!("Time {elapsed_text} of {total_text}");
-    let font = FontId::new(12.0, FontFamily::Name(crate::fonts::BOLD.into()));
-    let galley = ui.painter().layout_no_wrap(text, font, tokens.text_weak);
-    // A fixed width, so the transport does not shift while the clock counts.
-    let (rect, response) =
-        ui.allocate_exact_size(vec2(TIME_WIDTH, galley.size().y), Sense::hover());
-    ui.painter().galley(rect.min, galley, tokens.text_weak);
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &label));
-    response.on_hover_text("Position and total length; a measure selection sets the total");
+    time_text_readout(ui, &text, &label).on_hover_text("Time");
 }
 
 /// " (Ctrl+Z)": the keys `keymap` binds to `action`, for a tooltip; empty if none.
@@ -1063,7 +1066,7 @@ fn fill_readout(ui: &mut egui::Ui, fill: &BarFill) {
         FillState::Under => {}
     }
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &label));
-    response.on_hover_text(label);
+    response.on_hover_text("Bar fill");
 }
 
 /// The full bar's check mark and the overfull bar's cross.

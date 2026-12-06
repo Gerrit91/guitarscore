@@ -7,14 +7,26 @@
 //! sample rate. A waveform overview (a minimum and maximum per [`PEAK_FRAMES`] frames) is
 //! made on the way for the sync strip. Decoding runs on a worker thread, never on the UI or
 //! the audio thread; `cancel` stops it early (another file was picked).
+//!
+//! The browser decodes with its own decoder (`decodeAudioData`) and hands the channels to
+//! [`recording_from_channels`]; only the file decoding here is native.
 
+#[cfg(not(target_arch = "wasm32"))]
 use std::path::Path;
 use std::sync::Arc;
 
+#[cfg(not(target_arch = "wasm32"))]
 use craft_audio::{AudioError, DecodeOptions, Decoder};
 
 /// The file extensions offered when picking a recording.
+#[cfg(not(target_arch = "wasm32"))]
 pub const RECORDING_EXTENSIONS: &[&str] = craft_audio::DECODE_EXTENSIONS;
+/// The file extensions offered when picking a recording in the browser (what browsers
+/// decode; Safari plays no Ogg Vorbis before 17).
+#[cfg(target_arch = "wasm32")]
+pub const RECORDING_EXTENSIONS: &[&str] = &[
+    "wav", "mp3", "m4a", "aac", "flac", "ogg", "oga", "opus", "webm",
+];
 /// Largest recording file read.
 pub const MAX_RECORDING_BYTES: u64 = 1 << 30;
 /// Longest recording kept: 30 minutes.
@@ -59,6 +71,7 @@ impl std::fmt::Display for RecordingError {
 
 impl std::error::Error for RecordingError {}
 
+#[cfg(not(target_arch = "wasm32"))]
 impl From<AudioError> for RecordingError {
     fn from(error: AudioError) -> Self {
         match error {
@@ -129,7 +142,38 @@ impl Recording {
     }
 }
 
+/// A recording of channels already decoded (planar, full scale ±1, WAV channel order) at
+/// `sample_rate`: the browser's decoder hands them over this way. The same limits as a
+/// decoded file.
+pub fn recording_from_channels(
+    sample_rate: u32,
+    planar: &[Vec<f32>],
+) -> Result<Recording, RecordingError> {
+    if sample_rate == 0 || sample_rate > MAX_RECORDING_RATE {
+        return Err(RecordingError::Unsupported(format!(
+            "a sample rate of {sample_rate} Hz"
+        )));
+    }
+    let channels = match planar.len() {
+        0 => return Err(RecordingError::Malformed("no audio channels".to_owned())),
+        1 => 1,
+        _ => 2,
+    };
+    let frames = planar.iter().map(Vec::len).min().unwrap_or(0);
+    let max_frames = MAX_RECORDING_SECONDS.saturating_mul(u64::from(sample_rate));
+    if u64::try_from(frames).unwrap_or(u64::MAX) > max_frames {
+        return Err(RecordingError::TooLarge(format!(
+            "longer than {} minutes",
+            MAX_RECORDING_SECONDS / 60
+        )));
+    }
+    let mut collector = Collector::new(channels, frames.saturating_mul(channels));
+    collector.add(planar);
+    Ok(collector.finish(sample_rate, 0))
+}
+
 /// Decodes the recording at `path`. `cancel` is asked between blocks.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn decode_recording(
     path: &Path,
     cancel: &dyn Fn() -> bool,
@@ -147,6 +191,7 @@ pub fn decode_recording(
 
 /// Decodes a recording held in memory (a GP8 file's backing track); `extension` is a hint
 /// of its format.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn decode_recording_bytes(
     bytes: &[u8],
     extension: Option<&str>,
@@ -157,7 +202,8 @@ pub fn decode_recording_bytes(
     decode_all(decoder, cancel, MAX_RECORDING_SECONDS)
 }
 
-fn check_size(bytes: u64) -> Result<(), RecordingError> {
+/// Whether a file of `bytes` is small enough to read as a recording.
+pub fn check_size(bytes: u64) -> Result<(), RecordingError> {
     if bytes > MAX_RECORDING_BYTES {
         return Err(RecordingError::TooLarge(format!(
             "{} MB (at most {} MB)",
@@ -168,6 +214,7 @@ fn check_size(bytes: u64) -> Result<(), RecordingError> {
     Ok(())
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn decode_all(
     mut decoder: Decoder<'_>,
     cancel: &dyn Fn() -> bool,

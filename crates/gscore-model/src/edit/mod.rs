@@ -303,11 +303,13 @@ enum ChangeKind {
         previous_status: BeatStatus,
         notes: Vec<GpNote>,
     },
-    /// A note became (or stopped being) a tie.
+    /// A note became (or stopped being) a tie, with the tie-fill marks it had before.
     NoteTie {
         at: BeatPosition,
         string: StringNumber,
         previous: gscore_gp::NoteType,
+        previous_chain: u64,
+        previous_filled: bool,
     },
     /// A beat's dynamic changed; `previous` holds its notes' velocities, in note order.
     BeatDynamic {
@@ -1084,8 +1086,23 @@ impl Song {
                 at,
                 string,
                 previous,
-            }
-            | ChangeKind::NoteDead {
+                previous_chain,
+                previous_filled,
+            } => self.edit_measure_at(*at, |measure| {
+                let beat = beat_in(measure, *at)?;
+                let note = beat
+                    .notes
+                    .iter_mut()
+                    .find(|note| u8::try_from(note.string).ok() == Some(string.get()))
+                    .ok_or_else(|| {
+                        ModelError::Invalid(format!("{at} has no {string} to restore"))
+                    })?;
+                note.kind = previous.clone();
+                note.tie_chain = *previous_chain;
+                note.tie_filled = *previous_filled;
+                Ok(())
+            }),
+            ChangeKind::NoteDead {
                 at,
                 string,
                 previous,

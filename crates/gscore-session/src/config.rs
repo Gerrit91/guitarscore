@@ -93,34 +93,56 @@ pub fn load_json<T: DeserializeOwned + Default>(path: &Path) -> LoadedJson<T> {
     let size = match std::fs::metadata(path) {
         Ok(metadata) => metadata.len(),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            log::debug!(
+                target: "gscore_session::config",
+                "{} does not exist; the defaults are used",
+                path.display()
+            );
             return LoadedJson {
                 value: T::default(),
                 path: None,
                 problem: None,
             };
         }
-        Err(error) => return fallback(format!("cannot read {}: {error}", path.display())),
+        Err(error) => {
+            let problem = format!("cannot read {}: {error}", path.display());
+            log::warn!(target: "gscore_session::config", "{problem}");
+            return fallback(problem);
+        }
     };
     if size > MAX_SETTINGS_BYTES {
-        return fallback(format!(
+        let problem = format!(
             "{} is too large for a settings file ({size} bytes)",
             path.display()
-        ));
+        );
+        log::warn!(target: "gscore_session::config", "{problem}");
+        return fallback(problem);
     }
     let bytes = match std::fs::read(path) {
         Ok(bytes) => bytes,
         Err(error) => return fallback(format!("cannot read {}: {error}", path.display())),
     };
     match serde_json::from_slice(&bytes) {
-        Ok(value) => LoadedJson {
-            value,
-            path: Some(path.to_path_buf()),
-            problem: None,
-        },
-        Err(error) => fallback(format!(
-            "{} is not a valid settings file, using the defaults: {error}",
-            path.display()
-        )),
+        Ok(value) => {
+            log::info!(
+                target: "gscore_session::config",
+                "read {} ({size} bytes)",
+                path.display()
+            );
+            LoadedJson {
+                value,
+                path: Some(path.to_path_buf()),
+                problem: None,
+            }
+        }
+        Err(error) => {
+            let problem = format!(
+                "{} is not a valid settings file, using the defaults: {error}",
+                path.display()
+            );
+            log::warn!(target: "gscore_session::config", "{problem}");
+            fallback(problem)
+        }
     }
 }
 
@@ -129,9 +151,30 @@ pub fn load_json<T: DeserializeOwned + Default>(path: &Path) -> LoadedJson<T> {
 /// rename another program holds on Windows is waited out.
 pub fn save_json<T: Serialize>(path: &Path, value: &T) -> Result<(), String> {
     if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| format!("cannot make {}: {e}", dir.display()))?;
+        std::fs::create_dir_all(dir).map_err(|e| {
+            let problem = format!("cannot make {}: {e}", dir.display());
+            log::warn!(target: "gscore_session::config", "{problem}");
+            problem
+        })?;
     }
-    let text = serde_json::to_vec_pretty(value)
-        .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
-    craft_atomic::atomic_write(path, &text).map_err(|e| e.to_string())
+    let text = serde_json::to_vec_pretty(value).map_err(|e| {
+        let problem = format!("cannot write {}: {e}", path.display());
+        log::warn!(target: "gscore_session::config", "{problem}");
+        problem
+    })?;
+    craft_atomic::atomic_write(path, &text).map_err(|e| {
+        log::warn!(
+            target: "gscore_session::config",
+            "cannot write {}: {e}",
+            path.display()
+        );
+        e.to_string()
+    })?;
+    log::info!(
+        target: "gscore_session::config",
+        "wrote {} ({} bytes)",
+        path.display(),
+        text.len()
+    );
+    Ok(())
 }

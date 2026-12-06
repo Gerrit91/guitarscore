@@ -166,10 +166,7 @@ impl super::GuitarScoreApp {
                 .enumerate()
                 .map(|(index, view)| (ScoreTracks::View(index), view.name)),
         );
-        let tip = format!(
-            "Score view: {}. Which tracks the score shows, and what it leaves out",
-            current.label(song)
-        );
+        let tip = format!("Score view: {}", current.label(song));
         let response =
             super::icons::toolbar_button(ui, super::icons::Icon::Eye, "Score view", &tip);
         let mut chosen = None;

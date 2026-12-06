@@ -57,16 +57,17 @@ mod audio_file;
 pub use audio_file::AudioFileFormat;
 #[cfg(not(target_arch = "wasm32"))]
 pub use audio_file::write_audio_file;
-// Recordings to play along with (M27); the browser plays them with its own media element.
-#[cfg(not(target_arch = "wasm32"))]
+// Recordings to play along with (M27); the browser decodes them with its own decoder.
 mod recording;
 #[cfg(not(target_arch = "wasm32"))]
 pub use plugin_block::{PluginControl, PluginSource, StateRequest};
-#[cfg(not(target_arch = "wasm32"))]
 pub use recording::{
     MAX_RECORDING_BYTES, MAX_RECORDING_RATE, MAX_RECORDING_SECONDS, PEAK_FRAMES,
-    RECORDING_EXTENSIONS, Recording, RecordingError, decode_recording, decode_recording_bytes,
+    RECORDING_EXTENSIONS, Recording, RecordingError, check_size as check_recording_size,
+    recording_from_channels,
 };
+#[cfg(not(target_arch = "wasm32"))]
+pub use recording::{decode_recording, decode_recording_bytes};
 mod synth;
 #[cfg(not(target_arch = "wasm32"))]
 pub use output_device::{OutputDevice, output_devices};

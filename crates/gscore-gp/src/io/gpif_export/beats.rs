@@ -18,8 +18,8 @@ pub(super) struct BeatExport {
 
 pub(super) fn build_beat_xml(
     beat: &Beat,
-    beat_id: i32,
-    rhythm_id: i32,
+    instrument: (&instrument::Instrument, instrument::PitchContext<'_>),
+    (beat_id, rhythm_id): (i32, i32),
     chord_id: Option<i32>,
     next_note_id: &mut i32,
     prev_velocity: &mut i16,
@@ -48,6 +48,7 @@ pub(super) fn build_beat_xml(
             note_ids.push(note_id);
             note_xmls.push(build_note_xml(
                 note,
+                instrument,
                 note_id,
                 links(note.string),
                 beat.effect.slap_effect == SlapEffect::Tapping,

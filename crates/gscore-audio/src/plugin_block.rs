@@ -254,6 +254,14 @@ impl PluginSource {
         };
         match started {
             Ok(remote) => {
+                log::info!(
+                    target: "gscore_audio::plugin",
+                    "loaded {} '{}' from {} (latency {} samples)",
+                    if instrument { "instrument" } else { "effect" },
+                    self.id,
+                    self.library.display(),
+                    remote.latency()
+                );
                 self.control
                     .latency
                     .store(remote.latency(), Ordering::Release);
@@ -274,6 +282,12 @@ impl PluginSource {
                 Some(remote)
             }
             Err(error) => {
+                log::warn!(
+                    target: "gscore_audio::plugin",
+                    "cannot load '{}' from {}: {error}",
+                    self.id,
+                    self.library.display()
+                );
                 *self
                     .control
                     .error

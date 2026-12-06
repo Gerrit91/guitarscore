@@ -19,6 +19,7 @@ const LIST_HEIGHT: f32 = 340.0;
 
 impl GuitarScoreApp {
     /// Opens the window with every found plugin (or brings it forward).
+    #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn open_plugin_list(&mut self) {
         self.plugin_list = true;
     }

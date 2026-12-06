@@ -199,11 +199,13 @@ impl GuitarScoreApp {
         } else {
             PAGE_MARGIN
         };
+        // In Sync mode the score is decoupled from the audio: nothing in it follows the
+        // playback, so only the audio cursor moves.
+        let sync_mode = self.sync_mode_active();
+        let score_playing = !sync_mode && self.playback.state() == PlayState::Playing;
         // While the song plays, the cursor follows the playback, and the practice view edits
         // nothing: the cursor's bar is not being edited, so a multi-bar rest stays whole.
-        let not_editing = practice
-            || self.playback.state() == PlayState::Playing
-            || self.playback.count_in_pending();
+        let not_editing = practice || score_playing || self.playback.count_in_pending();
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
         };
@@ -347,7 +349,7 @@ impl GuitarScoreApp {
         let mut design_commands: Vec<Command> = Vec::new();
         let mut design_drag: Option<(Command, bool)> = None;
         let mut designing = false;
-        let playing = self.playback.state() == PlayState::Playing;
+        let playing = score_playing;
         // The practice view (M25): a tap puts where play starts on a bar (while playing,
         // jumps there), a drag (a finger held still first) loops bars, a swipe scrolls;
         // nothing on the page is edited there.
@@ -379,8 +381,9 @@ impl GuitarScoreApp {
             tab.selection = None;
         }
         // While playing, how far the cursor is through its beat and the bar played next,
-        // for the cursor to glide there.
-        let glide = if playing && self.settings.flowing_cursor {
+        // for the cursor to glide there. In Sync mode the score is decoupled: its cursor
+        // must not move with the audio at all.
+        let glide = if playing && !sync_mode && self.settings.flowing_cursor {
             self.playback.sequence().and_then(|sequence| {
                 let tick = self.playback.display_position();
                 let span = sequence.beat_span_at(document.song(), cursor.position(), tick)?;
@@ -957,9 +960,12 @@ impl GuitarScoreApp {
                 string: hit.string,
             });
             // While playing, a click moves playback there too, and Stop goes back there.
-            let at = document.editor().cursor().position();
-            if let Err(error) = self.playback.jump_to(document.song(), at) {
-                self.notice = Some(error);
+            // In the alternative sync mode the audio cursor stays where it is.
+            if !sync_mode {
+                let at = document.editor().cursor().position();
+                if let Err(error) = self.playback.jump_to(document.song(), at) {
+                    self.notice = Some(error);
+                }
             }
             jumped = true;
         }

@@ -53,8 +53,10 @@ impl Owner {
     }
 }
 
-/// Something asked of the plugin thread: not there yet, there, or why not.
+/// Something asked of the plugin thread: not there yet, there, or why not (the browser
+/// has no plugins: only why not).
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub(crate) enum Found<T> {
     Waiting,
     Ready(T),
@@ -400,6 +402,11 @@ mod native {
         pub(crate) fn installed(&mut self) -> Found<&Installed> {
             if self.installed.is_none() {
                 let dirs = self.search_dirs();
+                log::info!(
+                    target: "gscore_app::plugins",
+                    "looking for plugins in {:?}",
+                    dirs
+                );
                 let blocked = self.blocked.clone();
                 let answer = background(
                     move || {
@@ -420,10 +427,36 @@ mod native {
                 return Found::Waiting;
             };
             let blocked = self.blocked.clone();
+            let was_waiting = matches!(asked, Asked::Waiting(_));
             poll(asked, |scanned| {
                 Found::Ready(installed_of(scanned, &blocked))
             });
             if let Asked::Done(Found::Ready(installed)) = asked {
+                // Once, when the scan's answer comes (this is asked every frame).
+                let listed = if was_waiting {
+                    installed.plugins.as_slice()
+                } else {
+                    &[]
+                };
+                for listed in listed {
+                    log::info!(
+                        target: "gscore_app::plugins",
+                        "found {} '{}' by {} ({}) in {}",
+                        listed.format.label(),
+                        listed.name,
+                        listed.vendor,
+                        listed.id,
+                        listed.library.display()
+                    );
+                }
+                let problems = if was_waiting {
+                    installed.problems.as_slice()
+                } else {
+                    &[]
+                };
+                for problem in problems {
+                    log::warn!(target: "gscore_app::plugins", "{problem}");
+                }
                 // A library that crashed goes on the blocklist once; the app writes it
                 // into the settings on its next update.
                 if !installed.crashed.is_empty() {

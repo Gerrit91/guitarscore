@@ -1,4 +1,4 @@
-//! Menus, the status bar and the notice bar (the toolbar is in `toolbar.rs`).
+//! Menus and the status bar (the toolbar is in `toolbar.rs`; the messages in `messages.rs`).
 
 use egui::{Align, Layout as UiLayout};
 use gscore_edit::{ActionId, Request};
@@ -34,7 +34,15 @@ impl GuitarScoreApp {
     pub(super) fn menu_bar(&mut self, ui: &mut egui::Ui) -> f32 {
         let mut choices = Vec::new();
         let mut end = ui.cursor().left();
-        egui::MenuBar::new().ui(ui, |ui| {
+        // egui's menu bar look (titles without a frame or fill until hovered), with a
+        // little more room around each title so the hover background is not tight against
+        // the text. A style of our own replaces egui's whole menu bar style, so it starts
+        // from egui's.
+        let menu_style = |style: &mut egui::Style| {
+            egui::containers::menu::menu_style(style);
+            style.spacing.button_padding = egui::vec2(6.0, 2.0);
+        };
+        egui::MenuBar::new().style(menu_style).ui(ui, |ui| {
             ui.menu_button("File", |ui| {
                 if self.action_button(ui, ActionId::NewSong, true) {
                     self.new_song(ui.ctx());
@@ -89,8 +97,27 @@ impl GuitarScoreApp {
                 if self.action_button(ui, ActionId::SaveAs, has_document) {
                     self.save_as_active(ui.ctx());
                 }
+                ui.menu_button("Import", |ui| {
+                    if ui.button("MIDI…").clicked() {
+                        self.ask_import_midi(ui.ctx());
+                        ui.close();
+                    }
+                    if ui.button("TuxGuitar…").clicked() {
+                        self.ask_import_tuxguitar(ui.ctx());
+                        ui.close();
+                    }
+                    if ui
+                        .button("Share Link…")
+                        .on_hover_text("Open the song of a GuitarScore share link")
+                        .clicked()
+                    {
+                        self.ask_open_share_link();
+                        ui.close();
+                    }
+                });
                 let mut export = None;
                 let mut stems = false;
+                let mut share = false;
                 ui.add_enabled_ui(has_document, |ui| {
                     ui.menu_button("Export", |ui| {
                         use crate::export::ExportFormat;
@@ -121,6 +148,18 @@ impl GuitarScoreApp {
                                 ui.close();
                             }
                         }
+                        ui.separator();
+                        if ui
+                            .button("Share Link…")
+                            .on_hover_text(
+                                "A link that opens this song in the browser version, with its \
+                                 video and sync points",
+                            )
+                            .clicked()
+                        {
+                            share = true;
+                            ui.close();
+                        }
                         // Audio export is not in the browser build yet.
                         if !ExportFormat::Audio(gscore_audio::AudioFileFormat::Wav).available() {
                             return;
@@ -145,45 +184,94 @@ impl GuitarScoreApp {
                 if let Some(format) = export {
                     self.ask_export(format, ui.ctx());
                 }
-                // Playing along with a recording (M27): the browser has its own way, later.
-                #[cfg(not(target_arch = "wasm32"))]
-                {
-                    let linked = self.links_recording();
-                    if ui
-                        .add_enabled(has_document, egui::Button::new("Link a Recording…"))
-                        .on_hover_text(
-                            "Play the song along with a recording of it (WAV, FLAC, MP3, Ogg, \
-                             M4A, …); the recording is kept with the song as a path",
-                        )
-                        .clicked()
-                    {
-                        self.link_recording(ui.ctx());
-                        ui.close();
-                    }
-                    if ui
-                        .add_enabled(linked, egui::Button::new("Unlink the Recording"))
-                        .clicked()
-                    {
-                        self.unlink_recording();
-                        ui.close();
-                    }
+                if share {
+                    self.share_link_active(ui.ctx());
                 }
+                // Syncing the song to a recording and an optional video (M27).
+                ui.separator();
+                ui.add_enabled_ui(has_document, |ui| {
+                    let has_audio = self.links_recording();
+                    let has_video = self.links_video();
+                    let video_available = self.video.available();
+                    ui.menu_button("Sync Audio…", |ui| {
+                        if ui
+                            .button("Link Audio…")
+                            .on_hover_text(if cfg!(target_arch = "wasm32") {
+                                "Play the song along with a recording of it (WAV, MP3, M4A, \
+                                 …); the browser keeps a copy, so it plays again after a reload"
+                            } else {
+                                "Play the song along with a recording of it (WAV, FLAC, MP3, \
+                                 Ogg, M4A, …); the recording is kept with the song as a path"
+                            })
+                            .clicked()
+                        {
+                            self.link_recording(ui.ctx());
+                            ui.close();
+                        }
+                        if ui
+                            .add_enabled(has_audio, egui::Button::new("Unlink Audio"))
+                            .on_hover_text(
+                                "Take the recording and its sync points away from the song \
+                                 (one undo step); a linked YouTube video stays",
+                            )
+                            .on_disabled_hover_text("No audio is linked to this song")
+                            .clicked()
+                        {
+                            self.ask_unlink_recording();
+                            ui.close();
+                        }
+                        ui.separator();
+                        if ui
+                            .add_enabled(
+                                has_audio && video_available,
+                                egui::Button::new("Link YouTube Video…"),
+                            )
+                            .on_hover_text(
+                                "Play the song along with a YouTube video of it, in a window \
+                                 that can be moved; the video follows the recording's sync",
+                            )
+                            .on_disabled_hover_text(if !has_audio {
+                                "Link audio first: the video follows the recording's sync points"
+                            } else {
+                                "This build has no video player (GTK 4 + WebKitGTK 6.0 on Linux)"
+                            })
+                            .clicked()
+                        {
+                            self.ask_for_video();
+                            ui.close();
+                        }
+                        if has_video {
+                            let label = if self.video.hidden {
+                                "Show the Video Window"
+                            } else {
+                                "Hide the Video Window"
+                            };
+                            if ui.button(label).clicked() {
+                                self.video.hidden = !self.video.hidden;
+                                ui.close();
+                            }
+                            if ui.button("Unlink YouTube Video").clicked() {
+                                self.unlink_video();
+                                ui.close();
+                            }
+                        }
+                    });
+                });
                 ui.separator();
                 if self.action_button(ui, ActionId::OpenSettings, true) {
                     self.open_settings_window();
                     ui.close();
                 }
+                ui.separator();
                 if self.action_button(ui, ActionId::CloseTab, self.tabs.get(self.active).is_some())
                 {
                     self.close_tab(self.active);
                     ui.close();
                 }
                 // A browser tab is closed by the browser, not from the page.
-                if cfg!(not(target_arch = "wasm32")) {
-                    ui.separator();
-                    if self.action_button(ui, ActionId::Quit, true) {
-                        ui.send_viewport_cmd(egui::ViewportCommand::Close);
-                    }
+                if cfg!(not(target_arch = "wasm32")) && self.action_button(ui, ActionId::Quit, true)
+                {
+                    ui.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
             });
             ui.menu_button("Edit", |ui| {
@@ -232,25 +320,17 @@ impl GuitarScoreApp {
             });
             ui.menu_button("View", |ui| {
                 ui.checkbox(&mut self.view.show_track_grid, "Track grid");
-                // The bottom panel shows the measure grid or the mixer (F3 switches them).
-                let key = self
-                    .keymap
-                    .keys_for(ActionId::ToggleMixer)
-                    .first()
-                    .map(|chord| self.keymap.label(chord))
-                    .unwrap_or_default();
-                if ui
-                    .add(egui::Button::selectable(self.view.grid_mixer, "Mixer").shortcut_text(key))
-                    .on_hover_text(
-                        "The mixer strips in the bottom panel, instead of the measure grid",
-                    )
-                    .clicked()
-                {
-                    self.toggle_mixer();
-                    ui.close();
-                }
                 ui.checkbox(&mut self.view.show_track_panel, "Track panel");
                 ui.checkbox(&mut self.view.show_edit_panel, "Edit palette");
+                // The strip can open without a recording: it then offers the recording picker.
+                if self.document().is_some()
+                    && ui
+                        .checkbox(&mut self.view.show_sync_strip, "Sync strip")
+                        .on_hover_text("The strip with the recording and the sync points")
+                        .changed()
+                {
+                    self.save_settings();
+                }
                 let key = self
                     .keymap
                     .keys_for(ActionId::TogglePracticeView)
@@ -266,6 +346,23 @@ impl GuitarScoreApp {
                     .clicked()
                 {
                     self.toggle_practice_view();
+                    ui.close();
+                }
+                // The bottom panel shows the measure grid or the mixer (F3 switches them).
+                let key = self
+                    .keymap
+                    .keys_for(ActionId::ToggleMixer)
+                    .first()
+                    .map(|chord| self.keymap.label(chord))
+                    .unwrap_or_default();
+                if ui
+                    .add(egui::Button::selectable(self.view.grid_mixer, "Mixer").shortcut_text(key))
+                    .on_hover_text(
+                        "The mixer strips in the bottom panel, instead of the measure grid",
+                    )
+                    .clicked()
+                {
+                    self.toggle_mixer();
                     ui.close();
                 }
                 if ui
@@ -416,6 +513,10 @@ impl GuitarScoreApp {
                     self.check_for_updates(ui.ctx());
                     ui.close();
                 }
+                if ui.button("Show app logs…").clicked() {
+                    self.open_logs();
+                    ui.close();
+                }
                 if ui.button("About GuitarScore").clicked() {
                     self.open_about();
                     ui.close();
@@ -482,19 +583,11 @@ impl GuitarScoreApp {
                             ui.separator();
                             ui.label(status);
                         }
-                        if let Some(notice) = &self.notice {
-                            ui.separator();
-                            notice_in_status(ui, notice);
-                        }
                     } else {
                         ui.label("No file open");
                         if self.tasks.busy() {
                             ui.add(egui::Spinner::new().size(14.0))
                                 .on_hover_text("Working…");
-                        }
-                        if let Some(notice) = &self.notice {
-                            ui.separator();
-                            notice_in_status(ui, notice);
                         }
                     }
                     if self.playback.is_loading()
@@ -567,48 +660,7 @@ impl GuitarScoreApp {
             self.tasks.cancel_open();
         }
     }
-
-    pub(super) fn notice_bar(&mut self, ui: &mut egui::Ui) {
-        let Some(notice) = self.notice.clone() else {
-            return;
-        };
-        // A notice goes away by itself after a while (its button dismisses it sooner); the
-        // status bar keeps showing it meanwhile.
-        let now = ui.input(|input| input.time);
-        // A notice set during this frame's event handling has not been seen by the update
-        // loop yet; without this its lifetime would start at 0 and it would vanish at once.
-        if self.notice != self.notice_shown {
-            self.notice_shown = self.notice.clone();
-            self.notice_since = now;
-        }
-        if now - self.notice_since > NOTICE_SECONDS {
-            self.notice = None;
-            self.notice_shown = None;
-            return;
-        }
-        // The button stays at the right edge and a long message wraps, so the button is
-        // never pushed out of the window.
-        ui.with_layout(UiLayout::right_to_left(Align::Center), |ui| {
-            if ui.small_button("Dismiss").clicked() {
-                self.notice = None;
-            }
-            ui.with_layout(
-                UiLayout::left_to_right(Align::Center).with_main_wrap(true),
-                |ui| {
-                    ui.add(
-                        egui::Label::new(
-                            egui::RichText::new(notice).color(ui.visuals().error_fg_color),
-                        )
-                        .wrap(),
-                    );
-                },
-            );
-        });
-    }
 }
-
-/// How long a notice stays before it goes away by itself, in seconds.
-const NOTICE_SECONDS: f64 = 15.0;
 
 /// The SoundFont loading progress, while the built-in synthesizer loads: "Loading
 /// sounds…", a slim progress bar (a spinner until the size is known) and a Cancel link.
@@ -635,15 +687,6 @@ fn sounds_loading(ui: &mut egui::Ui, progress: Option<(u64, u64)>) -> bool {
     ui.ctx()
         .request_repaint_after(std::time::Duration::from_millis(100));
     ui.link("Cancel").clicked()
-}
-
-/// A notice in the status bar, beside the working spinner and the file name: red, kept to
-/// one line (hover for the whole text).
-fn notice_in_status(ui: &mut egui::Ui, notice: &str) {
-    let response = ui.add(
-        egui::Label::new(egui::RichText::new(notice).color(ui.visuals().error_fg_color)).truncate(),
-    );
-    response.on_hover_text(notice);
 }
 
 /// "1 track", "3 tracks".

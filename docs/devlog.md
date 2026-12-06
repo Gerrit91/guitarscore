@@ -9476,3 +9476,708 @@ Decided: stay on crates.io egui; ⌘Q on macOS left as a known gap.
 
 Open: the maintainer listens to the blocks and tries the list in `docs/handoff-craft-libs.md`
 ("M26 closed").
+
+## 2026-12-03 — M27 step 4: a linked recording in the browser
+
+Landed (branch `m27-browser-recording`): File › Link a Recording… in the browser build. The
+picked file goes into the site's Origin Private File System (`recording_store.rs`, keyed
+by size and name, six recordings / 1.5 GB, index in `localStorage`; a browser without the
+storage keeps it for the page). `decodeAudioData` decodes it at 48 kHz into a
+`Recording` (`gscore_audio::recording_from_channels`); the 16-bit samples move to the
+worklet (`recording`, `recording-mix` messages), which plays them with the desktop's code.
+The sync strip, markers and master-row waveform now build for the web too
+(`media_strip_web.rs` is gone). A GP8 file's embedded backing track decodes the same way.
+
+Checked in headless Chromium (a scratch DevTools probe, not in the smoke test): link a WAV
+through the menu, the worklet gets 576,000 bytes for 3 s of 48 kHz stereo; after a reload
+the song finds its copy and plays it again.
+
+Open: automatic sync holds the page while it runs (no threads); the probe as a smoke check;
+Safari/Firefox by hand; YouTube (step 4b, placement to agree with the maintainer).
+
+## 2026-12-03 — Messages behind a bell; the sync strip in icons
+
+The red notice bar over the score (it faded after 15 s, and the status bar repeated it) is
+gone. Every `notice` now goes into a list of messages behind a bell left of the settings
+(`app/messages.rs`): an alert opens the list, information (`inform`, `inform_with`) only
+counts on the bell (red with an alert among the new ones). The daily update check tells
+there instead of opening its window; the message's Show button opens it, a check asked
+for still opens it at once. The practice view has no bell: its list hangs from the
+window's corner when an alert opens it.
+
+The sync strip's controls are icon buttons with tooltips (new icons: link, waveform,
+note, auto sync), it has more room on top, and its top edge drags it taller (the height is
+kept as `sync_strip_height_chosen`). The grid bar's icons are drawn at the toolbar's size.
+
+## 2026-12-04 — M27 step 4b: a YouTube video in the browser; new builds in the notifications
+
+File › Link a YouTube Video… (browser) keeps the video's id in the song's media state
+(`MediaSource::YouTube`, there since M27's start). `web/youtube.js` owns YouTube's IFrame
+Player in an iframe laid over the canvas where the floating Video window (`app/media_video.rs`)
+has its picture; the app drives it once a frame through `globalThis.guitarscoreVideo`. The
+score follows the video's clock: an app jump (loop, click) seeks the video, a drift over
+120 ms seeks the score, a video that does not play (ad, buffering, its own pause) pauses the
+score until it plays (logged in the console, for counting ads). The tracks are silent
+while the video is heard: the synthesizer now silences them whenever asked, and
+`Playback::tracks_silent` asks only with a recording or a video. No count-in with a video.
+Checked headless: link by the menu, the iframe sits in the window, Play starts the video,
+the song's end pauses it. Not checked: ads, a real song's sync by hand, Safari/Firefox.
+
+A new build waiting in the browser is offered in the notifications (Reload), the page's
+bar is only the fallback; returning to the window looks for one too.
+
+## 2026-12-04 — More records in the app log, a log window, and chord ties per string
+
+- Logging: `gscore-io`, `gscore-session`, `gscore-audio` and `gscore-edit` now write through
+  the `log` facade the app installs. `info` names every lookup that a report needs: version,
+  executable, settings and recovery folders, log file, SoundFont candidates and the chosen
+  one, audio output, every file opened (format, bytes, tracks, bars), saved (format, bytes,
+  backup, read-back) and recovered (entries replayed and lost). `debug` adds each imported
+  format and every edit command with its arguments (`RUST_LOG=debug`). Notices are logged
+  once when the app shows them, so the lines just before a failure reach `gscore.log`.
+- Help › Show app logs… opens a window with the newest 256 KiB of `gscore.log` (or an older
+  rotation / another instance's file), with Refresh and Copy; the browser build says it has
+  no log file. Menu titles (File, Edit, …) use 12 px horizontal button padding, so the hover
+  background has room around the text. Each log file is capped at 4 MiB (the framework's
+  default is 16 MiB); with its two earlier runs the folder stays around 12 MiB. The writer
+  in `gscore-app/src/logging.rs` reuses craft-platform's filter, line format and rotation,
+  but rotates mid-run; releasing the old file first matters because craft-platform's owner
+  lock would otherwise look like another running instance.
+- Ties: a whole-beat tie now gives each string its own origin, as Guitar Pro does: a chord
+  whose strings last sounded on different beats gets ties of different lengths, and the
+  rests between are filled per string. Tie actions mark the notes they made
+  (`Note::tie_filled`/`tie_chain`, never written to a file); clicking Tie or Tie beat again
+  removes exactly that action's filled notes and the note it created, so the rests and an
+  earlier tie chain come back unchanged. Tests: `a_chord_tie_reaches_each_string_back_to_its_own_last_note`,
+  `untying_a_note_from_far_back_gives_the_rests_back`, `untying_one_chain_leaves_a_tie_made_before_it`,
+  and two app tests that click the tie tiles twice.
+
+## 2026-12-04 — File › Import, ASCII export, and plugin discovery records
+
+- File › Import › MIDI… and TuxGuitar… open those formats on their own; File › Open now
+  lists only the Guitar Pro family. File › Export › PDF is just “PDF”, and ASCII tab
+  (`.txt`) joins the export menu. The ASCII tablature code moved from `gscore-cli`'s `dump`
+  to `gscore-layout::ascii_tab`, so the CLI and the app write the same text from one
+  renderer (the CLI keeps its thin `dump` wrapper and `legend`).
+- The app log records plugin discovery and loading: the folders searched, every found
+  plugin with format, name, vendor and id, libraries that failed, and each plugin loaded
+  into a chain or instrument with its latency (or why it could not load).
+
+## 2026-12-04 — M27: share a song by link (way 1)
+
+- `gscore-io` gained `share_bytes`/`import_shared_bytes`: a GP7 save's `score.gpif` with
+  identical Rhythms, Notes, Beats, Voices and Bars written once (bottom-up id remapping,
+  as `docs/experiments/gpif_share.py` measured), Brotli-compressed and prefixed with a
+  format byte. `Song::write_gpif`/`read_gpif_xml` expose the GPIF text, and the reader
+  runs inside `catch_unwind` like every other parser. Reading refuses a fragment over
+  2 MB and XML over 64 MB.
+- The sharing pass is a small XML tree (`quick-xml`) and serializer in `share.rs`.
+  Round-trip tests cover every test song, including `multi_staff.gp`; the six test songs
+  come to 1.7–4.3 KB payloads, 2.3–5.7 K link characters.
+- Browser: File › Share Link… puts the open song, its YouTube link and sync points (never
+  a recording) into the page's `#s=` fragment and copies the link, warning over 32,000
+  characters; starting the page with such a fragment opens it as a new unsaved tab.
+  Base64url helpers live in `app/base64.rs`; the page side is `app/share_link.rs`.
+- Still open: a manual copy dialog when the Clipboard API is refused (an insecure page),
+  the public-address check, and the handoff's `t=`/video-span ideas.
+
+## 2026-12-04 — A linked recording is saved as its link only
+
+Reverts the embedding of 2026-12-03 (b9e21c43): a recording is never copied into a saved
+song, nor into a share link. Save keeps the link in the notes block; where the file is
+missing, a notification says so and the strip offers Find the File…. Gone: the save's
+embedding step, the fallback that played the embedded copy, `Song::with_new_backing_track`
+and gscore-gp's writer of a new backing track. A Guitar Pro 8 file's own backing track is
+still read, played and written back as it was.
+
+## 2026-12-05 — M27 phase 1/2: recording sync with an optional video layer; eframe decoupled
+
+- **Media model.** `MediaState` keeps a recording source (local or GP8 backing track) and an
+  optional `VideoLink { video, offset_micros }`; `video_time = recording_time + offset`, set by
+  Pin the Video Here. `AudioSource` (`Auto`/`Recording`/`Video`/`Song`) chooses what is heard;
+  `Auto` prefers the video, then the recording, then the song. A missing or unready source
+  falls back, never to silence. The old `muted` flag is still read as `Song`.
+- **No video-only sync.** The strip is recording-only: the video spot, frame stepping, the
+  video timeline and `synced_at` are gone. The video window has Show/Pin controls; when no
+  strip shows (a video-only share) it has its own Recording/Video/Song row and volume slider.
+- **Share links.** The link keeps the video, offset, `hear` and points in the notes block,
+  never the recording; it also writes the points as GP8 `SyncPoint` automations in the GP XML
+  (`Song::with_share_sync_points`), tested round-trip. `files::without_video` is gone: a
+  desktop without a player keeps the video, says a web view is needed, and plays the recording
+  or the song.
+- **Playback.** The recording drives the video one way (play/pause/seek/rate); ads or a paused
+  video never pause the score. `MediaLink` carries `Heard`; the recording gain and video volume
+  come from it.
+- **Phase 2.** The app no longer depends on `eframe::Frame` in its UI: inherent `logic`,
+  `frame(ui, host)`, `raw_input_hook` and `shutdown`; a public `DesktopHost`/`EframeHost`;
+  startup, command line, logging and shutdown extracted into `startup.rs`/`logging.rs` for the
+  future GTK runner. `Tasks::show_dialogs` and `Tasks` are public. No behavior change.
+- Tests: `cargo test -p gscore-app --lib` 401 passed; only the two pre-existing snapshot
+  mismatches (`desktop_menu_question`, `update_available`) remain. `test_media_strip`'s
+  snapshot changed with the new controls and waits for the owner; clippy, wasm check and
+  `cargo xtask layers` are green. Phase 3 (`gscore-gtk`) is next.
+
+## 2026-12-05 — `cargo xtask` parses its command line with clap
+
+- `xtask/src/main.rs` no longer has the hand-written `USAGE` and dispatch: `Cli`/`Task`
+  (clap derive) define every task and its options, so `cargo xtask --help`,
+  `cargo xtask <task> --help` and `cargo xtask help <task>` document them. `clap 4.6.7`
+  (derive, the version `gscore-cli` uses) added to `xtask/Cargo.toml`; the crate stays
+  otherwise dependency-light.
+- Typed: `layers --skip-wasm`, `ci --skip-wasm --no-sandbox`, `bench FILE...`,
+  `corpus PATH...`, and `mac-app OUT --version V --soundfont FILE` (the typed fields build
+  the argument vector `mac_app::run` still parses). `web` is fully clap too
+  (`web::Options`, `--soundfont` conflicts with `--no-soundfont`); `tones` stays a
+  pass-through (`trailing_var_arg`, hyphen values allowed), so `cargo xtask tones help`
+  still reaches the example's help. Task logic is unchanged.
+- Usage errors now exit 2 with clap's message (before: 1 with the usage text); `--version`
+  prints the workspace version. Tests: 22 (+5: flags reach their task, web defaults/options/
+  SoundFont choice, tones forwarding). `cargo fmt`, clippy `-D warnings`, `cargo test -p
+  xtask` and `cargo xtask layers` pass; `cargo xtask --help`, `ci --help`, `web --help` and
+  `tones help` were checked by hand.
+## 2026-12-05 — The tone tool and the snapshot example use clap
+
+- `cargo xtask tones` (`gscore_app::tone_tool`) is a clap `Parser` with a `Subcommand` enum
+  for list, programs, import, update, rse, normalize, check, mix and render;
+  `run(&[String])` stays the entry point `xtask/src/tones.rs` calls. Options, defaults
+  (`--ir keep`, `--target -20`, render kinds and notes, mix/render flags) and the checks
+  after parsing are unchanged. Help, an unknown command and a missing or bad option now
+  come from clap, and `--help`/`help` exit 0. `parse_import` and `parse_render` stay as
+  test-only wrappers over the same clap definitions.
+- `examples/snapshot.rs` is a clap `Parser` with the same `<FILE> <OUT.png>` positionals
+  and flags (a repeated `--click` included); `--help` prints without opening or rendering.
+- Tests: `cargo test -p gscore-app --lib tone_tool` 16 passed (one new clap test for the
+  defaults, `--ir`, the negative `--target` and `--dynamic`/`--notes`); `cargo check`
+  and `cargo clippy -p gscore-app --all-targets` green.
+
+## 2026-12-05 — Sync strip UI and an alternative sync mode
+
+- The grid header got a waveform toggle for the sync strip, left of the grid zoom; the strip's
+  own close button is gone, the header icon line is centered in its full height, and the View
+  menu now puts Mixer under Practice view.
+- Markers are red when hand-set and blue when automatic (dimmed when they no longer fit).
+  Dragging a hand-set marker pushes the automatic markers it crosses, stopping instead of
+  crossing another hand-set point; the marker keys keep the old bounded behaviour. Changing
+  or creating a hand-set point turns Sync Automatically's icon yellow until it runs.
+- The strip's top grip resizes it and the height is kept (exact panel size + settings); its
+  time readout uses the player's `MM:SS` format.
+- Alternative sync mode (Sync mode button): the recording has its own cursor and transport
+  (arrows 1 s / Shift 5 s, waveform click, Play/Pause/Stop); the score does not play or follow.
+  Grid/score clicks move only the score cursor. Add Sync Point (plus icon) adds a hand-set
+  point at the audio cursor for the score cursor, and the waveform's right-click menu has Add
+  Sync Marker Here. Leaving the mode restores play-along.
+- Tests: 401 lib tests pass (only the two known snapshot mismatches); the strip and grid
+  snapshots change and wait for the owner. Clippy and the wasm check are green.
+## 2026-12-05 — M27 phase 3: the app runs in a GTK 4 window (eframe fallback kept)
+
+- **Crates.** `gscore-gtk` (cdylib, Linux-only `gtk4`/`gdk4`/`gdk4-x11` 0.11 + `egui_glow`
+  0.37 + `libloading`) and `gscore-gtk-loader` (safe wrapper over `libloading`). Registered
+  in `xtask/src/layers.rs` (layers 6 and 0), in the restricted-dependency table, and in the
+  approved unsafe exception (`unsafe_code = "deny"`, `undocumented_unsafe_blocks = "deny"`;
+  files: the loader, `gscore-gtk`'s `lib.rs`/`egl.rs`/`host.rs`).
+- **Startup/fallback.** `main.rs` asks the loader first on Linux; `gscore_gtk_run` returns 0
+  (done), 78 (GTK cannot open a display; eframe) or 1 (failure), never unwinds. The loader
+  looks at `GSCORE_GTK_LIB`, else `libgscore_gtk.so` beside the executable; `GSCORE_NO_GTK=1`
+  skips it. The eframe log names why the GTK host was not used. Panics in the library are
+  caught at the C ABI and logged to the same log file.
+- **Host.** Borderless `GtkApplicationWindow` (own title bar, 1100x800, min 400x300,
+  maximized/fullscreen from settings, `guitarscore` icon/prgname), one `GtkGLArea` with
+  `egui_glow` (EGL via `eglGetProcAddress`, painter created on realize and destroyed on
+  unrealize), `RawInput` with monitor scale, time and `ViewportInfo`, `app.raw_input_hook` →
+  `app.logic` → `app.frame(ui, host)`, tessellation and painting, repaint through
+  `set_request_repaint_callback` plus the output's `repaint_delay`. Input: keyval→logical and
+  keycode→US-physical tables (numpad, F1–F24), text with AltGr, repeat, `GtkIMContext`
+  preedit/commit, pointer/click/wheel/pinch, `ModifiersChanged`, clipboard Copy/Cut/Paste,
+  OpenUrl, cursor icons, file drops and focus. Window commands: Close/CancelClose (the app's
+  close flow runs even while hidden), Title, Fullscreen, Minimized, Maximized, Visible,
+  Focus, StartDrag and BeginResize. `DesktopHost` gives the X11 XID (Wayland: none) and
+  parents dialogs to the GTK window. Shutdown runs `GuitarScoreApp::shutdown` and
+  `startup::shutdown` (plugin hosts, automation connection).
+- **Checks.** New unit tests: 5 input-table tests and 4 loader tests. `cargo fmt`, clippy
+  (`-D warnings`) for the two crates, `cargo test -p gscore-gtk -p gscore-gtk-loader`,
+  `cargo test -p gscore-app --lib` (397 passed; only `desktop_menu_question` and
+  `update_available` snapshots differ, as before), the wasm `gscore-app` check and
+  `cargo xtask layers` are green. A headless render (private `dbus-run-session` +
+  `mutter --headless --virtual-monitor 1280x800`, `GDK_BACKEND=wayland`,
+  `cargo xtask gtk --headless --shot out.png:2`) saved a 1280x800 PNG of the real empty
+  workspace and exited 0. Fallback: `GSCORE_NO_GTK=1` and a wrong `GSCORE_GTK_LIB` both
+  logged the reason and started eframe. The headless checks opened no window on any
+  desktop; two earlier exploratory runs before the owner asked for isolated displays did
+  briefly use the session display.
+- **Open.** The owner's live feel/input check (QWERTZ/AZERTY, numpad, IME, clipboard,
+  drag/resize, file dialogs) and an X11 run; GTK 4 exposes no toplevel position, so
+  `outer_rect` stays `None` (size/mode still remembered); Wayland plugin editors float as
+  before; WebKit video is phase 4.
+
+## 2026-12-05 — GTK input wakeup, space/Stop, media links (M27)
+
+- **Keys in the GTK window.** Input events were queued between frames but never asked the
+  GL area for one, so a key press waited for egui's next scheduled repaint (or nothing
+  happened while idle): Space did not play and digits did not enter frets. Every event now
+  goes through `Input::push`/`push_dropped`, which calls a weak `GLArea::queue_render`;
+  IME commit and preedit do the same. Regression test `an_event_asks_for_a_frame`. The GTK
+  headless render still works (`cargo xtask gtk --headless --shot …`).
+- **Logging.** The `[?]` thread field was the fallback for every unnamed thread. The
+  installer's thread is `main`, named threads keep their names, other threads show
+  `ThreadId(n)`. The GTK startup line names `GTK 4.24.2 (wayland-0), egui_glow`; the video
+  line says no WebKit player is built in yet, so H.264/GStreamer support is not queried.
+- **Transport.** Space always pauses in place; the player's Stop is what returns to the
+  play origin (when "Back to start on stop" is on, and never in the alternative sync mode).
+  Tooltips and the `stop_goes_back…` test say so.
+- **Media links.** Opening a song with a YouTube link adds an informational notification
+  ("… links a YouTube video … It can be shown beside the score.") whose Show button turns
+  play along on if needed and un-hides the Video window. A linked recording that is not on
+  disk shows `File not found` and its saved path in the strip; a click anywhere there (or
+  Find the File…) opens the recording picker. New tests:
+  `opening_a_song_with_a_video_link_offers_to_show_it`,
+  `a_recording_path_and_video_link_survive_a_save_and_open` (state block in the GP notices,
+  no audio bytes), and the widened missing-recording strip test. The recording check runs
+  once per revision (`RecordingLink::missing`), not per frame.
+- **Checks.** `cargo test -p gscore-app --lib` 406 passed (the two known snapshot
+  mismatches); `test_editing` 55 passed; `test_media_strip` 10 passed, its `media_strip`
+  snapshot still awaits the owner; clippy `-D warnings` for app, GTK and CLI; GTK unit
+  tests 6 passed; headless GTK shot exited 0. Open: owner's live GTK key/IME check and the
+  pending window snapshots.
+
+## 2026-12-05 — Sync strip controls, resize and hidden-by-default (M27)
+
+- **Hidden at first, remembered.** `show_sync_strip` defaults to false in `Settings` and
+  `ViewState`; the grid header's waveform icon (enabled for any open song, recording or not)
+  and View › Sync strip toggle it, and both write the settings at once. Tests updated to show
+  the strip explicitly; `the_grid_icon_opens_the_strip_without_a_recording` covers the icon.
+- **Resizing.** The strip is an exact-size bottom panel again, but its top border is a 6 px
+  drag handle drawn by `sync_strip_border` (resize cursor, no line). The old grip updated the
+  height from inside the content, after the panel had chosen its size, and the post-show
+  height write put the old value back, so it never moved. The handle now runs before the
+  content; a height the window clamps is stored when the border is not being dragged.
+  `the_strip_border_drags_its_height_like_the_grid_panel` drags the border from 104 to 144.
+- **Controls.** Enable (power icon) is the first control; the old link icon now switches Sync
+  mode; an Unlink icon unlinks the recording while keeping sync points and a linked video.
+  The media volume is the grid rows' fader (`mixer::volume_slider`, 0–127, dB tooltip) with a
+  mute button backed by `MediaState::muted` (saved with the song; video volume and recording
+  gain both honour it). The strip's `MM:SS` uses the player's bold 12 pt readout.
+- **Marker dragging.** The GTK wakeup fix also restores pointer drags (markers, sliders, panel
+  borders): motion events were queued without a frame. Eframe's marker drag tests still pass.
+- **Checks.** `test_media_strip` 12 passed, only its known `media_strip` snapshot mismatch;
+  `test_editing` 55 passed; `test_app` 107 passed with the same 17 snapshot mismatches as
+  before; app lib 404 passed with the two known mismatches; clippy green for app, GTK and CLI.
+  Open: owner's live GTK check and the snapshot approval.
+
+## 2026-12-05 — WebKitGTK video (M27 phase 4)
+
+- **The trait first.** `crates/gscore-app/src/app/video_player.rs` defines the public
+  `VideoPlayer` (`available`, `show(id, rect, zoom)`, `hide`, `remove`, `seek`, `call`,
+  `status`) and `VideoStatus` (ready, state, time, duration, error, rate). `VideoView` holds
+  `Option<Box<dyn VideoPlayer>>`; the browser installs its `web/youtube.js` player by
+  default, a desktop host installs one with `GuitarScoreApp::set_video_player`, and the
+  eframe fallback installs none (the Video window says so and the recording or tracks play).
+  The desktop menu's "With a YouTube Video…" is now shown whenever a player exists, and the
+  wasm player's status reader also fills duration and rate.
+- **GTK host.** `crates/gscore-gtk/src/video.rs` puts a hidden `WebKitWebView` in the
+  window's new `GtkOverlay` above the `GLArea` (`app.rs`). The page is YouTube's official
+  IFrame API with `playsinline`, `rel=0` and `base http://localhost/`; it draws
+  "Loading the video…" and YouTube's error reason, and exposes `report/play/pause/seek/
+  rate/volume`. `show` loads a page only for a new id and places the widget at the egui
+  picture rect times egui's zoom (GTK logical pixels); `hide` stops the 100 ms status poll,
+  `remove` unloads; volume/rate come from the one-way driver, so the muted/`heard` rules are
+  unchanged. A JS error becomes one notice. Clicking the picture focuses the WebView;
+  clicking the score returns focus to the GLArea.
+- **Checks.** `cargo test -p gscore-gtk --lib` 9 passed (three new: placement, report
+  parsing, page/id); `cargo clippy -p gscore-app -p gscore-gtk --all-targets -- -D warnings`
+  green; the wasm app check (`--no-default-features --features web`) green; `gscore-app --lib`
+  407 passed with only the two known snapshot mismatches (`desktop_menu_question`,
+  `update_available`); the headless GTK shot started with the WebKit view hidden.
+- **Tooling.** `cargo xtask gtk` now reads `CARGO_TARGET_DIR`, so a parallel agent's
+  `target/agent-…` build also finds the binary and `libgscore_gtk.so` beside it.
+- **Open.** The owner's live YouTube check on Wayland/X11 (a song with a recording and a
+  video, pin, 75 % speed, seek/loop, save/reopen, a share link), and a headless screenshot
+  with a local page. The hidden WebView deliberately stops polling; audio keeps playing for
+  a page that is hidden but heard. Wayland/X11 focus details and IME inside the web view are
+  the owner's to try.
+
+## 2026-12-05 — GTK keys and the stale host library
+
+- **Keys.** `GtkEventControllerKey` filters every key through its IM context *before* it
+  emits `key-pressed`, and returns without the signal when the IM handles the key. Space,
+  letters and digits were therefore swallowed (arrows passed). The IM is now fed by a
+  capture-phase `EventControllerLegacy`; the key controller has no IM context, so it reports
+  every key, and the IM's committed text is carried to the key handler and pushed directly
+  after the `Key` event (the keymap reads the pair). IME preedit/commit still work.
+  `cargo xtask gtk --headless --keys -- FILE` emits the same `key-pressed` signal a real
+  Space produces, reads the run log, and fails if the handler never saw it. The headless run
+  with `note_lengths.gp` reached `play_pause` (ALSA then reported no device).
+- **Stale host.** The debug `libgscore_gtk.so` was from 14:58 while the binary was 15:43: a
+  cdylib embeds its own copy of `gscore-app`, so every recent fix disappeared. The host now
+  exports its build version and the loader refuses a library from another commit (or one
+  too old to report it), logs why and falls back to eframe. `cargo gui` builds both; the
+  debug and release pairs were rebuilt.
+- **Phase 4** (WebKitGTK video) is merged from its worktree: `VideoPlayer`/`VideoStatus`, the
+  WebKit view over the egui Video window, the desktop link menu, `webkit6` and the docs.
+  Checks: app lib 407 passed (the two known snapshots), `test_media_strip` 13 passed (its
+  snapshot awaiting approval), GTK/loader tests, clippy, `cargo xtask layers`, the wasm app
+  check, and the headless key check are green.
+
+## 2026-12-05 — GTK pointer drags
+
+`GtkGestureClick` handles motion itself and returns TRUE while the sequence is claimed, so
+the bubble-phase `EventControllerMotion` never received motion during a button press: sync
+markers, sliders and panel borders only reacted to clicks. The motion controller is now in
+the capture phase, before the gesture can stop the event. Release still comes from the click
+gesture. `xtask gtk --headless --keys` and the headless shot remain green.
+
+## 2026-12-05 — Why sync markers would not drag
+
+The drag hit test took only a pointer within 6 points of a marker's **line**, but the
+visible target is the flag label that extends to its right. Clicking the number was always
+more than 6 points from the line, so nothing happened, while panel borders and buttons
+(large targets) worked. The top 20 points now accept the whole flag (`line - 6` to
+`flag + 44`); below that the thin line keeps its 6-point grab. Regression test:
+`a_marker_drags_in_a_tall_strip_with_the_owner_layout` (164-point strip, 1280x800, press on
+the flag's label). The GTK motion and key fixes from earlier remain; the pointer controller
+refactor was dropped in favour of the smaller capture-phase fix.
+
+## 2026-12-06 — Sync panel menu, level knob, Both, video offset
+
+- **Menu.** File › Play Along is now **Sync Audio…**: Link Audio…, Unlink Audio (greyed
+  with a reason when nothing is linked) and Link YouTube Video… (greyed until audio is
+  linked; the tooltip says which), then the video window and unlink actions.
+- **Trash.** The unlink action moved to the right of Enable and is the trash icon; it asks
+  before removing the recording and its sync points (one undo step, a linked video stays).
+  Clear Sync Points is now an ordinary text button.
+- **Layout.** Sync mode (the link icon) sits before Sync Automatically. The wide volume
+  slider is gone: a small knob at the waveform's bottom-left sets the level, with the mute
+  button beside it.
+- **Both.** `AudioSource::Both`/`Heard::Both` hears the recording and the song's tracks
+  together; the recording's gain applies and the tracks stay audible.
+- **Video.** Link YouTube Video and Pin Here icons sit beside the recording name. The Video
+  window has frame-back/forward buttons (30 fps), and right-clicking the waveform offers
+  Sync YouTube Video Here, which pins the current video frame at that recording place.
+- **Checks.** App lib 411 passed (the two known snapshots); `test_media_strip` 14 passed with
+  its changed snapshot still awaiting the owner. The headless GTK shot shows the new strip
+  and knob. Open: owner's feel check and the snapshot update.
+
+## 2026-12-06 — Sync strip volume box
+
+The level knob and mute now float on a solid rounded panel at the waveform's bottom-left,
+with a shield interaction registered after the waveform so marker lines and the playhead
+cannot cover them or take their clicks. The panel shows the level in dB
+(`mixer::db_text`), and the headless GTK shot confirms it is readable. Release artifacts
+rebuilt.
+
+## 2026-12-06 — Vertical knobs, pinch zoom
+
+- Every round knob (pan, sends, amp and effect knobs, the sync panel's volume) now turns by
+  dragging **up and down** (up is more), as in Cubase. `mixer::knob` and
+  `string_sound::round_knob` use `-pointer.delta().y`; hints and comments say so.
+- GTK pinch sent `GtkGestureZoom`'s **cumulative** scale as egui's per-frame `Zoom` factor,
+  so a pinch multiplied the zoom on every update and left the score stuck in zoom mode.
+  Send the ratio to the previous update and reset it at gesture begin/end. Release rebuilt.
+
+## 2026-12-06 — Pinch zoom, again
+
+`GtkGestureZoom` updates after the gesture ended are now ignored (`is_active`), and scroll
+events use the event's own modifier state instead of the last key state, so a leftover Ctrl
+cannot turn later scrolling into zoom. `GSCORE_DEBUG_POINTER=1` logs pinch begin/end,
+scale/delta, and scroll modifiers. Release rebuilt.
+
+## 2026-12-06 — Sync strip tidying
+
+The recording's full path (light grey, elided, full path in the tooltip) moved from the
+controls row to the waveform's bottom-left. A speaker beside it shows or hides a smaller
+volume/mute panel (92×40; off by default), so the waveform stays clear while syncing. The
+YouTube link/pin/show controls moved to the right end of the icon row, and the strip's top
+margin and border grip were trimmed. The name is a real label, so the GP8 backing-track test
+still finds it; `test_media_strip` 14 passed with the changed snapshot awaiting the owner.
+
+## 2026-12-06 — Sync strip groups, source icons, video shortcuts
+
+- The strip's row is now three groups: Enable, trash, speaker, the source toggles and the
+  video's link/pin/show at the left; the sync tools (Decouple audio, Add sync point, Sync
+  Automatically, Steady tempo, Clear Sync Points) centered; the time and waveform zoom at the
+  right. Every control stays in place and is greyed out while its media or state is missing.
+- The text switch became three icon toggles: a CD (recording), a camera (video) and beamed
+  notes (the song's own tracks). Recording and video replace each other, the song adds to
+  either, and clicking the only heard source leaves nothing heard. `AudioSource` gained
+  `VideoSong` and `Silent`, `Heard` the same, and playback silences the right parts.
+- The speaker moved to the icon row (right of the trash); the level knob and mute still float
+  at the waveform's bottom-left. The recording's full path is there too, light grey over a
+  translucent dark strip (elided, full path in the tooltip).
+- The Video window's frame buttons moved into its title bar. While the window has the keyboard
+  (a click inside it), `.` and `,` step one frame, `j` and `l` jump ten seconds, the left and
+  right arrows seek five seconds, and the up and down arrows change the volume (written to the
+  song when released). Clicking the picture keeps YouTube's own keys.
+- Fixed the Unlink audio dialog's text (stray runs of spaces) and a log message. Disabled
+  toggles no longer paint their active background, so a greyed-out control cannot look on.
+- `Clear Sync Points` now has the same height as the icon buttons. The media unit test covers
+  the three toggles; `test_media_strip` 14 passed with the changed snapshot awaiting the owner.
+
+## 2026-12-06 — Strip polish, video window controls, resizing
+
+- The CD / camera / song source toggles share one rounded background like the toolbar's
+  undo/redo group; the speaker sits beside them and its level/mute box opens directly under
+  it. The disc, film camera and speaker icons were redrawn. The strip's margin is 4 points on
+  every side, and the bar numbers and the recording path get a translucent dark backing. The
+  path is a left-aligned label now (`ui.put` centered it over the bar numbers); the numbers
+  under it are skipped, and on a strip too narrow for both the name is left out.
+- The Video window always shows Play/Pause, a level slider and Mute, beside the frame buttons
+  in its title bar; a click inside it still gives it the YouTube shortcuts (., comma, J/L,
+  the arrows; up/down changes the level, written on release). Ctrl+, and the other keymap
+  shortcuts pass through; verified through the GTK key path.
+- The Video window's native picture now hides while any of the app's windows or dialogs is
+  open (Settings, a question, the Sound chain, …), so it no longer covers them; it returns
+  when the dialog closes. This was why Ctrl+, looked broken with a video open.
+- The sync strip keeps its own top grip (a built-in resizable panel did not take the drag
+  with the audio strip), but it now draws the grid's separator line and uses the same resize
+  cursor. The grip sets the height while dragging and the height is kept after release;
+  regression test `the_strip_border_drags_its_height_with_audio_linked` also runs two frames
+  after the drop. The owner-layout marker test moved down 5 points for the taller control row.
+- Checks: `test_media_strip` 14 passed with the changed snapshot awaiting the owner; app lib
+  411 passed with the two known snapshots.
+
+## 2026-12-06 — A video can be searched on its own, then pinned
+
+- The video is no longer fought by the stopped score: with the score stopped the app leaves
+  the video alone (YouTube's own controls, the window's Play/Pause, frame steps, arrows and
+  `j`/`l` search it), so a frame can be found before pinning. The Video window gained a
+  **Decouple video** toggle (pauses the score if it was playing) and a **Sync Video Here**
+  button. A decoupled video is never paused or seeked by the score.
+- Pinning now uses the score's place (playback time or, while stopped, the cursor/clicked
+  tick), pauses and re-couples the video **without seeking away from the chosen frame** (the
+  offset read in that frame is still the old one), and records `offset = video_time -
+  recording_time`; the next score play drives the video from that frame. Starting the video
+  in its own player while the score is stopped enters search mode automatically. Stop
+  re-couples and pauses; the main Play/Space re-couples and starts the score.
+- Tests with a fake player: `a_decoupled_video_is_not_paused_or_seeked_by_the_stopped_score`
+  and `syncing_the_video_from_a_bar_uses_the_score_place` (bar 5 of the fixture is 8.5 s in
+  the recording; a 5 s video frame must pin to −3.5 s).
+
+## 2026-12-06 — Handoff closed: snapshots, CI, browser smoke
+
+- Regenerated the 68 pending snapshots (menu bar padding, strip hide button, disabled-toggle
+  look) and the new grouped-source sync strip; `cargo xtask ci` is green. The strip snapshot
+  now closes the audio-error notification and links a fixed recording path, so its file label
+  no longer changes with the process id between runs.
+- `cargo xtask web --smoke` is green (the browser build and worklet).
+- `docs/handoff-gtk-video.md` is closed out: the Linux host, input, WebKit player, fallback,
+  window commands and the manual video search/pin are done; the owner's ear/eye checks, the
+  Windows cross clippy (no Windows target on this machine) and Windows/macOS web views remain
+  owner/handover items.
+
+## 2026-12-06 — Phase 5 CI/release and phase 6 cleanup
+
+- **CI.** Ubuntu installs `libgtk-4-dev` and `libwebkitgtk-6.0-dev` (the GTK host is a
+  workspace member, so clippy and the tests compile it); a separate step builds
+  `gscore-gtk`/`gscore-gtk-loader` so the cdylib link is checked. `cargo xtask ci` got the
+  same build step; Windows/macOS stay GTK-free (the crate builds empty there).
+- **Release.** The Linux job builds the host in `--release` and ships `libgscore_gtk.so`
+  beside `guitarscore` in the tarball and AppImage. The AppImage excludes the GTK/WebKit
+  stack (`libgtk-4`, `libgdk-4`, `libgsk-4`, `libglib`/`libgio`/`libgobject`/`libgmodule`,
+  `libwebkitgtk-6.0`, `libjavascriptcoregtk-6.0`, `libsoup-3.0`) and fails if one slips in,
+  as it already does for ALSA.
+- **Cleanup.** `prototypes/gtk-video` and its `GSCORE_PROTO_SHOT` switch are gone (`GSCORE_NO_GTK`
+  stays). `AGENTS.md` names both new crates, the layer table and the second unsafe
+  exception; `docs/architecture.md` lists them and the dependency rules;
+  `docs/handoff-gtk-video.md` gained the remaining owner-only/postponed list and says the
+  prototype was removed.
+- **Checks.** `cargo xtask ci` is green (fmt, clippy, the host build, the workspace tests in
+  the CI sandbox, layers and both wasm checks; 124 test binaries OK), as are
+  `cargo test -p gscore-gtk -p gscore-gtk-loader` (10 + 5 passed) and `panic_hunt`
+  (2 passed). Open: `cargo xtask bench`/corpus on the owner's side (no hot path or GP
+  media changed), the owner's AppImage/video check, and the Windows/macOS web views
+  (postponed).
+
+## 2026-12-06 — Windows and macOS video (wry over the system web views)
+
+- **Player.** `crates/gscore-app/src/app/webview_video.rs` (Windows/macOS only) hosts
+  WebView2/WKWebView as a child of eframe's window through `wry` 0.58 (MIT OR Apache-2.0),
+  target-gated so Linux never builds it. It implements the same `VideoPlayer` trait, places
+  the view at the Video window's picture in physical pixels (`set_pixels_per_point` was
+  added to the trait; the GTK and browser hosts ignore it), hides it with the window, and
+  reads the page's pushed report over wry's IPC. A custom `guitarscore://localhost/`
+  protocol serves the page (wry maps it to `http://guitarscore.localhost` on Windows), so
+  it has a real origin instead of `about:blank`, which YouTube refuses. A failed creation
+  (an old Windows without WebView2) installs no player, so the Video window's notice stays
+  and the recording or the song is heard.
+- **Shared page.** The YouTube page and its report parser moved to
+  `crates/gscore-app/src/app/video_page.rs`; `gscore-gtk` and the new host both use them, so
+  the page cannot drift between platforms. The page now also posts its report through
+  `window.ipc` every 100 ms while polling is on; the GTK host keeps its GLib timeout and
+  asks for `report()`.
+- **Dependency/layers.** `wry` is a `cfg(windows/macos)` dependency of `gscore-app`; the
+  layers check allows it only there and counts it as a GUI crate. It is not used on Linux
+  because its backend is WebKitGTK 4.1/GTK 3, not the GTK 4 + WebKitGTK 6.0 host.
+- **Checks.** `cargo xtask ci` is green (fmt, clippy, the host build, the workspace tests in
+  the CI sandbox, layers and both wasm checks; 124 test binaries OK), as is a
+  `--target wasm32-unknown-unknown` check of `gscore-app` with the `web` feature. Cross
+  clippy is green
+  for `x86_64-pc-windows-msvc` (cargo-xwin), `aarch64-apple-darwin` and
+  `x86_64-apple-darwin` (`--workspace --all-targets -D warnings`), using the toolchain and
+  SDK stubs in `~/.cache/gscore-cross`. A debug `cargo xwin build` of the Windows binary
+  links too (WebView2's loader included); macOS linking is the CI job's. Open: real
+  Windows/macOS runs (feel, WebView2 missing, pin/75 %, save/reopen) and the macOS
+  custom-scheme origin if YouTube refuses it.
+
+## 2026-12-06 — A paused score no longer stops the video
+
+- Fixes the owner's report that starting the video stopped it at once: a **Paused** score
+  (which still shows Play, so it reads as stopped) paused every playing video in
+  `follow_video`. Starting the video in its own player while the score is paused now enters
+  search mode, like a stopped score; a pause the app itself requested (`pause_requested`,
+  set on Stop, main Play/Pause and pinning) is not mistaken for the user's start.
+- The Video window's Play searches the video whenever the score is not playing (stopped or
+  paused) instead of starting the score when it was paused; the main Play (or Space) still
+  starts/resumes the score and the video follows.
+- Regression tests with the sine SoundFont and the fake video player, skipped without an
+  audio device: (1) play, pause, start the video in its own player, then frame-step — no
+  pause, the score stays paused, the frame moves; (2) with the same paused score, the Video
+  window's Play starts the video and leaves the score paused. `test_media_strip` (19) green,
+  `gscore-app` clippy green; `docs/play-along.md` says paused counts as "not playing".
+
+## 2026-12-06 — Sync strip: Coupled audio, marker icons, a path that gets out of the way
+
+- The link toggle is now **Coupled audio**, on when the score and the recording run
+  together; turning it off is the old decouple. Its disabled tooltip (play along off,
+  recording still reading) stays.
+- Add sync point uses its own single-marker icon (`Icon::SyncMarker`, a flag on a stem,
+  no waveform line). The video sync moved from the left group next to it and uses
+  `Icon::VideoSync`: the same marker with a video screen and play triangle as its flag;
+  the old pushpin read as a magnifying glass. The Video window's Sync Video Here uses the
+  same icon.
+- Every greyed strip control now says why: both zoom ends, Fit, the context menu's Add Sync
+  Marker Here and Pin Bar Here, plus the add-point/decouple wording. Sync Automatically,
+  Whole recording, Unlink, source toggles and Clear Sync Points already had theirs.
+- The recording's path at the waveform's bottom-left hides while the pointer is over the
+  waveform (its room goes back to the bar numbers); it stays when the pointer is on the
+  path itself, so the full-path tooltip still works.
+- `test_media_strip` 20 passed (new: the path hides and comes back; the snapshot was
+  regenerated and looked at), `gscore-app` clippy green. Docs: `docs/play-along.md`.
+
+## 2026-12-06 — Video docked beside the grid, one clear sync action
+
+- **Dock.** The video now sits at the right of the grid panel (about a third of its width)
+  instead of floating over the score: the picture above, one row below with previous/next
+  frame, Play/Pause, **Sync Video Here**, and the offset. The strip keeps audio for itself;
+  its video pin and the waveform's "Sync YouTube Video Here" are gone. A grid-hidden song
+  falls back to the floating window.
+- **One rule.** If the score is not playing (stopped or paused) the video is the user's:
+  YouTube, the frame buttons and the pane's Play/Pause search it freely. When the score
+  plays, the video follows the recording plus the offset; pausing the score pauses the video
+  once, and starting it seeks/plays the video. The **Decouple video** toggle is gone.
+- **Pin fix.** The jump after pinning was real: `show_video` drove the video later in the
+  same frame with the media state read before the click, so the old offset pulled the frame
+  back. It now re-reads the state after the controls run, and pinning resets the follow
+  clock instead of pausing/seeking. While the score is not playing the follow loop does not
+  seek or pause the video at all.
+- **Tooltips.** The control row is below the picture, so its tooltips open outside the
+  native video instead of behind it; the volume slider in the floating window has one too.
+- **Tests.** `test_media_strip` 22 passed: the dock's position and hide/show, a paused pin
+  that neither pauses nor seeks the video, and a new `video_dock` snapshot (stable recording
+  path). The strip snapshot was regenerated after removing the video pin and looked at.
+  `gscore-app` lib 417 passed; clippy green. Open: the owner's live feel check.
+
+## 2026-12-06 — Video pane: float, splitter, ten-second jumps, stop at the end
+
+- The docked video can be undocked again with **Float the video**; the floating window has
+  **Dock the video** and returns it to the grid (showing the grid if it was hidden).
+- The split between the grid and the video is a vertical drag handle (resize cursor): drag
+  it to change the pane's width; the width is kept for the session.
+- The video controls now follow the score transport's order: back ten seconds, previous
+  frame, Play/Pause, next frame, forward ten seconds, Sync Video Here, the offset. Two new
+  `Back10`/`Forward10` icons draw the circular arrow with "10".
+- The picture is a centered 16:9 rectangle, so the native view fills exactly the rectangle
+  it is given instead of being letterboxed inside a differently shaped one.
+- When the song reaches its end and stops, `poll_song_end` now pauses the video too (via
+  `recouple_video`); it no longer plays on alone.
+- The sync strip's waveform zoom now reads minus, Fit, plus from left to right; the
+  right-to-left layout had mirrored it. Its snapshot was regenerated and looked at.
+- `test_media_strip` 22 passed, including float/dock and a splitter drag; the `video_dock`
+  snapshot was regenerated and looked at. App lib 417 passed; clippy green.
+
+
+## 2026-12-06 — Short names for the sync controls
+
+- The playback setting is now **Return on Stop** in the Settings window and the transport
+  bar (tooltips keep the long explanation). The strip's link toggle is **Coupled** /
+  **Decoupled** and the alternative mode is **Sync mode**; the waveform line is the **Audio
+  cursor**. The docs use the same names, so they can be mentioned without the whole tooltip.
+- Behaviour unchanged and clarified: the audio cursor in Sync mode follows the playback
+  cursor. With Return on Stop on, Stop returns it to where playback started; off, it stays
+  at the stop. Space pauses in place. (The earlier attempt to reset it to the score cursor
+  was wrong and is removed.)
+- Fixed: in Sync mode (decoupled), the score cursor still glided along the beat because
+  the page's `flowing_cursor` animation ignored the decoupling. The glide now stays off
+  while Sync mode is active; the score cursor only moves when the user clicks the score or
+  the grid, not with the audio.
+- In Sync mode nothing in the score follows the audio now: the page's cursor glide,
+  selection hiding, page turning/scroll, string box, and the grid's playing-measure
+  highlight and click-to-seek all check the decoupling. Only the audio cursor in the
+  waveform (and the master row's position) moves.
+
+## 2026-12-06 — Sync mode: Stop resets the audio cursor to the play start
+
+- In Sync mode the audio cursor now follows Return on Stop properly. A fresh Play records
+  where it starts (`sync_start_micros`); a waveform click or arrow while playing moves that
+  start. Stop (or Stop after Pause) puts the audio cursor back there when Return on Stop is
+  on; off, it stays at the stop. Stop while already stopped does not move it.
+- Adding a sync point while stopped leaves the audio cursor where it is; the marker only
+  changes the score-to-recording map for the next playback.
+- Restored main's Return on Stop exactly: with it on, Space stops too (it does not pause),
+  and Stop/Space puts the score cursor back where playback started. Sync mode's audio
+  cursor uses the same rule: a fresh Play records the start, a click or arrow while playing
+  moves it, and Stop returns it. The settings and transport tooltips are short again (no
+  Space or Sync-mode explanations).
+
+## 2026-12-06 — Tooltip review: top bar and sync strip
+
+- Went through every tooltip in the toolbar and the sync strip with the maintainer and cut
+  the ones that explained the obvious: New song, Open a file…, Save, Edit palette, Song
+  grid, Track panel, Score view: <choice>, Tuner, Fretboard/Keyboard/Drum map, Metronome,
+  Count-in, Count-in options, Loop, Time, Measure, Bar fill, Tempo, Speed trainer,
+  Playback speed, Speed steps; sync strip: Enable audio, Unlink audio, Volume, Hear the
+  audio/video/score, Link a YouTube video, Show video, Zoom in, Fit, Audio cursor, Clear
+  sync points, Listening….
+- A greyed-out control now shows the same tooltip as when enabled, with the reason
+  appended on a second line; no control replaces its tooltip when disabled.
+- The Coupled/Decoupled tooltip is the maintainer's wording, verbatim: "Audio-only
+  playback: Decouple audio from score playback to search the audio on its own and add sync
+  points; the score waits in the meanwhile".
+
+## 2026-12-06 — Video pane always fits its window
+
+- The floating Video window's picture never grows past the room its control row leaves, so
+  a window shrunk to its smallest size keeps the row (frame steps, Play, Sync Video Here,
+  Float, volume, mute) visible instead of letting the picture cover it. The window's
+  minimum and default sizes now count the title bar and frame, so the first picture is the
+  intended 16:9 size and the smallest is exactly `MIN_SIZE` above the row.
+- The docked pane's picture likewise declines to zero height rather than pushing the row
+  out of a short pane. Unit test: `the_picture_never_takes_the_room_of_the_controls`.
+
+## 2026-12-06 — Sync mode's transport navigates the audio
+
+- In Sync mode (Decoupled) the player's navigation now drives the audio cursor: Top of
+  score seeks the recording's start, End of the score its end, and Previous/Next bar (the
+  toolbar buttons and the measure keys) move one played bar back or on where the sync
+  points place the bars. Before the first bar Previous goes to the recording's start; past
+  the last, Next goes to its end. The score cursor stays where the user left it, as with a
+  click on the waveform (`seek_audio_bars` in `media_strip.rs`).
+- Seeks made while playing remain the place Return on Stop comes back to.
+- Test: `in_sync_mode_the_transport_moves_the_audio_not_the_score` (Top/End, two bars on, one
+  back, and the score cursor unchanged).
+
+## 2026-12-06 — The floating Video window shrinks; tooltips stay above the video
+
+- The floating Video window's body is laid out bottom-up: the control rows take their real
+  height first and the picture takes exactly the room left. Before, the picture was sized
+  from the room measured *before* the rows, so the content was always a row taller than the
+  window: the window could not shrink, and the picture covered the icons and the border.
+  The docked pane keeps the same clamp (`window_picture_size`).
+- A tooltip that would disappear behind the native video (egui draws it in the GL area, and
+  the WebKit view / webview lies over that area) now makes the native view step aside while
+  it overlaps the picture, so the tooltip is readable over the black picture. Menus and
+  dialogs still go through `video_covered`.
+- Tests: `the_picture_never_takes_the_room_of_the_controls` (pure),
+  `a_tooltip_over_the_picture_hides_the_native_view`, and
+  `the_floating_video_window_keeps_its_controls_inside_when_shrunk`, which floats the
+  window, drags its bottom-right corner inward, and checks the picture shrank, ends above
+  the control row and stays inside the window (it fails against the previous layout).
+  `test_media_strip` 24 passed.

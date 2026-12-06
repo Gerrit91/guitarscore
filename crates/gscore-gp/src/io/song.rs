@@ -206,6 +206,35 @@ impl Song {
             None => gpx::write_gpx_bytes(self),
         }
     }
+    /// Write this song as GPIF XML: the `Content/score.gpif` text of a Guitar Pro 7+ file,
+    /// without its zip container or the extra files beside it. Used by share links.
+    pub fn write_gpif(&self) -> GpResult<String> {
+        match self.with_grace_beats() {
+            Some(song) => gpif_export::SongGpifExportOps::write_gpif_xml(&song),
+            None => gpif_export::SongGpifExportOps::write_gpif_xml(self),
+        }
+    }
+
+    /// Read GPIF XML on its own (the `Content/score.gpif` text of a Guitar Pro 7+ file).
+    /// The version in the document decides what the song reports.
+    pub fn read_gpif_xml(&mut self, xml: &str) -> GpResult<()> {
+        let gpif: gpif::Gpif = quick_xml::de::from_str(xml).map_err(|error| error.to_string())?;
+        self.version = match gpif.version.as_deref().map(parse_gpif_version) {
+            Some(number) => Version {
+                data: gpif.version.clone().unwrap_or_default(),
+                number,
+                clipboard: false,
+            },
+            None => Version {
+                data: String::from("7.0"),
+                number: (7, 0, 0),
+                clipboard: false,
+            },
+        };
+        self.read_gpif(&gpif);
+        Ok(())
+    }
+
     /// Write this song as a Guitar Pro 7+ (.gp) binary.
     ///
     /// GuitarScore: attached grace notes are written as GPIF grace beats.
@@ -290,6 +319,8 @@ impl Song {
                 index
             };
             track.channel_index = index;
+            // Channels count within a port: the 16th track on goes to the next port.
+            track.port = u8::try_from(index / 16).unwrap_or(0);
             if let Some(channel) = self.channels.get_mut(index) {
                 if track.percussion_track {
                     channel.instrument = 0;

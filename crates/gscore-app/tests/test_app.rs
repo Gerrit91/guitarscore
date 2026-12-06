@@ -279,6 +279,9 @@ fn the_grid_header_stays_while_the_tracks_scroll() {
     // A short panel, so the six tracks of the song do not fit.
     let settings = Settings {
         grid_height_chosen: Some(150.0),
+        // The height was dragged for this song's six tracks; a song with another count
+        // would open at its fitting height.
+        grid_height_tracks: Some(6),
         ..Settings::default()
     };
     let mut harness = Harness::builder()
@@ -643,23 +646,45 @@ fn files_that_cannot_be_opened_give_a_notice_not_a_crash() {
         let notice = harness.state().notice().expect("a notice");
         assert!(notice.contains(expected), "{notice}");
         assert!(harness.state().document().is_none());
-        harness.get_by_label("Dismiss");
+        assert!(
+            harness.state().messages_open(),
+            "an error opens the messages"
+        );
+        harness.get_by_label("Close Notifications");
     }
 }
 
 #[test]
-fn a_notice_also_shows_in_the_status_bar_beside_the_spinner() {
-    let mut harness = app_with(None);
+fn an_error_opens_the_messages_under_the_bell_and_stays_there() {
+    let mut harness = app_with(Some(testdata("basic/note_lengths.gp")));
+    harness
+        .state_mut()
+        .set_notice("Not saved: the folder is read-only");
+    harness.run();
     harness.state_mut().set_notice("Something went wrong");
     harness.run();
-    // The notice bar at the top and the status bar at the bottom both carry it.
-    assert!(
+    assert!(harness.state().messages_open());
+    harness.get_by_label_contains("Something went wrong");
+    harness.snapshot("messages");
+    harness.get_by_label("Close Notifications").click();
+    harness.run();
+    assert!(!harness.state().messages_open());
+    assert_eq!(
         harness
             .query_all_by_label_contains("Something went wrong")
-            .count()
-            >= 2
+            .count(),
+        0,
+        "closed, the message is out of the way"
     );
-    harness.get_by_label("Dismiss");
+    // The bell opens the list again; the message is still there.
+    harness.get_by_label("Notifications").click();
+    harness.run();
+    harness.get_by_label_contains("Something went wrong");
+    // Cleared, the window keeps its size and its footer, the buttons greyed out.
+    harness.get_by_label("Clear all").click();
+    harness.run();
+    harness.get_by_label("No notifications");
+    harness.snapshot("messages_empty");
 }
 
 #[test]
@@ -696,6 +721,20 @@ fn escape_closes_the_shared_windows() {
     assert!(
         harness.query_by_label("GuitarScore icon").is_none(),
         "Escape closes About"
+    );
+
+    // The application log
+    harness.get_by_label("Help").click();
+    harness.run();
+    harness.get_by_label("Show app logs…").click();
+    harness.run();
+    harness.get_by_label("Refresh");
+    harness.get_by_label("Close Application log");
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    assert!(
+        harness.query_by_label("Refresh").is_none(),
+        "Escape closes the application log"
     );
 
     // Settings
@@ -1658,9 +1697,8 @@ fn stop_goes_back_to_where_playback_started_when_asked() {
         gscore_play::PlayState::Stopped
     );
 
-    // Space while playing stops and goes back too.
+    // Space while playing stops and goes back too (Return on Stop is on here).
     harness.key_press(egui::Key::Space);
-    // One step, not `run`: once it plays, the meters keep the window repainting.
     harness.step();
     assert!(step_until(&mut harness, 10, |app| app.playback().state()
         == gscore_play::PlayState::Playing));
@@ -1677,9 +1715,9 @@ fn stop_goes_back_to_where_playback_started_when_asked() {
         harness.step();
         assert_eq!(measure(harness.state()), 1);
     }
-    assert_ne!(
+    assert_eq!(
         harness.state().playback().state(),
-        gscore_play::PlayState::Playing
+        gscore_play::PlayState::Stopped
     );
 }
 
@@ -2236,10 +2274,10 @@ fn a_long_recent_list_scrolls_in_its_own_pane() {
 fn the_player_bar_switches_going_back_to_the_start_on_stop() {
     let mut harness = wide_app_with(Some(testdata("basic/note_lengths.gp")));
     let back = harness.state().settings().return_on_stop;
-    harness.get_by_label("Back to start on stop").click();
+    harness.get_by_label("Return on Stop").click();
     harness.run();
     assert_eq!(harness.state().settings().return_on_stop, !back);
-    harness.get_by_label("Back to start on stop").click();
+    harness.get_by_label("Return on Stop").click();
     harness.run();
     assert_eq!(harness.state().settings().return_on_stop, back);
 }
@@ -4297,12 +4335,12 @@ fn every_change_in_a_bus_window_is_its_own_undo_step_and_a_drag_is_one() {
         harness.hover_at(from);
         harness.drag_at(from);
         harness.run();
-        // The knob turns with a sideways drag.
+        // The knob turns with an upward drag.
         for step in 1..=4 {
-            harness.hover_at(from + egui::vec2(8.0 * step as f32, 0.0));
+            harness.hover_at(from + egui::vec2(0.0, -8.0 * step as f32));
             harness.run();
         }
-        harness.drop_at(from + egui::vec2(32.0, 0.0));
+        harness.drop_at(from + egui::vec2(0.0, -32.0));
         harness.run();
     };
     let size = |harness: &Harness<'_, GuitarScoreApp>| harness.state().playback().reverb_bus();
@@ -4562,17 +4600,17 @@ fn the_mixer_sets_reverb_and_chorus_with_one_undo_per_drag() {
     harness.get_by_label("Pan Master");
     assert!(harness.query_by_label("Reverb Master").is_none());
 
-    // Dragging right turns the send up (half a step per point), as one undo step.
+    // Dragging up turns the send up (half a step per point), as one undo step.
     let depth = harness.state().document().unwrap().editor().undo_depth();
     let start = harness.get_by_label("Reverb Steel Guitar").rect().center();
     harness.hover_at(start);
     harness.drag_at(start);
     harness.run();
     for step in 1..=4 {
-        harness.hover_at(start + egui::vec2(10.0 * step as f32, 0.0));
+        harness.hover_at(start + egui::vec2(0.0, -10.0 * step as f32));
         harness.run();
     }
-    harness.drop_at(start + egui::vec2(40.0, 0.0));
+    harness.drop_at(start + egui::vec2(0.0, -40.0));
     harness.run();
     let (reverb, chorus) = sends(&harness);
     assert!(reverb >= 15, "reverb {reverb}");
@@ -4591,9 +4629,9 @@ fn the_mixer_sets_reverb_and_chorus_with_one_undo_per_drag() {
 fn dismissing_an_open_error_shows_the_empty_workspace() {
     let mut harness = app_with(Some(testdata("basic/README.md")));
     assert!(harness.state().notice().is_some());
-    harness.get_by_label("Dismiss").click();
+    harness.get_by_label("Close Notifications").click();
     settle(&mut harness);
-    assert_eq!(harness.state().notice(), None);
+    assert!(!harness.state().messages_open());
     harness.get_by_label("Open a song");
 }
 
@@ -4747,17 +4785,17 @@ fn a_songs_mixer_state_travels_in_its_notes() {
     harness.run();
     harness.get_by_label("Mixer view").click();
     harness.run();
-    // A send into the compressor bus on the first track: the knob drags sideways.
+    // A send into the compressor bus on the first track: the knob drags upwards.
     let knob = harness.get_by_label("Comp Clean Guitar").rect().center();
     harness.hover_at(knob);
     harness.run();
     harness.drag_at(knob);
     harness.run();
     for step in 1..=10 {
-        harness.hover_at(knob + egui::vec2(6.0 * step as f32, 0.0));
+        harness.hover_at(knob + egui::vec2(0.0, -6.0 * step as f32));
         harness.run();
     }
-    harness.drop_at(knob + egui::vec2(60.0, 0.0));
+    harness.drop_at(knob + egui::vec2(0.0, -60.0));
     harness.run();
     let send = harness
         .state()
@@ -4987,10 +5025,10 @@ fn the_kits_room_window_edits_the_room_and_the_default_brings_it_back() {
     harness.drag_at(from);
     harness.run();
     for step in 1..=4 {
-        harness.hover_at(from + egui::vec2(8.0 * step as f32, 0.0));
+        harness.hover_at(from + egui::vec2(0.0, -8.0 * step as f32));
         harness.run();
     }
-    harness.drop_at(from + egui::vec2(32.0, 0.0));
+    harness.drop_at(from + egui::vec2(0.0, -32.0));
     harness.run();
     let edited = song_room(&harness).expect("the song keeps the kit's room");
     assert!(

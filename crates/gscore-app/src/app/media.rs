@@ -1,4 +1,4 @@
-//! The song's linked recording or video (M27): its typed state, read from and written to
+//! The song's linked recording and video (M27): its typed state, read from and written to
 //! the opaque media payload the model keeps (`Song::media_state`), and handed to playback
 //! as sync points.
 //!
@@ -6,6 +6,11 @@
 //! take their defaults, and out-of-range values are clamped or dropped, so a hand-edited
 //! or newer block never stops a song from opening. A payload that does not parse at all
 //! means no linked media.
+//!
+//! A song is synced to a recording (a local file or a Guitar Pro 8 file's own backing
+//! track). A YouTube video is an optional layer over that sync: its time is the recording's
+//! time plus one offset, set by pinning one moment. The video's sound is an option too: a
+//! share link carries the video but not the recording, and its recipient hears the video.
 
 // The browser build has no media playback (M27 is desktop only): a song keeps its media
 // state as the opaque string it is saved as, so the helpers below are never called there.
@@ -23,7 +28,7 @@ const MAX_PATH_BYTES: usize = 4096;
 /// A YouTube video id's length.
 const YOUTUBE_ID_LENGTH: usize = 11;
 
-/// Where the linked media comes from. A local source keeps its path and name, never the
+/// Where the recording comes from. A local source keeps its path and name, never the
 /// recording's bytes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -37,13 +42,6 @@ pub(crate) enum MediaSource {
         #[serde(default)]
         name: String,
     },
-    /// A YouTube video, played by the official embedded player (media only: the tab's own
-    /// tracks are muted while it plays).
-    #[serde(rename = "youtube")]
-    YouTube {
-        /// The video's id (11 characters of `A-Z a-z 0-9 - _`).
-        video: String,
-    },
     /// The backing track a Guitar Pro 8 file embeds (`media_gp8`): its own GP8 sync points
     /// are written back from ours on Save.
     Embedded {
@@ -55,16 +53,13 @@ pub(crate) enum MediaSource {
 
 impl MediaSource {
     /// The source with an over-long path or name cut, or `None` if it cannot be used (a
-    /// malformed video id, a local file without path and name).
+    /// local file without path and name).
     fn sanitized(self) -> Option<Self> {
         match self {
             MediaSource::Local { path, name } => {
                 let path = truncated(path, MAX_PATH_BYTES);
                 let name = truncated(name, MAX_PATH_BYTES);
                 (!path.is_empty() || !name.is_empty()).then_some(MediaSource::Local { path, name })
-            }
-            MediaSource::YouTube { video } => {
-                youtube_id(&video).then_some(MediaSource::YouTube { video })
             }
             MediaSource::Embedded { name } => Some(MediaSource::Embedded {
                 name: truncated(name, MAX_PATH_BYTES),
@@ -73,7 +68,81 @@ impl MediaSource {
     }
 }
 
-/// One sync point: a beat of the score pinned to a time in the media.
+/// A YouTube video played beside the recording, with the one offset that puts it in time:
+/// the video's time is the recording's time plus this.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct VideoLink {
+    /// The video's id (11 characters of `A-Z a-z 0-9 - _`).
+    pub video: String,
+    /// Where the video's time is relative to the recording's, in microseconds: positive
+    /// when the video starts after the recording does, negative when it starts before.
+    #[serde(default, skip_serializing_if = "is_zero_i64")]
+    pub offset_micros: i64,
+}
+
+impl VideoLink {
+    /// The link with an over-long or malformed id dropped and its offset inside the media
+    /// limit.
+    fn sanitized(self) -> Option<Self> {
+        let limit = i64::try_from(MAX_MEDIA_MICROS).unwrap_or(i64::MAX);
+        let offset_micros = self.offset_micros.clamp(-limit, limit);
+        youtube_id(&self.video).then_some(VideoLink {
+            video: self.video,
+            offset_micros,
+        })
+    }
+}
+
+/// What is heard while media is linked: the recording, the video, or the song's own tracks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum AudioSource {
+    /// The video if one is linked, else the recording if one is available, else the song.
+    #[default]
+    Auto,
+    /// The local or embedded recording (the video is silent).
+    Recording,
+    /// The recording and the song's own tracks together (the video is silent).
+    Both,
+    /// The YouTube video (the recording and the song are silent).
+    Video,
+    /// The video and the song's own tracks together (the recording is silent).
+    VideoSong,
+    /// The song's synthesized tracks (the recording and the video are silent).
+    Song,
+    /// Nothing: neither the media nor the song's tracks are heard.
+    Silent,
+}
+
+impl AudioSource {
+    fn is_auto(&self) -> bool {
+        *self == AudioSource::Auto
+    }
+}
+
+/// The three source toggles in the strip: the recording, the video, and the song.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SourceToggle {
+    Recording,
+    Video,
+    Song,
+}
+
+/// What [`MediaState::heard`] actually resolves to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Heard {
+    Recording,
+    /// The recording and the song's own tracks together.
+    Both,
+    Video,
+    /// The video and the song's own tracks together.
+    VideoSong,
+    Song,
+    /// Nothing is heard.
+    Silent,
+}
+
+/// One sync point: a beat of the score pinned to a time in the recording.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct MediaPoint {
     /// The measure, zero-based (shown one-based).
@@ -84,7 +153,7 @@ pub(crate) struct MediaPoint {
     /// Which played pass of the measure, zero for its first.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub occurrence: usize,
-    /// The time in the media, in microseconds; negative when the bar starts before the
+    /// The time in the recording, in microseconds; negative when the bar starts before the
     /// recording does (a pickup bar's rests, not recorded).
     pub media_micros: i64,
     /// Placed by the automatic sync (not by hand): a new automatic sync may move it, while
@@ -107,19 +176,28 @@ impl MediaPoint {
     }
 }
 
-/// The song's linked media: where it comes from, how it is heard and how the score follows.
+/// The song's linked media: the recording it is synced to, an optional video layer, what is
+/// heard, and how the score follows.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(from = "RawMediaState")]
 pub(crate) struct MediaState {
-    /// The recording or video, if one is linked.
+    /// The recording, if one is linked.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source: Option<MediaSource>,
+    /// The YouTube video played beside the recording, if one is linked.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub video: Option<VideoLink>,
+    /// What is heard while the media is linked.
+    #[serde(skip_serializing_if = "AudioSource::is_auto")]
+    pub hear: AudioSource,
     /// Playback follows the media; off, the score plays at its own tempo.
     pub enabled: bool,
-    /// The recording is not heard (the score still follows it).
-    pub muted: bool,
-    /// The recording's level, 0 to 1.
+    /// The recording's (or video's) level, 0 to 1.
     pub volume: f32,
+    /// The recording and the video are silent (the song's own tracks are unaffected); the
+    /// level stays where it is, so unmuting restores it.
+    #[serde(rename = "mute", default, skip_serializing_if = "is_false")]
+    pub muted: bool,
     /// The band kept to a click: Sync Automatically spaces the bars between those placed
     /// by hand by the written tempo, instead of where the music puts them.
     #[serde(skip_serializing_if = "is_false")]
@@ -128,17 +206,120 @@ pub(crate) struct MediaState {
     pub points: Vec<MediaPoint>,
 }
 
-impl Default for MediaState {
+/// The payload as it is read, including the old `muted` flag; [`MediaState`] is built from
+/// it so both forms are understood.
+#[derive(Debug, Deserialize)]
+#[serde(default)]
+struct RawMediaState {
+    source: Option<MediaSource>,
+    video: Option<VideoLink>,
+    hear: Option<AudioSource>,
+    /// The old "hear the song" switch (`muted` in old payloads).
+    muted: Option<bool>,
+    /// The recording and video are silent, the level kept for unmuting.
+    #[serde(default)]
+    mute: bool,
+    enabled: bool,
+    volume: f32,
+    steady: bool,
+    points: Vec<MediaPoint>,
+}
+
+impl Default for RawMediaState {
     fn default() -> Self {
-        MediaState {
+        RawMediaState {
             source: None,
+            video: None,
+            hear: None,
+            muted: None,
+            mute: false,
             enabled: true,
-            muted: false,
             volume: 1.0,
             steady: false,
             points: Vec::new(),
         }
     }
+}
+
+impl From<RawMediaState> for MediaState {
+    fn from(raw: RawMediaState) -> Self {
+        // The old switch: `muted` meant "hear the song's tracks".
+        let hear = raw.hear.unwrap_or(if raw.muted == Some(true) {
+            AudioSource::Song
+        } else {
+            AudioSource::Auto
+        });
+        MediaState {
+            source: raw.source,
+            video: raw.video,
+            hear,
+            enabled: raw.enabled,
+            volume: raw.volume,
+            muted: raw.mute,
+            steady: raw.steady,
+            points: raw.points,
+        }
+    }
+}
+
+impl Default for MediaState {
+    fn default() -> Self {
+        MediaState {
+            source: None,
+            video: None,
+            hear: AudioSource::Auto,
+            enabled: true,
+            volume: 1.0,
+            muted: false,
+            steady: false,
+            points: Vec::new(),
+        }
+    }
+}
+
+/// The media state a share link carries, of `json` as the song keeps it: the video, its
+/// offset and what is heard go along with the sync points; a local recording (its path may
+/// name the sender's folders) or an embedded backing track (the link holds no audio) does
+/// not. A link therefore carries the YouTube video and the sync, so a recipient can hear the
+/// video without owning the recording the points were made against.
+pub(crate) fn shareable(json: Option<String>) -> Option<String> {
+    let state = MediaState::from_json(json.as_deref()?)?;
+    if state.video.is_none() && state.points.is_empty() {
+        return None;
+    }
+    let hear = if state.source.is_some()
+        && matches!(state.hear, AudioSource::Recording | AudioSource::Both)
+    {
+        // The recording does not travel; let the video be heard instead.
+        AudioSource::Auto
+    } else {
+        state.hear
+    };
+    Some(
+        MediaState {
+            source: None,
+            hear,
+            ..state
+        }
+        .to_json(),
+    )
+}
+
+/// Where in the video the recording's `recording_micros` lies, if it has reached the video;
+/// `None` while it is before the video's start (a negative offset).
+pub(crate) fn video_micros_at(recording_micros: i64, offset_micros: i64) -> Option<i64> {
+    let at = recording_micros.saturating_add(offset_micros);
+    let limit = i64::try_from(MAX_MEDIA_MICROS).unwrap_or(i64::MAX);
+    (at >= 0 && at <= limit).then_some(at)
+}
+
+/// The offset that puts the video's `video_micros` at the recording's `recording_micros`,
+/// inside the media limit.
+pub(crate) fn offset_for_pin(video_micros: i64, recording_micros: i64) -> i64 {
+    let limit = i64::try_from(MAX_MEDIA_MICROS).unwrap_or(i64::MAX);
+    video_micros
+        .saturating_sub(recording_micros)
+        .clamp(-limit, limit)
 }
 
 impl MediaState {
@@ -161,11 +342,12 @@ impl MediaState {
         serde_json::to_string(self).unwrap_or_else(|_| "{}".to_owned())
     }
 
-    /// The state with every value inside its bounds: the volume clamped, a broken source
-    /// dropped, points past the media limit dropped, the points sorted and at most
+    /// The state with every value inside its bounds: the volume clamped, a broken source or
+    /// video dropped, points past the media limit dropped, the points sorted and at most
     /// [`MAX_SYNC_POINTS`] of them.
     fn sanitized(mut self) -> Self {
         self.source = self.source.and_then(MediaSource::sanitized);
+        self.video = self.video.and_then(VideoLink::sanitized);
         self.volume = if self.volume.is_finite() {
             self.volume.clamp(0.0, 1.0)
         } else {
@@ -178,6 +360,107 @@ impl MediaState {
         self.points
             .sort_by_key(|point| (point.measure, point.occurrence, point.beat));
         self
+    }
+
+    /// What is heard: the explicit choice when its source exists, else the automatic one.
+    pub(crate) fn heard(&self) -> Heard {
+        let recording = self.source.is_some();
+        let video = self.video.is_some();
+        let automatic = if video {
+            Heard::Video
+        } else if recording {
+            Heard::Recording
+        } else {
+            Heard::Song
+        };
+        match self.hear {
+            AudioSource::Auto => automatic,
+            AudioSource::Recording if recording => Heard::Recording,
+            AudioSource::Both if recording => Heard::Both,
+            AudioSource::Video if video => Heard::Video,
+            AudioSource::VideoSong if video => Heard::VideoSong,
+            AudioSource::Song => Heard::Song,
+            AudioSource::Silent => Heard::Silent,
+            // The chosen source is not there: hear what is.
+            AudioSource::Recording
+            | AudioSource::Both
+            | AudioSource::Video
+            | AudioSource::VideoSong => automatic,
+        }
+    }
+
+    /// Whether the recording is heard (alone or with the song).
+    pub(crate) fn hears_recording(&self) -> bool {
+        matches!(self.heard(), Heard::Recording | Heard::Both)
+    }
+
+    /// Whether the video is heard (alone or with the song).
+    pub(crate) fn hears_video(&self) -> bool {
+        matches!(self.heard(), Heard::Video | Heard::VideoSong)
+    }
+
+    /// Whether the song's own tracks are heard (alone or with the media).
+    pub(crate) fn hears_song(&self) -> bool {
+        matches!(self.heard(), Heard::Song | Heard::Both | Heard::VideoSong)
+    }
+
+    /// The state after clicking one of the three source toggles: recording and video
+    /// replace each other, the song is heard with either (or alone), and clicking the only
+    /// source that is heard leaves nothing heard.
+    pub(crate) fn toggling(&self, toggle: SourceToggle) -> Self {
+        let recording = self.hears_recording();
+        let video = self.hears_video();
+        let song = self.hears_song();
+        let hear = match toggle {
+            SourceToggle::Recording if recording => {
+                if song {
+                    AudioSource::Song
+                } else {
+                    AudioSource::Silent
+                }
+            }
+            SourceToggle::Recording if video => {
+                if song {
+                    AudioSource::Both
+                } else {
+                    AudioSource::Recording
+                }
+            }
+            SourceToggle::Recording if song => AudioSource::Both,
+            SourceToggle::Recording => AudioSource::Recording,
+            SourceToggle::Video if video => {
+                if song {
+                    AudioSource::Song
+                } else {
+                    AudioSource::Silent
+                }
+            }
+            SourceToggle::Video if recording => {
+                if song {
+                    AudioSource::VideoSong
+                } else {
+                    AudioSource::Video
+                }
+            }
+            SourceToggle::Video if song => AudioSource::VideoSong,
+            SourceToggle::Video => AudioSource::Video,
+            SourceToggle::Song if song => {
+                if video {
+                    AudioSource::Video
+                } else if recording {
+                    AudioSource::Recording
+                } else {
+                    AudioSource::Silent
+                }
+            }
+            SourceToggle::Song if video => AudioSource::VideoSong,
+            SourceToggle::Song if recording => AudioSource::Both,
+            SourceToggle::Song => AudioSource::Song,
+        };
+        MediaState {
+            hear,
+            ..self.clone()
+        }
     }
 
     /// The sync points playback follows, on the piece's clock (see [`MediaState::lead`]):
@@ -230,6 +513,10 @@ fn is_zero(value: &usize) -> bool {
     *value == 0
 }
 
+fn is_zero_i64(value: &i64) -> bool {
+    *value == 0
+}
+
 #[expect(
     clippy::trivially_copy_pass_by_ref,
     reason = "serde's skip_serializing_if"
@@ -242,6 +529,23 @@ fn is_false(value: &bool) -> bool {
 mod tests {
     use super::*;
 
+    /// A song as Save and Share Link write it: `media` in the app's state block of its
+    /// notes.
+    fn shared_song(media: Option<String>) -> Song {
+        use super::super::song_state::{SongState, encode};
+        let song =
+            gscore_model::testing::song(&[gscore_model::testing::GUITAR_6], 4).expect("a song");
+        let state = SongState::new(Vec::new(), Default::default(), Vec::new(), shareable(media));
+        song.with_notes(encode(None, state.as_ref()))
+    }
+
+    /// The song a share link opens as (decoded and its state block applied, as Open does).
+    fn through_a_link(song: &Song) -> Song {
+        let payload = gscore_io::share_bytes(song).expect("shared");
+        let read = gscore_io::import_shared_bytes(&payload).expect("read").song;
+        super::super::files::as_written(read)
+    }
+
     fn point(measure: usize, beat: usize, media_micros: i64) -> MediaPoint {
         MediaPoint {
             measure,
@@ -249,6 +553,206 @@ mod tests {
             occurrence: 0,
             media_micros,
             auto: false,
+        }
+    }
+
+    fn video(offset_micros: i64) -> VideoLink {
+        VideoLink {
+            video: "aB3_dE5-gH7".to_owned(),
+            offset_micros,
+        }
+    }
+
+    #[test]
+    fn a_share_link_keeps_the_video_and_points_but_never_the_recording() {
+        let state = MediaState {
+            source: Some(MediaSource::Local {
+                path: "/home/someone/Music/take.wav".to_owned(),
+                name: "take.wav".to_owned(),
+            }),
+            video: Some(video(-1_500_000)),
+            hear: AudioSource::Recording,
+            points: vec![point(0, 0, 1_500_000), point(2, 0, 5_000_000)],
+            ..MediaState::default()
+        };
+        let opened = through_a_link(&shared_song(Some(state.to_json())));
+        let shared = MediaState::of_song(&opened).expect("media travels");
+        // The recording does not travel; the video, its offset and the points do, and a
+        // recording-only choice falls back to the automatic one so the video is heard.
+        assert_eq!(shared.source, None);
+        assert_eq!(shared.video, Some(video(-1_500_000)));
+        assert_eq!(shared.points, state.points);
+        assert_eq!(shared.hear, AudioSource::Auto);
+        assert_eq!(shared.heard(), Heard::Video);
+        assert!(
+            !shared_song(Some(state.to_json()))
+                .notes()
+                .any(|notes| notes.contains("someone"))
+        );
+
+        // A recording with only sync points shares the points, and no media.
+        let points = MediaState {
+            source: Some(MediaSource::Embedded {
+                name: "backing.mp3".to_owned(),
+            }),
+            points: vec![point(0, 0, 1_500_000)],
+            ..MediaState::default()
+        };
+        let opened = through_a_link(&shared_song(Some(points.to_json())));
+        let shared = MediaState::of_song(&opened).expect("the points travel");
+        assert_eq!(shared.source, None);
+        assert_eq!(shared.video, None);
+        assert_eq!(shared.points, points.points);
+        assert_eq!(shared.heard(), Heard::Song);
+
+        // A recording without points or video has nothing to share.
+        let only_recording = MediaState {
+            source: Some(MediaSource::Local {
+                path: "/x/take.wav".to_owned(),
+                name: "take.wav".to_owned(),
+            }),
+            ..MediaState::default()
+        };
+        assert_eq!(shareable(Some(only_recording.to_json())), None);
+    }
+
+    #[test]
+    fn the_old_muted_flag_is_read_as_the_song() {
+        let song = MediaState::from_json(r#"{"muted":true,"source":{"kind":"local","path":"/x"}}"#)
+            .expect("a state");
+        assert_eq!(song.hear, AudioSource::Song);
+        assert_eq!(song.heard(), Heard::Song);
+        // The old key is not the new mute (which serializes as `mute`).
+        assert!(!song.muted);
+        let state = MediaState::from_json(r#"{"muted":false}"#).expect("a state");
+        assert_eq!(state.hear, AudioSource::Auto);
+        assert_eq!(state.heard(), Heard::Song);
+    }
+
+    #[test]
+    fn video_offsets_and_ids_are_kept_only_when_they_make_sense() {
+        let read = |json: &str| MediaState::from_json(json).and_then(|state| state.video);
+        assert_eq!(
+            read(
+                r#"{"source":{"kind":"local","path":"/x"},"video":{"video":"aB3_dE5-gH7","offset_micros":-1500000}}"#
+            ),
+            Some(video(-1_500_000))
+        );
+        // A malformed id drops the video; an over-long offset is clamped.
+        assert_eq!(
+            read(r#"{"video":{"video":"no<script>","offset_micros":1}}"#),
+            None
+        );
+        let far = read(&format!(
+            r#"{{"video":{{"video":"aB3_dE5-gH7","offset_micros":{}}}}}"#,
+            MAX_MEDIA_MICROS + 1
+        ))
+        .expect("a video");
+        assert_eq!(far.offset_micros, MAX_MEDIA_MICROS as i64);
+    }
+
+    #[test]
+    fn the_audio_source_resolves_the_video_recording_or_song() {
+        let recording = |hear, video| MediaState {
+            source: Some(MediaSource::Local {
+                path: "/x/take.wav".to_owned(),
+                name: "take.wav".to_owned(),
+            }),
+            video,
+            hear,
+            ..MediaState::default()
+        };
+        // Auto prefers the video, then the recording, then the song.
+        assert_eq!(
+            recording(AudioSource::Auto, Some(video(0))).heard(),
+            Heard::Video
+        );
+        assert_eq!(recording(AudioSource::Auto, None).heard(), Heard::Recording);
+        assert_eq!(MediaState::default().heard(), Heard::Song);
+        // Explicit choices are respected while their source exists.
+        assert_eq!(
+            recording(AudioSource::Recording, Some(video(0))).heard(),
+            Heard::Recording
+        );
+        assert_eq!(
+            recording(AudioSource::Both, Some(video(0))).heard(),
+            Heard::Both
+        );
+        assert_eq!(
+            recording(AudioSource::Video, Some(video(0))).heard(),
+            Heard::Video
+        );
+        assert_eq!(
+            recording(AudioSource::Song, Some(video(0))).heard(),
+            Heard::Song
+        );
+        // A missing choice falls back to what is there.
+        assert_eq!(
+            recording(AudioSource::Video, None).heard(),
+            Heard::Recording
+        );
+        assert_eq!(
+            recording(AudioSource::Recording, Some(video(0)))
+                .with_no_source()
+                .heard(),
+            Heard::Video
+        );
+        assert_eq!(
+            recording(AudioSource::Both, Some(video(0)))
+                .with_no_source()
+                .heard(),
+            Heard::Video
+        );
+    }
+
+    #[test]
+    fn the_three_source_toggles_alternate_and_add_the_song() {
+        let linked = MediaState {
+            source: Some(MediaSource::Local {
+                path: "/x/take.wav".to_owned(),
+                name: "take.wav".to_owned(),
+            }),
+            video: Some(video(0)),
+            ..MediaState::default()
+        };
+        // Auto hears the video (it is preferred over the recording).
+        assert_eq!(linked.heard(), Heard::Video);
+        // The recording replaces the video, and the other way round.
+        let recording = linked.toggling(SourceToggle::Recording);
+        assert_eq!(recording.heard(), Heard::Recording);
+        let video_only = recording.toggling(SourceToggle::Video);
+        assert_eq!(video_only.heard(), Heard::Video);
+        // The song adds to either; clicking that source off again leaves the song.
+        let with_song = video_only.toggling(SourceToggle::Song);
+        assert_eq!(with_song.heard(), Heard::VideoSong);
+        assert_eq!(with_song.toggling(SourceToggle::Video).heard(), Heard::Song);
+        // Recording and song together, from the video-and-song state.
+        let both = with_song.toggling(SourceToggle::Recording);
+        assert_eq!(both.heard(), Heard::Both);
+        assert_eq!(both.toggling(SourceToggle::Song).heard(), Heard::Recording);
+        // Clicking the only heard source off leaves nothing heard.
+        let off = recording.toggling(SourceToggle::Recording);
+        assert_eq!(off.hear, AudioSource::Silent);
+        assert_eq!(off.heard(), Heard::Silent);
+        // Both new choices read back from the song.
+        assert_eq!(
+            MediaState::from_json(r#"{"hear":"video_song"}"#).map(|state| state.hear),
+            Some(AudioSource::VideoSong)
+        );
+        assert_eq!(
+            MediaState::from_json(r#"{"hear":"silent"}"#).map(|state| state.hear),
+            Some(AudioSource::Silent)
+        );
+    }
+
+    /// The same state with its recording removed (as a share link leaves it).
+    trait WithoutSource {
+        fn with_no_source(self) -> Self;
+    }
+    impl WithoutSource for MediaState {
+        fn with_no_source(mut self) -> Self {
+            self.source = None;
+            self
         }
     }
 
@@ -279,9 +783,11 @@ mod tests {
                 path: "/music/take 1.ogg".to_owned(),
                 name: "take 1.ogg".to_owned(),
             }),
+            video: Some(video(2_500_000)),
+            hear: AudioSource::Video,
             enabled: true,
-            muted: true,
             volume: 0.5,
+            muted: true,
             steady: true,
             points: vec![
                 point(0, 0, 1_500_000),
@@ -293,16 +799,6 @@ mod tests {
             ],
         };
         assert_eq!(MediaState::from_json(&state.to_json()), Some(state));
-
-        let video = MediaState {
-            source: Some(MediaSource::YouTube {
-                video: "dQw4w9WgXcQ".to_owned(),
-            }),
-            ..MediaState::default()
-        };
-        let json = video.to_json();
-        assert!(json.contains(r#""kind":"youtube""#), "{json}");
-        assert_eq!(MediaState::from_json(&json), Some(video));
     }
 
     #[test]
@@ -312,6 +808,7 @@ mod tests {
                 .expect("a state");
         assert!(state.enabled);
         assert_eq!(state.volume, 1.0);
+        assert_eq!(state.hear, AudioSource::Auto);
         assert_eq!(state.points, vec![point(2, 0, 5)]);
         assert_eq!(MediaState::from_json("not json"), None);
         assert_eq!(MediaState::from_json(r#"{"source":"recording.wav"}"#), None);
@@ -320,13 +817,13 @@ mod tests {
     #[test]
     fn out_of_range_values_are_clamped_or_dropped() {
         let json = format!(
-            r#"{{"source":{{"kind":"youtube","video":"no<script>"}},"volume":7.5,
+            r#"{{"video":{{"video":"no<script>"}},"volume":7.5,
                 "points":[{{"measure":4,"media_micros":2}},{{"measure":1,"media_micros":{}}},
                           {{"measure":0,"beat":3,"media_micros":1}}]}}"#,
             MAX_MEDIA_MICROS + 1
         );
         let state = MediaState::from_json(&json).expect("a state");
-        assert_eq!(state.source, None);
+        assert_eq!(state.video, None);
         assert_eq!(state.volume, 1.0);
         assert_eq!(state.points, vec![point(0, 3, 1), point(4, 0, 2)]);
 
@@ -365,6 +862,19 @@ mod tests {
     }
 
     #[test]
+    fn the_video_time_is_the_recording_time_plus_one_offset() {
+        // The recording starts 1.5 s into the video.
+        assert_eq!(video_micros_at(0, 1_500_000), Some(1_500_000));
+        assert_eq!(video_micros_at(2_000_000, 1_500_000), Some(3_500_000));
+        // The video starts before the recording: it waits at its start.
+        assert_eq!(video_micros_at(0, -1_500_000), None);
+        assert_eq!(video_micros_at(2_000_000, -1_500_000), Some(500_000));
+        // Pinning the current pair gives the offset back.
+        assert_eq!(offset_for_pin(3_500_000, 2_000_000), 1_500_000);
+        assert_eq!(offset_for_pin(500_000, 2_000_000), -1_500_000);
+    }
+
+    #[test]
     fn a_media_edit_and_its_undo_reach_playback() {
         use std::path::PathBuf;
 
@@ -394,6 +904,7 @@ mod tests {
                 path: "/music/take.wav".to_owned(),
                 name: "take.wav".to_owned(),
             }),
+            video: Some(video(0)),
             points: vec![point(0, 0, 500_000), point(1, 0, 2_500_000)],
             ..MediaState::default()
         };

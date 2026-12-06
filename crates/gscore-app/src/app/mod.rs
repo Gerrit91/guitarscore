@@ -36,22 +36,21 @@ mod grid;
 mod harmonic_diagram;
 mod harmonic_editor;
 mod history;
+mod host;
 mod icons;
 mod instrument;
 mod kit_room;
+mod logs;
 mod lyrics_editor;
 mod master_chain_window;
 mod media;
+pub(crate) use media::Heard;
 mod media_gp8;
-#[cfg(not(target_arch = "wasm32"))]
 mod media_marks;
-#[cfg(not(target_arch = "wasm32"))]
 mod media_recording;
-#[cfg(not(target_arch = "wasm32"))]
 mod media_strip;
-#[cfg(target_arch = "wasm32")]
-#[path = "media_strip_web.rs"]
-mod media_strip;
+mod media_video;
+mod messages;
 mod metronome;
 #[cfg(not(target_arch = "wasm32"))]
 mod midi_input;
@@ -65,6 +64,12 @@ mod paste;
 mod plugin_list;
 mod plugin_view;
 mod practice;
+mod share_dialog;
+pub mod video_page;
+mod video_placement;
+mod video_player;
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+mod webview_video;
 pub use practice::PracticeChoice;
 mod recent;
 mod recovery;
@@ -122,8 +127,12 @@ use crate::tasks::Tasks;
 use tab::Tab;
 
 pub(crate) use files::Then;
+pub use host::DesktopHost;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use song_loudness::{Loudness, gain_for as loudness_gain_for};
+pub use video_player::{VideoPlayer, VideoStatus};
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+pub use webview_video::desktop_video_player;
 
 /// The GuitarScore application.
 #[derive(Debug)]
@@ -147,15 +156,15 @@ pub struct GuitarScoreApp {
     /// When the plugins with an open editor were last asked for their settings for the
     /// autosave (see [`Self::ask_plugin_states_for_autosave`]).
     plugin_states_asked: Option<crate::Instant>,
-    /// A message for the user (an error), shown in the notice bar and the status bar and
-    /// dismissed by itself after a while (or at once with its button).
+    /// A message for the user (an error or a warning), taken into the bell's messages
+    /// (`messages.rs`) as an alert at the next look; the list opens for it.
     notice: Option<String>,
+    /// The messages behind the toolbar's bell.
+    inbox: messages::Inbox,
+    /// A linked YouTube video's window and its link dialog.
+    video: media_video::VideoView,
     /// Page Up (-1) or Page Down (1) pressed: the score scrolls by one view next frame.
     page_scroll: Option<f32>,
-    /// The notice last shown, so a new one starts its own time.
-    notice_shown: Option<String>,
-    /// The egui time (seconds) when the current notice appeared.
-    notice_since: f64,
     /// A short confirmation (saved, ...) in the status bar.
     status: Option<String>,
     /// The theme applied to egui's own widgets, to apply a change once.
@@ -197,7 +206,7 @@ pub struct GuitarScoreApp {
     close_handled: Vec<tab::TabId>,
     /// Unsaved changes were dealt with: the window may close.
     may_close: bool,
-    /// The exit work ran (see [`Self::finish_exit`]).
+    /// The exit work ran (see [`Self::shutdown`]).
     exited: bool,
     /// The copies of unsaved songs handed to the page, for its crash screen.
     #[cfg(target_arch = "wasm32")]
@@ -221,6 +230,8 @@ pub struct GuitarScoreApp {
     score_views: Option<score_views_dialog::ScoreViewsDialog>,
     /// The new-song dialog, while it is open.
     new_song_dialog: Option<new_song::NewSongDialog>,
+    /// The Share Link window (a link made, or one to open).
+    share_dialog: Option<share_dialog::ShareDialog>,
     /// The "paste before or after" dialog, while it is open.
     paste_around: Option<paste::PasteAround>,
     /// The empty workspace's recent songs, search and preview.
@@ -233,6 +244,8 @@ pub struct GuitarScoreApp {
     settings_window: Option<settings_window::SettingsWindow>,
     /// The About window, while it is open.
     about: Option<about::AboutWindow>,
+    /// The application-log window, while it is open.
+    logs: Option<logs::LogsWindow>,
     /// The tuner window, while it is open.
     tuner: Option<tuner::TunerState>,
     /// The note tools (fretboard, keyboard, drum map): which are open, and where.
@@ -285,7 +298,6 @@ pub struct GuitarScoreApp {
     /// unchanged song is not handed over again every frame.
     sound_synced: Option<(tab::TabId, u64)>,
     /// The open song's linked recording as playback was given it (M27).
-    #[cfg(not(target_arch = "wasm32"))]
     recording: media_recording::RecordingLink,
     /// The browser's SoundFont state last written to the page (`loaded` or `error: …`).
     #[cfg(target_arch = "wasm32")]
@@ -298,6 +310,18 @@ pub struct GuitarScoreApp {
     /// Every open song's measured loudness, and the gain it plays with.
     #[cfg(not(target_arch = "wasm32"))]
     loudness: song_loudness::SongLoudness,
+}
+
+/// The remembered grid height applies only to the track count it was dragged for: a song
+/// with another count opens at its fitting height, so one song's tall grid does not make
+/// the next song's panel too large. A height without a track count (an old setting) is not
+/// used until the user drags a panel again.
+fn chosen_grid_height(
+    chosen: Option<f32>,
+    chosen_tracks: Option<usize>,
+    tracks: usize,
+) -> Option<f32> {
+    chosen.filter(|_| chosen_tracks == Some(tracks))
 }
 
 /// A side panel's width: the remembered one (or `default`), in 200..`room`, whatever a
@@ -351,7 +375,9 @@ fn one_side_panel(narrow: bool, shown: (bool, bool), seen: (bool, bool)) -> (boo
 #[derive(Debug, Clone, Copy, Default)]
 struct PanelSizes {
     grid: Option<f32>,
+    grid_tracks: Option<usize>,
     mixer: Option<f32>,
+    strip: Option<f32>,
     track_panel: Option<f32>,
     edit_panel: Option<f32>,
 }
@@ -419,7 +445,9 @@ impl GuitarScoreApp {
         let last_window = settings.window;
         let panel_sizes = PanelSizes {
             grid: settings.grid_height_chosen,
+            grid_tracks: settings.grid_height_tracks,
             mixer: settings.mixer_height_chosen,
+            strip: settings.sync_strip_height_chosen,
             track_panel: settings.track_panel_width,
             edit_panel: settings.edit_panel_width,
         };
@@ -438,8 +466,8 @@ impl GuitarScoreApp {
             plugin_states_asked: None,
             notice: None,
             page_scroll: None,
-            notice_shown: None,
-            notice_since: 0.0,
+            inbox: messages::Inbox::default(),
+            video: media_video::VideoView::default(),
             status: None,
             applied_theme: None,
             #[cfg(not(target_arch = "wasm32"))]
@@ -473,12 +501,14 @@ impl GuitarScoreApp {
             history: None,
             score_views: None,
             new_song_dialog: None,
+            share_dialog: None,
             paste_around: None,
             recent: recent::RecentFiles::default(),
             pending_opens: VecDeque::new(),
             startup_active: None,
             settings_window: None,
             about: None,
+            logs: None,
             tuner: None,
             note_tools: note_tools::NoteTools::from_settings(&settings.note_tools),
             transpose: None,
@@ -499,7 +529,6 @@ impl GuitarScoreApp {
             last_window,
             pointer_held: false,
             sound_synced: None,
-            #[cfg(not(target_arch = "wasm32"))]
             recording: media_recording::RecordingLink::default(),
             #[cfg(target_arch = "wasm32")]
             browser_sound: None,
@@ -613,12 +642,22 @@ impl GuitarScoreApp {
         )
     }
 
+    /// Installs the window backend's video player (`None`: this host has no web view, so
+    /// the Video window says so and the recording or the song's tracks are heard). The
+    /// browser installs its page player when the app is built; the GTK host installs its
+    /// WebKitGTK view here, right after [`GuitarScoreApp::with_settings`].
+    pub fn set_video_player(&mut self, player: Option<Box<dyn VideoPlayer>>) {
+        self.video.player = player;
+    }
+
     /// The settings as they are now (including the view and window state).
     pub fn settings(&self) -> Settings {
         let mut settings = self.settings.clone();
         settings.update_from_view(&self.view);
         settings.grid_height_chosen = self.panel_sizes.grid;
+        settings.grid_height_tracks = self.panel_sizes.grid_tracks;
         settings.mixer_height_chosen = self.panel_sizes.mixer;
+        settings.sync_strip_height_chosen = self.panel_sizes.strip;
         settings.track_panel_width = self.panel_sizes.track_panel;
         settings.edit_panel_width = self.panel_sizes.edit_panel;
         settings.window = self.last_window;
@@ -708,7 +747,7 @@ impl GuitarScoreApp {
     }
 
     /// Writes the settings where this platform keeps them (a JSON file on the desktop,
-    /// `localStorage` in a browser). Errors go to the notice bar.
+    /// `localStorage` in a browser). Errors go to the messages (the bell).
     /// Puts the side panels and the song grid back to their usual sizes (the way out of a
     /// layout a stored size made unusable).
     pub(super) fn reset_panel_sizes(&mut self) {
@@ -832,9 +871,17 @@ impl GuitarScoreApp {
         }
     }
 
-    /// The current message for the user, if any.
+    /// The newest message for the user, if any (one not yet taken into the bell's list
+    /// first).
     pub fn notice(&self) -> Option<&str> {
-        self.notice.as_deref()
+        self.notice
+            .as_deref()
+            .or_else(|| self.inbox.latest().map(|message| message.text.as_str()))
+    }
+
+    /// Whether the list of messages under the bell is open.
+    pub fn messages_open(&self) -> bool {
+        self.inbox.open
     }
 
     /// The status bar's last confirmation, if any.
@@ -979,8 +1026,9 @@ impl GuitarScoreApp {
 
     /// Saves the settings and closes the tabs (on the desktop, their recovery folders).
     /// Once: on macOS it runs before the app terminates, and a later `on_exit` would save
-    /// the open files as none.
-    pub(super) fn finish_exit(&mut self) {
+    /// the open files as none. A window backend calls this when its window closes, before
+    /// the process-level shutdown ([`crate::startup::shutdown`] on the desktop).
+    pub fn shutdown(&mut self) {
         if self.exited {
             return;
         }
@@ -1048,7 +1096,8 @@ impl GuitarScoreApp {
                 )
             } else {
                 let fit = grid::opening_height(tracks);
-                let chosen = self.panel_sizes.grid;
+                let chosen =
+                    chosen_grid_height(self.panel_sizes.grid, self.panel_sizes.grid_tracks, tracks);
                 let id = match chosen {
                     Some(_) => "track_grid_chosen".to_owned(),
                     None => format!("track_grid_fit_{}", tracks.min(grid::OPEN_ROWS)),
@@ -1068,9 +1117,74 @@ impl GuitarScoreApp {
                 .default_size(chosen.unwrap_or(fit))
                 .frame(style::panel_frame(&ctx))
                 .show(ui, |ui| {
-                    egui::Frame::new()
-                        .inner_margin(egui::Margin::symmetric(8, 4))
-                        .show(ui, |ui| self.track_grid(ui));
+                    // The video docks at the right of the grid (M27), beside the bars and
+                    // the waveform, instead of floating over the score.
+                    let full = ui.available_rect_before_wrap();
+                    let docks = self.docks_video();
+                    let default_width = (full.width() * 0.32).clamp(280.0, 480.0);
+                    let width = if docks {
+                        self.video
+                            .dock_width
+                            .unwrap_or(default_width)
+                            .clamp(280.0, full.width() * 0.7)
+                    } else {
+                        0.0
+                    };
+                    let grid_rect = egui::Rect::from_min_max(
+                        full.min,
+                        egui::pos2(full.max.x - width, full.max.y),
+                    );
+                    ui.scope_builder(egui::UiBuilder::new().max_rect(grid_rect), |ui| {
+                        egui::Frame::new()
+                            .inner_margin(egui::Margin::symmetric(8, 4))
+                            .show(ui, |ui| self.track_grid(ui));
+                    });
+                    if docks {
+                        let pane = egui::Rect::from_min_max(
+                            egui::pos2(full.max.x - width + 6.0, full.min.y),
+                            full.max,
+                        );
+                        ui.scope_builder(egui::UiBuilder::new().max_rect(pane), |ui| {
+                            self.video_dock(ui);
+                        });
+                        // The split's vertical handle: drag it to make the video pane
+                        // wider or narrower; the width is kept for the session.
+                        let x = full.max.x - width;
+                        let handle = egui::Rect::from_min_max(
+                            egui::pos2(x - 3.0, full.min.y),
+                            egui::pos2(x + 3.0, full.max.y),
+                        );
+                        let response = ui.interact(
+                            handle,
+                            ui.scope_id().with("video_dock_split"),
+                            egui::Sense::drag(),
+                        );
+                        response.widget_info(|| {
+                            egui::WidgetInfo::labeled(
+                                egui::Role::Splitter,
+                                true,
+                                "Video pane width",
+                            )
+                        });
+                        let active = response.hovered() || response.dragged();
+                        if active {
+                            ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+                        }
+                        // Always a border, so the split can be found; brighter while it
+                        // is hovered or dragged.
+                        let stroke = if active {
+                            egui::Stroke::new(2.0, ui.visuals().selection.bg_fill)
+                        } else {
+                            ui.style().visuals.widgets.noninteractive.bg_stroke
+                        };
+                        ui.painter().vline(x, full.y_range(), stroke);
+                        if response.dragged() {
+                            let width =
+                                (width - response.drag_delta().x).clamp(200.0, full.width() * 0.7);
+                            self.video.dock_width = Some(width);
+                            ui.ctx().request_repaint();
+                        }
+                    }
                 });
             let height = panel.response.rect.height();
             // A height other than the fitting one means the user dragged the edge.
@@ -1079,24 +1193,39 @@ impl GuitarScoreApp {
                     self.panel_sizes.mixer = Some(height);
                 } else {
                     self.panel_sizes.grid = Some(height);
+                    self.panel_sizes.grid_tracks = Some(tracks);
                 }
             }
         }
-        // The sync strip, above the grid, while the song links a recording (M27).
-        #[cfg(not(target_arch = "wasm32"))]
+        // The sync strip, above the grid (M27). Its top edge is the drag border (with the
+        // grid's separator line and resize cursor); the panel keeps the exact height set
+        // there, and the border's drag is not overwritten by the clamped height meanwhile.
         if self.shows_media_strip() {
-            egui::Panel::bottom("media_strip")
-                .resizable(false)
-                .exact_size(media_strip::STRIP_HEIGHT)
+            let default = media_strip::STRIP_HEIGHT;
+            let mut resizing = false;
+            let panel = egui::Panel::bottom("media_strip")
+                .exact_size(self.panel_sizes.strip.unwrap_or(default))
                 .frame(style::panel_frame(&ctx))
                 .show(ui, |ui| {
+                    resizing = self.sync_strip_border(ui);
                     egui::Frame::new()
-                        .inner_margin(egui::Margin::symmetric(8, 4))
+                        .inner_margin(egui::Margin {
+                            left: 4,
+                            right: 4,
+                            top: 0,
+                            bottom: 4,
+                        })
                         .show(ui, |ui| self.media_strip(ui));
                 });
-        }
-        if self.notice.is_some() {
-            egui::Panel::top("notice").show(ui, |ui| self.notice_bar(ui));
+            // Like the grid: a height the window clamped (a smaller window) is kept too,
+            // but never the one the border's drag is on its way to.
+            if !resizing {
+                let height = panel.response.rect.height();
+                let stored = self.panel_sizes.strip.unwrap_or(default);
+                if (height - stored).abs() > 1.0 {
+                    self.panel_sizes.strip = Some(height);
+                }
+            }
         }
         // A narrow window (a phone) has room for the score and one side panel only.
         let (edit, track) = one_side_panel(
@@ -1183,43 +1312,39 @@ impl std::fmt::Debug for SystemAppearance {
     }
 }
 
-impl eframe::App for GuitarScoreApp {
-    /// Runs before every `ui`, and also while the window is minimized or hidden, where no
-    /// `ui` runs: a close then (logging out, the taskbar's Close) must still be held for
-    /// unsaved changes (`craft-quit`'s rule).
-    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+impl GuitarScoreApp {
+    /// Runs before every [`Self::frame`], and also while the window is minimized or hidden,
+    /// where no frame runs: a close then (logging out, the taskbar's Close) must still be
+    /// held for unsaved changes (`craft-quit`'s rule). A window backend calls this once per
+    /// iteration, before the frame.
+    pub fn logic(&mut self, ctx: &egui::Context) {
         self.handle_close_request(ctx);
     }
 
     /// A `ui.click`/`ui.key`/`ui.drag` from the automation channel becomes this frame's
-    /// input, as if a person had made it (M26).
-    fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+    /// input, as if a person had made it (M26). A window backend calls this with the input
+    /// it is about to hand egui, before [`Self::frame`].
+    pub fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
         #[cfg(not(target_arch = "wasm32"))]
         self.inject_control_input(ctx, raw_input);
         #[cfg(target_arch = "wasm32")]
         let _ = (ctx, raw_input);
     }
 
-    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+    /// The app's frame: input handling, playback, the interface and its windows. A window
+    /// backend calls this after [`Self::raw_input_hook`] and [`Self::logic`] with the root
+    /// `ui` egui built, and `host` for the services of its window.
+    pub fn frame(&mut self, ui: &mut egui::Ui, host: &mut dyn DesktopHost) {
         let ctx = ui.ctx().clone();
         // The app's window, for file dialogs and plugin editors to stay in front of.
         #[cfg(not(target_arch = "wasm32"))]
         {
-            use raw_window_handle::HasWindowHandle as _;
-            self.native_window = frame
-                .window_handle()
-                .ok()
-                .and_then(|handle| native_window_id(handle.as_raw()));
+            self.native_window = host.native_window_id();
         }
         #[cfg(target_arch = "wasm32")]
-        let _ = frame;
+        let _ = host;
         self.tick_settings(&ctx);
-        // A notice starts its own lifetime, whether it replaces another or is new.
-        let now = ctx.input(|input| input.time);
-        if self.notice != self.notice_shown {
-            self.notice_shown = self.notice.clone();
-            self.notice_since = now;
-        }
+        self.begin_messages();
         // Wayland never tells the position; the size and the mode are kept regardless.
         if let Some(window) =
             ctx.input(|input| WindowState::of_viewport(input.viewport(), self.last_window))
@@ -1246,6 +1371,7 @@ impl eframe::App for GuitarScoreApp {
             // The screen stays on while a song plays (or counts in), if asked for.
             let sounding = self.playback.state() == gscore_play::PlayState::Playing
                 || self.playback.count_in_pending();
+            let now = ctx.input(|input| input.time);
             wake_lock::keep_screen_on(self.settings.keep_screen_on && sounding, now);
         }
         // A file dropped on the window opens like File > Open (asking about unsaved work).
@@ -1275,8 +1401,9 @@ impl eframe::App for GuitarScoreApp {
             self.interface_zoom_keys(&ctx);
             // The Sound chain board's keys first, while it has the keyboard.
             self.take_sound_chain_keys(&ctx);
+            // The Video window's YouTube shortcuts, while it is the top layer.
+            self.take_video_keys(&ctx);
             // The sync strip's marker keys, while it has the keyboard (M27).
-            #[cfg(not(target_arch = "wasm32"))]
             self.take_media_strip_keys(&ctx);
             self.share_clipboard();
             self.handle_keys(&ctx);
@@ -1292,7 +1419,6 @@ impl eframe::App for GuitarScoreApp {
         // other mixer buses: hand them over when the open song is another or changed.
         self.sync_song_sound_if_changed();
         // The open song's recording, decoded in the background, plays along.
-        #[cfg(not(target_arch = "wasm32"))]
         self.sync_recording(&ctx);
         // Sync points that no longer fit the score (a bar deleted) are said once.
         if let Some(problem) = self.playback.take_media_problem() {
@@ -1344,6 +1470,9 @@ impl eframe::App for GuitarScoreApp {
         self.apply_title(&ctx);
 
         self.practice.shown = self.practice_view_shown(&ctx);
+        // The grid's video pane sets this again in `full_ui`; the practice view has none.
+        self.video.dock_picture = None;
+        self.video.dock_clip = None;
         if self.practice.shown {
             self.practice_ui(ui);
         } else {
@@ -1367,6 +1496,7 @@ impl eframe::App for GuitarScoreApp {
         self.show_score_views(&ctx);
         self.show_new_track_dialog(&ctx);
         self.show_about(&ctx);
+        self.show_logs(&ctx);
         self.show_tuner(&ctx);
         self.show_note_tools(&ctx);
         self.show_transpose(&ctx);
@@ -1375,6 +1505,12 @@ impl eframe::App for GuitarScoreApp {
         self.show_staff_dialogs(&ctx);
         self.show_tuplet_dialog(&ctx);
         self.show_updates(&ctx);
+        self.show_video_link_dialog(&ctx);
+        self.show_share_dialog(&ctx);
+        self.show_video(&ctx);
+        // What was said this frame shows now, over the windows.
+        self.collect_notice();
+        self.message_list(&ctx);
         #[cfg(not(target_arch = "wasm32"))]
         self.show_desktop_menu_question(&ctx);
         #[cfg(not(target_arch = "wasm32"))]
@@ -1396,42 +1532,38 @@ impl eframe::App for GuitarScoreApp {
         // A file dialog asked for this frame shows now, on the main thread, with the window
         // as its parent (none in tests, which have no window).
         #[cfg(not(target_arch = "wasm32"))]
-        {
-            use raw_window_handle::HasWindowHandle as _;
-            let window = frame.window_handle().is_ok().then_some(&*frame);
-            self.tasks.show_dialogs(window);
-        }
+        host.show_file_dialogs(&mut self.tasks);
         // A `ui.click`/`ui.key`/`ui.drag` from the automation channel is answered now that
         // this frame has drawn, with the state it produced (M26).
         #[cfg(not(target_arch = "wasm32"))]
         self.answer_control_input(&ctx);
     }
+}
+
+/// The eframe adapter: the app in eframe's window, which is the desktop host today.
+impl eframe::App for GuitarScoreApp {
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        GuitarScoreApp::logic(self, ctx);
+    }
+
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        GuitarScoreApp::raw_input_hook(self, ctx, raw_input);
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        let mut host = host::EframeHost::new(frame);
+        GuitarScoreApp::frame(self, ui, &mut host);
+    }
 
     #[cfg(not(target_arch = "wasm32"))]
     fn on_exit(&mut self) {
-        self.finish_exit();
+        self.shutdown();
     }
 
     // The browser renderer hands the glow context to `on_exit`; it is not needed.
     #[cfg(target_arch = "wasm32")]
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
-        self.finish_exit();
-    }
-}
-
-/// The native id another process can keep a window above: an X11 window's id, or a
-/// Win32 `HWND`. A Wayland surface has none (the plugin editor then floats on its own),
-/// nor has a macOS view (a pointer, meaningless in the plugin's process).
-#[cfg(not(target_arch = "wasm32"))]
-// An X11 window id is a `c_ulong`: `u64` on Linux, `u32` on Windows.
-#[allow(clippy::useless_conversion)]
-fn native_window_id(raw: raw_window_handle::RawWindowHandle) -> Option<u64> {
-    use raw_window_handle::RawWindowHandle;
-    match raw {
-        RawWindowHandle::Xlib(handle) => Some(u64::from(handle.window)).filter(|id| *id != 0),
-        RawWindowHandle::Xcb(handle) => Some(u64::from(handle.window.get())),
-        RawWindowHandle::Win32(handle) => u64::try_from(handle.hwnd.get()).ok(),
-        _ => None,
+        self.shutdown();
     }
 }
 
@@ -1471,33 +1603,6 @@ fn dialog_lock_sheet(ctx: &egui::Context) {
 mod tests {
     use super::*;
     use crate::settings::Settings;
-
-    #[cfg(not(target_arch = "wasm32"))]
-    #[test]
-    fn plugin_editors_get_the_windows_id_other_processes_can_use() {
-        use raw_window_handle::{
-            RawWindowHandle, WaylandWindowHandle, Win32WindowHandle, XcbWindowHandle,
-            XlibWindowHandle,
-        };
-        use std::num::{NonZeroIsize, NonZeroU32};
-        use std::ptr::NonNull;
-        assert_eq!(
-            native_window_id(RawWindowHandle::Xlib(XlibWindowHandle::new(0x360_0007))),
-            Some(0x360_0007)
-        );
-        assert_eq!(
-            native_window_id(RawWindowHandle::Xlib(XlibWindowHandle::new(0))),
-            None
-        );
-        let xcb = XcbWindowHandle::new(NonZeroU32::new(42).expect("not zero"));
-        assert_eq!(native_window_id(RawWindowHandle::Xcb(xcb)), Some(42));
-        let hwnd = Win32WindowHandle::new(NonZeroIsize::new(0x1234).expect("not zero"));
-        assert_eq!(native_window_id(RawWindowHandle::Win32(hwnd)), Some(0x1234));
-        // A Wayland surface is a pointer into this process: nothing to hand over.
-        let mut surface = 0_u8;
-        let wayland = WaylandWindowHandle::new(NonNull::from(&mut surface).cast());
-        assert_eq!(native_window_id(RawWindowHandle::Wayland(wayland)), None);
-    }
 
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
@@ -1735,5 +1840,16 @@ mod tests {
         app.apply_command(gscore_edit::Command::Redo, false);
         assert_eq!(send(&app), Some(80));
         assert_eq!(app.playback.comp_sends(), [(0, 80)]);
+    }
+
+    #[test]
+    fn a_grid_height_dragged_for_another_track_count_is_not_reused() {
+        // Six tracks dragged tall: a one-track song opens at its own fitting height, and
+        // switching back to six tracks uses the dragged height again.
+        assert_eq!(chosen_grid_height(Some(420.0), Some(6), 1), None);
+        assert_eq!(chosen_grid_height(Some(420.0), Some(6), 6), Some(420.0));
+        // A height without a count is an old setting: do not trust it.
+        assert_eq!(chosen_grid_height(Some(420.0), None, 1), None);
+        assert_eq!(chosen_grid_height(None, Some(6), 6), None);
     }
 }

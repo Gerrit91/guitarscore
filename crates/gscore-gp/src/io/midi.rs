@@ -13,15 +13,19 @@ pub(crate) trait SongMidiOps {
         seek: &mut usize,
         channel: u8,
     ) -> GpResult<MidiChannel>;
-    fn read_channel(&mut self, data: &[u8], seek: &mut usize) -> GpResult<usize>;
+    fn read_channel(&mut self, data: &[u8], seek: &mut usize, port: u8) -> GpResult<usize>;
     fn write_midi_channels(&self, data: &mut Vec<u8>);
 }
 
 impl SongMidiOps for Song {
     /// Read all the MIDI channels
     fn read_midi_channels(&mut self, data: &[u8], seek: &mut usize) -> GpResult<()> {
+        // GuitarScore fix: an entry's channel is the MIDI channel within its port (0-15),
+        // as tracks name it; it was the entry's place in the table (0-63), which wrote
+        // channels above 16 for tracks on ports 2-4 and missed their drum channels.
         for i in 0u8..64u8 {
-            self.channels.push(self.read_midi_channel(data, seek, i)?);
+            self.channels
+                .push(self.read_midi_channel(data, seek, i % 16)?);
         }
         Ok(())
     }
@@ -63,9 +67,15 @@ impl SongMidiOps for Song {
     }
 
     /// Read MIDI channel. MIDI channel in Guitar Pro is represented by two integers. First is zero-based number of channel, second is zero-based number of channel used for effects.
-    fn read_channel(&mut self, data: &[u8], seek: &mut usize) -> GpResult<usize> {
+    ///
+    /// GuitarScore fix: both count within the track's `port` (0-based), so the track's
+    /// entry in the table of 64 is `port * 16 + channel`; port 1 was taken for every port
+    /// (real files put tracks on port 3 at channels 1, 3, 5, ...).
+    fn read_channel(&mut self, data: &[u8], seek: &mut usize, port: u8) -> GpResult<usize> {
         // The file counts channels from 1.
-        let index = read_int(data, seek)?.saturating_sub(1);
+        let index = read_int(data, seek)?
+            .saturating_sub(1)
+            .saturating_add(i32::from(port).saturating_mul(16));
         let effect_channel = read_int(data, seek)?.saturating_sub(1);
         let Some(idx) = usize::try_from(index)
             .ok()

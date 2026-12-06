@@ -104,7 +104,7 @@ fn set(target: &Object, key: &str, value: &JsValue) -> Result<(), JsValue> {
 }
 
 /// Calls `target.method(arg)` and awaits the promise it answers.
-async fn await_call(
+pub(crate) async fn await_call(
     target: &JsValue,
     method: &str,
     arg: Option<&JsValue>,
@@ -125,7 +125,7 @@ async fn await_call(
 }
 
 /// A JavaScript error's text for the person (its message when it is an error).
-fn describe(error: JsValue) -> String {
+pub(crate) fn describe(error: JsValue) -> String {
     Reflect::get(&error, &JsValue::from_str("message"))
         .ok()
         .and_then(|message| message.as_string())

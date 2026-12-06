@@ -171,6 +171,28 @@ song is heard (**Recording** / **Song** in the strip): with the recording, the s
 are silent but keep its time, so the cursor and the score follow along. There is no
 count-in while a recording is linked.
 
+In the browser, the browser decodes the recording (WAV, MP3 and M4A play everywhere; FLAC
+and Ogg in most browsers) and keeps a copy of it in the site's own storage, so the song
+plays along with it again after a reload without picking the file again. The browser keeps
+the six recordings linked last (at most 1.5 GB together). Sync Automatically holds the
+page while it listens.
+
+In the browser, File › Play Along › With a YouTube Video… links a video instead: paste its link, and the
+song keeps the video's id with its sync points, so the song plays along with the same video
+wherever it is opened. YouTube's own player shows it in a Video window that can be moved,
+resized and closed (the eye in the strip shows it again). The score follows the video's
+clock: Play, Pause, a loop or a click in the score move the video along, the player's own
+buttons move the score, and while the video does not play (an ad, buffering) the score
+waits. The strip shows the video's timeline with the bars on it (no waveform; Sync
+Automatically needs a recording); the bars are pinned to it as for a recording (below). YouTube
+plays only the speeds it offers, so the practice speed takes the nearest one. Menus and
+popups that open over the video are hidden behind it. Where no sync points say which bar
+plays, a click on the strip moves only the video and the white line there: the Left and Right
+arrow keys step it a frame (with Shift, a second), Play plays from there and Pause keeps it
+where the video stopped; click the bar in the score, then right-click the white line: Pin
+Bar Here. Videos play along in the browser version only: the desktop app opens a song
+without its video link.
+
 While a recording is linked, a strip above the song grid shows its waveform with the score's
 bars on it, where they play now. Once the recording is read, the song syncs itself to it:
 GuitarScore listens for the score's notes in the recording and pins every bar where it is
@@ -209,7 +231,14 @@ File › Export › Audio renders the song with the chosen SoundFont as WAV (16-
 does the same without the window, in the format the file's extension names. File › Export › Stems (WAV) writes one file per track (through its
 chain, fader and pan) and one per mixer bus (what the tracks send through it) into a
 folder, for mixing elsewhere; `gscore-cli wav song.gp --stems DIR` writes the tracks'
-files from the command line.
+files from the command line. File › Export › ASCII tab writes the string tracks as text
+tablature, the same as `gscore-cli dump`. File › Import opens a Standard MIDI File or a
+TuxGuitar file directly (a `.gp`-family file still goes through File › Open).
+
+In the browser, File › Share Link… puts the open song into the page's address (`#s=…`) and
+copies the link. The song, the YouTube link and the sync points travel; a recording never
+does. A link of more than about 32,000 characters may be cut by a messenger, and the page's
+address must be public for the link to open elsewhere.
 
 The Staff tiles hold Beat text and Lyrics (Shift+L): five lines of syllables, written
 under the notation staff (above the tab when both are shown). Spaces separate syllables,
@@ -223,6 +252,13 @@ The technique matrix holds the chord diagram (`Ch`): a dialog sets the name, bas
 and a fret or `x` per string. Both are drawn in the score and can be edited or removed
 again.
 
+## Messages
+
+The bell left of the settings (Notifications) collects what GuitarScore has to say. Errors and warnings
+(a file that cannot be read, a save that failed) open its list by themselves; results (the
+bars a sync placed) and a newer release found by the daily check only put a count on the
+bell, red when an unread error is among them. What the window showed counts as read once it closes; its Unread tab shows the others, the dot beside a notification marks it read or unread, and its bin removes it. The window keeps the last 50; Clear read and Clear all remove more at once.
+
 ## Log and crash reports (desktop)
 
 GuitarScore writes a log, useful to attach to a bug report: `gscore.log` in
@@ -231,7 +267,14 @@ GuitarScore writes a log, useful to attach to a bug report: `gscore.log` in
 before that as `gscore.2.log`. Crash reports are in the `crashes` folder next to it (on
 macOS in the same folder). `RUST_LOG` changes what is logged (default
 `warn,gscore*=info`; for example `RUST_LOG=debug`). With `GUITARSCORE_CONFIG_DIR` set, the
-log is in `logs` inside that folder.
+log is in `logs` inside that folder. Each log file stops at 4 MiB, and the two previous runs
+are kept, so the log folder stays around 12 MiB however long the app runs.
+
+**Help › Show app logs…** shows the newest part of the log in a window: choose the current
+run or an older one, **Refresh** after the problem happened, and **Copy** to paste the text
+into a bug report. The log records where the settings, recovery and log files are found, the
+SoundFont and audio output chosen, every file opened or saved (with its format and size),
+each edit command at `RUST_LOG=debug`, and the notices the app showed.
 
 ## Command line
 

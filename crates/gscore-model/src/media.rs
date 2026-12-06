@@ -74,7 +74,21 @@ impl Song {
         if self.embedded_audio().is_none() {
             return song;
         }
-        song.inner_mut().sync_points = points
+        song.set_sync_points(points);
+        song
+    }
+
+    /// A copy whose GP8 sync points are `points`, whether or not the song embeds audio.
+    /// Share links carry a song's sync points this way, so a recipient can use them even
+    /// though the link holds no recording.
+    pub fn with_share_sync_points(&self, points: &[EmbeddedSyncPoint]) -> Self {
+        let mut song = self.clone();
+        song.set_sync_points(points);
+        song
+    }
+
+    fn set_sync_points(&mut self, points: &[EmbeddedSyncPoint]) {
+        self.inner_mut().sync_points = points
             .iter()
             .map(|point| gscore_gp::model::song::SyncPoint {
                 bar: point.bar,
@@ -86,24 +100,6 @@ impl Song {
                 frame_offset: point.frame_offset,
             })
             .collect();
-        song
-    }
-
-    /// A copy with `audio` (a file of `extension`, such as `mp3`) as its embedded backing
-    /// track, enabled or not, its sync points' frames counted `frame_padding` after the
-    /// audio's start (as Guitar Pro 8 keeps them), replacing any it had. Set its sync
-    /// points afterwards ([`Song::with_embedded_sync_points`]).
-    pub fn with_new_backing_track(
-        &self,
-        audio: Vec<u8>,
-        extension: Option<&str>,
-        enabled: bool,
-        frame_padding: i64,
-    ) -> Self {
-        let mut song = self.clone();
-        song.inner_mut()
-            .set_backing_track(audio, extension, enabled, frame_padding);
-        song
     }
 
     /// GuitarScore's own editable media state (source, volume and sync points), an opaque

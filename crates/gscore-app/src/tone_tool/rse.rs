@@ -5,42 +5,25 @@
 use super::*;
 
 /// What `rse` was asked to do.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Args)]
 pub(super) struct RseArgs {
+    #[command(flatten)]
     pub(super) options: Options,
-    /// Guitar Pro files and folders to list the RSE sounds of.
+    /// Guitar Pro files or folders to list the RSE sounds of
+    #[arg(value_name = "PATH")]
     pub(super) paths: Vec<PathBuf>,
-    /// RSE sounds to start on `tone`.
+    /// Start tracks made with this RSE sound on the tone `--tone` names (may be repeated)
+    #[arg(long, value_name = "SOUND")]
     pub(super) map: Vec<String>,
-    /// The built-in tone `map` names.
+    /// The built-in tone that `--map` names
+    #[arg(long, value_name = "NAME")]
     pub(super) tone: Option<String>,
-    /// RSE sounds to forget the tone of.
+    /// Forget the tone of this RSE sound (may be repeated)
+    #[arg(long, value_name = "SOUND")]
     pub(super) unmap: Vec<String>,
+    /// Print what would change, write nothing
+    #[arg(long)]
     pub(super) dry_run: bool,
-}
-
-pub(super) fn parse_rse(args: &[String]) -> Result<RseArgs, String> {
-    let mut rse = RseArgs::default();
-    let mut rest = args.iter();
-    while let Some(argument) = rest.next() {
-        match argument.as_str() {
-            "--settings" => {
-                rse.options.settings = Some(PathBuf::from(next_value(&mut rest, argument)?));
-            }
-            "--file" => {
-                rse.options.file = Some(PathBuf::from(next_value(&mut rest, argument)?));
-            }
-            "--map" => rse.map.push(next_value(&mut rest, argument)?),
-            "--unmap" => rse.unmap.push(next_value(&mut rest, argument)?),
-            "--tone" => rse.tone = Some(next_value(&mut rest, argument)?),
-            "--dry-run" => rse.dry_run = true,
-            other if other.starts_with("--") => {
-                return Err(format!("unknown option `{other}`\n\n{USAGE}"));
-            }
-            path => rse.paths.push(PathBuf::from(path)),
-        }
-    }
-    Ok(rse)
 }
 
 pub(super) fn run_rse(args: RseArgs) -> Result<(), String> {
@@ -58,9 +41,7 @@ pub(super) fn run_rse(args: RseArgs) -> Result<(), String> {
         return Ok(());
     }
     if args.tone.is_some() {
-        return Err(format!(
-            "`--tone` names the tone for `--map SOUND`\n\n{USAGE}"
-        ));
+        return Err("`--tone` names the tone for `--map SOUND`".to_owned());
     }
     if args.paths.is_empty() {
         println!("{} RSE sound(s) mapped to a tone:", file.rse.len());
@@ -87,7 +68,7 @@ fn change(file: &mut ToneLibraryFile, args: &RseArgs) -> Result<(), String> {
         let tone = args
             .tone
             .as_deref()
-            .ok_or_else(|| format!("`--map SOUND` needs `--tone NAME`\n\n{USAGE}"))?;
+            .ok_or_else(|| "`--map SOUND` needs `--tone NAME`".to_owned())?;
         let entry = file
             .tones
             .iter()

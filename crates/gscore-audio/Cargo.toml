@@ -12,6 +12,9 @@ test-support = []
 
 [dependencies]
 gscore-play = { path = "../gscore-play" }
+# Where a SoundFont or output device was found, and why one was not (the app installs the
+# writer). The facade only: it builds for wasm.
+log = "0.4"
 # The modelled guitar and bass strings (M22), mixed with the SoundFont.
 gscore-guitar = { path = "../gscore-guitar" }
 # SoundFont synthesizer in pure Rust, for playback without an external synth. It is pure

@@ -25,97 +25,152 @@ pub(super) fn header(
     let after = shown.saturating_add(1);
     let button_at = |slot: f32| {
         Rect::from_min_size(
-            pos2(rect.left() + 2.0 + slot * 27.0, rect.center().y - 11.0),
-            vec2(26.0, 22.0),
+            pos2(rect.left() + 2.0 + slot * 27.0, rect.top()),
+            vec2(26.0, rect.height()),
         )
     };
     let mut bar = ui.new_child(egui::UiBuilder::new().max_rect(rect));
-    bar.scope_builder(egui::UiBuilder::new().max_rect(button_at(0.0)), |ui| {
-        let (icon, label, tip) = if view.mixer {
-            (Icon::Grid, "Grid view", "Show the measure grid")
-        } else {
-            (Icon::Mixer, "Mixer view", "Show the mixer")
-        };
-        if icons::button(ui, icon, label, tip).clicked() {
-            actions.push(GridAction::ToggleMixer);
-        }
-    });
-    bar.scope_builder(egui::UiBuilder::new().max_rect(button_at(1.0)), |ui| {
-        if icons::button(
-            ui,
-            Icon::Add,
-            "New track",
-            "Add a track after the shown one",
-        )
-        .clicked()
-        {
-            actions.push(GridAction::NewTrack { at: after });
-        }
-    });
-    bar.scope_builder(egui::UiBuilder::new().max_rect(button_at(2.0)), |ui| {
-        ui.add_enabled_ui(rows.len() > 1, |ui| {
-            if icons::button(
+    bar.scope_builder(
+        egui::UiBuilder::new()
+            .max_rect(button_at(0.0))
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        |ui| {
+            let (icon, label, tip) = if view.mixer {
+                (Icon::Grid, "Grid view", "Show the measure grid")
+            } else {
+                (Icon::Mixer, "Mixer view", "Show the mixer")
+            };
+            if icons::toolbar_button(ui, icon, label, tip).clicked() {
+                actions.push(GridAction::ToggleMixer);
+            }
+        },
+    );
+    bar.scope_builder(
+        egui::UiBuilder::new()
+            .max_rect(button_at(1.0))
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        |ui| {
+            if icons::toolbar_button(
                 ui,
-                Icon::Delete,
-                "Delete the shown track",
-                "Delete the shown track",
+                Icon::Add,
+                "New track",
+                "Add a track after the shown one",
             )
             .clicked()
             {
-                actions.push(GridAction::Command {
-                    command: Command::DeleteTrack {
-                        track: TrackIndex::new(shown),
-                    },
-                    merge: false,
-                });
+                actions.push(GridAction::NewTrack { at: after });
             }
-        });
-    });
-    bar.scope_builder(egui::UiBuilder::new().max_rect(button_at(3.0)), |ui| {
-        ui.add_enabled_ui(shown > 0 && shown < rows.len(), |ui| {
-            if icons::button(ui, Icon::MoveUp, "Move track up", "Move the shown track up").clicked()
-            {
-                let to = shown.saturating_sub(1);
-                actions.push(GridAction::CommandShowing {
-                    command: Command::MoveTrack {
-                        from: TrackIndex::new(shown),
-                        to: TrackIndex::new(to),
-                    },
-                    track: to,
-                });
-            }
-        });
-    });
-    bar.scope_builder(egui::UiBuilder::new().max_rect(button_at(4.0)), |ui| {
-        ui.add_enabled_ui(after < rows.len(), |ui| {
-            if icons::button(
-                ui,
-                Icon::MoveDown,
-                "Move track down",
-                "Move the shown track down",
-            )
-            .clicked()
-            {
-                actions.push(GridAction::CommandShowing {
-                    command: Command::MoveTrack {
-                        from: TrackIndex::new(shown),
-                        to: TrackIndex::new(after),
-                    },
-                    track: after,
-                });
-            }
-        });
-    });
-    // The right end of the header in the grid view: the grid's zoom (the score's magnifier
-    // buttons and its 100 % reset). The mixer view's columns are the faders instead.
+        },
+    );
+    bar.scope_builder(
+        egui::UiBuilder::new()
+            .max_rect(button_at(2.0))
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        |ui| {
+            ui.add_enabled_ui(rows.len() > 1, |ui| {
+                if icons::toolbar_button(
+                    ui,
+                    Icon::Delete,
+                    "Delete the shown track",
+                    "Delete the shown track",
+                )
+                .clicked()
+                {
+                    actions.push(GridAction::Command {
+                        command: Command::DeleteTrack {
+                            track: TrackIndex::new(shown),
+                        },
+                        merge: false,
+                    });
+                }
+            });
+        },
+    );
+    bar.scope_builder(
+        egui::UiBuilder::new()
+            .max_rect(button_at(3.0))
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        |ui| {
+            ui.add_enabled_ui(shown > 0 && shown < rows.len(), |ui| {
+                if icons::toolbar_button(
+                    ui,
+                    Icon::MoveUp,
+                    "Move track up",
+                    "Move the shown track up",
+                )
+                .clicked()
+                {
+                    let to = shown.saturating_sub(1);
+                    actions.push(GridAction::CommandShowing {
+                        command: Command::MoveTrack {
+                            from: TrackIndex::new(shown),
+                            to: TrackIndex::new(to),
+                        },
+                        track: to,
+                    });
+                }
+            });
+        },
+    );
+    bar.scope_builder(
+        egui::UiBuilder::new()
+            .max_rect(button_at(4.0))
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        |ui| {
+            ui.add_enabled_ui(after < rows.len(), |ui| {
+                if icons::toolbar_button(
+                    ui,
+                    Icon::MoveDown,
+                    "Move track down",
+                    "Move the shown track down",
+                )
+                .clicked()
+                {
+                    actions.push(GridAction::CommandShowing {
+                        command: Command::MoveTrack {
+                            from: TrackIndex::new(shown),
+                            to: TrackIndex::new(after),
+                        },
+                        track: after,
+                    });
+                }
+            });
+        },
+    );
+    // The right end of the header in the grid view: the sync strip's toggle and the grid's
+    // zoom (the score's magnifier buttons and its 100 % reset). The mixer view's columns
+    // are the faders instead.
     if !view.mixer {
         let zoom_width = 106.0;
         let zoom_left = rect.right() - 8.0 - zoom_width;
-        // Only the measure columns change width; the squares stretch or shrink.
-        let group = Rect::from_min_size(
-            pos2(zoom_left, rect.center().y - 11.0),
-            vec2(zoom_width, 22.0),
+        let strip_left = zoom_left - 8.0 - 26.0;
+        bar.scope_builder(
+            egui::UiBuilder::new()
+                .max_rect(Rect::from_min_size(
+                    pos2(strip_left, rect.top()),
+                    vec2(26.0, rect.height()),
+                ))
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+            |ui| {
+                ui.add_enabled_ui(view.sync_strip_available, |ui| {
+                    if icons::toggle_button(
+                        ui,
+                        Icon::Waveform,
+                        "Sync strip",
+                        "Show or hide the recording's sync strip",
+                        view.sync_strip,
+                    )
+                    .on_disabled_hover_text("Open a song to show its sync strip")
+                    .clicked()
+                    {
+                        actions.push(GridAction::ToggleSyncStrip);
+                    }
+                });
+            },
         );
+        // Only the measure columns change width; the squares stretch or shrink.
+        let group =
+            Rect::from_min_size(pos2(zoom_left, rect.top()), vec2(zoom_width, rect.height()));
         bar.scope_builder(
             egui::UiBuilder::new()
                 .max_rect(group)
@@ -125,7 +180,7 @@ pub(super) fn header(
                 let step = crate::state::GRID_ZOOM_STEP;
                 let (min, max) = crate::state::GRID_ZOOM_RANGE;
                 ui.add_enabled_ui(view.zoom > min, |ui| {
-                    if icons::button(
+                    if icons::toolbar_button(
                         ui,
                         Icon::ZoomOut,
                         "Zoom the grid out",
@@ -151,7 +206,7 @@ pub(super) fn header(
                     actions.push(GridAction::SetGridZoom(1.0));
                 }
                 ui.add_enabled_ui(view.zoom < max, |ui| {
-                    if icons::button(
+                    if icons::toolbar_button(
                         ui,
                         Icon::ZoomIn,
                         "Zoom the grid in",

@@ -138,10 +138,10 @@ fn a_sound_change_is_restored_from_the_journal() {
     harness.drag_at(knob);
     harness.run();
     for step in 1..=10 {
-        harness.hover_at(knob + egui::vec2(6.0 * step as f32, 0.0));
+        harness.hover_at(knob + egui::vec2(0.0, -6.0 * step as f32));
         harness.run();
     }
-    harness.drop_at(knob + egui::vec2(60.0, 0.0));
+    harness.drop_at(knob + egui::vec2(0.0, -60.0));
     harness.run();
     let state = |song: &gscore_model::Song| {
         song.track(TrackIndex::new(0))

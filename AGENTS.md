@@ -28,7 +28,7 @@ A malformed file, a bad command parameter, a corrupt settings file, an odd keyst
 ### Rules for code
 1. **Non-test code never panics.** No `unwrap()`, `expect()`, `panic!`, `unreachable!`, `todo!`, or `unimplemented!`. Return the crate's error type and propagate with `?`; use `ok_or(..)?`, `let .. else { return Err(..) }`, `if let`, or `unwrap_or*` only where the fallback is truly correct (never one that silently corrupts a document). **Unfinished or unsupported features return an "unsupported" error.** The only exception is a provably infallible literal: `#[allow(clippy::expect_used)]` plus `.expect("why it cannot fail")`.
 2. **Enforced by tooling.** The workspace `Cargo.toml` defines `[workspace.lints]` (denying `clippy::unwrap_used`, `expect_used`, `panic`, `todo`, `unimplemented`, `unreachable`, `indexing_slicing`; enabling `arithmetic_side_effects` in parsing, layout, and sequencing code). **Every crate must contain `[lints] workspace = true`.** `clippy.toml` allows these in tests only (verify the option names for the pinned toolchain). CI and the definition of done run clippy with `-D warnings`.
-3. **No `unsafe`.** `unsafe_code = "forbid"` workspace-wide. Any exception needs a written design note, an isolated crate, and the maintainer's approval. The one exception: `gscore-plugin` loads native plugin libraries and hosts VST3's COM interfaces (maintainer, 2026-11-26 and 2026-11-29; `docs/plugin-hosting.md`), allowed in `src/clap/library.rs`, `src/clap/editor.rs`, `src/vst3/` and the test plugins only, checked by `cargo xtask layers`.
+3. **No `unsafe`.** `unsafe_code = "forbid"` workspace-wide. Any exception needs a written design note, an isolated crate, and the maintainer's approval. The exceptions: `gscore-plugin` loads native plugin libraries and hosts VST3's COM interfaces (maintainer, 2026-11-26 and 2026-11-29; `docs/plugin-hosting.md`), allowed in `src/clap/library.rs`, `src/clap/editor.rs`, `src/vst3/` and the test plugins only; and the Linux GTK host finds and loads `libgscore_gtk.so` and `libEGL.so.1` (maintainer, 2026-12-05; `docs/plan-gtk-video.md`), allowed in `gscore-gtk`'s `src/lib.rs`, `src/egl.rs`, `src/host.rs` and `gscore-gtk-loader`'s `src/lib.rs` only. Both are checked by `cargo xtask layers`.
 4. **Input-derived numbers are hostile.** This covers file contents, command parameters, selections, and arithmetic on them. Use `get()` instead of `[i]` or `[a..b]`; slice strings only at char boundaries; use `checked_*` and `saturating_*` for lengths, offsets, durations, and counts; guard division by zero and NaN/inf-to-integer casts; cap allocations that are sized by input.
 5. **Bound all recursion and loops** over input-derived structures with depth limits or seen-sets (files can be deep, cyclic, or enormous).
 6. **Do not cascade failures.** Handle lock poisoning (`lock().unwrap_or_else(PoisonError::into_inner)`) and treat thread joins as `Result`s.
@@ -116,6 +116,7 @@ guitarscore/
     gscore-version/           # L0: the build version baked in at compile time
     gscore-gp/                # L0: Guitar Pro song data + reading/writing GP3-5, GPX, GP7+ (derived from guitarpro, MIT)
     gscore-model/             # L1: document model (wraps gscore-gp's song), positions, queries, edits, invariants
+    gscore-gtk-loader/        # L1: finds and loads libgscore_gtk.so beside the app; the eframe window is the fallback
     gscore-io/                # L2: GP files <-> model: format detection, limits, catch_unwind (bytes in, bytes out; no file system)
     gscore-layout/            # L2: model -> positioned draw ops (pages, systems, notation, tab), SVG and PDF. No GUI imports.
     gscore-play/              # L2: performance (engine-neutral notes), MIDI sequence derived from it, channel allocator, metronome, SMF export, Player trait. No device crates.
@@ -128,9 +129,10 @@ guitarscore/
     gscore-worklet/           # L4: the browser's AudioWorklet synthesizer (wasm only)
     gscore-cli/               # L5: headless tool (info, dump, render, midi, play, convert, edit, bench, ...)
     gscore-app/               # L5: egui/eframe application (desktop and browser); the `guitarscore` binary
+    gscore-gtk/               # L6: the Linux GTK 4 + WebKitGTK window (egui in a GLArea, video in an overlay); unsafe for EGL and raw handles
 ```
 
-Dependency restrictions enforced by the layers check: only `gscore-app` may use egui, eframe, winit, or rfd; only `gscore-audio` may use `cpal`, `midir`, or `rustysynth`; only `gscore-plugin` may use `clack-*` or `libloading`; nothing below `gscore-app` may use a GUI crate; only `gscore-model` and `gscore-io` may use `gscore-gp` (and only `gscore-io` may use `gscore_model::interop`).
+Dependency restrictions enforced by the layers check: only `gscore-app` and `gscore-gtk` may use egui, and only `gscore-app` may use eframe, winit, rfd or `wry` (the Windows/macOS system web view); only `gscore-gtk` may use `gtk4`, `gdk4`, `gdk4-x11`, `webkit6` or `egui_glow`; only `gscore-audio` may use `cpal`, `midir`, or `rustysynth`; only `gscore-plugin`, `gscore-gtk` and `gscore-gtk-loader` may use `clack-*` or `libloading`; nothing below `gscore-app` may use a GUI crate; only `gscore-model` and `gscore-io` may use `gscore-gp` (and only `gscore-io` may use `gscore_model::interop`).
 
 ### Key design decisions
 

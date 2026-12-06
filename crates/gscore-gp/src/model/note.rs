@@ -21,9 +21,50 @@ pub struct Note {
     /// own marker is kept too, so a tie GuitarScore cannot pair up (another voice, a grace
     /// note) still gets its origin written.
     pub tie_origin: bool,
+    /// GuitarScore addition: this note was made by tying, to hold a note through the rests
+    /// between it and the beat the user tied to (or to create the tied note itself at an
+    /// empty beat). Untying removes such notes again, so the rests come back exactly as
+    /// they were. Never written to a file: a saved tie is an ordinary tie when it is read.
+    pub tie_filled: bool,
+    /// GuitarScore addition: the tie action that marked this note, so untying removes the
+    /// notes of that action alone and leaves ties from an earlier action in place. 0 for a
+    /// note no current tie action touched; never written to a file.
+    pub tie_chain: u64,
     /// GuitarScore addition: Guitar Pro's opaque properties for this note, kept verbatim
     /// (the run of a trill, a design-mode value).
     pub x_properties: Vec<XProperty>,
+    /// GuitarScore addition: the GP7 articulation the file gave this note (an index into
+    /// its track's instrument set; for a drum, which sound of the kit). Written back while
+    /// it still names the note's drum; otherwise the writer picks one.
+    pub gpif_articulation: Option<i32>,
+    /// GuitarScore addition: the GP7 pitch the file wrote for this note, written back
+    /// while the note is where it was read (otherwise the writer computes the pitch).
+    pub gpif_pitch: Option<Box<KeptPitch>>,
+}
+
+/// GuitarScore addition: a note's written pitch, as Guitar Pro spells it (`C`, `#`, 4).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpelledPitch {
+    pub step: String,
+    pub accidental: String,
+    pub octave: i32,
+}
+
+/// GuitarScore addition: a GP7 note's concert and transposed pitch as read, with what
+/// they were read against. Guitar Pro 7 shows a bar without them as empty, so every note
+/// is written with a pitch; the file's own spelling is kept while the note's string,
+/// fret, open-string pitch and the track's transposition are unchanged.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeptPitch {
+    /// The note's string, counted as GPIF counts it (1 is the lowest string).
+    pub string: i8,
+    pub fret: i16,
+    /// The open string's MIDI pitch when read (`None`: the staff had no such string).
+    pub open: Option<i16>,
+    /// The track's transposition in semitones when read.
+    pub transpose: i32,
+    pub concert: SpelledPitch,
+    pub transposed: SpelledPitch,
 }
 
 impl Default for Note {
@@ -39,7 +80,11 @@ impl Default for Note {
             duration: None,
             tuplet: None,
             tie_origin: false,
+            tie_filled: false,
+            tie_chain: 0,
             x_properties: Vec::new(),
+            gpif_articulation: None,
+            gpif_pitch: None,
         }
     }
 }

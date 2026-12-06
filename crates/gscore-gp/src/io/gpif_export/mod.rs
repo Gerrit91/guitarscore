@@ -11,7 +11,9 @@ use crate::io::*;
 use crate::io::{FORTE, GP_BEND_SEMITONE, MIN_VELOCITY, VELOCITY_INCREMENT};
 
 mod beats;
+mod gm_sounds;
 mod helpers;
+mod instrument;
 mod notes;
 #[cfg(test)]
 mod repeat_tests;
@@ -324,23 +326,18 @@ impl WriteGpifInGpifStringOrder for Song {
             for element in &track.gpif_playback {
                 xml.push_str(element);
             }
-            // GuitarScore addition: the instrument, as read by the importer. Drum tracks
-            // from GP3-5 (no instrument type) are written as a drum kit.
-            let instrument_type = track
-                .instrument_type
-                .as_deref()
-                .or(track.percussion_track.then_some("drumKit"));
-            if let Some(kind) = instrument_type {
-                let name = track
-                    .instrument_name
-                    .as_deref()
-                    .unwrap_or(if kind == "drumKit" { "Drums" } else { kind });
+            // GuitarScore addition: a track without Guitar Pro's sound gets the playing
+            // style and icon Guitar Pro gives its program (without them it shows a "?").
+            if track.gpif_playback.is_empty() && track.gpif_sounds.is_none() {
+                let sound = gm_sounds::gm_sound(track_program(self, track), track.percussion_track);
                 xml.push_str(&format!(
-                    "<InstrumentSet><Name>{}</Name><Type>{}</Type></InstrumentSet>",
-                    escape_xml(name),
-                    escape_xml(kind)
+                    "<PlayingStyle>{}</PlayingStyle><IconId>{}</IconId>",
+                    sound.style, sound.icon
                 ));
             }
+            // GuitarScore addition: the instrument and its articulation table, as read or
+            // as Guitar Pro writes it (without the table Guitar Pro 7 shows no notes).
+            xml.push_str(&instrument::Instrument::of(track, track_program(self, track)).set_xml);
             xml.push_str("<Properties>");
             if let Some(diagrams) = track_diagrams.get(t_idx)
                 && !diagrams.is_empty()
@@ -445,23 +442,15 @@ impl WriteGpifInGpifStringOrder for Song {
             // table, so fall back to the channel (a save from those formats would
             // otherwise silently reset the program, volume and pan).
             let channel = self.channels.get(track.channel_index);
-            let program = track
-                .midi_program_gpif
-                .or_else(|| channel.map(|channel| channel.instrument))
-                .map_or(25, |program| program.clamp(0, 127));
+            let program = track_program(self, track);
             let volume = midi_value(channel.map(|channel| channel.volume), 104);
             let pan = midi_value(channel.map(|channel| channel.balance), 64);
             xml.push_str("<GeneralMidi>");
             xml.push_str(&format!("<Program>{program}</Program>"));
             xml.push_str(&format!("<Port>{}</Port>", track.port));
-            xml.push_str(&format!(
-                "<PrimaryChannel>{}</PrimaryChannel>",
-                track.channel_index
-            ));
-            xml.push_str(&format!(
-                "<SecondaryChannel>{}</SecondaryChannel>",
-                track.channel_index.saturating_add(1).min(15)
-            ));
+            let (primary, secondary) = midi_channels(channel, track);
+            xml.push_str(&format!("<PrimaryChannel>{primary}</PrimaryChannel>"));
+            xml.push_str(&format!("<SecondaryChannel>{secondary}</SecondaryChannel>"));
             xml.push_str("</GeneralMidi>");
             if track.transpose_chromatic != 0 || track.transpose_octave != 0 {
                 xml.push_str("<Transpose>");
@@ -490,14 +479,32 @@ impl WriteGpifInGpifStringOrder for Song {
             // GuitarScore addition: the track's RSE sound and audio engine choice, kept
             // exactly as the file had them (`<Sounds>` holds CDATA and an open-ended effect
             // chain, so it is not modeled). New tracks have neither.
+            // GuitarScore fix: a track from another format, or a new one, gets a sound
+            // too (without one Guitar Pro 7 shows the instrument as unknown, plays nothing,
+            // and can crash, as oxiguitar notes too): the sound Guitar Pro itself gives
+            // the track's program when it converts a GP3-5 file. A MIDI-only sound
+            // (`Midi/<program>`, as alphaTab writes it) left the instrument a "?".
+            let generated_sound = track
+                .gpif_sounds
+                .is_none()
+                .then(|| gm_sounds::gm_sound(program, track.percussion_track));
             if let Some(sounds) = track.gpif_sounds.as_deref() {
                 xml.push_str(sounds);
+            } else if let Some(sound) = generated_sound {
+                let midi_program = if track.percussion_track { 0 } else { program };
+                xml.push_str(&format!(
+                    "<Sounds><Sound><Name>{}</Name><Label>{}</Label><Path>{}</Path>\
+                     <Role>User</Role><MIDI><LSB>0</LSB><MSB>0</MSB><Program>{midi_program}</Program>\
+                     </MIDI><RSE><SoundbankPatch>{}</SoundbankPatch></RSE></Sound></Sounds>",
+                    cdata(sound.name),
+                    cdata(sound.label),
+                    sound.path,
+                    sound.patch
+                ));
             }
             xml.push_str(&format!(
                 "<MidiConnection><Port>{}</Port><PrimaryChannel>{}</PrimaryChannel><SecondaryChannel>{}</SecondaryChannel><ForeOneChannelPerString>false</ForeOneChannelPerString></MidiConnection>",
-                track.port,
-                track.channel_index,
-                track.channel_index.saturating_add(1).min(15)
+                track.port, primary, secondary
             ));
             let state = if track.solo {
                 "Solo"
@@ -509,6 +516,8 @@ impl WriteGpifInGpifStringOrder for Song {
             xml.push_str(&format!("<PlaybackState>{state}</PlaybackState>"));
             if let Some(engine) = track.gpif_audio_engine.as_deref() {
                 xml.push_str(engine);
+            } else if generated_sound.is_some() {
+                xml.push_str("<AudioEngineState>RSE</AudioEngineState>");
             }
             // The lyric lines as typed, on the lyric track, as Guitar Pro keeps them (the
             // syllables are written on the beats as well).
@@ -538,6 +547,19 @@ impl WriteGpifInGpifStringOrder for Song {
             // Pro's `Sound` automations on their bars (bar 0's included, as Guitar Pro
             // writes it). A save used to lose every sound change after the first bar.
             let mut sound_automations = String::new();
+            let first_bar_has_sound = track
+                .measures
+                .first()
+                .is_some_and(|measure| !measure.sound_changes.is_empty());
+            if let Some(sound) = generated_sound
+                && !first_bar_has_sound
+            {
+                sound_automations.push_str(&format!(
+                    "<Automation><Type>Sound</Type><Linear>false</Linear><Bar>0</Bar>\
+                     <Position>0</Position><Visible>true</Visible><Value>{}</Value></Automation>",
+                    cdata(&format!("{};{};User", sound.path, sound.name))
+                ));
+            }
             for (bar, measure) in track.measures.iter().enumerate() {
                 for change in &measure.sound_changes {
                     sound_automations.push_str(&format!(
@@ -586,7 +608,13 @@ impl WriteGpifInGpifStringOrder for Song {
             let first = first_staff.get(t_idx).copied().unwrap_or(0);
             let staves = std::iter::once(&track.measures)
                 .chain(track.staves.iter().map(|staff| &staff.measures));
-            for (s_idx, measures) in staves.enumerate() {
+            let instrument = instrument::Instrument::of(track, track_program(self, track));
+            let transpose = track
+                .transpose_chromatic
+                .saturating_add(track.transpose_octave.saturating_mul(12));
+            let staff_strings = std::iter::once(track.strings.as_slice())
+                .chain(track.staves.iter().map(|staff| staff.strings.as_slice()));
+            for (s_idx, (measures, strings)) in staves.zip(staff_strings).enumerate() {
                 // Velocity persists across all measures/voices of a staff
                 let mut prev_velocity: i16 = FORTE;
                 let origins = TieOrigins::of(measures);
@@ -648,10 +676,19 @@ impl WriteGpifInGpifStringOrder for Song {
                             for note in &beat.notes {
                                 hopo_from.insert((v_idx, note.string), note.effect.hammer);
                             }
+                            let pitch = instrument::PitchContext {
+                                strings,
+                                transpose,
+                                percussion: track.percussion_track,
+                                key: self
+                                    .measure_headers
+                                    .get(m_idx)
+                                    .map_or(0, |header| header.key_signature.key),
+                            };
                             let export = build_beat_xml(
                                 beat,
-                                beat_id,
-                                rhythm_id,
+                                (&instrument, pitch),
+                                (beat_id, rhythm_id),
                                 chord_id,
                                 &mut next_note_id,
                                 &mut prev_velocity,
@@ -1118,7 +1155,13 @@ fn staff_block_properties(
         "<Property name=\"CapoFret\"><Fret>{}</Fret></Property>\
          <Property name=\"FretCount\"><Number>{}</Number></Property>",
         capo.clamp(0, 127),
-        fret_count
+        // GuitarScore fix: a fret count Guitar Pro accepts (a GP5 drum track says 87);
+        // alphaTab writes 24 always, oxiguitar keeps 1 to 36.
+        if (1..=36).contains(&fret_count) {
+            fret_count
+        } else {
+            24
+        }
     );
     if let Some(fret) = kept.partial_capo_fret {
         xml.push_str(&format!(
@@ -1172,4 +1215,33 @@ fn staff_block_properties(
         xml.push_str(&format!("<Name>{}</Name>", cdata(name)));
     }
     xml
+}
+
+/// The track's two MIDI channels within its port (0-15), as GP7 names them: the channel
+/// table entry's, which keeps the file's pair, or else channel and the next one. A drum
+/// track plays effects on its own channel, as Guitar Pro writes it (9 and 9).
+fn midi_channels(channel: Option<&MidiChannel>, track: &Track) -> (usize, usize) {
+    let primary = channel.map_or(track.channel_index % 16, |channel| {
+        usize::from(channel.channel % 16)
+    });
+    let secondary = if track.percussion_track || primary == 9 {
+        primary
+    } else {
+        channel.map_or(primary.saturating_add(1).min(15), |channel| {
+            usize::from(channel.effect_channel % 16)
+        })
+    };
+    (primary, secondary)
+}
+
+/// The track's MIDI program: GP7's own, else its GP3-5 channel's, else a steel guitar's.
+fn track_program(song: &Song, track: &Track) -> i32 {
+    track
+        .midi_program_gpif
+        .or_else(|| {
+            song.channels
+                .get(track.channel_index)
+                .map(|channel| channel.instrument)
+        })
+        .map_or(25, |program| program.clamp(0, 127))
 }

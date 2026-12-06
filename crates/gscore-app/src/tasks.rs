@@ -2,9 +2,7 @@
 //! reading and importing a file, and saving one. Each job runs on its own thread and reports back through a
 //! channel that the UI polls once per frame.
 
-#[cfg(not(target_arch = "wasm32"))]
 mod recording;
-#[cfg(not(target_arch = "wasm32"))]
 pub(crate) use recording::HandPlaced;
 
 #[cfg(target_arch = "wasm32")]
@@ -55,10 +53,8 @@ pub(crate) enum Event {
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     PickedMasterImpulse { place: usize, path: Option<PathBuf> },
     /// The dialog for a recording to play along with closed; `None` if cancelled.
-    #[cfg(not(target_arch = "wasm32"))]
     PickedRecording(Option<PathBuf>),
     /// A recording was decoded, or why it could not be.
-    #[cfg(not(target_arch = "wasm32"))]
     DecodedRecording {
         /// The file.
         path: PathBuf,
@@ -67,7 +63,6 @@ pub(crate) enum Event {
     },
     /// The score was matched with a recording: the sync points (measure, pass, time), or
     /// why there are none.
-    #[cfg(not(target_arch = "wasm32"))]
     AutoSynced {
         /// The recording's file.
         path: PathBuf,
@@ -176,74 +171,6 @@ impl Picked {
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn from_path(path: PathBuf) -> Self {
         Picked { path }
-    }
-}
-
-/// The largest recording a save embeds in the `.gp` file: the file must stay under the
-/// size a `.gp` file may have to open again (`gscore_io::MAX_INPUT_BYTES`).
-const MAX_EMBEDDED_RECORDING_BYTES: u64 = 48 * 1024 * 1024;
-
-/// A recording linked to the song, to embed in the saved file as its Guitar Pro 8 backing
-/// track. The save reads it (not the UI thread).
-#[derive(Debug, Clone)]
-pub(crate) struct EmbedRecording {
-    /// The recording's file.
-    pub path: PathBuf,
-    /// Whether the song plays along with it.
-    pub enabled: bool,
-    /// Its frame padding and the sync points counted from it.
-    pub padding: i64,
-    pub points: Vec<gscore_model::EmbeddedSyncPoint>,
-}
-
-impl EmbedRecording {
-    /// `song` with the recording embedded, and why it was not (then `song` keeps what it
-    /// embedded before, its sync points `fallback` when it has a backing track).
-    #[cfg_attr(
-        target_arch = "wasm32",
-        expect(dead_code, reason = "the browser links no recording yet")
-    )]
-    fn embedded(
-        &self,
-        song: Song,
-        fallback: Option<&[gscore_model::EmbeddedSyncPoint]>,
-    ) -> (Song, Option<String>) {
-        let read = std::fs::metadata(&self.path)
-            .map_err(|error| error.to_string())
-            .and_then(|meta| {
-                if meta.len() > MAX_EMBEDDED_RECORDING_BYTES {
-                    Err(format!(
-                        "{} MB, more than a .gp file can hold",
-                        meta.len() / 1_000_000
-                    ))
-                } else {
-                    std::fs::read(&self.path).map_err(|error| error.to_string())
-                }
-            });
-        match read {
-            Ok(bytes) => {
-                let extension = self
-                    .path
-                    .extension()
-                    .map(|extension| extension.to_string_lossy().into_owned());
-                let song = song
-                    .with_new_backing_track(bytes, extension.as_deref(), self.enabled, self.padding)
-                    .with_embedded_sync_points(&self.points);
-                (song, None)
-            }
-            Err(error) => {
-                let song = match fallback {
-                    Some(points) => song.with_embedded_sync_points(points),
-                    None => song,
-                };
-                (
-                    song,
-                    Some(format!(
-                        "the recording is not in the file ({error}); its link is saved"
-                    )),
-                )
-            }
-        }
     }
 }
 
@@ -375,8 +302,11 @@ fn remember_path(last: &Arc<Mutex<Option<PathBuf>>>, path: &std::path::Path) {
 }
 
 /// Background jobs and the channel they report through.
+///
+/// Public so a desktop host ([`crate::DesktopHost::show_file_dialogs`]) can show the file
+/// dialogs queued here; its other methods stay inside the crate.
 #[derive(Debug)]
-pub(crate) struct Tasks {
+pub struct Tasks {
     sender: Sender<Event>,
     receiver: Receiver<Event>,
     /// Jobs started and not reported yet.
@@ -422,7 +352,9 @@ impl Default for Tasks {
 }
 
 /// File name extensions offered by the file dialog.
-const EXTENSIONS: &[&str] = &["gp", "gpx", "gp5", "gp4", "gp3", "tg", "mid", "midi"];
+const SCORE_EXTENSIONS: &[&str] = &["gp", "gpx", "gp5", "gp4", "gp3"];
+const MIDI_EXTENSIONS: &[&str] = &["mid", "midi"];
+const TUXGUITAR_EXTENSIONS: &[&str] = &["tg"];
 
 impl Tasks {
     /// Whether a job is still running.
@@ -441,7 +373,7 @@ impl Tasks {
     /// loop inside the event handler (which aborted the app there). Without a window
     /// (tests), dialogs float on their own.
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn show_dialogs<W>(&mut self, window: Option<&W>)
+    pub fn show_dialogs<W>(&mut self, window: Option<&W>)
     where
         W: raw_window_handle::HasWindowHandle + raw_window_handle::HasDisplayHandle,
     {
@@ -616,6 +548,34 @@ impl Tasks {
             ));
         };
         self.open_bytes(path, bytes, ctx)
+    }
+
+    /// Opens a song that was already imported (a share link), as a new unsaved tab. A
+    /// Guitar Pro copy goes into the browser's song store so reopening it from the recent
+    /// list works like a picked file.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn open_imported(
+        &mut self,
+        path: PathBuf,
+        imported: gscore_io::Imported,
+        ctx: &egui::Context,
+    ) -> Result<(), String> {
+        if let Ok(bytes) = gscore_io::export_to_bytes(&imported.song, FileFormat::Gp) {
+            keep_song(&path, &bytes);
+        }
+        self.deliver(
+            Event::Opened {
+                path,
+                result: Ok(Opened {
+                    song: Box::new(imported.song),
+                    format: imported.format,
+                    journal: Ok(None),
+                    disk: None,
+                }),
+            },
+            ctx,
+        );
+        Ok(())
     }
 
     /// Imports bytes read by a browser drop or picker.
@@ -831,9 +791,42 @@ impl Tasks {
     /// Shows the file dialog in the background.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn pick_file(&mut self, ctx: &egui::Context) -> Result<(), String> {
+        self.pick_files(ctx, "Open Guitar Pro files", "Guitar Pro", SCORE_EXTENSIONS)
+    }
+
+    /// Opens only MIDI files (File › Import › MIDI).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn pick_midi(&mut self, ctx: &egui::Context) -> Result<(), String> {
+        self.pick_files(
+            ctx,
+            "Import a MIDI file",
+            "Standard MIDI File",
+            MIDI_EXTENSIONS,
+        )
+    }
+
+    /// Opens only TuxGuitar files (File › Import › TuxGuitar).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn pick_tuxguitar(&mut self, ctx: &egui::Context) -> Result<(), String> {
+        self.pick_files(
+            ctx,
+            "Import a TuxGuitar file",
+            "TuxGuitar",
+            TUXGUITAR_EXTENSIONS,
+        )
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn pick_files(
+        &mut self,
+        ctx: &egui::Context,
+        title: &str,
+        filter: &str,
+        extensions: &'static [&'static str],
+    ) -> Result<(), String> {
         let dialog = craft_dialogs::FileDialog::open_many()
-            .title("Open Guitar Pro files")
-            .filter("Guitar Pro", EXTENSIONS);
+            .title(title)
+            .filter(filter, extensions);
         self.ask(ctx, dialog, |paths| Event::Picked {
             files: paths.into_iter().map(Picked::from_path).collect(),
             problem: None,
@@ -1043,12 +1036,47 @@ impl Tasks {
     /// does not have to read anything later.
     #[cfg(target_arch = "wasm32")]
     pub(crate) fn pick_file(&mut self, ctx: &egui::Context) -> Result<(), String> {
+        self.pick_files(ctx, "Open Guitar Pro files", "Guitar Pro", SCORE_EXTENSIONS)
+    }
+
+    /// Opens only MIDI files (File › Import › MIDI).
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn pick_midi(&mut self, ctx: &egui::Context) -> Result<(), String> {
+        self.pick_files(
+            ctx,
+            "Import a MIDI file",
+            "Standard MIDI File",
+            MIDI_EXTENSIONS,
+        )
+    }
+
+    /// Opens only TuxGuitar files (File › Import › TuxGuitar).
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn pick_tuxguitar(&mut self, ctx: &egui::Context) -> Result<(), String> {
+        self.pick_files(
+            ctx,
+            "Import a TuxGuitar file",
+            "TuxGuitar",
+            TUXGUITAR_EXTENSIONS,
+        )
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn pick_files(
+        &mut self,
+        ctx: &egui::Context,
+        title: &str,
+        filter: &str,
+        extensions: &'static [&'static str],
+    ) -> Result<(), String> {
         let sender = self.sender.clone();
         let repaint = ctx.clone();
+        let title = title.to_owned();
+        let filter = filter.to_owned();
         wasm_bindgen_futures::spawn_local(async move {
             let handles = rfd::AsyncFileDialog::new()
-                .set_title("Open Guitar Pro files")
-                .add_filter("Guitar Pro", EXTENSIONS)
+                .set_title(title)
+                .add_filter(filter, extensions)
                 .pick_files()
                 .await
                 .unwrap_or_default();
@@ -1224,6 +1252,18 @@ impl Tasks {
         })
     }
 
+    /// Writes the string tracks of `song` as ASCII tablature at `path`, in the background.
+    pub(crate) fn export_ascii(
+        &mut self,
+        song: Song,
+        path: PathBuf,
+        ctx: &egui::Context,
+    ) -> Result<(), String> {
+        self.spawn("ASCII export", ctx, move || {
+            Event::Exported(export_ascii(&song, &path))
+        })
+    }
+
     /// Asks for a folder to write the stems of `song` (one WAV per track and per bus) into,
     /// in the background.
     #[cfg(not(target_arch = "wasm32"))]
@@ -1247,12 +1287,6 @@ impl Tasks {
         self.ask(ctx, dialog, |paths| {
             Event::PickedPluginFolder(paths.into_iter().next())
         })
-    }
-
-    /// The browser has no plugin folders.
-    #[cfg(target_arch = "wasm32")]
-    pub(crate) fn pick_plugin_folder(&mut self, _ctx: &egui::Context) -> Result<(), String> {
-        Err("plugins are not available in the browser build".to_owned())
     }
 
     /// Writes one WAV per track and one per mixer bus of `song` into `folder`, named
@@ -1310,15 +1344,9 @@ impl Tasks {
         path: PathBuf,
         revision: u64,
         allow_losses: bool,
-        embed: Option<(EmbedRecording, Option<Vec<gscore_model::EmbeddedSyncPoint>>)>,
         ctx: &egui::Context,
     ) -> Result<(), String> {
         self.spawn("save", ctx, move || {
-            // A linked recording goes into the file (read here, not on the UI thread).
-            let (song, not_embedded) = match &embed {
-                Some((recording, fallback)) => recording.embedded(song, fallback.as_deref()),
-                None => (song, None),
-            };
             let options = SaveOptions {
                 format: FileFormat::Gp,
                 allow_losses,
@@ -1344,11 +1372,6 @@ impl Tasks {
                             "; {} detail(s) could not be kept",
                             report.losses.len()
                         ));
-                    }
-                    match not_embedded {
-                        Some(why) => message.push_str(&format!("; {why}")),
-                        None if embed.is_some() => message.push_str(" with its recording"),
-                        None => {}
                     }
                     Ok(message)
                 }
@@ -1376,8 +1399,6 @@ impl Tasks {
         path: PathBuf,
         revision: u64,
         allow_losses: bool,
-        // The browser links no recording to embed.
-        _embed: Option<(EmbedRecording, Option<Vec<gscore_model::EmbeddedSyncPoint>>)>,
         ctx: &egui::Context,
     ) -> Result<(), String> {
         let sender = self.sender.clone();
@@ -1643,6 +1664,21 @@ fn export_score(song: &Song, format: FileFormat, path: &std::path::Path) -> Resu
             if count == 1 { "was" } else { "were" }
         ),
     })
+}
+
+/// The work of [`Tasks::export_ascii`]: the status message, or why it failed.
+fn export_ascii(song: &Song, path: &std::path::Path) -> Result<String, String> {
+    let text = gscore_layout::ascii_tab::render(song, None, 80).map_err(|e| e.to_string())?;
+    let name = file_name(path, "export.txt");
+    write_export(path, text.as_bytes())?;
+    let string_tracks = (0..song.track_count())
+        .filter_map(|index| song.track(gscore_model::TrackIndex::new(index)))
+        .filter(|track| track.instrument_kind() == gscore_model::InstrumentKind::Strings)
+        .count();
+    Ok(format!(
+        "Exported {name} ({string_tracks} string track{})",
+        if string_tracks == 1 { "" } else { "s" }
+    ))
 }
 
 /// The work of [`Tasks::export_midi`]: the status message, or why it failed.

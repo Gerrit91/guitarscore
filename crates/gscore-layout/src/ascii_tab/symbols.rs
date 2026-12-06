@@ -8,7 +8,7 @@ use gscore_model::NoteView;
 /// Symbols that wrap a number (`GhostNote`, `HarmonicNode`, `TappedHarmonic`) are written
 /// with [`Symbol::wrap`]; for them `text` is an example for the legend (`(5)`, `7[19]`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Symbol {
+pub enum Symbol {
     Tie,
     DeadNote,
     GhostNote,
@@ -41,7 +41,7 @@ pub(crate) enum Symbol {
 
 impl Symbol {
     /// Every symbol, in legend order.
-    pub(crate) const ALL: [Symbol; 28] = [
+    pub const ALL: [Symbol; 28] = [
         Symbol::Tie,
         Symbol::DeadNote,
         Symbol::GhostNote,
@@ -73,7 +73,7 @@ impl Symbol {
     ];
 
     /// The marker as written in the grid, or an example for wrapped symbols.
-    pub(crate) const fn text(self) -> &'static str {
+    pub const fn text(self) -> &'static str {
         match self {
             Symbol::Tie => "L",
             Symbol::DeadNote => "x",
@@ -107,7 +107,7 @@ impl Symbol {
     }
 
     /// What the symbol means, for `gscore-cli legend`.
-    pub(crate) const fn description(self) -> &'static str {
+    pub const fn description(self) -> &'static str {
         match self {
             Symbol::Tie => "tie (on the first note; the continuation is a plain fret)",
             Symbol::DeadNote => "dead note",
@@ -161,7 +161,7 @@ impl Symbol {
 
 /// A row under the staff marking a technique that lasts several notes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum Annotation {
+pub enum Annotation {
     PalmMute,
     LetRing,
 }
@@ -170,10 +170,10 @@ impl Annotation {
     /// Every annotation row, in display order. A new variant needs an entry here and in
     /// [`Annotation::marks`]; the rows are independent, so palm mute, let ring and later
     /// up/down picking stack under the staff.
-    pub(crate) const ALL: &[Annotation] = &[Annotation::PalmMute, Annotation::LetRing];
+    pub const ALL: &[Annotation] = &[Annotation::PalmMute, Annotation::LetRing];
 
     /// The mark that starts a run on the row.
-    pub(crate) const fn mark(self) -> &'static str {
+    pub const fn mark(self) -> &'static str {
         match self {
             Annotation::PalmMute => "PM",
             Annotation::LetRing => "LR",
@@ -181,7 +181,7 @@ impl Annotation {
     }
 
     /// What the row means, for `gscore-cli legend`.
-    pub(crate) const fn description(self) -> &'static str {
+    pub const fn description(self) -> &'static str {
         match self {
             Annotation::PalmMute => "palm mute",
             Annotation::LetRing => "let ring",

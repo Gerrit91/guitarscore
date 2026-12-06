@@ -28,12 +28,28 @@ pub struct Imported {
 /// and songs that break the model's invariants are rejected.
 pub fn import_guitar_pro_from_bytes(bytes: &[u8]) -> Result<Imported, IoError> {
     if bytes.len() > MAX_INPUT_BYTES {
+        log::warn!(
+            target: "gscore_io::import",
+            "refusing a {} byte file: the limit is {MAX_INPUT_BYTES}",
+            bytes.len()
+        );
         return Err(IoError::UnsupportedFormat(format!(
             "file is {} bytes; the limit is {MAX_INPUT_BYTES}",
             bytes.len()
         )));
     }
-    let format = detect_format(bytes)?;
+    let format = detect_format(bytes).inspect_err(|error| {
+        log::warn!(
+            target: "gscore_io::import",
+            "cannot detect the format of {} bytes: {error}",
+            bytes.len()
+        );
+    })?;
+    log::debug!(
+        target: "gscore_io::import",
+        "reading {} bytes as {format}",
+        bytes.len()
+    );
     let gp_song = contain(format, "parser", || {
         let mut gp_song = GpSong::default();
         let result = match format {
@@ -46,8 +62,23 @@ pub fn import_guitar_pro_from_bytes(bytes: &[u8]) -> Result<Imported, IoError> {
             FileFormat::Midi => gp_song.read_midi(bytes),
         };
         result.map(|()| gp_song)
+    })
+    .inspect_err(|error| {
+        log::warn!(target: "gscore_io::import", "{format}: {error}");
     })?;
-    let song = interop::from_gp(gp_song).map_err(IoError::InvalidSong)?;
+    let song = interop::from_gp(gp_song).map_err(|error| {
+        log::warn!(
+            target: "gscore_io::import",
+            "{format}: the song breaks the model's invariants: {error}"
+        );
+        IoError::InvalidSong(error)
+    })?;
+    log::info!(
+        target: "gscore_io::import",
+        "{format}: {} track(s), {} measure(s)",
+        song.track_count(),
+        song.measure_count()
+    );
     Ok(Imported { song, format })
 }
 

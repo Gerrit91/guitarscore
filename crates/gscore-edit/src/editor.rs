@@ -280,12 +280,30 @@ impl Editor {
     /// Returns whether the command was merged into the step before.
     pub fn execute_with_merge(&mut self, command: Command, merge: bool) -> Result<bool, EditError> {
         match command {
-            Command::Undo => self.undo().map(|_| false),
-            Command::Redo => self.redo().map(|_| false),
+            Command::Undo => {
+                log::debug!(target: "gscore_edit::command", "undo");
+                self.undo().map(|_| false)
+            }
+            Command::Redo => {
+                log::debug!(target: "gscore_edit::command", "redo");
+                self.redo().map(|_| false)
+            }
             command => {
                 #[cfg(any(test, feature = "test-support"))]
                 crate::testing::maybe_panic();
-                let change = command.apply(&mut self.song)?;
+                // Only format a command's arguments when someone reads debug records: an
+                // edit runs on every key press.
+                let details = log::log_enabled!(target: "gscore_edit::command", log::Level::Debug)
+                    .then(|| command.details());
+                let change = command.apply(&mut self.song).map_err(|error| {
+                    if let Some(details) = &details {
+                        log::warn!(target: "gscore_edit::command", "{details}: {error}");
+                    }
+                    error
+                })?;
+                if let Some(details) = &details {
+                    log::debug!(target: "gscore_edit::command", "{details}");
+                }
                 self.redo.clear();
                 // The barrier ends a drag even when this command does not ask to merge.
                 let barrier = std::mem::take(&mut self.merge_barrier);

@@ -17,6 +17,7 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+use clap::Parser;
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use gscore_app::{GuitarScoreApp, PracticeChoice, ThemeChoice};
@@ -24,42 +25,95 @@ use gscore_app::{GuitarScoreApp, PracticeChoice, ThemeChoice};
 /// How long to wait for the file to open.
 const OPEN_TIMEOUT: Duration = Duration::from_secs(30);
 
+/// What the command line asked for.
+#[derive(Debug, Parser)]
+#[command(
+    name = "snapshot",
+    about = "Render the app offscreen to a PNG (no window, no focus stealing)"
+)]
+struct Cli {
+    /// The Guitar Pro file to open
+    #[arg(value_name = "FILE")]
+    file: PathBuf,
+    /// The PNG to write
+    #[arg(value_name = "OUT")]
+    out: PathBuf,
+    /// Use the dark theme
+    #[arg(long)]
+    dark: bool,
+    /// The track to show (1-based)
+    #[arg(long, value_name = "N", default_value_t = 1)]
+    track: usize,
+    /// The zoom
+    #[arg(long, value_name = "Z", default_value_t = 1.0)]
+    zoom: f32,
+    /// The window size
+    #[arg(long, value_name = "WxH", default_value = "1100x800", value_parser = parse_size)]
+    size: Size,
+    /// Open the settings window
+    #[arg(long)]
+    settings: bool,
+    /// Open the history window, after a few edits
+    #[arg(long)]
+    history: bool,
+    /// Show the grid's mixer
+    #[arg(long)]
+    mixer: bool,
+    /// Open the new-track dialog
+    #[arg(long)]
+    new_track: bool,
+    /// Turn the practice view on
+    #[arg(long)]
+    practice: bool,
+    /// The pixels-per-point scale
+    #[arg(long, value_name = "S", default_value_t = 1.0)]
+    scale: f32,
+    /// Click the widget with this accessibility label before the picture (may be repeated)
+    #[arg(long = "click", value_name = "LABEL")]
+    clicks: Vec<String>,
+}
+
+/// The window size, from `--size WIDTHxHEIGHT`.
+#[derive(Debug, Clone, Copy)]
+struct Size {
+    width: f32,
+    height: f32,
+}
+
+fn parse_size(text: &str) -> Result<Size, String> {
+    let (width, height) = text
+        .split_once('x')
+        .ok_or_else(|| format!("`{text}` is not WIDTHxHEIGHT"))?;
+    let width = width
+        .trim()
+        .parse()
+        .map_err(|_| format!("`{text}` has no width"))?;
+    let height = height
+        .trim()
+        .parse()
+        .map_err(|_| format!("`{text}` has no height"))?;
+    Ok(Size { width, height })
+}
+
 fn main() {
-    let mut args = std::env::args().skip(1);
-    let usage = "usage: snapshot <file> <out.png> [--dark] [--track N] [--zoom Z] [--size WxH] [--settings] [--history] [--mixer] [--new-track] [--practice] [--scale S] [--click LABEL]...";
-    let file = PathBuf::from(args.next().expect(usage));
-    let out = PathBuf::from(args.next().expect(usage));
-    let (mut dark, mut track, mut zoom, mut size) = (false, 1_usize, 1.0_f32, (1100.0, 800.0));
-    let mut settings = false;
-    let mut history = false;
-    let mut mixer = false;
-    let mut new_track = false;
-    let mut practice = false;
-    let mut scale = 1.0_f32;
-    let mut clicks = Vec::new();
-    while let Some(arg) = args.next() {
-        match arg.as_str() {
-            "--dark" => dark = true,
-            "--settings" => settings = true,
-            "--history" => history = true,
-            "--mixer" => mixer = true,
-            "--new-track" => new_track = true,
-            "--practice" => practice = true,
-            "--track" => track = args.next().and_then(|t| t.parse().ok()).expect(usage),
-            "--scale" => scale = args.next().and_then(|s| s.parse().ok()).expect(usage),
-            "--click" => clicks.push(args.next().expect(usage)),
-            "--zoom" => zoom = args.next().and_then(|z| z.parse().ok()).expect(usage),
-            "--size" => {
-                let text = args.next().expect(usage);
-                let (w, h) = text.split_once('x').expect(usage);
-                size = (w.parse().expect(usage), h.parse().expect(usage));
-            }
-            other => panic!("unknown argument {other}; {usage}"),
-        }
-    }
+    let Cli {
+        file,
+        out,
+        dark,
+        track,
+        zoom,
+        size,
+        settings,
+        history,
+        mixer,
+        new_track,
+        practice,
+        scale,
+        clicks,
+    } = Cli::parse();
 
     let mut harness = Harness::builder()
-        .with_size(egui::vec2(size.0, size.1))
+        .with_size(egui::vec2(size.width, size.height))
         .with_pixels_per_point(scale)
         .wgpu()
         .build_eframe(|cc| GuitarScoreApp::new(&cc.egui_ctx, Some(file.clone())));
