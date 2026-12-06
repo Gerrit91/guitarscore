@@ -536,10 +536,10 @@ fn a_chain_change_is_an_undo_step_and_marks_the_song_modified() {
     harness.drag_at(knob);
     harness.step();
     for step in 1..=10 {
-        harness.hover_at(knob + egui::vec2(6.0 * step as f32, 0.0));
+        harness.hover_at(knob + egui::vec2(0.0, -6.0 * step as f32));
         harness.step();
     }
-    harness.drop_at(knob + egui::vec2(60.0, 0.0));
+    harness.drop_at(knob + egui::vec2(0.0, -60.0));
     harness.run();
     let after = chain_mix(&harness);
     assert!((after - before).abs() > 0.01, "{before} to {after}");
@@ -2041,10 +2041,10 @@ fn a_b_switches_to_the_tone_as_it_was_and_back() {
     harness.drag_at(centre);
     harness.step();
     for step in 1..=130 {
-        harness.hover_at(centre + egui::vec2(2.0 * step as f32, 0.0));
+        harness.hover_at(centre + egui::vec2(0.0, -2.0 * step as f32));
         harness.step();
     }
-    harness.drop_at(centre + egui::vec2(260.0, 0.0));
+    harness.drop_at(centre + egui::vec2(0.0, -260.0));
     harness.run();
     assert_eq!(knob(&harness), 4.0, "the slow drag reached the end");
     assert_eq!(heard(&harness), Some(4));

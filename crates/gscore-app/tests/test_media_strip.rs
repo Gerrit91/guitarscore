@@ -13,12 +13,14 @@
 #![allow(unused_crate_dependencies)]
 
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
-use gscore_app::GuitarScoreApp;
+use gscore_app::{GuitarScoreApp, VideoPlayer, VideoStatus};
 use gscore_edit::Command;
+use gscore_model::{BeatIndex, MeasureIndex};
 
 mod common;
 
@@ -1061,5 +1063,193 @@ fn the_strip_border_drags_its_height_with_audio_linked() {
         (later - after).abs() < 1.0,
         "the height reset after the drag: {after} -> {later}"
     );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A video player for tests: it reports a position and playing state the test sets, and
+/// records every seek/play/pause the app asks for.
+#[derive(Debug, Clone)]
+struct FakeVideo {
+    state: Arc<Mutex<FakeState>>,
+}
+
+#[derive(Debug)]
+struct FakeState {
+    status: VideoStatus,
+    calls: Vec<String>,
+}
+
+impl FakeVideo {
+    fn new(micros: i64) -> Self {
+        Self {
+            state: Arc::new(Mutex::new(FakeState {
+                status: VideoStatus {
+                    ready: true,
+                    state: "paused".to_owned(),
+                    micros,
+                    ..VideoStatus::default()
+                },
+                calls: Vec::new(),
+            })),
+        }
+    }
+}
+
+impl VideoPlayer for FakeVideo {
+    fn available(&self) -> bool {
+        true
+    }
+
+    fn show(&mut self, _id: &str, _rect: egui::Rect, _zoom: f32) {}
+
+    fn hide(&mut self) {}
+
+    fn remove(&mut self) {}
+
+    fn seek(&mut self, micros: i64) {
+        let mut state = self.state.lock().unwrap();
+        state.status.micros = micros;
+        state.calls.push(format!("seek:{micros}"));
+    }
+
+    fn call(&mut self, name: &str, args: &[f64]) {
+        let mut state = self.state.lock().unwrap();
+        state.calls.push(format!("{name}:{args:?}"));
+        match name {
+            "play" => state.status.state = "playing".to_owned(),
+            "pause" => state.status.state = "paused".to_owned(),
+            _ => {}
+        }
+    }
+
+    fn status(&mut self) -> VideoStatus {
+        self.state.lock().unwrap().status.clone()
+    }
+}
+
+/// Adds a video link to the song in `harness` (which must already link a recording).
+fn link_video(harness: &mut Harness<'static, GuitarScoreApp>) {
+    let current = harness
+        .state()
+        .document()
+        .unwrap()
+        .song()
+        .media_state()
+        .unwrap()
+        .to_owned();
+    let mut state: serde_json::Value = serde_json::from_str(&current).unwrap();
+    state["video"] = serde_json::json!({"video": "dQw4w9WgXcQ", "offset_micros": 0});
+    harness
+        .state_mut()
+        .document_mut()
+        .unwrap()
+        .editor_mut()
+        .execute_command(Command::SetSongMedia {
+            state: Some(state.to_string()),
+        })
+        .unwrap();
+    harness.run();
+    harness.run();
+}
+
+#[test]
+fn a_decoupled_video_is_not_paused_or_seeked_by_the_stopped_score() {
+    let (mut harness, dir) = linked(false);
+    let fake = FakeVideo::new(5_000_000);
+    let fake_state = fake.state.clone();
+    harness.state_mut().set_video_player(Some(Box::new(fake)));
+    link_video(&mut harness);
+    fake_state.lock().unwrap().calls.clear();
+
+    // The score is stopped; a video the user started is left alone (not paused).
+    fake_state.lock().unwrap().status.state = "playing".to_owned();
+    harness.run();
+    harness.run();
+    let calls = fake_state.lock().unwrap().calls.clone();
+    assert!(
+        !calls.iter().any(|call| call.starts_with("pause")),
+        "the stopped score paused the video: {calls:?}"
+    );
+
+    // Decoupled, the video stays free over several frames, including the window's own
+    // Play (which is the video's, not the score's).
+    harness.get_by_label("Decouple video").click();
+    harness.run();
+    fake_state.lock().unwrap().calls.clear();
+    fake_state.lock().unwrap().status.state = "playing".to_owned();
+    harness.run();
+    harness.run();
+    harness.run();
+    let calls = fake_state.lock().unwrap().calls.clone();
+    assert!(
+        !calls
+            .iter()
+            .any(|call| call.starts_with("pause") || call.starts_with("seek")),
+        "a decoupled video was driven: {calls:?}"
+    );
+    assert_eq!(
+        harness.state().playback().state(),
+        gscore_play::PlayState::Stopped,
+        "the video window's controls started the score"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn syncing_the_video_from_a_bar_uses_the_score_place() {
+    let (mut harness, dir) = linked(false);
+    let fake = FakeVideo::new(5_000_000);
+    let fake_state = fake.state.clone();
+    harness.state_mut().set_video_player(Some(Box::new(fake)));
+    link_video(&mut harness);
+
+    // Bar 5, stopped: the video's 5 s frame is the one to pin there. The linked fixture
+    // pins bar 5 at 8.5 s in the recording, so the offset is 5 s - 8.5 s.
+    let current = harness
+        .state()
+        .document()
+        .unwrap()
+        .song()
+        .media_state()
+        .unwrap()
+        .to_owned();
+    let current: serde_json::Value = serde_json::from_str(&current).unwrap();
+    let bar_five = current["points"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|point| point["measure"].as_u64() == Some(4))
+        .expect("bar 5 is pinned in the fixture");
+    let recording = bar_five["media_micros"].as_i64().unwrap();
+    let expected = 5_000_000 - recording;
+    {
+        let tab = harness.state_mut().document_mut().unwrap();
+        let mut cursor = tab.editor().cursor();
+        cursor.measure = MeasureIndex::new(4);
+        cursor.beat = BeatIndex::new(0);
+        tab.editor_mut().set_cursor(cursor);
+    }
+    fake_state.lock().unwrap().calls.clear();
+
+    harness.get_by_label("Sync Video Here").click();
+    harness.run();
+    harness.run();
+
+    let json = harness
+        .state()
+        .document()
+        .unwrap()
+        .song()
+        .media_state()
+        .unwrap();
+    let state: serde_json::Value = serde_json::from_str(json).unwrap();
+    let offset = state["video"]["offset_micros"].as_i64().unwrap();
+    assert_eq!(offset, expected, "the video offset");
+    let calls = fake_state.lock().unwrap().calls.clone();
+    assert!(
+        calls.iter().any(|call| call.starts_with("pause")),
+        "pinning should pause the searched video: {calls:?}"
+    );
+
     let _ = std::fs::remove_dir_all(dir);
 }

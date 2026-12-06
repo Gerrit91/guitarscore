@@ -71,6 +71,9 @@ pub(super) struct VideoView {
     link_offset: i64,
     /// The clock coupling.
     follow: Follow,
+    /// The video is searched on its own: the score stays where it is, and the window's
+    /// Play/Pause controls the video instead of the song. Pinning the frame re-couples.
+    pub(super) browsing: bool,
     /// The host's player (the browser's iframe or the GTK host's WebKit view); `None` when
     /// this window backend has no web view.
     pub(super) player: Option<Box<dyn VideoPlayer>>,
@@ -97,6 +100,7 @@ impl Default for VideoView {
             link_focused: false,
             link_offset: 0,
             follow: Follow::default(),
+            browsing: false,
             // The browser's page always has its player (`web/youtube.js`); a desktop host
             // installs one with `GuitarScoreApp::set_video_player` when it can.
             #[cfg(target_arch = "wasm32")]
@@ -563,6 +567,29 @@ impl GuitarScoreApp {
         }
     }
 
+    /// Plays or pauses the video itself (while it is decoupled), never the score.
+    fn toggle_video_playback(&mut self) {
+        let Some(player) = self.video.player.as_mut() else {
+            return;
+        };
+        let status = player.status();
+        if status.playing() {
+            player.call("pause", &[]);
+        } else {
+            player.call("play", &[]);
+        }
+    }
+
+    /// Re-couples the video to the score and pauses it; starting the score plays it where
+    /// the score is, and Stop leaves it still.
+    pub(super) fn recouple_video(&mut self) {
+        self.video.browsing = false;
+        self.video.follow = Follow::default();
+        if let Some(player) = self.video.player.as_mut() {
+            player.call("pause", &[]);
+        }
+    }
+
     /// The floating Video window and the recording-time to video coupling, once a frame
     /// (after the other windows).
     pub(super) fn show_video(&mut self, ctx: &egui::Context) {
@@ -573,6 +600,7 @@ impl GuitarScoreApp {
             self.video.shown_id = None;
             self.video.key_volume = None;
             self.video.keys = false;
+            self.video.browsing = false;
             self.video.follow = Follow::default();
             return;
         };
@@ -639,9 +667,19 @@ impl GuitarScoreApp {
         let mut gain = None;
         let mut frame_step: Option<i64> = None;
         let mut play_pause = false;
+        let mut video_play = false;
+        let mut pin_here = false;
+        let mut toggle_browse = false;
         let mut volume = self.video.key_volume.unwrap_or(state.volume) * 100.0;
         let mut volume_done = false;
-        let playing = self.playback.state() == gscore_play::PlayState::Playing;
+        let score_playing = self.playback.state() == gscore_play::PlayState::Playing;
+        let score_stopped = self.playback.state() == gscore_play::PlayState::Stopped;
+        let browsing = self.video.browsing;
+        let video_playing = self
+            .video
+            .player
+            .as_mut()
+            .is_some_and(|player| player.status().playing());
         let video = &mut self.video;
         let shown = egui::Window::new(title)
             .title_bar(false)
@@ -676,23 +714,70 @@ impl GuitarScoreApp {
                 }) {
                     closed = true;
                 }
-                // The window always plays, pauses and sets the level; without the strip it
-                // also chooses what is heard.
+                // The window plays the video on its own while decoupled, and the song while
+                // it follows; without the strip it also chooses what is heard.
                 ui.horizontal(|ui| {
-                    let (icon, label) = if playing {
-                        (Icon::Pause, "Pause")
+                    let (icon, label, tip) = if browsing {
+                        (
+                            if video_playing {
+                                Icon::Pause
+                            } else {
+                                Icon::Play
+                            },
+                            if video_playing { "Pause" } else { "Play" },
+                            "Play or pause the video (the score does not move while the \
+                             video is decoupled)",
+                        )
                     } else {
-                        (Icon::Play, "Play")
+                        (
+                            if score_playing {
+                                Icon::Pause
+                            } else {
+                                Icon::Play
+                            },
+                            if score_playing { "Pause" } else { "Play" },
+                            "Play or pause the song; the video follows",
+                        )
                     };
-                    if icons::toolbar_button(
+                    if icons::toolbar_button(ui, icon, label, tip).clicked() {
+                        if browsing {
+                            video_play = true;
+                        } else if score_stopped {
+                            // Nothing to play in the score: the video window's own Play
+                            // searches the video, frame by frame.
+                            video.browsing = true;
+                            video_play = true;
+                        } else {
+                            play_pause = true;
+                        }
+                    }
+                    let pin = icons::toolbar_button(
                         ui,
-                        icon,
-                        label,
-                        "Play or pause the song, the video and the recording",
-                    )
-                    .clicked()
-                    {
-                        play_pause = true;
+                        Icon::Pin,
+                        "Sync Video Here",
+                        "Put the video's current frame at the score's current position (the \
+                         recording's place for this bar), as one offset; then play the score \
+                         and the video follows. Leaves the video decoupled",
+                    );
+                    if pin.clicked() {
+                        pin_here = true;
+                    }
+                    let decouple = icons::toggle_button(
+                        ui,
+                        Icon::Link,
+                        "Decouple video",
+                        if browsing {
+                            "The video is decoupled: its own controls play and search it \
+                             while the score stays put. Sync Video Here when the frame \
+                             matches, then play the score"
+                        } else {
+                            "Decouple the video: search and play it on its own, frame by \
+                             frame, while the score stays where it is"
+                        },
+                        browsing,
+                    );
+                    if decouple.clicked() {
+                        toggle_browse = true;
                     }
                     let slider = ui.add(
                         egui::Slider::new(&mut volume, 0.0..=100.0)
@@ -790,6 +875,25 @@ impl GuitarScoreApp {
         if let Some(delta) = frame_step {
             self.seek_video(delta);
         }
+        if toggle_browse {
+            if self.video.browsing {
+                // Re-coupled: pause the video and seek it to the score's place.
+                self.recouple_video();
+            } else {
+                // Search the video with the score out of the way.
+                if self.playback.state() == gscore_play::PlayState::Playing {
+                    self.play_pause();
+                }
+                self.video.browsing = true;
+                self.video.follow = Follow::default();
+            }
+        }
+        if video_play {
+            self.toggle_video_playback();
+        }
+        if pin_here {
+            self.pin_video_here();
+        }
         if play_pause {
             self.play_pause();
         }
@@ -846,8 +950,12 @@ impl GuitarScoreApp {
         let Some(sequence) = self.strip_sequence() else {
             return;
         };
+        // The score's place: its playback time, or the cursor while it is stopped.
+        let Some(tick) = self.position_tick(&sequence) else {
+            return;
+        };
         let lead = state.lead() as i64;
-        let recording = sequence.tempo.micros_at(self.playback.position()) as i64 - lead;
+        let recording = sequence.tempo.micros_at(tick) as i64 - lead;
         self.pin_video_at(recording);
     }
 
@@ -876,9 +984,12 @@ impl GuitarScoreApp {
             },
             false,
         );
+        // Pinning ends the search: the video follows the score again, starting from the
+        // chosen frame. Paused until the score plays.
+        self.recouple_video();
         self.status = Some(
             "The video is pinned here: its time is the recording's time plus this offset \
-             (one undo step)."
+             (one undo step). Play the score and the video follows."
                 .to_owned(),
         );
     }
@@ -962,6 +1073,11 @@ mod follow {
             };
             player.call("volume", &[volume]);
             player.call("rate", &[f64::from(speed)]);
+            // Searching the video on its own: the window's Play/Pause and YouTube's own
+            // controls drive it, and the score must neither pause nor seek it.
+            if self.video.browsing {
+                return;
+            }
             // A page that just became ready is seeked to where the recording is: playback
             // may have started while it loaded.
             let just_ready = status.ready && !self.video.follow.ready;
@@ -1036,12 +1152,22 @@ mod follow {
                         follow.moved_at = now;
                     }
                 }
-                PlayState::Paused | PlayState::Stopped => {
+                PlayState::Paused => {
                     if video_plays {
                         player.call("pause", &[]);
                     }
                     // The score jumped (a click, a count-in, Stop) or the page became
                     // ready: show where the recording is.
+                    if jumped || just_ready {
+                        player.seek(desired.unwrap_or(0));
+                        follow.moved_at = now;
+                    }
+                }
+                PlayState::Stopped => {
+                    // The score is not moving, so the video may be searched and played on
+                    // its own (its own controls, the window's, the arrow keys). Do not
+                    // pause it; only show the score's place when the score jumps or the
+                    // page has just loaded. Stop pauses it explicitly.
                     if jumped || just_ready {
                         player.seek(desired.unwrap_or(0));
                         follow.moved_at = now;

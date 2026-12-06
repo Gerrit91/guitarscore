@@ -9933,3 +9933,18 @@ still finds it; `test_media_strip` 14 passed with the changed snapshot awaiting 
   after the drop. The owner-layout marker test moved down 5 points for the taller control row.
 - Checks: `test_media_strip` 14 passed with the changed snapshot awaiting the owner; app lib
   411 passed with the two known snapshots.
+
+## 2026-12-06 — A video can be searched on its own, then pinned
+
+- The video is no longer fought by the stopped score: with the score stopped the app leaves
+  the video alone (YouTube's own controls, the window's Play/Pause, frame steps, arrows and
+  `j`/`l` search it), so a frame can be found before pinning. The Video window gained a
+  **Decouple video** toggle (pauses the score if it was playing) and a **Sync Video Here**
+  button. A decoupled video is never paused or seeked by the score.
+- Pinning now uses the score's place (playback time or, while stopped, the cursor/clicked
+  tick), pauses and re-couples the video, and records `offset = video_time -
+  recording_time`; the next score play drives the video from that frame. Stop re-couples and
+  pauses; the main Play/Space re-couples and starts the score.
+- Tests with a fake player: `a_decoupled_video_is_not_paused_or_seeked_by_the_stopped_score`
+  and `syncing_the_video_from_a_bar_uses_the_score_place` (bar 5 of the fixture is 8.5 s in
+  the recording; a 5 s video frame must pin to −3.5 s).

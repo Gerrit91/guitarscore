@@ -206,7 +206,7 @@ impl GuitarScoreApp {
     /// Where the position line goes, as a played tick: playback's place, or stopped, the
     /// cursor (in the pass playback last was in, if it was in the cursor's bar, else its
     /// first).
-    fn position_tick(&self, sequence: &Sequence) -> Option<u64> {
+    pub(super) fn position_tick(&self, sequence: &Sequence) -> Option<u64> {
         let at = self.playback.display_position();
         if self.playback.state() != PlayState::Stopped {
             return Some(at);

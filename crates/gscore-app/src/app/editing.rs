@@ -833,6 +833,8 @@ impl GuitarScoreApp {
     /// Stops playback, leaving the cursor on the last played beat, or putting it back
     /// where playback started when the setting asks for it.
     pub fn stop_playback(&mut self) {
+        // Stop also stops the video and re-couples it at the score's place.
+        self.recouple_video();
         self.follow_playback();
         if let Err(error) = self.playback.stop() {
             self.notice = Some(error);
@@ -1317,6 +1319,9 @@ impl GuitarScoreApp {
     /// Starts playback of the open song at the cursor, or pauses it. Pausing leaves the
     /// cursor on the last played beat.
     pub fn play_pause(&mut self) {
+        // The score is the master: starting or pausing it re-couples the video, which then
+        // follows (or stays still). A video searched on its own is paused here.
+        self.recouple_video();
         let already_playing = self.playback.state() == PlayState::Playing;
         if already_playing {
             self.follow_playback();
