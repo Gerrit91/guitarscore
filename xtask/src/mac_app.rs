@@ -8,7 +8,8 @@
 //!   Resources/guitarscore.icns
 //! ```
 //!
-//! The bundle is signed ad hoc at the end (Apple Silicon runs only signed code).
+//! Its programs and then the bundle are signed ad hoc at the end (Apple Silicon runs only
+//! signed code).
 
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -67,6 +68,16 @@ pub(crate) fn run(root: &Path, args: &[String]) -> TaskResult {
     icon(root, &contents.join("Resources"))?;
 
     let os = OsStr::new;
+    // Signing the bundle seals only its main executable: any other program in
+    // `Contents/MacOS` (the command-line tool) must be signed first, or the bundle's
+    // signature fails with "code object is not signed at all".
+    for bin in ["gscore-cli", "guitarscore"] {
+        let path = contents.join("MacOS").join(bin);
+        tool(
+            "codesign",
+            &[os("--force"), os("--sign"), os("-"), path.as_os_str()],
+        )?;
+    }
     tool(
         "codesign",
         &[os("--force"), os("--sign"), os("-"), app.as_os_str()],
