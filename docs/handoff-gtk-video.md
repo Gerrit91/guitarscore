@@ -16,11 +16,12 @@ The Linux desktop route is built and on branch `m27-gtk-video`:
   Maximized, Visible, Focus, StartDrag.
 - [x] The Video window's player is the WebKit view on Linux; the eframe fallback has none
   and says so. The view hides behind Settings and the other app windows/dialogs.
-- [x] Sync only to real audio; a YouTube video is one offset over the recording. Search the
-  video on its own (the stopped score leaves it alone; **Decouple video** for a paused or
-  playing score), frame-step, then **Sync Video Here** at the score's bar. Pinning pauses
-  and re-couples; playing the score drives the video. Fake-player tests cover the
-  decoupling and a bar-5 pin.
+- [x] Sync only to real audio; a YouTube video is one offset over the recording. The video
+  docks at the right of the grid with one control row under the picture. While the score is
+  not playing (stopped or paused) the video is free to search; frame-step, then **Sync Video
+  Here** at the score's bar. Pinning sets the offset and leaves the frame exactly there;
+  playing the score drives the video. Fake-player tests cover the search, the pin, and the
+  dock.
 - [x] CI/release: the GTK host is built beside the app (`cargo gui` /
   `cargo xtask gtk`); packaging needs `libgtk-4-dev` and `libwebkitgtk-6.0-dev` (Ubuntu
   24.04 has them). H.264 comes from GStreamer's `gst-libav`.

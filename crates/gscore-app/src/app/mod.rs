@@ -312,6 +312,18 @@ pub struct GuitarScoreApp {
     loudness: song_loudness::SongLoudness,
 }
 
+/// The remembered grid height applies only to the track count it was dragged for: a song
+/// with another count opens at its fitting height, so one song's tall grid does not make
+/// the next song's panel too large. A height without a track count (an old setting) is not
+/// used until the user drags a panel again.
+fn chosen_grid_height(
+    chosen: Option<f32>,
+    chosen_tracks: Option<usize>,
+    tracks: usize,
+) -> Option<f32> {
+    chosen.filter(|_| chosen_tracks == Some(tracks))
+}
+
 /// A side panel's width: the remembered one (or `default`), in 200..`room`, whatever a
 /// stored - or hand-edited - value says.
 /// The context-data key of the synthetic-input fence (M26): set while a frame runs input
@@ -363,6 +375,7 @@ fn one_side_panel(narrow: bool, shown: (bool, bool), seen: (bool, bool)) -> (boo
 #[derive(Debug, Clone, Copy, Default)]
 struct PanelSizes {
     grid: Option<f32>,
+    grid_tracks: Option<usize>,
     mixer: Option<f32>,
     strip: Option<f32>,
     track_panel: Option<f32>,
@@ -432,6 +445,7 @@ impl GuitarScoreApp {
         let last_window = settings.window;
         let panel_sizes = PanelSizes {
             grid: settings.grid_height_chosen,
+            grid_tracks: settings.grid_height_tracks,
             mixer: settings.mixer_height_chosen,
             strip: settings.sync_strip_height_chosen,
             track_panel: settings.track_panel_width,
@@ -641,6 +655,7 @@ impl GuitarScoreApp {
         let mut settings = self.settings.clone();
         settings.update_from_view(&self.view);
         settings.grid_height_chosen = self.panel_sizes.grid;
+        settings.grid_height_tracks = self.panel_sizes.grid_tracks;
         settings.mixer_height_chosen = self.panel_sizes.mixer;
         settings.sync_strip_height_chosen = self.panel_sizes.strip;
         settings.track_panel_width = self.panel_sizes.track_panel;
@@ -1081,7 +1096,8 @@ impl GuitarScoreApp {
                 )
             } else {
                 let fit = grid::opening_height(tracks);
-                let chosen = self.panel_sizes.grid;
+                let chosen =
+                    chosen_grid_height(self.panel_sizes.grid, self.panel_sizes.grid_tracks, tracks);
                 let id = match chosen {
                     Some(_) => "track_grid_chosen".to_owned(),
                     None => format!("track_grid_fit_{}", tracks.min(grid::OPEN_ROWS)),
@@ -1101,9 +1117,74 @@ impl GuitarScoreApp {
                 .default_size(chosen.unwrap_or(fit))
                 .frame(style::panel_frame(&ctx))
                 .show(ui, |ui| {
-                    egui::Frame::new()
-                        .inner_margin(egui::Margin::symmetric(8, 4))
-                        .show(ui, |ui| self.track_grid(ui));
+                    // The video docks at the right of the grid (M27), beside the bars and
+                    // the waveform, instead of floating over the score.
+                    let full = ui.available_rect_before_wrap();
+                    let docks = self.docks_video();
+                    let default_width = (full.width() * 0.32).clamp(280.0, 480.0);
+                    let width = if docks {
+                        self.video
+                            .dock_width
+                            .unwrap_or(default_width)
+                            .clamp(280.0, full.width() * 0.7)
+                    } else {
+                        0.0
+                    };
+                    let grid_rect = egui::Rect::from_min_max(
+                        full.min,
+                        egui::pos2(full.max.x - width, full.max.y),
+                    );
+                    ui.scope_builder(egui::UiBuilder::new().max_rect(grid_rect), |ui| {
+                        egui::Frame::new()
+                            .inner_margin(egui::Margin::symmetric(8, 4))
+                            .show(ui, |ui| self.track_grid(ui));
+                    });
+                    if docks {
+                        let pane = egui::Rect::from_min_max(
+                            egui::pos2(full.max.x - width + 6.0, full.min.y),
+                            full.max,
+                        );
+                        ui.scope_builder(egui::UiBuilder::new().max_rect(pane), |ui| {
+                            self.video_dock(ui);
+                        });
+                        // The split's vertical handle: drag it to make the video pane
+                        // wider or narrower; the width is kept for the session.
+                        let x = full.max.x - width;
+                        let handle = egui::Rect::from_min_max(
+                            egui::pos2(x - 3.0, full.min.y),
+                            egui::pos2(x + 3.0, full.max.y),
+                        );
+                        let response = ui.interact(
+                            handle,
+                            ui.scope_id().with("video_dock_split"),
+                            egui::Sense::drag(),
+                        );
+                        response.widget_info(|| {
+                            egui::WidgetInfo::labeled(
+                                egui::Role::Splitter,
+                                true,
+                                "Video pane width",
+                            )
+                        });
+                        let active = response.hovered() || response.dragged();
+                        if active {
+                            ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+                        }
+                        // Always a border, so the split can be found; brighter while it
+                        // is hovered or dragged.
+                        let stroke = if active {
+                            egui::Stroke::new(2.0, ui.visuals().selection.bg_fill)
+                        } else {
+                            ui.style().visuals.widgets.noninteractive.bg_stroke
+                        };
+                        ui.painter().vline(x, full.y_range(), stroke);
+                        if response.dragged() {
+                            let width =
+                                (width - response.drag_delta().x).clamp(200.0, full.width() * 0.7);
+                            self.video.dock_width = Some(width);
+                            ui.ctx().request_repaint();
+                        }
+                    }
                 });
             let height = panel.response.rect.height();
             // A height other than the fitting one means the user dragged the edge.
@@ -1112,6 +1193,7 @@ impl GuitarScoreApp {
                     self.panel_sizes.mixer = Some(height);
                 } else {
                     self.panel_sizes.grid = Some(height);
+                    self.panel_sizes.grid_tracks = Some(tracks);
                 }
             }
         }
@@ -1388,6 +1470,8 @@ impl GuitarScoreApp {
         self.apply_title(&ctx);
 
         self.practice.shown = self.practice_view_shown(&ctx);
+        // The grid's video pane sets this again in `full_ui`; the practice view has none.
+        self.video.dock_picture = None;
         if self.practice.shown {
             self.practice_ui(ui);
         } else {
@@ -1755,5 +1839,16 @@ mod tests {
         app.apply_command(gscore_edit::Command::Redo, false);
         assert_eq!(send(&app), Some(80));
         assert_eq!(app.playback.comp_sends(), [(0, 80)]);
+    }
+
+    #[test]
+    fn a_grid_height_dragged_for_another_track_count_is_not_reused() {
+        // Six tracks dragged tall: a one-track song opens at its own fitting height, and
+        // switching back to six tracks uses the dragged height again.
+        assert_eq!(chosen_grid_height(Some(420.0), Some(6), 1), None);
+        assert_eq!(chosen_grid_height(Some(420.0), Some(6), 6), Some(420.0));
+        // A height without a count is an old setting: do not trust it.
+        assert_eq!(chosen_grid_height(Some(420.0), None, 1), None);
+        assert_eq!(chosen_grid_height(None, Some(6), 6), None);
     }
 }

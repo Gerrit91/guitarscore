@@ -1225,7 +1225,118 @@ fn link_video(harness: &mut Harness<'static, GuitarScoreApp>) {
 }
 
 #[test]
-fn a_decoupled_video_is_not_paused_or_seeked_by_the_stopped_score() {
+fn the_video_dock_matches_its_snapshot() {
+    let _gpu = common::lock_gpu();
+    let (mut harness, dir) = linked(true);
+    // A stable recording path: the unique test directory has the process id in it, which
+    // would change the strip's path label in every run.
+    let stable = std::env::temp_dir().join("gscore-video-dock-snapshot");
+    std::fs::create_dir_all(&stable).unwrap();
+    let wav = stable.join("take.wav");
+    std::fs::copy(dir.join("take.wav"), &wav).unwrap();
+    let current = harness
+        .state()
+        .document()
+        .unwrap()
+        .song()
+        .media_state()
+        .unwrap()
+        .to_owned();
+    let mut state: serde_json::Value = serde_json::from_str(&current).unwrap();
+    state["source"] = serde_json::json!({
+        "kind": "local",
+        "path": wav.to_string_lossy(),
+        "name": "take.wav",
+    });
+    harness
+        .state_mut()
+        .document_mut()
+        .unwrap()
+        .editor_mut()
+        .execute_command(Command::SetSongMedia {
+            state: Some(state.to_string()),
+        })
+        .unwrap();
+    let fake = FakeVideo::new(5_000_000);
+    harness.state_mut().set_video_player(Some(Box::new(fake)));
+    link_video(&mut harness);
+    harness.run_steps(4);
+    // As in the strip snapshot: the test host has no audio output, so the recording's
+    // notification would otherwise age between runs.
+    if harness.query_by_label("Close Notifications").is_some() {
+        harness.get_by_label("Close Notifications").click();
+        harness.run();
+    }
+    harness.snapshot("video_dock");
+    let _ = std::fs::remove_dir_all(dir);
+    let _ = std::fs::remove_dir_all(stable);
+}
+
+#[test]
+fn the_video_docks_beside_the_grid_and_can_be_hidden() {
+    let (mut harness, dir) = linked(false);
+    let fake = FakeVideo::new(5_000_000);
+    harness.state_mut().set_video_player(Some(Box::new(fake)));
+    link_video(&mut harness);
+
+    // One set of controls, in the grid panel's right side (bottom right of the window),
+    // not a floating Video window with its own copy.
+    let at = harness.get_by_label("Sync Video Here").rect().center();
+    assert!(
+        at.x > 550.0 && at.y > 360.0,
+        "the video did not dock at the grid's right: {at:?}"
+    );
+    assert_eq!(
+        harness.query_all_by_label("Sync Video Here").count(),
+        1,
+        "the video controls are drawn twice"
+    );
+
+    harness.get_by_label("Show the video").click();
+    harness.run();
+    harness.run();
+    assert!(
+        harness.query_by_label("Sync Video Here").is_none(),
+        "the strip's eye did not hide the dock"
+    );
+    harness.get_by_label("Show the video").click();
+    harness.run();
+    harness.run();
+    assert!(
+        harness.query_by_label("Sync Video Here").is_some(),
+        "the strip's eye did not bring the dock back"
+    );
+
+    // Undock: the floating window offers Dock; docking returns it to the grid.
+    harness.get_by_label("Float the video").click();
+    harness.run();
+    harness.run();
+    assert!(
+        harness.query_by_label("Dock the video").is_some(),
+        "the video did not float"
+    );
+    harness.get_by_label("Dock the video").click();
+    harness.run();
+    harness.run();
+    assert!(
+        harness.query_by_label("Float the video").is_some(),
+        "the video did not dock again"
+    );
+
+    // The split drags the pane wider (its left edge, and the controls, move left).
+    let before = harness.get_by_label("Sync Video Here").rect().center().x;
+    let split = harness.get_by_label("Video pane width").rect().center();
+    drag(&mut harness, split, split - egui::vec2(40.0, 0.0));
+    let after = harness.get_by_label("Sync Video Here").rect().center().x;
+    assert!(
+        after < before - 20.0,
+        "the splitter did not widen the pane: {before} -> {after}"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_video_searched_while_the_score_is_stopped_is_left_alone() {
     let (mut harness, dir) = linked(false);
     let fake = FakeVideo::new(5_000_000);
     let fake_state = fake.state.clone();
@@ -1243,8 +1354,8 @@ fn a_decoupled_video_is_not_paused_or_seeked_by_the_stopped_score() {
         "the stopped score paused the video: {calls:?}"
     );
 
-    // Starting the video while the score is stopped puts it in search mode; the frame
-    // buttons move it and the score stays still.
+    // The score is stopped, so the video is the user's: the frame buttons move it and the
+    // score stays still.
     fake_state.lock().unwrap().calls.clear();
     harness.get_by_label("Next frame").click();
     harness.run();
@@ -1354,6 +1465,18 @@ fn a_video_started_while_the_score_is_paused_searches_instead_of_stopping() {
         !calls.iter().any(|call| call.starts_with("pause")),
         "searching paused the video: {calls:?}"
     );
+    // Pinning the frame sets the offset and leaves the playing video exactly there: the
+    // paused score neither pauses it nor seeks it back to the old offset's place.
+    fake_state.lock().unwrap().calls.clear();
+    harness.get_by_label("Sync Video Here").click();
+    harness.run();
+    let calls = fake_state.lock().unwrap().calls.clone();
+    assert!(
+        !calls
+            .iter()
+            .any(|call| call.starts_with("seek:") || call.starts_with("pause")),
+        "pinning moved the searched video: {calls:?}"
+    );
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -1449,12 +1572,13 @@ fn syncing_the_video_from_a_bar_uses_the_score_place() {
     let state: serde_json::Value = serde_json::from_str(json).unwrap();
     let offset = state["video"]["offset_micros"].as_i64().unwrap();
     assert_eq!(offset, expected, "the video offset");
+    // Pinning sets the offset and leaves the video exactly where the user put it: the
+    // score may not pause it or seek it back to the old offset's place.
     let calls = fake_state.lock().unwrap().calls.clone();
     assert!(
-        calls.iter().any(|call| call.starts_with("pause")),
-        "pinning should pause the searched video: {calls:?}"
+        !calls.iter().any(|call| call.starts_with("pause")),
+        "pinning paused the searched video: {calls:?}"
     );
-    // The chosen frame stays: pinning must not seek it to the old offset's place.
     let seeks: Vec<i64> = calls
         .iter()
         .filter_map(|call| call.strip_prefix("seek:"))

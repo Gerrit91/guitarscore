@@ -30,10 +30,14 @@ pub(crate) enum Icon {
     ReturnOnStop,
     /// Go to the top of the score (a bar and a left-pointing triangle).
     ToStart,
+    /// Back ten seconds (a counter-clockwise arrow with 10).
+    Back10,
     /// One bar back (two left-pointing triangles).
     PreviousBar,
     /// One bar forward (two right-pointing triangles).
     NextBar,
+    /// Forward ten seconds (a clockwise arrow with 10).
+    Forward10,
     /// Go to the end of the score (a right-pointing triangle and a bar).
     ToEnd,
     /// Save (a floppy disk).
@@ -515,6 +519,24 @@ pub(crate) fn paint(painter: &Painter, rect: Rect, color: Color32, icon: Icon) {
                 pos2(rect.left() + size * 0.6, center.y),
                 size * 0.3,
                 false,
+                color,
+            );
+        }
+        Icon::Back10 | Icon::Forward10 => {
+            // A circular arrow round "10": the ten-second jump, outside the frame steps.
+            let radius = size * 0.4;
+            let deg = |d: f32| d.to_radians();
+            let (from, to) = if matches!(icon, Icon::Back10) {
+                (deg(150.0), deg(-150.0))
+            } else {
+                (deg(-150.0), deg(150.0))
+            };
+            paint_arc_arrow(painter, center, radius, from, to, size, color);
+            painter.text(
+                center,
+                egui::Align2::CENTER_CENTER,
+                "10",
+                egui::FontId::proportional(size * 0.32),
                 color,
             );
         }

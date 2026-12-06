@@ -10051,3 +10051,64 @@ still finds it; `test_media_strip` 14 passed with the changed snapshot awaiting 
   path itself, so the full-path tooltip still works.
 - `test_media_strip` 20 passed (new: the path hides and comes back; the snapshot was
   regenerated and looked at), `gscore-app` clippy green. Docs: `docs/play-along.md`.
+
+## 2026-12-06 — Video docked beside the grid, one clear sync action
+
+- **Dock.** The video now sits at the right of the grid panel (about a third of its width)
+  instead of floating over the score: the picture above, one row below with previous/next
+  frame, Play/Pause, **Sync Video Here**, and the offset. The strip keeps audio for itself;
+  its video pin and the waveform's "Sync YouTube Video Here" are gone. A grid-hidden song
+  falls back to the floating window.
+- **One rule.** If the score is not playing (stopped or paused) the video is the user's:
+  YouTube, the frame buttons and the pane's Play/Pause search it freely. When the score
+  plays, the video follows the recording plus the offset; pausing the score pauses the video
+  once, and starting it seeks/plays the video. The **Decouple video** toggle is gone.
+- **Pin fix.** The jump after pinning was real: `show_video` drove the video later in the
+  same frame with the media state read before the click, so the old offset pulled the frame
+  back. It now re-reads the state after the controls run, and pinning resets the follow
+  clock instead of pausing/seeking. While the score is not playing the follow loop does not
+  seek or pause the video at all.
+- **Tooltips.** The control row is below the picture, so its tooltips open outside the
+  native video instead of behind it; the volume slider in the floating window has one too.
+- **Tests.** `test_media_strip` 22 passed: the dock's position and hide/show, a paused pin
+  that neither pauses nor seeks the video, and a new `video_dock` snapshot (stable recording
+  path). The strip snapshot was regenerated after removing the video pin and looked at.
+  `gscore-app` lib 417 passed; clippy green. Open: the owner's live feel check.
+
+## 2026-12-06 — Video pane: float, splitter, ten-second jumps, stop at the end
+
+- The docked video can be undocked again with **Float the video**; the floating window has
+  **Dock the video** and returns it to the grid (showing the grid if it was hidden).
+- The split between the grid and the video is a vertical drag handle (resize cursor): drag
+  it to change the pane's width; the width is kept for the session.
+- The video controls now follow the score transport's order: back ten seconds, previous
+  frame, Play/Pause, next frame, forward ten seconds, Sync Video Here, the offset. Two new
+  `Back10`/`Forward10` icons draw the circular arrow with "10".
+- The picture is a centered 16:9 rectangle, so the native view fills exactly the rectangle
+  it is given instead of being letterboxed inside a differently shaped one.
+- When the song reaches its end and stops, `poll_song_end` now pauses the video too (via
+  `recouple_video`); it no longer plays on alone.
+- The sync strip's waveform zoom now reads minus, Fit, plus from left to right; the
+  right-to-left layout had mirrored it. Its snapshot was regenerated and looked at.
+- `test_media_strip` 22 passed, including float/dock and a splitter drag; the `video_dock`
+  snapshot was regenerated and looked at. App lib 417 passed; clippy green.
+
+
+## 2026-12-06 — Short names for the sync controls
+
+- The playback setting is now **Return on Stop** in the Settings window and the transport
+  bar (tooltips keep the long explanation). The strip's link toggle is **Coupled** /
+  **Decoupled** and the alternative mode is **Sync mode**; the waveform line is the **Audio
+  cursor**. The docs use the same names, so they can be mentioned without the whole tooltip.
+- Behaviour unchanged and clarified: the audio cursor in Sync mode follows the playback
+  cursor. With Return on Stop on, Stop returns it to where playback started; off, it stays
+  at the stop. Space pauses in place. (The earlier attempt to reset it to the score cursor
+  was wrong and is removed.)
+- Fixed: in Sync mode (decoupled), the score cursor still glided along the beat because
+  the page's `flowing_cursor` animation ignored the decoupling. The glide now stays off
+  while Sync mode is active; the score cursor only moves when the user clicks the score or
+  the grid, not with the audio.
+- In Sync mode nothing in the score follows the audio now: the page's cursor glide,
+  selection hiding, page turning/scroll, string box, and the grid's playing-measure
+  highlight and click-to-seek all check the decoupling. Only the audio cursor in the
+  waveform (and the master row's position) moves.

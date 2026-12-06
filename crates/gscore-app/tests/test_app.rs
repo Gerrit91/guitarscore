@@ -279,6 +279,9 @@ fn the_grid_header_stays_while_the_tracks_scroll() {
     // A short panel, so the six tracks of the song do not fit.
     let settings = Settings {
         grid_height_chosen: Some(150.0),
+        // The height was dragged for this song's six tracks; a song with another count
+        // would open at its fitting height.
+        grid_height_tracks: Some(6),
         ..Settings::default()
     };
     let mut harness = Harness::builder()
@@ -2284,10 +2287,10 @@ fn a_long_recent_list_scrolls_in_its_own_pane() {
 fn the_player_bar_switches_going_back_to_the_start_on_stop() {
     let mut harness = wide_app_with(Some(testdata("basic/note_lengths.gp")));
     let back = harness.state().settings().return_on_stop;
-    harness.get_by_label("Back to start on stop").click();
+    harness.get_by_label("Return on Stop").click();
     harness.run();
     assert_eq!(harness.state().settings().return_on_stop, !back);
-    harness.get_by_label("Back to start on stop").click();
+    harness.get_by_label("Return on Stop").click();
     harness.run();
     assert_eq!(harness.state().settings().return_on_stop, back);
 }

@@ -95,13 +95,16 @@ On Windows/macOS the shell stays eframe/winit, with the system web view as a chi
    stay visible for quality/fullscreen, but using them while the app plays is corrected on the
    next drift check. The Video window's own toolbar, if any, sends playback commands, not
    player commands.
-3. **Pin UI.** A **Sync Video Here** button in the sync strip (and the waveform's right-click
-   menu), shown while a video is linked and a recording is available, sets
-   `offset = video_time - recording_time` at the score's place (playback time, or the cursor
-   while stopped), as one undo step. The Video window's **Decouple video** and frame/seek
-   controls let a frame be found first; pinning pauses and re-couples without seeking that
-   frame away. The link dialog also shows the offset and offers "Use current" and "Reset to
-   0"; typed times are optional convenience.
+3. **Pin UI.** The video docks at the right of the grid panel with one row below the
+   picture (back ten seconds, previous frame, Play/Pause, next frame, forward ten seconds,
+   **Sync Video Here**, the offset, **Float the video**); the strip is audio-only. The
+   split's vertical border drags the pane's width, and the floating window can dock again.
+   `Sync Video Here` sets `offset = video_time - recording_time` at the score's place
+   (playback time, or the cursor while stopped), as one undo step, and leaves the video
+   exactly on its frame. While the score is not playing the video is free to search; when
+   it plays the video follows, and when the song ends the video stops too. The link dialog
+   also shows the offset and offers "Use current" and "Reset to 0"; typed times are
+   optional convenience.
 4. **The GTK library is loaded through a tiny `gscore-gtk-loader` crate.** `libloading` is
    unsafe; the loader is a separate crate so `gscore-app` stays clean. The owner approved the
    unsafe exception for the GTK integration on 2026-12-05 (`gscore-gtk` for the EGL loader and
@@ -124,9 +127,10 @@ On Windows/macOS the shell stays eframe/winit, with the system web view as a chi
 
 ### Answered during the work
 
-- Pin and frame nudging: the Video window gained frame-back/forward, J/L and arrow seek, and
-  a **Decouple video** mode, so a frame can be searched before **Sync Video Here** pins it;
-  the offset stays typable in the link dialog. Decided and built 2026-12-06.
+- Pin and frame nudging: the video pane has frame-back/forward and the offset stays typable
+  in the link dialog. A frame is searched whenever the score is not playing (no separate
+  Decouple toggle); **Sync Video Here** pins it and leaves it there. Decided and built
+  2026-12-06.
 - Wayland: native Wayland stays the default; plugin editors float there (no X11 window id),
   and `GDK_BACKEND=x11` gives the old parity when needed. Documented in
   `docs/development.md`.
@@ -239,6 +243,8 @@ This is independent of GTK and can land first, also fixing the browser's video-o
 - [x] Add a "Pin the Video Here" control beside the video show/hide toggle when
       `state.video.is_some()` and a recording is loaded. It uses the video's cached status and
       the current recording time; one `SetSongMedia` command.
+      *(Moved 2026-12-06: the video's controls, including the pin, now live in the docked
+      grid pane; the strip is audio-only.)*
 - [x] Keep the frame-step keys? Only if item 2 in "Open" says yes; otherwise remove them from
       `media_marks` and the help text.
 - [x] Update the strip's tooltips and the Sync Automatically disabled text (no more "YouTube
@@ -298,7 +304,7 @@ This is independent of GTK and can land first, also fixing the browser's video-o
       **Status:** `cargo xtask web --smoke` is green (2026-12-06); the owner's manual try is
       still worthwhile.
 
-#### 1h. Strip UI and alternative sync mode (owner, 2026-12-05)
+#### 1h. Strip UI and Sync mode (owner, 2026-12-05)
 
 - [x] The sync strip is toggled by a waveform icon in the grid header, left of the grid's
       zoom; the strip's own close button is gone.
@@ -318,7 +324,7 @@ This is independent of GTK and can land first, also fixing the browser's video-o
 - [x] The media volume uses the grid rows' fader and a mute button; `MediaState::muted` keeps
       the level for unmuting.
 - [x] In the View menu the Mixer sits under Practice view.
-- [x] Alternative sync mode: the audio has its own cursor (arrows, waveform click,
+- [x] Sync mode (the alternative): the audio has its own cursor (arrows, waveform click,
       Play/Pause/Stop) while the score does not play or follow; clicking the grid/score moves
       only the score cursor; Add Sync Point (plus icon) or right-click Add Sync Marker Here
       adds a hand-set point at the audio time for the score cursor; leaving the mode returns

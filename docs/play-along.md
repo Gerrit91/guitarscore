@@ -93,9 +93,10 @@ speaker (which shows or hides the level knob), three source toggles, and the vid
 show controls. The toggles share one rounded background and are a CD for the recording, a
 film camera for the video and beamed notes for the song's own tracks: the recording and the
 video replace each other, the song adds to either (or plays alone), and clicking the only
-heard source leaves nothing heard. The sync tools (Coupled audio, Add sync point, Sync video
-here, Sync Automatically, Steady tempo, Clear Sync Points) sit centered in the row, with the
-time and the waveform's zoom at the right. Every control stays in place; one whose media or
+heard source leaves nothing heard. The sync tools (Coupled, Add sync point, Sync
+Automatically, Steady tempo, Clear Sync Points) sit centered in the row, with the time and
+the waveform's zoom at the right. The strip is about the recording only; the video's own
+controls live in its pane (below). Every control stays in place; one whose media or
 state is missing is greyed out with the reason in its tooltip. Show the whole recording (the
 long-timeline icon) appears when the song is only part of a long take: on shows all of it,
 off only the song's part; when the song already fills the recording it is greyed. The
@@ -113,31 +114,28 @@ sync points and the position; the repeat signs and endings are drawn in the meas
 video without a recording (a share link) has no strip: its window still opens, and its own
 small row chooses whether the video or the song is heard and sets the volume.
 
-The Video window always shows Play/Pause, a level slider and Mute, plus a **Decouple
-video** toggle (the link icon) and **Sync Video Here** (the pin); its frame-back and
-frame-forward buttons (one frame at 30 fps) sit in the title bar. While the window has the
-keyboard (a click inside it), `.` and `,` step one frame, `j` and `l` jump ten seconds, the
-left and right arrows seek five seconds, and the up and down arrows change the volume
-(written to the song when they are released). Clicking the picture hands the keys to YouTube,
-whose own shortcuts then apply. The window's native picture hides while any of the app's own
-windows or dialogs is open (Settings, a question, the Sound chain), so it never covers them,
-and returns when the dialog closes.
+The Video pane docks at the right of the grid panel, beside the bars and the waveform, so
+it does not float over the score. Drag its left border to make it wider or narrower. It
+shows the picture and one row below it, in the order of the score's transport: back ten
+seconds, previous frame (30 fps), Play/Pause, next frame, forward ten seconds, **Sync Video
+Here**, the current offset, and **Float the video** (the floating window offers **Dock the
+video**). Volume and mute are the strip's speaker (the floating window has its own level
+and mute). While the score is not playing (stopped or paused, both show Play) the video is
+free: search it with YouTube's own controls, the pane's Play/Pause, the frame buttons, the
+arrows or `j`/`l`; the score does not move. When the score plays, the video follows the
+recording plus the one offset. Pausing the score pauses the video once; starting the score
+seeks it to the score's place and plays it; when the song ends, the video stops with it.
+The pane's native picture hides while any of the app's own windows or dialogs is open
+(Settings, a question, the Sound chain), so it never covers them, and returns when the
+dialog closes.
 
 **Sync a video by hand.** Audio is synced first. Go to the bar in the score (for example bar
-5); while the score is not playing (stopped or paused, both show Play) the video is free, so
-play and search it with YouTube's own controls, the window's Play/Pause, the frame buttons,
-the arrows or `j`/`l` — the score does not move. Starting the video in its own player while
-the score is not playing enters this search mode by itself, and the window's Play always
-plays the video while the score is not playing. For a video decoupled while the score is
-playing, the **Decouple video** toggle keeps the score out of the way (it pauses the score).
-When the frame is the one for that bar, click **Sync Video Here** (or the strip's pin). It
-computes `offset = video_time - the score's recording time` with the reported frame time,
-pauses and re-couples the video. Play the score (the main Play or Space) and the video
-follows from that frame; Stop re-couples and pauses the video. Right-clicking a place on the
-waveform offers Sync YouTube Video Here to use that place instead. The link dialog also shows
-and edits the offset. This is the only way to place a video: there is no video timeline and
-no sync point made against a video alone. The picture follows the recording, never the other
-way.
+5) and, while the score is not playing, search the video until that frame shows. Click
+**Sync Video Here**: it computes `offset = video_time - the score's recording time` and leaves
+the video exactly on that frame. Play the score (the main Play or Space) and the video follows
+from there; Stop pauses it. The link dialog also shows and edits the offset. This is the only
+way to place a video: there is no video timeline and no sync point made against a video
+alone. The picture follows the recording, never the other way.
 
 Once a recording is decoded and the song has no sync points, the app syncs by itself
 (`gscore_audio::align_recording`: landmarks such as band entries and breaks paired first,
@@ -173,23 +171,26 @@ strip's top border sets its height (with the resize cursor and no extra line, li
 panel's border; the height is kept in the settings), and its time reads exactly like the
 player's (`MM:SS`, same font and size).
 
-### Alternative sync mode
+### Sync mode
 
 File › Sync Audio… has Link Audio…, Unlink Audio (greyed when no audio is linked) and Link
 YouTube Video… (greyed until audio is linked, with the reason in the tooltip), plus the video
-window and unlink actions. The strip's **Coupled audio** toggle (the link icon) keeps the
-audio and the score together; turn it off to decouple them and search the audio:
+window and unlink actions. The strip's **Coupled** toggle (the link icon) keeps the audio and the score
+together; turn it off (**Decoupled**, Sync mode) to search the audio:
 
 - The audio has its own cursor. The arrow keys (Shift for 5 s, otherwise 1 s) and a click on
   the waveform seek it; Play/Pause and Stop start and stop the recording. The score does not
-  play and its cursor does not follow. The recording is what is heard.
+  play and its cursor does not follow. The recording is what is heard. The audio cursor
+  follows **Return on Stop**: with it on, Stop returns to where playback started; off, it
+  stays where the recording stopped. Space pauses in place either way. The cursor can then
+  be nudged (1 s, Shift 5 s) and played again from there.
 - Click the grid or the score to choose the place in the score; the audio cursor does not
   move.
 - Add Sync Point (the single-marker icon) adds a hand-set point at the audio cursor for the
   score's current position; right-click the waveform and choose Add Sync Marker Here to use
   that place instead. Next to it, Sync video here (the video-screen marker) puts the video's
   current frame at the score's place as one offset.
-- Turn Coupled audio back on to return to playback that plays the audio along with the
+- Turn Coupled back on to return to playback that plays the audio along with the
   score.
 
 Input-derived audio, paths, URLs, sync points and times are bounded and validated. Decoder and

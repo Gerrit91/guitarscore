@@ -884,6 +884,10 @@ pub struct Settings {
     /// Height the song grid was dragged to; `None`: it follows the number of tracks. (The
     /// key is new: the old `grid_height_chosen` held whatever the panel happened to be.)
     pub grid_height_chosen: Option<f32>,
+    /// The track count `grid_height_chosen` was dragged for. A song with another count
+    /// opens at its fitting height instead, so one song's tall grid does not make the
+    /// next song's panel too large. `None`: no height was dragged (or it predates this).
+    pub grid_height_tracks: Option<usize>,
     /// Height the mixer view was dragged to; `None` uses its default.
     pub mixer_height_chosen: Option<f32>,
     /// Height the recording's sync strip was dragged to; `None` uses its default.
@@ -1057,6 +1061,7 @@ impl Default for Settings {
             multi_bar_rests: true,
             grid_track_column: crate::state::GRID_TRACK_COLUMN,
             grid_height_chosen: None,
+            grid_height_tracks: None,
             mixer_height_chosen: None,
             sync_strip_height_chosen: None,
             track_panel_width: None,
@@ -1270,6 +1275,14 @@ impl Settings {
             && !(height.is_finite() && height > 0.0)
         {
             self.grid_height_chosen = None;
+        }
+        if self.grid_height_chosen.is_none()
+            || self.grid_height_tracks.is_none_or(|tracks| tracks == 0)
+        {
+            // A height without a track count (or a broken count) cannot be matched to a
+            // song: let the grid open at its fitting height.
+            self.grid_height_chosen = None;
+            self.grid_height_tracks = None;
         }
         if let Some(height) = self.mixer_height_chosen
             && !(height.is_finite() && height > 0.0)

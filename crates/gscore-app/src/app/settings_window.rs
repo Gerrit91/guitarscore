@@ -1095,12 +1095,13 @@ impl GuitarScoreApp {
         ui.heading("Playback");
         ui.add(style::switch(
             &mut self.settings.return_on_stop,
-            "Go back to where playback started when it stops",
+            "Return on Stop",
         ))
         .on_hover_text(
-            "The player's Stop puts the cursor and the selection back where they were \
-             when playback started; off, the cursor stays on the last played beat. Space \
-             always pauses in place. The song's end always goes back there",
+            "Return on Stop: the player's Stop puts the cursor and the selection back \
+             where they were when playback started; off, the cursor stays on the last \
+             played beat. Space always pauses in place. The song's end always goes back \
+             there. The audio cursor in Sync mode follows the same rule",
         );
         ui.add(style::switch(
             &mut self.settings.flowing_cursor,

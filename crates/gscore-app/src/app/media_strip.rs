@@ -107,7 +107,7 @@ pub(super) struct StripView {
     /// A hand-set point was changed or created since the last automatic sync: Sync
     /// Automatically can now use it to realign the automatic points.
     pub(super) sync_stale: Option<TabId>,
-    /// The alternative sync mode is on for this tab: the audio has its own cursor and
+    /// The Sync mode is on for this tab: the audio has its own cursor and
     /// playback, and the score does not follow it.
     pub(super) sync_mode: Option<TabId>,
     /// Where the audio cursor is while sync mode is stopped (microseconds into the
@@ -157,14 +157,9 @@ pub(super) enum Action {
     /// Unlinks the recording, keeping its sync points and a linked video.
     UnlinkRecording,
     AutoSync,
-    /// Shows or hides the Video window.
+    /// Shows or hides the video pane (or window, when the grid is hidden).
     ToggleVideo,
-    /// Puts the video where it is now at the recording's current time (one offset, one
-    /// undo step).
-    PinVideo,
-    /// Puts the video where it is now at the recording time clicked on the waveform.
-    PinVideoAt(i64),
-    /// Turns the alternative sync mode on or off.
+    /// Turns the Sync mode on or off.
     ToggleSyncMode,
     /// Seeks the audio cursor (sync mode only), without moving the score cursor.
     SeekAudio(i64),
@@ -231,7 +226,7 @@ impl GuitarScoreApp {
         )
     }
 
-    /// Whether the alternative sync mode is on for the open tab.
+    /// Whether the Sync mode is on for the open tab.
     pub(super) fn sync_mode_active(&self) -> bool {
         self.tabs
             .get(self.active)
@@ -310,7 +305,7 @@ impl GuitarScoreApp {
         }
     }
 
-    /// Turns the alternative sync mode on or off. Entering it keeps the audio where it is,
+    /// Turns the Sync mode on or off. Entering it keeps the audio where it is,
     /// makes the recording the heard source and leaves the score cursor alone; leaving it
     /// restores the normal play-along sound.
     fn toggle_sync_mode(&mut self, tab_id: TabId, now: Option<i64>, ctx: &egui::Context) {
@@ -683,7 +678,7 @@ impl GuitarScoreApp {
                                     recording.on_disabled_hover_text(if state.source.is_none() {
                                         "No recording is linked"
                                     } else {
-                                        "Play along is off, or Coupled audio is off"
+                                        "Play along is off, or Decoupled (Sync mode)"
                                     });
                                     let video = ui
                                         .add_enabled_ui(can_choose && video_linked, |ui| {
@@ -702,7 +697,7 @@ impl GuitarScoreApp {
                                         ));
                                     }
                                     video.on_disabled_hover_text(if video_linked {
-                                        "Play along is off, or Coupled audio is off"
+                                        "Play along is off, or Decoupled (Sync mode)"
                                     } else {
                                         "No video is linked"
                                     });
@@ -724,7 +719,7 @@ impl GuitarScoreApp {
                                         ));
                                     }
                                     song.on_disabled_hover_text(
-                                        "Play along is off, or Coupled audio is off",
+                                        "Play along is off, or Decoupled (Sync mode)",
                                     );
                                 });
                             });
@@ -752,8 +747,7 @@ impl GuitarScoreApp {
                                     ui,
                                     Icon::Eye,
                                     "Show the video",
-                                    "Show or hide the video's window (it can be moved and \
-                                     resized)",
+                                    "Show or hide the video pane at the right of the grid",
                                     !self.video.hidden,
                                 )
                             })
@@ -774,21 +768,27 @@ impl GuitarScoreApp {
                     |ui| {
                         ui.spacing_mut().item_spacing.x = 6.0;
                         let zoom = &mut self.recording.view.zoom;
-                        let zoom_out = ui
-                            .add_enabled_ui(recording_loaded && *zoom != 0.0, |ui| {
+                        // Right-to-left: build the plus first so it lands on the
+                        // right; minus stays on the left, with Fit between them.
+                        let zoom_in = ui
+                            .add_enabled_ui(recording_loaded && *zoom < MAX_ZOOM, |ui| {
                                 icons::toolbar_button(
                                     ui,
-                                    Icon::ZoomOut,
-                                    "Zoom the waveform out",
-                                    "Zoom out",
+                                    Icon::ZoomIn,
+                                    "Zoom the waveform in",
+                                    "Zoom in",
                                 )
                             })
                             .inner;
-                        if zoom_out.clicked() {
-                            *zoom = -(*zoom / ZOOM_STEP);
+                        if zoom_in.clicked() {
+                            *zoom = if *zoom == 0.0 {
+                                -1.0
+                            } else {
+                                (*zoom * ZOOM_STEP).min(MAX_ZOOM)
+                            };
                         }
-                        zoom_out.on_disabled_hover_text(if recording_loaded {
-                            "The waveform already shows the whole stretch"
+                        zoom_in.on_disabled_hover_text(if recording_loaded {
+                            "The waveform is as far in as it goes"
                         } else {
                             "No recording is linked"
                         });
@@ -810,25 +810,21 @@ impl GuitarScoreApp {
                         } else {
                             "No recording is linked"
                         });
-                        let zoom_in = ui
-                            .add_enabled_ui(recording_loaded && *zoom < MAX_ZOOM, |ui| {
+                        let zoom_out = ui
+                            .add_enabled_ui(recording_loaded && *zoom != 0.0, |ui| {
                                 icons::toolbar_button(
                                     ui,
-                                    Icon::ZoomIn,
-                                    "Zoom the waveform in",
-                                    "Zoom in",
+                                    Icon::ZoomOut,
+                                    "Zoom the waveform out",
+                                    "Zoom out",
                                 )
                             })
                             .inner;
-                        if zoom_in.clicked() {
-                            *zoom = if *zoom == 0.0 {
-                                -1.0
-                            } else {
-                                (*zoom * ZOOM_STEP).min(MAX_ZOOM)
-                            };
+                        if zoom_out.clicked() {
+                            *zoom = -(*zoom / ZOOM_STEP);
                         }
-                        zoom_in.on_disabled_hover_text(if recording_loaded {
-                            "The waveform is as far in as it goes"
+                        zoom_out.on_disabled_hover_text(if recording_loaded {
+                            "The waveform already shows the whole stretch"
                         } else {
                             "No recording is linked"
                         });
@@ -863,9 +859,9 @@ impl GuitarScoreApp {
                             let elapsed = strip_time(now.min(length));
                             let total = strip_time(length);
                             let text = format!("{elapsed} / {total}");
-                            let label = format!("Recording time {elapsed} of {total}");
+                            let label = format!("Audio cursor {elapsed} of {total}");
                             super::toolbar::time_text_readout(ui, &text, &label).on_hover_text(
-                                "The recording's position and length (the score runs with it)",
+                                "The audio cursor's position in the recording, and its length",
                             );
                         } else {
                             super::toolbar::time_text_readout(
@@ -908,10 +904,11 @@ impl GuitarScoreApp {
                                 icons::toggle_button(
                                     ui,
                                     Icon::Link,
-                                    "Coupled audio",
-                                    "Coupled audio: the score and the recording stay together. \
-                                     Turn it off to search the recording on its own and add \
-                                     sync points; the score waits meanwhile",
+                                    "Coupled",
+                                    "Coupled: the score and the recording stay together. \
+                                     Turn it off (Decoupled, Sync mode) to search the \
+                                     recording on its own and add sync points; the score \
+                                     waits meanwhile",
                                     !sync_mode,
                                 )
                             })
@@ -943,27 +940,9 @@ impl GuitarScoreApp {
                         } else if !recording_loaded {
                             "Waiting for the recording to be read"
                         } else {
-                            "Turn Coupled audio off first: the recording is searched on its \
-                             own then"
+                            "Turn Coupled off first (Sync mode): the recording is searched \
+                             on its own then"
                         });
-                        let pin = ui
-                            .add_enabled_ui(video_linked, |ui| {
-                                icons::toolbar_button(
-                                    ui,
-                                    Icon::VideoSync,
-                                    "Sync the video here",
-                                    "Put the video's current frame at the score's place here, \
-                                     as one offset (one undo step); the rest follows from that",
-                                )
-                            })
-                            .inner;
-                        if pin.clicked() {
-                            actions.push(match now {
-                                Some(now) => Action::PinVideoAt(now),
-                                None => Action::PinVideo,
-                            });
-                        }
-                        pin.on_disabled_hover_text("Link a YouTube video first");
                         let sync_tip = if stale {
                             "A hand-set marker changed: sync again to realign the automatic \
                              markers around the ones you placed (one undo step)"
@@ -1711,21 +1690,6 @@ impl GuitarScoreApp {
                             }));
                             ui.close();
                         }
-                        if state.video.is_some() {
-                            ui.separator();
-                            if ui
-                                .button("Sync YouTube Video Here")
-                                .on_hover_text(
-                                    "Put the video's current frame at this place of the \
-                                     recording, as one offset (one undo step). Step the video \
-                                     with the frame buttons in its window first",
-                                )
-                                .clicked()
-                            {
-                                actions.push(Action::PinVideoAt(micros));
-                                ui.close();
-                            }
-                        }
                     });
                 });
                 self.recording.view.scrolled = shown.state.clamped_offset().x;
@@ -1878,8 +1842,6 @@ impl GuitarScoreApp {
                 Action::Relink => self.link_recording(ui.ctx()),
                 Action::UnlinkRecording => self.ask_unlink_recording(),
                 Action::ToggleVideo => self.video.hidden = !self.video.hidden,
-                Action::PinVideo => self.pin_video_here(),
-                Action::PinVideoAt(micros) => self.pin_video_at(micros),
                 Action::ToggleSyncMode => self.toggle_sync_mode(tab_id, now, ui.ctx()),
                 Action::SeekAudio(micros) => self.seek_audio(micros),
                 Action::AddSyncPoint(at) => {

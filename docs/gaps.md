@@ -70,10 +70,10 @@ in AGENTS.md section 9.
   backing-track sync, automatic sync and the browser's YouTube player are built
   (`docs/play-along.md`). A video is an optional layer over a recording: its time is the
   recording's plus one offset, set by pinning; the video never drives the score. The video
-  can be searched on its own — a score that is not playing (stopped or paused) leaves it
-  alone, and **Decouple video** keeps a playing score from following while a frame is found
-  — then **Sync Video Here** pins that frame at the score's bar. Desktop video on Linux is
-  built: the GTK 4 +
+  is free whenever the score is not playing (stopped or paused), so it can be searched on
+  its own, and **Sync Video Here** pins that frame at the score's bar without moving it.
+  The pane docks at the right of the grid panel; the strip is audio-only. Desktop video on
+  Linux is built: the GTK 4 +
   WebKitGTK 6.0 window lays YouTube's own player over the egui Video window
   (`docs/handoff-gtk-video.md`). The Linux release ships `libgscore_gtk.so` beside the
   binary (tarball and AppImage) and uses the host's GTK/WebKitGTK stack, never a bundled

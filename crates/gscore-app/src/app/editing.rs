@@ -839,8 +839,8 @@ impl GuitarScoreApp {
         if let Err(error) = self.playback.stop() {
             self.notice = Some(error);
         }
-        // In the alternative sync mode Stop stops the audio only; the score cursor is the
-        // user's and does not go back.
+        // In Sync mode Stop stops the audio only; the score cursor is the user's and does
+        // not go back. The audio cursor follows Return on Stop, like the player's cursor.
         let back = self.settings.return_on_stop && !self.sync_mode_active();
         self.return_to_play_origin(back);
     }
@@ -850,16 +850,21 @@ impl GuitarScoreApp {
     pub(super) fn poll_song_end(&mut self) {
         let playing = self.playback.state() == PlayState::Playing;
         let ended = !self.playback.loop_selection() && self.playback.at_song_end();
-        let Some(origin) = self
+        let mut ended_now = false;
+        if let Some(origin) = self
             .tabs
             .get_mut(self.active)
             .and_then(|tab| tab.play_origin.as_mut())
-        else {
-            return;
-        };
-        if playing {
-            origin.played = true;
-        } else if ended && origin.played {
+        {
+            if playing {
+                origin.played = true;
+            } else if ended && origin.played {
+                ended_now = true;
+            }
+        }
+        if ended_now {
+            // The song reached its end: the video stops with it, not playing on alone.
+            self.recouple_video();
             self.return_to_play_origin(true);
         }
     }

@@ -596,10 +596,10 @@ impl GuitarScoreApp {
             if icons::toggle_button(
                 ui,
                 Icon::ReturnOnStop,
-                "Back to start on stop",
-                "Stop puts the cursor back where playback started (or where a click moved \
-                 it while playing); off, it stays on the last played beat. Space always \
-                 pauses",
+                "Return on Stop",
+                "Return on Stop: Stop puts the cursor back where playback started (or where \
+                 a click moved it while playing); off, it stays on the last played beat. \
+                 Space always pauses. The audio cursor in Sync mode follows the same rule",
                 back,
             )
             .clicked()
