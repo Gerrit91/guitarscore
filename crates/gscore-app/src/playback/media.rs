@@ -135,9 +135,9 @@ impl Playback {
     /// Whether the tracks are silent: only while the recording or the video is heard.
     fn tracks_silent(&self) -> bool {
         match self.media.heard {
-            Heard::Video => true,
+            Heard::Video | Heard::Silent => true,
             Heard::Recording => self.media.clip.is_some(),
-            Heard::Both | Heard::Song => false,
+            Heard::Both | Heard::VideoSong | Heard::Song => false,
         }
     }
 
@@ -199,7 +199,10 @@ impl Playback {
         self.count_in
             && !self.media_linked()
             && self.media.clip.is_none()
-            && self.media.heard != Heard::Video
+            && !matches!(
+                self.media.heard,
+                Heard::Video | Heard::VideoSong | Heard::Silent
+            )
     }
 
     /// `sequence` on the linked media's time, or as it is without media or when the map

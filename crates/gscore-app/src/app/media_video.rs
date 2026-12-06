@@ -27,6 +27,10 @@ const FIRST_SIZE: Vec2 = vec2(480.0, 270.0);
 const MIN_SIZE: Vec2 = vec2(240.0, 135.0);
 /// One frame at 30 fps, for the video's frame stepping.
 const FRAME_MICROS: i64 = 1_000_000 / 30;
+/// How far the left and right arrows seek, as in YouTube.
+const SEEK_MICROS: i64 = 5_000_000;
+/// How far `j` and `l` jump, as in YouTube.
+const SEEK_JUMP_MICROS: i64 = 10_000_000;
 /// The score is moved to the video when they are further apart than this.
 const DRIFT_MICROS: i64 = 250_000;
 /// A score that moved this much more (or less) than its clock between two frames
@@ -47,6 +51,14 @@ pub(super) struct VideoView {
     size: Option<Vec2>,
     /// Where the window was last drawn (a click there leaves the sync strip's keys alone).
     pub(super) window: Option<Rect>,
+    /// The window's egui layer while shown: the native picture hides while another window
+    /// (Settings, a dialog) is above it.
+    layer: Option<egui::LayerId>,
+    /// The Video window has the keyboard (a press inside it gave it; a press elsewhere
+    /// takes it), for the egui shortcuts the YouTube page does not see.
+    pub(super) keys: bool,
+    /// The volume while the arrow keys change it, before it is written to the song.
+    pub(super) key_volume: Option<f32>,
     /// The window was closed: the strip's button shows it again.
     pub(super) hidden: bool,
     /// The link dialog's text, while it is open.
@@ -76,6 +88,9 @@ impl Default for VideoView {
             pos: None,
             size: None,
             window: None,
+            layer: None,
+            keys: false,
+            key_volume: None,
             hidden: false,
             link_text: None,
             link_problem: None,
@@ -355,6 +370,199 @@ impl GuitarScoreApp {
         }
     }
 
+    /// Whether one of the app's own windows (or a dialog) is open: the Video window's
+    /// native picture must stay behind every one of them.
+    fn a_window_is_open(&self) -> bool {
+        let tab = self.tabs.get(self.active);
+        self.dialog.is_some()
+            || self.settings_window.is_some()
+            || self.shortcuts.is_some()
+            || self.history.is_some()
+            || self.score_views.is_some()
+            || self.new_song_dialog.is_some()
+            || self.share_dialog.is_some()
+            || self.paste_around.is_some()
+            || self.about.is_some()
+            || self.logs.is_some()
+            || self.tuner.is_some()
+            || self.transpose.is_some()
+            || self.kit_room.is_some()
+            || self.sound_chain.is_some()
+            || self.plugin_list
+            || self.reverb_bus_window.is_some()
+            || self.compressor_bus_window.is_some()
+            || self.chorus_bus_window.is_some()
+            || self.master_chain_window.is_some()
+            || self.inbox.open
+            || tab.is_some_and(|tab| {
+                tab.new_track.is_some()
+                    || tab.renaming.is_some()
+                    || tab.song_text.is_some()
+                    || tab.track_panel.tuning_open()
+                    || tab.edit_palette.staff.is_open()
+            })
+    }
+
+    /// Whether one of the app's own windows or a dialog covers the Video window. The
+    /// native picture sits above the egui drawing, so it must hide while something else is
+    /// on top; the egui window underneath stays where it is.
+    fn video_covered(&self, ctx: &egui::Context) -> bool {
+        if self.a_window_is_open()
+            || ctx.memory(|memory| memory.top_modal_layer().is_some())
+            || egui::Popup::is_any_open(ctx)
+            || self.tasks.dialog_open()
+        {
+            return true;
+        }
+        self.video
+            .layer
+            .is_some_and(|layer| ctx.top_layer_id() != Some(layer))
+    }
+
+    /// What the Video window's shortcuts do: `.` and `,` step one frame, `j` and `l` jump
+    /// ten seconds, the left and right arrows seek five, and the up and down arrows change
+    /// the volume. A repeated key acts too; the volume is written to the song once when its
+    /// keys are released, so a held arrow is one undo step.
+    pub(super) fn take_video_keys(&mut self, ctx: &egui::Context) {
+        if self.video.hidden {
+            self.video.keys = false;
+            return;
+        }
+        // A press in the window gives it the keyboard; a press anywhere else takes it
+        // away. (The YouTube picture itself is the host's view, which has its own keys.)
+        if ctx.input(|input| input.pointer.any_pressed()) {
+            let inside = ctx
+                .input(|input| input.pointer.interact_pos())
+                .zip(self.video.window)
+                .is_some_and(|(pos, rect)| rect.contains(pos));
+            self.video.keys = inside;
+        }
+        if !self.video.keys {
+            return;
+        }
+        if self.video_covered(ctx) || ctx.text_edit_focused() {
+            self.video.keys = false;
+            return;
+        }
+        let media = self
+            .tabs
+            .get(self.active)
+            .and_then(|tab| MediaState::of_song(tab.document.song()));
+        if media.is_none() {
+            return;
+        }
+        let mut frame = 0_i64;
+        let mut seek = 0_i64;
+        let mut volume = 0_i32;
+        ctx.input_mut(|input| {
+            input.events.retain(|event| match event {
+                egui::Event::Key {
+                    key,
+                    pressed,
+                    repeat,
+                    modifiers,
+                    ..
+                } if modifiers.is_none() => match *key {
+                    egui::Key::Period => {
+                        if *pressed && !*repeat {
+                            frame = FRAME_MICROS;
+                        }
+                        false
+                    }
+                    egui::Key::Comma => {
+                        if *pressed && !*repeat {
+                            frame = -FRAME_MICROS;
+                        }
+                        false
+                    }
+                    egui::Key::J => {
+                        if *pressed && !*repeat {
+                            seek = -SEEK_JUMP_MICROS;
+                        }
+                        false
+                    }
+                    egui::Key::L => {
+                        if *pressed && !*repeat {
+                            seek = SEEK_JUMP_MICROS;
+                        }
+                        false
+                    }
+                    egui::Key::ArrowLeft => {
+                        if *pressed && !*repeat {
+                            seek = -SEEK_MICROS;
+                        }
+                        false
+                    }
+                    egui::Key::ArrowRight => {
+                        if *pressed && !*repeat {
+                            seek = SEEK_MICROS;
+                        }
+                        false
+                    }
+                    egui::Key::ArrowUp => {
+                        if *pressed {
+                            volume += 1;
+                        }
+                        false
+                    }
+                    egui::Key::ArrowDown => {
+                        if *pressed {
+                            volume -= 1;
+                        }
+                        false
+                    }
+                    _ => true,
+                },
+                _ => true,
+            });
+        });
+        if frame != 0 {
+            self.seek_video(frame);
+        }
+        if seek != 0 {
+            self.seek_video(seek);
+        }
+        if volume != 0 {
+            let current = self
+                .video
+                .key_volume
+                .unwrap_or_else(|| media.as_ref().map_or(1.0, |state| state.volume));
+            let next = (current + 0.05 * volume as f32).clamp(0.0, 1.0);
+            self.video.key_volume = Some(next);
+            if !media.as_ref().is_some_and(|state| state.muted) {
+                self.playback.set_media_gain(next);
+            }
+        }
+        let held = ctx.input(|input| {
+            input.key_down(egui::Key::ArrowUp) || input.key_down(egui::Key::ArrowDown)
+        });
+        if !held
+            && let Some(volume) = self.video.key_volume.take()
+            && let Some(mut state) = media
+        {
+            state.volume = volume;
+            self.apply_command(
+                Command::SetSongMedia {
+                    state: Some(state.to_json()),
+                },
+                false,
+            );
+        }
+    }
+
+    /// Seeks the video `delta` microseconds from its time now (when it is ready).
+    fn seek_video(&mut self, delta: i64) {
+        let Some(player) = self.video.player.as_mut() else {
+            return;
+        };
+        let status = player.status();
+        if status.ready {
+            player.seek(status.micros.saturating_add(delta).max(0));
+        } else {
+            self.notice = Some("The video is not ready yet: wait for it to load.".to_owned());
+        }
+    }
+
     /// The floating Video window and the recording-time to video coupling, once a frame
     /// (after the other windows).
     pub(super) fn show_video(&mut self, ctx: &egui::Context) {
@@ -363,14 +571,24 @@ impl GuitarScoreApp {
                 player.remove();
             }
             self.video.shown_id = None;
+            self.video.key_volume = None;
+            self.video.keys = false;
             self.video.follow = Follow::default();
             return;
         };
         let picture = if self.video.hidden {
+            self.video.keys = false;
+            self.video.layer = None;
             None
         } else {
             self.video_window(ctx, &state)
         };
+        // The native picture (the browser's iframe or the GTK host's WebKit view) sits
+        // above the egui drawing, so it must hide while one of the app's own windows or a
+        // dialog covers the Video window (Settings, a question, a menu). The score and the
+        // window stay visible underneath; the video comes back when the dialog closes.
+        let covered = self.video_covered(ctx);
+        let picture = if covered { None } else { picture };
         // The player changes outside egui (its time, an ad, its own buttons): look again
         // ten times a second while the picture is shown. A hidden window is not polled.
         match picture {
@@ -420,8 +638,10 @@ impl GuitarScoreApp {
         let mut write: Option<MediaState> = None;
         let mut gain = None;
         let mut frame_step: Option<i64> = None;
-        let mut volume = self.recording.view.volume.unwrap_or(state.volume) * 100.0;
+        let mut play_pause = false;
+        let mut volume = self.video.key_volume.unwrap_or(state.volume) * 100.0;
         let mut volume_done = false;
+        let playing = self.playback.state() == gscore_play::PlayState::Playing;
         let video = &mut self.video;
         let shown = egui::Window::new(title)
             .title_bar(false)
@@ -432,16 +652,12 @@ impl GuitarScoreApp {
             .current_pos(pos)
             .frame(style::window_frame(ctx))
             .show(ctx, |ui| {
-                if style::window_title_bar(ui, title, &mut moved) {
-                    closed = true;
-                }
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 4.0;
+                if style::window_title_bar_with(ui, title, &mut moved, |ui| {
                     if icons::toolbar_button(
                         ui,
                         Icon::PreviousBar,
                         "Previous frame",
-                        "Step one frame back in the video, to place its picture exactly",
+                        "Step one frame back in the video (,), to place its picture exactly",
                     )
                     .clicked()
                     {
@@ -451,11 +667,63 @@ impl GuitarScoreApp {
                         ui,
                         Icon::NextBar,
                         "Next frame",
-                        "Step one frame forward in the video, to place its picture exactly",
+                        "Step one frame forward in the video (.), to place its picture exactly",
                     )
                     .clicked()
                     {
                         frame_step = Some(FRAME_MICROS);
+                    }
+                }) {
+                    closed = true;
+                }
+                // The window always plays, pauses and sets the level; without the strip it
+                // also chooses what is heard.
+                ui.horizontal(|ui| {
+                    let (icon, label) = if playing {
+                        (Icon::Pause, "Pause")
+                    } else {
+                        (Icon::Play, "Play")
+                    };
+                    if icons::toolbar_button(
+                        ui,
+                        icon,
+                        label,
+                        "Play or pause the song, the video and the recording",
+                    )
+                    .clicked()
+                    {
+                        play_pause = true;
+                    }
+                    let slider = ui.add(
+                        egui::Slider::new(&mut volume, 0.0..=100.0)
+                            .suffix(" %")
+                            .fixed_decimals(0),
+                    );
+                    ui.ctx().accesskit_node_builder(slider.id, |node| {
+                        node.set_label("Volume");
+                    });
+                    if slider.changed() {
+                        gain = Some(volume / 100.0);
+                        video.key_volume = None;
+                    }
+                    if slider.drag_stopped() || (slider.changed() && !slider.dragged()) {
+                        volume_done = true;
+                    }
+                    let mute =
+                        ui.add(style::mute_button(state.muted))
+                            .on_hover_text(if state.muted {
+                                "Unmute the recording and the video"
+                            } else {
+                                "Mute the recording and the video"
+                            });
+                    ui.ctx().accesskit_node_builder(mute.id, |node| {
+                        node.set_label(if state.muted { "Unmute" } else { "Mute" });
+                    });
+                    if mute.clicked() {
+                        write = Some(MediaState {
+                            muted: !state.muted,
+                            ..state.clone()
+                        });
                     }
                 });
                 if show_audio {
@@ -465,10 +733,12 @@ impl GuitarScoreApp {
                         let heard = state.heard();
                         let mut choices = vec![
                             (AudioSource::Video, "Hear the video"),
+                            (AudioSource::VideoSong, "Hear the video and the song"),
                             (AudioSource::Song, "Hear the song"),
                         ];
                         if state.source.is_some() {
-                            choices.insert(0, (AudioSource::Both, "Hear both"));
+                            choices
+                                .insert(0, (AudioSource::Both, "Hear the recording and the song"));
                             choices.insert(0, (AudioSource::Recording, "Hear the recording"));
                         }
                         for (source, label) in choices {
@@ -476,8 +746,9 @@ impl GuitarScoreApp {
                                 AudioSource::Recording => heard == Heard::Recording,
                                 AudioSource::Both => heard == Heard::Both,
                                 AudioSource::Video => heard == Heard::Video,
+                                AudioSource::VideoSong => heard == Heard::VideoSong,
                                 AudioSource::Song => heard == Heard::Song,
-                                AudioSource::Auto => false,
+                                AudioSource::Auto | AudioSource::Silent => false,
                             };
                             if ui.selectable_label(active, label).clicked() && !active {
                                 write = Some(MediaState {
@@ -485,17 +756,6 @@ impl GuitarScoreApp {
                                     ..state.clone()
                                 });
                             }
-                        }
-                        let slider = ui.add(
-                            egui::Slider::new(&mut volume, 0.0..=100.0)
-                                .suffix(" %")
-                                .fixed_decimals(0),
-                        );
-                        if slider.changed() {
-                            gain = Some(volume / 100.0);
-                        }
-                        if slider.drag_stopped() || (slider.changed() && !slider.dragged()) {
-                            volume_done = true;
                         }
                     });
                 }
@@ -514,6 +774,7 @@ impl GuitarScoreApp {
                 }
                 picture = Some(rect);
             });
+        video.layer = shown.as_ref().map(|shown| shown.response.layer_id);
         video.window = shown.map(|shown| shown.response.rect);
         video.pos = moved;
         if let Some(rect) = picture {
@@ -522,17 +783,15 @@ impl GuitarScoreApp {
         if closed {
             video.hidden = true;
             video.window = None;
+            video.layer = None;
+            video.keys = false;
             return None;
         }
-        if let Some(delta) = frame_step
-            && let Some(player) = self.video.player.as_mut()
-        {
-            let status = player.status();
-            if status.ready {
-                player.seek(status.micros.saturating_add(delta).max(0));
-            } else {
-                self.notice = Some("The video is not ready yet: wait for it to load.".to_owned());
-            }
+        if let Some(delta) = frame_step {
+            self.seek_video(delta);
+        }
+        if play_pause {
+            self.play_pause();
         }
         if let Some(gain) = gain {
             self.playback.set_media_gain(gain);
@@ -680,18 +939,19 @@ mod follow {
             // What is heard; while the video is unavailable, fall back to the recording or
             // the song instead of silence.
             let video_ok = status.usable();
-            let heard = if state.heard() == Heard::Video && !video_ok {
-                if state.source.is_some() {
-                    Heard::Recording
-                } else {
-                    Heard::Song
-                }
-            } else {
-                state.heard()
-            };
+            let mut heard = state.heard();
+            if matches!(heard, Heard::Video | Heard::VideoSong) && !video_ok {
+                let with_song = heard == Heard::VideoSong;
+                heard = match (state.source.is_some(), with_song) {
+                    (true, true) => Heard::Both,
+                    (true, false) => Heard::Recording,
+                    (false, _) => Heard::Song,
+                };
+            }
             self.playback.set_heard(heard);
-            let volume = if heard == Heard::Video && !state.muted {
-                f64::from(state.volume) * 100.0
+            let level = self.video.key_volume.unwrap_or(state.volume);
+            let volume = if matches!(heard, Heard::Video | Heard::VideoSong) && !state.muted {
+                f64::from(level) * 100.0
             } else {
                 0.0
             };

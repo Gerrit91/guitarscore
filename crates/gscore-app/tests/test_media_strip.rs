@@ -225,33 +225,6 @@ fn the_grid_icon_opens_the_strip_without_a_recording() {
     );
 }
 
-#[test]
-fn the_strip_border_drags_its_height_like_the_grid_panel() {
-    let mut harness = open_song();
-    show_strip(&mut harness);
-    harness.run();
-    // The top border is the drag handle: no extra line of its own, as the grid's border.
-    let border = harness.get_by_label("Resize the sync strip").rect();
-    let from = border.center();
-    let to = from + egui::vec2(0.0, -40.0);
-    harness.hover_at(from);
-    harness.run();
-    harness.drag_at(from);
-    harness.step();
-    harness.hover_at(from + (to - from) * 0.5);
-    harness.step();
-    harness.hover_at(to);
-    harness.step();
-    harness.drop_at(to);
-    harness.run();
-    let height = harness
-        .state()
-        .settings()
-        .sync_strip_height_chosen
-        .expect("the border drag set the strip's height");
-    assert!(height > 120.0, "the strip grew from 104 to {height}");
-}
-
 /// A recording of the song itself (rendered with a test SoundFont) starting 2 s in and
 /// played 10 % slower is synced by itself once linked: bar 1 lands at 2 s.
 #[test]
@@ -1039,10 +1012,54 @@ fn a_marker_drags_in_a_tall_strip_with_the_owner_layout() {
         .sync_strip_rect()
         .expect("the strip is drawn");
     let x = rect.left() + 2.5 * (rect.width() / 22.0) + 7.0;
-    let y = rect.top() + 35.0;
+    let y = rect.top() + 40.0;
     let before = point_micros(&harness, 0);
     drag(&mut harness, egui::pos2(x, y), egui::pos2(x + 60.0, y));
     let after = point_micros(&harness, 0);
     assert!(after > before + 500_000, "{before} -> {after}");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn the_strip_border_drags_its_height_with_audio_linked() {
+    // The border works with the audio strip as well as the empty one, and the height it
+    // sets is kept when the drag is released (not reset to the old one).
+    let (mut harness, dir) = linked(false);
+    let before = harness
+        .state()
+        .settings()
+        .sync_strip_height_chosen
+        .unwrap_or(104.0);
+    let border = harness.get_by_label("Resize the sync strip").rect();
+    let from = border.center();
+    let to = from + egui::vec2(0.0, -50.0);
+    harness.hover_at(from);
+    harness.run();
+    harness.drag_at(from);
+    harness.step();
+    harness.hover_at(from + (to - from) * 0.5);
+    harness.step();
+    harness.hover_at(to);
+    harness.step();
+    harness.drop_at(to);
+    harness.run();
+    let after = harness
+        .state()
+        .settings()
+        .sync_strip_height_chosen
+        .expect("the border drag set the strip's height");
+    assert!(after > before + 20.0, "{before} -> {after}");
+    // Several frames after the release: the panel keeps the new height.
+    harness.run();
+    harness.run();
+    let later = harness
+        .state()
+        .settings()
+        .sync_strip_height_chosen
+        .expect("the height is still stored");
+    assert!(
+        (later - after).abs() < 1.0,
+        "the height reset after the drag: {after} -> {later}"
+    );
     let _ = std::fs::remove_dir_all(dir);
 }

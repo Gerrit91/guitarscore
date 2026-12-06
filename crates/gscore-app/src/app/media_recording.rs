@@ -92,7 +92,9 @@ impl GuitarScoreApp {
             "Remove the recording and its sync points?",
             |ui| {
                 ui.label(
-                    "The recording's link and the sync points made against it are removed                      from the song. Undo brings them back. A linked YouTube video stays, but                      it loses the recording it was synced to.",
+                    "The recording's link and the sync points made against it are removed \
+                     from the song. Undo brings them back. A linked YouTube video stays, \
+                     but it loses the recording it was synced to.",
                 );
             },
             &[
@@ -230,11 +232,13 @@ impl GuitarScoreApp {
         // One source is heard at a time. A video that this build cannot play falls back to
         // the recording (or the song), so a song with a kept video link is never silent.
         let mut heard = state.as_ref().map_or(Heard::Song, MediaState::heard);
-        if heard == Heard::Video && !self.video.available() {
-            heard = if state.as_ref().is_some_and(|state| state.source.is_some()) {
-                Heard::Recording
-            } else {
-                Heard::Song
+        if matches!(heard, Heard::Video | Heard::VideoSong) && !self.video.available() {
+            let with_song = heard == Heard::VideoSong;
+            let has_recording = state.as_ref().is_some_and(|state| state.source.is_some());
+            heard = match (has_recording, with_song) {
+                (true, true) => Heard::Both,
+                (true, false) => Heard::Recording,
+                (false, _) => Heard::Song,
             };
         }
         // The alternative sync mode always listens to the recording; the score is silent.

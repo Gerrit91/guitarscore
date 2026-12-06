@@ -9888,3 +9888,48 @@ volume/mute panel (92×40; off by default), so the waveform stays clear while sy
 YouTube link/pin/show controls moved to the right end of the icon row, and the strip's top
 margin and border grip were trimmed. The name is a real label, so the GP8 backing-track test
 still finds it; `test_media_strip` 14 passed with the changed snapshot awaiting the owner.
+
+## 2026-12-06 — Sync strip groups, source icons, video shortcuts
+
+- The strip's row is now three groups: Enable, trash, speaker, the source toggles and the
+  video's link/pin/show at the left; the sync tools (Decouple audio, Add sync point, Sync
+  Automatically, Steady tempo, Clear Sync Points) centered; the time and waveform zoom at the
+  right. Every control stays in place and is greyed out while its media or state is missing.
+- The text switch became three icon toggles: a CD (recording), a camera (video) and beamed
+  notes (the song's own tracks). Recording and video replace each other, the song adds to
+  either, and clicking the only heard source leaves nothing heard. `AudioSource` gained
+  `VideoSong` and `Silent`, `Heard` the same, and playback silences the right parts.
+- The speaker moved to the icon row (right of the trash); the level knob and mute still float
+  at the waveform's bottom-left. The recording's full path is there too, light grey over a
+  translucent dark strip (elided, full path in the tooltip).
+- The Video window's frame buttons moved into its title bar. While the window has the keyboard
+  (a click inside it), `.` and `,` step one frame, `j` and `l` jump ten seconds, the left and
+  right arrows seek five seconds, and the up and down arrows change the volume (written to the
+  song when released). Clicking the picture keeps YouTube's own keys.
+- Fixed the Unlink audio dialog's text (stray runs of spaces) and a log message. Disabled
+  toggles no longer paint their active background, so a greyed-out control cannot look on.
+- `Clear Sync Points` now has the same height as the icon buttons. The media unit test covers
+  the three toggles; `test_media_strip` 14 passed with the changed snapshot awaiting the owner.
+
+## 2026-12-06 — Strip polish, video window controls, resizing
+
+- The CD / camera / song source toggles share one rounded background like the toolbar's
+  undo/redo group; the speaker sits beside them and its level/mute box opens directly under
+  it. The disc, film camera and speaker icons were redrawn. The strip's margin is 4 points on
+  every side, and the bar numbers and the recording path get a translucent dark backing. The
+  path is a left-aligned label now (`ui.put` centered it over the bar numbers); the numbers
+  under it are skipped, and on a strip too narrow for both the name is left out.
+- The Video window always shows Play/Pause, a level slider and Mute, beside the frame buttons
+  in its title bar; a click inside it still gives it the YouTube shortcuts (., comma, J/L,
+  the arrows; up/down changes the level, written on release). Ctrl+, and the other keymap
+  shortcuts pass through; verified through the GTK key path.
+- The Video window's native picture now hides while any of the app's windows or dialogs is
+  open (Settings, a question, the Sound chain, …), so it no longer covers them; it returns
+  when the dialog closes. This was why Ctrl+, looked broken with a video open.
+- The sync strip keeps its own top grip (a built-in resizable panel did not take the drag
+  with the audio strip), but it now draws the grid's separator line and uses the same resize
+  cursor. The grip sets the height while dragging and the height is kept after release;
+  regression test `the_strip_border_drags_its_height_with_audio_linked` also runs two frames
+  after the drop. The owner-layout marker test moved down 5 points for the taller control row.
+- Checks: `test_media_strip` 14 passed with the changed snapshot awaiting the owner; app lib
+  411 passed with the two known snapshots.

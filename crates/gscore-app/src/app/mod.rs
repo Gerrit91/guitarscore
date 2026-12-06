@@ -1109,8 +1109,9 @@ impl GuitarScoreApp {
                 }
             }
         }
-        // The sync strip, above the grid (M27). Its top edge is the drag border (drawn like
-        // the grid's: a cursor, no extra line); the panel keeps the exact height set there.
+        // The sync strip, above the grid (M27). Its top edge is the drag border (with the
+        // grid's separator line and resize cursor); the panel keeps the exact height set
+        // there, and the border's drag is not overwritten by the clamped height meanwhile.
         if self.shows_media_strip() {
             let default = media_strip::STRIP_HEIGHT;
             let mut resizing = false;
@@ -1121,8 +1122,8 @@ impl GuitarScoreApp {
                     resizing = self.sync_strip_border(ui);
                     egui::Frame::new()
                         .inner_margin(egui::Margin {
-                            left: 8,
-                            right: 8,
+                            left: 4,
+                            right: 4,
                             top: 0,
                             bottom: 4,
                         })
@@ -1312,6 +1313,8 @@ impl GuitarScoreApp {
             self.interface_zoom_keys(&ctx);
             // The Sound chain board's keys first, while it has the keyboard.
             self.take_sound_chain_keys(&ctx);
+            // The Video window's YouTube shortcuts, while it is the top layer.
+            self.take_video_keys(&ctx);
             // The sync strip's marker keys, while it has the keyboard (M27).
             self.take_media_strip_keys(&ctx);
             self.share_clipboard();

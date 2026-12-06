@@ -4345,12 +4345,12 @@ fn every_change_in_a_bus_window_is_its_own_undo_step_and_a_drag_is_one() {
         harness.hover_at(from);
         harness.drag_at(from);
         harness.run();
-        // The knob turns with a sideways drag.
+        // The knob turns with an upward drag.
         for step in 1..=4 {
-            harness.hover_at(from + egui::vec2(8.0 * step as f32, 0.0));
+            harness.hover_at(from + egui::vec2(0.0, -8.0 * step as f32));
             harness.run();
         }
-        harness.drop_at(from + egui::vec2(32.0, 0.0));
+        harness.drop_at(from + egui::vec2(0.0, -32.0));
         harness.run();
     };
     let size = |harness: &Harness<'_, GuitarScoreApp>| harness.state().playback().reverb_bus();
@@ -4610,17 +4610,17 @@ fn the_mixer_sets_reverb_and_chorus_with_one_undo_per_drag() {
     harness.get_by_label("Pan Master");
     assert!(harness.query_by_label("Reverb Master").is_none());
 
-    // Dragging right turns the send up (half a step per point), as one undo step.
+    // Dragging up turns the send up (half a step per point), as one undo step.
     let depth = harness.state().document().unwrap().editor().undo_depth();
     let start = harness.get_by_label("Reverb Steel Guitar").rect().center();
     harness.hover_at(start);
     harness.drag_at(start);
     harness.run();
     for step in 1..=4 {
-        harness.hover_at(start + egui::vec2(10.0 * step as f32, 0.0));
+        harness.hover_at(start + egui::vec2(0.0, -10.0 * step as f32));
         harness.run();
     }
-    harness.drop_at(start + egui::vec2(40.0, 0.0));
+    harness.drop_at(start + egui::vec2(0.0, -40.0));
     harness.run();
     let (reverb, chorus) = sends(&harness);
     assert!(reverb >= 15, "reverb {reverb}");
@@ -4795,17 +4795,17 @@ fn a_songs_mixer_state_travels_in_its_notes() {
     harness.run();
     harness.get_by_label("Mixer view").click();
     harness.run();
-    // A send into the compressor bus on the first track: the knob drags sideways.
+    // A send into the compressor bus on the first track: the knob drags upwards.
     let knob = harness.get_by_label("Comp Clean Guitar").rect().center();
     harness.hover_at(knob);
     harness.run();
     harness.drag_at(knob);
     harness.run();
     for step in 1..=10 {
-        harness.hover_at(knob + egui::vec2(6.0 * step as f32, 0.0));
+        harness.hover_at(knob + egui::vec2(0.0, -6.0 * step as f32));
         harness.run();
     }
-    harness.drop_at(knob + egui::vec2(60.0, 0.0));
+    harness.drop_at(knob + egui::vec2(0.0, -60.0));
     harness.run();
     let send = harness
         .state()
@@ -5035,10 +5035,10 @@ fn the_kits_room_window_edits_the_room_and_the_default_brings_it_back() {
     harness.drag_at(from);
     harness.run();
     for step in 1..=4 {
-        harness.hover_at(from + egui::vec2(8.0 * step as f32, 0.0));
+        harness.hover_at(from + egui::vec2(0.0, -8.0 * step as f32));
         harness.run();
     }
-    harness.drop_at(from + egui::vec2(32.0, 0.0));
+    harness.drop_at(from + egui::vec2(0.0, -32.0));
     harness.run();
     let edited = song_room(&harness).expect("the song keeps the kit's room");
     assert!(

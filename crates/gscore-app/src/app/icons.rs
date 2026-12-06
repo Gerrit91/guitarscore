@@ -140,6 +140,12 @@ pub(crate) enum Icon {
     WholeTimeline,
     /// A recording's waveform (the sync strip).
     Waveform,
+    /// A CD: the linked recording.
+    Disc,
+    /// A camera: the linked video.
+    Camera,
+    /// Beamed notes: the song's own tracks.
+    Notes,
 }
 
 /// The size of the compact icon buttons in the panels and the toolbar.
@@ -329,13 +335,14 @@ fn sized_toggle(
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, label));
     let visuals = ui.style().interact(&response);
-    if on {
+    let enabled = ui.is_enabled();
+    if on && enabled {
         ui.painter().rect_filled(
             rect,
             4.0,
             ui.visuals().selection.bg_fill.gamma_multiply(0.35),
         );
-    } else if response.hovered() {
+    } else if response.hovered() && enabled {
         ui.painter().rect_filled(rect, 4.0, visuals.weak_bg_fill);
     }
     paint(
@@ -1274,6 +1281,53 @@ pub(crate) fn paint(painter: &Painter, rect: Rect, color: Color32, icon: Icon) {
                 painter.line_segment([pos2(x, center.y - half), pos2(x, center.y + half)], stroke);
             }
         }
+        Icon::Disc => {
+            // A CD: the disc, its spindle hole, a data ring and a shiny highlight.
+            painter.circle_stroke(center, size * 0.43, stroke);
+            painter.circle_stroke(center, size * 0.13, stroke);
+            painter.circle_filled(center, size * 0.035, color);
+            // A short bright arc across the upper left of the surface.
+            let glint: Vec<Pos2> = (0..=6)
+                .map(|step| {
+                    let angle = -2.35 + 0.75 * step as f32 / 6.0;
+                    center + vec2(size * 0.29 * angle.cos(), size * 0.29 * angle.sin())
+                })
+                .collect();
+            painter.add(Shape::line(glint, stroke));
+        }
+        Icon::Camera => {
+            // A film camera: a body, two reels on top and the lens at the front.
+            let body = Rect::from_center_size(
+                center + vec2(-size * 0.03, size * 0.1),
+                vec2(size * 0.64, size * 0.4),
+            );
+            painter.rect_stroke(body, size * 0.06, stroke, egui::StrokeKind::Middle);
+            for reel in [-size * 0.18, size * 0.1] {
+                let reel_center = center + vec2(reel, -size * 0.2);
+                painter.circle_stroke(reel_center, size * 0.14, stroke);
+                painter.circle_filled(reel_center, size * 0.035, color);
+            }
+            let lens = Rect::from_center_size(
+                center + vec2(size * 0.34, size * 0.1),
+                vec2(size * 0.14, size * 0.22),
+            );
+            painter.rect_stroke(lens, size * 0.02, stroke, egui::StrokeKind::Middle);
+        }
+        Icon::Notes => {
+            // Two beamed eighth notes.
+            let left = center + vec2(-size * 0.24, size * 0.2);
+            let right = center + vec2(size * 0.22, size * 0.1);
+            let head = size * 0.11;
+            painter.circle_filled(left, head, color);
+            painter.circle_filled(right, head, color);
+            let (left_stem, right_stem) = (
+                pos2(left.x + head * 0.85, center.y - size * 0.28),
+                pos2(right.x + head * 0.85, center.y - size * 0.4),
+            );
+            painter.line_segment([pos2(left.x + head * 0.85, left.y), left_stem], stroke);
+            painter.line_segment([pos2(right.x + head * 0.85, right.y), right_stem], stroke);
+            painter.line_segment([left_stem, right_stem], stroke);
+        }
         Icon::Link => {
             // Two rounded links, overlapping on the diagonal.
             let link = vec2(size * 0.52, size * 0.28);
@@ -1323,29 +1377,29 @@ pub(crate) fn paint(painter: &Painter, rect: Rect, color: Color32, icon: Icon) {
             ));
         }
         Icon::Volume => {
-            // A small speaker with two sound arcs.
+            // A loudspeaker: a box with a cone, and two sound arcs.
             let body = Rect::from_center_size(
-                center + vec2(-size * 0.22, 0.0),
-                vec2(size * 0.18, size * 0.24),
+                center + vec2(-size * 0.28, 0.0),
+                vec2(size * 0.16, size * 0.22),
             );
             painter.rect_filled(body, 1.0, color);
             painter.add(Shape::convex_polygon(
                 vec![
                     body.right_top(),
-                    center + vec2(size * 0.08, -size * 0.24),
-                    center + vec2(size * 0.08, size * 0.24),
+                    center + vec2(size * 0.02, -size * 0.3),
+                    center + vec2(size * 0.02, size * 0.3),
                     body.right_bottom(),
                 ],
                 color,
                 Stroke::NONE,
             ));
-            for radius in [size * 0.18, size * 0.3] {
+            let mouth = center + vec2(size * 0.04, 0.0);
+            for (radius, span) in [(size * 0.16, 0.75), (size * 0.28, 0.7)] {
                 let points: Vec<Pos2> = (0..=8)
                     .map(|step| {
-                        let angle = -0.7 + 1.4 * step as f32 / 8.0;
-                        center
-                            + vec2(size * 0.12, 0.0)
-                            + vec2(radius * angle.cos(), radius * angle.sin())
+                        let share = step as f32 / 8.0;
+                        let angle = -span + 2.0 * span * share;
+                        mouth + vec2(radius * angle.cos(), radius * angle.sin())
                     })
                     .collect();
                 painter.add(Shape::line(points, stroke));

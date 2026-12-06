@@ -278,6 +278,26 @@ pub(crate) fn window_title_bar(
     title: &str,
     pos: &mut Option<egui::Pos2>,
 ) -> bool {
+    window_title_bar_impl(ui, title, pos, None)
+}
+
+/// A [`window_title_bar`] with extra controls at its left (the video's frame steps); the
+/// title centers in the room the controls leave.
+pub(crate) fn window_title_bar_with(
+    ui: &mut egui::Ui,
+    title: &str,
+    pos: &mut Option<egui::Pos2>,
+    mut controls: impl FnMut(&mut egui::Ui),
+) -> bool {
+    window_title_bar_impl(ui, title, pos, Some(&mut controls))
+}
+
+fn window_title_bar_impl(
+    ui: &mut egui::Ui,
+    title: &str,
+    pos: &mut Option<egui::Pos2>,
+    controls: Option<&mut dyn FnMut(&mut egui::Ui)>,
+) -> bool {
     let tokens = context_tokens(ui.ctx());
     let width = ui.available_width();
     let (rect, response) = ui.allocate_exact_size(
@@ -288,8 +308,35 @@ pub(crate) fn window_title_bar(
     painter.rect_filled(rect, 0.0, tokens.chrome);
     let close_rect =
         egui::Rect::from_min_max(egui::pos2(rect.right() - 34.0, rect.top()), rect.max);
-    let title_rect =
-        egui::Rect::from_min_max(rect.min, egui::pos2(close_rect.left(), rect.bottom()));
+    let controls_right = match controls {
+        Some(controls) => {
+            let room = egui::Rect::from_min_max(
+                egui::pos2(rect.left() + 4.0, rect.top()),
+                egui::pos2(rect.left() + 74.0, rect.bottom()),
+            );
+            let done = ui.scope_builder(
+                egui::UiBuilder::new()
+                    .max_rect(room)
+                    .layout(egui::Layout::left_to_right(egui::Align::Center)),
+                |ui| {
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    ui.set_row_height(rect.height());
+                    controls(ui);
+                },
+            );
+            done.response.rect.right().max(rect.left() + 4.0)
+        }
+        None => rect.left(),
+    };
+    let title_left = if controls_right > rect.left() + 0.5 {
+        (controls_right + 4.0).min(close_rect.left())
+    } else {
+        rect.left()
+    };
+    let title_rect = egui::Rect::from_min_max(
+        egui::pos2(title_left, rect.top()),
+        egui::pos2(close_rect.left(), rect.bottom()),
+    );
     painter.text(
         title_rect.center(),
         egui::Align2::CENTER_CENTER,

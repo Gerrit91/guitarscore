@@ -21,7 +21,7 @@
 //! Every change is a `SetSongMedia` command, so it can be undone and is saved with the
 //! song; playback is retimed from the song's state (`sync_song_media`).
 
-use egui::{Align, Align2, Color32, FontId, Rect, Sense, Stroke, pos2, vec2};
+use egui::{Align, Align2, Color32, FontId, Layout, Rect, Sense, Stroke, UiBuilder, pos2, vec2};
 use gscore_edit::Command;
 use gscore_model::{BeatIndex, MeasureIndex, Song};
 use gscore_play::{PlayState, Sequence, SyncPoint, resolve_point};
@@ -31,7 +31,7 @@ use std::sync::Arc;
 use super::GuitarScoreApp;
 use super::grid::mixer;
 use super::icons::{self, Icon};
-use super::media::{AudioSource, Heard, MAX_LEAD_MICROS, MediaPoint, MediaSource, MediaState};
+use super::media::{Heard, MAX_LEAD_MICROS, MediaPoint, MediaSource, MediaState, SourceToggle};
 use super::media_marks::{self, Mark, MarkKey};
 use super::style;
 use super::tab::TabId;
@@ -82,8 +82,12 @@ pub(super) struct StripView {
     drag_rejected: bool,
     /// The volume while its knob is dragged (written to the song on release).
     pub(super) volume: Option<f32>,
-    /// The little volume/mute panel is shown (the speaker beside the file name toggles it).
+    /// The strip's height when its top border drag started.
+    resize_from: Option<f32>,
+    /// The little volume/mute panel is shown (the speaker in the icon row toggles it).
     pub(super) show_volume: bool,
+    /// The speaker button's rect from this frame, so the panel opens under it.
+    pub(super) volume_button: Option<Rect>,
     /// Where the context menu was opened, in recording microseconds, and the marker there.
     menu: Option<(i64, Option<usize>)>,
     /// How far the waveform is scrolled, and where to scroll it next frame (zooming keeps
@@ -109,8 +113,6 @@ pub(super) struct StripView {
     /// Where the audio cursor is while sync mode is stopped (microseconds into the
     /// recording).
     pub(super) sync_audio_micros: i64,
-    /// The strip's height when its top border drag started.
-    resize_from: Option<f32>,
     pub(super) keys_tab: Option<TabId>,
     pub(super) rect: Option<Rect>,
     /// The chosen marker, and the keys taken for the markers, not yet carried out.
@@ -444,15 +446,25 @@ impl GuitarScoreApp {
     }
 
     /// The strip's top border: a drag sets its height, with the resize cursor and the
-    /// panel's own line (no extra grip line, as the grid's border has none). Returns
-    /// whether the border is being dragged, so the panel's clamped height is not written
-    /// back over it on the frame it changes.
+    /// grid's separator line. Returns whether the border is being dragged, so the panel's
+    /// clamped height is not written back over it on the frame it changes.
     pub(super) fn sync_strip_border(&mut self, ui: &mut egui::Ui) -> bool {
         let height = self.panel_sizes.strip.unwrap_or(STRIP_HEIGHT);
         let grip = ui.allocate_response(vec2(ui.available_width(), 4.0), Sense::drag());
         grip.widget_info(|| {
             egui::WidgetInfo::labeled(egui::Role::Splitter, true, "Resize the sync strip")
         });
+        // The grid's panel draws its separator just outside the frame; draw the same line
+        // at the top of the grip, bright while it is dragged or hovered.
+        let stroke = if grip.dragged() {
+            ui.style().visuals.widgets.active.fg_stroke
+        } else if grip.hovered() {
+            ui.style().visuals.widgets.hovered.fg_stroke
+        } else {
+            ui.style().visuals.widgets.noninteractive.bg_stroke
+        };
+        ui.painter()
+            .hline(ui.max_rect().x_range(), ui.max_rect().top() + 0.5, stroke);
         if grip.hovered() || grip.dragged() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
         }
@@ -557,313 +569,497 @@ impl GuitarScoreApp {
             }
         }
 
-        // The controls.
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 6.0;
-            // The first control: the media on or off (the song follows its time).
-            if icons::toggle_button(
-                ui,
-                Icon::Power,
-                "Enable",
-                "Play along with the recording: the song follows its time. Off: the song \
-                 plays at its own tempo, without the recording",
-                state.enabled,
-            )
-            .clicked()
-            {
-                actions.push(Action::Write(MediaState {
-                    enabled: !state.enabled,
-                    ..state.clone()
-                }));
-            }
-            // The trash removes the recording and its sync points, after asking.
-            if icons::toolbar_button(
-                ui,
-                Icon::Delete,
-                "Unlink audio",
-                "Remove the recording and its sync points from the song (asks first; one undo \
-                 step)",
-            )
-            .clicked()
-            {
-                actions.push(Action::UnlinkRecording);
-            }
-            if sync_mode
-                && icons::toolbar_button(
-                    ui,
-                    Icon::Add,
-                    "Add sync point",
-                    "Add a sync point at the audio position for the score's cursor",
-                )
-                .clicked()
-            {
-                actions.push(Action::AddSyncPoint(None));
-            }
-            // What is heard: the recording, the song, both, or the video. Only one
-            // choice; the score keeps the recording's time either way.
-            let heard = if sync_mode {
-                Heard::Recording
-            } else {
-                state.heard()
-            };
-            ui.add_enabled_ui(state.enabled && !sync_mode, |ui| {
-                for (source, label, hint) in [
-                    (
-                        AudioSource::Recording,
-                        "Recording",
-                        "Hear the recording; the video and the song's tracks are silent",
-                    ),
-                    (
-                        AudioSource::Video,
-                        "Video",
-                        "Hear the video; the recording and the song's tracks are silent",
-                    ),
-                    (
-                        AudioSource::Song,
-                        "Song",
-                        "Hear the song's tracks at the recording's time; the recording and the \
-                         video are silent",
-                    ),
-                    (
-                        AudioSource::Both,
-                        "Both",
-                        "Hear the recording and the song's tracks together; the video is silent",
-                    ),
-                ] {
-                    if source == AudioSource::Video && state.video.is_none() {
-                        continue;
-                    }
-                    let active = match source {
-                        AudioSource::Recording => heard == Heard::Recording,
-                        AudioSource::Both => heard == Heard::Both,
-                        AudioSource::Video => heard == Heard::Video,
-                        AudioSource::Song => heard == Heard::Song,
-                        AudioSource::Auto => false,
-                    };
-                    if ui
-                        .selectable_label(active, label)
-                        .on_hover_text(hint)
+        // The controls: the link and what is heard at the left, the sync tools in the
+        // middle, the time and the waveform's zoom at the right. Every button is always
+        // drawn (greyed out while its media is missing or its state makes it useless), so
+        // the row does not change shape when a video or a recording is linked.
+        let heard = if sync_mode {
+            Heard::Recording
+        } else {
+            state.heard()
+        };
+        let recording_loaded = self.loaded_recording().is_some();
+        let video_linked = state.video.is_some();
+        let media_linked = state.source.is_some() || video_linked;
+        let can_choose = state.enabled && !sync_mode;
+        let video_available = self.video.available();
+        let row_height = icons::BUTTON.y + 2.0;
+        ui.allocate_ui_with_layout(
+            vec2(ui.available_width(), row_height),
+            Layout::top_down(Align::Min),
+            |ui| {
+                let row = ui.max_rect();
+
+                // Left: the link itself, the volume, what is heard, and the video.
+                let left = ui.scope_builder(
+                    UiBuilder::new()
+                        .max_rect(row)
+                        .layout(Layout::left_to_right(Align::Center)),
+                    |ui| {
+                        ui.spacing_mut().item_spacing.x = 6.0;
+                        if icons::toggle_button(
+                            ui,
+                            Icon::Power,
+                            "Enable",
+                            "Play along with the recording: the song follows its time. Off: \
+                             the song plays at its own tempo, without the recording",
+                            state.enabled,
+                        )
                         .clicked()
-                        && !active
-                    {
-                        actions.push(Action::Write(MediaState {
-                            hear: source,
-                            ..state.clone()
-                        }));
-                    }
-                }
-            });
-            ui.add_enabled_ui(self.loaded_recording().is_some() && state.enabled, |ui| {
-                if icons::toggle_button(
-                    ui,
-                    Icon::Link,
-                    "Sync mode",
-                    "Alternative sync: the audio and the score are decoupled. Search the \
-                     audio with the arrows or a click, choose the place in the score, then \
-                     add a sync point; the score does not play or follow meanwhile",
-                    sync_mode,
-                )
-                .on_disabled_hover_text(if state.enabled {
-                    "Waiting for the recording to be read"
-                } else {
-                    "Play along is off"
-                })
-                .clicked()
-                {
-                    actions.push(Action::ToggleSyncMode);
-                }
-            });
-            ui.separator();
-            let syncing = self.syncing();
-            let can_sync = self.loaded_recording().is_some() && !syncing;
-            let stale = self.recording.view.sync_stale == Some(tab_id);
-            let sync_tip = if stale {
-                "A hand-set marker changed: sync again to realign the automatic markers \
-                 around the ones you placed (one undo step)"
-            } else {
-                "Sync automatically: listen to the recording and place the song's bars \
-                 where they are played (done by itself when a recording is linked; \
-                 one undo step)"
-            };
-            let sync = ui
-                .add_enabled_ui(can_sync, |ui| {
-                    if stale {
-                        icons::toolbar_button_tinted(
-                            ui,
-                            Icon::AutoSync,
-                            "Sync Automatically",
-                            sync_tip,
-                            ui.visuals().warn_fg_color,
-                        )
-                    } else {
-                        icons::toolbar_button(ui, Icon::AutoSync, "Sync Automatically", sync_tip)
-                    }
-                })
-                .inner
-                .on_disabled_hover_text(if syncing {
-                    "Listening to the recording…"
-                } else {
-                    "Waiting for the recording to be read"
-                });
-            if sync.clicked() {
-                self.recording.view.sync_stale = None;
-                actions.push(Action::AutoSync);
-            }
-            if syncing {
-                ui.add(egui::Spinner::new().size(14.0))
-                    .on_hover_text("Listening to the recording…");
-            }
-            if icons::toggle_button(
-                ui,
-                Icon::Metronome,
-                "Steady tempo",
-                "Steady tempo: the band played to a click, so Sync Automatically spaces the \
-                 bars between the ones you placed evenly, by the written tempo. Off: they go \
-                 where the music puts them (a band without a click speeds up and slows down)",
-                state.steady,
-            )
-            .clicked()
-            {
-                actions.push(Action::Write(MediaState {
-                    steady: !state.steady,
-                    ..state.clone()
-                }));
-            }
-            let clear = ui
-                .add_enabled(
-                    !state.points.is_empty(),
-                    egui::Button::new("Clear Sync Points").small(),
-                )
-                .on_hover_text(
-                    "Clear the sync points: the song plays at its own tempo from the \
-                     recording's start",
-                )
-                .on_disabled_hover_text(
-                    "No sync points yet. Press T on a downbeat while the song plays along, \
-                     double-click a bar's marker, or right-click the timeline to pin the \
-                     cursor's bar there.",
+                        {
+                            actions.push(Action::Write(MediaState {
+                                enabled: !state.enabled,
+                                ..state.clone()
+                            }));
+                        }
+                        // The trash removes the recording and its sync points, after asking.
+                        let unlink = ui
+                            .add_enabled_ui(state.source.is_some(), |ui| {
+                                icons::toolbar_button(
+                                    ui,
+                                    Icon::Delete,
+                                    "Unlink audio",
+                                    "Remove the recording and its sync points from the song \
+                                     (asks first; one undo step)",
+                                )
+                            })
+                            .inner;
+                        if unlink.clicked() {
+                            actions.push(Action::UnlinkRecording);
+                        }
+                        unlink.on_disabled_hover_text("No recording is linked");
+                        // The speaker shows or hides the volume and mute underneath the row.
+                        let volume = ui
+                            .add_enabled_ui(media_linked, |ui| {
+                                icons::toggle_button(
+                                    ui,
+                                    Icon::Volume,
+                                    "Volume",
+                                    "Show or hide the recording's and the video's volume and \
+                                     mute below",
+                                    self.recording.view.show_volume,
+                                )
+                            })
+                            .inner;
+                        self.recording.view.volume_button = Some(volume.rect);
+                        if volume.clicked() {
+                            self.recording.view.show_volume = !self.recording.view.show_volume;
+                        }
+                        volume.on_disabled_hover_text("Link a recording or a video first");
+                        // What is heard: the recording, the video, and the song's tracks.
+                        // The recording and the video replace each other; the song adds to
+                        // either (or plays alone).
+                        let recording_on = matches!(heard, Heard::Recording | Heard::Both);
+                        let video_on = matches!(heard, Heard::Video | Heard::VideoSong);
+                        let song_on = matches!(heard, Heard::Song | Heard::Both | Heard::VideoSong);
+                        // The three source toggles share one background, like the
+                        // toolbar's undo/redo group.
+                        egui::Frame::new()
+                            .fill(tokens.control)
+                            .corner_radius(6.0)
+                            .inner_margin(egui::Margin::symmetric(4, 1))
+                            .show(ui, |ui| {
+                                ui.spacing_mut().item_spacing.x = 2.0;
+                                ui.horizontal(|ui| {
+                                    let recording = ui
+                                        .add_enabled_ui(
+                                            can_choose && state.source.is_some(),
+                                            |ui| {
+                                                icons::toggle_button(
+                                                    ui,
+                                                    Icon::Disc,
+                                                    "Recording",
+                                                    "Hear the recording (the video is silent)",
+                                                    recording_on,
+                                                )
+                                            },
+                                        )
+                                        .inner;
+                                    if recording.clicked() {
+                                        actions.push(Action::Write(
+                                            state.toggling(SourceToggle::Recording),
+                                        ));
+                                    }
+                                    recording.on_disabled_hover_text(if state.source.is_none() {
+                                        "No recording is linked"
+                                    } else {
+                                        "Play along is off or the audio is decoupled"
+                                    });
+                                    let video = ui
+                                        .add_enabled_ui(can_choose && video_linked, |ui| {
+                                            icons::toggle_button(
+                                                ui,
+                                                Icon::Camera,
+                                                "Video",
+                                                "Hear the video (the recording is silent)",
+                                                video_on,
+                                            )
+                                        })
+                                        .inner;
+                                    if video.clicked() {
+                                        actions.push(Action::Write(
+                                            state.toggling(SourceToggle::Video),
+                                        ));
+                                    }
+                                    video.on_disabled_hover_text(if video_linked {
+                                        "Play along is off or the audio is decoupled"
+                                    } else {
+                                        "No video is linked"
+                                    });
+                                    let song = ui
+                                        .add_enabled_ui(can_choose, |ui| {
+                                            icons::toggle_button(
+                                                ui,
+                                                Icon::Notes,
+                                                "Song",
+                                                "Hear the song's own tracks, alone or with the \
+                                                 recording or video",
+                                                song_on,
+                                            )
+                                        })
+                                        .inner;
+                                    if song.clicked() {
+                                        actions.push(Action::Write(
+                                            state.toggling(SourceToggle::Song),
+                                        ));
+                                    }
+                                    song.on_disabled_hover_text(
+                                        "Play along is off or the audio is decoupled",
+                                    );
+                                });
+                            });
+
+                        // The video's link, its pin, and its window.
+                        let link_video = ui
+                            .add_enabled_ui(video_available, |ui| {
+                                icons::toolbar_button(
+                                    ui,
+                                    Icon::Video,
+                                    "Link YouTube video",
+                                    "Link a YouTube video to the song (or change its link)",
+                                )
+                            })
+                            .inner;
+                        if link_video.clicked() {
+                            self.ask_for_video();
+                        }
+                        link_video.on_disabled_hover_text(
+                            "This build has no video player (GTK 4 + WebKitGTK 6.0 on Linux)",
+                        );
+                        let pin = ui
+                            .add_enabled_ui(video_linked, |ui| {
+                                icons::toolbar_button(
+                                    ui,
+                                    Icon::Pin,
+                                    "Sync the video here",
+                                    "Put the video's current frame at the recording's current \
+                                     position, as one offset (one undo step); the rest \
+                                     follows from that",
+                                )
+                            })
+                            .inner;
+                        if pin.clicked() {
+                            actions.push(match now {
+                                Some(now) => Action::PinVideoAt(now),
+                                None => Action::PinVideo,
+                            });
+                        }
+                        pin.on_disabled_hover_text("Link a YouTube video first");
+                        let show_video = ui
+                            .add_enabled_ui(video_linked, |ui| {
+                                icons::toggle_button(
+                                    ui,
+                                    Icon::Eye,
+                                    "Show the video",
+                                    "Show or hide the video's window (it can be moved and \
+                                     resized)",
+                                    !self.video.hidden,
+                                )
+                            })
+                            .inner;
+                        if show_video.clicked() {
+                            actions.push(Action::ToggleVideo);
+                        }
+                        show_video.on_disabled_hover_text("Link a YouTube video first");
+                    },
                 );
-            if clear.clicked() {
-                actions.push(Action::Write(MediaState {
-                    points: Vec::new(),
-                    ..state.clone()
-                }));
-            }
-            ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                // The YouTube controls sit at the right end of the icon line.
-                let video_available = self.video.available();
-                ui.add_enabled_ui(video_available, |ui| {
-                    if icons::toolbar_button(
-                        ui,
-                        Icon::Video,
-                        "Link YouTube video",
-                        "Link a YouTube video to the song (or change its link)",
-                    )
-                    .on_disabled_hover_text(
-                        "This build has no video player (GTK 4 + WebKitGTK 6.0 on Linux)",
-                    )
-                    .clicked()
-                    {
-                        self.ask_for_video();
-                    }
-                });
-                ui.add_enabled_ui(state.video.is_some(), |ui| {
-                    if icons::toolbar_button(
-                        ui,
-                        Icon::Pin,
-                        "Sync the video here",
-                        "Put the video's current frame at the recording's current position, as \
-                         one offset (one undo step); the rest follows from that",
-                    )
-                    .on_disabled_hover_text("Link a YouTube video first")
-                    .clicked()
-                    {
-                        actions.push(match now {
-                            Some(now) => Action::PinVideoAt(now),
-                            None => Action::PinVideo,
+                let left_end = left.response.rect.right();
+
+                // Right: the recording's time and the waveform's zoom.
+                let right = ui.scope_builder(
+                    UiBuilder::new()
+                        .max_rect(row)
+                        .layout(Layout::right_to_left(Align::Center)),
+                    |ui| {
+                        ui.spacing_mut().item_spacing.x = 6.0;
+                        let zoom = &mut self.recording.view.zoom;
+                        let zoom_out = ui
+                            .add_enabled_ui(recording_loaded && *zoom != 0.0, |ui| {
+                                icons::toolbar_button(
+                                    ui,
+                                    Icon::ZoomOut,
+                                    "Zoom the waveform out",
+                                    "Zoom out",
+                                )
+                            })
+                            .inner;
+                        if zoom_out.clicked() {
+                            *zoom = -(*zoom / ZOOM_STEP);
+                        }
+                        let fit = ui
+                            .add_enabled_ui(recording_loaded && *zoom != 0.0, |ui| {
+                                icons::toolbar_button(
+                                    ui,
+                                    Icon::FitWidth,
+                                    "Fit the waveform",
+                                    "Show the whole recording",
+                                )
+                            })
+                            .inner;
+                        if fit.clicked() {
+                            *zoom = 0.0;
+                        }
+                        let zoom_in = ui
+                            .add_enabled_ui(recording_loaded && *zoom < MAX_ZOOM, |ui| {
+                                icons::toolbar_button(
+                                    ui,
+                                    Icon::ZoomIn,
+                                    "Zoom the waveform in",
+                                    "Zoom in",
+                                )
+                            })
+                            .inner;
+                        if zoom_in.clicked() {
+                            *zoom = if *zoom == 0.0 {
+                                -1.0
+                            } else {
+                                (*zoom * ZOOM_STEP).min(MAX_ZOOM)
+                            };
+                        }
+                        let whole = ui
+                            .add_enabled_ui(
+                                recording_loaded && self.recording.view.croppable,
+                                |ui| {
+                                    icons::toggle_button(
+                                        ui,
+                                        Icon::WholeTimeline,
+                                        "Show the whole recording",
+                                        "Show the whole recording: when the song is only a \
+                                         short part of a long take, on shows all of it and \
+                                         off shows just the song's part",
+                                        self.recording.view.whole,
+                                    )
+                                },
+                            )
+                            .inner;
+                        if whole.clicked() {
+                            self.recording.view.whole = !self.recording.view.whole;
+                            self.recording.view.zoom = 0.0;
+                        }
+                        whole.on_disabled_hover_text(if recording_loaded {
+                            "This song already fills the recording: there is nothing beyond \
+                             its part to show"
+                        } else {
+                            "No recording is linked"
                         });
-                    }
-                });
-                if state.video.is_some()
-                    && icons::toggle_button(
-                        ui,
-                        Icon::Eye,
-                        "Show the video",
-                        "Show or hide the video's window (it can be moved and resized)",
-                        !self.video.hidden,
-                    )
-                    .clicked()
-                {
-                    actions.push(Action::ToggleVideo);
-                }
-                let length = self.loaded_recording().map(|r| r.duration_micros() as i64);
-                if let (Some(now), Some(length)) = (now, length) {
-                    let elapsed = strip_time(now.min(length));
-                    let total = strip_time(length);
-                    let text = format!("{elapsed} / {total}");
-                    let label = format!("Recording time {elapsed} of {total}");
-                    super::toolbar::time_text_readout(ui, &text, &label).on_hover_text(
-                        "The recording's position and length (the score runs with it)",
-                    );
-                }
-                if self.recording.view.croppable
-                    && icons::toggle_button(
-                        ui,
-                        Icon::WholeTimeline,
-                        "Show the whole recording",
-                        "The song is a short part of the recording: only its part is shown. \
-                         On: the whole recording",
-                        self.recording.view.whole,
-                    )
-                    .clicked()
-                {
-                    self.recording.view.whole = !self.recording.view.whole;
-                    self.recording.view.zoom = 0.0;
-                }
-                let zoom = &mut self.recording.view.zoom;
-                let zoom_in = ui
-                    .add_enabled_ui(*zoom < MAX_ZOOM, |ui| {
-                        icons::toolbar_button(ui, Icon::ZoomIn, "Zoom the waveform in", "Zoom in")
-                    })
-                    .inner;
-                if zoom_in.clicked() {
-                    // From fitting, the first step is relative to the fitting zoom (drawn
-                    // below); a mark of -1 says so.
-                    *zoom = if *zoom == 0.0 {
-                        -1.0
-                    } else {
-                        (*zoom * ZOOM_STEP).min(MAX_ZOOM)
-                    };
-                }
-                let zoomed = *zoom != 0.0;
-                let fit = ui
-                    .add_enabled_ui(zoomed, |ui| {
-                        icons::toolbar_button(
+                        let length = self.loaded_recording().map(|r| r.duration_micros() as i64);
+                        if let (Some(now), Some(length)) = (now, length) {
+                            let elapsed = strip_time(now.min(length));
+                            let total = strip_time(length);
+                            let text = format!("{elapsed} / {total}");
+                            let label = format!("Recording time {elapsed} of {total}");
+                            super::toolbar::time_text_readout(ui, &text, &label).on_hover_text(
+                                "The recording's position and length (the score runs with it)",
+                            );
+                        } else {
+                            super::toolbar::time_text_readout(
+                                ui,
+                                "--:-- / --:--",
+                                "No recording is linked",
+                            )
+                            .on_hover_text("No recording is linked");
+                        }
+                    },
+                );
+                let right_start = right.response.rect.left();
+
+                // Middle: sync mode and the tools that place the markers, centered
+                // between the two groups. The width comes from the last frame (egui lays
+                // out in one pass).
+                let center_id = ui.scope_id().with("media_sync_width");
+                let stored = ui
+                    .data(|data| data.get_temp::<f32>(center_id))
+                    .unwrap_or(0.0);
+                let room_left = left_end + 6.0;
+                let room_right = right_start - 6.0;
+                let span = (room_right - room_left).max(0.0);
+                let width = stored.min(span).max(0.0);
+                let x = (row.center().x - width / 2.0)
+                    .clamp(room_left, (room_right - width).max(room_left));
+                let center_rect =
+                    Rect::from_min_size(pos2(x, row.top()), vec2(width.max(1.0), row.height()));
+                let syncing = self.syncing();
+                let can_sync = recording_loaded && !syncing;
+                let stale = self.recording.view.sync_stale == Some(tab_id);
+                let center = ui.scope_builder(
+                    UiBuilder::new()
+                        .max_rect(center_rect)
+                        .layout(Layout::left_to_right(Align::Center)),
+                    |ui| {
+                        ui.spacing_mut().item_spacing.x = 6.0;
+                        let decouple = ui
+                            .add_enabled_ui(recording_loaded && state.enabled, |ui| {
+                                icons::toggle_button(
+                                    ui,
+                                    Icon::Link,
+                                    "Decouple audio",
+                                    "Decouple audio: search it on its own and add sync points; \
+                                     the score waits meanwhile",
+                                    sync_mode,
+                                )
+                            })
+                            .inner;
+                        if decouple.clicked() {
+                            actions.push(Action::ToggleSyncMode);
+                        }
+                        decouple.on_disabled_hover_text(if state.enabled {
+                            "Waiting for the recording to be read"
+                        } else {
+                            "Play along is off"
+                        });
+                        let add_point = ui
+                            .add_enabled_ui(sync_mode && recording_loaded, |ui| {
+                                icons::toolbar_button(
+                                    ui,
+                                    Icon::Add,
+                                    "Add sync point",
+                                    "Add a sync point at the audio position for the score's \
+                                     cursor",
+                                )
+                            })
+                            .inner;
+                        if add_point.clicked() {
+                            actions.push(Action::AddSyncPoint(None));
+                        }
+                        add_point.on_disabled_hover_text("Turn on Decouple audio first");
+                        let sync_tip = if stale {
+                            "A hand-set marker changed: sync again to realign the automatic \
+                             markers around the ones you placed (one undo step)"
+                        } else {
+                            "Sync automatically: listen to the recording and place the song's \
+                             bars where they are played (done by itself when a recording is \
+                             linked; one undo step)"
+                        };
+                        let sync = ui
+                            .add_enabled_ui(can_sync, |ui| {
+                                if stale {
+                                    icons::toolbar_button_tinted(
+                                        ui,
+                                        Icon::AutoSync,
+                                        "Sync Automatically",
+                                        sync_tip,
+                                        ui.visuals().warn_fg_color,
+                                    )
+                                } else {
+                                    icons::toolbar_button(
+                                        ui,
+                                        Icon::AutoSync,
+                                        "Sync Automatically",
+                                        sync_tip,
+                                    )
+                                }
+                            })
+                            .inner
+                            .on_disabled_hover_text(if syncing {
+                                "Listening to the recording…"
+                            } else {
+                                "Waiting for the recording to be read"
+                            });
+                        if sync.clicked() {
+                            self.recording.view.sync_stale = None;
+                            actions.push(Action::AutoSync);
+                        }
+                        if syncing {
+                            ui.add(egui::Spinner::new().size(14.0))
+                                .on_hover_text("Listening to the recording…");
+                        }
+                        if icons::toggle_button(
                             ui,
-                            Icon::FitWidth,
-                            "Fit the waveform",
-                            "Show the whole recording",
+                            Icon::Metronome,
+                            "Steady tempo",
+                            "Steady tempo: the band played to a click, so Sync Automatically \
+                             spaces the bars between the ones you placed evenly, by the \
+                             written tempo. Off: they go where the music puts them (a band \
+                             without a click speeds up and slows down)",
+                            state.steady,
                         )
-                    })
-                    .inner;
-                if fit.clicked() {
-                    *zoom = 0.0;
+                        .clicked()
+                        {
+                            actions.push(Action::Write(MediaState {
+                                steady: !state.steady,
+                                ..state.clone()
+                            }));
+                        }
+                        let clear = ui
+                            .add_enabled(
+                                !state.points.is_empty(),
+                                egui::Button::new("Clear Sync Points")
+                                    .min_size(vec2(0.0, icons::BUTTON.y)),
+                            )
+                            .on_hover_text(
+                                "Clear the sync points: the song plays at its own tempo from \
+                                 the recording's start",
+                            )
+                            .on_disabled_hover_text(
+                                "No sync points yet. Press T on a downbeat while the song \
+                                 plays along, double-click a bar's marker, or right-click the \
+                                 timeline to pin the cursor's bar there.",
+                            );
+                        if clear.clicked() {
+                            actions.push(Action::Write(MediaState {
+                                points: Vec::new(),
+                                ..state.clone()
+                            }));
+                        }
+                    },
+                );
+                let measured = center.response.rect.width();
+                if (measured - stored).abs() > 0.5 {
+                    ui.data_mut(|data| data.insert_temp(center_id, measured));
+                    ui.ctx().request_repaint();
                 }
-                let zoom_out = ui
-                    .add_enabled_ui(zoomed, |ui| {
-                        icons::toolbar_button(
-                            ui,
-                            Icon::ZoomOut,
-                            "Zoom the waveform out",
-                            "Zoom out",
-                        )
-                    })
-                    .inner;
-                if zoom_out.clicked() {
-                    *zoom = -(*zoom / ZOOM_STEP);
-                }
-            });
-        });
+            },
+        );
+
+        // The recording's path at the waveform's bottom-left. It reserves the left part of
+        // the bar-number row; when the strip is too narrow for both, the name is left out.
+        let name = source_label(&state);
+        let area = ui.max_rect();
+        let name_row = Rect::from_min_size(
+            pos2(area.left() + 4.0, area.bottom() - SCROLL_BAR_ROOM - 18.0),
+            vec2(area.width() - 8.0, 16.0),
+        );
+        let name_rect = Rect::from_min_max(
+            pos2(name_row.left() + 4.0, name_row.top()),
+            pos2(name_row.right(), name_row.bottom()),
+        );
+        let name_font = FontId::proportional(10.5);
+        let name_galley = ui
+            .painter()
+            .layout_no_wrap(name.clone(), name_font, tokens.text_weak);
+        let name_width = (name_galley.rect.width() + 10.0).min(name_rect.width() + 10.0);
+        let name_background = Rect::from_min_size(
+            pos2(name_rect.left() - 5.0, name_rect.top() - 1.0),
+            vec2(name_width, name_rect.height() + 2.0),
+        );
+        // Keep room for a couple of bar numbers beside the name; below that the waveform
+        // is the more useful of the two.
+        let name_fits = !name.is_empty() && name_width + 80.0 < name_row.width();
+        let label_from = if name_fits {
+            name_background.right() + 8.0
+        } else {
+            name_row.left()
+        };
 
         // The waveform, as tall as the strip was dragged.
         let wave_height = (ui.available_height() - SCROLL_BAR_ROOM).max(WAVE_HEIGHT);
@@ -1047,6 +1243,7 @@ impl GuitarScoreApp {
                             rect,
                             sequence,
                             &|piece| x_of(piece - lead),
+                            label_from,
                             tokens,
                         );
                     }
@@ -1314,10 +1511,7 @@ impl GuitarScoreApp {
                                 drag.micros,
                                 drag.low,
                                 drag.high,
-                                state
-                                    .points
-                                    .get(drag.index)
-                                    .is_some_and(|point| point.auto)
+                                state.points.get(drag.index).is_some_and(|point| point.auto)
                             );
                         }
                         // Held near an edge of the view, the waveform scrolls on, so a
@@ -1346,7 +1540,8 @@ impl GuitarScoreApp {
                                 .and_then(|drag| move_point(&state.points, index, drag.micros))
                         });
                         log::info!(
-                            "strip drag stopped: index={index:?} old={old:?} wanted={wanted:?}                              move_point returned {}",
+                            "strip drag stopped: index={index:?} old={old:?} wanted={wanted:?} \
+                             move_point returned {}",
                             if moved.is_some() { "Some" } else { "None" }
                         );
                     }
@@ -1496,73 +1691,57 @@ impl GuitarScoreApp {
             }
         }
 
-        // The file name and a speaker at the waveform's bottom-left. The speaker toggles a
-        // small volume/mute panel above them, so the waveform stays clear while syncing.
+        // The recording's path at the waveform's bottom-left, over a translucent dark
+        // strip so it reads against the waveform. The volume and mute (the speaker in the
+        // icon row) float above it.
         let heard = if sync_mode {
             Heard::Recording
         } else {
             state.heard()
         };
-        let name = source_label(&state);
-        let area = ui.max_rect();
-        let row = Rect::from_min_size(
-            pos2(area.left() + 8.0, area.bottom() - SCROLL_BAR_ROOM - 18.0),
-            vec2(area.width() - 16.0, 16.0),
+        let media_audible = matches!(
+            heard,
+            Heard::Recording | Heard::Both | Heard::Video | Heard::VideoSong
         );
-        let speaker_rect =
-            Rect::from_center_size(pos2(row.left() + 8.0, row.center().y), vec2(18.0, 18.0));
-        let speaker = ui.interact(
-            speaker_rect,
-            ui.scope_id().with("media_speaker"),
-            Sense::click(),
-        );
-        if speaker.hovered() {
-            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        if name_fits {
+            ui.painter()
+                .rect_filled(name_background, 3.0, Color32::from_black_alpha(190));
+            let name_widget = ui
+                .scope_builder(
+                    UiBuilder::new()
+                        .max_rect(name_rect)
+                        .layout(Layout::left_to_right(Align::Center)),
+                    |ui| {
+                        ui.add(
+                            egui::Label::new(
+                                egui::RichText::new(name.clone())
+                                    .size(10.5)
+                                    .color(tokens.text_weak),
+                            )
+                            .truncate(),
+                        )
+                    },
+                )
+                .inner;
+            name_widget.on_hover_text(name.as_str());
         }
-        let speaker_color = if self.recording.view.show_volume {
-            tokens.accent
-        } else {
-            tokens.text_weak
-        };
-        icons::paint(
-            ui.painter(),
-            speaker_rect.shrink(1.0),
-            speaker_color,
-            Icon::Volume,
-        );
-        ui.ctx().accesskit_node_builder(speaker.id, |node| {
-            node.set_label(if self.recording.view.show_volume {
-                "Hide the volume and mute"
-            } else {
-                "Show the volume and mute"
-            });
-            node.set_role(egui::Role::Button);
-        });
-        if speaker.clicked() {
-            self.recording.view.show_volume = !self.recording.view.show_volume;
-        }
-        let name_rect = Rect::from_min_max(
-            pos2(speaker_rect.right() + 5.0, row.top()),
-            pos2(row.right(), row.bottom()),
-        );
-        let name_widget = ui.put(
-            name_rect,
-            egui::Label::new(
-                egui::RichText::new(name.clone())
-                    .size(10.5)
-                    .color(tokens.text_weak),
-            )
-            .truncate(),
-        );
-        name_widget.on_hover_text(if name.is_empty() {
-            "The recording's file"
-        } else {
-            name.as_str()
-        });
 
-        if self.recording.view.show_volume && self.loaded_recording().is_some() {
-            let box_rect =
-                Rect::from_min_size(pos2(row.left(), row.top() - 46.0), vec2(92.0, 40.0));
+        if self.recording.view.show_volume && (state.source.is_some() || state.video.is_some()) {
+            // Right under the speaker that opened it, over the waveform.
+            let box_rect = self.recording.view.volume_button.map_or_else(
+                || {
+                    Rect::from_min_size(
+                        pos2(name_row.left(), name_row.top() - 46.0),
+                        vec2(92.0, 40.0),
+                    )
+                },
+                |button| {
+                    Rect::from_min_size(
+                        pos2(button.left(), button.bottom() + 4.0),
+                        vec2(92.0, 40.0),
+                    )
+                },
+            );
             // A solid box above the waveform, so the markers and playhead neither cover
             // the knob and mute nor take their clicks.
             ui.painter().rect_filled(box_rect, 4.0, tokens.panel);
@@ -1585,7 +1764,7 @@ impl GuitarScoreApp {
                 .round()
                 .clamp(0.0, 127.0) as u8;
             let knob = ui
-                .add_enabled_ui(heard != Heard::Song, |ui| {
+                .add_enabled_ui(media_audible, |ui| {
                     mixer::send_knob(
                         ui,
                         knob_rect,
@@ -1600,7 +1779,7 @@ impl GuitarScoreApp {
             if let Some((value, merge)) = knob.change {
                 let gain = f32::from(value) / 127.0;
                 self.recording.view.volume = Some(gain);
-                if heard != Heard::Song && !state.muted {
+                if media_audible && !state.muted {
                     actions.push(Action::Gain(gain));
                 }
                 let next = MediaState {
@@ -2128,6 +2307,7 @@ fn draw_bars(
     rect: Rect,
     sequence: &Sequence,
     x_of: &dyn Fn(i64) -> f32,
+    label_from: f32,
     tokens: &style::Tokens,
 ) {
     let line = Color32::from_white_alpha(40);
@@ -2146,14 +2326,18 @@ fn draw_bars(
             [pos2(x, rect.bottom() - 10.0), pos2(x, rect.bottom())],
             Stroke::new(1.0, line),
         );
-        if x - labelled >= 28.0 {
-            painter.text(
-                pos2(x + 2.0, rect.bottom() - 1.0),
-                Align2::LEFT_BOTTOM,
-                (span.measure.get() + 1).to_string(),
-                FontId::proportional(9.0),
-                tokens.text_weak,
+        if x >= label_from && x - labelled >= 28.0 {
+            let text = (span.measure.get() + 1).to_string();
+            let font = FontId::proportional(9.0);
+            let at = pos2(x + 2.0, rect.bottom() - 1.0);
+            let galley = painter.layout_no_wrap(text, font, tokens.text_weak);
+            let text_rect = Align2::LEFT_BOTTOM.anchor_size(at, galley.size());
+            painter.rect_filled(
+                text_rect.expand2(vec2(2.0, 1.0)),
+                2.0,
+                Color32::from_black_alpha(190),
             );
+            painter.galley(text_rect.min, galley, tokens.text_weak);
             labelled = x;
         }
     }
@@ -2184,13 +2368,6 @@ mod tests {
             song_span(2_000_000, 4 * minute, (-2_000_000, 60 * minute)),
             Some((-2_000_000, 4 * minute + SONG_MARGIN_MICROS))
         );
-    }
-
-    #[test]
-    fn the_strip_border_keeps_its_height_inside_the_limits() {
-        assert_eq!(resized_height(104.0, -50.0), 154.0);
-        assert_eq!(resized_height(104.0, 50.0), STRIP_MIN_HEIGHT);
-        assert_eq!(resized_height(STRIP_MAX_HEIGHT, -100.0), STRIP_MAX_HEIGHT);
     }
 
     #[test]

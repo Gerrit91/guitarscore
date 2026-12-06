@@ -106,14 +106,26 @@ pub(crate) enum AudioSource {
     Both,
     /// The YouTube video (the recording and the song are silent).
     Video,
+    /// The video and the song's own tracks together (the recording is silent).
+    VideoSong,
     /// The song's synthesized tracks (the recording and the video are silent).
     Song,
+    /// Nothing: neither the media nor the song's tracks are heard.
+    Silent,
 }
 
 impl AudioSource {
     fn is_auto(&self) -> bool {
         *self == AudioSource::Auto
     }
+}
+
+/// The three source toggles in the strip: the recording, the video, and the song.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SourceToggle {
+    Recording,
+    Video,
+    Song,
 }
 
 /// What [`MediaState::heard`] actually resolves to.
@@ -123,7 +135,11 @@ pub(crate) enum Heard {
     /// The recording and the song's own tracks together.
     Both,
     Video,
+    /// The video and the song's own tracks together.
+    VideoSong,
     Song,
+    /// Nothing is heard.
+    Silent,
 }
 
 /// One sync point: a beat of the score pinned to a time in the recording.
@@ -362,9 +378,88 @@ impl MediaState {
             AudioSource::Recording if recording => Heard::Recording,
             AudioSource::Both if recording => Heard::Both,
             AudioSource::Video if video => Heard::Video,
+            AudioSource::VideoSong if video => Heard::VideoSong,
             AudioSource::Song => Heard::Song,
+            AudioSource::Silent => Heard::Silent,
             // The chosen source is not there: hear what is.
-            AudioSource::Recording | AudioSource::Both | AudioSource::Video => automatic,
+            AudioSource::Recording
+            | AudioSource::Both
+            | AudioSource::Video
+            | AudioSource::VideoSong => automatic,
+        }
+    }
+
+    /// Whether the recording is heard (alone or with the song).
+    pub(crate) fn hears_recording(&self) -> bool {
+        matches!(self.heard(), Heard::Recording | Heard::Both)
+    }
+
+    /// Whether the video is heard (alone or with the song).
+    pub(crate) fn hears_video(&self) -> bool {
+        matches!(self.heard(), Heard::Video | Heard::VideoSong)
+    }
+
+    /// Whether the song's own tracks are heard (alone or with the media).
+    pub(crate) fn hears_song(&self) -> bool {
+        matches!(self.heard(), Heard::Song | Heard::Both | Heard::VideoSong)
+    }
+
+    /// The state after clicking one of the three source toggles: recording and video
+    /// replace each other, the song is heard with either (or alone), and clicking the only
+    /// source that is heard leaves nothing heard.
+    pub(crate) fn toggling(&self, toggle: SourceToggle) -> Self {
+        let recording = self.hears_recording();
+        let video = self.hears_video();
+        let song = self.hears_song();
+        let hear = match toggle {
+            SourceToggle::Recording if recording => {
+                if song {
+                    AudioSource::Song
+                } else {
+                    AudioSource::Silent
+                }
+            }
+            SourceToggle::Recording if video => {
+                if song {
+                    AudioSource::Both
+                } else {
+                    AudioSource::Recording
+                }
+            }
+            SourceToggle::Recording if song => AudioSource::Both,
+            SourceToggle::Recording => AudioSource::Recording,
+            SourceToggle::Video if video => {
+                if song {
+                    AudioSource::Song
+                } else {
+                    AudioSource::Silent
+                }
+            }
+            SourceToggle::Video if recording => {
+                if song {
+                    AudioSource::VideoSong
+                } else {
+                    AudioSource::Video
+                }
+            }
+            SourceToggle::Video if song => AudioSource::VideoSong,
+            SourceToggle::Video => AudioSource::Video,
+            SourceToggle::Song if song => {
+                if video {
+                    AudioSource::Video
+                } else if recording {
+                    AudioSource::Recording
+                } else {
+                    AudioSource::Silent
+                }
+            }
+            SourceToggle::Song if video => AudioSource::VideoSong,
+            SourceToggle::Song if recording => AudioSource::Both,
+            SourceToggle::Song => AudioSource::Song,
+        };
+        MediaState {
+            hear,
+            ..self.clone()
         }
     }
 
@@ -607,6 +702,46 @@ mod tests {
                 .with_no_source()
                 .heard(),
             Heard::Video
+        );
+    }
+
+    #[test]
+    fn the_three_source_toggles_alternate_and_add_the_song() {
+        let linked = MediaState {
+            source: Some(MediaSource::Local {
+                path: "/x/take.wav".to_owned(),
+                name: "take.wav".to_owned(),
+            }),
+            video: Some(video(0)),
+            ..MediaState::default()
+        };
+        // Auto hears the video (it is preferred over the recording).
+        assert_eq!(linked.heard(), Heard::Video);
+        // The recording replaces the video, and the other way round.
+        let recording = linked.toggling(SourceToggle::Recording);
+        assert_eq!(recording.heard(), Heard::Recording);
+        let video_only = recording.toggling(SourceToggle::Video);
+        assert_eq!(video_only.heard(), Heard::Video);
+        // The song adds to either; clicking that source off again leaves the song.
+        let with_song = video_only.toggling(SourceToggle::Song);
+        assert_eq!(with_song.heard(), Heard::VideoSong);
+        assert_eq!(with_song.toggling(SourceToggle::Video).heard(), Heard::Song);
+        // Recording and song together, from the video-and-song state.
+        let both = with_song.toggling(SourceToggle::Recording);
+        assert_eq!(both.heard(), Heard::Both);
+        assert_eq!(both.toggling(SourceToggle::Song).heard(), Heard::Recording);
+        // Clicking the only heard source off leaves nothing heard.
+        let off = recording.toggling(SourceToggle::Recording);
+        assert_eq!(off.hear, AudioSource::Silent);
+        assert_eq!(off.heard(), Heard::Silent);
+        // Both new choices read back from the song.
+        assert_eq!(
+            MediaState::from_json(r#"{"hear":"video_song"}"#).map(|state| state.hear),
+            Some(AudioSource::VideoSong)
+        );
+        assert_eq!(
+            MediaState::from_json(r#"{"hear":"silent"}"#).map(|state| state.hear),
+            Some(AudioSource::Silent)
         );
     }
 
