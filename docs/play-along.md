@@ -122,19 +122,20 @@ windows or dialogs is open (Settings, a question, the Sound chain), so it never 
 and returns when the dialog closes.
 
 **Sync a video by hand.** Audio is synced first. Go to the bar in the score (for example bar
-5); while the score is stopped the video is free, so play and search it with YouTube's own
-controls, the window's Play/Pause, the frame buttons, the arrows or `j`/`l` — the score does
-not move. Starting the video in its own player while the score is stopped enters this search
-mode by itself. For a video decoupled while the score is paused or playing, the **Decouple video**
-toggle keeps the score out of the way (it also pauses the score if it was playing). When the
-frame is the one for that bar, click **Sync Video Here** (or the strip's pin). It computes
-`offset = video_time - the score's recording time` with the reported frame time, pauses and
-re-couples the video. Play the score and the video follows from that frame. Stop re-couples
-and pauses the video; the main Play (or Space) always re-couples and starts the score, which
-drives the video. Right-clicking a place on the waveform offers Sync YouTube Video Here to
-use that place instead. The link dialog also shows and edits the offset. This is the only way
-to place a video: there is no video timeline and no sync point made against a video alone.
-The picture follows the recording, never the other way.
+5); while the score is not playing (stopped or paused, both show Play) the video is free, so
+play and search it with YouTube's own controls, the window's Play/Pause, the frame buttons,
+the arrows or `j`/`l` — the score does not move. Starting the video in its own player while
+the score is not playing enters this search mode by itself, and the window's Play always
+plays the video while the score is not playing. For a video decoupled while the score is
+playing, the **Decouple video** toggle keeps the score out of the way (it pauses the score).
+When the frame is the one for that bar, click **Sync Video Here** (or the strip's pin). It
+computes `offset = video_time - the score's recording time` with the reported frame time,
+pauses and re-couples the video. Play the score (the main Play or Space) and the video
+follows from that frame; Stop re-couples and pauses the video. Right-clicking a place on the
+waveform offers Sync YouTube Video Here to use that place instead. The link dialog also shows
+and edits the offset. This is the only way to place a video: there is no video timeline and
+no sync point made against a video alone. The picture follows the recording, never the other
+way.
 
 Once a recording is decoded and the song has no sync points, the app syncs by itself
 (`gscore_audio::align_recording`: landmarks such as band entries and breaks paired first,

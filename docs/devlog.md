@@ -9985,3 +9985,19 @@ still finds it; `test_media_strip` 14 passed with the changed snapshot awaiting 
   (2 passed). Open: `cargo xtask bench`/corpus on the owner's side (no hot path or GP
   media changed), the owner's AppImage/video check, and the Windows/macOS web views
   (postponed).
+
+## 2026-12-06 — A paused score no longer stops the video
+
+- Fixes the owner's report that starting the video stopped it at once: a **Paused** score
+  (which still shows Play, so it reads as stopped) paused every playing video in
+  `follow_video`. Starting the video in its own player while the score is paused now enters
+  search mode, like a stopped score; a pause the app itself requested (`pause_requested`,
+  set on Stop, main Play/Pause and pinning) is not mistaken for the user's start.
+- The Video window's Play searches the video whenever the score is not playing (stopped or
+  paused) instead of starting the score when it was paused; the main Play (or Space) still
+  starts/resumes the score and the video follows.
+- Regression tests with the sine SoundFont and the fake video player, skipped without an
+  audio device: (1) play, pause, start the video in its own player, then frame-step — no
+  pause, the score stays paused, the frame moves; (2) with the same paused score, the Video
+  window's Play starts the video and leaves the score paused. `test_media_strip` (19) green,
+  `gscore-app` clippy green; `docs/play-along.md` says paused counts as "not playing".
