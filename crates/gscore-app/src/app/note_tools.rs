@@ -39,15 +39,7 @@ impl NoteTool {
 
     /// What the tool is for, as a tooltip.
     pub(super) fn tip(self) -> &'static str {
-        match self {
-            NoteTool::Fretboard => {
-                "Fretboard: the notes of the cursor's beat on the strings; click to enter one"
-            }
-            NoteTool::Keyboard => {
-                "Keyboard: the notes of the cursor's beat on piano keys; click to enter one"
-            }
-            NoteTool::Drums => "Drum map: which MIDI note is which drum, and its kit part",
-        }
+        self.title()
     }
 
     /// The tool's name in the settings.

@@ -181,9 +181,9 @@ together; turn it off (**Decoupled**, Sync mode) to search the audio:
 - The audio has its own cursor. The arrow keys (Shift for 5 s, otherwise 1 s) and a click on
   the waveform seek it; Play/Pause and Stop start and stop the recording. The score does not
   play and its cursor does not follow. The recording is what is heard. The audio cursor
-  follows **Return on Stop**: with it on, Stop returns to where playback started; off, it
-  stays where the recording stopped. Space pauses in place either way. The cursor can then
-  be nudged (1 s, Shift 5 s) and played again from there.
+  follows **Return on Stop**: with it on, Stop (and Space while playing) returns to where
+  playback started; off, it stays where the recording stopped and Space pauses. The cursor
+  can then be nudged (1 s, Shift 5 s) and played again from there.
 - Click the grid or the score to choose the place in the score; the audio cursor does not
   move.
 - Add Sync Point (the single-marker icon) adds a hand-set point at the audio cursor for the

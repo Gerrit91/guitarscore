@@ -226,13 +226,8 @@ impl GuitarScoreApp {
     /// closes their list.
     pub(super) fn bell(&mut self, ui: &mut egui::Ui) {
         let unread = self.inbox.unread();
-        let tip = match unread {
-            0 if self.inbox.messages.is_empty() => "Notifications: none yet".to_owned(),
-            0 => "Notifications".to_owned(),
-            1 => "Notifications: 1 new".to_owned(),
-            n => format!("Notifications: {n} new"),
-        };
-        let response = icons::toggle_button(ui, Icon::Bell, "Notifications", &tip, self.inbox.open);
+        let tip = "Notifications";
+        let response = icons::toggle_button(ui, Icon::Bell, "Notifications", tip, self.inbox.open);
         if response.clicked() {
             if self.inbox.open {
                 self.inbox.close();

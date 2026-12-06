@@ -134,6 +134,7 @@ impl GuitarScoreApp {
         state.points.clear();
         if self.recording.view.sync_mode == Some(tab.id) {
             self.recording.view.sync_mode = None;
+            self.recording.view.sync_start_micros = None;
             self.recording.synced = None;
         }
         let keep = state.video.is_some();

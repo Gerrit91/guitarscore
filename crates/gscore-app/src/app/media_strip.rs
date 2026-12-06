@@ -113,6 +113,9 @@ pub(super) struct StripView {
     /// Where the audio cursor is while sync mode is stopped (microseconds into the
     /// recording).
     pub(super) sync_audio_micros: i64,
+    /// Where the audio playback started (microseconds into the recording). Return on Stop
+    /// puts the audio cursor back here; a click or arrow while playing moves it.
+    pub(super) sync_start_micros: Option<i64>,
     pub(super) keys_tab: Option<TabId>,
     pub(super) rect: Option<Rect>,
     /// The chosen marker, and the keys taken for the markers, not yet carried out.
@@ -297,7 +300,7 @@ impl GuitarScoreApp {
         let button = Rect::from_center_size(rect.center() + vec2(0.0, 14.0), vec2(210.0, 26.0));
         if ui
             .put(button, egui::Button::new("Link a Recording…"))
-            .on_hover_text("Choose the recording to play the song along with")
+            .on_hover_text("Link audio…")
             .clicked()
             || response.clicked()
         {
@@ -309,6 +312,7 @@ impl GuitarScoreApp {
     /// makes the recording the heard source and leaves the score cursor alone; leaving it
     /// restores the normal play-along sound.
     fn toggle_sync_mode(&mut self, tab_id: TabId, now: Option<i64>, ctx: &egui::Context) {
+        self.recording.view.sync_start_micros = None;
         if self.sync_mode_active() {
             self.recording.view.sync_mode = None;
             self.recording.synced = None;
@@ -338,6 +342,9 @@ impl GuitarScoreApp {
         let micros = micros.clamp(0, length.max(0));
         self.recording.view.sync_audio_micros = micros;
         if self.playback.state() != PlayState::Stopped {
+            // A click or arrow while playing makes the new place the start Return on Stop
+            // comes back to.
+            self.recording.view.sync_start_micros = Some(micros);
             let lead = state.lead() as i64;
             let piece = u64::try_from(micros.saturating_add(lead)).unwrap_or(0);
             if let Err(error) = self.playback.seek_tick(sequence.tempo.tick_at(piece)) {
@@ -596,8 +603,7 @@ impl GuitarScoreApp {
                             ui,
                             Icon::Power,
                             "Enable",
-                            "Play along with the recording: the song follows its time. Off: \
-                             the song plays at its own tempo, without the recording",
+                            "Enable audio",
                             state.enabled,
                         )
                         .clicked()
@@ -614,15 +620,14 @@ impl GuitarScoreApp {
                                     ui,
                                     Icon::Delete,
                                     "Unlink audio",
-                                    "Remove the recording and its sync points from the song \
-                                     (asks first; one undo step)",
+                                    "Unlink audio",
                                 )
                             })
                             .inner;
                         if unlink.clicked() {
                             actions.push(Action::UnlinkRecording);
                         }
-                        unlink.on_disabled_hover_text("No recording is linked");
+                        unlink.on_disabled_hover_text("Unlink audio\nNo recording is linked");
                         // The speaker shows or hides the volume and mute underneath the row.
                         let volume = ui
                             .add_enabled_ui(media_linked, |ui| {
@@ -630,8 +635,7 @@ impl GuitarScoreApp {
                                     ui,
                                     Icon::Volume,
                                     "Volume",
-                                    "Show or hide the recording's and the video's volume and \
-                                     mute below",
+                                    "Volume",
                                     self.recording.view.show_volume,
                                 )
                             })
@@ -640,7 +644,7 @@ impl GuitarScoreApp {
                         if volume.clicked() {
                             self.recording.view.show_volume = !self.recording.view.show_volume;
                         }
-                        volume.on_disabled_hover_text("Link a recording or a video first");
+                        volume.on_disabled_hover_text("Volume\nLink a recording or a video first");
                         // What is heard: the recording, the video, and the song's tracks.
                         // The recording and the video replace each other; the song adds to
                         // either (or plays alone).
@@ -664,7 +668,7 @@ impl GuitarScoreApp {
                                                     ui,
                                                     Icon::Disc,
                                                     "Recording",
-                                                    "Hear the recording (the video is silent)",
+                                                    "Hear the audio",
                                                     recording_on,
                                                 )
                                             },
@@ -676,9 +680,9 @@ impl GuitarScoreApp {
                                         ));
                                     }
                                     recording.on_disabled_hover_text(if state.source.is_none() {
-                                        "No recording is linked"
+                                        "Hear the audio\nNo recording is linked"
                                     } else {
-                                        "Play along is off, or Decoupled (Sync mode)"
+                                        "Hear the audio\nAudio is off, or Decoupled (Sync mode)"
                                     });
                                     let video = ui
                                         .add_enabled_ui(can_choose && video_linked, |ui| {
@@ -686,7 +690,7 @@ impl GuitarScoreApp {
                                                 ui,
                                                 Icon::Camera,
                                                 "Video",
-                                                "Hear the video (the recording is silent)",
+                                                "Hear the video",
                                                 video_on,
                                             )
                                         })
@@ -697,9 +701,9 @@ impl GuitarScoreApp {
                                         ));
                                     }
                                     video.on_disabled_hover_text(if video_linked {
-                                        "Play along is off, or Decoupled (Sync mode)"
+                                        "Hear the video\nAudio is off, or Decoupled (Sync mode)"
                                     } else {
-                                        "No video is linked"
+                                        "Hear the video\nNo video is linked"
                                     });
                                     let song = ui
                                         .add_enabled_ui(can_choose, |ui| {
@@ -707,8 +711,7 @@ impl GuitarScoreApp {
                                                 ui,
                                                 Icon::Notes,
                                                 "Song",
-                                                "Hear the song's own tracks, alone or with the \
-                                                 recording or video",
+                                                "Hear the score",
                                                 song_on,
                                             )
                                         })
@@ -719,7 +722,7 @@ impl GuitarScoreApp {
                                         ));
                                     }
                                     song.on_disabled_hover_text(
-                                        "Play along is off, or Decoupled (Sync mode)",
+                                        "Hear the score\nAudio is off, or Decoupled (Sync mode)",
                                     );
                                 });
                             });
@@ -731,7 +734,7 @@ impl GuitarScoreApp {
                                     ui,
                                     Icon::Video,
                                     "Link YouTube video",
-                                    "Link a YouTube video to the song (or change its link)",
+                                    "Link a YouTube video",
                                 )
                             })
                             .inner;
@@ -739,7 +742,8 @@ impl GuitarScoreApp {
                             self.ask_for_video();
                         }
                         link_video.on_disabled_hover_text(
-                            "This build has no video player (GTK 4 + WebKitGTK 6.0 on Linux)",
+                            "Link a YouTube video\nThis build has no video player (GTK 4 + \
+                             WebKitGTK 6.0 on Linux)",
                         );
                         let show_video = ui
                             .add_enabled_ui(video_linked, |ui| {
@@ -747,7 +751,7 @@ impl GuitarScoreApp {
                                     ui,
                                     Icon::Eye,
                                     "Show the video",
-                                    "Show or hide the video pane at the right of the grid",
+                                    "Show video",
                                     !self.video.hidden,
                                 )
                             })
@@ -755,7 +759,7 @@ impl GuitarScoreApp {
                         if show_video.clicked() {
                             actions.push(Action::ToggleVideo);
                         }
-                        show_video.on_disabled_hover_text("Link a YouTube video first");
+                        show_video.on_disabled_hover_text("Show video\nLink a YouTube video first");
                     },
                 );
                 let left_end = left.response.rect.right();
@@ -788,27 +792,22 @@ impl GuitarScoreApp {
                             };
                         }
                         zoom_in.on_disabled_hover_text(if recording_loaded {
-                            "The waveform is as far in as it goes"
+                            "Zoom in\nThe waveform is as far in as it goes"
                         } else {
-                            "No recording is linked"
+                            "Zoom in\nNo recording is linked"
                         });
                         let fit = ui
                             .add_enabled_ui(recording_loaded && *zoom != 0.0, |ui| {
-                                icons::toolbar_button(
-                                    ui,
-                                    Icon::FitWidth,
-                                    "Fit the waveform",
-                                    "Show the whole recording",
-                                )
+                                icons::toolbar_button(ui, Icon::FitWidth, "Fit the waveform", "Fit")
                             })
                             .inner;
                         if fit.clicked() {
                             *zoom = 0.0;
                         }
                         fit.on_disabled_hover_text(if recording_loaded {
-                            "The waveform already fits"
+                            "Fit\nThe waveform already fits"
                         } else {
-                            "No recording is linked"
+                            "Fit\nNo recording is linked"
                         });
                         let zoom_out = ui
                             .add_enabled_ui(recording_loaded && *zoom != 0.0, |ui| {
@@ -824,10 +823,13 @@ impl GuitarScoreApp {
                             *zoom = -(*zoom / ZOOM_STEP);
                         }
                         zoom_out.on_disabled_hover_text(if recording_loaded {
-                            "The waveform already shows the whole stretch"
+                            "Zoom out\nThe waveform already shows the whole stretch"
                         } else {
-                            "No recording is linked"
+                            "Zoom out\nNo recording is linked"
                         });
+                        let whole_tip = "Show the whole recording: when the song is only a \
+                                          short part of a long take, on shows all of it and \
+                                          off shows just the song's part";
                         let whole = ui
                             .add_enabled_ui(
                                 recording_loaded && self.recording.view.croppable,
@@ -836,9 +838,7 @@ impl GuitarScoreApp {
                                         ui,
                                         Icon::WholeTimeline,
                                         "Show the whole recording",
-                                        "Show the whole recording: when the song is only a \
-                                         short part of a long take, on shows all of it and \
-                                         off shows just the song's part",
+                                        whole_tip,
                                         self.recording.view.whole,
                                     )
                                 },
@@ -849,10 +849,12 @@ impl GuitarScoreApp {
                             self.recording.view.zoom = 0.0;
                         }
                         whole.on_disabled_hover_text(if recording_loaded {
-                            "This song already fills the recording: there is nothing beyond \
-                             its part to show"
+                            format!(
+                                "{whole_tip}\nThis song already fills the recording: there is \
+                                 nothing beyond its part to show"
+                            )
                         } else {
-                            "No recording is linked"
+                            format!("{whole_tip}\nNo recording is linked")
                         });
                         let length = self.loaded_recording().map(|r| r.duration_micros() as i64);
                         if let (Some(now), Some(length)) = (now, length) {
@@ -860,9 +862,8 @@ impl GuitarScoreApp {
                             let total = strip_time(length);
                             let text = format!("{elapsed} / {total}");
                             let label = format!("Audio cursor {elapsed} of {total}");
-                            super::toolbar::time_text_readout(ui, &text, &label).on_hover_text(
-                                "The audio cursor's position in the recording, and its length",
-                            );
+                            super::toolbar::time_text_readout(ui, &text, &label)
+                                .on_hover_text("Audio cursor");
                         } else {
                             super::toolbar::time_text_readout(
                                 ui,
@@ -899,16 +900,16 @@ impl GuitarScoreApp {
                         .layout(Layout::left_to_right(Align::Center)),
                     |ui| {
                         ui.spacing_mut().item_spacing.x = 6.0;
+                        let decouple_tip = "Audio-only playback: Decouple audio from score \
+                                            playback to search the audio on its own and add \
+                                            sync points; the score waits in the meanwhile";
                         let decouple = ui
                             .add_enabled_ui(recording_loaded && state.enabled, |ui| {
                                 icons::toggle_button(
                                     ui,
                                     Icon::Link,
                                     "Coupled",
-                                    "Coupled: the score and the recording stay together. \
-                                     Turn it off (Decoupled, Sync mode) to search the \
-                                     recording on its own and add sync points; the score \
-                                     waits meanwhile",
+                                    decouple_tip,
                                     !sync_mode,
                                 )
                             })
@@ -917,18 +918,19 @@ impl GuitarScoreApp {
                             actions.push(Action::ToggleSyncMode);
                         }
                         decouple.on_disabled_hover_text(if state.enabled {
-                            "Waiting for the recording to be read"
+                            format!("{decouple_tip}\nWaiting for the recording to be read")
                         } else {
-                            "Play along is off"
+                            format!("{decouple_tip}\nAudio is off")
                         });
+                        let add_tip = "Add a sync point: mark where the recording is now as the \
+                                       place of the score's cursor bar";
                         let add_point = ui
                             .add_enabled_ui(sync_mode && recording_loaded, |ui| {
                                 icons::toolbar_button(
                                     ui,
                                     Icon::SyncMarker,
                                     "Add sync point",
-                                    "Add a sync point: mark where the recording is now as the \
-                                     place of the score's cursor bar",
+                                    add_tip,
                                 )
                             })
                             .inner;
@@ -936,20 +938,19 @@ impl GuitarScoreApp {
                             actions.push(Action::AddSyncPoint(None));
                         }
                         add_point.on_disabled_hover_text(if !state.enabled {
-                            "Play along is off"
+                            format!("{add_tip}\nAudio is off")
                         } else if !recording_loaded {
-                            "Waiting for the recording to be read"
+                            format!("{add_tip}\nWaiting for the recording to be read")
                         } else {
-                            "Turn Coupled off first (Sync mode): the recording is searched \
-                             on its own then"
+                            format!(
+                                "{add_tip}\nTurn Coupled off first (Sync mode): the recording is \
+                                 searched on its own then"
+                            )
                         });
                         let sync_tip = if stale {
-                            "A hand-set marker changed: sync again to realign the automatic \
-                             markers around the ones you placed (one undo step)"
+                            "Sync automatically (markers changed: sync again)"
                         } else {
-                            "Sync automatically: listen to the recording and place the song's \
-                             bars where they are played (done by itself when a recording is \
-                             linked; one undo step)"
+                            "Sync automatically"
                         };
                         let sync = ui
                             .add_enabled_ui(can_sync, |ui| {
@@ -972,9 +973,9 @@ impl GuitarScoreApp {
                             })
                             .inner
                             .on_disabled_hover_text(if syncing {
-                                "Listening to the recording…"
+                                format!("{sync_tip}\nListening to the recording…")
                             } else {
-                                "Waiting for the recording to be read"
+                                format!("{sync_tip}\nWaiting for the recording to be read")
                             });
                         if sync.clicked() {
                             self.recording.view.sync_stale = None;
@@ -982,7 +983,7 @@ impl GuitarScoreApp {
                         }
                         if syncing {
                             ui.add(egui::Spinner::new().size(14.0))
-                                .on_hover_text("Listening to the recording…");
+                                .on_hover_text("Listening…");
                         }
                         if icons::toggle_button(
                             ui,
@@ -1007,14 +1008,11 @@ impl GuitarScoreApp {
                                 egui::Button::new("Clear Sync Points")
                                     .min_size(vec2(0.0, icons::BUTTON.y)),
                             )
-                            .on_hover_text(
-                                "Clear the sync points: the song plays at its own tempo from \
-                                 the recording's start",
-                            )
+                            .on_hover_text("Clear sync points")
                             .on_disabled_hover_text(
-                                "No sync points yet. Press T on a downbeat while the song \
-                                 plays along, double-click a bar's marker, or right-click the \
-                                 timeline to pin the cursor's bar there.",
+                                "Clear sync points\nNo sync points yet. Press T on a downbeat \
+                                 while the song plays along, double-click a bar's marker, or \
+                                 right-click the timeline to pin the cursor's bar there.",
                             );
                         if clear.clicked() {
                             actions.push(Action::Write(MediaState {
@@ -1094,7 +1092,7 @@ impl GuitarScoreApp {
                 } else if state.enabled {
                     ("Reading the recording…".to_owned(), String::new())
                 } else {
-                    ("Play along is off.".to_owned(), String::new())
+                    ("Audio is off.".to_owned(), String::new())
                 };
                 let relink = missing || error.is_some();
                 let (rect, response) = ui.allocate_exact_size(
@@ -1631,7 +1629,8 @@ impl GuitarScoreApp {
                                      cursor",
                                 )
                                 .on_disabled_hover_text(
-                                    "The score's cursor is not on a bar in the recording",
+                                    "Add a sync point at this audio time for the score's \
+                                     cursor\nThe score's cursor is not on a bar in the recording",
                                 )
                                 .clicked()
                             {
@@ -1657,7 +1656,10 @@ impl GuitarScoreApp {
                                 "The first beat of the cursor's bar plays at this place \
                                      of the recording",
                             )
-                            .on_disabled_hover_text(pin_disabled)
+                            .on_disabled_hover_text(format!(
+                                "The first beat of the cursor's bar plays at this place of the \
+                                 recording\n{pin_disabled}"
+                            ))
                             .clicked()
                             && let (Some((index, tick)), Some(sequence)) =
                                 (pin, sequence.as_deref())
@@ -1806,11 +1808,7 @@ impl GuitarScoreApp {
             );
             let mute = ui
                 .put(mute_rect, style::mute_button(state.muted))
-                .on_hover_text(if state.muted {
-                    "Unmute the recording and the video"
-                } else {
-                    "Mute the recording and the video"
-                });
+                .on_hover_text(if state.muted { "Unmute" } else { "Mute" });
             ui.ctx().accesskit_node_builder(mute.id, |node| {
                 node.set_label(if state.muted { "Unmute" } else { "Mute" });
             });
@@ -1859,6 +1857,7 @@ impl GuitarScoreApp {
     fn write_strip_state(&mut self, state: MediaState, merge: bool, tab_id: TabId) {
         if !state.enabled && self.recording.view.sync_mode == Some(tab_id) {
             self.recording.view.sync_mode = None;
+            self.recording.view.sync_start_micros = None;
         }
         let before = self
             .tabs

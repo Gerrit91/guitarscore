@@ -1393,6 +1393,9 @@ fn paused_with_video() -> Option<(
     let soundfont = dir.join("sine.sf2");
     std::fs::write(&soundfont, gscore_audio::testing::sine_soundfont("Sine")).unwrap();
     harness.state_mut().playback_mut().use_soundfont(soundfont);
+    // The paused-search path needs Space to pause: with Return on Stop off it pauses in
+    // place; with it on Space would stop and reset, as it does on main.
+    harness.state_mut().set_return_on_stop(false);
     let fake = FakeVideo::new(5_000_000);
     let fake_state = fake.state.clone();
     harness.state_mut().set_video_player(Some(Box::new(fake)));

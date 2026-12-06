@@ -836,13 +836,25 @@ impl GuitarScoreApp {
         // Stop also stops the video and re-couples it at the score's place.
         self.recouple_video();
         self.follow_playback();
+        let was_active = self.playback.state() != PlayState::Stopped;
         if let Err(error) = self.playback.stop() {
             self.notice = Some(error);
         }
         // In Sync mode Stop stops the audio only; the score cursor is the user's and does
-        // not go back. The audio cursor follows Return on Stop, like the player's cursor.
-        let back = self.settings.return_on_stop && !self.sync_mode_active();
+        // not go back. The audio cursor follows Return on Stop: it goes back to where the
+        // audio playback started, or stays at the stop when the setting is off.
+        let sync = self.sync_mode_active();
+        let back = self.settings.return_on_stop && !sync;
         self.return_to_play_origin(back);
+        if sync {
+            let start = self.recording.view.sync_start_micros.take();
+            if was_active
+                && self.settings.return_on_stop
+                && let Some(start) = start
+            {
+                self.recording.view.sync_audio_micros = start;
+            }
+        }
     }
 
     /// Playing reached the song's end (without Loop, which plays it again): the cursor
@@ -1328,6 +1340,12 @@ impl GuitarScoreApp {
         // follows (or stays still). A video searched on its own is paused here.
         self.recouple_video();
         let already_playing = self.playback.state() == PlayState::Playing;
+        if already_playing && self.settings.return_on_stop {
+            // Going back to the start is asked for: Space stops as well (it is the key
+            // users stop with), instead of pausing where it is.
+            self.stop_playback();
+            return;
+        }
         if already_playing {
             self.follow_playback();
         }
@@ -1345,8 +1363,9 @@ impl GuitarScoreApp {
             }
         }
         // Pausing then playing resumes at the cursor; a fresh start plays from the
-        // selection's first note when there is a selection.
-        let started = if self.playback.state() == PlayState::Paused {
+        // selection's first note when there is a selection. In Sync mode the audio has
+        // its own cursor: a loop or selection must not move where it starts.
+        let started = if self.sync_mode_active() || self.playback.state() == PlayState::Paused {
             None
         } else {
             self.loop_start().or_else(|| self.selection_start())
@@ -1357,6 +1376,10 @@ impl GuitarScoreApp {
         };
         let from = started.unwrap_or_else(|| document.editor().cursor().position());
         let fresh = self.playback.state() == PlayState::Stopped;
+        if fresh && self.sync_mode_active() {
+            // Stop comes back to where this playback starts.
+            self.recording.view.sync_start_micros = Some(self.recording.view.sync_audio_micros);
+        }
         self.playback.set_exact_start(exact);
         let result = self.playback.play_pause(document.song(), Some(from));
         self.playback.set_exact_start(None);

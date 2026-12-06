@@ -1697,9 +1697,8 @@ fn stop_goes_back_to_where_playback_started_when_asked() {
         gscore_play::PlayState::Stopped
     );
 
-    // Space starts playback again, and Space pauses where it is: it never goes back.
+    // Space while playing stops and goes back too (Return on Stop is on here).
     harness.key_press(egui::Key::Space);
-    // One step, not `run`: once it plays, the meters keep the window repainting.
     harness.step();
     assert!(step_until(&mut harness, 10, |app| app.playback().state()
         == gscore_play::PlayState::Playing));
@@ -1710,18 +1709,6 @@ fn stop_goes_back_to_where_playback_started_when_asked() {
     });
     assert!(moved, "the cursor follows playback again");
     harness.key_press(egui::Key::Space);
-    harness.run();
-    assert_eq!(
-        harness.state().playback().state(),
-        gscore_play::PlayState::Paused
-    );
-    assert!(
-        measure(harness.state()) >= 2,
-        "Space paused where it played"
-    );
-
-    // The toolbar's Stop is the one that goes back to where playback started.
-    harness.get_by_label("Stop").click();
     harness.run();
     for _ in 0..10 {
         std::thread::sleep(Duration::from_millis(20));

@@ -10112,3 +10112,42 @@ still finds it; `test_media_strip` 14 passed with the changed snapshot awaiting 
   selection hiding, page turning/scroll, string box, and the grid's playing-measure
   highlight and click-to-seek all check the decoupling. Only the audio cursor in the
   waveform (and the master row's position) moves.
+
+## 2026-12-06 — Sync mode: Stop resets the audio cursor to the play start
+
+- In Sync mode the audio cursor now follows Return on Stop properly. A fresh Play records
+  where it starts (`sync_start_micros`); a waveform click or arrow while playing moves that
+  start. Stop (or Stop after Pause) puts the audio cursor back there when Return on Stop is
+  on; off, it stays at the stop. Stop while already stopped does not move it.
+- Adding a sync point while stopped leaves the audio cursor where it is; the marker only
+  changes the score-to-recording map for the next playback.
+- Restored main's Return on Stop exactly: with it on, Space stops too (it does not pause),
+  and Stop/Space puts the score cursor back where playback started. Sync mode's audio
+  cursor uses the same rule: a fresh Play records the start, a click or arrow while playing
+  moves it, and Stop returns it. The settings and transport tooltips are short again (no
+  Space or Sync-mode explanations).
+
+## 2026-12-06 — Tooltip review: top bar and sync strip
+
+- Went through every tooltip in the toolbar and the sync strip with the maintainer and cut
+  the ones that explained the obvious: New song, Open a file…, Save, Edit palette, Song
+  grid, Track panel, Score view: <choice>, Tuner, Fretboard/Keyboard/Drum map, Metronome,
+  Count-in, Count-in options, Loop, Time, Measure, Bar fill, Tempo, Speed trainer,
+  Playback speed, Speed steps; sync strip: Enable audio, Unlink audio, Volume, Hear the
+  audio/video/score, Link a YouTube video, Show video, Zoom in, Fit, Audio cursor, Clear
+  sync points, Listening….
+- A greyed-out control now shows the same tooltip as when enabled, with the reason
+  appended on a second line; no control replaces its tooltip when disabled.
+- The Coupled/Decoupled tooltip is the maintainer's wording, verbatim: "Audio-only
+  playback: Decouple audio from score playback to search the audio on its own and add sync
+  points; the score waits in the meanwhile".
+
+## 2026-12-06 — Video pane always fits its window
+
+- The floating Video window's picture never grows past the room its control row leaves, so
+  a window shrunk to its smallest size keeps the row (frame steps, Play, Sync Video Here,
+  Float, volume, mute) visible instead of letting the picture cover it. The window's
+  minimum and default sizes now count the title bar and frame, so the first picture is the
+  intended 16:9 size and the smallest is exactly `MIN_SIZE` above the row.
+- The docked pane's picture likewise declines to zero height rather than pushing the row
+  out of a short pane. Unit test: `the_picture_never_takes_the_room_of_the_controls`.

@@ -25,6 +25,8 @@ use super::video_player::{VideoPlayer, VideoStatus};
 const FIRST_SIZE: Vec2 = vec2(480.0, 270.0);
 /// The smallest picture.
 const MIN_SIZE: Vec2 = vec2(240.0, 135.0);
+/// A floating window's frame, top and bottom together (its border is 1 px a side).
+const FRAME_HEIGHT: f32 = 2.0;
 /// One frame at 30 fps, for the video's frame stepping.
 const FRAME_MICROS: i64 = 1_000_000 / 30;
 /// How far the left and right arrows seek, as in YouTube.
@@ -50,6 +52,13 @@ fn offset_text(micros: i64) -> String {
     } else {
         format!("offset {seconds:+.2} s")
     }
+}
+
+/// The floating Video window's picture size: whatever the room its rows below leave. It
+/// never grows past that, so a window shrunk to its smallest size keeps the control row
+/// visible instead of letting the picture cover it.
+fn window_picture_size(room: Vec2, rows: f32) -> Vec2 {
+    vec2(room.x.max(0.0), (room.y - rows).max(0.0))
 }
 
 /// What the Video window says when this window backend has no web view.
@@ -707,6 +716,10 @@ impl GuitarScoreApp {
     fn video_window(&mut self, ctx: &egui::Context, state: &MediaState) -> Option<Rect> {
         let show_audio = !self.shows_media_strip();
         let rows = if show_audio { 58.0 } else { 32.0 };
+        // Outside the picture: the title bar and the frame's stroke. A window's minimum and
+        // default sizes are its whole footprint, so both must be counted or the picture
+        // they leave for would push the controls out of the window.
+        let chrome = super::title_bar::TITLE_BAR_HEIGHT + FRAME_HEIGHT;
         let player_available = self.video.available();
         let size = self.video.size.unwrap_or(FIRST_SIZE);
         let screen = ctx.content_rect();
@@ -738,17 +751,19 @@ impl GuitarScoreApp {
             .title_bar(false)
             .collapsible(false)
             .resizable(true)
-            .min_size(MIN_SIZE + vec2(0.0, rows))
-            .default_size(size + vec2(0.0, rows))
+            .min_size(MIN_SIZE + vec2(0.0, rows + chrome))
+            .default_size(size + vec2(0.0, rows + chrome))
             .current_pos(pos)
             .frame(style::window_frame(ctx))
             .show(ctx, |ui| {
                 if style::window_title_bar_with(ui, title, &mut moved, |_ui| {}) {
                     closed = true;
                 }
-                // The picture takes the room the rows below leave.
+                // The picture takes the room the rows below leave, and never more: shrunk
+                // small, the window keeps the control row visible instead of letting the
+                // picture cover it.
                 let room = ui.available_size();
-                let picture_size = vec2(room.x.max(MIN_SIZE.x), (room.y - rows).max(MIN_SIZE.y));
+                let picture_size = window_picture_size(room, rows);
                 let (rect, _) = ui.allocate_exact_size(picture_size, egui::Sense::hover());
                 ui.painter().rect_filled(rect, 0.0, Color32::BLACK);
                 if !player_available {
@@ -857,7 +872,7 @@ impl GuitarScoreApp {
                                 .suffix(" %")
                                 .fixed_decimals(0),
                         )
-                        .on_hover_text("Volume of the recording and the video");
+                        .on_hover_text("Volume");
                     ui.ctx().accesskit_node_builder(slider.id, |node| {
                         node.set_label("Volume");
                     });
@@ -868,13 +883,9 @@ impl GuitarScoreApp {
                     if slider.drag_stopped() || (slider.changed() && !slider.dragged()) {
                         volume_done = true;
                     }
-                    let mute =
-                        ui.add(style::mute_button(state.muted))
-                            .on_hover_text(if state.muted {
-                                "Unmute the recording and the video"
-                            } else {
-                                "Mute the recording and the video"
-                            });
+                    let mute = ui
+                        .add(style::mute_button(state.muted))
+                        .on_hover_text(if state.muted { "Unmute" } else { "Mute" });
                     ui.ctx().accesskit_node_builder(mute.id, |node| {
                         node.set_label(if state.muted { "Unmute" } else { "Mute" });
                     });
@@ -1010,7 +1021,9 @@ impl GuitarScoreApp {
         // shows or hides it. The picture stops above the panel's clip edge.
         let room = ui.available_rect_before_wrap();
         let bottom = room.bottom().min(ui.clip_rect().bottom());
-        let max_h = (bottom - room.top() - 36.0).max(30.0);
+        // Leave the control row its room, and never take more than the pane has: a short
+        // pane shows a small picture with the controls, never a picture over them.
+        let max_h = (bottom - room.top() - 36.0).max(0.0);
         let max_w = room.width().max(1.0);
         let (area, _) = ui.allocate_exact_size(vec2(max_w, max_h), egui::Sense::hover());
         // A 16:9 picture, centered in the pane: the native view fills it exactly, so the
@@ -1511,6 +1524,36 @@ mod player {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_picture_never_takes_the_room_of_the_controls() {
+        for rows in [32.0, 58.0] {
+            for room in [
+                vec2(480.0, 300.0),
+                vec2(238.0, 100.0),
+                vec2(238.0, 40.0),
+                vec2(10.0, 10.0),
+                vec2(0.0, 0.0),
+            ] {
+                let picture = window_picture_size(room, rows);
+                assert!(picture.x <= room.x, "{picture:?} wider than {room:?}");
+                if room.y >= rows {
+                    assert!(
+                        picture.y + rows <= room.y,
+                        "{picture:?} with {rows} px of rows does not fit in {room:?}"
+                    );
+                } else {
+                    assert_eq!(picture.y, 0.0, "{picture:?} in {room:?}");
+                }
+                assert!(picture.x >= 0.0 && picture.y >= 0.0, "{picture:?}");
+            }
+        }
+        // At the window's smallest size the body is the smallest picture plus the rows
+        // (the title bar and frame are part of the window's own minimum), so the picture
+        // is exactly the smallest and the controls are still below it.
+        let body = MIN_SIZE + vec2(0.0, 32.0);
+        assert_eq!(window_picture_size(body, 32.0), MIN_SIZE);
+    }
 
     #[test]
     fn links_of_every_kind_give_the_video_id() {
