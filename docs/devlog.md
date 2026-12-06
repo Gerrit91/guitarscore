@@ -10001,3 +10001,22 @@ still finds it; `test_media_strip` 14 passed with the changed snapshot awaiting 
   pause, the score stays paused, the frame moves; (2) with the same paused score, the Video
   window's Play starts the video and leaves the score paused. `test_media_strip` (19) green,
   `gscore-app` clippy green; `docs/play-along.md` says paused counts as "not playing".
+
+## 2026-12-06 — Sync strip: Coupled audio, marker icons, a path that gets out of the way
+
+- The link toggle is now **Coupled audio**, on when the score and the recording run
+  together; turning it off is the old decouple. Its disabled tooltip (play along off,
+  recording still reading) stays.
+- Add sync point uses its own single-marker icon (`Icon::SyncMarker`, a flag on a stem,
+  no waveform line). The video sync moved from the left group next to it and uses
+  `Icon::VideoSync`: the same marker with a video screen and play triangle as its flag;
+  the old pushpin read as a magnifying glass. The Video window's Sync Video Here uses the
+  same icon.
+- Every greyed strip control now says why: both zoom ends, Fit, the context menu's Add Sync
+  Marker Here and Pin Bar Here, plus the add-point/decouple wording. Sync Automatically,
+  Whole recording, Unlink, source toggles and Clear Sync Points already had theirs.
+- The recording's path at the waveform's bottom-left hides while the pointer is over the
+  waveform (its room goes back to the bar numbers); it stays when the pointer is on the
+  path itself, so the full-path tooltip still works.
+- `test_media_strip` 20 passed (new: the path hides and comes back; the snapshot was
+  regenerated and looked at), `gscore-app` clippy green. Docs: `docs/play-along.md`.

@@ -89,18 +89,20 @@ The strip starts hidden; the waveform icon in the grid header (or View › Sync 
 and the state is kept in the settings across restarts. While the open song links a recording,
 the strip above the song grid shows it. At the left are Enable (power: the song follows the
 recording's time), the trash that unlinks the recording and its sync points after asking, the
-speaker (which shows or hides the level knob), three source toggles, and the video's link, pin
-and show controls. The toggles share one rounded background and are a CD for the recording, a
+speaker (which shows or hides the level knob), three source toggles, and the video's link and
+show controls. The toggles share one rounded background and are a CD for the recording, a
 film camera for the video and beamed notes for the song's own tracks: the recording and the
 video replace each other, the song adds to either (or plays alone), and clicking the only
-heard source leaves nothing heard. The sync tools (Decouple audio, Add sync point, Sync
-Automatically, Steady tempo, Clear Sync Points) sit centered in the row, with the time and the
-waveform's zoom at the right. Every control stays in place; one whose media or state is
-missing is greyed out. Show the whole recording (the long-timeline icon) appears when the
-song is only part of a long take: on shows all of it, off only the song's part; when the song
-already fills the recording it is greyed. The recording's full path (elided, with the full path in the tooltip)
-is at the waveform's bottom-left in light grey over a translucent dark backing; the bar
-numbers under it are skipped, and a strip too narrow for both leaves the name out. The bar
+heard source leaves nothing heard. The sync tools (Coupled audio, Add sync point, Sync video
+here, Sync Automatically, Steady tempo, Clear Sync Points) sit centered in the row, with the
+time and the waveform's zoom at the right. Every control stays in place; one whose media or
+state is missing is greyed out with the reason in its tooltip. Show the whole recording (the
+long-timeline icon) appears when the song is only part of a long take: on shows all of it,
+off only the song's part; when the song already fills the recording it is greyed. The
+recording's full path (elided, with the full path in the tooltip) is at the waveform's
+bottom-left in light grey over a translucent dark backing, and it hides while the pointer is
+on the waveform so the waveform stays free; the bar numbers under it are skipped, and a strip
+too narrow for both leaves the name out. The bar
 numbers have the same backing so they read over the waveform. The volume knob and mute open
 directly under the speaker. The strip resizes like the grid, with the same border and
 separator. Below the controls the waveform, with two seconds before the recording's start (a
@@ -175,18 +177,20 @@ player's (`MM:SS`, same font and size).
 
 File › Sync Audio… has Link Audio…, Unlink Audio (greyed when no audio is linked) and Link
 YouTube Video… (greyed until audio is linked, with the reason in the tooltip), plus the video
-window and unlink actions. The strip's Decouple audio button decouples the audio from the
-score:
+window and unlink actions. The strip's **Coupled audio** toggle (the link icon) keeps the
+audio and the score together; turn it off to decouple them and search the audio:
 
 - The audio has its own cursor. The arrow keys (Shift for 5 s, otherwise 1 s) and a click on
   the waveform seek it; Play/Pause and Stop start and stop the recording. The score does not
   play and its cursor does not follow. The recording is what is heard.
 - Click the grid or the score to choose the place in the score; the audio cursor does not
   move.
-- Add Sync Point (the plus icon) adds a hand-set point at the audio cursor for the score's
-  current position; right-click the waveform and choose Add Sync Marker Here to use that
-  place instead.
-- Turn Decouple audio off to return to playback that plays the audio along with the score.
+- Add Sync Point (the single-marker icon) adds a hand-set point at the audio cursor for the
+  score's current position; right-click the waveform and choose Add Sync Marker Here to use
+  that place instead. Next to it, Sync video here (the video-screen marker) puts the video's
+  current frame at the score's place as one offset.
+- Turn Coupled audio back on to return to playback that plays the audio along with the
+  score.
 
 Input-derived audio, paths, URLs, sync points and times are bounded and validated. Decoder and
 media failures disable only the media link and leave editing and ordinary playback available.

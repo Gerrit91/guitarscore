@@ -683,7 +683,7 @@ impl GuitarScoreApp {
                                     recording.on_disabled_hover_text(if state.source.is_none() {
                                         "No recording is linked"
                                     } else {
-                                        "Play along is off or the audio is decoupled"
+                                        "Play along is off, or Coupled audio is off"
                                     });
                                     let video = ui
                                         .add_enabled_ui(can_choose && video_linked, |ui| {
@@ -702,7 +702,7 @@ impl GuitarScoreApp {
                                         ));
                                     }
                                     video.on_disabled_hover_text(if video_linked {
-                                        "Play along is off or the audio is decoupled"
+                                        "Play along is off, or Coupled audio is off"
                                     } else {
                                         "No video is linked"
                                     });
@@ -724,7 +724,7 @@ impl GuitarScoreApp {
                                         ));
                                     }
                                     song.on_disabled_hover_text(
-                                        "Play along is off or the audio is decoupled",
+                                        "Play along is off, or Coupled audio is off",
                                     );
                                 });
                             });
@@ -746,25 +746,6 @@ impl GuitarScoreApp {
                         link_video.on_disabled_hover_text(
                             "This build has no video player (GTK 4 + WebKitGTK 6.0 on Linux)",
                         );
-                        let pin = ui
-                            .add_enabled_ui(video_linked, |ui| {
-                                icons::toolbar_button(
-                                    ui,
-                                    Icon::Pin,
-                                    "Sync the video here",
-                                    "Put the video's current frame at the recording's current \
-                                     position, as one offset (one undo step); the rest \
-                                     follows from that",
-                                )
-                            })
-                            .inner;
-                        if pin.clicked() {
-                            actions.push(match now {
-                                Some(now) => Action::PinVideoAt(now),
-                                None => Action::PinVideo,
-                            });
-                        }
-                        pin.on_disabled_hover_text("Link a YouTube video first");
                         let show_video = ui
                             .add_enabled_ui(video_linked, |ui| {
                                 icons::toggle_button(
@@ -806,6 +787,11 @@ impl GuitarScoreApp {
                         if zoom_out.clicked() {
                             *zoom = -(*zoom / ZOOM_STEP);
                         }
+                        zoom_out.on_disabled_hover_text(if recording_loaded {
+                            "The waveform already shows the whole stretch"
+                        } else {
+                            "No recording is linked"
+                        });
                         let fit = ui
                             .add_enabled_ui(recording_loaded && *zoom != 0.0, |ui| {
                                 icons::toolbar_button(
@@ -819,6 +805,11 @@ impl GuitarScoreApp {
                         if fit.clicked() {
                             *zoom = 0.0;
                         }
+                        fit.on_disabled_hover_text(if recording_loaded {
+                            "The waveform already fits"
+                        } else {
+                            "No recording is linked"
+                        });
                         let zoom_in = ui
                             .add_enabled_ui(recording_loaded && *zoom < MAX_ZOOM, |ui| {
                                 icons::toolbar_button(
@@ -836,6 +827,11 @@ impl GuitarScoreApp {
                                 (*zoom * ZOOM_STEP).min(MAX_ZOOM)
                             };
                         }
+                        zoom_in.on_disabled_hover_text(if recording_loaded {
+                            "The waveform is as far in as it goes"
+                        } else {
+                            "No recording is linked"
+                        });
                         let whole = ui
                             .add_enabled_ui(
                                 recording_loaded && self.recording.view.croppable,
@@ -912,10 +908,11 @@ impl GuitarScoreApp {
                                 icons::toggle_button(
                                     ui,
                                     Icon::Link,
-                                    "Decouple audio",
-                                    "Decouple audio: search it on its own and add sync points; \
-                                     the score waits meanwhile",
-                                    sync_mode,
+                                    "Coupled audio",
+                                    "Coupled audio: the score and the recording stay together. \
+                                     Turn it off to search the recording on its own and add \
+                                     sync points; the score waits meanwhile",
+                                    !sync_mode,
                                 )
                             })
                             .inner;
@@ -931,17 +928,42 @@ impl GuitarScoreApp {
                             .add_enabled_ui(sync_mode && recording_loaded, |ui| {
                                 icons::toolbar_button(
                                     ui,
-                                    Icon::Add,
+                                    Icon::SyncMarker,
                                     "Add sync point",
-                                    "Add a sync point at the audio position for the score's \
-                                     cursor",
+                                    "Add a sync point: mark where the recording is now as the \
+                                     place of the score's cursor bar",
                                 )
                             })
                             .inner;
                         if add_point.clicked() {
                             actions.push(Action::AddSyncPoint(None));
                         }
-                        add_point.on_disabled_hover_text("Turn on Decouple audio first");
+                        add_point.on_disabled_hover_text(if !state.enabled {
+                            "Play along is off"
+                        } else if !recording_loaded {
+                            "Waiting for the recording to be read"
+                        } else {
+                            "Turn Coupled audio off first: the recording is searched on its \
+                             own then"
+                        });
+                        let pin = ui
+                            .add_enabled_ui(video_linked, |ui| {
+                                icons::toolbar_button(
+                                    ui,
+                                    Icon::VideoSync,
+                                    "Sync the video here",
+                                    "Put the video's current frame at the score's place here, \
+                                     as one offset (one undo step); the rest follows from that",
+                                )
+                            })
+                            .inner;
+                        if pin.clicked() {
+                            actions.push(match now {
+                                Some(now) => Action::PinVideoAt(now),
+                                None => Action::PinVideo,
+                            });
+                        }
+                        pin.on_disabled_hover_text("Link a YouTube video first");
                         let sync_tip = if stale {
                             "A hand-set marker changed: sync again to realign the automatic \
                              markers around the ones you placed (one undo step)"
@@ -1055,11 +1077,12 @@ impl GuitarScoreApp {
         // Keep room for a couple of bar numbers beside the name; below that the waveform
         // is the more useful of the two.
         let name_fits = !name.is_empty() && name_width + 80.0 < name_row.width();
-        let label_from = if name_fits {
-            name_background.right() + 8.0
-        } else {
-            name_row.left()
-        };
+        // The pointer is over the waveform (the path hides to leave the waveform free):
+        // decided from each waveform's own response below. Over the path itself it stays,
+        // so its tooltip can show the whole path.
+        let mut name_hidden = false;
+        let path_under_pointer =
+            |at: Option<egui::Pos2>| name_fits && at.is_some_and(|at| name_background.contains(at));
 
         // The waveform, as tall as the strip was dragged.
         let wave_height = (ui.available_height() - SCROLL_BAR_ROOM).max(WAVE_HEIGHT);
@@ -1103,6 +1126,7 @@ impl GuitarScoreApp {
                         Sense::hover()
                     },
                 );
+                name_hidden = response.hovered() && !path_under_pointer(response.hover_pos());
                 if relink {
                     if response.hovered() {
                         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -1208,6 +1232,14 @@ impl GuitarScoreApp {
                 let shown = area.show(ui, |ui| {
                     let (rect, response) =
                         ui.allocate_exact_size(vec2(width, wave_height), Sense::click_and_drag());
+                    name_hidden = response.hovered() && !path_under_pointer(response.hover_pos());
+                    // While the path hides under the pointer its room goes back to the bar
+                    // numbers.
+                    let label_from = if name_fits && !name_hidden {
+                        name_background.right() + 8.0
+                    } else {
+                        name_row.left()
+                    };
                     // Recording time (negative before its start) and back.
                     let x_of = |micros: i64| rect.left() + (micros - from) as f32 / 1e6 * scale;
                     let micros_of = |x: f32| {
@@ -1619,6 +1651,9 @@ impl GuitarScoreApp {
                                     "Add a sync point at this audio time for the score's \
                                      cursor",
                                 )
+                                .on_disabled_hover_text(
+                                    "The score's cursor is not on a bar in the recording",
+                                )
                                 .clicked()
                             {
                                 actions.push(Action::AddSyncPoint(Some(micros)));
@@ -1629,6 +1664,11 @@ impl GuitarScoreApp {
                         let pin = sequence.as_deref().and_then(|sequence| {
                             closest_pass(sequence, cursor_measure, micros + lead)
                         });
+                        let pin_disabled = if sequence.is_some() {
+                            "The recording has no place for this bar"
+                        } else {
+                            "No recording is linked"
+                        };
                         if ui
                             .add_enabled(
                                 pin.is_some(),
@@ -1638,6 +1678,7 @@ impl GuitarScoreApp {
                                 "The first beat of the cursor's bar plays at this place \
                                      of the recording",
                             )
+                            .on_disabled_hover_text(pin_disabled)
                             .clicked()
                             && let (Some((index, tick)), Some(sequence)) =
                                 (pin, sequence.as_deref())
@@ -1703,7 +1744,7 @@ impl GuitarScoreApp {
             heard,
             Heard::Recording | Heard::Both | Heard::Video | Heard::VideoSong
         );
-        if name_fits {
+        if name_fits && !name_hidden {
             ui.painter()
                 .rect_filled(name_background, 3.0, Color32::from_black_alpha(190));
             let name_widget = ui

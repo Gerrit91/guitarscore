@@ -127,8 +127,10 @@ pub(crate) enum Icon {
     Power,
     /// A video (a screen with a play triangle): link a YouTube video.
     Video,
-    /// A pushpin: put the video's current frame at a place in the recording.
-    Pin,
+    /// One sync marker (a flag on a stem, no waveform line): add a sync point.
+    SyncMarker,
+    /// A sync marker whose flag is a video screen: put the video's frame at a sync point.
+    VideoSync,
     /// A loudspeaker: show or hide the recording's volume and mute.
     Volume,
     /// Sync the bars to the recording by ear (bar markers dropped onto a waveform).
@@ -1405,27 +1407,53 @@ pub(crate) fn paint(painter: &Painter, rect: Rect, color: Color32, icon: Icon) {
                 painter.add(Shape::line(points, stroke));
             }
         }
-        Icon::Pin => {
-            // A round head with a needle; the pin leans a little.
-            painter.circle_stroke(
-                center + vec2(-size * 0.08, -size * 0.13),
-                size * 0.2,
-                stroke,
-            );
+        Icon::SyncMarker => {
+            // One sync marker: a flag on a stem, as the markers in the strip (without the
+            // waveform line the AutoSync icon has).
+            let top = center.y - size * 0.36;
+            let head = size * 0.15;
             painter.line_segment(
                 [
-                    center + vec2(size * 0.02, size * 0.04),
-                    center + vec2(size * 0.3, size * 0.36),
+                    pos2(center.x, top + head),
+                    pos2(center.x, center.y + size * 0.4),
                 ],
                 stroke,
             );
+            painter.add(Shape::convex_polygon(
+                vec![
+                    pos2(center.x - size * 0.16, top),
+                    pos2(center.x + size * 0.16, top),
+                    pos2(center.x, top + head * 1.2),
+                ],
+                color,
+                Stroke::NONE,
+            ));
+        }
+        Icon::VideoSync => {
+            // The same marker, but its flag is a video screen with a play triangle: pin
+            // the video's frame here.
+            let screen = Rect::from_center_size(
+                center + vec2(0.0, -size * 0.24),
+                vec2(size * 0.52, size * 0.32),
+            );
             painter.line_segment(
                 [
-                    center + vec2(size * 0.02, size * 0.04),
-                    center + vec2(size * 0.16, -size * 0.04),
+                    pos2(center.x, screen.bottom()),
+                    pos2(center.x, center.y + size * 0.4),
                 ],
                 stroke,
             );
+            painter.rect_stroke(screen, size * 0.05, stroke, egui::StrokeKind::Middle);
+            let half = size * 0.09;
+            painter.add(Shape::convex_polygon(
+                vec![
+                    screen.center() + vec2(-half * 0.6, -half),
+                    screen.center() + vec2(half, 0.0),
+                    screen.center() + vec2(-half * 0.6, half),
+                ],
+                color,
+                Stroke::NONE,
+            ));
         }
         Icon::AutoSync => {
             // A flat wave along the bottom and two bar markers (a line with a head) on it.

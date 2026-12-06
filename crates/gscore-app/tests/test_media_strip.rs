@@ -147,6 +147,40 @@ fn linked_with(gpu: bool, step_dt: Option<f32>) -> (Harness<'static, GuitarScore
 }
 
 #[test]
+fn the_recording_path_hides_while_the_pointer_is_on_the_waveform() {
+    let (mut harness, dir) = linked(false);
+    let media = harness
+        .state()
+        .document()
+        .unwrap()
+        .song()
+        .media_state()
+        .unwrap()
+        .to_owned();
+    let media: serde_json::Value = serde_json::from_str(&media).unwrap();
+    let path = media["source"]["path"].as_str().unwrap().to_owned();
+    assert!(
+        harness.query_by_label(&path).is_some(),
+        "the path is shown at rest"
+    );
+    // Into the waveform, between two markers and below their flags.
+    harness.hover_at(egui::pos2(390.0, 570.0));
+    harness.run();
+    assert!(
+        harness.query_by_label(&path).is_none(),
+        "the path stayed over the waveform"
+    );
+    // Out of it: back with the bar numbers beside it.
+    harness.event(egui::Event::PointerGone);
+    harness.run();
+    assert!(
+        harness.query_by_label(&path).is_some(),
+        "the path did not come back"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn steady_tempo_is_kept_with_the_song() {
     let (mut harness, _dir) = linked(false);
     let media = |harness: &Harness<'_, GuitarScoreApp>| {

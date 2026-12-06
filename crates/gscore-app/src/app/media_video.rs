@@ -771,7 +771,7 @@ impl GuitarScoreApp {
                     }
                     let pin = icons::toolbar_button(
                         ui,
-                        Icon::Pin,
+                        Icon::VideoSync,
                         "Sync Video Here",
                         "Put the video's current frame at the score's current position (the \
                          recording's place for this bar), as one offset; ends the search \
