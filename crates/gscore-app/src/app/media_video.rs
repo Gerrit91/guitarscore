@@ -608,6 +608,7 @@ impl GuitarScoreApp {
     pub(super) fn recouple_video(&mut self) {
         self.video.browsing = false;
         self.video.follow = Follow::default();
+        self.video.follow.pause_requested = true;
         if let Some(player) = self.video.player.as_mut() {
             player.call("pause", &[]);
         }
@@ -618,6 +619,7 @@ impl GuitarScoreApp {
     /// was written).
     fn recouple_video_keeping_frame(&mut self) {
         self.video.browsing = false;
+        self.video.follow.pause_requested = true;
         if let Some(player) = self.video.player.as_mut() {
             player.call("pause", &[]);
         }
@@ -702,12 +704,12 @@ impl GuitarScoreApp {
         let mut frame_step: Option<i64> = None;
         let mut play_pause = false;
         let mut video_play = false;
+        let mut video_start = false;
         let mut pin_here = false;
         let mut toggle_browse = false;
         let mut volume = self.video.key_volume.unwrap_or(state.volume) * 100.0;
         let mut volume_done = false;
         let score_playing = self.playback.state() == gscore_play::PlayState::Playing;
-        let score_stopped = self.playback.state() == gscore_play::PlayState::Stopped;
         let browsing = self.video.browsing;
         let video_playing = self
             .video
@@ -762,32 +764,38 @@ impl GuitarScoreApp {
                             "Play or pause the video (the score does not move while the \
                              video is decoupled)",
                         )
+                    } else if score_playing {
+                        (
+                            Icon::Pause,
+                            "Pause",
+                            "Pause the song; the video pauses with it",
+                        )
                     } else {
                         (
-                            if score_playing {
-                                Icon::Pause
-                            } else {
-                                Icon::Play
-                            },
-                            if score_playing { "Pause" } else { "Play" },
-                            "Play or pause the song; the video follows",
+                            Icon::Play,
+                            "Play",
+                            "Play the video on its own: the score stays where it is. \
+                             The main Play (Space) starts the song and the video follows",
                         )
                     };
                     if icons::toolbar_button(ui, icon, label, tip).clicked() {
                         if browsing {
                             video_play = true;
-                        } else if score_stopped {
-                            // Nothing to play in the score: the video window's own Play
-                            // searches the video, frame by frame.
+                        } else if !score_playing {
+                            // The score is not moving (stopped or paused): the video
+                            // window's own Play searches the video, frame by frame. The
+                            // main Play (or Space) starts the song and the video follows.
+                            // Start it rather than toggle: the report may still say
+                            // "paused" for a moment after a user starts it in YouTube.
                             video.browsing = true;
-                            video_play = true;
+                            video_start = true;
                         } else {
                             play_pause = true;
                         }
                     }
                     let pin = icons::toolbar_button(
                         ui,
-                        Icon::Pin,
+                        Icon::VideoSync,
                         "Sync Video Here",
                         "Put the video's current frame at the score's current position (the \
                          recording's place for this bar), as one offset; ends the search \
@@ -920,6 +928,9 @@ impl GuitarScoreApp {
                 self.video.browsing = true;
                 self.video.follow = Follow::default();
             }
+        }
+        if video_start && let Some(player) = self.video.player.as_mut() {
+            player.call("play", &[]);
         }
         if video_play {
             self.toggle_video_playback();
@@ -1063,6 +1074,11 @@ mod follow {
         /// The player was ready at the last frame: a page that just became ready is seeked
         /// to where the recording is (playback may have started while it loaded).
         ready: bool,
+        /// Whether the video was playing at the last frame.
+        last_video_plays: bool,
+        /// The app asked the video to pause: a pause still on its way must not be mistaken
+        /// for the user starting the video in its own player (which searches it instead).
+        pub(super) pause_requested: bool,
         /// The player's problem, reported once.
         reported: String,
     }
@@ -1120,9 +1136,18 @@ mod follow {
             };
             player.call("volume", &[volume]);
             player.call("rate", &[f64::from(speed)]);
+            let video_plays = status.playing();
+            let app_state = self.playback.state();
+            if !video_plays && app_state != PlayState::Playing {
+                // The pause the app asked for has landed: a reporting player back at
+                // "paused" is not the user starting the video while the score is paused.
+                self.video.follow.pause_requested = false;
+            }
             // Searching the video on its own: the window's Play/Pause and YouTube's own
             // controls drive it, and the score must neither pause nor seek it.
             if self.video.browsing {
+                self.video.follow.last_state = Some(app_state);
+                self.video.follow.last_video_plays = video_plays;
                 return;
             }
             // A page that just became ready is seeked to where the recording is: playback
@@ -1138,7 +1163,6 @@ mod follow {
             let Some(recording) = recording else {
                 return;
             };
-            let app_state = self.playback.state();
             let follow = &mut self.video.follow;
             let started =
                 app_state == PlayState::Playing && follow.last_state != Some(PlayState::Playing);
@@ -1152,9 +1176,11 @@ mod follow {
                 };
                 (moved - expected).abs() > super::JUMP_MICROS
             });
+            let was_paused = follow.last_state == Some(PlayState::Paused);
+            let was_playing_video = follow.last_video_plays;
             follow.last = Some((recording, now));
             follow.last_state = Some(app_state);
-            let video_plays = status.playing();
+            follow.last_video_plays = video_plays;
             match app_state {
                 PlayState::Playing => {
                     let Some(desired) = desired else {
@@ -1195,8 +1221,17 @@ mod follow {
                     }
                 }
                 PlayState::Paused => {
+                    // Paused shows the same Play button as stopped, so the user reads it as
+                    // "the score is not playing": a video started in its own player then
+                    // searches it, as it does below for a stopped score. A pause still on
+                    // its way from the app (`pause_requested`) is not the user's play.
+                    if video_plays && !follow.pause_requested && was_paused && !was_playing_video {
+                        self.video.browsing = true;
+                        return;
+                    }
                     if video_plays {
                         player.call("pause", &[]);
+                        follow.pause_requested = true;
                     }
                     // The score jumped (a click, a count-in, Stop) or the page became
                     // ready: show where the recording is.

@@ -147,6 +147,40 @@ fn linked_with(gpu: bool, step_dt: Option<f32>) -> (Harness<'static, GuitarScore
 }
 
 #[test]
+fn the_recording_path_hides_while_the_pointer_is_on_the_waveform() {
+    let (mut harness, dir) = linked(false);
+    let media = harness
+        .state()
+        .document()
+        .unwrap()
+        .song()
+        .media_state()
+        .unwrap()
+        .to_owned();
+    let media: serde_json::Value = serde_json::from_str(&media).unwrap();
+    let path = media["source"]["path"].as_str().unwrap().to_owned();
+    assert!(
+        harness.query_by_label(&path).is_some(),
+        "the path is shown at rest"
+    );
+    // Into the waveform, between two markers and below their flags.
+    harness.hover_at(egui::pos2(390.0, 570.0));
+    harness.run();
+    assert!(
+        harness.query_by_label(&path).is_none(),
+        "the path stayed over the waveform"
+    );
+    // Out of it: back with the bar numbers beside it.
+    harness.event(egui::Event::PointerGone);
+    harness.run();
+    assert!(
+        harness.query_by_label(&path).is_some(),
+        "the path did not come back"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn steady_tempo_is_kept_with_the_song() {
     let (mut harness, _dir) = linked(false);
     let media = |harness: &Harness<'_, GuitarScoreApp>| {
@@ -1232,6 +1266,135 @@ fn a_decoupled_video_is_not_paused_or_seeked_by_the_stopped_score() {
         harness.state().playback().state(),
         gscore_play::PlayState::Stopped,
         "the video window's controls started the score"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A song with a linked video, played and then paused (`Paused` still shows Play, so it
+/// reads as "the score is stopped"). The fake video's calls are cleared. `None` (with the
+/// files removed) where playback cannot start: the test skips itself there.
+fn paused_with_video() -> Option<(
+    Harness<'static, GuitarScoreApp>,
+    PathBuf,
+    Arc<Mutex<FakeState>>,
+)> {
+    let (mut harness, dir) = linked(false);
+    let soundfont = dir.join("sine.sf2");
+    std::fs::write(&soundfont, gscore_audio::testing::sine_soundfont("Sine")).unwrap();
+    harness.state_mut().playback_mut().use_soundfont(soundfont);
+    let fake = FakeVideo::new(5_000_000);
+    let fake_state = fake.state.clone();
+    harness.state_mut().set_video_player(Some(Box::new(fake)));
+    link_video(&mut harness);
+    // The fixture raises an alert, which opens the notifications list over the Video
+    // window: close it so its controls can be clicked.
+    if let Some(close) = harness.query_by_label("Close Notifications") {
+        close.click();
+        harness.run();
+    }
+    harness.state_mut().play_pause();
+    let started = Instant::now();
+    while harness.state().playback().state() != gscore_play::PlayState::Playing {
+        if started.elapsed() > Duration::from_secs(10)
+            || harness.state().playback().error().is_some()
+        {
+            eprintln!("skipped: no usable audio device");
+            let _ = std::fs::remove_dir_all(&dir);
+            return None;
+        }
+        harness.step();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    harness.state_mut().play_pause();
+    let paused = Instant::now();
+    while harness.state().playback().state() != gscore_play::PlayState::Paused {
+        assert!(
+            paused.elapsed() < Duration::from_secs(10),
+            "the score did not pause"
+        );
+        harness.step();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    harness.run();
+    fake_state.lock().unwrap().calls.clear();
+    Some((harness, dir, fake_state))
+}
+
+#[test]
+fn a_video_started_while_the_score_is_paused_searches_instead_of_stopping() {
+    let Some((mut harness, dir, fake_state)) = paused_with_video() else {
+        return;
+    };
+
+    // The user starts the video in YouTube's own player (the fake reports playing).
+    fake_state.lock().unwrap().status.state = "playing".to_owned();
+    for _ in 0..3 {
+        harness.step();
+    }
+    let calls = fake_state.lock().unwrap().calls.clone();
+    assert!(
+        !calls.iter().any(|call| call.starts_with("pause")),
+        "the paused score stopped the video: {calls:?}"
+    );
+    assert_eq!(
+        harness.state().playback().state(),
+        gscore_play::PlayState::Paused,
+        "starting the video moved or started the score"
+    );
+    // It is in search mode: the frame buttons move it and the score stays paused.
+    fake_state.lock().unwrap().calls.clear();
+    harness.get_by_label("Next frame").click();
+    harness.run();
+    let calls = fake_state.lock().unwrap().calls.clone();
+    assert!(
+        calls.iter().any(|call| call.starts_with("seek:")),
+        "the frame button did not search the video: {calls:?}"
+    );
+    assert!(
+        !calls.iter().any(|call| call.starts_with("pause")),
+        "searching paused the video: {calls:?}"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn the_video_windows_play_starts_the_video_and_not_the_paused_score() {
+    let Some((mut harness, dir, fake_state)) = paused_with_video() else {
+        return;
+    };
+    // The toolbar's Play sits on the left; the Video window's is the rightmost one.
+    let at = {
+        let play = harness
+            .query_all_by_label("Play")
+            .max_by(|a, b| a.rect().center().x.total_cmp(&b.rect().center().x))
+            .expect("a Play button");
+        play.rect().center()
+    };
+    harness.event(egui::Event::PointerMoved(at));
+    harness.step();
+    for pressed in [true, false] {
+        harness.event(egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.step();
+    }
+    harness.run();
+    let calls = fake_state.lock().unwrap().calls.clone();
+    assert!(
+        calls.iter().any(|call| call == "play:[]"),
+        "the window's Play did not start the video: {calls:?}"
+    );
+    assert!(
+        !calls.iter().any(|call| call.starts_with("pause")),
+        "the window's Play paused the video: {calls:?}"
+    );
+    assert_eq!(
+        harness.state().playback().state(),
+        gscore_play::PlayState::Paused,
+        "the window's Play started or moved the score"
     );
     let _ = std::fs::remove_dir_all(dir);
 }
