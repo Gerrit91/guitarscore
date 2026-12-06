@@ -766,8 +766,8 @@ impl GuitarScoreApp {
                         Icon::Pin,
                         "Sync Video Here",
                         "Put the video's current frame at the score's current position (the \
-                         recording's place for this bar), as one offset; then play the score \
-                         and the video follows. Leaves the video decoupled",
+                         recording's place for this bar), as one offset; ends the search \
+                         and re-couples the video. Play the score and it follows",
                     );
                     if pin.clicked() {
                         pin_here = true;
