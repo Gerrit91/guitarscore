@@ -230,7 +230,7 @@ fn build(
     let overlay = gtk4::Overlay::new();
     overlay.set_child(Some(&area));
     let video = crate::video::WebKitVideo::new(&area);
-    overlay.add_overlay(&video.widget());
+    video.attach(&overlay);
     window.set_child(Some(&overlay));
 
     let input = Rc::new(RefCell::new(Input::default()));

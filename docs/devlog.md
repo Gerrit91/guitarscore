@@ -10163,3 +10163,21 @@ still finds it; `test_media_strip` 14 passed with the changed snapshot awaiting 
 - Seeks made while playing remain the place Return on Stop comes back to.
 - Test: `in_sync_mode_the_transport_moves_the_audio_not_the_score` (Top/End, two bars on, one
   back, and the score cursor unchanged).
+
+## 2026-12-06 — The floating Video window shrinks; tooltips stay above the video
+
+- The floating Video window's body is laid out bottom-up: the control rows take their real
+  height first and the picture takes exactly the room left. Before, the picture was sized
+  from the room measured *before* the rows, so the content was always a row taller than the
+  window: the window could not shrink, and the picture covered the icons and the border.
+  The docked pane keeps the same clamp (`window_picture_size`).
+- A tooltip that would disappear behind the native video (egui draws it in the GL area, and
+  the WebKit view / webview lies over that area) now makes the native view step aside while
+  it overlaps the picture, so the tooltip is readable over the black picture. Menus and
+  dialogs still go through `video_covered`.
+- Tests: `the_picture_never_takes_the_room_of_the_controls` (pure),
+  `a_tooltip_over_the_picture_hides_the_native_view`, and
+  `the_floating_video_window_keeps_its_controls_inside_when_shrunk`, which floats the
+  window, drags its bottom-right corner inward, and checks the picture shrank, ends above
+  the control row and stays inside the window (it fails against the previous layout).
+  `test_media_strip` 24 passed.

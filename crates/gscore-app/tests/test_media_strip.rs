@@ -1149,6 +1149,10 @@ struct FakeVideo {
 struct FakeState {
     status: VideoStatus,
     calls: Vec<String>,
+    /// The picture rect the app last asked the player to show.
+    picture: Option<egui::Rect>,
+    /// Whether the last call was `show` (true) or `hide` (false).
+    shown: bool,
 }
 
 impl FakeVideo {
@@ -1162,6 +1166,8 @@ impl FakeVideo {
                     ..VideoStatus::default()
                 },
                 calls: Vec::new(),
+                picture: None,
+                shown: false,
             })),
         }
     }
@@ -1172,9 +1178,15 @@ impl VideoPlayer for FakeVideo {
         true
     }
 
-    fn show(&mut self, _id: &str, _rect: egui::Rect, _zoom: f32) {}
+    fn show(&mut self, _id: &str, rect: egui::Rect, _zoom: f32) {
+        let mut state = self.state.lock().unwrap();
+        state.picture = Some(rect);
+        state.shown = true;
+    }
 
-    fn hide(&mut self) {}
+    fn hide(&mut self) {
+        self.state.lock().unwrap().shown = false;
+    }
 
     fn remove(&mut self) {}
 
@@ -1331,6 +1343,141 @@ fn the_video_docks_beside_the_grid_and_can_be_hidden() {
     assert!(
         after < before - 20.0,
         "the splitter did not widen the pane: {before} -> {after}"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Shrinking the floating Video window gives the picture less room: it stays above the
+/// control row and inside the window, never over the icons or the border.
+#[test]
+fn the_floating_video_window_keeps_its_controls_inside_when_shrunk() {
+    let (mut harness, dir) = linked(false);
+    let fake = FakeVideo::new(5_000_000);
+    let fake_state = fake.state.clone();
+    harness.state_mut().set_video_player(Some(Box::new(fake)));
+    link_video(&mut harness);
+    if harness.query_by_label("Close Notifications").is_some() {
+        harness.get_by_label("Close Notifications").click();
+        harness.run();
+    }
+    harness.get_by_label("Float the video").click();
+    harness.run_steps(3);
+
+    // Move it away from the screen's edge, so the corner can be dragged inward.
+    let window = harness
+        .get_by_role_and_label(egui::accesskit::Role::Window, "Video")
+        .rect();
+    drag(
+        &mut harness,
+        egui::pos2(window.center().x, window.top() + 12.0),
+        egui::pos2(400.0, 200.0),
+    );
+    harness.run_steps(3);
+
+    // The floated window opens at its smallest height: pull its corner out first, so
+    // there is room to shrink.
+    let opened = harness
+        .get_by_role_and_label(egui::accesskit::Role::Window, "Video")
+        .rect();
+    let grip = egui::pos2(opened.right() - 5.0, opened.bottom() - 5.0);
+    drag(&mut harness, grip, grip + egui::vec2(60.0, 120.0));
+    harness.run_steps(3);
+
+    let before = harness
+        .get_by_role_and_label(egui::accesskit::Role::Window, "Video")
+        .rect();
+    let before_picture = fake_state
+        .lock()
+        .unwrap()
+        .picture
+        .expect("the picture is shown");
+    let controls = harness
+        .get_by_role_and_label(egui::accesskit::Role::Button, "Dock the video")
+        .rect();
+    assert!(
+        before_picture.bottom() <= controls.top() + 0.5,
+        "the picture already covers the controls: {before_picture:?} vs {controls:?}"
+    );
+
+    // The bottom-right corner handle. The window cannot get narrower than its control
+    // row, but it can shrink in height, which is where the picture overgrew.
+    let corner = egui::pos2(before.right() - 5.0, before.bottom() - 5.0);
+    drag(&mut harness, corner, corner - egui::vec2(120.0, 160.0));
+    harness.run_steps(3);
+
+    let after = harness
+        .get_by_role_and_label(egui::accesskit::Role::Window, "Video")
+        .rect();
+    let after_picture = fake_state
+        .lock()
+        .unwrap()
+        .picture
+        .expect("the picture is still shown");
+    let controls = harness
+        .get_by_role_and_label(egui::accesskit::Role::Button, "Dock the video")
+        .rect();
+    assert!(
+        after.height() < before.height() - 10.0,
+        "the window did not shrink: {before:?} -> {after:?}"
+    );
+    assert!(
+        after_picture.height() < before_picture.height(),
+        "the picture did not give way: {before_picture:?} -> {after_picture:?}"
+    );
+    assert!(
+        after_picture.bottom() <= controls.top() + 0.5,
+        "the picture covers the controls: {after_picture:?} vs {controls:?}"
+    );
+    assert!(
+        after_picture.top() >= after.top() - 0.5
+            && after_picture.bottom() <= after.bottom() + 0.5
+            && after_picture.left() >= after.left() - 0.5
+            && after_picture.right() <= after.right() + 0.5,
+        "the picture spills past the window: {after_picture:?} vs {after:?}"
+    );
+    assert!(
+        controls.bottom() <= after.bottom() + 0.5,
+        "the controls spill past the window: {controls:?} vs {after:?}"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// egui draws tooltips in the GL area, under the native video view. A tooltip that opens
+/// over the picture must not be hidden by the video, so the view steps aside until it closes.
+#[test]
+fn a_tooltip_over_the_picture_steps_the_native_view_aside() {
+    let (mut harness, dir) = linked(false);
+    let fake = FakeVideo::new(5_000_000);
+    let fake_state = fake.state.clone();
+    harness.state_mut().set_video_player(Some(Box::new(fake)));
+    link_video(&mut harness);
+    if let Some(close) = harness.query_by_label("Close Notifications") {
+        close.click();
+        harness.run();
+    }
+    harness.get_by_label("Float the video").click();
+    harness.run_steps(3);
+    assert!(fake_state.lock().unwrap().shown, "the picture is not shown");
+
+    // The window floats at the bottom: the control row's tooltip does not fit below the
+    // screen and opens over the picture.
+    let dock = harness
+        .get_by_role_and_label(egui::accesskit::Role::Button, "Dock the video")
+        .rect()
+        .center();
+    harness.hover_at(dock);
+    harness.run_steps(40);
+    assert!(
+        !fake_state.lock().unwrap().shown,
+        "the native view still covers the tooltip"
+    );
+
+    // Moving away closes the tooltip and the video comes back.
+    harness.hover_at(egui::pos2(200.0, 200.0));
+    harness.run_steps(5);
+    assert!(
+        fake_state.lock().unwrap().shown,
+        "the video did not come back after the tooltip closed"
     );
     let _ = std::fs::remove_dir_all(dir);
 }
@@ -1651,5 +1798,88 @@ fn in_sync_mode_the_transport_moves_the_audio_not_the_score() {
         cursor,
         "the score cursor stays where the user left it"
     );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Floating the video must not make its window creep taller frame after frame: the
+/// bottom-up control row once hung below the window's content, and the window grew to hold
+/// it, over and over.
+#[test]
+fn the_floating_video_window_does_not_grow_after_it_opens() {
+    let (mut harness, dir) = linked(false);
+    harness
+        .state_mut()
+        .set_video_player(Some(Box::new(FakeVideo::new(5_000_000))));
+    link_video(&mut harness);
+    if harness.query_by_label("Close Notifications").is_some() {
+        harness.get_by_label("Close Notifications").click();
+        harness.run();
+    }
+    harness.get_by_label("Float the video").click();
+    harness.run_steps(4);
+    let window = |harness: &Harness<'static, GuitarScoreApp>| {
+        harness
+            .get_by_role_and_label(egui::accesskit::Role::Window, "Video")
+            .rect()
+    };
+    let settled = window(&harness);
+    harness.run_steps(40);
+    let later = window(&harness);
+    assert!(
+        (later.height() - settled.height()).abs() < 0.5
+            && (later.top() - settled.top()).abs() < 0.5,
+        "the floating window kept resizing: {settled:?} -> {later:?}"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The native picture is not clipped by egui, so on every frame it is shown it must lie
+/// inside the app and inside the floating window or the dock's pane, also on the first
+/// frames after floating and after docking again.
+#[test]
+fn the_native_picture_never_leaves_the_window_or_the_app() {
+    let (mut harness, dir) = linked(false);
+    let fake = FakeVideo::new(5_000_000);
+    let fake_state = fake.state.clone();
+    harness.state_mut().set_video_player(Some(Box::new(fake)));
+    link_video(&mut harness);
+    if harness.query_by_label("Close Notifications").is_some() {
+        harness.get_by_label("Close Notifications").click();
+        harness.run();
+    }
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1100.0, 720.0));
+    let check = |harness: &Harness<'static, GuitarScoreApp>, what: &str, frame: usize| {
+        let state = fake_state.lock().unwrap();
+        let Some(picture) = state.picture.filter(|_| state.shown) else {
+            return;
+        };
+        assert!(
+            screen.expand(0.5).contains_rect(picture),
+            "{what}, frame {frame}: the picture is outside the app: {picture:?}"
+        );
+        if let Some(window) = harness
+            .query_by_role_and_label(egui::accesskit::Role::Window, "Video")
+            .map(|node| node.rect())
+        {
+            assert!(
+                window.expand(0.5).contains_rect(picture),
+                "{what}, frame {frame}: the picture is outside its window: {picture:?} vs {window:?}"
+            );
+        }
+    };
+    harness.get_by_label("Float the video").click();
+    for frame in 0..8 {
+        harness.step();
+        check(&harness, "floating", frame);
+    }
+    assert!(
+        fake_state.lock().unwrap().shown,
+        "the picture never came back"
+    );
+    harness.get_by_label("Dock the video").click();
+    for frame in 0..8 {
+        harness.step();
+        check(&harness, "docking", frame);
+    }
     let _ = std::fs::remove_dir_all(dir);
 }

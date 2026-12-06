@@ -87,8 +87,33 @@ impl WebKitVideo {
         }
     }
 
+    /// Adds the view to the window's `overlay`, allocated exactly where the picture is.
+    ///
+    /// GTK's size request is only a minimum: an overlay child with a start alignment is
+    /// given its natural size, which for a web view can be far larger than the picture
+    /// (and does not shrink with it). The overlay's `get-child-position` hands the view
+    /// the picture's rectangle itself.
+    pub(crate) fn attach(&self, overlay: &gtk4::Overlay) {
+        let view = self.widget();
+        overlay.add_overlay(&view);
+        let inner = Rc::clone(&self.inner);
+        overlay.connect_get_child_position(move |_overlay, child| {
+            let inner = inner.try_borrow().ok()?;
+            if child.upcast_ref::<gtk4::Widget>() != inner.view.upcast_ref::<gtk4::Widget>() {
+                return None;
+            }
+            let place = inner.placed?;
+            Some(gtk4::gdk::Rectangle::new(
+                place.x,
+                place.y,
+                place.width,
+                place.height,
+            ))
+        });
+    }
+
     /// The GTK widget the window adds to its overlay.
-    pub(crate) fn widget(&self) -> webkit6::WebView {
+    fn widget(&self) -> webkit6::WebView {
         self.inner.borrow().view.clone()
     }
 }
@@ -206,12 +231,14 @@ impl WebKitVideo {
         if inner.placed == Some(placement) {
             return;
         }
-        inner.view.set_margin_start(placement.x);
-        inner.view.set_margin_top(placement.y);
+        inner.placed = Some(placement);
         inner
             .view
             .set_size_request(placement.width, placement.height);
-        inner.placed = Some(placement);
+        // The overlay's `get-child-position` places the view; ask it to look again.
+        if let Some(parent) = inner.view.parent() {
+            parent.queue_allocate();
+        }
     }
 
     /// Runs a command for the page; commands are fire-and-forget and a failure is not a

@@ -54,11 +54,56 @@ fn offset_text(micros: i64) -> String {
     }
 }
 
-/// The floating Video window's picture size: whatever the room its rows below leave. It
-/// never grows past that, so a window shrunk to its smallest size keeps the control row
-/// visible instead of letting the picture cover it.
-fn window_picture_size(room: Vec2, rows: f32) -> Vec2 {
-    vec2(room.x.max(0.0), (room.y - rows).max(0.0))
+/// The floating Video window's picture size: all the room the control rows leave in the
+/// window's bottom-up layout. It never goes negative, so a window shrunk to its smallest
+/// size keeps the control rows visible instead of letting the picture cover them. Its
+/// height is whole points: a fraction left over from the window's rounding would make the
+/// content a hair taller than the window, which the window grows to hold, frame after frame.
+fn window_picture_size(room: Vec2) -> Vec2 {
+    vec2(room.x.max(0.0), room.y.max(0.0).floor())
+}
+
+/// One row of controls in a bottom-up layout, laid out at the height it measured the
+/// frame before. `ui.horizontal` starts a row at the interaction height and grows it
+/// downward when a widget is taller (the volume slider with its value box), so in a
+/// bottom-up layout the row would hang below the window's content. The window's resize
+/// then grew to hold it, the picture took the new room, and the row hung below again: the
+/// window crept taller on every frame.
+fn bottom_up_row<R>(ui: &mut egui::Ui, id_salt: &str, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    let id = ui.scope_id().with(("bottom_up_row", id_salt));
+    let height = ui
+        .data(|data| data.get_temp::<f32>(id))
+        .unwrap_or(ui.spacing().interact_size.y);
+    let row = ui.allocate_ui_with_layout(
+        vec2(ui.available_width(), height),
+        egui::Layout::left_to_right(egui::Align::Center),
+        |ui| {
+            // The slider lays out a row of its own, which starts at this height too.
+            ui.spacing_mut().interact_size.y = height;
+            add(ui)
+        },
+    );
+    let measured = row.response.rect.height();
+    if (measured - height).abs() > 0.1 {
+        ui.data_mut(|data| data.insert_temp(id, measured));
+        ui.ctx().request_repaint();
+    }
+    row.inner
+}
+
+/// Whether an open tooltip lies over `rect`, the native picture's place. egui draws its
+/// tooltips in the same GL area as the rest of the app, and the video view lies over that
+/// area, so the view steps aside while a tooltip needs the room: the tooltip stays readable
+/// instead of vanishing behind the video.
+fn tooltip_covers(ctx: &egui::Context, rect: Rect) -> bool {
+    ctx.memory(|memory| {
+        memory.areas().visible_layer_ids().into_iter().any(|layer| {
+            layer.order == egui::Order::Tooltip
+                && memory
+                    .area_rect(layer.id)
+                    .is_some_and(|tooltip| tooltip.intersects(rect))
+        })
+    })
 }
 
 /// What the Video window says when this window backend has no web view.
@@ -120,6 +165,8 @@ pub(super) struct VideoView {
     /// Where the docked pane drew the picture this frame; `None` when the video floats or
     /// the grid is hidden.
     pub(super) dock_picture: Option<Rect>,
+    /// The pane the dock drew in this frame (what its picture must stay inside).
+    pub(super) dock_clip: Option<Rect>,
     /// The host's player (the browser's iframe or the GTK host's WebKit view); `None` when
     /// this window backend has no web view.
     pub(super) player: Option<Box<dyn VideoPlayer>>,
@@ -149,6 +196,7 @@ impl Default for VideoView {
             docked: true,
             dock_width: None,
             dock_picture: None,
+            dock_clip: None,
             // The browser's page always has its player (`web/youtube.js`); a desktop host
             // installs one with `GuitarScoreApp::set_video_player` when it can.
             #[cfg(target_arch = "wasm32")]
@@ -658,7 +706,7 @@ impl GuitarScoreApp {
             None
         } else if let Some(rect) = self.video.dock_picture {
             // The grid panel's right pane drew the picture; its controls are egui and sit
-            // under it, so their tooltips are not hidden behind the native view.
+            // under it, so their tooltips open below it, beside the native view.
             self.video.window = Some(rect);
             self.video.layer = None;
             Some(rect)
@@ -667,10 +715,23 @@ impl GuitarScoreApp {
         };
         // The native picture (the browser's iframe or the GTK host's WebKit view) sits
         // above the egui drawing, so it must hide while one of the app's own windows or a
-        // dialog covers the Video window (Settings, a question, a menu). The score and the
-        // window stay visible underneath; the video comes back when the dialog closes.
+        // dialog covers the Video window (Settings, a question, a menu), and while a
+        // tooltip needs the room: the tooltip then shows over the black picture instead of
+        // disappearing behind the video. The score and the window stay visible underneath;
+        // the video comes back when the dialog or the tooltip closes.
         let covered = self.video_covered(ctx);
-        let picture = if covered { None } else { picture };
+        let picture = match picture {
+            Some(rect) if covered || tooltip_covers(ctx, rect) => None,
+            // The native view is not clipped by egui: a picture that is not wholly inside
+            // the app and its window (or the dock's pane) would show outside them. That
+            // happens for a frame while a window opens or moves into place, so the view
+            // waits until the picture fits.
+            Some(rect) if !self.picture_fits(ctx, rect) => {
+                ctx.request_repaint();
+                None
+            }
+            picture => picture,
+        };
         // The player changes outside egui (its time, an ad, its own buttons): look again
         // ten times a second while the picture is shown. A hidden window is not polled.
         match picture {
@@ -707,6 +768,15 @@ impl GuitarScoreApp {
         if let Some((_, state)) = self.linked_video() {
             self.follow_video(ctx, &state);
         }
+    }
+
+    /// Whether the native picture `rect` lies inside the app's content area and inside the
+    /// floating window or the dock's pane that holds it.
+    fn picture_fits(&self, ctx: &egui::Context, rect: Rect) -> bool {
+        let inside = |outer: Rect| outer.expand(0.5).contains_rect(rect);
+        inside(ctx.content_rect())
+            && self.video.window.is_none_or(inside)
+            && self.video.dock_clip.is_none_or(inside)
     }
 
     /// The floating Video window: the picture, then the controls below it, so their
@@ -759,181 +829,189 @@ impl GuitarScoreApp {
                 if style::window_title_bar_with(ui, title, &mut moved, |_ui| {}) {
                     closed = true;
                 }
-                // The picture takes the room the rows below leave, and never more: shrunk
-                // small, the window keeps the control row visible instead of letting the
-                // picture cover it.
-                let room = ui.available_size();
-                let picture_size = window_picture_size(room, rows);
-                let (rect, _) = ui.allocate_exact_size(picture_size, egui::Sense::hover());
-                ui.painter().rect_filled(rect, 0.0, Color32::BLACK);
-                if !player_available {
-                    ui.painter().text(
-                        rect.center(),
-                        Align2::CENTER_CENTER,
-                        missing_web_view_text(),
-                        FontId::proportional(13.0),
-                        Color32::LIGHT_GRAY,
-                    );
-                }
-                picture = Some(rect);
-                ui.horizontal(|ui| {
-                    if icons::toolbar_button(
-                        ui,
-                        Icon::Back10,
-                        "Back 10 seconds",
-                        "Jump ten seconds back in the video (J)",
-                    )
-                    .clicked()
-                    {
-                        seek_step = Some(-SEEK_JUMP_MICROS);
-                    }
-                    if icons::toolbar_button(
-                        ui,
-                        Icon::PreviousBar,
-                        "Previous frame",
-                        "Step one frame back in the video (,), to place its picture exactly",
-                    )
-                    .clicked()
-                    {
-                        seek_step = Some(-FRAME_MICROS);
-                    }
-                    let (icon, label, tip) = if score_playing {
-                        (
-                            Icon::Pause,
-                            "Pause",
-                            "Pause the song; the video pauses with it",
-                        )
-                    } else if video_playing {
-                        (
-                            Icon::Pause,
-                            "Pause",
-                            "Pause the video (the score stays where it is)",
-                        )
-                    } else {
-                        (
-                            Icon::Play,
-                            "Play",
-                            "Play the video (the score stays where it is); the main Play \
-                             starts the song and the video follows",
-                        )
-                    };
-                    if icons::toolbar_button(ui, icon, label, tip).clicked() {
-                        if score_playing {
-                            play_pause = true;
-                        } else {
-                            video_play = true;
-                        }
-                    }
-                    if icons::toolbar_button(
-                        ui,
-                        Icon::NextBar,
-                        "Next frame",
-                        "Step one frame forward in the video (.), to place its picture exactly",
-                    )
-                    .clicked()
-                    {
-                        seek_step = Some(FRAME_MICROS);
-                    }
-                    if icons::toolbar_button(
-                        ui,
-                        Icon::Forward10,
-                        "Forward 10 seconds",
-                        "Jump ten seconds forward in the video (L)",
-                    )
-                    .clicked()
-                    {
-                        seek_step = Some(SEEK_JUMP_MICROS);
-                    }
-                    if icons::toolbar_button(
-                        ui,
-                        Icon::VideoSync,
-                        "Sync Video Here",
-                        "Put the video's current frame at the score's current place, as one \
-                         offset (one undo step). The video stays on this frame; play the \
-                         score and it follows",
-                    )
-                    .clicked()
-                    {
-                        pin_here = true;
-                    }
-                    if icons::toolbar_button(
-                        ui,
-                        Icon::PanelRight,
-                        "Dock the video",
-                        "Dock the video at the right of the grid",
-                    )
-                    .clicked()
-                    {
-                        dock_here = true;
-                    }
-                    let slider = ui
-                        .add(
-                            egui::Slider::new(&mut volume, 0.0..=100.0)
-                                .suffix(" %")
-                                .fixed_decimals(0),
-                        )
-                        .on_hover_text("Volume");
-                    ui.ctx().accesskit_node_builder(slider.id, |node| {
-                        node.set_label("Volume");
-                    });
-                    if slider.changed() {
-                        gain = Some(volume / 100.0);
-                        video.key_volume = None;
-                    }
-                    if slider.drag_stopped() || (slider.changed() && !slider.dragged()) {
-                        volume_done = true;
-                    }
-                    let mute = ui
-                        .add(style::mute_button(state.muted))
-                        .on_hover_text(if state.muted { "Unmute" } else { "Mute" });
-                    ui.ctx().accesskit_node_builder(mute.id, |node| {
-                        node.set_label(if state.muted { "Unmute" } else { "Mute" });
-                    });
-                    if mute.clicked() {
-                        write = Some(MediaState {
-                            muted: !state.muted,
-                            ..state.clone()
+                // Bottom-up: the control rows take their real height first, then
+                // the picture takes whatever room is left. The content is then exactly
+                // the window's size, so the picture can never overgrow the frame or sit
+                // over the controls when the window is shrunk.
+                ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
+                    if show_audio {
+                        // Without the strip (a video-only song, or a hidden strip) the Video
+                        // window still chooses what is heard.
+                        bottom_up_row(ui, "audio", |ui| {
+                            let heard = state.heard();
+                            let mut choices = vec![
+                                (AudioSource::Video, "Hear the video"),
+                                (AudioSource::VideoSong, "Hear the video and the song"),
+                                (AudioSource::Song, "Hear the song"),
+                            ];
+                            if state.source.is_some() {
+                                choices.insert(
+                                    0,
+                                    (AudioSource::Both, "Hear the recording and the song"),
+                                );
+                                choices.insert(0, (AudioSource::Recording, "Hear the recording"));
+                            }
+                            for (source, label) in choices {
+                                let active = match source {
+                                    AudioSource::Recording => heard == Heard::Recording,
+                                    AudioSource::Both => heard == Heard::Both,
+                                    AudioSource::Video => heard == Heard::Video,
+                                    AudioSource::VideoSong => heard == Heard::VideoSong,
+                                    AudioSource::Song => heard == Heard::Song,
+                                    AudioSource::Auto | AudioSource::Silent => false,
+                                };
+                                if ui
+                                    .selectable_label(active, label)
+                                    .on_hover_text(label)
+                                    .clicked()
+                                    && !active
+                                {
+                                    write = Some(MediaState {
+                                        hear: source,
+                                        ..state.clone()
+                                    });
+                                }
+                            }
                         });
                     }
-                });
-                if show_audio {
-                    // Without the strip (a video-only song, or a hidden strip) the Video
-                    // window still chooses what is heard.
-                    ui.horizontal(|ui| {
-                        let heard = state.heard();
-                        let mut choices = vec![
-                            (AudioSource::Video, "Hear the video"),
-                            (AudioSource::VideoSong, "Hear the video and the song"),
-                            (AudioSource::Song, "Hear the song"),
-                        ];
-                        if state.source.is_some() {
-                            choices
-                                .insert(0, (AudioSource::Both, "Hear the recording and the song"));
-                            choices.insert(0, (AudioSource::Recording, "Hear the recording"));
+                    bottom_up_row(ui, "controls", |ui| {
+                        if icons::toolbar_button(
+                            ui,
+                            Icon::Back10,
+                            "Back 10 seconds",
+                            "Jump ten seconds back in the video (J)",
+                        )
+                        .clicked()
+                        {
+                            seek_step = Some(-SEEK_JUMP_MICROS);
                         }
-                        for (source, label) in choices {
-                            let active = match source {
-                                AudioSource::Recording => heard == Heard::Recording,
-                                AudioSource::Both => heard == Heard::Both,
-                                AudioSource::Video => heard == Heard::Video,
-                                AudioSource::VideoSong => heard == Heard::VideoSong,
-                                AudioSource::Song => heard == Heard::Song,
-                                AudioSource::Auto | AudioSource::Silent => false,
-                            };
-                            if ui
-                                .selectable_label(active, label)
-                                .on_hover_text(label)
-                                .clicked()
-                                && !active
-                            {
-                                write = Some(MediaState {
-                                    hear: source,
-                                    ..state.clone()
-                                });
+                        if icons::toolbar_button(
+                            ui,
+                            Icon::PreviousBar,
+                            "Previous frame",
+                            "Step one frame back in the video (,), to place its picture exactly",
+                        )
+                        .clicked()
+                        {
+                            seek_step = Some(-FRAME_MICROS);
+                        }
+                        let (icon, label, tip) = if score_playing {
+                            (
+                                Icon::Pause,
+                                "Pause",
+                                "Pause the song; the video pauses with it",
+                            )
+                        } else if video_playing {
+                            (
+                                Icon::Pause,
+                                "Pause",
+                                "Pause the video (the score stays where it is)",
+                            )
+                        } else {
+                            (
+                                Icon::Play,
+                                "Play",
+                                "Play the video (the score stays where it is); the main Play \
+                             starts the song and the video follows",
+                            )
+                        };
+                        if icons::toolbar_button(ui, icon, label, tip).clicked() {
+                            if score_playing {
+                                play_pause = true;
+                            } else {
+                                video_play = true;
                             }
                         }
+                        if icons::toolbar_button(
+                            ui,
+                            Icon::NextBar,
+                            "Next frame",
+                            "Step one frame forward in the video (.), to place its picture exactly",
+                        )
+                        .clicked()
+                        {
+                            seek_step = Some(FRAME_MICROS);
+                        }
+                        if icons::toolbar_button(
+                            ui,
+                            Icon::Forward10,
+                            "Forward 10 seconds",
+                            "Jump ten seconds forward in the video (L)",
+                        )
+                        .clicked()
+                        {
+                            seek_step = Some(SEEK_JUMP_MICROS);
+                        }
+                        if icons::toolbar_button(
+                            ui,
+                            Icon::VideoSync,
+                            "Sync Video Here",
+                            "Put the video's current frame at the score's current place, as one \
+                         offset (one undo step). The video stays on this frame; play the \
+                         score and it follows",
+                        )
+                        .clicked()
+                        {
+                            pin_here = true;
+                        }
+                        if icons::toolbar_button(
+                            ui,
+                            Icon::PanelRight,
+                            "Dock the video",
+                            "Dock the video at the right of the grid",
+                        )
+                        .clicked()
+                        {
+                            dock_here = true;
+                        }
+                        let slider = ui
+                            .add(
+                                egui::Slider::new(&mut volume, 0.0..=100.0)
+                                    .suffix(" %")
+                                    .fixed_decimals(0),
+                            )
+                            .on_hover_text("Volume");
+                        ui.ctx().accesskit_node_builder(slider.id, |node| {
+                            node.set_label("Volume");
+                        });
+                        if slider.changed() {
+                            gain = Some(volume / 100.0);
+                            video.key_volume = None;
+                        }
+                        if slider.drag_stopped() || (slider.changed() && !slider.dragged()) {
+                            volume_done = true;
+                        }
+                        let mute = ui
+                            .add(style::mute_button(state.muted))
+                            .on_hover_text(if state.muted { "Unmute" } else { "Mute" });
+                        ui.ctx().accesskit_node_builder(mute.id, |node| {
+                            node.set_label(if state.muted { "Unmute" } else { "Mute" });
+                        });
+                        if mute.clicked() {
+                            write = Some(MediaState {
+                                muted: !state.muted,
+                                ..state.clone()
+                            });
+                        }
                     });
-                }
+                    // The picture takes the room the control rows leave (they are laid out
+                    // first, bottom-up), and never more: shrunk small, the window keeps the
+                    // rows visible instead of letting the picture cover them.
+                    let room = ui.available_size();
+                    let picture_size = window_picture_size(room);
+                    let (rect, _) = ui.allocate_exact_size(picture_size, egui::Sense::hover());
+                    ui.painter().rect_filled(rect, 0.0, Color32::BLACK);
+                    if !player_available {
+                        ui.painter().text(
+                            rect.center(),
+                            Align2::CENTER_CENTER,
+                            missing_web_view_text(),
+                            FontId::proportional(13.0),
+                            Color32::LIGHT_GRAY,
+                        );
+                    }
+                    picture = Some(rect);
+                });
             });
         video.layer = shown.as_ref().map(|shown| shown.response.layer_id);
         video.window = shown.map(|shown| shown.response.rect);
@@ -1042,6 +1120,7 @@ impl GuitarScoreApp {
             );
         }
         self.video.dock_picture = Some(rect);
+        self.video.dock_clip = Some(ui.clip_rect().intersect(ui.max_rect()));
         self.video.window = Some(rect);
         self.video.layer = None;
 
@@ -1153,8 +1232,14 @@ impl GuitarScoreApp {
         if float_here {
             self.video.docked = false;
             self.video.hidden = false;
-            self.video.pos = Some(rect.min);
-            self.video.size = Some(rect.size());
+            // The window is taller than its picture (title bar, control rows): start it
+            // wholly inside the app, so its native picture never opens outside it.
+            let screen = ui.ctx().content_rect();
+            let extra = vec2(0.0, 100.0);
+            let size = rect.size().min((screen.size() - extra).max(MIN_SIZE));
+            let max_pos = (screen.max - size - extra).max(screen.min);
+            self.video.pos = Some(rect.min.clamp(screen.min, max_pos));
+            self.video.size = Some(size);
         }
     }
 
@@ -1527,32 +1612,95 @@ mod tests {
 
     #[test]
     fn the_picture_never_takes_the_room_of_the_controls() {
-        for rows in [32.0, 58.0] {
-            for room in [
-                vec2(480.0, 300.0),
-                vec2(238.0, 100.0),
-                vec2(238.0, 40.0),
-                vec2(10.0, 10.0),
-                vec2(0.0, 0.0),
-            ] {
-                let picture = window_picture_size(room, rows);
-                assert!(picture.x <= room.x, "{picture:?} wider than {room:?}");
-                if room.y >= rows {
-                    assert!(
-                        picture.y + rows <= room.y,
-                        "{picture:?} with {rows} px of rows does not fit in {room:?}"
-                    );
-                } else {
-                    assert_eq!(picture.y, 0.0, "{picture:?} in {room:?}");
-                }
-                assert!(picture.x >= 0.0 && picture.y >= 0.0, "{picture:?}");
-            }
+        // The window lays the controls out first, bottom-up, so the picture is handed the
+        // room they leave: at least zero, never the controls' or the frame's room.
+        for room in [
+            vec2(480.0, 300.0),
+            vec2(238.0, 100.0),
+            vec2(238.0, 40.0),
+            vec2(10.0, 10.0),
+            vec2(0.0, 0.0),
+            vec2(-5.0, -5.0),
+        ] {
+            let picture = window_picture_size(room);
+            assert!(
+                picture.x <= room.x.max(0.0),
+                "{picture:?} wider than {room:?}"
+            );
+            assert!(
+                picture.y <= room.y.max(0.0),
+                "{picture:?} taller than {room:?}"
+            );
+            assert!(picture.x >= 0.0 && picture.y >= 0.0, "{picture:?}");
         }
-        // At the window's smallest size the body is the smallest picture plus the rows
-        // (the title bar and frame are part of the window's own minimum), so the picture
-        // is exactly the smallest and the controls are still below it.
+        // The smallest window leaves exactly the smallest picture once its rows and chrome
+        // are taken out of the body.
         let body = MIN_SIZE + vec2(0.0, 32.0);
-        assert_eq!(window_picture_size(body, 32.0), MIN_SIZE);
+        assert_eq!(window_picture_size(MIN_SIZE), MIN_SIZE);
+        assert!(body.y > MIN_SIZE.y);
+    }
+
+    /// Runs one frame with `areas` drawn, and asks `tooltip_covers` about `picture`.
+    fn covered_by(areas: impl Fn(&egui::Context), picture: Rect) -> bool {
+        let ctx = egui::Context::default();
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(800.0, 600.0))),
+            ..Default::default()
+        };
+        let mut covered = None;
+        // Two passes: the first measures the areas, the second has their real sizes.
+        for _ in 0..2 {
+            let mut output = ctx.run_pass(input.clone(), |ctx| {
+                areas(ctx);
+                covered = Some(tooltip_covers(ctx, picture));
+            });
+            output.textures_delta.clear();
+        }
+        covered.unwrap_or(false)
+    }
+
+    #[test]
+    fn a_tooltip_over_the_picture_hides_the_native_view() {
+        let picture = Rect::from_min_size(pos2(100.0, 100.0), vec2(300.0, 200.0));
+        // A tooltip over the picture: the video steps aside so the text is readable.
+        assert!(covered_by(
+            |ctx| {
+                egui::Area::new(egui::Id::unique("test tooltip"))
+                    .order(egui::Order::Tooltip)
+                    .fixed_pos(pos2(120.0, 120.0))
+                    .show(ctx, |ui| {
+                        ui.set_min_size(vec2(80.0, 30.0));
+                        ui.label("tip");
+                    });
+            },
+            picture
+        ));
+        // Anywhere else: the video stays.
+        assert!(!covered_by(
+            |ctx| {
+                egui::Area::new(egui::Id::unique("elsewhere tooltip"))
+                    .order(egui::Order::Tooltip)
+                    .fixed_pos(pos2(500.0, 400.0))
+                    .show(ctx, |ui| {
+                        ui.set_min_size(vec2(80.0, 30.0));
+                        ui.label("tip");
+                    });
+            },
+            picture
+        ));
+        // A window over the picture is not a tooltip; `video_covered` handles those.
+        assert!(!covered_by(
+            |ctx| {
+                egui::Area::new(egui::Id::unique("a window"))
+                    .order(egui::Order::Middle)
+                    .fixed_pos(pos2(120.0, 120.0))
+                    .show(ctx, |ui| {
+                        ui.set_min_size(vec2(80.0, 30.0));
+                        ui.label("window");
+                    });
+            },
+            picture
+        ));
     }
 
     #[test]
