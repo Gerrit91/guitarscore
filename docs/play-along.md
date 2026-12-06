@@ -179,8 +179,10 @@ window and unlink actions. The strip's **Coupled** toggle (the link icon) keeps 
 together; turn it off (**Decoupled**, Sync mode) to search the audio:
 
 - The audio has its own cursor. The arrow keys (Shift for 5 s, otherwise 1 s) and a click on
-  the waveform seek it; Play/Pause and Stop start and stop the recording. The score does not
-  play and its cursor does not follow. The recording is what is heard. The audio cursor
+  the waveform seek it; Play/Pause and Stop start and stop the recording. Top of score,
+  Previous bar, Next bar and End of score move it too: to the recording's start, a bar back
+  or on where the sync points place the bars, and its end. The score does not play and its
+  cursor does not follow. The recording is what is heard. The audio cursor
   follows **Return on Stop**: with it on, Stop (and Space while playing) returns to where
   playback started; off, it stays where the recording stopped and Space pauses. The cursor
   can then be nudged (1 s, Shift 5 s) and played again from there.

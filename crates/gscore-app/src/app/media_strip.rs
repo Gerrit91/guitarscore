@@ -324,6 +324,83 @@ impl GuitarScoreApp {
         }
     }
 
+    /// Seeks the audio cursor to the recording's start (Sync mode's Top of score).
+    pub(super) fn seek_audio_start(&mut self) {
+        self.seek_audio(0);
+    }
+
+    /// Seeks the audio cursor to the recording's end (Sync mode's End of the score).
+    pub(super) fn seek_audio_end(&mut self) {
+        let Some(recording) = self.loaded_recording() else {
+            return;
+        };
+        let end = i64::try_from(recording.duration_micros()).unwrap_or(i64::MAX);
+        self.seek_audio(end);
+    }
+
+    /// Moves the audio cursor one played bar of the score back (`step < 0`) or on, as the
+    /// sync points place the bars in the recording (Sync mode's Previous and Next bar).
+    /// Before the first bar it goes to the recording's start; past the last, to its end.
+    pub(super) fn seek_audio_bars(&mut self, step: i32) {
+        let Some(sequence) = self.strip_sequence() else {
+            return;
+        };
+        let Some(state) = self
+            .tabs
+            .get(self.active)
+            .and_then(|tab| MediaState::of_song(tab.document.song()))
+        else {
+            return;
+        };
+        let Some(first) = sequence.measures.first() else {
+            return;
+        };
+        let lead = state.lead() as i64;
+        let now = self.sync_audio_now(&sequence, &state);
+        // The recording's time expressed on the piece's clock (the score's bars where the
+        // sync points put them).
+        let piece = now.saturating_add(lead);
+        let to_media = |tick: u64| (sequence.tempo.micros_at(tick) as i64).saturating_sub(lead);
+        let first_start = sequence.tempo.micros_at(first.start) as i64;
+        // The bar playing at `piece`; `measures.len()` when it lies past the last bar.
+        let here = sequence
+            .measures
+            .iter()
+            .position(|span| (sequence.tempo.micros_at(span.end) as i64) > piece)
+            .unwrap_or(sequence.measures.len());
+        let target = if step < 0 {
+            if here == 0 {
+                // Before the first bar (a lead-in) the start is the recording's; inside
+                // it, the bar's own start.
+                Some(if piece < first_start {
+                    0
+                } else {
+                    to_media(first.start)
+                })
+            } else {
+                sequence
+                    .measures
+                    .get(here.saturating_sub(1))
+                    .map(|span| to_media(span.start))
+            }
+        } else if here == 0 && piece < first_start {
+            Some(to_media(first.start))
+        } else {
+            sequence
+                .measures
+                .get(here.saturating_add(1))
+                .map(|span| to_media(span.start))
+                .or_else(|| {
+                    self.loaded_recording().map(|recording| {
+                        i64::try_from(recording.duration_micros()).unwrap_or(i64::MAX)
+                    })
+                })
+        };
+        if let Some(target) = target {
+            self.seek_audio(target);
+        }
+    }
+
     /// Seeks the audio cursor (sync mode), without moving the score cursor.
     fn seek_audio(&mut self, micros: i64) {
         let Some(sequence) = self.strip_sequence() else {

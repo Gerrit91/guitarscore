@@ -295,6 +295,36 @@ impl GuitarScoreApp {
             ctx.request_repaint();
             return;
         }
+        // In Sync mode the audio takes over the transport's navigation: the bar keys and
+        // the top and end of the score move the audio cursor, while the score stays where
+        // the user left it (as with a click on the waveform).
+        if let Action::Plain(id) = action
+            && self.sync_mode_active()
+        {
+            let moved = match id {
+                ActionId::PreviousMeasure => {
+                    self.seek_audio_bars(-1);
+                    true
+                }
+                ActionId::NextMeasure => {
+                    self.seek_audio_bars(1);
+                    true
+                }
+                ActionId::CursorHome => {
+                    self.seek_audio_start();
+                    true
+                }
+                ActionId::CursorEnd => {
+                    self.seek_audio_end();
+                    true
+                }
+                _ => false,
+            };
+            if moved {
+                ctx.request_repaint();
+                return;
+            }
+        }
         // View actions do not touch the song, so they work without an open document.
         if let Action::Plain(id) = action {
             match id {
@@ -1062,8 +1092,13 @@ impl GuitarScoreApp {
         self.move_play_origin_to_cursor();
     }
 
-    /// Moves to the previous bar (and seeks there while playing or paused).
+    /// Moves to the previous bar (and seeks there while playing or paused). In Sync mode
+    /// it moves the audio cursor a bar back; the score stays where it is.
     pub fn previous_bar(&mut self) {
+        if self.sync_mode_active() {
+            self.seek_audio_bars(-1);
+            return;
+        }
         let Some(document) = self.tabs.get(self.active).map(|tab| &tab.document) else {
             return;
         };
@@ -1071,8 +1106,13 @@ impl GuitarScoreApp {
         self.goto_measure(measure, false);
     }
 
-    /// Moves to the next bar (and seeks there while playing or paused).
+    /// Moves to the next bar (and seeks there while playing or paused). In Sync mode it
+    /// moves the audio cursor a bar on; the score stays where it is.
     pub fn next_bar(&mut self) {
+        if self.sync_mode_active() {
+            self.seek_audio_bars(1);
+            return;
+        }
         let Some(document) = self.tabs.get(self.active).map(|tab| &tab.document) else {
             return;
         };
@@ -1080,13 +1120,23 @@ impl GuitarScoreApp {
         self.goto_measure(measure, false);
     }
 
-    /// Moves to the top of the score (and seeks there while playing or paused).
+    /// Moves to the top of the score (and seeks there while playing or paused). In Sync
+    /// mode it seeks the audio to the recording's start.
     pub fn go_to_start(&mut self) {
+        if self.sync_mode_active() {
+            self.seek_audio_start();
+            return;
+        }
         self.goto_measure(0, false);
     }
 
-    /// Moves to the end of the score (and seeks there while playing or paused).
+    /// Moves to the end of the score (and seeks there while playing or paused). In Sync
+    /// mode it seeks the audio to the recording's end.
     pub fn go_to_end(&mut self) {
+        if self.sync_mode_active() {
+            self.seek_audio_end();
+            return;
+        }
         let Some(document) = self.tabs.get(self.active).map(|tab| &tab.document) else {
             return;
         };

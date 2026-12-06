@@ -10151,3 +10151,15 @@ still finds it; `test_media_strip` 14 passed with the changed snapshot awaiting 
   intended 16:9 size and the smallest is exactly `MIN_SIZE` above the row.
 - The docked pane's picture likewise declines to zero height rather than pushing the row
   out of a short pane. Unit test: `the_picture_never_takes_the_room_of_the_controls`.
+
+## 2026-12-06 — Sync mode's transport navigates the audio
+
+- In Sync mode (Decoupled) the player's navigation now drives the audio cursor: Top of
+  score seeks the recording's start, End of the score its end, and Previous/Next bar (the
+  toolbar buttons and the measure keys) move one played bar back or on where the sync
+  points place the bars. Before the first bar Previous goes to the recording's start; past
+  the last, Next goes to its end. The score cursor stays where the user left it, as with a
+  click on the waveform (`seek_audio_bars` in `media_strip.rs`).
+- Seeks made while playing remain the place Return on Stop comes back to.
+- Test: `in_sync_mode_the_transport_moves_the_audio_not_the_score` (Top/End, two bars on, one
+  back, and the score cursor unchanged).

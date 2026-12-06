@@ -1596,3 +1596,60 @@ fn syncing_the_video_from_a_bar_uses_the_score_place() {
 
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// In Sync mode the transport's bar and start/end buttons move the audio cursor and leave
+/// the score cursor where it is.
+#[test]
+fn in_sync_mode_the_transport_moves_the_audio_not_the_score() {
+    let (mut harness, dir) = linked(false);
+    let cursor = harness.state().document().unwrap().editor().cursor();
+    harness.get_by_label("Coupled").click();
+    harness.run();
+    assert!(
+        harness.query_by_label_contains("Audio cursor").is_some(),
+        "the strip shows the audio cursor in Sync mode"
+    );
+
+    let audio_at = |harness: &Harness<'_, GuitarScoreApp>, time: &str| {
+        harness
+            .query_by_label_contains(&format!("Audio cursor {time} of"))
+            .is_some()
+    };
+    harness.state_mut().go_to_start();
+    harness.run();
+    assert!(
+        audio_at(&harness, "00:00"),
+        "Top of score seeks the audio to its start"
+    );
+
+    // The recording is 20 s; bar 1 is pinned at 0.5 s and bar 5 at 8.5 s, so the second
+    // bar starts two seconds in.
+    harness.state_mut().next_bar();
+    harness.state_mut().next_bar();
+    harness.run();
+    assert!(
+        audio_at(&harness, "00:02"),
+        "Next bar moves the audio one bar on"
+    );
+
+    harness.state_mut().previous_bar();
+    harness.run();
+    assert!(
+        audio_at(&harness, "00:00"),
+        "Previous bar moves the audio a bar back"
+    );
+
+    harness.state_mut().go_to_end();
+    harness.run();
+    assert!(
+        audio_at(&harness, "00:20"),
+        "End of the score seeks the audio to its end"
+    );
+
+    assert_eq!(
+        harness.state().document().unwrap().editor().cursor(),
+        cursor,
+        "the score cursor stays where the user left it"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
