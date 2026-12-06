@@ -207,8 +207,46 @@ fn a_linked_recording_shows_its_strip_and_clearing_unpins_it() {
 fn the_strip_matches_its_snapshot() {
     let _gpu = common::lock_gpu();
     let (mut harness, dir) = linked(true);
+    // A stable path in the strip: the unique test directory has the process id in it, which
+    // changed the file name and its dark label in every run. Copy the recording to a fixed
+    // place and point the song at it (the waveform is the same).
+    let stable = std::env::temp_dir().join("gscore-media-strip-snapshot");
+    std::fs::create_dir_all(&stable).unwrap();
+    let wav = stable.join("take.wav");
+    std::fs::copy(dir.join("take.wav"), &wav).unwrap();
+    let current = harness
+        .state()
+        .document()
+        .unwrap()
+        .song()
+        .media_state()
+        .unwrap()
+        .to_owned();
+    let mut state: serde_json::Value = serde_json::from_str(&current).unwrap();
+    state["source"] = serde_json::json!({
+        "kind": "local",
+        "path": wav.to_string_lossy(),
+        "name": "take.wav",
+    });
+    harness
+        .state_mut()
+        .document_mut()
+        .unwrap()
+        .editor_mut()
+        .execute_command(Command::SetSongMedia {
+            state: Some(state.to_string()),
+        })
+        .unwrap();
+    harness.run_steps(4);
+    // The test host has no audio output, so opening the recording leaves a notification
+    // ("just now" becomes "1 minute ago"): close it, or the snapshot would drift.
+    if harness.query_by_label("Close Notifications").is_some() {
+        harness.get_by_label("Close Notifications").click();
+        harness.run();
+    }
     harness.snapshot("media_strip");
     let _ = std::fs::remove_dir_all(dir);
+    let _ = std::fs::remove_dir_all(stable);
 }
 
 #[test]
