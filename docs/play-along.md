@@ -206,9 +206,11 @@ Corrections, after alphaTab's sync editor:
 Every change is a `SetSongMedia` command: it can be undone and is saved with the song.
 
 The markers show who set them: hand-set points are red, automatic ones blue (dimmed when
-they no longer fit the score). Both kinds drag; a hand-set marker pushes the automatic
-markers it crosses along by the same amount and stops rather than cross another hand-set
-point. No other action moves a hand-set marker: the marker keys keep an automatic marker
+they no longer fit the score). Both kinds drag; grabbing a flag labels it without the marker
+jumping (the line keeps the pointer's grab offset). A hand-set marker pushes the automatic
+markers after it along, keeping their spacing, and stops rather than cross another hand-set
+point; so it can pass the automatic points around it even when there is one at every bar. No
+other action moves a hand-set marker: the marker keys keep an automatic marker
 between its neighbours (only dragging pushes), and a new pin that would cross one is
 refused. After a hand-set point changes or is created, Sync Automatically's icon turns
 yellow: a new automatic sync can now realign the automatic markers around the ones placed by

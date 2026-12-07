@@ -10299,3 +10299,15 @@ still finds it; `test_media_strip` 14 passed with the changed snapshot awaiting 
 - Tests: `test_media_strip` 51 (both-media mute brings the score back; Master mute/solo),
   `test_app` 125, `test_track_panel` 52, media unit tests 26; media snapshots regenerated and
   looked at (track rows now dim like muted rows).
+
+## 2026-12-07 — Hand-set sync markers drag past automatic points
+
+- A hand-set marker could be refused entirely by `move_point` when the automatic point it
+  pushed would overtake the next automatic point: with an automatic sync at every bar the
+  marker looked stuck. It now drags the whole automatic tail after it (or before it, to the
+  left) along, keeping their spacing, and stops only at the next hand-set point.
+- Grabbing a marker by its flag label no longer jumps the line to the pointer: the drag keeps
+  the grab offset, so the flag's number can be dragged directly.
+- Tests: `test_media_strip` 53 (a hand marker past two automatic points; a flag-label drag),
+  `move_point`'s unit test covers the dense tail and its stop at the next hand point; app
+  clippy clean.

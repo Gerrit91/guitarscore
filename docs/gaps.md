@@ -77,7 +77,9 @@ in AGENTS.md section 9.
   on its own, and **Sync Video Here** pins that frame at the score's bar without moving it
   (in the pane, and in the waveform's right-click menu). The pane docks at the right of the
   grid panel; the strip is audio-only and its show/hide eye is in the grid header. Since
-  2026-12-07 a hand-set marker drags like an automatic one; the Add sync point icon opens a
+  2026-12-07 a hand-set marker drags like an automatic one (the automatic points after it
+  follow, keeping their spacing, so a dense automatic sync no longer blocks the drag); the
+  Add sync point icon opens a
   dialogue (bar, beat, time) in both modes; a pin moves only the automatic points it would
   cross (hand points are never moved, and a crossing pin is refused); a recording's path
   can be stored relative to the song; a manual Sync Automatically is quiet (only the first
