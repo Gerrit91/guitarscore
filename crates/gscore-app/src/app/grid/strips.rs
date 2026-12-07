@@ -10,8 +10,9 @@ use crate::chain_settings::DrumPart;
 use crate::settings::{ChorusBus, CompressorBus, ReverbBus};
 
 use super::mixer::{self, FLOOR_DB, TRACK_UNITY, db_value};
-use super::rows::TrackRow;
+use super::rows::{MediaKind, TrackRow, level_to_value};
 use super::{GridAction, GridView, ROW_HEIGHT};
+use crate::app::media::{Level, MediaState};
 use crate::app::sound_chain::DraggedBlock;
 use crate::app::{icons, instrument, style};
 
@@ -91,6 +92,7 @@ impl MixerState {
 #[allow(clippy::too_many_arguments)]
 pub(super) fn strips(
     ui: &mut egui::Ui,
+    media: Option<&MediaState>,
     rows: &[TrackRow],
     master: MasterMix,
     buses: Buses,
@@ -160,6 +162,34 @@ pub(super) fn strips(
                     actions,
                 );
                 chorus_strip(ui, buses.chorus, readings.chorus, height, state, actions);
+                // The media's strips come before the master, as their rows do.
+                if let Some(media) = media {
+                    let heard = media.heard();
+                    if media.source.is_some() {
+                        media_strip(
+                            ui,
+                            media,
+                            MediaKind::Audio,
+                            media.recording,
+                            heard.recording,
+                            height,
+                            state,
+                            actions,
+                        );
+                    }
+                    if media.video.is_some() {
+                        media_strip(
+                            ui,
+                            media,
+                            MediaKind::Video,
+                            media.video_level,
+                            heard.video,
+                            height,
+                            state,
+                            actions,
+                        );
+                    }
+                }
                 master_strip(
                     ui,
                     master,
@@ -340,6 +370,153 @@ fn track_strip(
             state.toggle_parts(index);
         }
     }
+}
+
+/// A media source's strip (Audio or Video): the same fader, decibel field and mute/solo as
+/// a track's, but its level is the song's media state, so its actions are `SetSongMedia`
+/// commands, not track commands.
+#[allow(clippy::too_many_arguments)]
+fn media_strip(
+    ui: &mut egui::Ui,
+    media: &MediaState,
+    kind: MediaKind,
+    level: Level,
+    audible: bool,
+    height: f32,
+    state: &mut MixerState,
+    actions: &mut Vec<GridAction>,
+) {
+    let id = kind.id();
+    let (rect, response) =
+        ui.allocate_exact_size(vec2(state.width(STRIP_WIDTH), height), Sense::hover());
+    ui.ctx().accesskit_node_builder(response.id, |node| {
+        node.set_label(format!("{} strip", kind.label()));
+        node.set_role(egui::Role::Group);
+    });
+    let visuals = ui.visuals().clone();
+    ui.painter().line_segment(
+        [rect.left_top(), rect.left_bottom()],
+        Stroke::new(1.0, visuals.weak_text_color().gamma_multiply(0.3)),
+    );
+    let inner = rect.shrink2(vec2(8.0, 6.0));
+    let (top, fader_area, bottom) = layout(inner);
+    let mut strip = ui.new_child(UiBuilder::new().max_rect(inner));
+    // No pan or sends: a media source runs straight into the master. The top row shows
+    // its icon instead.
+    let icon = Rect::from_center_size(top.center(), vec2(18.0, 18.0));
+    icons::paint(
+        strip.painter(),
+        icon,
+        visuals.weak_text_color(),
+        kind.icon(),
+    );
+    let volume = level_to_value(level.volume);
+    fader(
+        &mut strip,
+        fader_area,
+        id,
+        volume,
+        Reading::estimated(0.0, 64),
+        TRACK_UNITY,
+        &format!("{} volume", kind.label()),
+        |volume, merge| {
+            let mut next = media.clone();
+            match kind {
+                MediaKind::Audio => next.recording.volume = f32::from(volume) / 127.0,
+                MediaKind::Video => next.video_level.volume = f32::from(volume) / 127.0,
+            }
+            actions.push(GridAction::SetMedia {
+                state: next.to_json(),
+                merge,
+            });
+        },
+    );
+    let db_rect = Rect::from_min_size(
+        pos2(bottom.left(), bottom.top()),
+        vec2(bottom.width(), 16.0),
+    );
+    mixer::db_field(
+        &mut strip,
+        db_rect,
+        &mut state.editing_db,
+        id,
+        volume,
+        TRACK_UNITY,
+        false,
+        &format!("{} volume", kind.label()),
+        |volume| {
+            let mut next = media.clone();
+            match kind {
+                MediaKind::Audio => next.recording.volume = f32::from(volume) / 127.0,
+                MediaKind::Video => next.video_level.volume = f32::from(volume) / 127.0,
+            }
+            actions.push(GridAction::SetMedia {
+                state: next.to_json(),
+                merge: false,
+            });
+        },
+    );
+    let buttons = Rect::from_min_size(
+        pos2(bottom.left(), bottom.top() + 18.0),
+        vec2(bottom.width(), 20.0),
+    );
+    let (buttons, _stomp, _) = buttons_and_stomp(buttons, false);
+    let width = (buttons.width() - 4.0) / 2.0;
+    let mute_rect = Rect::from_min_size(buttons.min, vec2(width, buttons.height()));
+    let solo_rect = Rect::from_min_size(
+        pos2(buttons.left() + width + 4.0, buttons.top()),
+        vec2(width, buttons.height()),
+    );
+    let mute = strip
+        .put(mute_rect, style::mute_button(level.muted))
+        .on_hover_text(format!("Mute the {}", kind.label().to_lowercase()));
+    strip.ctx().accesskit_node_builder(mute.id, |node| {
+        node.set_label(format!("Mute {}", kind.label()));
+    });
+    if mute.clicked() {
+        let mut next = media.clone();
+        match kind {
+            MediaKind::Audio => next.recording.muted = !level.muted,
+            MediaKind::Video => next.video_level.muted = !level.muted,
+        }
+        actions.push(GridAction::SetMedia {
+            state: next.to_json(),
+            merge: false,
+        });
+    }
+    let solo = strip
+        .put(solo_rect, style::solo_button(level.soloed))
+        .on_hover_text(format!(
+            "Solo the {} (alone among the media sources)",
+            kind.label().to_lowercase()
+        ));
+    strip.ctx().accesskit_node_builder(solo.id, |node| {
+        node.set_label(format!("Solo {}", kind.label()));
+    });
+    if solo.clicked() {
+        let mut next = media.clone();
+        match kind {
+            MediaKind::Audio => next.recording.soloed = !level.soloed,
+            MediaKind::Video => next.video_level.soloed = !level.soloed,
+        }
+        actions.push(GridAction::SetMedia {
+            state: next.to_json(),
+            merge: false,
+        });
+    }
+    labels(
+        &mut strip,
+        bottom,
+        kind.label(),
+        match kind {
+            MediaKind::Audio => "Recording",
+            MediaKind::Video => "YouTube video",
+        },
+        Symbol::Icon(kind.icon()),
+        visuals.selection.bg_fill,
+        audible,
+        16.0,
+    );
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1796,6 +1973,8 @@ enum Symbol {
     Metronome,
     /// The master strip, the sum of every track: a short waveform.
     Waveform,
+    /// A media strip's own icon.
+    Icon(icons::Icon),
 }
 
 /// A short waveform filling `rect`: a few cycles that swell and fade.
@@ -1860,6 +2039,7 @@ fn labels(
         Symbol::Instrument(instrument) => instrument::paint(ui.painter(), icon, instrument, ink),
         Symbol::Metronome => icons::paint(ui.painter(), icon, ink, icons::Icon::Metronome),
         Symbol::Waveform => paint_waveform(ui.painter(), icon, ink),
+        Symbol::Icon(glyph) => icons::paint(ui.painter(), icon, ink, glyph),
     }
     let text_rect =
         Rect::from_min_max(pos2(icon.right() + 3.0, preset_rect.top()), preset_rect.max);

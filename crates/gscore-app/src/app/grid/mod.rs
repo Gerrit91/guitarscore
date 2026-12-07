@@ -11,6 +11,7 @@ use gscore_edit::Command;
 use gscore_model::TrackIndex;
 
 use super::GuitarScoreApp;
+use super::media::MediaState;
 use super::shape_editor::Outcome;
 use super::style;
 use crate::chain_settings::{BlockSetting, DrumPart};
@@ -44,6 +45,19 @@ pub(crate) fn height_for(tracks: usize) -> f32 {
     RULER_HEIGHT + (tracks as f32 + 1.0) * ROW_HEIGHT + PANEL_EXTRA
 }
 
+/// How many media rows the grid shows: one for the recording and one for a linked video,
+/// between the last track and the master.
+fn media_row_count(media: Option<&MediaState>) -> usize {
+    media.map_or(0, |media| {
+        usize::from(media.source.is_some()) + usize::from(media.video.is_some())
+    })
+}
+
+/// The rows above the master: the song's tracks and the media rows.
+fn row_count(rows: &[TrackRow], media: Option<&MediaState>) -> usize {
+    rows.len().saturating_add(media_row_count(media))
+}
+
 /// Default height of the mixer view, and the range it may be dragged to.
 pub(crate) const MIXER_HEIGHT: f32 = 390.0;
 pub(crate) const MIXER_MIN_HEIGHT: f32 = 240.0;
@@ -64,6 +78,9 @@ pub(super) const CELL_PADDING: f32 = 0.0;
 pub(super) enum GridAction {
     /// Run a track command; `merge` continues the previous undo step (one slider drag).
     Command { command: Command, merge: bool },
+    /// Write the song's media state (an audio or video row's level); one undo step per
+    /// drag.
+    SetMedia { state: String, merge: bool },
     /// Open the new-track popup, inserting before this track.
     NewTrack { at: usize },
     /// Switch between the measure grid and the mixer.
@@ -208,6 +225,7 @@ impl GuitarScoreApp {
             tab.grid_followed = Some(cursor_measure);
         }
         let rows = rows::track_rows(document, &shown);
+        let media = MediaState::of_song(document.song());
         let master = document.song().master_mix();
         let measure_count = document.song().measure_count();
         let playing = if sync_mode {
@@ -384,6 +402,7 @@ impl GuitarScoreApp {
         draw(
             ui,
             wave.as_ref(),
+            media.as_ref(),
             &rows,
             master,
             &grid,
@@ -465,6 +484,9 @@ impl GuitarScoreApp {
     pub(super) fn apply_grid_action(&mut self, action: GridAction) {
         match action {
             GridAction::Command { command, merge } => self.apply_command(command, merge),
+            GridAction::SetMedia { state, merge } => {
+                self.apply_command(Command::SetSongMedia { state: Some(state) }, merge)
+            }
             GridAction::CommandShowing { command, track } => {
                 let revision = self
                     .tabs
@@ -986,6 +1008,7 @@ impl GridView {
 fn draw(
     ui: &mut egui::Ui,
     wave: Option<&MasterWave>,
+    media: Option<&MediaState>,
     rows: &[TrackRow],
     master: gscore_model::MasterMix,
     grid: &GridData,
@@ -1004,6 +1027,7 @@ fn draw(
         bar::header(ui, rows, view, actions);
         strips::strips(
             ui,
+            media,
             rows,
             master,
             buses,
@@ -1037,6 +1061,7 @@ fn draw(
         body(
             ui,
             wave,
+            media,
             rows,
             master,
             grid,
@@ -1067,6 +1092,7 @@ fn draw(
 fn body(
     ui: &mut egui::Ui,
     wave: Option<&MasterWave>,
+    media: Option<&MediaState>,
     rows: &[TrackRow],
     master: gscore_model::MasterMix,
     grid: &GridData,
@@ -1091,7 +1117,7 @@ fn body(
             // The area takes the panel's sideways layout; the rows and the room below go down.
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
-                rows::body(ui, rows, master, view, levels, mixer_state, actions);
+                rows::body(ui, rows, media, master, view, levels, mixer_state, actions);
                 // Room for the matrix's horizontal bar, so both scroll down equally far.
                 if wide {
                     ui.add_space(bar);
@@ -1115,7 +1141,9 @@ fn body(
         .max_width(ui.available_width())
         .max_height(height)
         .auto_shrink([false, false])
-        .show(ui, |ui| matrix::matrix(ui, wave, rows, grid, view, actions));
+        .show(ui, |ui| {
+            matrix::matrix(ui, wave, media, rows, grid, view, actions)
+        });
     (scrolled.state.clamped_offset(), scrolled.inner_rect.width())
 }
 

@@ -2386,3 +2386,272 @@ fn the_strip_matches_its_snapshot_when_audio_is_off() {
     let _ = std::fs::remove_dir_all(dir);
     let _ = std::fs::remove_dir_all(stable);
 }
+
+/// The song's media state as the app saved it.
+fn media_json(harness: &Harness<'static, GuitarScoreApp>) -> serde_json::Value {
+    let media = harness
+        .state()
+        .document()
+        .unwrap()
+        .song()
+        .media_state()
+        .unwrap()
+        .to_owned();
+    serde_json::from_str(&media).unwrap()
+}
+
+/// A click on a media row (the Audio or Video row) is not a click on a song track: the
+/// shown track and the cursor stay where they were.
+#[test]
+fn a_click_on_a_media_row_never_shows_a_track() {
+    let (mut harness, dir) = linked(false);
+    {
+        let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+        editor
+            .execute_command(Command::DuplicateTrack {
+                track: gscore_model::TrackIndex::new(0),
+            })
+            .unwrap();
+    }
+    let fake = FakeVideo::new(5_000_000);
+    harness.state_mut().set_video_player(Some(Box::new(fake)));
+    link_video(&mut harness);
+    harness.state_mut().set_shown_track(0);
+    harness.run();
+    let before = harness.state().shown_track();
+    let cursor = harness
+        .state()
+        .document()
+        .unwrap()
+        .editor()
+        .cursor()
+        .track
+        .get();
+    for label in ["Mute Audio", "Mute Video"] {
+        let mute = harness.get_by_label(label).rect();
+        click(
+            &mut harness,
+            egui::pos2((mute.left() - 120.0).max(5.0), mute.center().y),
+            1,
+        );
+        assert_eq!(
+            harness.state().shown_track(),
+            before,
+            "clicking {label} showed another track"
+        );
+        assert_eq!(
+            harness
+                .state()
+                .document()
+                .unwrap()
+                .editor()
+                .cursor()
+                .track
+                .get(),
+            cursor,
+            "clicking {label} moved the cursor to another track"
+        );
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The media rows' mute and level are one `SetSongMedia` command each, so Undo puts the
+/// level back.
+#[test]
+fn the_media_rows_levels_are_undoable() {
+    let (mut harness, dir) = linked(false);
+    // Mute the recording from its grid row.
+    harness.get_by_label("Mute Audio").click();
+    harness.run();
+    assert_eq!(media_json(&harness)["mute"], true);
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    harness.run();
+    assert!(
+        media_json(&harness).get("mute").is_none(),
+        "the undo kept the recording muted: {}",
+        media_json(&harness)
+    );
+    // Type a level into the Audio row's decibel field, then undo it.
+    harness.get_by_label("Audio volume in decibels").click();
+    harness.run();
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    harness
+        .get_by_label("Audio volume in decibels")
+        .type_text("-6.0");
+    harness.key_press(egui::Key::Enter);
+    harness.run();
+    let lowered = media_json(&harness)["volume"].as_f64().unwrap();
+    assert!(lowered < 1.0, "the typed level did not apply: {lowered}");
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    harness.run();
+    let restored = media_json(&harness);
+    let volume = restored["volume"].as_f64().unwrap_or(1.0);
+    assert_eq!(
+        volume, 1.0,
+        "the undo did not restore the recording's level"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The recording and the video can both be heard, and each row's mute and level act on
+/// its own source.
+#[test]
+fn both_media_sources_can_sound_and_be_mixed_apart() {
+    let (mut harness, dir) = linked(false);
+    let fake = FakeVideo::new(5_000_000);
+    harness.state_mut().set_video_player(Some(Box::new(fake)));
+    link_video(&mut harness);
+    // Auto hears the video. Adding the recording makes the explicit both choice.
+    harness.get_by_label("Recording").click();
+    harness.run();
+    assert_eq!(media_json(&harness)["hear"], "recording_video");
+    // Muting one leaves the other's level alone; unmuting brings it back.
+    harness.get_by_label("Mute Video").click();
+    harness.run();
+    let muted = media_json(&harness);
+    assert_eq!(muted["hear"], "recording_video");
+    assert!(
+        muted["video_level"]["muted"].as_bool() == Some(true),
+        "{muted}"
+    );
+    assert!(muted.get("mute").is_none(), "the recording is not muted");
+    // The video's own volume field changes only the video.
+    harness.get_by_label("Video volume in decibels").click();
+    harness.run();
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    harness
+        .get_by_label("Video volume in decibels")
+        .type_text("-12.0");
+    harness.key_press(egui::Key::Enter);
+    harness.run();
+    let mixed = media_json(&harness);
+    assert_eq!(mixed["volume"].as_f64(), Some(1.0), "{mixed}");
+    let video = mixed["video_level"]["volume"].as_f64().unwrap();
+    assert!(video < 0.6, "the video's level did not lower: {video}");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// An app showing `file` with a linked recording and video, `tracks` tracks, at the given
+/// size, ready for a snapshot. The recording is a generated take, decoded.
+fn app_with_media(
+    file: PathBuf,
+    tracks: usize,
+    width: f32,
+    grid_height: Option<f32>,
+) -> (Harness<'static, GuitarScoreApp>, PathBuf) {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let dir = std::env::temp_dir().join(format!(
+        "gscore-media-rows-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let wav = dir.join("take.wav");
+    beats_wav(&wav);
+    let settings = gscore_app::Settings {
+        grid_height_chosen: grid_height,
+        grid_height_tracks: grid_height.map(|_| tracks),
+        ..gscore_app::Settings::default()
+    };
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(width, 900.0))
+        .with_max_steps(64)
+        .wgpu()
+        .build_eframe(move |cc| {
+            GuitarScoreApp::with_settings(
+                &cc.egui_ctx,
+                Some(file),
+                gscore_app::Keymap::default(),
+                None,
+                settings.clone(),
+                None,
+            )
+        });
+    let settle = |harness: &mut Harness<'static, GuitarScoreApp>| {
+        let started = Instant::now();
+        harness.run();
+        while harness.state().is_busy() {
+            assert!(started.elapsed() < Duration::from_secs(30), "timed out");
+            harness.step();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        harness.run();
+    };
+    settle(&mut harness);
+    if tracks > 1 {
+        let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+        while editor.song().track_count() < tracks {
+            editor
+                .execute_command(Command::DuplicateTrack {
+                    track: gscore_model::TrackIndex::new(0),
+                })
+                .unwrap();
+        }
+    }
+    let state = serde_json::json!({
+        "source": {"kind": "local", "path": wav.to_string_lossy(), "name": "take.wav"},
+        "video": {"video": "dQw4w9WgXcQ", "offset_micros": 1_500_000},
+        "points": [
+            {"measure": 0, "media_micros": 500_000},
+            {"measure": 4, "media_micros": 8_500_000},
+        ],
+    });
+    harness
+        .state_mut()
+        .document_mut()
+        .unwrap()
+        .editor_mut()
+        .execute_command(Command::SetSongMedia {
+            state: Some(state.to_string()),
+        })
+        .unwrap();
+    settle(&mut harness);
+    settle(&mut harness);
+    if harness.query_by_label("Close Notifications").is_some() {
+        harness.get_by_label("Close Notifications").click();
+        harness.run();
+    }
+    (harness, dir)
+}
+
+/// The media rows and strips with one track.
+#[test]
+fn the_media_rows_match_their_snapshot_with_one_track() {
+    let _gpu = common::lock_gpu();
+    let file =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../testdata/basic/note_lengths.gp");
+    let (mut harness, dir) = app_with_media(file, 1, 1900.0, Some(420.0));
+    harness.snapshot("media_rows_grid_one");
+    harness.get_by_label("Mixer view").click();
+    harness.run_steps(3);
+    harness.snapshot("media_rows_mixer_one");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The media rows and strips with many tracks.
+#[test]
+fn the_media_rows_match_their_snapshot_with_many_tracks() {
+    let _gpu = common::lock_gpu();
+    let file =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../testdata/basic/note_lengths.gp");
+    let (mut harness, dir) = app_with_media(file, 6, 2400.0, Some(420.0));
+    harness.snapshot("media_rows_grid_many");
+    harness.get_by_label("Mixer view").click();
+    harness.run_steps(3);
+    harness.snapshot("media_rows_mixer_many");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The media rows and strips with a drum kit.
+#[test]
+fn the_media_rows_match_their_snapshot_with_drums() {
+    let _gpu = common::lock_gpu();
+    let file =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../testdata/basic/multi_staff.gp");
+    let (mut harness, dir) = app_with_media(file, 6, 2400.0, Some(420.0));
+    harness.snapshot("media_rows_grid_drums");
+    harness.get_by_label("Mixer view").click();
+    harness.run_steps(3);
+    harness.snapshot("media_rows_mixer_drums");
+    let _ = std::fs::remove_dir_all(dir);
+}

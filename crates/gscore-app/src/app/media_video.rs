@@ -16,7 +16,7 @@ use gscore_edit::Command;
 
 use super::GuitarScoreApp;
 use super::icons::{self, Icon};
-use super::media::{AudioSource, Heard, MediaState, VideoLink, offset_for_pin};
+use super::media::{AudioSource, MediaState, VideoLink, offset_for_pin};
 use super::style;
 use super::tab::TabId;
 use super::video_player::{VideoPlayer, VideoStatus};
@@ -636,12 +636,9 @@ impl GuitarScoreApp {
             let current = self
                 .video
                 .key_volume
-                .unwrap_or_else(|| media.as_ref().map_or(1.0, |state| state.volume));
+                .unwrap_or_else(|| media.as_ref().map_or(1.0, |state| state.video_level.volume));
             let next = (current + 0.05 * volume as f32).clamp(0.0, 1.0);
             self.video.key_volume = Some(next);
-            if !media.as_ref().is_some_and(|state| state.muted) {
-                self.playback.set_media_gain(next);
-            }
         }
         let held = ctx.input(|input| {
             input.key_down(egui::Key::ArrowUp) || input.key_down(egui::Key::ArrowDown)
@@ -650,7 +647,7 @@ impl GuitarScoreApp {
             && let Some(volume) = self.video.key_volume.take()
             && let Some(mut state) = media
         {
-            state.volume = volume;
+            state.video_level.volume = volume;
             self.apply_command(
                 Command::SetSongMedia {
                     state: Some(state.to_json()),
@@ -818,7 +815,7 @@ impl GuitarScoreApp {
         let mut video_play = false;
         let mut pin_here = false;
         let mut dock_here = false;
-        let mut volume = self.video.key_volume.unwrap_or(state.volume) * 100.0;
+        let mut volume = self.video.key_volume.unwrap_or(state.video_level.volume) * 100.0;
         let mut volume_done = false;
         let score_playing = self.playback.state() == gscore_play::PlayState::Playing;
         let video_playing = self
@@ -848,7 +845,7 @@ impl GuitarScoreApp {
                         // Without the strip (a video-only song, or a hidden strip) the Video
                         // window still chooses what is heard.
                         bottom_up_row(ui, "audio", |ui| {
-                            let heard = state.heard();
+                            let chosen = state.chosen();
                             let mut choices = vec![
                                 (AudioSource::Video, "Hear the video"),
                                 (AudioSource::VideoSong, "Hear the video and the song"),
@@ -862,13 +859,21 @@ impl GuitarScoreApp {
                                 choices.insert(0, (AudioSource::Recording, "Hear the recording"));
                             }
                             for (source, label) in choices {
+                                let only = |recording: bool, video: bool, song: bool| {
+                                    chosen.recording == recording
+                                        && chosen.video == video
+                                        && chosen.song == song
+                                };
                                 let active = match source {
-                                    AudioSource::Recording => heard == Heard::Recording,
-                                    AudioSource::Both => heard == Heard::Both,
-                                    AudioSource::Video => heard == Heard::Video,
-                                    AudioSource::VideoSong => heard == Heard::VideoSong,
-                                    AudioSource::Song => heard == Heard::Song,
-                                    AudioSource::Auto | AudioSource::Silent => false,
+                                    AudioSource::Recording => only(true, false, false),
+                                    AudioSource::Both => only(true, false, true),
+                                    AudioSource::Video => only(false, true, false),
+                                    AudioSource::VideoSong => only(false, true, true),
+                                    AudioSource::Song => only(false, false, true),
+                                    AudioSource::Auto
+                                    | AudioSource::Silent
+                                    | AudioSource::RecordingVideo
+                                    | AudioSource::RecordingVideoSong => false,
                                 };
                                 if ui
                                     .selectable_label(active, label)
@@ -876,10 +881,9 @@ impl GuitarScoreApp {
                                     .clicked()
                                     && !active
                                 {
-                                    write = Some(MediaState {
-                                        hear: source,
-                                        ..state.clone()
-                                    });
+                                    let mut next = state.clone();
+                                    next.hear = source;
+                                    write = Some(next);
                                 }
                             }
                         });
@@ -992,16 +996,23 @@ impl GuitarScoreApp {
                             volume_done = true;
                         }
                         let mute = ui
-                            .add(style::mute_button(state.muted))
-                            .on_hover_text(if state.muted { "Unmute" } else { "Mute" });
+                            .add(style::mute_button(state.video_level.muted))
+                            .on_hover_text(if state.video_level.muted {
+                                "Unmute"
+                            } else {
+                                "Mute"
+                            });
                         ui.ctx().accesskit_node_builder(mute.id, |node| {
-                            node.set_label(if state.muted { "Unmute" } else { "Mute" });
+                            node.set_label(if state.video_level.muted {
+                                "Unmute"
+                            } else {
+                                "Mute"
+                            });
                         });
                         if mute.clicked() {
-                            write = Some(MediaState {
-                                muted: !state.muted,
-                                ..state.clone()
-                            });
+                            let mut next = state.clone();
+                            next.video_level.muted = !state.video_level.muted;
+                            write = Some(next);
                         }
                     });
                     // The picture takes the room the control rows leave (they are laid out
@@ -1057,9 +1068,8 @@ impl GuitarScoreApp {
             self.playback.set_media_gain(gain);
         }
         if volume_done {
-            self.recording.view.volume = Some(volume / 100.0);
             let mut state = write.take().unwrap_or_else(|| state.clone());
-            state.volume = volume / 100.0;
+            state.video_level.volume = volume / 100.0;
             write = Some(state);
         }
         if let Some(state) = write {
@@ -1368,7 +1378,7 @@ mod follow {
     use gscore_play::PlayState;
 
     use super::super::GuitarScoreApp;
-    use super::super::media::{Heard, MediaState, video_micros_at};
+    use super::super::media::{MediaState, video_micros_at};
     use super::super::video_player::VideoStatus;
 
     /// The coupling's memory between frames.
@@ -1457,17 +1467,19 @@ mod follow {
             // the song instead of silence.
             let video_ok = status.usable();
             let mut heard = state.heard();
-            if matches!(heard, Heard::Video | Heard::VideoSong) && !video_ok {
-                let with_song = heard == Heard::VideoSong;
-                heard = match (state.source.is_some(), with_song) {
-                    (true, true) => Heard::Both,
-                    (true, false) => Heard::Recording,
-                    (false, _) => Heard::Song,
-                };
+            if heard.video && !video_ok {
+                heard.video = false;
+                if !heard.recording && !heard.song {
+                    if state.source.is_some() {
+                        heard.recording = true;
+                    } else {
+                        heard.song = true;
+                    }
+                }
             }
             self.playback.set_heard(heard);
-            let level = self.video.key_volume.unwrap_or(state.volume);
-            let volume = if matches!(heard, Heard::Video | Heard::VideoSong) && !state.muted {
+            let level = self.video.key_volume.unwrap_or(state.video_level.volume);
+            let volume = if heard.video {
                 f64::from(level) * 100.0
             } else {
                 0.0
