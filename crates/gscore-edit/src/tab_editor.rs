@@ -339,6 +339,8 @@ impl TabEditor {
             ActionId::CursorDownString => Ok(moved(self.cursor.down(song))),
             ActionId::PreviousMeasure => Ok(moved(self.cursor.to_measure(song, false))),
             ActionId::NextMeasure => Ok(moved(self.cursor.to_measure(song, true))),
+            ActionId::PreviousSection => Ok(moved(self.cursor.to_section(song, false))),
+            ActionId::NextSection => Ok(moved(self.cursor.to_section(song, true))),
             ActionId::CursorHome => Ok(moved(self.cursor.start_of_track(song))),
             ActionId::CursorEnd => Ok(moved(self.cursor.end_of_track(song))),
             ActionId::CursorMeasureStart => Ok(moved(self.cursor.start_of_measure(song))),
@@ -431,14 +433,23 @@ impl TabEditor {
             | ActionId::ScrollPageDown
             | ActionId::ToggleFullscreen
             | ActionId::ToggleMixer
+            | ActionId::ToggleDesignMode
+            | ActionId::AddTrack
             | ActionId::TogglePracticeView
             | ActionId::ToggleMultitrack
             | ActionId::ShowHistory
             | ActionId::NewSong
             | ActionId::OpenFile
             | ActionId::SaveAs
+            | ActionId::SaveAll
             | ActionId::OpenSettings
             | ActionId::CloseTab
+            | ActionId::CloseAll
+            | ActionId::NextTab
+            | ActionId::PreviousTab
+            | ActionId::PreviousTrack
+            | ActionId::NextTrack
+            | ActionId::PlayFromStart
             | ActionId::Quit => Ok(Outcome::Nothing),
             ActionId::ToggleStepEntry => Ok(self.set_step_entry(!self.step_entry)),
             // Step entry's own actions, outside step entry.
@@ -473,6 +484,9 @@ impl TabEditor {
             | ActionId::TieBeat
             | ActionId::EditBeatText
             | ActionId::EditSection
+            | ActionId::KeySignature
+            | ActionId::TimeSignature
+            | ActionId::Fermata
             | ActionId::EditLyrics
             | ActionId::EditChordDiagram
             | ActionId::EditLeftFinger

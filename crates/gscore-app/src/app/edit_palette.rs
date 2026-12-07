@@ -561,6 +561,14 @@ impl GuitarScoreApp {
             state
                 .staff
                 .open_dialog(edit_staff::Dialog::Section, &snapshot);
+        } else if action == ActionId::KeySignature {
+            state.staff.open_dialog(edit_staff::Dialog::Key, &snapshot);
+        } else if action == ActionId::TimeSignature {
+            state.staff.open_dialog(edit_staff::Dialog::Time, &snapshot);
+        } else if action == ActionId::Fermata {
+            state
+                .staff
+                .open_dialog(edit_staff::Dialog::Fermata, &snapshot);
         } else if action == ActionId::EditLyrics {
             state.effects.open_lyrics(&snapshot);
         } else if action == ActionId::EditChordDiagram {

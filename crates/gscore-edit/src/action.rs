@@ -23,6 +23,15 @@ pub enum ActionId {
     PreviousMeasure,
     /// Move to the first beat of the next measure.
     NextMeasure,
+    /// Move to the first bar of the previous section (the current section's start when the
+    /// cursor is inside one). Guitar Pro's Previous Section.
+    PreviousSection,
+    /// Move to the first bar of the next section. Guitar Pro's Next Section.
+    NextSection,
+    /// Show the previous track of the song, at the same time in the bar.
+    PreviousTrack,
+    /// Show the next track of the song, at the same time in the bar.
+    NextTrack,
     /// Move to the first beat of the track (the start of the song).
     CursorHome,
     /// Move to the last beat of the track's last measure (its start when it is empty).
@@ -73,10 +82,20 @@ pub enum ActionId {
     Redo,
     /// Start or pause playback.
     PlayPause,
+    /// Play from the song's first beat, wherever the cursor or a selection is.
+    PlayFromStart,
     /// Stop playback.
     Stop,
     /// Save the file.
     Save,
+    /// Save every tab with unsaved changes, one at a time.
+    SaveAll,
+    /// Close every tab, asking about unsaved changes.
+    CloseAll,
+    /// Show the next tab.
+    NextTab,
+    /// Show the previous tab.
+    PreviousTab,
     /// Extend the beat selection one beat to the left (the cursor moves with it).
     SelectLeft,
     /// Extend the beat selection one beat to the right (the cursor moves with it).
@@ -127,6 +146,12 @@ pub enum ActionId {
     /// Palette: name the section that starts at the cursor's bar (opens the section
     /// dialog; the title is blank when the bar starts none). Guitar Pro's Edit Section.
     EditSection,
+    /// Palette: the bar's key signature (opens the key dialog). Guitar Pro's Key signature.
+    KeySignature,
+    /// Palette: the bar's time signature (opens the time dialog). Guitar Pro's Time signature.
+    TimeSignature,
+    /// Palette: a fermata on the bar (opens the fermata dialog). Guitar Pro's Fermata.
+    Fermata,
     /// Palette: lyrics (opens the lyrics dialog).
     EditLyrics,
     /// Palette: chord diagram (opens the chord diagram dialog).
@@ -249,6 +274,10 @@ pub enum ActionId {
     ToggleFullscreen,
     /// Show the mixer in the bottom panel instead of the measure grid, and back.
     ToggleMixer,
+    /// Guitar Pro's design mode: dashed guides and drag handles over the page's layout.
+    ToggleDesignMode,
+    /// Add a track below the cursor's (opens the new track dialog).
+    AddTrack,
     /// Switch between the practice view (phones and tablets) and the full interface.
     TogglePracticeView,
     /// Scroll the score back by one view (up, or left in the horizontal views); the cursor
@@ -368,6 +397,9 @@ impl ActionId {
                 | ActionId::TieBeat
                 | ActionId::EditBeatText
                 | ActionId::EditSection
+                | ActionId::KeySignature
+                | ActionId::TimeSignature
+                | ActionId::Fermata
                 | ActionId::EditLyrics
                 | ActionId::EditChordDiagram
                 | ActionId::EditLeftFinger
@@ -459,6 +491,14 @@ pub const ACTIONS: &[ActionInfo] = &[
         "Previous measure",
     ),
     info(ActionId::NextMeasure, "next_measure", "Next measure"),
+    info(
+        ActionId::PreviousSection,
+        "previous_section",
+        "Previous section",
+    ),
+    info(ActionId::NextSection, "next_section", "Next section"),
+    info(ActionId::PreviousTrack, "previous_track", "Previous track"),
+    info(ActionId::NextTrack, "next_track", "Next track"),
     info(ActionId::CursorHome, "cursor_home", "Start of track"),
     info(ActionId::CursorEnd, "cursor_end", "End of track"),
     info(
@@ -503,8 +543,17 @@ pub const ACTIONS: &[ActionInfo] = &[
     info(ActionId::Undo, "undo", "Undo"),
     info(ActionId::Redo, "redo", "Redo"),
     info(ActionId::PlayPause, "play_pause", "Play/pause"),
+    info(
+        ActionId::PlayFromStart,
+        "play_from_start",
+        "Play from the beginning",
+    ),
     info(ActionId::Stop, "stop", "Stop"),
     info(ActionId::Save, "save", "Save"),
+    info(ActionId::SaveAll, "save_all", "Save all"),
+    info(ActionId::NextTab, "next_tab", "Next tab"),
+    info(ActionId::PreviousTab, "previous_tab", "Previous tab"),
+    info(ActionId::CloseAll, "close_all", "Close all tabs"),
     info(ActionId::SelectLeft, "select_left", "Extend selection left"),
     info(
         ActionId::SelectRight,
@@ -549,6 +598,9 @@ pub const ACTIONS: &[ActionInfo] = &[
     info(ActionId::TieBeat, "tie_beat", "Tie beat"),
     info(ActionId::EditBeatText, "edit_beat_text", "Beat text…"),
     info(ActionId::EditSection, "edit_section", "Section…"),
+    info(ActionId::KeySignature, "key_signature", "Key signature…"),
+    info(ActionId::TimeSignature, "time_signature", "Time signature…"),
+    info(ActionId::Fermata, "fermata", "Fermata…"),
     info(ActionId::EditLyrics, "edit_lyrics", "Lyrics…"),
     info(
         ActionId::EditChordDiagram,
@@ -760,6 +812,12 @@ pub const ACTIONS: &[ActionInfo] = &[
         "Full screen",
     ),
     info(ActionId::ToggleMixer, "toggle_mixer", "Mixer"),
+    info(
+        ActionId::ToggleDesignMode,
+        "toggle_design_mode",
+        "Design mode",
+    ),
+    info(ActionId::AddTrack, "add_track", "Add track…"),
     info(
         ActionId::TogglePracticeView,
         "toggle_practice_view",
@@ -998,6 +1056,6 @@ mod tests {
             );
         }
         assert_eq!(ActionId::from_id("no_such_action"), None);
-        assert_eq!(ACTIONS.len(), 145, "one entry per ActionId variant");
+        assert_eq!(ACTIONS.len(), 159, "one entry per ActionId variant");
     }
 }

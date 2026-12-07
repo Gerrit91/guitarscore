@@ -3816,14 +3816,22 @@ fn shortcuts_can_be_changed_and_reverted_from_the_editor() {
     harness.get_by_label("Filter shortcuts").type_text("Copy");
     harness.run();
     click_change_for_copy(&mut harness);
-    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::K);
+    // A free chord: Cmd+K is Key signature since the GP8 carry-over (2026-12-08).
+    harness.key_press_modifiers(
+        egui::Modifiers {
+            alt: true,
+            ctrl: true,
+            ..egui::Modifiers::NONE
+        },
+        egui::Key::K,
+    );
     harness.run();
     assert_eq!(
         harness
             .state()
             .keymap()
             .keys_for(gscore_edit::ActionId::Copy),
-        [gscore_edit::Chord::parse("Cmd+K").unwrap()]
+        [gscore_edit::Chord::parse("Cmd+Alt+K").unwrap()]
     );
 
     harness.get_by_label("Revert shortcut").click();

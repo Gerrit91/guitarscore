@@ -66,6 +66,11 @@ Cmd+Left = previous_measure
 Cmd+Right = next_measure
 Cmd+Shift+Left = select_home
 Cmd+Shift+Right = select_end
+# Guitar Pro's section and track navigation.
+Cmd+Alt+Left = previous_section
+Cmd+Alt+Right = next_section
+Cmd+Up = previous_track
+Cmd+Down = next_track
 
 0 = enter_fret
 1 = enter_fret
@@ -95,6 +100,8 @@ Shift+9 = enter_fret
 Insert = insert_beat
 # Guitar Pro's Edit Section: the title and colour of the section the bar starts.
 Shift+Insert = edit_section
+# Guitar Pro also has Ctrl+Shift+Insert, but ours is Paste Around (AGENTS.md section 7).
+Cmd+Alt+N = add_track
 Delete = delete
 Cmd+Insert = insert_measure
 Cmd+Delete = delete_measure
@@ -110,15 +117,30 @@ Cmd+Z = undo
 Cmd+Y = redo
 
 Space = play_pause
+Shift+Space = play_from_start
 Cmd+S = save
 Cmd+Shift+S = save_as
+Cmd+Alt+S = save_all
 Cmd+N = new_song
 Cmd+O = open_file
 Cmd+, = open_settings
 Cmd+W = close_tab
+Cmd+Shift+W = close_all
 Cmd+Q = quit
 Shift+H = show_history
 Shift+N = toggle_step_entry
+Cmd+Tab = next_tab
+Cmd+Shift+Tab = previous_tab
+
+# Guitar Pro's staff dialogs and design mode (step entry keeps F for a note name).
+Cmd+K = key_signature
+Cmd+T = time_signature
+F = fermata
+Cmd+Alt+D = toggle_design_mode
+
+# Guitar Pro's one semitone up and down.
+Alt+Shift+Up = transpose_up_semitone
+Alt+Shift+Down = transpose_down_semitone
 
 # Palette: note values, rest and tie, techniques.
 Cmd+1 = note_whole

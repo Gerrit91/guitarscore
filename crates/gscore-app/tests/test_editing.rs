@@ -1612,6 +1612,138 @@ fn shift_insert_opens_the_section_editor_on_the_cursors_bar() {
 }
 
 #[test]
+fn guitar_pros_staff_keys_open_their_dialogs_and_switch_tracks() {
+    let mut harness = app_with(&testdata("basic/multi_staff.gp"));
+    // Ctrl+K and Ctrl+T open the cursor bar's signature dialogs; F the fermata (free
+    // outside step entry, where it is a note name).
+    for (modifiers, key, close) in [
+        (Modifiers::COMMAND, Key::K, "Close Key signature"),
+        (Modifiers::COMMAND, Key::T, "Close Time signature"),
+        (Modifiers::NONE, Key::F, "Close Fermata"),
+    ] {
+        harness.key_press_modifiers(modifiers, key);
+        harness.run();
+        // The dialog is open (its title bar has the close button); closing it is quick.
+        harness.get_by_label(close).click();
+        harness.run();
+    }
+
+    // Ctrl+Alt+D toggles design mode.
+    let design = |harness: &Harness<'static, GuitarScoreApp>| harness.state().view().design_mode;
+    assert!(!design(&harness), "off to start with");
+    let design_keys = Modifiers {
+        alt: true,
+        ctrl: true,
+        ..Modifiers::NONE
+    };
+    harness.key_press_modifiers(design_keys, Key::D);
+    harness.run();
+    assert!(design(&harness));
+    harness.key_press_modifiers(design_keys, Key::D);
+    harness.run();
+    assert!(!design(&harness));
+
+    // Ctrl+Down and Ctrl+Up show the next and previous track at the same bar.
+    let track = |harness: &Harness<'static, GuitarScoreApp>| {
+        harness
+            .state()
+            .document()
+            .unwrap()
+            .editor()
+            .cursor()
+            .track
+            .get()
+    };
+    let start = track(&harness);
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::ArrowDown);
+    harness.run();
+    assert_eq!(track(&harness), start + 1);
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::ArrowUp);
+    harness.run();
+    assert_eq!(track(&harness), start);
+}
+
+#[test]
+fn guitar_pros_keys_save_and_close_every_tab() {
+    let (dir, file) = scratch_copy("note_lengths.gp", "gp-tab-keys");
+    let other = dir.join("steel_guitar_dadgad.gp");
+    std::fs::copy(testdata("basic/steel_guitar_dadgad.gp"), &other).unwrap();
+    let mut harness = app_with(&file);
+    let ctx = harness.ctx.clone();
+    harness.state_mut().open(other.clone(), &ctx);
+    settle(&mut harness);
+    assert_eq!(harness.state().tab_count(), 2);
+    assert_eq!(harness.state().active_tab(), Some(1));
+
+    // Ctrl+Tab wraps to the other tab; Ctrl+Shift+Tab comes back.
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::Tab);
+    harness.run();
+    assert_eq!(harness.state().active_tab(), Some(0));
+    harness.key_press_modifiers(
+        Modifiers {
+            ctrl: true,
+            shift: true,
+            ..Modifiers::NONE
+        },
+        Key::Tab,
+    );
+    harness.run();
+    assert_eq!(harness.state().active_tab(), Some(1));
+
+    // Shift+Space puts the cursor at the song's beginning (then plays, or tells why not).
+    {
+        let document = harness.state_mut().document_mut().unwrap();
+        let mut cursor = document.editor().cursor();
+        cursor.measure = MeasureIndex::new(3);
+        cursor.beat = BeatIndex::new(0);
+        document.editor_mut().set_cursor(cursor);
+    }
+    harness.key_press_modifiers(Modifiers::SHIFT, Key::Space);
+    harness.run();
+    assert_eq!(
+        harness
+            .state()
+            .document()
+            .unwrap()
+            .editor()
+            .cursor()
+            .measure,
+        MeasureIndex::new(0)
+    );
+
+    // Ctrl+Alt+N opens the new-track dialog.
+    let alt_ctrl = Modifiers {
+        alt: true,
+        ctrl: true,
+        ..Modifiers::NONE
+    };
+    harness.key_press_modifiers(alt_ctrl, Key::N);
+    harness.run();
+    harness.get_by_label("Close New track").click();
+    harness.run();
+
+    // Ctrl+Alt+S saves both tabs; Ctrl+Shift+W then closes them all.
+    type_char(&mut harness, "3", Modifiers::NONE);
+    harness.key_press_modifiers(alt_ctrl, Key::S);
+    settle(&mut harness);
+    assert!(
+        !harness.state().tab_document(1).unwrap().is_dirty(),
+        "saved"
+    );
+    harness.key_press_modifiers(
+        Modifiers {
+            ctrl: true,
+            shift: true,
+            ..Modifiers::NONE
+        },
+        Key::W,
+    );
+    settle(&mut harness);
+    assert_eq!(harness.state().tab_count(), 0, "an empty workspace");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn f3_and_the_view_menu_switch_between_the_song_grid_and_the_mixer() {
     let mut harness = app_with(&testdata("basic/steel_guitar_dadgad.gp"));
     assert!(!harness.state().view().grid_mixer, "the measure grid first");

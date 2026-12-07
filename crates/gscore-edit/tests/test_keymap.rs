@@ -72,6 +72,29 @@ fn the_built_in_keymap_has_the_default_keys() {
     assert_eq!(bound("G"), plain(ActionId::ToggleGhostNote));
     assert_eq!(bound("Shift+G"), plain(ActionId::GraceNote));
     assert_eq!(keymap.keys_for(ActionId::Undo), [chord("Cmd+Z")]);
+    // Guitar Pro's shortcuts (2026-12-08): the staff dialogs, section and track
+    // navigation, the transport, the tabs and the page.
+    assert_eq!(bound("Cmd+K"), plain(ActionId::KeySignature));
+    assert_eq!(bound("Cmd+T"), plain(ActionId::TimeSignature));
+    assert_eq!(bound("F"), plain(ActionId::Fermata));
+    assert_eq!(bound("Cmd+Alt+Left"), plain(ActionId::PreviousSection));
+    assert_eq!(bound("Cmd+Alt+Right"), plain(ActionId::NextSection));
+    assert_eq!(bound("Cmd+Up"), plain(ActionId::PreviousTrack));
+    assert_eq!(bound("Cmd+Down"), plain(ActionId::NextTrack));
+    assert_eq!(bound("Cmd+Tab"), plain(ActionId::NextTab));
+    assert_eq!(bound("Cmd+Shift+Tab"), plain(ActionId::PreviousTab));
+    assert_eq!(bound("Shift+Space"), plain(ActionId::PlayFromStart));
+    assert_eq!(bound("Alt+Shift+Up"), plain(ActionId::TransposeUpSemitone));
+    assert_eq!(
+        bound("Alt+Shift+Down"),
+        plain(ActionId::TransposeDownSemitone)
+    );
+    assert_eq!(bound("Cmd+Alt+D"), plain(ActionId::ToggleDesignMode));
+    // Guitar Pro's Add Track is Ctrl+Shift+Insert, which is our Paste Around (AGENTS.md
+    // section 7); its other chord is Alt+Cmd+N.
+    assert_eq!(bound("Cmd+Alt+N"), plain(ActionId::AddTrack));
+    assert_eq!(bound("Cmd+Alt+S"), plain(ActionId::SaveAll));
+    assert_eq!(bound("Cmd+Shift+W"), plain(ActionId::CloseAll));
 }
 
 #[test]
