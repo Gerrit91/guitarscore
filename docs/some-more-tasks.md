@@ -745,32 +745,36 @@ Do not batch unrelated items into one branch. Suggested branches: `fix-recovery-
 
 ---
 
-## 7. GP8 shortcut carry-over — the list, for approval
+## 7. GP8 shortcut carry-over — bound 2026-12-08
 
 Source: Guitar Pro's official "GP8 — List of keyboard shortcuts"
-(`support.guitar-pro.com/hc/en-us/articles/360001646978`, read 2026-12-08), checked against
-our `DEFAULT_KEYMAP` (`crates/gscore-edit/src/keymap.rs`). **Bound so far: `Shift+Insert` =
-Edit Section** (2026-12-08, B13). Everything else is a proposal; nothing more is bound until
-you choose. Every chord below is free in that context (step entry has its own context).
+(`support.guitar-pro.com/hc/en-us/articles/360001646978`, read 2026-12-08). The maintainer
+approved the list below on 2026-12-08; every chord is free in its context (step entry has a
+context of its own, where `F` and `Cmd+Up`/`Cmd+Down` mean other things). Existing users'
+overrides are unaffected.
 
-### 7.1 Proposed — free keys, small work
+### 7.1 Bound
 
-| # | Action | GP8 key | Our state |
-|---|---|---|---|
-| 1 | Key signature… | `Ctrl+K` | Free; opens the existing dialog on the cursor's bar, as `Shift+Insert` does for sections |
-| 2 | Time signature… | `Ctrl+T` | Free; same |
-| 3 | Fermata… | `F` | Free outside step entry (there `F` is a note name) |
-| 4 | Previous / next section | `Ctrl+Alt+Left` / `Ctrl+Alt+Right` | Free; puts the cursor on the previous/next section's first bar |
-| 5 | Previous / next track | `Ctrl+Up` / `Ctrl+Down` | Free outside step entry (there `Cmd+Up`/`Cmd+Down` are octave up/down) |
-| 6 | Next / previous tab | `Ctrl+Tab` / `Ctrl+Shift+Tab` | Free; a browser reserves both, so it is desktop-only in practice |
-| 7 | Play from the beginning | `Shift+Space` (GP also `Ctrl+Space`) | Free; stop and play from the song's start |
-| 8 | Fade out | `Shift+.` | Free; pairs with fade in, already on `<` (`IntlBackslash`) |
-| 9 | Note a semitone up / down | `Alt+Shift+Up` / `Alt+Shift+Down` | The actions exist and are unbound (GP's "One semitone up/down") |
-| 10 | Arpeggio down / up | `Ctrl+Shift+D` / `Ctrl+Shift+U` | The palette actions exist and are unbound |
-| 11 | Design mode | `Ctrl+Alt+D` | Free; our design mode is a view toggle today |
-| 12 | Add track… | `Ctrl+Shift+Insert` | Free; inserts below the cursor's track, as the menu's "Add track below…" (Windows: check egui does not read it as Copy) |
-| 13 | Save All | (none in GP8) | Free; the menu and tab menu entries exist (B4) |
-| 14 | Close all tabs | `Ctrl+Shift+W` | Free; a browser reserves it |
+| Action | Key | Note |
+|---|---|---|
+| Edit Section… | `Shift+Insert` | Bound 2026-12-08 with B13; creates or edits the bar's section |
+| Key signature… | `Ctrl+K` | The cursor bar's dialog |
+| Time signature… | `Ctrl+T` | The cursor bar's dialog |
+| Fermata… | `F` | Outside step entry, where `F` is a note name |
+| Previous / next section | `Ctrl+Alt+Left` / `Ctrl+Alt+Right` | To the previous/next section's first bar; backwards from inside a section, to its own start first |
+| Previous / next track | `Ctrl+Up` / `Ctrl+Down` | Among the tracks on screen, else in the song's order, at the same bar |
+| Next / previous tab | `Ctrl+Tab` / `Ctrl+Shift+Tab` | Wraps around |
+| Play from the beginning | `Shift+Space` | Stops, puts the cursor at the start, plays; a browser reserves `Ctrl+Space` |
+| Note a semitone up / down | `Alt+Shift+Up` / `Alt+Shift+Down` | Guitar Pro's "One semitone up/down" |
+| Design mode | `Ctrl+Alt+D` | The palette's Design tile toggles it too |
+| Add track… | `Ctrl+Alt+N` | Guitar Pro's other chord for Add Track: its `Ctrl+Shift+Insert` is our Paste Around (AGENTS.md section 7) |
+| Save All | `Ctrl+Alt+S` | No GP8 key; saves the changed tabs one at a time |
+| Close all tabs | `Ctrl+Shift+W` | Asks about unsaved changes |
+
+Known platform caveat: many Linux desktops keep `Ctrl+Alt+arrows` for switching workspaces and
+`Ctrl+Alt+D` for showing the desktop, so those three may not reach the app there; the same
+commands are in the menus. A browser reserves `Ctrl+K`, `Ctrl+T`, `Ctrl+Tab`, `Ctrl+Shift+W`
+and `Ctrl+Space`, so those are desktop-first (the tab menu and the toolbar do the same).
 
 ### 7.2 Not now — no feature to bind yet
 

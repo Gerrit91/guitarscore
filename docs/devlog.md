@@ -10391,3 +10391,28 @@ still finds it; `test_media_strip` 14 passed with the changed snapshot awaiting 
 - Tests: `shift_insert_opens_the_section_editor_on_the_cursors_bar` (bar 2, not the first;
   creates, then edits the same section), the keymap's `Shift+Insert` binding, `test_editing`
   59, `test_app` 125, `gscore-edit` all, clippy clean.
+
+## 2026-12-08 — Guitar Pro's shortcut list carried over
+
+- The maintainer approved thirteen shortcuts from GP8's official list. Bound: `Shift+Insert`
+  (Edit Section, already), `Ctrl+K` / `Ctrl+T` (the bar's key and time signature dialogs),
+  `F` (fermata, outside step entry), `Ctrl+Alt+Left` / `Ctrl+Alt+Right` (previous/next
+  section), `Ctrl+Up` / `Ctrl+Down` (previous/next track), `Ctrl+Tab` / `Ctrl+Shift+Tab`
+  (tabs, wrapping), `Shift+Space` (play from the beginning), `Alt+Shift+Up` / `Alt+Shift+Down`
+  (a semitone), `Ctrl+Alt+D` (design mode), `Ctrl+Alt+N` (add track), `Ctrl+Alt+S` (Save All),
+  `Ctrl+Shift+W` (close all tabs). Add Track uses GP's other chord: GP's `Ctrl+Shift+Insert`
+  is our Paste Around (AGENTS.md section 7).
+- New actions: `KeySignature`, `TimeSignature`, `Fermata` (palette staff dialogs, like
+  `EditSection`), `PreviousSection` / `NextSection` (`Cursor::to_section`: from inside a
+  section back to its own first bar first), `PreviousTrack` / `NextTrack` (the tracks on
+  screen, else the song's order, at the same bar), `NextTab` / `PreviousTab`, `PlayFromStart`
+  (stops, cursor to the start, then starts there whatever a loop or selection says),
+  `ToggleDesignMode`, `AddTrack` (the new-track dialog below the cursor's track), `SaveAll`,
+  `CloseAll`.
+- Tests: the keymap's new chords; `previous_and_next_section_stop_at_section_starts`; app
+  tests for the four dialogs/design/track navigation and for tabs, play from the start, add
+  track, Save All and Close All. The shortcut-editor test now changes Copy to `Cmd+Alt+K`,
+  since `Cmd+K` is taken. `gscore-edit` all, `test_editing` 61, `test_app` 125, clippy clean.
+- Known platform caveat: many Linux desktops keep `Ctrl+Alt+arrows` for workspaces and
+  `Ctrl+Alt+D` for the desktop; the same commands are in the menus. `docs/usage.md` lists the
+  keys; the plan's section 7 marks them bound.

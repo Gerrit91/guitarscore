@@ -19,13 +19,24 @@ has the overview.
 | Ctrl+Z / Ctrl+Y | Undo / redo |
 | Ctrl+C / Ctrl+X / Ctrl+V | Copy / cut / paste |
 | Space | Play / pause |
+| Shift+Space | Play from the song's beginning |
 | Ctrl+S | Save |
 | Ctrl+Shift+S | Save As |
+| Ctrl+Alt+S | Save all tabs |
 | Ctrl+N / Ctrl+O | New song / open files (several at once, each in its own tab) |
+| Ctrl+Tab / Ctrl+Shift+Tab | Next / previous tab |
+| Ctrl+W / Ctrl+Shift+W | Close the tab / close every tab (asking about unsaved changes) |
 | Ctrl+, | Settings |
 | Ctrl+Q | Quit (asks about unsaved changes) |
 | Shift+H | History |
 | Shift+L | Lyrics |
+| Ctrl+K / Ctrl+T | The bar's key / time signature |
+| F | Fermata |
+| Ctrl+Alt+Left / Ctrl+Alt+Right | Previous / next section |
+| Ctrl+Up / Ctrl+Down | Previous / next track |
+| Alt+Shift+Up / Alt+Shift+Down | The note a semitone up / down |
+| Ctrl+Alt+N | Add a track below the cursor's |
+| Ctrl+Alt+D | Design mode |
 | F11 | Full screen |
 | F2 | Practice view for phones and tablets (again for the full interface) |
 | F3 | Mixer in the bottom panel (again for the measure grid) |
