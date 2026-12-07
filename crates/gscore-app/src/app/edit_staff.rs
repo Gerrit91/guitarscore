@@ -171,6 +171,14 @@ impl StaffState {
             .clone_from(&snapshot.directions_elsewhere);
     }
 
+    /// Opens the section dialog as a new section: no title or colour is taken from the bar,
+    /// so the bar's own marker (if any) is not edited by accident.
+    pub(super) fn open_new_section(&mut self, snapshot: &PaletteSnapshot) {
+        self.open_dialog(Dialog::Section, snapshot);
+        self.section_title.clear();
+        self.section_color = Section::DEFAULT_COLOR;
+    }
+
     /// Draws the dialog while one is open; OK pushes one command.
     pub(super) fn show_dialog(&mut self, ctx: &egui::Context, commands: &mut Vec<Command>) {
         let Some(target) = self.open else {
