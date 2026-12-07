@@ -43,7 +43,11 @@ fn drop_id() -> egui::Id {
 enum TabMenu {
     Save,
     SaveAs,
+    SaveAll,
     Close,
+    CloseOthers,
+    CloseRight,
+    CloseAll,
 }
 
 /// What clicking one tab did this frame.
@@ -59,6 +63,8 @@ struct TabOutcome {
 enum EmptyMenu {
     NewSong,
     Open,
+    SaveAll,
+    CloseAll,
 }
 
 impl GuitarScoreApp {
@@ -70,6 +76,8 @@ impl GuitarScoreApp {
         let mut menu = None;
         let mut empty_menu = None;
         let mut rects: Vec<(usize, Rect)> = Vec::new();
+        let has_tabs = !self.tabs.is_empty();
+        let any_dirty = self.tabs.iter().any(|tab| tab.document.is_dirty());
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 3.0;
             for (index, tab) in self.tabs.iter().enumerate() {
@@ -82,6 +90,7 @@ impl GuitarScoreApp {
                     tab.document.is_dirty(),
                     &path,
                     index == self.active,
+                    self.tabs.len(),
                 );
                 rects.push((index, outcome.rect));
                 if let Some(entry) = outcome.menu {
@@ -119,6 +128,21 @@ impl GuitarScoreApp {
                     }
                     if ui.button("Open…").clicked() {
                         empty_menu = Some(EmptyMenu::Open);
+                        ui.close();
+                    }
+                    ui.separator();
+                    if ui
+                        .add_enabled(any_dirty, egui::Button::new("Save All"))
+                        .clicked()
+                    {
+                        empty_menu = Some(EmptyMenu::SaveAll);
+                        ui.close();
+                    }
+                    if ui
+                        .add_enabled(has_tabs, egui::Button::new("Close All"))
+                        .clicked()
+                    {
+                        empty_menu = Some(EmptyMenu::CloseAll);
                         ui.close();
                     }
                 });
@@ -171,6 +195,7 @@ impl GuitarScoreApp {
             self.close_tab(index);
         }
         if let Some((index, entry)) = menu {
+            let id = self.tabs.get(index).map(|tab| tab.id);
             match entry {
                 TabMenu::Save => {
                     self.switch_tab(index);
@@ -180,7 +205,19 @@ impl GuitarScoreApp {
                     self.switch_tab(index);
                     self.save_as_active(ui.ctx());
                 }
+                TabMenu::SaveAll => self.save_all(ui.ctx()),
                 TabMenu::Close => self.close_tab(index),
+                TabMenu::CloseOthers => {
+                    if let Some(id) = id {
+                        self.close_others(id, ui.ctx());
+                    }
+                }
+                TabMenu::CloseRight => {
+                    if let Some(id) = id {
+                        self.close_right(id, ui.ctx());
+                    }
+                }
+                TabMenu::CloseAll => self.close_all(ui.ctx()),
             }
         }
         if new_workspace {
@@ -189,6 +226,8 @@ impl GuitarScoreApp {
         match empty_menu {
             Some(EmptyMenu::NewSong) => self.new_song(ui.ctx()),
             Some(EmptyMenu::Open) => self.ask_open(ui.ctx()),
+            Some(EmptyMenu::SaveAll) => self.save_all(ui.ctx()),
+            Some(EmptyMenu::CloseAll) => self.close_all(ui.ctx()),
             None => {}
         }
     }
@@ -257,6 +296,7 @@ fn tab_widget(
     dirty: bool,
     path: &str,
     selected: bool,
+    tab_count: usize,
 ) -> TabOutcome {
     let tokens = style::tokens(ui);
     let galley =
@@ -356,9 +396,34 @@ fn tab_widget(
             menu = Some(TabMenu::SaveAs);
             ui.close();
         }
+        if ui.button("Save All").clicked() {
+            menu = Some(TabMenu::SaveAll);
+            ui.close();
+        }
         ui.separator();
         if ui.button("Close").clicked() {
             menu = Some(TabMenu::Close);
+            ui.close();
+        }
+        if ui
+            .add_enabled(tab_count > 1, egui::Button::new("Close Others"))
+            .clicked()
+        {
+            menu = Some(TabMenu::CloseOthers);
+            ui.close();
+        }
+        if ui
+            .add_enabled(
+                index.saturating_add(1) < tab_count,
+                egui::Button::new("Close to the Right"),
+            )
+            .clicked()
+        {
+            menu = Some(TabMenu::CloseRight);
+            ui.close();
+        }
+        if ui.button("Close All").clicked() {
+            menu = Some(TabMenu::CloseAll);
             ui.close();
         }
     });
@@ -460,6 +525,25 @@ mod tests {
         assert_eq!(titles(&app), ["one.gp", "two.gp", "three.gp"]);
         app.move_tab(9, 0);
         assert_eq!(titles(&app), ["one.gp", "two.gp", "three.gp"]);
+    }
+
+    #[test]
+    fn close_others_right_and_all_keep_the_expected_tabs() {
+        let ctx = egui::Context::default();
+        let mut app = app_with_tabs(&["one", "two", "three"]);
+        let second = app.tabs[1].id;
+        app.close_right(second, &ctx);
+        assert_eq!(titles(&app), ["one.gp", "two.gp"]);
+        assert_eq!(app.active, 1);
+
+        let first = app.tabs[0].id;
+        app.close_others(first, &ctx);
+        assert_eq!(titles(&app), ["one.gp"]);
+        assert_eq!(app.active, 0);
+
+        app.close_all(&ctx);
+        assert!(app.tabs.is_empty());
+        assert_eq!(app.active, 0);
     }
 
     #[test]

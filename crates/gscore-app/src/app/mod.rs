@@ -200,6 +200,10 @@ pub struct GuitarScoreApp {
     /// A window close was deferred: each dirty tab is asked about in turn, then the window
     /// may close.
     closing_window: bool,
+    /// Tabs a "Close Others / to the Right / All" asked to close, one at a time.
+    pending_close: Vec<tab::TabId>,
+    /// Tabs "Save All" still has to save, in order.
+    pending_saves: Vec<tab::TabId>,
     /// The dirty tabs already asked about during this window close (saved, or their
     /// changes discarded). They stay open, so the window closes with every tab still
     /// remembered for the next start.
@@ -489,6 +493,8 @@ impl GuitarScoreApp {
             saving_tab: None,
             next_tab_id: 0,
             closing_window: false,
+            pending_close: Vec::new(),
+            pending_saves: Vec::new(),
             close_handled: Vec::new(),
             #[cfg(target_arch = "wasm32")]
             rescue: web_rescue::Rescue::default(),

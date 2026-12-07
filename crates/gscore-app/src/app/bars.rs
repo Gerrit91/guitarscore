@@ -97,6 +97,14 @@ impl GuitarScoreApp {
                 if self.action_button(ui, ActionId::SaveAs, has_document) {
                     self.save_as_active(ui.ctx());
                 }
+                let any_dirty = self.tabs.iter().any(|tab| tab.document.is_dirty());
+                if ui
+                    .add_enabled(any_dirty, egui::Button::new("Save All"))
+                    .clicked()
+                {
+                    self.save_all(ui.ctx());
+                    ui.close();
+                }
                 ui.menu_button("Import", |ui| {
                     if ui.button("MIDI…").clicked() {
                         self.ask_import_midi(ui.ctx());

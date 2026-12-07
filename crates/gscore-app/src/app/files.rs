@@ -35,6 +35,8 @@ const SHOWN_LOSSES: usize = 8;
 pub(crate) enum Then {
     /// Close this tab (after its changes were saved or discarded).
     CloseTab(TabId),
+    /// Go on with the next tab of Save All.
+    SaveNext,
 }
 
 /// A question for the user.
@@ -621,6 +623,7 @@ impl GuitarScoreApp {
         self.after_save = None;
         self.saving_tab = None;
         self.closing_window = false;
+        self.pending_saves.clear();
     }
 
     /// Offers a video link the just-opened song carries in the notifications. The song is
@@ -958,7 +961,15 @@ impl GuitarScoreApp {
 
     /// Goes on with what waited for unsaved changes to be dealt with.
     pub(super) fn go_on(&mut self, then: Then, ctx: &egui::Context) {
-        let Then::CloseTab(id) = then;
+        match then {
+            Then::SaveNext => self.save_next(ctx),
+            Then::CloseTab(id) => self.close_after_question(id, ctx),
+        }
+    }
+
+    /// Closes tab `id` after its unsaved question was answered (or the window's sequence
+    /// goes on to the next dirty tab).
+    fn close_after_question(&mut self, id: TabId, ctx: &egui::Context) {
         // Closing the window asks about each dirty tab in turn, then lets it close. The tabs
         // stay open until then: the open files are remembered at exit, and one removed
         // here would not be reopened at the next start.
@@ -971,6 +982,94 @@ impl GuitarScoreApp {
                 self.close_window(ctx);
             }
         } else if let Some(index) = self.tab_index(id) {
+            self.remove_tab(index);
+            self.close_next();
+        }
+    }
+
+    /// The ids of the tabs with unsaved changes, in tab order.
+    fn dirty_tab_ids(&self) -> Vec<TabId> {
+        self.tabs
+            .iter()
+            .filter(|tab| tab.document.is_dirty())
+            .map(|tab| tab.id)
+            .collect()
+    }
+
+    /// Saves every tab with unsaved changes, one at a time (asking for a file for a new
+    /// song); stops at the first question or failure.
+    pub(super) fn save_all(&mut self, ctx: &egui::Context) {
+        if self.saving_tab.is_some() {
+            self.status =
+                Some("Another save is still running; try again when it is done".to_owned());
+            return;
+        }
+        self.pending_saves = self.dirty_tab_ids();
+        self.save_next(ctx);
+    }
+
+    /// Saves the next dirty tab of Save All, if any.
+    fn save_next(&mut self, ctx: &egui::Context) {
+        while let Some(id) = self.pending_saves.first().copied() {
+            self.pending_saves.remove(0);
+            let Some(tab) = self.tab_index(id).and_then(|index| self.tabs.get(index)) else {
+                continue;
+            };
+            if !tab.document.is_dirty() {
+                continue;
+            }
+            self.save_tab(id, Some(Then::SaveNext), ctx);
+            return;
+        }
+    }
+
+    /// Closes every tab except `id`, asking about each dirty one in turn.
+    pub(super) fn close_others(&mut self, id: TabId, _ctx: &egui::Context) {
+        self.pending_close = self
+            .tabs
+            .iter()
+            .filter(|tab| tab.id != id)
+            .map(|tab| tab.id)
+            .collect();
+        self.close_next();
+    }
+
+    /// Closes the tabs after `id`, asking about each dirty one in turn.
+    pub(super) fn close_right(&mut self, id: TabId, _ctx: &egui::Context) {
+        let Some(index) = self.tab_index(id) else {
+            return;
+        };
+        self.pending_close = self
+            .tabs
+            .iter()
+            .skip(index.saturating_add(1))
+            .map(|tab| tab.id)
+            .collect();
+        self.close_next();
+    }
+
+    /// Closes every tab, asking about each dirty one in turn.
+    pub(super) fn close_all(&mut self, _ctx: &egui::Context) {
+        self.pending_close = self.tabs.iter().map(|tab| tab.id).collect();
+        self.close_next();
+    }
+
+    /// Closes the next tab of a multi-tab close, asking first when it is dirty.
+    fn close_next(&mut self) {
+        while let Some(id) = self.pending_close.first().copied() {
+            self.pending_close.remove(0);
+            let Some(index) = self.tab_index(id) else {
+                continue;
+            };
+            let Some(tab) = self.tabs.get(index) else {
+                continue;
+            };
+            if tab.document.is_dirty() {
+                if self.dialog.is_none() && self.saving_tab.is_none() {
+                    self.dialog = Some(Dialog::Unsaved(Then::CloseTab(id)));
+                }
+                return;
+            }
             self.remove_tab(index);
         }
     }
@@ -994,7 +1093,9 @@ impl GuitarScoreApp {
     }
 
     fn unsaved_dialog(&mut self, ctx: &egui::Context, then: Then) {
-        let Then::CloseTab(id) = then;
+        let Then::CloseTab(id) = then else {
+            return;
+        };
         let title = self
             .tab_index(id)
             .and_then(|index| self.tabs.get(index))
@@ -1035,6 +1136,7 @@ impl GuitarScoreApp {
                 self.dialog = None;
                 // A cancelled or dismissed question about closing the window leaves it open;
                 // a fresh close asks again.
+                self.pending_close.clear();
                 self.closing_window = false;
             }
             Reply::Open => {}
@@ -1207,6 +1309,26 @@ mod tests {
     use crate::Keymap;
     use crate::Settings;
     use crate::settings::{FilePosition, FileSelection};
+
+    /// Save All takes exactly the tabs with unsaved changes, in tab order.
+    #[test]
+    fn save_all_takes_only_the_tabs_with_changes() {
+        let mut app = app_with_tabs(3);
+        assert!(app.dirty_tab_ids().is_empty());
+        app.tabs[1]
+            .document
+            .editor_mut()
+            .execute_command_merged(
+                gscore_edit::Command::SetTrackVolume {
+                    track: gscore_model::TrackIndex::new(0),
+                    volume: 40,
+                },
+                false,
+            )
+            .expect("a volume change");
+        assert!(app.tabs[1].document.is_dirty());
+        assert_eq!(app.dirty_tab_ids(), vec![app.tabs[1].id]);
+    }
 
     fn app_with_tabs(count: usize) -> GuitarScoreApp {
         let ctx = egui::Context::default();
