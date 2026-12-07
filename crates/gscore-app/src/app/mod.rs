@@ -1037,9 +1037,29 @@ impl GuitarScoreApp {
         if let Err(error) = self.settings_store.flush() {
             eprintln!("guitarscore: the settings were not saved: {error}");
         }
-        // A normal exit (unsaved changes were asked about): the recovery folders go.
-        for tab in self.tabs.drain(..) {
-            tab.document.close(true);
+        // Only a normal exit, where every tab was asked about and the user chose Save or
+        // Discard (`close_window` set `may_close`), deletes the recovery folders. An exit
+        // that never got that far (the window was destroyed by the system, a signal, a
+        // window backend's close was missed) keeps them, so the next start offers the
+        // unsaved work instead of silently losing it.
+        if !self.may_close && self.tabs.iter().any(|tab| tab.document.is_dirty()) {
+            log::warn!(
+                target: "gscore_app::recovery",
+                "exiting without the close questions; keeping {} recovery folder(s)",
+                self.tabs.iter().filter(|tab| tab.document.is_dirty()).count()
+            );
+        }
+        for mut tab in self.tabs.drain(..) {
+            if self.may_close {
+                tab.document.close(true);
+            } else {
+                // Write what the last frame did not record yet, then drop the document,
+                // which keeps its journal folder for the next start.
+                if tab.document.is_dirty() {
+                    tab.document.snapshot();
+                }
+                drop(tab);
+            }
         }
     }
 

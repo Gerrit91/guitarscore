@@ -22,7 +22,7 @@ mod new_track;
 mod sound;
 mod tuning;
 
-use new_track::{append_channel, fresh_track, unique_name};
+use new_track::{append_channel, fresh_track, place_on_channel, unique_name};
 
 /// Most tracks a song may have. Files with more are left unedited instead of allocating
 /// without bound.
@@ -172,9 +172,17 @@ pub(super) fn insert(song: &mut Song, at: TrackIndex) -> Result<Change, ModelErr
             .or_else(|| inner.tracks.get(at.get()))
             .or_else(|| inner.tracks.last())
             .cloned();
-        let channel = append_channel(inner, template.as_ref().map(|t| t.channel_index));
+        let percussion = template
+            .as_ref()
+            .is_some_and(|track| track.percussion_track);
+        let channel = append_channel(
+            inner,
+            template.as_ref().map(|t| t.channel_index),
+            percussion,
+        );
         let name = unique_name(inner, "Track");
-        let track = fresh_track(inner, template.as_ref(), name, channel)?;
+        let mut track = fresh_track(inner, template.as_ref(), name, channel)?;
+        place_on_channel(&mut track, channel);
         inner.tracks.insert(at.get(), track);
         renumber(inner)?;
         Ok(Change {
@@ -223,11 +231,11 @@ pub(super) fn duplicate(song: &mut Song, at: TrackIndex) -> Result<Change, Model
                 "the song already has {MAX_TRACKS} tracks"
             )));
         }
-        let channel = append_channel(inner, Some(source.channel_index));
+        let channel = append_channel(inner, Some(source.channel_index), source.percussion_track);
         let mut copy = source.clone();
         copy.name = unique_name(inner, &source.name);
         copy.short_name = String::new();
-        copy.channel_index = channel;
+        place_on_channel(&mut copy, channel);
         // A copy is a track of its own: no view shows it until it is added.
         copy.session_key = crate::score_views::new_track_key();
         let to = TrackIndex::new(at.get().saturating_add(1));
@@ -401,21 +409,27 @@ fn own_channel(song: &mut GpSong, at: TrackIndex) -> Result<(usize, Option<usize
     if index >= MAX_CHANNELS {
         // A file may name a channel far past the table; give the track a fresh one
         // instead of padding the table up to a hostile index.
-        let added = append_channel(song, None);
+        let percussion = song
+            .tracks
+            .get(at.get())
+            .is_some_and(|track| track.percussion_track);
+        let added = append_channel(song, None, percussion);
         if let Some(track) = song.tracks.get_mut(at.get()) {
-            track.channel_index = added;
+            place_on_channel(track, added);
         }
         return Ok((index, Some(added)));
     }
+    // The shared entry must exist to be copied from.
     while song.channels.len() <= index {
         song.channels.push(MidiChannel::default());
     }
-    let mut channel = song.channels.get(index).copied().unwrap_or_default();
-    channel.channel = u8::try_from(song.channels.len() % 16).unwrap_or(0);
-    song.channels.push(channel);
-    let added = song.channels.len().saturating_sub(1);
+    let percussion = song
+        .tracks
+        .get(at.get())
+        .is_some_and(|track| track.percussion_track);
+    let added = append_channel(song, Some(index), percussion);
     if let Some(track) = song.tracks.get_mut(at.get()) {
-        track.channel_index = added;
+        place_on_channel(track, added);
     }
     Ok((index, Some(added)))
 }
@@ -434,4 +448,48 @@ pub(super) fn renumber(song: &mut GpSong) -> Result<(), ModelError> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+
+    use gscore_gp::MidiChannel;
+
+    use crate::position::TrackIndex;
+    use crate::song::Song;
+
+    #[test]
+    fn a_mixer_edit_never_puts_a_non_drum_track_on_channel_nine() {
+        // Two tracks share channel 8, and the table stops short of it: the edit gives
+        // this one a channel of its own. The next free slot would be 9, MIDI's percussion
+        // channel, which would read back as a drum kit.
+        let mut song = Song::new_score().unwrap();
+        let _ = song.insert_track(TrackIndex::new(1)).unwrap();
+        {
+            let inner = song.inner_mut();
+            inner.tracks[0].channel_index = 8;
+            inner.tracks[1].channel_index = 8;
+            inner.channels.truncate(1);
+            inner.channels[0] = MidiChannel::default();
+        }
+
+        let _ = song.set_track_volume(TrackIndex::new(0), 90).unwrap();
+        let inner = song.inner();
+        let track = &inner.tracks[0];
+        assert_ne!(
+            track.channel_index % 16,
+            9,
+            "a non-drum track on channel 9 reads back as a drum kit"
+        );
+        assert_eq!(
+            usize::from(track.port),
+            track.channel_index / 16,
+            "the port follows the channel table entry"
+        );
+        assert_eq!(
+            inner.tracks[1].channel_index, 8,
+            "the other track is untouched"
+        );
+    }
 }

@@ -28,6 +28,19 @@ impl GuitarScoreApp {
 
     /// The search finished: ask about the first one.
     pub(super) fn found_recoverable(&mut self, mut sessions: Vec<FoundSession>) {
+        // The last session's tabs must not reopen as well: the recovered document takes
+        // that tab (or replaces it if the file is already open). Skipping them here also
+        // saves reading every file twice; an open that is already running is caught by
+        // `Event::Opened`'s one-tab-per-path check.
+        let recovered: Vec<PathBuf> = sessions
+            .iter()
+            .filter_map(|session| session.source.clone())
+            .collect();
+        self.pending_opens.retain(|path| {
+            !recovered
+                .iter()
+                .any(|source| crate::settings::same_file(source, path))
+        });
         // Asked newest first; `pop` takes from the end.
         sessions.reverse();
         self.recoverable = sessions;
@@ -95,13 +108,34 @@ impl GuitarScoreApp {
                 if recovered.from_snapshot {
                     status.push_str("; undo starts at the last snapshot");
                 }
-                self.push_tab(Document::recovered(
-                    path,
+                let document = Document::recovered(
+                    path.clone(),
                     recovered.editor,
                     format,
                     journal,
                     reopenable,
-                ));
+                );
+                // The file may already be open: the last session reopens it while the
+                // crash recovery asks about the same path. Restore into that tab, never
+                // into a second one for the same file.
+                match self.find_open_tab(&path) {
+                    Some(index) => {
+                        let id = self.tabs.get(index).map(|tab| tab.id);
+                        let disk = self.tabs.get(index).and_then(|tab| tab.disk);
+                        if let (Some(id), Some(tab)) = (id, self.tabs.get_mut(index)) {
+                            let mut replacement = super::tab::Tab::replacing(id, document);
+                            replacement.disk = disk;
+                            let previous = std::mem::replace(tab, replacement);
+                            // The file-open tab's own journal has no edits to recover;
+                            // close it, or its folder is offered at the next start.
+                            previous.document.close(false);
+                            self.active = index;
+                            self.playback.song_changed();
+                            self.playback.preload_synth();
+                        }
+                    }
+                    None => self.push_tab(document),
+                }
                 if let Some(place) = place {
                     self.apply_position(&place);
                 }

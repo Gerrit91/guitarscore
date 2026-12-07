@@ -243,6 +243,12 @@ impl Tab {
             .resolve(self.document.song(), self.track, cursor_shown)
     }
 
+    /// A tab with `document` under an existing identity: a crash recovery restored into
+    /// the tab the file is already open in, so one path never has two tabs.
+    pub(super) fn replacing(id: TabId, document: Document) -> Self {
+        Tab::new(id.0, document)
+    }
+
     /// A tab for `document` with the id number `id`, showing its first track and nothing
     /// selected.
     pub(super) fn new(id: u64, document: Document) -> Self {

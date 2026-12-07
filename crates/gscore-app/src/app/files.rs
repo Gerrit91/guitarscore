@@ -42,8 +42,11 @@ pub(crate) enum Then {
 pub(super) enum Dialog {
     /// The tab has unsaved changes; save them before going on?
     Unsaved(Then),
-    /// Saving to `path` would lose `details`; save anyway?
+    /// Guitar Pro 7 has no place for `details`; save without them?
     Losses { path: PathBuf, details: Vec<String> },
+    /// The file `path` would be written to reads back differently from the song: a defect
+    /// in the writer or reader, not a format limit. Save anyway?
+    ReadBack { path: PathBuf, details: Vec<String> },
     /// Another program changed `path` since it was opened or saved here; replace it?
     #[cfg(not(target_arch = "wasm32"))]
     ChangedOnDisk { path: PathBuf },
@@ -664,32 +667,46 @@ impl GuitarScoreApp {
                 Event::Opened { path, result } => match result {
                     Ok(opened) => {
                         let recent = path.clone();
-                        let song = with_song_state(*opened.song);
-                        let (document, problem) = match opened.journal {
-                            Ok(Some(journal)) => (
-                                Document::with_journal(path, song, opened.format, journal),
-                                None,
-                            ),
-                            Ok(None) => (Document::new(path, song, opened.format), None),
-                            Err(error) => (
-                                Document::new(path, song, opened.format),
-                                Some(format!(
-                                    "{error}. Edits are not protected against a crash; save often."
-                                )),
-                            ),
-                        };
-                        self.push_tab(document);
-                        if let Some(tab) = self.tabs.last_mut() {
-                            tab.disk = opened.disk;
+                        // A crash recovery may have restored this path into a tab while
+                        // this open ran (the last session reopens the same file): never
+                        // two tabs for one path.
+                        if self.find_open_tab(&recent).is_some() {
+                            // The open made a journal of its own: close it, or its folder
+                            // would be offered as a crashed document at the next start.
+                            if let Ok(Some(journal)) = opened.journal {
+                                journal.close();
+                            }
+                            self.settings.add_recent(recent);
+                            self.save_settings();
+                        } else {
+                            let song = with_song_state(*opened.song);
+                            let (document, problem) = match opened.journal {
+                                Ok(Some(journal)) => (
+                                    Document::with_journal(path, song, opened.format, journal),
+                                    None,
+                                ),
+                                Ok(None) => (Document::new(path, song, opened.format), None),
+                                Err(error) => (
+                                    Document::new(path, song, opened.format),
+                                    Some(format!(
+                                        "{error}. Edits are not protected against a crash; save \
+                                         often."
+                                    )),
+                                ),
+                            };
+                            self.push_tab(document);
+                            if let Some(tab) = self.tabs.last_mut() {
+                                tab.disk = opened.disk;
+                            }
+                            self.offer_linked_video(&recent);
+                            // Back to where the file was left last time (its cursor and
+                            // selection), if the settings remember it.
+                            self.restore_position(&recent);
+                            self.notice = problem;
+                            self.status = None;
+                            self.settings.add_recent(recent);
+                            self.save_settings();
                         }
-                        self.offer_linked_video(&recent);
-                        // Back to where the file was left last time (its cursor and
-                        // selection), if the settings remember it.
-                        self.restore_position(&recent);
-                        self.notice = problem;
-                        self.status = None;
-                        self.settings.add_recent(recent);
-                        self.save_settings();
                     }
                     Err(error) => self.notice = Some(error),
                 },
@@ -779,6 +796,17 @@ impl GuitarScoreApp {
                     Err(SaveFailure::Losses(details)) => {
                         self.dialog = Some(Dialog::Losses { path, details });
                     }
+                    Err(SaveFailure::ReadBackDifferences(details)) => {
+                        // A defect: the file we write does not read back as the song. It is
+                        // logged here (not only shown) so it is found in a report.
+                        log::error!(
+                            target: "gscore_app::save",
+                            "{} would read back differently from the song: {}",
+                            path.display(),
+                            details.join("; ")
+                        );
+                        self.dialog = Some(Dialog::ReadBack { path, details });
+                    }
                     Err(SaveFailure::Other(error)) => {
                         self.notice = Some(format!("Not saved: {error}"));
                         self.abandon_save();
@@ -806,6 +834,12 @@ impl GuitarScoreApp {
         if !requested || self.may_close {
             return;
         }
+        log::info!(
+            target: "gscore_app::close",
+            "the window asked to close: {} dirty tab(s), {} already handled",
+            self.tabs.iter().filter(|tab| tab.document.is_dirty()).count(),
+            self.close_handled.len()
+        );
         // A fresh close asks about every dirty tab again.
         if !self.closing_window {
             self.close_handled.clear();
@@ -826,6 +860,10 @@ impl GuitarScoreApp {
             ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
             ctx.request_repaint();
         } else {
+            log::info!(
+                target: "gscore_app::close",
+                "no dirty tab is left unasked: the window may close"
+            );
             self.close_window(ctx);
         }
     }
@@ -945,6 +983,7 @@ impl GuitarScoreApp {
         match dialog {
             Dialog::Unsaved(then) => self.unsaved_dialog(ctx, then),
             Dialog::Losses { path, details } => self.losses_dialog(ctx, path, &details),
+            Dialog::ReadBack { path, details } => self.read_back_dialog(ctx, path, &details),
             #[cfg(not(target_arch = "wasm32"))]
             Dialog::ChangedOnDisk { path } => self.changed_on_disk_dialog(ctx, path),
             Dialog::UnlinkAudio => self.unlink_recording_dialog(ctx),
@@ -1053,14 +1092,15 @@ impl GuitarScoreApp {
         }
     }
 
+    /// Guitar Pro 7 has no place for some details: a limit of the format, stated plainly.
     fn losses_dialog(&mut self, ctx: &egui::Context, path: PathBuf, details: &[String]) {
         let reply = alert(
             ctx,
             "Save as Guitar Pro 7",
             AlertIcon::Warning,
-            "Some of the song cannot be kept",
+            "Guitar Pro 7 cannot keep these details",
             |ui| {
-                ui.label("Guitar Pro 7 (.gp) has no place for:");
+                ui.label("The file will still be saved, without:");
                 for detail in details.iter().take(SHOWN_LOSSES) {
                     ui.label(format!("• {detail}"));
                 }
@@ -1080,13 +1120,73 @@ impl GuitarScoreApp {
                     main: false,
                 },
                 Answer {
-                    text: "Save anyway",
+                    text: "Save without them",
                     main: true,
                 },
             ],
         );
         match reply {
             Reply::Answer(1) => {
+                self.dialog = None;
+                self.start_save(path, true, ctx);
+            }
+            Reply::Answer(_) | Reply::Closed => {
+                self.dialog = None;
+                self.abandon_save();
+            }
+            Reply::Open => {}
+        }
+    }
+
+    /// The file would read back differently from the song: a defect in GuitarScore, not a
+    /// format limit. The user may still write it.
+    fn read_back_dialog(&mut self, ctx: &egui::Context, path: PathBuf, details: &[String]) {
+        let reply = alert(
+            ctx,
+            "Save as Guitar Pro 7",
+            AlertIcon::Warning,
+            "The saved file would differ from the song",
+            |ui| {
+                ui.label(
+                    "This is a problem in GuitarScore, not a limit of Guitar Pro 7: the \
+                     file written now would read back differently.",
+                );
+                ui.add_space(2.0);
+                for detail in details.iter().take(SHOWN_LOSSES) {
+                    ui.label(format!("• {detail}"));
+                }
+                if details.len() > SHOWN_LOSSES {
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "and {} more",
+                            details.len().saturating_sub(SHOWN_LOSSES)
+                        ))
+                        .weak(),
+                    );
+                }
+                ui.add_space(2.0);
+                ui.label(
+                    egui::RichText::new(
+                        "Saving anyway keeps the file as GuitarScore reads it back. Please \
+                         report this with Help › Report a Problem.",
+                    )
+                    .small()
+                    .weak(),
+                );
+            },
+            &[
+                Answer {
+                    text: "Save anyway",
+                    main: false,
+                },
+                Answer {
+                    text: "Cancel",
+                    main: true,
+                },
+            ],
+        );
+        match reply {
+            Reply::Answer(0) => {
                 self.dialog = None;
                 self.start_save(path, true, ctx);
             }
@@ -1219,6 +1319,45 @@ mod tests {
         ] {
             assert!(commands.contains(&wanted), "{wanted:?} in {commands:?}");
         }
+    }
+
+    #[test]
+    fn the_format_loss_and_read_back_dialogs_are_told_apart_and_readable() {
+        use egui_kittest::kittest::Queryable as _;
+
+        let _gpu = crate::test_support::lock_gpu();
+        let mut harness = egui_kittest::Harness::builder()
+            .with_size(egui::vec2(1000.0, 700.0))
+            .wgpu()
+            .build_eframe(|cc| {
+                let mut app = GuitarScoreApp::new(&cc.egui_ctx, None);
+                app.dialog = Some(Dialog::Losses {
+                    path: PathBuf::from("Band Song.gp"),
+                    details: vec![
+                        "Track 3 — stereo position".to_owned(),
+                        "Track 3 — reverb send".to_owned(),
+                    ],
+                });
+                app
+            });
+        harness.run();
+        harness.get_by_label("Guitar Pro 7 cannot keep these details");
+        harness.snapshot("save_format_losses");
+
+        // The same details, but as a read-back defect: different words, and the dialog
+        // makes clear it is not a limit of Guitar Pro.
+        harness.state_mut().dialog = Some(Dialog::ReadBack {
+            path: PathBuf::from("Band Song.gp"),
+            details: vec![
+                "Track 3 — stereo position: 64 became 105".to_owned(),
+                "Track 3 — reverb send: 43 became 11".to_owned(),
+            ],
+        });
+        harness.run();
+        harness.get_by_label("The saved file would differ from the song");
+        harness.get_by_label("Cancel");
+        harness.get_by_label("Save anyway");
+        harness.snapshot("save_read_back_differences");
     }
 
     #[test]

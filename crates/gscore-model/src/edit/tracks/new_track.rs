@@ -1,16 +1,25 @@
 //! Building a new track: its channel, tuning, name and rest-filled measures.
 
 use gscore_gp::{
-    Measure as GpMeasure, MeasureHeader as GpMeasureHeader, Song as GpSong, Track as GpTrack,
-    Voice as GpVoice,
+    Measure as GpMeasure, MeasureHeader as GpMeasureHeader, MidiChannel, Song as GpSong,
+    Track as GpTrack, Voice as GpVoice,
 };
 
 use crate::error::ModelError;
 use crate::style::TrackColor;
 
 /// Appends a channel for a new track, copied from `template` (or a default one), and
-/// returns its index.
-pub(super) fn append_channel(song: &mut GpSong, template: Option<usize>) -> usize {
+/// returns its index. A non-drum track never lands on channel 9 of a port: that is MIDI's
+/// percussion channel, and the reader would make the track a drum kit. The slot is left
+/// empty for a drum track (as Guitar Pro's own channel table generator does).
+pub(super) fn append_channel(
+    song: &mut GpSong,
+    template: Option<usize>,
+    percussion: bool,
+) -> usize {
+    while !percussion && song.channels.len() % 16 == 9 {
+        song.channels.push(MidiChannel::default());
+    }
     let mut channel = template
         .and_then(|index| song.channels.get(index))
         .copied()
@@ -18,6 +27,16 @@ pub(super) fn append_channel(song: &mut GpSong, template: Option<usize>) -> usiz
     channel.channel = u8::try_from(song.channels.len() % 16).unwrap_or(0);
     song.channels.push(channel);
     song.channels.len().saturating_sub(1)
+}
+
+/// Points `track` at channel table entry `channel`. The table is laid out per MIDI port
+/// (`port * 16 + channel`), so the track's port follows its entry. Without this, a new
+/// track in a song whose tracks use several ports kept its neighbour's port: GP7 writes
+/// the channel within that port, so the entry was read back as another track's and its
+/// volume, pan, reverb and chorus collided with that one.
+pub(super) fn place_on_channel(track: &mut GpTrack, channel: usize) {
+    track.channel_index = channel;
+    track.port = u8::try_from(channel / 16).unwrap_or(u8::MAX);
 }
 
 /// A track with `name`, `channel` and rest-filled measures matching the song.

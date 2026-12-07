@@ -232,3 +232,34 @@ fn mixer_and_track_settings_survive_a_save() {
 
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn a_song_with_tracks_on_several_midi_ports_keeps_every_mixer_value() {
+    // More than 16 tracks put the later ones on another port; the written channel must
+    // stay that track's own, or the save reads back another track's pan and sends.
+    let dir = temp_dir("ports");
+    let mut original = Song::new_score().unwrap();
+    for index in 1..20 {
+        let _ = original.insert_track(TrackIndex::new(index)).unwrap();
+    }
+    for index in 0..20 {
+        let track = TrackIndex::new(index);
+        let _ = original.set_track_volume(track, 60 + index as u8).unwrap();
+        let _ = original
+            .set_track_pan(track, (index * 6) as u8 % 128)
+            .unwrap();
+        let _ = original.set_track_reverb(track, 20 + index as u8).unwrap();
+        let _ = original.set_track_chorus(track, 10 + index as u8).unwrap();
+    }
+
+    let target = dir.join("ports.gp");
+    let report = save(&original, &target, gp7()).expect("the save round trip is clean");
+    assert!(report.losses.is_empty(), "{:?}", report.losses);
+    let reread = read_song(&target);
+    assert!(
+        settings_differences(&original, &reread).is_empty(),
+        "{:?}",
+        settings_differences(&original, &reread)
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}

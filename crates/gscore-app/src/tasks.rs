@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Mutex, PoisonError};
 
-use gscore_model::Song;
+use gscore_model::{Difference, Song};
 use gscore_play::{Sequence, to_smf};
 use gscore_session::{
     FileFormat, FoundSession, Journal, Recovered, RecoveryOptions, SaveError, SaveOptions,
@@ -199,8 +199,12 @@ pub(crate) struct RecoveredDocument {
 /// Why a save did not happen.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum SaveFailure {
-    /// The format would lose these details; nothing was written. The user may save anyway.
+    /// The format has no place for these details (a known limit); nothing was written. The
+    /// user may save anyway.
     Losses(Vec<String>),
+    /// The file written from the song would read back differently: a defect, not a format
+    /// limit. Nothing was written. The user may save anyway.
+    ReadBackDifferences(Vec<String>),
     /// Anything else; nothing was written, or the result could not be confirmed.
     Other(String),
 }
@@ -1376,8 +1380,13 @@ impl Tasks {
                     Ok(message)
                 }
                 Err(SaveError::Losses(losses)) => Err(SaveFailure::Losses(
-                    losses.iter().map(ToString::to_string).collect(),
+                    losses.iter().map(Difference::loss).collect(),
                 )),
+                Err(SaveError::ReadBackDifferences(losses)) => {
+                    Err(SaveFailure::ReadBackDifferences(
+                        losses.iter().map(Difference::readable).collect(),
+                    ))
+                }
                 Err(error) => Err(SaveFailure::Other(error.to_string())),
             };
             let disk = DiskStamp::at(&path);
@@ -1439,8 +1448,13 @@ impl Tasks {
                     }
                 }
                 Err(SaveError::Losses(losses)) => Err(SaveFailure::Losses(
-                    losses.iter().map(ToString::to_string).collect(),
+                    losses.iter().map(Difference::loss).collect(),
                 )),
+                Err(SaveError::ReadBackDifferences(losses)) => {
+                    Err(SaveFailure::ReadBackDifferences(
+                        losses.iter().map(Difference::readable).collect(),
+                    ))
+                }
                 Err(error) => Err(SaveFailure::Other(error.to_string())),
             };
             let _ = sender.send(Event::Saved {

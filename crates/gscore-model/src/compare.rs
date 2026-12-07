@@ -29,12 +29,99 @@ pub struct Difference {
     pub location: String,
     /// What differs, with both values.
     pub detail: String,
+    /// The field that differs, in the code's own short words ("pan", "line break").
+    pub what: String,
+    /// The value before, without Rust's wrapper ("64" for `Some(64)`; "nothing" for
+    /// `None`).
+    pub before: String,
+    /// The value after, like [`Difference::before`].
+    pub after: String,
+}
+
+impl Difference {
+    /// What differs in plain language ("stereo position" for `pan`), for a dialog.
+    pub fn field(&self) -> &str {
+        match self.what.as_str() {
+            "pan" => "stereo position",
+            "reverb" => "reverb send",
+            "chorus" => "chorus send",
+            "instrument program" => "instrument",
+            "master mix" => "master volume and pan",
+            "page setup" => "page setup",
+            "line breaks of the multitrack view" => "line breaks of the multitrack view",
+            other => other,
+        }
+    }
+
+    /// The difference as one readable line: "Track 3 — stereo position: 64 became 105".
+    pub fn readable(&self) -> String {
+        format!(
+            "{} — {}: {} became {}",
+            capitalized(&self.location),
+            self.field(),
+            self.before,
+            self.after
+        )
+    }
+
+    /// What would be lost, in plain language: "Track 3 — stereo position".
+    pub fn loss(&self) -> String {
+        format!("{} — {}", capitalized(&self.location), self.field())
+    }
 }
 
 impl fmt::Display for Difference {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}: {}", self.location, self.detail)
     }
+}
+
+/// `text` with its first character uppercase, for a sentence ("track 3" -> "Track 3").
+fn capitalized(text: &str) -> String {
+    let mut chars = text.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => String::new(),
+    }
+}
+
+/// A value as a person reads it: `Some(64)` is "64", `None` "nothing", a quoted string
+/// without its quotes, `Ok(4/4)` as "4/4".
+fn plain_value(debug: &str) -> String {
+    let text = debug.trim();
+    if let Some(inner) = text
+        .strip_prefix("Some(")
+        .and_then(|text| text.strip_suffix(')'))
+    {
+        return plain_value(inner);
+    }
+    if let Some(inner) = text
+        .strip_prefix("Ok(")
+        .and_then(|text| text.strip_suffix(')'))
+    {
+        return plain_value(inner);
+    }
+    if text == "None" {
+        return "nothing".to_owned();
+    }
+    if let Some(inner) = text
+        .strip_prefix('"')
+        .and_then(|text| text.strip_suffix('"'))
+    {
+        return shorten(inner);
+    }
+    shorten(text)
+}
+
+/// `text` at most 120 characters, so one long value cannot fill a dialog.
+fn shorten(text: &str) -> String {
+    const MAX: usize = 120;
+    if text.chars().count() <= MAX {
+        return text.to_owned();
+    }
+    let mut short: String = text.chars().take(MAX.saturating_sub(1)).collect();
+    short.push('…');
+    short
 }
 
 /// Everything that differs between `before` and `after`, in song order. Empty if the
@@ -123,9 +210,14 @@ struct Diffs(Vec<Difference>);
 impl Diffs {
     fn check<T: PartialEq + fmt::Debug>(&mut self, location: &str, what: &str, a: T, b: T) {
         if a != b {
+            let before = format!("{a:?}");
+            let after = format!("{b:?}");
             self.0.push(Difference {
                 location: location.to_owned(),
-                detail: format!("{what} {a:?} became {b:?}"),
+                detail: format!("{what} {before} became {after}"),
+                what: what.to_owned(),
+                before: plain_value(&before),
+                after: plain_value(&after),
             });
         }
     }
@@ -449,4 +541,34 @@ pub fn settings_differences(before: &Song, after: &Song) -> Vec<Difference> {
         );
     }
     diff.0
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+    use crate::position::TrackIndex;
+
+    #[test]
+    fn a_difference_reads_in_plain_language_without_rust_wrappers() {
+        let mut before = Song::new_score().unwrap();
+        let mut after = before.clone();
+        let _ = before.set_track_pan(TrackIndex::new(0), 64).unwrap();
+        let _ = before.set_track_reverb(TrackIndex::new(0), 43).unwrap();
+        let _ = after.set_track_pan(TrackIndex::new(0), 105).unwrap();
+        let _ = after.set_track_reverb(TrackIndex::new(0), 11).unwrap();
+
+        let differences = settings_differences(&before, &after);
+        let pan = differences
+            .iter()
+            .find(|difference| difference.what == "pan")
+            .expect("the pan differs");
+        assert_eq!(pan.field(), "stereo position");
+        assert_eq!(pan.before, "64");
+        assert_eq!(pan.after, "105");
+        assert_eq!(pan.readable(), "Track 1 — stereo position: 64 became 105");
+        assert!(!pan.readable().contains("Some"), "{}", pan.readable());
+        assert_eq!(pan.loss(), "Track 1 — stereo position");
+    }
 }
