@@ -10358,3 +10358,19 @@ still finds it; `test_media_strip` 14 passed with the changed snapshot awaiting 
 
 - Shift+click on the score grows the selection on the GTK build at a real window, as the
   other backends do; the modifiers now come from the pointer event (`c8a07d3c`). B3 is done.
+
+## 2026-12-08 — The vertical screen view uses every visible point
+
+- The screen view already took its line width from the window (and ignored the file's
+  bars-per-line limit), but it kept the page view's 32-point desk margin on each side, so
+  about 64 points of every window were unused. The vertical screen view now has no canvas
+  margin: the layout's line is exactly the visible width, with the same note size and
+  justification as a page (the layout keeps its own two-space side margins).
+- Measured on `basic/staff.gp5` at 100 % (the page's 6 bars a line): 1100-wide window 6 vs 4,
+  1366 6 vs 7, 1536 6 vs 8, 1920 6 vs 12, 2560 6 vs 16. A small window shows fewer bars than
+  the page (its score area is narrower than A4), which is what the practice view wants; a
+  laptop is about A4-wide, so it gains one or two bars; a desktop gains about twice.
+- Tests: `the_screen_view_uses_the_whole_window_and_shows_more_bars_when_it_is_wide` (1920:
+  more bars than the page and the line fills the visible width; 1366: nothing scrolls
+  sideways); `test_editing` 58, `test_app` 125, `test_practice` 14, `gscore-layout` all,
+  clippy clean. Looked at both views rendered at 1600×900.
