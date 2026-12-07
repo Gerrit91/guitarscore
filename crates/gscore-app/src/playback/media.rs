@@ -27,7 +27,7 @@ pub(super) struct MediaLink {
     reported: Option<String>,
     /// The recording the synthesizer plays along (decoded), and its level (0: muted).
     clip: Option<Arc<gscore_audio::Clip>>,
-    /// The level of the recording or video while it is heard.
+    /// The level of the recording while it is heard.
     gain: f32,
     /// What is heard instead of the song's tracks.
     heard: Heard,
@@ -44,7 +44,7 @@ impl Default for MediaLink {
             reported: None,
             clip: None,
             gain: 1.0,
-            heard: Heard::Song,
+            heard: Heard::song(),
             lead: 0,
         }
     }
@@ -109,7 +109,7 @@ impl Playback {
         }
     }
 
-    /// The recording's or video's level, 0 to 1.
+    /// The recording's gain, 0 to 1 (the video's own volume is the player's).
     pub fn set_media_gain(&mut self, gain: f32) {
         let gain = if gain.is_finite() {
             gain.clamp(0.0, 1.0)
@@ -123,7 +123,7 @@ impl Playback {
         self.send_recording_mix();
     }
 
-    /// What is heard instead of the song's tracks: the recording, the video, or the song.
+    /// What is heard while media is linked: the recording, the video and/or the song.
     pub(crate) fn set_heard(&mut self, heard: Heard) {
         if heard == self.media.heard {
             return;
@@ -134,16 +134,16 @@ impl Playback {
 
     /// Whether the tracks are silent: only while the recording or the video is heard.
     fn tracks_silent(&self) -> bool {
-        match self.media.heard {
-            Heard::Video | Heard::Silent => true,
-            Heard::Recording => self.media.clip.is_some(),
-            Heard::Both | Heard::VideoSong | Heard::Song => false,
+        // A recording that is heard but not loaded leaves the song playing.
+        if self.media.heard.recording && self.media.clip.is_none() {
+            return false;
         }
+        !self.media.heard.song
     }
 
     /// The recording's level: its own level while it is heard, else silence.
     fn recording_gain(&self) -> f32 {
-        if matches!(self.media.heard, Heard::Recording | Heard::Both) {
+        if self.media.heard.recording {
             self.media.gain
         } else {
             0.0
@@ -199,10 +199,8 @@ impl Playback {
         self.count_in
             && !self.media_linked()
             && self.media.clip.is_none()
-            && !matches!(
-                self.media.heard,
-                Heard::Video | Heard::VideoSong | Heard::Silent
-            )
+            && !self.media.heard.video
+            && (self.media.heard.song || self.media.heard.recording)
     }
 
     /// `sequence` on the linked media's time, or as it is without media or when the map
@@ -237,25 +235,36 @@ mod tests {
     #[test]
     fn the_tracks_fall_silent_only_with_something_to_hear() {
         let mut playback = Playback::default();
-        playback.set_heard(Heard::Recording);
+        playback.set_heard(Heard::recording());
         assert!(
             !playback.tracks_silent(),
             "no recording loaded: the song plays"
         );
-        playback.set_heard(Heard::Video);
+        playback.set_heard(Heard::video());
         assert!(playback.tracks_silent(), "the video is heard");
-        playback.set_heard(Heard::Both);
+        playback.set_heard(Heard::recording_and_song());
         assert!(
             !playback.tracks_silent(),
             "the recording and the song are heard together"
         );
-        playback.set_heard(Heard::Song);
+        playback.set_heard(Heard::song());
         assert!(
             !playback.tracks_silent(),
             "the song is heard, the video muted"
         );
-        playback.set_heard(Heard::Video);
+        playback.set_heard(Heard::video());
         assert!(!playback.counts_in(), "the video's time starts at once");
+        playback.set_heard(Heard::silent());
+        assert!(playback.tracks_silent(), "nothing is heard");
+        playback.set_heard(Heard {
+            recording: true,
+            video: true,
+            song: false,
+        });
+        assert!(
+            !playback.tracks_silent(),
+            "a recording with nothing loaded leaves the song playing"
+        );
     }
 
     use gscore_model::{BeatIndex, MeasureIndex};

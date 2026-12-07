@@ -4,9 +4,17 @@ use egui::{Align2, Color32, FontId, Rect, Sense, pos2, vec2};
 use gscore_edit::Command;
 use gscore_model::{MasterMix, TrackColor, TrackIndex, TrackSound};
 
-use super::{GridAction, GridView, ROW_HEIGHT, RULER_HEIGHT, bar, mixer};
-use crate::app::{instrument, style};
+use crate::app::media::{Level, MediaState};
+use crate::app::{icons, instrument, style};
 use crate::document::Document;
+
+use super::{GridAction, GridView, ROW_HEIGHT, RULER_HEIGHT, bar, mixer};
+
+/// The control id of the Audio row's decibel field, away from the tracks' (0..n), the
+/// master's (`usize::MAX`) and the buses' and metronome's.
+pub(super) const MEDIA_AUDIO_ID: usize = usize::MAX - 5;
+/// The control id of the Video row's decibel field.
+pub(super) const MEDIA_VIDEO_ID: usize = usize::MAX - 6;
 
 /// What a track row shows; a snapshot taken before drawing so the song is not borrowed
 /// while the widgets run.
@@ -114,18 +122,21 @@ pub(super) fn header(
     );
 }
 
-/// The track column under it: color, instrument, name and mixer for every track, then the
-/// master row.
+/// The track column under it: color, instrument, name and mixer for every track, the
+/// media's rows, then the master row.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn body(
     ui: &mut egui::Ui,
     rows: &[TrackRow],
+    media: Option<&MediaState>,
     master: MasterMix,
     view: GridView,
     levels: &[f32],
     mixer_state: &mut super::strips::MixerState,
     actions: &mut Vec<GridAction>,
 ) {
-    let height = (rows.len() as f32 + 1.0) * ROW_HEIGHT;
+    let media_count = super::media_row_count(media);
+    let height = (rows.len() as f32 + media_count as f32 + 1.0) * ROW_HEIGHT;
     ui.allocate_ui_with_layout(
         vec2(view.track_column, height),
         egui::Layout::top_down(egui::Align::Min),
@@ -148,6 +159,37 @@ pub(super) fn body(
                     actions,
                 );
             }
+            // The media's own rows, before the master: the recording and the video, each
+            // with its mute, solo and level.
+            let heard = media.map(MediaState::heard).unwrap_or_default();
+            let mut index = rows.len();
+            if let Some(media) = media {
+                if media.source.is_some() {
+                    media_header(
+                        ui,
+                        index,
+                        MediaKind::Audio,
+                        media,
+                        media.recording,
+                        heard.recording,
+                        mixer_state,
+                        actions,
+                    );
+                    index = index.saturating_add(1);
+                }
+                if media.has_video() {
+                    media_header(
+                        ui,
+                        index,
+                        MediaKind::Video,
+                        media,
+                        media.video_level,
+                        heard.video,
+                        mixer_state,
+                        actions,
+                    );
+                }
+            }
             // The track levels already include the master (the sequence plays the mixed
             // volumes), so the loudest track is the master's level.
             let master_level = levels.iter().copied().fold(0.0_f32, f32::max);
@@ -165,6 +207,209 @@ pub(super) fn body(
             );
         },
     );
+}
+
+/// The two media rows' kinds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum MediaKind {
+    Audio,
+    Video,
+}
+
+impl MediaKind {
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            MediaKind::Audio => "Audio",
+            MediaKind::Video => "Video",
+        }
+    }
+
+    pub(super) fn id(self) -> usize {
+        match self {
+            MediaKind::Audio => MEDIA_AUDIO_ID,
+            MediaKind::Video => MEDIA_VIDEO_ID,
+        }
+    }
+
+    pub(super) fn icon(self) -> icons::Icon {
+        match self {
+            MediaKind::Audio => icons::Icon::Disc,
+            MediaKind::Video => icons::Icon::Camera,
+        }
+    }
+}
+
+/// The level of `kind` in `state`.
+fn level_mut(state: &mut MediaState, kind: MediaKind) -> &mut Level {
+    match kind {
+        MediaKind::Audio => &mut state.recording,
+        MediaKind::Video => &mut state.video_level,
+    }
+}
+
+/// A media row: the source's icon and name, its mute, solo, volume and level. A click
+/// never moves the cursor or shows a track: these rows are not song tracks.
+#[allow(clippy::too_many_arguments)]
+fn media_header(
+    ui: &mut egui::Ui,
+    index: usize,
+    kind: MediaKind,
+    media: &MediaState,
+    level: Level,
+    audible: bool,
+    mixer_state: &mut super::strips::MixerState,
+    actions: &mut Vec<GridAction>,
+) {
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.max_rect().width(), ROW_HEIGHT), Sense::hover());
+    let ui = &mut ui.new_child(egui::UiBuilder::new().max_rect(rect));
+    let painter = ui.painter().clone();
+    let visuals = ui.visuals().clone();
+    ui.spacing_mut().interact_size.y = 16.0;
+    if index % 2 == 1 {
+        painter.rect_filled(rect, 0.0, visuals.faint_bg_color);
+    }
+    let swatch = Rect::from_min_size(
+        pos2(rect.left() + 3.0, rect.top() + 4.0),
+        vec2(5.0, ROW_HEIGHT - 8.0),
+    );
+    painter.rect_filled(
+        swatch,
+        1.0,
+        mixer::sounding_color(visuals.selection.bg_fill, audible),
+    );
+    let icon = Rect::from_center_size(
+        pos2(swatch.right() + 13.0, rect.center().y),
+        vec2(14.0, 14.0),
+    );
+    icons::paint(
+        &painter,
+        icon,
+        if audible {
+            visuals.text_color()
+        } else {
+            visuals.weak_text_color()
+        },
+        kind.icon(),
+    );
+    let controls = mixer::controls_rect(rect);
+    let name_rect = Rect::from_min_max(
+        pos2(icon.right() + 4.0, rect.top()),
+        pos2(controls.left(), rect.bottom()),
+    );
+    painter.with_clip_rect(name_rect).text(
+        pos2(name_rect.left(), rect.center().y),
+        Align2::LEFT_CENTER,
+        kind.label(),
+        FontId::proportional(12.0),
+        if audible {
+            visuals.text_color()
+        } else {
+            visuals.weak_text_color()
+        },
+    );
+    // A click anywhere on the row only hovers: media rows are not the song's tracks.
+    let row = ui.interact(
+        rect,
+        ui.scope_id().with(("media_row", kind.label())),
+        Sense::hover(),
+    );
+    ui.ctx().accesskit_node_builder(row.id, |node| {
+        node.set_label(format!("{} row", kind.label()));
+        node.set_role(egui::Role::Group);
+    });
+    row.on_hover_text(match kind {
+        MediaKind::Audio => "The recording (not a song track)",
+        MediaKind::Video => "The video (not a song track)",
+    });
+    // Mute and solo, in the same columns as the tracks' own buttons.
+    let mute = ui
+        .put(mixer::mute_rect(rect), style::mute_button(level.muted))
+        .on_hover_text(format!("Mute the {}", kind.label().to_lowercase()));
+    ui.ctx().accesskit_node_builder(mute.id, |node| {
+        node.set_label(format!("Mute {}", kind.label()));
+    });
+    if mute.clicked() {
+        let mut next = media.clone();
+        level_mut(&mut next, kind).muted = !level.muted;
+        actions.push(GridAction::SetMedia {
+            state: next.to_json(),
+            merge: false,
+        });
+    }
+    let solo = ui
+        .put(mixer::solo_rect(rect), style::solo_button(level.soloed))
+        .on_hover_text(format!(
+            "Solo the {} (alone among the media sources)",
+            kind.label().to_lowercase()
+        ));
+    ui.ctx().accesskit_node_builder(solo.id, |node| {
+        node.set_label(format!("Solo {}", kind.label()));
+    });
+    if solo.clicked() {
+        let mut next = media.clone();
+        level_mut(&mut next, kind).soloed = !level.soloed;
+        actions.push(GridAction::SetMedia {
+            state: next.to_json(),
+            merge: false,
+        });
+    }
+    // Volume, and the decibel field beside it.
+    let mut volume = level_to_value(level.volume);
+    let slider = ui.put(
+        mixer::volume_rect(rect),
+        mixer::volume_slider(&mut volume, 0..=127),
+    );
+    ui.ctx().accesskit_node_builder(slider.id, |node| {
+        node.set_label(format!("{} volume", kind.label()));
+    });
+    slider.clone().on_hover_text(format!(
+        "{} volume {}",
+        kind.label(),
+        mixer::db_text(volume, mixer::TRACK_UNITY)
+    ));
+    if slider.drag_started() || slider.drag_stopped() {
+        actions.push(GridAction::BreakMerge);
+    }
+    if slider.changed() && volume != level_to_value(level.volume) {
+        let mut next = media.clone();
+        level_mut(&mut next, kind).volume = f32::from(volume) / 127.0;
+        actions.push(GridAction::SetMedia {
+            state: next.to_json(),
+            merge: slider.dragged() && !slider.drag_started() && !slider.clicked(),
+        });
+    }
+    mixer::db_field(
+        ui,
+        mixer::db_rect(rect),
+        &mut mixer_state.editing_db,
+        kind.id(),
+        volume,
+        mixer::TRACK_UNITY,
+        slider.dragged(),
+        &format!("{} volume", kind.label()),
+        |volume| {
+            let mut next = media.clone();
+            level_mut(&mut next, kind).volume = f32::from(volume) / 127.0;
+            actions.push(GridAction::SetMedia {
+                state: next.to_json(),
+                merge: false,
+            });
+        },
+    );
+    mixer::paint_activity(
+        ui,
+        mixer::activity_rect(rect),
+        if audible {
+            f32::from(level_to_value(level.volume)) / 127.0
+        } else {
+            0.0
+        },
+    );
+}
+
+/// A media level's volume as a fader value (0 to 127).
+pub(super) fn level_to_value(volume: f32) -> u8 {
+    (volume.clamp(0.0, 1.0) * 127.0).round().clamp(0.0, 127.0) as u8
 }
 
 /// One track row: click to show the track, right-click for track commands.
@@ -235,7 +480,7 @@ fn track_header(
     if stomp_response.hovered() || stomp_response.has_focus() {
         painter.rect_filled(stomp, 4.0, visuals.widgets.hovered.weak_bg_fill);
     }
-    super::super::icons::paint(
+    icons::paint(
         &painter,
         stomp.shrink(1.0),
         if row.audible {
@@ -243,7 +488,7 @@ fn track_header(
         } else {
             visuals.weak_text_color()
         },
-        super::super::icons::Icon::StompBox,
+        icons::Icon::StompBox,
     );
     if stomp_response
         .on_hover_text("Open this track's sound chain: its blocks, its strings and the tone")
@@ -289,11 +534,11 @@ fn track_header(
     } else {
         visuals.weak_text_color().gamma_multiply(0.5)
     };
-    super::super::icons::paint(
+    icons::paint(
         &painter,
         Rect::from_center_size(eye.center(), vec2(EYE_SIZE, EYE_SIZE)),
         eye_ink,
-        super::super::icons::Icon::Eye,
+        icons::Icon::Eye,
     );
     if eye_response
         .on_hover_text(if row.shown {

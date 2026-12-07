@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use egui::{Align2, Color32, FontId, Rect, Response, Sense, Stroke, pos2, vec2};
 
+use crate::app::media::MediaState;
 use crate::app::media_strip::draw_span_peaks;
 use crate::app::style;
 use crate::document::GridData;
@@ -399,6 +400,7 @@ fn sections(
 pub(super) fn matrix(
     ui: &mut egui::Ui,
     wave: Option<&MasterWave>,
+    media: Option<&MediaState>,
     rows: &[TrackRow],
     grid: &GridData,
     view: GridView,
@@ -406,9 +408,10 @@ pub(super) fn matrix(
 ) {
     let mw = MEASURE_WIDTH * view.zoom;
     let width = view.measure_count as f32 * mw;
-    // One row more than there are tracks: the master row's line, so the matrix ends where
-    // the track column does.
-    let height = (rows.len() as f32 + 1.0) * ROW_HEIGHT;
+    let total = super::row_count(rows, media);
+    // One row more than the tracks and the media: the master row's line, so the matrix
+    // ends where the track column does.
+    let height = (total as f32 + 1.0) * ROW_HEIGHT;
     let available = ui.available_width();
     let (rect, response) =
         ui.allocate_exact_size(vec2(width.max(available), height), Sense::click_and_drag());
@@ -471,9 +474,10 @@ pub(super) fn matrix(
     }
 
     // The tile lines, over the squares so the bars with notes are tiles too: one dark
-    // line between every two bars and every two rows, as in Guitar Pro.
+    // line between every two bars and every two rows, as in Guitar Pro. The media rows are
+    // tiled as well; the master row below them is not.
     let line = Stroke::new(GRID_LINE_WIDTH, style::tokens(ui).grid_line);
-    let rows_bottom = rect.top() + rows.len() as f32 * ROW_HEIGHT;
+    let rows_bottom = rect.top() + total as f32 * ROW_HEIGHT;
     for measure in first_measure..=last_measure {
         let x = rect.left() + measure as f32 * mw;
         painter.line_segment([pos2(x, rect.top()), pos2(x, rows_bottom)], line);
@@ -482,9 +486,22 @@ pub(super) fn matrix(
         rect.left() + first_measure as f32 * mw,
         rect.left() + last_measure as f32 * mw,
     );
-    for row in first_row..=last_row {
+    for row in first_row.min(total)..=total {
         let y = rect.top() + row as f32 * ROW_HEIGHT;
         painter.line_segment([pos2(left, y), pos2(right, y)], line);
+    }
+
+    // The media rows' backgrounds follow the stripes setting too.
+    if view.stripes {
+        for row in rows.len()..total {
+            if row % 2 == 1 {
+                let row_rect = Rect::from_min_max(
+                    pos2(rect.left(), rect.top() + row as f32 * ROW_HEIGHT),
+                    pos2(rect.right(), rect.top() + (row as f32 + 1.0) * ROW_HEIGHT),
+                );
+                painter.rect_filled(row_rect, 0.0, style::tokens(ui).grid_stripe);
+            }
+        }
     }
 
     // The cursor's bar, outlined in its track's row: over the squares and the measure
@@ -572,25 +589,29 @@ pub(super) fn matrix(
         );
     }
 
-    // The linked recording in the master row, below every track: each bar's first pass of
-    // it in the bar's column.
-    if let Some(wave) = wave {
-        let master = Rect::from_min_max(
-            pos2(rect.left(), rect.top() + rows.len() as f32 * ROW_HEIGHT),
-            pos2(
-                rect.right(),
-                rect.top() + (rows.len() as f32 + 1.0) * ROW_HEIGHT,
-            ),
-        );
-        master_wave(
-            &painter,
-            master,
-            shown,
-            wave,
-            mw,
-            (first_measure, last_measure),
-            ui,
-        );
+    // The recording in the Audio row, and the video's offset in the Video row, below the
+    // tracks (and before the master row).
+    let mut media_row = rows.len();
+    if let Some(media) = media {
+        if media.source.is_some() {
+            let audio = row_rect(rect, media_row);
+            if let Some(wave) = wave {
+                media_wave(
+                    &painter,
+                    audio,
+                    shown,
+                    wave,
+                    mw,
+                    (first_measure, last_measure),
+                    ui,
+                );
+            }
+            media_row = media_row.saturating_add(1);
+        }
+        if let Some(video) = media.active_video() {
+            let video_row = row_rect(rect, media_row);
+            video_position(&painter, video_row, video.offset_micros, ui);
+        }
     }
 
     let cell = pointer_cell(&response, rect, view.measure_count, rows.len(), view.zoom);
@@ -754,12 +775,20 @@ fn ending_label(bits: u8) -> String {
     labels.join(", ")
 }
 
-/// The recording in the master row (`master`): every shown bar's first pass squeezed into
+/// The rectangle of `row` in the matrix.
+fn row_rect(rect: Rect, row: usize) -> Rect {
+    Rect::from_min_max(
+        pos2(rect.left(), rect.top() + row as f32 * ROW_HEIGHT),
+        pos2(rect.right(), rect.top() + (row as f32 + 1.0) * ROW_HEIGHT),
+    )
+}
+
+/// The recording in its own row (`media`): every shown bar's first pass squeezed into
 /// its column, a faint line between bars, the sync points as lines and the position (the
 /// playhead, or stopped the cursor) as a white line.
-fn master_wave(
+fn media_wave(
     painter: &egui::Painter,
-    master: Rect,
+    media: Rect,
     shown: Rect,
     wave: &MasterWave,
     mw: f32,
@@ -767,11 +796,11 @@ fn master_wave(
     ui: &egui::Ui,
 ) {
     let tokens = style::tokens(ui);
-    let x_of = |measure: usize, share: f32| master.left() + (measure as f32 + share) * mw;
+    let x_of = |measure: usize, share: f32| media.left() + (measure as f32 + share) * mw;
     for measure in first..last {
         let column = Rect::from_min_max(
-            pos2(x_of(measure, 0.0), master.top() + 1.0),
-            pos2(x_of(measure, 1.0), master.bottom() - 1.0),
+            pos2(x_of(measure, 0.0), media.top() + 1.0),
+            pos2(x_of(measure, 1.0), media.bottom() - 1.0),
         );
         if let Some(Some(span)) = wave.bars.get(measure) {
             draw_span_peaks(
@@ -787,13 +816,13 @@ fn master_wave(
     let faint = Stroke::new(1.0, Color32::from_white_alpha(14));
     for measure in first..=last {
         let x = x_of(measure, 0.0);
-        painter.line_segment([pos2(x, master.top()), pos2(x, master.bottom())], faint);
+        painter.line_segment([pos2(x, media.top()), pos2(x, media.bottom())], faint);
     }
     let marker = Stroke::new(1.5, tokens.accent);
     for &(measure, share) in &wave.markers {
         if (first..last).contains(&measure) {
             let x = x_of(measure, share);
-            painter.line_segment([pos2(x, master.top()), pos2(x, master.bottom())], marker);
+            painter.line_segment([pos2(x, media.top()), pos2(x, media.bottom())], marker);
         }
     }
     if let Some((measure, share)) = wave.position
@@ -801,9 +830,42 @@ fn master_wave(
     {
         let x = x_of(measure, share);
         painter.line_segment(
-            [pos2(x, master.top()), pos2(x, master.bottom())],
+            [pos2(x, media.top()), pos2(x, media.bottom())],
             Stroke::new(2.0, tokens.text),
         );
+    }
+}
+
+/// The video's row: its offset from the recording, and its time where the score's position
+/// puts it when a recording is loaded. No waveform: the video's samples are not ours.
+fn video_position(painter: &egui::Painter, row: Rect, offset_micros: i64, ui: &egui::Ui) {
+    let tokens = style::tokens(ui);
+    let offset = format!(
+        "offset {}{}",
+        if offset_micros < 0 { "−" } else { "+" },
+        short_time(offset_micros.unsigned_abs())
+    );
+    let text = format!("Video  ·  {offset}");
+    painter.with_clip_rect(row).text(
+        pos2(row.left() + 6.0, row.center().y),
+        Align2::LEFT_CENTER,
+        text,
+        FontId::proportional(10.0),
+        tokens.text_weak,
+    );
+}
+
+/// `micros` as `M:SS.mmm` (or `H:MM:SS.mmm`), for a row's short label.
+fn short_time(micros: u64) -> String {
+    let total = micros / 1_000_000;
+    let millis = (micros % 1_000_000) / 1_000;
+    let seconds = total % 60;
+    let minutes = (total / 60) % 60;
+    let hours = total / 3600;
+    if hours > 0 {
+        format!("{hours}:{minutes:02}:{seconds:02}.{millis:03}")
+    } else {
+        format!("{minutes}:{seconds:02}.{millis:03}")
     }
 }
 

@@ -206,7 +206,7 @@ impl GuitarScoreApp {
             self.recording.view.sync_start_micros = None;
             self.recording.synced = None;
         }
-        let keep = state.video.is_some();
+        let keep = state.has_video();
         self.apply_command(
             Command::SetSongMedia {
                 state: keep.then(|| state.to_json()),
@@ -231,10 +231,11 @@ impl GuitarScoreApp {
         let Some(mut state) = MediaState::of_song(tab.document.song()) else {
             return;
         };
-        if state.video.is_none() {
+        if !state.has_video() {
             return;
         }
-        state.video = None;
+        state.videos.clear();
+        state.active_video = 0;
         let keep = state.source.is_some() || !state.points.is_empty();
         self.apply_command(
             Command::SetSongMedia {
@@ -298,25 +299,25 @@ impl GuitarScoreApp {
                 .map(|(_, extension)| extension.to_owned());
             Some((audio.bytes.to_vec(), extension))
         });
-        let gain = state
-            .as_ref()
-            .map_or(1.0, |state| if state.muted { 0.0 } else { state.volume });
+        let gain = state.as_ref().map_or(1.0, |state| state.recording.volume);
         self.playback.set_media_gain(gain);
-        // One source is heard at a time. A video that this build cannot play falls back to
-        // the recording (or the song), so a song with a kept video link is never silent.
-        let mut heard = state.as_ref().map_or(Heard::Song, MediaState::heard);
-        if matches!(heard, Heard::Video | Heard::VideoSong) && !self.video.available() {
-            let with_song = heard == Heard::VideoSong;
-            let has_recording = state.as_ref().is_some_and(|state| state.source.is_some());
-            heard = match (has_recording, with_song) {
-                (true, true) => Heard::Both,
-                (true, false) => Heard::Recording,
-                (false, _) => Heard::Song,
-            };
+        // What is heard, with the media rows' levels already applied. A video that this
+        // build cannot play falls back to the recording (or the song), so a song with a
+        // kept video link is never silent.
+        let mut heard = state.as_ref().map_or(Heard::song(), MediaState::heard);
+        if heard.video && !self.video.available() {
+            heard.video = false;
+            if !heard.recording && !heard.song {
+                if state.as_ref().is_some_and(|state| state.source.is_some()) {
+                    heard.recording = true;
+                } else {
+                    heard.song = true;
+                }
+            }
         }
         // The alternative sync mode always listens to the recording; the score is silent.
         if sync_mode && state.as_ref().is_some_and(|state| state.source.is_some()) {
-            heard = Heard::Recording;
+            heard = Heard::recording();
         }
         self.playback.set_heard(heard);
         // Checked once per revision, not per frame: the strip names the path until the
@@ -652,10 +653,11 @@ mod tests {
                 path: "/x/take.wav".to_owned(),
                 name: "take.wav".to_owned(),
             }),
-            video: Some(VideoLink {
+            videos: vec![VideoLink {
                 video: "aB3_dE5-gH7".to_owned(),
                 offset_micros: 0,
-            }),
+            }],
+            active_video: 0,
             points: vec![MediaPoint {
                 measure: 0,
                 beat: 0,
@@ -683,7 +685,7 @@ mod tests {
             .expect("the video keeps the media state");
         assert!(state.source.is_none());
         assert!(state.points.is_empty());
-        assert!(state.video.is_some());
+        assert!(state.has_video());
     }
 
     /// A short mono 16-bit WAV file.

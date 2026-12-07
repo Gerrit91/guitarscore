@@ -632,7 +632,7 @@ impl GuitarScoreApp {
     fn offer_linked_video(&mut self, path: &Path) {
         let video = self.tabs.last().and_then(|tab| {
             super::media::MediaState::of_song(tab.document.song())
-                .and_then(|state| state.video)
+                .and_then(|state| state.active_video().cloned())
                 .map(|video| (tab.id, video))
         });
         let Some((tab, video)) = video else {
@@ -1534,10 +1534,10 @@ mod tests {
 
         let mut app = app_with_song("song.gp", 2);
         let state = MediaState {
-            video: Some(VideoLink {
+            videos: vec![VideoLink {
                 video: "aB3_dE5-gH7".to_owned(),
                 offset_micros: 0,
-            }),
+            }],
             ..MediaState::default()
         };
         app.apply_command(
@@ -1568,10 +1568,10 @@ mod tests {
                 path: "/music/take.wav".to_owned(),
                 name: "take.wav".to_owned(),
             }),
-            video: Some(VideoLink {
+            videos: vec![VideoLink {
                 video: "aB3_dE5-gH7".to_owned(),
                 offset_micros: -1_500_000,
-            }),
+            }],
             points: vec![MediaPoint {
                 measure: 0,
                 beat: 0,
@@ -1605,10 +1605,10 @@ mod tests {
                 path: "/x/take.wav".to_owned(),
                 name: "take.wav".to_owned(),
             }),
-            video: Some(VideoLink {
+            videos: vec![VideoLink {
                 video: "aB3_dE5-gH7".to_owned(),
                 offset_micros: 1_500_000,
-            }),
+            }],
             points: vec![
                 MediaPoint {
                     measure: 0,
@@ -1650,7 +1650,7 @@ mod tests {
         let opened = as_written(read.clone());
         let media = MediaState::of_song(&opened).expect("media");
         assert_eq!(media.source, None);
-        assert_eq!(media.video, state.video);
+        assert_eq!(media.videos, state.videos);
         assert_eq!(media.points, state.points);
         assert_eq!(read.embedded_sync_points().count(), 2);
     }

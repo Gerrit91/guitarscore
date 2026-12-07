@@ -341,7 +341,7 @@ impl GuitarScoreApp {
         } else {
             self.recording.view.sync_audio_micros = now.unwrap_or(0);
             self.recording.view.sync_mode = Some(tab_id);
-            self.playback.set_heard(Heard::Recording);
+            self.playback.set_heard(Heard::recording());
         }
     }
 
@@ -802,7 +802,7 @@ impl GuitarScoreApp {
         };
         // A song with only a video keeps the whole strip (the speaker, what is heard, the
         // video's buttons); the waveform's place then offers to link a recording.
-        if state.source.is_none() && state.video.is_none() {
+        if state.source.is_none() && !state.has_video() {
             self.no_audio_strip(ui);
             return;
         }
@@ -865,13 +865,13 @@ impl GuitarScoreApp {
         // middle, the time and the waveform's zoom at the right. Every button is always
         // drawn (greyed out while its media is missing or its state makes it useless), so
         // the row does not change shape when a video or a recording is linked.
-        let heard = if sync_mode {
-            Heard::Recording
+        let chosen = if sync_mode {
+            Heard::recording()
         } else {
-            state.heard()
+            state.chosen()
         };
         let recording_loaded = self.loaded_recording().is_some();
-        let video_linked = state.video.is_some();
+        let video_linked = state.has_video();
         let media_linked = state.source.is_some() || video_linked;
         let can_choose = state.enabled && !sync_mode;
         let video_available = self.video.available();
@@ -938,9 +938,9 @@ impl GuitarScoreApp {
                         // What is heard: the recording, the video, and the song's tracks.
                         // The recording and the video replace each other; the song adds to
                         // either (or plays alone).
-                        let recording_on = matches!(heard, Heard::Recording | Heard::Both);
-                        let video_on = matches!(heard, Heard::Video | Heard::VideoSong);
-                        let song_on = matches!(heard, Heard::Song | Heard::Both | Heard::VideoSong);
+                        let recording_on = chosen.recording;
+                        let video_on = chosen.video;
+                        let song_on = chosen.song;
                         // The three source toggles share one background, like the
                         // toolbar's undo/redo group.
                         egui::Frame::new()
@@ -1990,14 +1990,11 @@ impl GuitarScoreApp {
         // strip so it reads against the waveform. The volume and mute (the speaker in the
         // icon row) float above it.
         let heard = if sync_mode {
-            Heard::Recording
+            Heard::recording()
         } else {
             state.heard()
         };
-        let media_audible = matches!(
-            heard,
-            Heard::Recording | Heard::Both | Heard::Video | Heard::VideoSong
-        );
+        let media_audible = heard.recording || heard.video;
         if name_fits && !name_hidden {
             ui.painter()
                 .rect_filled(name_background, 3.0, Color32::from_black_alpha(190));
@@ -2021,7 +2018,7 @@ impl GuitarScoreApp {
             name_widget.on_hover_text(name.as_str());
         }
 
-        if self.recording.view.show_volume && (state.source.is_some() || state.video.is_some()) {
+        if self.recording.view.show_volume && (state.source.is_some() || state.has_video()) {
             // Right under the speaker that opened it, over the waveform.
             let box_rect = self.recording.view.volume_button.map_or_else(
                 || {
@@ -2055,7 +2052,7 @@ impl GuitarScoreApp {
                 pos2(box_rect.left() + 5.0, box_rect.top() + 4.0),
                 vec2(22.0, 22.0),
             );
-            let volume = (self.recording.view.volume.unwrap_or(state.volume) * 127.0)
+            let volume = (self.recording.view.volume.unwrap_or(state.recording.volume) * 127.0)
                 .round()
                 .clamp(0.0, 127.0) as u8;
             let knob = ui
@@ -2066,7 +2063,7 @@ impl GuitarScoreApp {
                         volume,
                         ("media_volume", 0),
                         "Volume",
-                        "The recording's and the video's volume",
+                        "The recording's volume",
                         127,
                     )
                 })
@@ -2074,13 +2071,11 @@ impl GuitarScoreApp {
             if let Some((value, merge)) = knob.change {
                 let gain = f32::from(value) / 127.0;
                 self.recording.view.volume = Some(gain);
-                if media_audible && !state.muted {
+                if media_audible && !state.recording.muted {
                     actions.push(Action::Gain(gain));
                 }
-                let next = MediaState {
-                    volume: gain,
-                    ..state.clone()
-                };
+                let mut next = state.clone();
+                next.recording.volume = gain;
                 actions.push(if merge {
                     Action::WriteOn(next)
                 } else {
@@ -2095,23 +2090,30 @@ impl GuitarScoreApp {
                 vec2(20.0, 16.0),
             );
             let mute = ui
-                .put(mute_rect, style::mute_button(state.muted))
-                .on_hover_text(if state.muted { "Unmute" } else { "Mute" });
+                .put(mute_rect, style::mute_button(state.recording.muted))
+                .on_hover_text(if state.recording.muted {
+                    "Unmute"
+                } else {
+                    "Mute"
+                });
             ui.ctx().accesskit_node_builder(mute.id, |node| {
-                node.set_label(if state.muted { "Unmute" } else { "Mute" });
+                node.set_label(if state.recording.muted {
+                    "Unmute"
+                } else {
+                    "Mute"
+                });
             });
             if mute.clicked() {
-                actions.push(Action::Write(MediaState {
-                    muted: !state.muted,
-                    ..state.clone()
-                }));
+                let mut next = state.clone();
+                next.recording.muted = !state.recording.muted;
+                actions.push(Action::Write(next));
             }
             ui.painter().text(
                 pos2(box_rect.left() + 5.0, box_rect.bottom() - 7.0),
                 Align2::LEFT_CENTER,
                 mixer::db_text(volume, mixer::TRACK_UNITY),
                 FontId::monospace(9.5),
-                if state.muted {
+                if state.recording.muted {
                     tokens.text_weak
                 } else {
                     tokens.text
