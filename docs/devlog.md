@@ -10260,8 +10260,10 @@ still finds it; `test_media_strip` 14 passed with the changed snapshot awaiting 
   without a reload and is seeked only if the score moved more than a frame. The
   notifications list does not cover a docked video. A fake-player test asserts no seek,
   pause or remove while covered; `test_media_strip` 46, `gscore-gtk` 9.
-- **Still open** (manual): GTK Shift delivery for B3; Windows/Edge web update; iOS tuner;
-  the parked-view visibility on a real GTK display; the full `cargo xtask corpus` run.
+- **Still open** (manual): the GTK Shift check for B3 on a real window (the modifiers now
+  come from the pointer event; `GSCORE_DEBUG_POINTER=1` logs them, 2026-12-07);
+  Windows/Edge web update; iOS tuner; the parked-view visibility on a real GTK display; the
+  full `cargo xtask corpus` run.
 
 ## 2026-12-07 — Media rows feedback: the rows drive playback
 
@@ -10335,3 +10337,20 @@ still finds it; `test_media_strip` 14 passed with the changed snapshot awaiting 
 - Tests: `the_apps_own_quit_and_close_ask_before_closing` (a dirty tab asks and the window
   stays; a clean app closes at once); `a_close_with_unsaved_changes_is_held_and_shows_the_window`;
   app lib tests 461, clippy clean.
+
+## 2026-12-07 — GTK delivers the pointer's own modifiers (Shift+click on the score)
+
+- Shift+click on the score selected the beat and then dragged a free selection on the GTK
+  build: the page checks `input.modifiers.shift`, and the GTK host filled the pointer events
+  from the *last key event's* state. On X11 a Shift press carries the state from before the
+  Shift (its release carries it afterwards), and a Wayland key can arrive before the
+  `wl_keyboard.modifiers` update, so the stored state was still empty when the click came;
+  only the next key event fixed it. Pointer events carry the state as it is now.
+- The press and release now take their modifiers from the GDK event the gesture handles
+  (`gtk_gesture_get_last_event` → `gdk_event_get_modifier_state`) and push a
+  `ModifiersChanged` before the button, and a capture-phase legacy controller keeps the
+  tracked state current from every key, pointer, scroll and touch event — so a released
+  Shift no longer stays held until the next key either. The pointer debug log
+  (`GSCORE_DEBUG_POINTER`) now names the modifiers the press carried.
+- Tests: `gscore-gtk` 9, `test_editing`'s shift tests, app clippy clean. The manual GTK
+  check (Shift+click on the score and on the grid at a real window) is still open.
