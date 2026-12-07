@@ -10260,10 +10260,9 @@ still finds it; `test_media_strip` 14 passed with the changed snapshot awaiting 
   without a reload and is seeked only if the score moved more than a frame. The
   notifications list does not cover a docked video. A fake-player test asserts no seek,
   pause or remove while covered; `test_media_strip` 46, `gscore-gtk` 9.
-- **Still open** (manual): the GTK Shift check for B3 on a real window (the modifiers now
-  come from the pointer event; `GSCORE_DEBUG_POINTER=1` logs them, 2026-12-07);
-  Windows/Edge web update; iOS tuner; the parked-view visibility on a real GTK display; the
-  full `cargo xtask corpus` run.
+- **Still open** (manual): Windows/Edge web update; iOS tuner; the parked-view visibility on a
+  real GTK display; the full `cargo xtask corpus` run. (The GTK Shift check for B3 was
+  confirmed on a real window 2026-12-08; the app's close button and Quit ask as well.)
 
 ## 2026-12-07 — Media rows feedback: the rows drive playback
 
@@ -10354,3 +10353,8 @@ still finds it; `test_media_strip` 14 passed with the changed snapshot awaiting 
   (`GSCORE_DEBUG_POINTER`) now names the modifiers the press carried.
 - Tests: `gscore-gtk` 9, `test_editing`'s shift tests, app clippy clean. The manual GTK
   check (Shift+click on the score and on the grid at a real window) is still open.
+
+## 2026-12-08 — The GTK Shift fix confirmed
+
+- Shift+click on the score grows the selection on the GTK build at a real window, as the
+  other backends do; the modifiers now come from the pointer event (`c8a07d3c`). B3 is done.
