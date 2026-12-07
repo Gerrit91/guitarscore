@@ -8,7 +8,7 @@
 //! offers New song and Open. Tabs can be dragged into another order.
 
 use egui::{FontId, Rect, Sense, Stroke, pos2, vec2};
-use gscore_edit::Request;
+use gscore_edit::{ActionId, Keymap, Request};
 
 use super::GuitarScoreApp;
 use super::icons::{self, Icon};
@@ -91,6 +91,7 @@ impl GuitarScoreApp {
                     &path,
                     index == self.active,
                     self.tabs.len(),
+                    &self.keymap,
                 );
                 rects.push((index, outcome.rect));
                 if let Some(entry) = outcome.menu {
@@ -122,24 +123,45 @@ impl GuitarScoreApp {
                     new_workspace = true;
                 }
                 empty.clone().context_menu(|ui| {
-                    if ui.button("New song…").clicked() {
+                    let key = |action| super::toolbar::menu_shortcut(&self.keymap, action);
+                    if ui
+                        .add(
+                            egui::Button::new("New song…")
+                                .shortcut_text(key(ActionId::NewSong)),
+                        )
+                        .clicked()
+                    {
                         empty_menu = Some(EmptyMenu::NewSong);
                         ui.close();
                     }
-                    if ui.button("Open…").clicked() {
+                    if ui
+                        .add(
+                            egui::Button::new("Open…")
+                                .shortcut_text(key(ActionId::OpenFile)),
+                        )
+                        .clicked()
+                    {
                         empty_menu = Some(EmptyMenu::Open);
                         ui.close();
                     }
                     ui.separator();
                     if ui
-                        .add_enabled(any_dirty, egui::Button::new("Save All"))
+                        .add_enabled(
+                            any_dirty,
+                            egui::Button::new("Save All")
+                                .shortcut_text(key(ActionId::SaveAll)),
+                        )
                         .clicked()
                     {
                         empty_menu = Some(EmptyMenu::SaveAll);
                         ui.close();
                     }
                     if ui
-                        .add_enabled(has_tabs, egui::Button::new("Close All"))
+                        .add_enabled(
+                            has_tabs,
+                            egui::Button::new("Close All")
+                                .shortcut_text(key(ActionId::CloseAll)),
+                        )
                         .clicked()
                     {
                         empty_menu = Some(EmptyMenu::CloseAll);
@@ -289,6 +311,7 @@ fn slot_x(rects: &[(usize, Rect)], slot: usize) -> f32 {
 
 /// One tab: its title, an unsaved-changes dot before it, and a close icon inside on the
 /// right. Returns what clicking it asked for and where it was drawn.
+#[allow(clippy::too_many_arguments)]
 fn tab_widget(
     ui: &mut egui::Ui,
     index: usize,
@@ -297,6 +320,7 @@ fn tab_widget(
     path: &str,
     selected: bool,
     tab_count: usize,
+    keymap: &Keymap,
 ) -> TabOutcome {
     let tokens = style::tokens(ui);
     let galley =
@@ -384,24 +408,37 @@ fn tab_widget(
 
     let mut menu = None;
     response.context_menu(|ui| {
+        let key = |action| super::toolbar::menu_shortcut(keymap, action);
         if ui
-            .add_enabled(dirty, egui::Button::new("Save"))
+            .add_enabled(
+                dirty,
+                egui::Button::new("Save").shortcut_text(key(ActionId::Save)),
+            )
             .on_hover_text("Save this tab")
             .clicked()
         {
             menu = Some(TabMenu::Save);
             ui.close();
         }
-        if ui.button("Save As…").clicked() {
+        if ui
+            .add(egui::Button::new("Save As…").shortcut_text(key(ActionId::SaveAs)))
+            .clicked()
+        {
             menu = Some(TabMenu::SaveAs);
             ui.close();
         }
-        if ui.button("Save All").clicked() {
+        if ui
+            .add(egui::Button::new("Save All").shortcut_text(key(ActionId::SaveAll)))
+            .clicked()
+        {
             menu = Some(TabMenu::SaveAll);
             ui.close();
         }
         ui.separator();
-        if ui.button("Close").clicked() {
+        if ui
+            .add(egui::Button::new("Close").shortcut_text(key(ActionId::CloseTab)))
+            .clicked()
+        {
             menu = Some(TabMenu::Close);
             ui.close();
         }
@@ -422,7 +459,10 @@ fn tab_widget(
             menu = Some(TabMenu::CloseRight);
             ui.close();
         }
-        if ui.button("Close All").clicked() {
+        if ui
+            .add(egui::Button::new("Close All").shortcut_text(key(ActionId::CloseAll)))
+            .clicked()
+        {
             menu = Some(TabMenu::CloseAll);
             ui.close();
         }
@@ -484,7 +524,7 @@ mod tests {
         let mut app = GuitarScoreApp::with_settings(
             &ctx,
             None,
-            crate::Keymap::default(),
+            Keymap::default(),
             None,
             crate::Settings::default(),
             None,

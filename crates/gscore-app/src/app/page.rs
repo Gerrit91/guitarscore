@@ -1077,7 +1077,7 @@ impl GuitarScoreApp {
         let ctx = ui.ctx().clone();
         let recent = self.settings.recent_files.clone();
         let music = self.view.music_font;
-        let actions = super::recent::show(ui, &mut self.recent, &recent, music);
+        let actions = super::recent::show(ui, &mut self.recent, &recent, &self.keymap, music);
         if actions.new_song {
             self.new_song(&ctx);
         }

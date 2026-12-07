@@ -155,9 +155,9 @@ fn the_empty_workspace_offers_new_song_open_song_and_a_searchable_recent_list() 
             )
         });
     harness.run();
-    // The two ways to start, and both recent songs.
-    harness.get_by_label("New song…");
-    harness.get_by_label("Open song…");
+    // The two ways to start, with their keys, and both recent songs.
+    harness.get_by_label("New song… Ctrl+N");
+    harness.get_by_label("Open song… Ctrl+O");
     harness.get_by_label("note_lengths.gp");
     harness.get_by_label("steel_guitar_dadgad.gp");
     // The search narrows the table to what it matches.
@@ -4835,6 +4835,64 @@ fn the_view_menu_shows_one_key_per_entry() {
     harness.get_by_label("File").click();
     harness.run();
     harness.get_by_label("Quit Ctrl+Q");
+}
+
+#[test]
+fn menus_show_every_key_from_the_keymap_and_follow_a_rebind() {
+    let mut harness = app_with(Some(testdata("basic/note_lengths.gp")));
+    // The File menu: entries that only had a label carry their keys now.
+    harness.get_by_label("File").click();
+    harness.run();
+    harness.get_by_label("Save All Ctrl+Alt+S");
+    harness.get_by_label("Close all tabs Ctrl+Shift+W");
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+
+    // Rebind Save All in the shortcut editor: the menu follows the keymap, it is not text.
+    harness.get_by_label("File").click();
+    harness.run();
+    harness.get_by_label("Settings… Ctrl+,").click();
+    harness.run();
+    harness.get_by_label("Editor").click();
+    harness.run();
+    harness.get_by_label("Edit shortcuts…").scroll_to_me();
+    harness.run();
+    harness.get_by_label("Edit shortcuts…").click();
+    harness.run();
+    harness.get_by_label("Filter shortcuts").click();
+    harness
+        .get_by_label("Filter shortcuts")
+        .type_text("Save All");
+    harness.run();
+    harness
+        .query_all_by_label("Change")
+        .next()
+        .expect("the Save All row")
+        .click();
+    harness.run();
+    harness.key_press_modifiers(
+        egui::Modifiers {
+            alt: true,
+            ctrl: true,
+            ..egui::Modifiers::NONE
+        },
+        egui::Key::J,
+    );
+    harness.run();
+    assert_eq!(
+        harness
+            .state()
+            .keymap()
+            .keys_for(gscore_edit::ActionId::SaveAll),
+        [gscore_edit::Chord::parse("Cmd+Alt+J").unwrap()]
+    );
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    harness.get_by_label("File").click();
+    harness.run();
+    harness.get_by_label("Save All Ctrl+Alt+J");
 }
 
 #[test]

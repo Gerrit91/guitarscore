@@ -8,6 +8,7 @@ use egui::{RichText, Sense};
 use gscore_layout::{Layout as ScoreLayout, MusicFontChoice, Theme};
 
 use crate::canvas::{self, Arrangement, POINTS_PER_SPACE};
+use gscore_edit::{ActionId, Keymap};
 
 /// Width of the preview of the first page, in points.
 const PREVIEW_WIDTH: f32 = 230.0;
@@ -115,6 +116,7 @@ pub(super) fn show(
     ui: &mut egui::Ui,
     state: &mut RecentFiles,
     recent: &[PathBuf],
+    keymap: &Keymap,
     music: MusicFontChoice,
 ) -> RecentActions {
     let mut actions = RecentActions::default();
@@ -136,7 +138,7 @@ pub(super) fn show(
                 ui.add_space(margin);
                 ui.vertical(|ui| {
                     ui.set_width(width);
-                    content(ui, width, state, recent, &mut actions, music);
+                    content(ui, width, state, recent, keymap, &mut actions, music);
                     let height = ui.min_rect().height();
                     if (height - state.content_height).abs() > 0.5 {
                         state.content_height = height;
@@ -171,6 +173,7 @@ fn content(
     width: f32,
     state: &mut RecentFiles,
     recent: &[PathBuf],
+    keymap: &Keymap,
     actions: &mut RecentActions,
     music: MusicFontChoice,
 ) {
@@ -188,7 +191,8 @@ fn content(
         if ui
             .add(
                 egui::Button::new(RichText::new("New song…").strong())
-                    .min_size(egui::vec2(130.0, 32.0)),
+                    .min_size(egui::vec2(130.0, 32.0))
+                    .shortcut_text(super::toolbar::menu_shortcut(keymap, ActionId::NewSong)),
             )
             .on_hover_text("Start an empty score")
             .clicked()
@@ -196,7 +200,11 @@ fn content(
             actions.new_song = true;
         }
         if ui
-            .add(egui::Button::new("Open song…").min_size(egui::vec2(130.0, 32.0)))
+            .add(
+                egui::Button::new("Open song…")
+                    .min_size(egui::vec2(130.0, 32.0))
+                    .shortcut_text(super::toolbar::menu_shortcut(keymap, ActionId::OpenFile)),
+            )
             .on_hover_text("Open a Guitar Pro file from disk")
             .clicked()
         {

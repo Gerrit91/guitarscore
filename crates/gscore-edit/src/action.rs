@@ -550,7 +550,7 @@ pub const ACTIONS: &[ActionInfo] = &[
     ),
     info(ActionId::Stop, "stop", "Stop"),
     info(ActionId::Save, "save", "Save"),
-    info(ActionId::SaveAll, "save_all", "Save all"),
+    info(ActionId::SaveAll, "save_all", "Save All"),
     info(ActionId::NextTab, "next_tab", "Next tab"),
     info(ActionId::PreviousTab, "previous_tab", "Previous tab"),
     info(ActionId::CloseAll, "close_all", "Close all tabs"),

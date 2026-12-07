@@ -406,6 +406,7 @@ impl GuitarScoreApp {
         let mut actions = Vec::new();
         draw(
             ui,
+            &self.keymap,
             wave.as_ref(),
             media.as_ref(),
             &rows,
@@ -1020,6 +1021,7 @@ impl GridView {
 #[allow(clippy::too_many_arguments)]
 fn draw(
     ui: &mut egui::Ui,
+    keymap: &gscore_edit::Keymap,
     wave: Option<&MasterWave>,
     media: Option<&MediaState>,
     rows: &[TrackRow],
@@ -1037,7 +1039,7 @@ fn draw(
     actions: &mut Vec<GridAction>,
 ) {
     if view.mixer {
-        bar::header(ui, rows, view, actions);
+        bar::header(ui, rows, view, keymap, actions);
         strips::strips(
             ui,
             media,
@@ -1066,13 +1068,14 @@ fn draw(
         .data(|data| data.get_temp::<(egui::Vec2, f32)>(scroll_id));
     let offset = last.map(|(offset, _)| offset).unwrap_or_default();
     ui.horizontal_top(|ui| {
-        rows::header(ui, rows, view, actions);
+        rows::header(ui, rows, view, keymap, actions);
         let width = last.map(|(_, width)| width);
         matrix::ruler(ui, grid, view, offset.x, width, actions);
     });
     let scrolled = ui.horizontal_top(|ui| {
         body(
             ui,
+            keymap,
             wave,
             media,
             rows,
@@ -1104,6 +1107,7 @@ fn draw(
 #[allow(clippy::too_many_arguments)]
 fn body(
     ui: &mut egui::Ui,
+    keymap: &gscore_edit::Keymap,
     wave: Option<&MasterWave>,
     media: Option<&MediaState>,
     rows: &[TrackRow],
@@ -1130,7 +1134,17 @@ fn body(
             // The area takes the panel's sideways layout; the rows and the room below go down.
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
-                rows::body(ui, rows, media, master, view, levels, mixer_state, actions);
+                rows::body(
+                    ui,
+                    rows,
+                    media,
+                    master,
+                    view,
+                    keymap,
+                    levels,
+                    mixer_state,
+                    actions,
+                );
                 // Room for the matrix's horizontal bar, so both scroll down equally far.
                 if wide {
                     ui.add_space(bar);

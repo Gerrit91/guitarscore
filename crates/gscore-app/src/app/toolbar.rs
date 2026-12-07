@@ -960,6 +960,16 @@ pub(super) fn key_hint(keymap: &gscore_edit::Keymap, action: ActionId) -> String
     }
 }
 
+/// The first key `keymap` binds to `action`, as a menu shows it ("" when none). A menu shows
+/// one key, as menus do; the tooltips and the shortcut list show them all.
+pub(super) fn menu_shortcut(keymap: &gscore_edit::Keymap, action: ActionId) -> String {
+    keymap
+        .keys_for(action)
+        .first()
+        .map(|chord| keymap.label(chord))
+        .unwrap_or_default()
+}
+
 /// How full a bar is, against its time signature.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct BarFill {

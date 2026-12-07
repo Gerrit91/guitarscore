@@ -1,7 +1,7 @@
 //! The track column of the song grid: one row per track with its color, name and mixer.
 
 use egui::{Align2, Color32, FontId, Rect, Sense, pos2, vec2};
-use gscore_edit::Command;
+use gscore_edit::{ActionId, Command, Keymap};
 use gscore_model::{MasterMix, TrackColor, TrackIndex, TrackSound};
 
 use crate::app::media::{Level, MediaState};
@@ -109,6 +109,7 @@ pub(super) fn header(
     ui: &mut egui::Ui,
     rows: &[TrackRow],
     view: GridView,
+    keymap: &Keymap,
     actions: &mut Vec<GridAction>,
 ) {
     ui.allocate_ui_with_layout(
@@ -117,7 +118,7 @@ pub(super) fn header(
         |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             ui.spacing_mut().interact_size.y = 16.0;
-            bar::header(ui, rows, view, actions);
+            bar::header(ui, rows, view, keymap, actions);
         },
     );
 }
@@ -131,6 +132,7 @@ pub(super) fn body(
     media: Option<&MediaState>,
     master: MasterMix,
     view: GridView,
+    keymap: &Keymap,
     levels: &[f32],
     mixer_state: &mut super::strips::MixerState,
     actions: &mut Vec<GridAction>,
@@ -154,6 +156,7 @@ pub(super) fn body(
                     rows.len(),
                     row,
                     view,
+                    keymap,
                     level,
                     mixer_state,
                     actions,
@@ -452,6 +455,7 @@ fn track_header(
     count: usize,
     row: &TrackRow,
     view: GridView,
+    keymap: &Keymap,
     level: f32,
     mixer_state: &mut super::strips::MixerState,
     actions: &mut Vec<GridAction>,
@@ -750,7 +754,11 @@ fn track_header(
             ui.close();
         }
         ui.separator();
-        if ui.button("Add track below").clicked() {
+        let key = crate::app::toolbar::menu_shortcut(keymap, ActionId::AddTrack);
+        if ui
+            .add(egui::Button::new("Add track below").shortcut_text(key))
+            .clicked()
+        {
             actions.push(GridAction::NewTrack {
                 at: index.saturating_add(1),
             });

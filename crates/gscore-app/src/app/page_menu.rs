@@ -245,7 +245,8 @@ impl Menu<'_> {
         }
     }
 
-    /// An entry that opens the section editor on `measure` (`fresh`: a new section).
+    /// An entry that opens the section editor on `measure` (`fresh`: a new section), with
+    /// the key that does the same on the cursor's bar.
     fn section(
         &mut self,
         ui: &mut egui::Ui,
@@ -254,7 +255,11 @@ impl Menu<'_> {
         measure: MeasureIndex,
         fresh: bool,
     ) {
-        if ui.add_enabled(enabled, egui::Button::new(label)).clicked() {
+        let key = super::toolbar::menu_shortcut(self.keymap, ActionId::EditSection);
+        if ui
+            .add_enabled(enabled, egui::Button::new(label).shortcut_text(key))
+            .clicked()
+        {
             self.choices.push(MenuChoice::Section { measure, fresh });
             ui.close();
         }

@@ -1511,7 +1511,9 @@ fn the_bar_menu_sets_and_removes_a_section_through_the_editor() {
 
     // New section… opens the editor; OK is one command.
     open_bar_menu(&mut harness);
-    harness.get_by_label("New section…").click_accesskit();
+    harness
+        .get_by_label("New section… Shift+Insert")
+        .click_accesskit();
     harness.run();
     harness.get_by_label("Section title").click();
     harness.get_by_label("Section title").type_text("Chorus");
@@ -1527,7 +1529,9 @@ fn the_bar_menu_sets_and_removes_a_section_through_the_editor() {
 
     // Set it again from the editor, then remove it from the menu.
     open_bar_menu(&mut harness);
-    harness.get_by_label("New section…").click_accesskit();
+    harness
+        .get_by_label("New section… Shift+Insert")
+        .click_accesskit();
     harness.run();
     harness.get_by_label("Section title").click();
     harness.get_by_label("Section title").type_text("Verse");

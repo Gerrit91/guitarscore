@@ -3,7 +3,7 @@
 //! and pan, which line up with the track rows' own controls.
 
 use egui::{Align2, FontId, Rect, RichText, Sense, pos2, vec2};
-use gscore_edit::Command;
+use gscore_edit::{ActionId, Command, Keymap};
 use gscore_model::{MASTER_UNITY, MasterMix, TrackIndex};
 
 use super::rows::TrackRow;
@@ -17,6 +17,7 @@ pub(super) fn header(
     ui: &mut egui::Ui,
     rows: &[TrackRow],
     view: GridView,
+    keymap: &Keymap,
     actions: &mut Vec<GridAction>,
 ) {
     let (rect, _) = ui.allocate_exact_size(vec2(view.track_column, RULER_HEIGHT), Sense::hover());
@@ -40,7 +41,11 @@ pub(super) fn header(
             } else {
                 (Icon::Mixer, "Mixer view", "Show the mixer")
             };
-            if icons::toolbar_button(ui, icon, label, tip).clicked() {
+            let tip = format!(
+                "{tip}{}",
+                crate::app::toolbar::key_hint(keymap, ActionId::ToggleMixer)
+            );
+            if icons::toolbar_button(ui, icon, label, &tip).clicked() {
                 actions.push(GridAction::ToggleMixer);
             }
         },
@@ -50,14 +55,11 @@ pub(super) fn header(
             .max_rect(button_at(1.0))
             .layout(egui::Layout::left_to_right(egui::Align::Center)),
         |ui| {
-            if icons::toolbar_button(
-                ui,
-                Icon::Add,
-                "New track",
-                "Add a track after the shown one",
-            )
-            .clicked()
-            {
+            let tip = format!(
+                "Add a track after the shown one{}",
+                crate::app::toolbar::key_hint(keymap, ActionId::AddTrack)
+            );
+            if icons::toolbar_button(ui, Icon::Add, "New track", &tip).clicked() {
                 actions.push(GridAction::NewTrack { at: after });
             }
         },
