@@ -124,6 +124,9 @@ pub enum ActionId {
     TieBeat,
     /// Palette: text written above the beat (opens the beat text dialog).
     EditBeatText,
+    /// Palette: name the section that starts at the cursor's bar (opens the section
+    /// dialog; the title is blank when the bar starts none). Guitar Pro's Edit Section.
+    EditSection,
     /// Palette: lyrics (opens the lyrics dialog).
     EditLyrics,
     /// Palette: chord diagram (opens the chord diagram dialog).
@@ -364,6 +367,7 @@ impl ActionId {
                 | ActionId::ToggleTie
                 | ActionId::TieBeat
                 | ActionId::EditBeatText
+                | ActionId::EditSection
                 | ActionId::EditLyrics
                 | ActionId::EditChordDiagram
                 | ActionId::EditLeftFinger
@@ -544,6 +548,7 @@ pub const ACTIONS: &[ActionInfo] = &[
     info(ActionId::ToggleTie, "toggle_tie", "Tie"),
     info(ActionId::TieBeat, "tie_beat", "Tie beat"),
     info(ActionId::EditBeatText, "edit_beat_text", "Beat text…"),
+    info(ActionId::EditSection, "edit_section", "Section…"),
     info(ActionId::EditLyrics, "edit_lyrics", "Lyrics…"),
     info(
         ActionId::EditChordDiagram,
@@ -993,6 +998,6 @@ mod tests {
             );
         }
         assert_eq!(ActionId::from_id("no_such_action"), None);
-        assert_eq!(ACTIONS.len(), 144, "one entry per ActionId variant");
+        assert_eq!(ACTIONS.len(), 145, "one entry per ActionId variant");
     }
 }

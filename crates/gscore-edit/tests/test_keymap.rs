@@ -50,6 +50,7 @@ fn the_built_in_keymap_has_the_default_keys() {
     assert_eq!(bound("+"), plain(ActionId::DurationShorter));
     assert_eq!(bound("-"), plain(ActionId::DurationLonger));
     assert_eq!(bound("Cmd+Insert"), plain(ActionId::InsertMeasure));
+    assert_eq!(bound("Shift+Insert"), plain(ActionId::EditSection));
     assert_eq!(bound("Cmd+Shift+C"), plain(ActionId::CopyAllTracks));
     assert_eq!(bound("Cmd+Shift+V"), plain(ActionId::PasteAround));
     assert_eq!(bound("Cmd+Shift+Insert"), plain(ActionId::PasteAround));

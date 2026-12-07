@@ -472,6 +472,7 @@ impl TabEditor {
             | ActionId::ToggleTie
             | ActionId::TieBeat
             | ActionId::EditBeatText
+            | ActionId::EditSection
             | ActionId::EditLyrics
             | ActionId::EditChordDiagram
             | ActionId::EditLeftFinger

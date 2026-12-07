@@ -1549,6 +1549,69 @@ fn the_bar_menu_sets_and_removes_a_section_through_the_editor() {
 }
 
 #[test]
+fn shift_insert_opens_the_section_editor_on_the_cursors_bar() {
+    let mut harness = app_with(&testdata("basic/note_lengths.gp"));
+    let title = |harness: &Harness<'static, GuitarScoreApp>, measure: MeasureIndex| {
+        harness
+            .state()
+            .document()
+            .unwrap()
+            .song()
+            .section(measure)
+            .map(|section| section.title)
+    };
+    // The second bar, so a first-bar fallback would show.
+    {
+        let document = harness.state_mut().document_mut().unwrap();
+        let mut cursor = document.editor().cursor();
+        cursor.measure = MeasureIndex::new(1);
+        cursor.beat = BeatIndex::new(0);
+        document.editor_mut().set_cursor(cursor);
+    }
+    harness.run();
+    assert!(
+        harness
+            .state()
+            .document()
+            .unwrap()
+            .song()
+            .section(MeasureIndex::new(1))
+            .is_none()
+    );
+
+    // Guitar Pro's Edit Section: the editor opens blank on the cursor's bar.
+    harness.key_press_modifiers(Modifiers::SHIFT, Key::Insert);
+    harness.run();
+    harness.get_by_label("Section title").click();
+    harness.get_by_label("Section title").type_text("Chorus");
+    harness.run();
+    harness.get_by_label("OK").click();
+    harness.run();
+    assert_eq!(
+        title(&harness, MeasureIndex::new(1)).as_deref(),
+        Some("Chorus")
+    );
+    assert_eq!(
+        title(&harness, MeasureIndex::new(0)),
+        None,
+        "not the first bar"
+    );
+
+    // Again it edits that section in place: the field starts with its title.
+    harness.key_press_modifiers(Modifiers::SHIFT, Key::Insert);
+    harness.run();
+    harness.get_by_label("Section title").click();
+    harness.get_by_label("Section title").type_text(" 2");
+    harness.run();
+    harness.get_by_label("OK").click();
+    harness.run();
+    assert_eq!(
+        title(&harness, MeasureIndex::new(1)).as_deref(),
+        Some("Chorus 2")
+    );
+}
+
+#[test]
 fn f3_and_the_view_menu_switch_between_the_song_grid_and_the_mixer() {
     let mut harness = app_with(&testdata("basic/steel_guitar_dadgad.gp"));
     assert!(!harness.state().view().grid_mixer, "the measure grid first");

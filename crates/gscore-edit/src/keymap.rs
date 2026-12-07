@@ -93,6 +93,8 @@ Shift+9 = enter_fret
 - = duration_longer
 
 Insert = insert_beat
+# Guitar Pro's Edit Section: the title and colour of the section the bar starts.
+Shift+Insert = edit_section
 Delete = delete
 Cmd+Insert = insert_measure
 Cmd+Delete = delete_measure
