@@ -46,6 +46,10 @@ pub struct LayoutOptions {
     /// Lay the whole score out on one line that scrolls horizontally, instead of breaking
     /// it into systems (the app's horizontal screen view).
     pub single_line: bool,
+    /// Ignore each track's bars-per-line limit, so a line fills with as many bars as fit.
+    /// The app sets it for the vertical screen view, where the window's width (not the
+    /// file's layout) decides the line; page view keeps the file's limit.
+    pub ignore_bars_per_system: bool,
     /// The staves a track shows instead of its own (a score view's choice); a track not
     /// listed shows its own.
     pub track_staves: Vec<(gscore_model::TrackIndex, gscore_model::TrackStaves)>,
@@ -217,6 +221,7 @@ impl Default for LayoutOptions {
             notation_gap: 8.0,
             empty_staves: EmptyStaves::Shown,
             single_line: false,
+            ignore_bars_per_system: false,
             track_staves: Vec::new(),
             multi_bar_rests: false,
             editing_measure: None,

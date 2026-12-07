@@ -1481,6 +1481,73 @@ fn the_score_and_the_menu_bar_edit_bars_and_tracks() {
     );
 }
 
+/// B13: the bar menu's "New section…", "Edit section…" and "Remove section" drive the
+/// existing section editor, each as one undoable command.
+#[test]
+fn the_bar_menu_sets_and_removes_a_section_through_the_editor() {
+    let mut harness = app_with(&testdata("basic/note_lengths.gp"));
+    {
+        let document = harness.state_mut().document_mut().unwrap();
+        let mut cursor = document.editor().cursor();
+        cursor.measure = MeasureIndex::new(0);
+        cursor.beat = BeatIndex::new(0);
+        document.editor_mut().set_cursor(cursor);
+    }
+    harness.run();
+    let title = |harness: &Harness<'static, GuitarScoreApp>| {
+        harness
+            .state()
+            .document()
+            .unwrap()
+            .song()
+            .section(MeasureIndex::new(0))
+            .map(|section| section.title)
+    };
+    assert_eq!(title(&harness), None, "the bar starts without a section");
+    let open_bar_menu = |harness: &mut Harness<'static, GuitarScoreApp>| {
+        harness.get_all_by_label("Bar").next().unwrap().click();
+        harness.run();
+    };
+
+    // New section… opens the editor; OK is one command.
+    open_bar_menu(&mut harness);
+    harness.get_by_label("New section…").click_accesskit();
+    harness.run();
+    harness.get_by_label("Section title").click();
+    harness.get_by_label("Section title").type_text("Chorus");
+    harness.run();
+    harness.get_by_label("OK").click();
+    harness.run();
+    assert_eq!(title(&harness).as_deref(), Some("Chorus"));
+
+    // Undo takes the whole marker back.
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    harness.run();
+    assert_eq!(title(&harness), None, "the marker is one undo step");
+
+    // Set it again from the editor, then remove it from the menu.
+    open_bar_menu(&mut harness);
+    harness.get_by_label("New section…").click_accesskit();
+    harness.run();
+    harness.get_by_label("Section title").click();
+    harness.get_by_label("Section title").type_text("Verse");
+    harness.run();
+    harness.get_by_label("OK").click();
+    harness.run();
+    assert_eq!(title(&harness).as_deref(), Some("Verse"));
+    open_bar_menu(&mut harness);
+    harness.get_by_label("Remove section").click_accesskit();
+    harness.run();
+    assert_eq!(title(&harness), None, "removed");
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    harness.run();
+    assert_eq!(
+        title(&harness).as_deref(),
+        Some("Verse"),
+        "undo brings the marker back"
+    );
+}
+
 #[test]
 fn f3_and_the_view_menu_switch_between_the_song_grid_and_the_mixer() {
     let mut harness = app_with(&testdata("basic/steel_guitar_dadgad.gp"));
@@ -2529,6 +2596,77 @@ fn click_page(
     harness.run();
     harness.event(Event::ModifiersChanged(Modifiers::NONE));
     harness.run();
+}
+
+/// Presses at `from`, moves to `to` with the button still down, then releases, each in its
+/// own frame so egui sees a drag (a press and release in one frame is a click, not a drag).
+fn drag_page(
+    harness: &mut Harness<'static, GuitarScoreApp>,
+    from: egui::Pos2,
+    to: egui::Pos2,
+    modifiers: Modifiers,
+) {
+    harness.event(Event::ModifiersChanged(modifiers));
+    harness.event(Event::PointerMoved(from));
+    harness.event(Event::PointerButton {
+        pos: from,
+        button: egui::PointerButton::Primary,
+        pressed: true,
+        modifiers,
+    });
+    harness.run();
+    harness.event(Event::PointerMoved(to));
+    harness.run();
+    harness.event(Event::PointerButton {
+        pos: to,
+        button: egui::PointerButton::Primary,
+        pressed: false,
+        modifiers,
+    });
+    harness.run();
+    harness.event(Event::ModifiersChanged(Modifiers::NONE));
+    harness.run();
+}
+
+/// B3: a shift-press that moves a few points — enough that egui (and the GTK window) call it
+/// a drag — must grow the selection from the cursor, not start a free drag selection at the
+/// beat pressed (which dropped everything selected before).
+#[test]
+fn a_shift_press_that_moves_a_little_grows_the_selection() {
+    let mut harness = app_with(&testdata("basic/note_lengths.gp"));
+    let spot = |harness: &Harness<'static, GuitarScoreApp>| {
+        let cursor = harness.state().document().unwrap().editor().cursor();
+        (cursor.measure, cursor.beat)
+    };
+    let selection = |harness: &Harness<'static, GuitarScoreApp>| {
+        harness.state().document().unwrap().editor().selection()
+    };
+    let page = harness.get_by_label("Score page").rect();
+    let at = |dx: f32| egui::pos2(page.left() + dx, page.top() + 300.0);
+    click_page(&mut harness, at(250.0), Modifiers::NONE);
+    let from = spot(&harness);
+    assert!(selection(&harness).is_none());
+    // Where a click at 350 puts the cursor: the beat the shift-press must select.
+    click_page(&mut harness, at(350.0), Modifiers::NONE);
+    let pressed = spot(&harness);
+    assert!(pressed > from, "the pressed beat is after the cursor's");
+    click_page(&mut harness, at(250.0), Modifiers::NONE);
+    assert!(selection(&harness).is_none());
+
+    drag_page(&mut harness, at(350.0), at(450.0), Modifiers::SHIFT);
+    let Some(gscore_edit::Selection::Beats { anchor, focus, .. }) = selection(&harness) else {
+        panic!("a shift-press makes a beat selection");
+    };
+    assert_eq!(
+        (anchor.measure, anchor.beat),
+        from,
+        "the cursor's beat stays the anchor"
+    );
+    assert_eq!(
+        (focus.measure, focus.beat),
+        pressed,
+        "the pressed beat is the focus, not the beat the pointer was released on"
+    );
 }
 
 #[test]

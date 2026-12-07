@@ -174,6 +174,65 @@ fn every_string_count_gets_one_line_per_string() {
     }
 }
 
+/// The most measures any one line holds.
+fn max_per_line(layout: &Layout) -> usize {
+    (0..layout.places.systems.len())
+        .map(|system| {
+            layout
+                .places
+                .measures
+                .iter()
+                .filter(|place| place.system == system)
+                .count()
+        })
+        .max()
+        .unwrap_or(0)
+}
+
+/// B5: the vertical screen view ignores the file's bars-per-line limit so a wide window
+/// fills the line; the page view keeps it, since it is a property of the file's layout.
+#[test]
+fn the_screen_view_fills_a_wide_line_and_the_page_keeps_its_bar_limit() {
+    let fonts = Fonts::bundled().unwrap();
+    let mut song = testing::song(&[GUITAR_6], 8).unwrap();
+    let _ = song
+        .set_bars_per_system(TrackIndex::new(0), Some(2))
+        .unwrap();
+    let layout =
+        |options: &LayoutOptions| layout_track(&song, TrackIndex::new(0), options, &fonts).unwrap();
+
+    // The page keeps the file's two bars a line, at A4 and at a wide width alike.
+    let a4 = layout(&LayoutOptions::default().on_pages());
+    assert_eq!(max_per_line(&a4), 2);
+    let wide_page = layout(
+        &LayoutOptions {
+            page_width: 1000.0,
+            ..LayoutOptions::default()
+        }
+        .on_pages(),
+    );
+    assert_eq!(max_per_line(&wide_page), 2, "paper keeps the limit");
+
+    // A wide screen fills its line: clearly more bars than the page, on fewer lines.
+    let screen = layout(&LayoutOptions {
+        page_width: 1000.0,
+        ignore_bars_per_system: true,
+        ..LayoutOptions::default()
+    });
+    assert!(
+        max_per_line(&screen) > 2,
+        "{} bars on the widest line",
+        max_per_line(&screen)
+    );
+    assert!(screen.places.systems.len() < a4.places.systems.len());
+    // Without the screen view's word, the limit still holds: only a screen view drops it.
+    let limited = layout(&LayoutOptions {
+        page_width: 1000.0,
+        ..LayoutOptions::default()
+    });
+    assert_eq!(max_per_line(&limited), 2);
+}
+
 #[test]
 fn long_songs_break_into_lines_that_fit_the_page() {
     let song = testing::song(&[GUITAR_6], 200).unwrap();

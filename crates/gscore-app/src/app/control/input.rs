@@ -487,6 +487,73 @@ mod tests {
         assert!(clicked, "the button under the point was clicked");
     }
 
+    /// A click the bridge builds with Shift held grows the score's selection from the
+    /// cursor through the real page (B3): the modifier travels with the events, and the
+    /// press path acts on it.
+    #[test]
+    fn a_shift_click_from_the_bridge_grows_the_page_selection() {
+        use std::path::PathBuf;
+        use std::time::{Duration, Instant};
+
+        use egui_kittest::Harness;
+        use egui_kittest::kittest::Queryable;
+        use gscore_edit::Selection;
+
+        let path =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../testdata/basic/note_lengths.gp");
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(1000.0, 700.0))
+            .build_eframe(|cc| crate::app::GuitarScoreApp::new(&cc.egui_ctx, Some(path)));
+        let started = Instant::now();
+        while harness.state().is_busy() {
+            assert!(
+                started.elapsed() < Duration::from_secs(30),
+                "opening timed out"
+            );
+            harness.step();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        harness.run();
+        let page = harness.get_by_label("Score page").rect();
+        // The same points the page's own shift-click test uses: on the first line of music,
+        // below the header, at two beats of different bars.
+        let click_at =
+            |harness: &mut Harness<'static, crate::app::GuitarScoreApp>, dx: f32, shift: bool| {
+                let injected = click(&json!({
+                    "x": page.left() + dx,
+                    "y": page.top() + 300.0,
+                    "shift": shift,
+                }))
+                .unwrap();
+                harness.event(Event::ModifiersChanged(injected.modifiers));
+                for event in injected.events {
+                    harness.event(event);
+                }
+                harness.run();
+                harness.event(Event::ModifiersChanged(Modifiers::NONE));
+                harness.run();
+            };
+        click_at(&mut harness, 250.0, false);
+        let cursor = harness
+            .state()
+            .document()
+            .unwrap()
+            .editor()
+            .cursor()
+            .measure;
+        click_at(&mut harness, 350.0, true);
+        let Some(Selection::Beats { anchor, focus, .. }) =
+            harness.state().document().unwrap().editor().selection()
+        else {
+            panic!("a shift-click makes a beat selection");
+        };
+        assert_eq!(anchor.measure, cursor, "the cursor's bar stays the anchor");
+        assert!(
+            focus.measure > anchor.measure,
+            "the selection grew to the clicked bar: {focus:?}"
+        );
+    }
+
     #[test]
     fn hostile_parameters_are_refused_with_their_name() {
         assert!(click(&json!({})).unwrap_err().contains("x"));

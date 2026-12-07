@@ -249,11 +249,12 @@ pub(crate) fn layout_with(
         Breaks {
             forced: &forced,
             glued: &glued,
-            // A track's bar limit is for its own view.
+            // A track's bar limit is for its own view, and the screen view ignores it so a
+            // wide window fills the line (the page view keeps the file's layout).
             max_measures: top
                 .view
                 .bars_per_system()
-                .filter(|_| !multi)
+                .filter(|_| !multi && !options.ignore_bars_per_system)
                 .map(usize::from),
             single_line: options.single_line,
         },
