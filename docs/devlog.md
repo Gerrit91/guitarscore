@@ -10246,6 +10246,19 @@ still finds it; `test_media_strip` 14 passed with the changed snapshot awaiting 
   also checks A4 at 440 Hz and stops it; `gscore-audio` all, wasm check passed.
 - **Snapshots** were regenerated for the combined UI (toolbar, grid eye, +/−, dialogs) and
   looked at.
-- **Still open:** A4/A9 media rows and B6 video/dialog stutter (worktrees `wt/media-rows`,
-  `wt/video-dialogs`); GTK Shift delivery; Windows/Edge web update; iOS tuner; the full
-  `cargo xtask ci` and corpus run for this batch.
+- **Audio and video rows (A4/A9).** `MediaState` gained per-source `Level` (volume,
+  muted, soloed) for the recording and the video, reading the old top-level `volume`/`mute`
+  into the recording; `heard()` is now a set, and `Auto` still prefers the video. Audio and
+  Video rows sit between the last track and Master, each with mute, solo, volume, dB field
+  and a mixer strip; the recording's waveform moved out of Master, which controls only the
+  song. Actions are undoable `SetSongMedia` commands. A song can list several YouTube links,
+  each with its own offset, one active; the link dialogue chooses/removes them and a share
+  link carries all. `test_media_strip` 46, `test_app` 125, `test_song_grid` 9; the six new
+  `media_rows_*` snapshots and the media/video snapshots were looked at.
+- **Video under a window (B6).** A native WebKit/web view is parked off the window instead
+  of being unmapped, so the page keeps playing while a dialog covers the picture; it returns
+  without a reload and is seeked only if the score moved more than a frame. The
+  notifications list does not cover a docked video. A fake-player test asserts no seek,
+  pause or remove while covered; `test_media_strip` 46, `gscore-gtk` 9.
+- **Still open** (manual): GTK Shift delivery for B3; Windows/Edge web update; iOS tuner;
+  the parked-view visibility on a real GTK display; the full `cargo xtask corpus` run.

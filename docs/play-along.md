@@ -94,9 +94,11 @@ the strip above the song grid shows it. At the left are Enable (power: the song 
 recording's time), the trash that unlinks the recording and its sync points after asking, the
 speaker (which shows or hides the level knob), three source toggles, and the button that links
 a YouTube video. The toggles share one rounded background and are a CD for the recording, a
-film camera for the video and beamed notes for the song's own tracks: the recording and the
-video replace each other, the song adds to either (or plays alone), and clicking the only
-heard source leaves nothing heard. The sync tools (Coupled, Add sync point, Sync
+film camera for the video and beamed notes for the song's own tracks: each of the three can
+be heard alone or together (the Audio and Video rows below set their levels), and clicking
+the only heard source leaves nothing heard. `Auto` still prefers the video, then the
+recording, then the song, so linking a video does not suddenly double the same performance.
+The sync tools (Coupled, Add sync point, Sync
 Automatically, Steady tempo, Clear Sync Points) sit centered in the row, with the time and
 the waveform's zoom at the right. The strip is about the recording only; the video's own
 controls live in its pane (below), and its show/hide eye is in the grid header beside the
@@ -114,11 +116,13 @@ heard and what is not stays visible; only the power, unlink and link controls st
 strip resizes like the grid, with the same border and separator. Below the controls the
 waveform, with two seconds before the recording's start (a pickup's rests are not recorded,
 so bar 1 may start before it), every played bar's start as a faint line (each pass of a
-repeated bar its own), the sync points as flags and the playhead. The grid's Master row draws
+repeated bar its own), the sync points as flags and the playhead. The grid's Audio row draws
 each bar's first pass of the recording in its column, with the sync points and the position;
-the repeat signs and endings are drawn in the measure ruler. A video without a recording (a
-share link) has no strip: its window still opens, and its own small row chooses whether the
-video or the song is heard and sets the volume.
+the Video row shows the video's offset. The Audio and Video rows sit between the song's
+tracks and Master, each with mute, solo (that source alone), volume and its own mixer strip;
+the Master row controls only the song's tracks again. The repeat signs and endings are drawn
+in the measure ruler. A video without a recording (a share link) has no strip: its window
+still opens, and its row chooses its level and mute.
 
 The Video pane docks at the right of the grid panel, beside the bars and the waveform, so
 it does not float over the score. Drag its left border to make it wider or narrower. It
@@ -132,9 +136,16 @@ the video is free: search it with YouTube's own controls, the pane's Play/Pause,
 buttons, the arrows or `j`/`l`; the score does not move. When the score plays, the video
 follows the recording plus the one offset. Pausing the score pauses the video once; starting
 the score seeks it to the score's place and plays it; when the song ends, the video stops
-with it. The pane's native picture hides while any of the app's own windows or dialogs is
-open (Settings, a question, the Sound chain), so it never covers them, and returns when the
-dialog closes.
+with it. The pane's native picture steps aside while an app window or dialog actually covers
+it (Settings, a question, the Sound chain), parked off the window instead of being unloaded,
+so the page keeps playing; the picture returns without a reload and is seeked only if the
+score moved by more than a frame meanwhile. The notifications list does not cover a docked
+video, so opening it does not interrupt the picture at all.
+
+**Several videos.** The link dialogue lists the song's YouTube links; each has its own
+offset. Choosing another keeps the score's sync points and applies that link's offset (pin
+it with Sync Video Here first if it has none), and removing one clamps the choice. A share
+link carries all of them, so a recipient can pick the backing track for their instrument.
 
 **Sync a video by hand.** Audio is synced first. Go to the bar in the score (for example bar
 5) and, while the score is not playing, search the video until that frame shows. Click

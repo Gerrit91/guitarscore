@@ -82,9 +82,13 @@ in AGENTS.md section 9.
   cross (hand points are never moved, and a crossing pin is refused); a recording's path
   can be stored relative to the song; a manual Sync Automatically is quiet (only the first
   automatic sync after linking tells); and disabling the audio dims the waveform and leaves
-  it visible instead of hiding it. Still open: the recording and video have no rows in the
-  grid panel yet (the waveform is in Master; workstream A4), alternative YouTube links
-  (A9), and opening a dialog over a playing video can still interrupt it (B6). Desktop video
+  it visible instead of hiding it. The Audio and Video rows now sit between the song's tracks
+  and Master, each with mute, solo, volume and a mixer strip; the recording's waveform moved
+  to the Audio row and Master controls only the song; the recording and video can sound
+  together (Auto still prefers the video so the same take does not double). A song can list
+  several YouTube links, each with its own offset, and a share link carries them all. A window
+  over the video parks its picture instead of unloading it, so the video keeps playing and
+  resumes without a stutter (2026-12-07). Desktop video
   on Linux is built: the GTK 4 +
   WebKitGTK 6.0 window lays YouTube's own player over the egui Video window
   (`docs/handoff-gtk-video.md`). The Linux release ships `libgscore_gtk.so` beside the

@@ -24,18 +24,18 @@ so they are done when the documents are written and reviewed.
 - [x] A1 — drag hand-set sync markers
 - [x] A2 — add-sync-marker dialogue
 - [x] A3 — pinning across existing points
-- [ ] A4 — audio and video grid rows
+- [x] A4 — audio and video grid rows
 - [x] A5 — relative audio paths
 - [x] A6 — automatic-sync notification
 - [x] A7 — Show video in the grid header
 - [x] A8 — disabled audio stays visible
-- [ ] A9 — alternative YouTube videos
+- [x] A9 — alternative YouTube videos
 - [x] B1 — recovery on window close; no duplicate tab
 - [x] B2 — save read-back mismatch and dialog
 - [x] B3 — shift-click selection
 - [x] B4 — tab menus, Save All, reorder
 - [x] B5 — vertical screen view uses the width
-- [ ] B6 — dialogs do not interrupt the video
+- [x] B6 — dialogs do not interrupt the video
 - [x] B7 — update check always answers
 - [x] B8 — startup loading and Play waits
 - [x] B9 — web build updates
@@ -46,12 +46,15 @@ so they are done when the documents are written and reviewed.
 - [x] C — self-update design note (`docs/plan-self-update.md`)
 - [x] D — M28 audio-input plan (`docs/plan-m28.md`)
 
-A4, A9 and B6 are in progress in their own worktrees and are merged when green. Notes:
-A5 stores the relative base on `MediaState` (`source_base`/`source_absolute`) rather than on
-`MediaSource::Local`; A7 keeps the video eye hidden when no video is linked; B10's page
-preview could not be reproduced broken on the current source, so it got a wasm-safe guard, a
-preview-ink smoke check and the browser tuner instead; B9's real Windows/Edge check is still
-manual; B3's GTK Shift delivery is still a manual check.
+A4, A9 and B6 are merged from their worktrees. Notes: A5 stores the relative base on
+`MediaState` (`source_base`/`source_absolute`) rather than on `MediaSource::Local`; A7 keeps
+the video eye hidden when no video is linked; A4's media solo applies among the media
+sources only (song tracks keep their own solo), and a newly saved song with several videos
+writes `videos`, which an older build does not read; A9's list lives in the link dialogue;
+B6 parks the native view off the window, which still needs a real GTK display check; B10's
+page preview could not be reproduced broken on the current source, so it got a wasm-safe
+guard, a preview-ink smoke check and the browser tuner instead; B9's real Windows/Edge check
+is still manual; B3's GTK Shift delivery is still a manual check.
 
 Ground rules from `AGENTS.md` apply: no panics, commands stay transactional, every fix has
 a regression test, `cargo xtask ci` decides "done", and `docs/devlog.md`, `docs/gaps.md`
