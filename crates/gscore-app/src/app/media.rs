@@ -105,7 +105,7 @@ pub(crate) struct Level {
     /// Silent, the level kept for unmuting.
     #[serde(default, skip_serializing_if = "is_false")]
     pub muted: bool,
-    /// Heard alone (among the media sources), whatever else is chosen.
+    /// Heard alone (among the sources), whatever else is chosen.
     #[serde(default, skip_serializing_if = "is_false")]
     pub soloed: bool,
 }
@@ -125,6 +125,23 @@ impl Default for Level {
 }
 
 impl Level {
+    /// Mutes or unmutes the source. A muted source cannot stay soloed: that would keep the
+    /// other sources silent for nothing.
+    pub(crate) fn toggle_mute(&mut self) {
+        self.muted = !self.muted;
+        if self.muted {
+            self.soloed = false;
+        }
+    }
+
+    /// Solos or unsolos the source. A soloed source cannot stay muted.
+    pub(crate) fn toggle_solo(&mut self) {
+        self.soloed = !self.soloed;
+        if self.soloed {
+            self.muted = false;
+        }
+    }
+
     /// The level with its volume inside 0..=1.
     fn sanitized(mut self) -> Self {
         self.volume = if self.volume.is_finite() {
@@ -336,9 +353,12 @@ pub(crate) struct MediaState {
     /// Which of [`MediaState::videos`] is shown and heard (its offset applies).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub active_video: usize,
-    /// Whether the score's own tracks are muted as a whole (the strip's notes toggle).
+    /// Whether the score's own tracks are muted as a whole (the Master row's mute).
     #[serde(default, skip_serializing_if = "is_false")]
     pub song_muted: bool,
+    /// Whether only the score is heard (the Master row's solo): both media rows go silent.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub song_soloed: bool,
     /// What is heard while the media is linked.
     #[serde(skip_serializing_if = "AudioSource::is_auto")]
     pub hear: AudioSource,
@@ -373,6 +393,8 @@ struct RawMediaState {
     #[serde(default)]
     song_muted: bool,
     #[serde(default)]
+    song_soloed: bool,
+    #[serde(default)]
     rows: bool,
     hear: Option<AudioSource>,
     /// The old "hear the song" switch (`muted` in old payloads).
@@ -400,6 +422,7 @@ impl Default for RawMediaState {
             videos: Vec::new(),
             active_video: 0,
             song_muted: false,
+            song_soloed: false,
             hear: None,
             muted: None,
             mute: false,
@@ -463,6 +486,7 @@ impl From<RawMediaState> for MediaState {
             videos,
             active_video,
             song_muted,
+            song_soloed: raw.song_soloed,
             hear,
             enabled: raw.enabled,
             // The old top-level volume/mute were the recording's and the video's shared
@@ -484,6 +508,7 @@ impl Default for MediaState {
             videos: Vec::new(),
             active_video: 0,
             song_muted: false,
+            song_soloed: false,
             hear: AudioSource::Auto,
             enabled: true,
             recording: Level::default(),
@@ -512,6 +537,8 @@ struct WrittenMediaState<'a> {
     active_video: usize,
     #[serde(skip_serializing_if = "is_false")]
     song_muted: bool,
+    #[serde(skip_serializing_if = "is_false")]
+    song_soloed: bool,
     #[serde(skip_serializing_if = "AudioSource::is_auto")]
     hear: AudioSource,
     /// Always true: this build wrote the Audio and Video rows.
@@ -538,6 +565,7 @@ impl Serialize for MediaState {
             videos: &self.videos,
             active_video: self.active_video,
             song_muted: self.song_muted,
+            song_soloed: self.song_soloed,
             hear: self.hear,
             rows: true,
             enabled: self.enabled,
@@ -573,7 +601,10 @@ pub(crate) fn shareable(json: Option<String>) -> Option<String> {
     };
     // The recording does not travel: its row is silent and the video's is heard.
     state.recording.muted = true;
+    state.recording.soloed = false;
     state.video_level.muted = false;
+    // A score solo would silence the video the link carries.
+    state.song_soloed = false;
     Some(state.to_json())
 }
 
@@ -660,9 +691,10 @@ impl MediaState {
         self
     }
 
-    /// What is heard: the Audio and Video rows' mute and solo, and the song's own tracks.
-    /// A soloed media row is heard alone (the score is silent); muting both media rows leaves
-    /// the score. With the audio switched off, only the score plays.
+    /// What is heard: the Audio and Video rows' mute and solo, and the score's own tracks
+    /// and Master row. A soloed source is heard alone. A solo only counts while its source
+    /// is unmuted, so muting every source if nothing else is soloed brings the score back.
+    /// With the audio switched off, only the score plays.
     pub(crate) fn heard(&self) -> Heard {
         if !self.enabled {
             return Heard {
@@ -672,12 +704,58 @@ impl MediaState {
         }
         let recording = self.source.is_some();
         let video = !self.videos.is_empty();
-        let soloed = self.recording.soloed || self.video_level.soloed;
+        // A mute wins over a solo: a muted source with its solo still set (an old payload)
+        // does not keep the others silent.
+        let recording_solo = recording && self.recording.soloed && !self.recording.muted;
+        let video_solo = video && self.video_level.soloed && !self.video_level.muted;
+        let song_solo = self.song_soloed && !self.song_muted;
+        let soloed = recording_solo || video_solo || song_solo;
         Heard {
-            recording: recording && !self.recording.muted && (!soloed || self.recording.soloed),
-            video: video && !self.video_level.muted && (!soloed || self.video_level.soloed),
-            song: !self.song_muted && !soloed,
+            recording: recording && !self.recording.muted && (!soloed || recording_solo),
+            video: video && !self.video_level.muted && (!soloed || video_solo),
+            song: !self.song_muted && (!soloed || song_solo),
         }
+    }
+
+    /// Why the score's tracks are silent, when they are: what to tell the user hovering a
+    /// track that is greyed as if muted. `None` while the score is heard.
+    pub(crate) fn song_silence(&self) -> Option<&'static str> {
+        if self.song_muted {
+            return Some("Master is muted");
+        }
+        if !self.enabled {
+            return None;
+        }
+        let recording = self.source.is_some() && self.recording.soloed && !self.recording.muted;
+        let video = !self.videos.is_empty() && self.video_level.soloed && !self.video_level.muted;
+        match (recording, video) {
+            (true, true) => Some("Audio and Video are soloed"),
+            (true, false) => Some("Audio is soloed"),
+            (false, true) => Some("Video is soloed"),
+            (false, false) => None,
+        }
+    }
+
+    /// The state after the Master row's mute: the score's notes go silent (their own mute
+    /// and solo are kept), or come back. A muted score cannot stay soloed.
+    pub(crate) fn song_mute_toggled(&self) -> Self {
+        let mut next = self.clone();
+        next.song_muted = !next.song_muted;
+        if next.song_muted {
+            next.song_soloed = false;
+        }
+        next
+    }
+
+    /// The state after the Master row's solo: only the score is heard (both media rows go
+    /// silent without losing their levels), or the other sources come back.
+    pub(crate) fn song_solo_toggled(&self) -> Self {
+        let mut next = self.clone();
+        next.song_soloed = !next.song_soloed;
+        if next.song_soloed {
+            next.song_muted = false;
+        }
+        next
     }
 
     /// The choice an older payload's `hear` made, before the rows existed: what its source
@@ -719,12 +797,13 @@ impl MediaState {
     }
 
     /// The state after clicking one of the three source toggles. They mirror the rows: a
-    /// source that is heard turns off, one that is not turns on, and a media solo ends.
+    /// source that is heard turns off, one that is not turns on, and a solo ends.
     pub(crate) fn source_toggle(&self, toggle: SourceToggle) -> Self {
         let heard = self.heard();
         let mut next = self.clone();
         next.recording.soloed = false;
         next.video_level.soloed = false;
+        next.song_soloed = false;
         match toggle {
             SourceToggle::Recording => next.recording.muted = heard.recording,
             SourceToggle::Video => next.video_level.muted = heard.video,
@@ -1198,11 +1277,37 @@ mod tests {
                 song: false
             }
         );
-        // A mute wins over a solo.
+        // A mute wins over a solo: the source is silent, and its stale solo does not keep
+        // the others silent. Muting both media rows therefore brings the score back.
         let mut muted_solo = recording(AudioSource::Auto, video.clone());
         muted_solo.recording.soloed = true;
         muted_solo.recording.muted = true;
-        assert_eq!(muted_solo.heard(), Heard::silent());
+        assert_eq!(muted_solo.heard(), Heard::video_and_song());
+        let mut both_muted_soloed = recording(AudioSource::Auto, video.clone());
+        both_muted_soloed.recording.soloed = true;
+        both_muted_soloed.recording.muted = true;
+        both_muted_soloed.video_level.soloed = true;
+        both_muted_soloed.video_level.muted = true;
+        assert_eq!(both_muted_soloed.heard(), Heard::song());
+        // The Master row mutes or solos the score as a source.
+        let mut score_muted = recording(AudioSource::Auto, video.clone());
+        score_muted.song_muted = true;
+        assert_eq!(score_muted.heard(), Heard::recording_and_video());
+        let mut score_soloed = recording(AudioSource::Auto, video.clone());
+        score_soloed.song_soloed = true;
+        assert_eq!(score_soloed.heard(), Heard::song());
+        // The Master mute toggles its state and ends a solo; the solo ends a mute.
+        let muted = score_soloed.song_mute_toggled();
+        assert!(muted.song_muted);
+        assert!(!muted.song_soloed);
+        let soloed = muted.song_solo_toggled();
+        assert!(soloed.song_soloed);
+        assert!(!soloed.song_muted);
+        // A stale muted solo on the score does not keep the media silent.
+        let mut silent_score = recording(AudioSource::Auto, video.clone());
+        silent_score.song_soloed = true;
+        silent_score.song_muted = true;
+        assert_eq!(silent_score.heard(), Heard::recording_and_video());
         // The audio power switch leaves the score alone.
         let mut off = recording(AudioSource::Auto, video.clone());
         off.enabled = false;
@@ -1210,6 +1315,35 @@ mod tests {
         // A source that is not there is not heard, and its row has nothing to mute.
         let only_video = recording(AudioSource::Auto, video).with_no_source();
         assert_eq!(only_video.heard(), Heard::video_and_song());
+    }
+
+    #[test]
+    fn the_reason_the_score_is_silent_names_the_source() {
+        let video = Some(video(0));
+        let heard = recording(AudioSource::Auto, video.clone());
+        assert_eq!(heard.song_silence(), None);
+        let mut muted = heard.clone();
+        muted.song_muted = true;
+        assert_eq!(muted.song_silence(), Some("Master is muted"));
+        let mut recording_soloed = heard.clone();
+        recording_soloed.recording.soloed = true;
+        assert_eq!(recording_soloed.song_silence(), Some("Audio is soloed"));
+        let mut video_soloed = heard.clone();
+        video_soloed.video_level.soloed = true;
+        assert_eq!(video_soloed.song_silence(), Some("Video is soloed"));
+        let mut both_soloed = heard;
+        both_soloed.recording.soloed = true;
+        both_soloed.video_level.soloed = true;
+        assert_eq!(
+            both_soloed.song_silence(),
+            Some("Audio and Video are soloed")
+        );
+        // A muted solo does not silence the score, so there is no reason to give.
+        let mut muted_solo = both_soloed;
+        muted_solo.video_level.muted = true;
+        assert_eq!(muted_solo.song_silence(), Some("Audio is soloed"));
+        muted_solo.recording.muted = true;
+        assert_eq!(muted_solo.song_silence(), None);
     }
 
     #[test]
@@ -1334,6 +1468,7 @@ mod tests {
             videos: vec![video(2_500_000)],
             active_video: 0,
             song_muted: false,
+            song_soloed: false,
             hear: AudioSource::Video,
             enabled: true,
             recording: Level {

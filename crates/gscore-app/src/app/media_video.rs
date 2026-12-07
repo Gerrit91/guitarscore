@@ -373,6 +373,7 @@ impl GuitarScoreApp {
         }
         state.video_level.muted = false;
         state.song_muted = false;
+        state.song_soloed = false;
         state.enabled = true;
         self.video.hidden = false;
         self.apply_command(

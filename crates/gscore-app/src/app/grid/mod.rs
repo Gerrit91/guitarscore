@@ -230,6 +230,7 @@ impl GuitarScoreApp {
         let rows = rows::track_rows(document, &shown);
         let media = MediaState::of_song(document.song());
         let song_heard = media.as_ref().is_none_or(|media| media.heard().song);
+        let song_silence = media.as_ref().and_then(MediaState::song_silence);
         let master = document.song().master_mix();
         let measure_count = document.song().measure_count();
         let playing = if sync_mode {
@@ -445,6 +446,7 @@ impl GuitarScoreApp {
                 video_available,
                 video_shown,
                 song_heard,
+                song_silence,
                 zoom: self.view.grid_zoom,
                 metronome: (
                     self.playback.metronome_volume(),
@@ -992,8 +994,10 @@ pub(super) struct GridView {
     video_available: bool,
     video_shown: bool,
     /// Whether the score's own tracks are heard; a soloed media row (or the score's own
-    /// mute) leaves them silent and greys their controls.
+    /// mute) leaves them silent, and they look muted.
     song_heard: bool,
+    /// Why the score's tracks are silent, for the hover text of a greyed track.
+    song_silence: Option<&'static str>,
     /// The width of one measure column, relative to a square cell (0.2 to 3).
     zoom: f32,
     /// The metronome's volume and how loud it sounds right now (both 0 to 1).

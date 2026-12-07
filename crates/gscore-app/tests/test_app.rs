@@ -4084,14 +4084,23 @@ fn the_grid_switches_to_a_mixer_view() {
     harness.run();
     assert!(!muted(&harness));
 
-    // All-tracks mute/solo live in the master strip.
-    harness.get_by_label("Mute all").click();
+    // The score's own mute/solo live in the master strip.
+    let score_muted = |harness: &Harness<'static, GuitarScoreApp>| {
+        harness
+            .state()
+            .document()
+            .unwrap()
+            .song()
+            .media_state()
+            .is_some_and(|json| json.contains("\"song_muted\":true"))
+    };
+    harness.get_by_label("Mute score").click();
     harness.run();
-    assert!(muted(&harness));
-    harness.get_by_label("Mute all").click();
+    assert!(score_muted(&harness));
+    harness.get_by_label("Mute score").click();
     harness.run();
-    assert!(!muted(&harness));
-    harness.get_by_label("Solo all");
+    assert!(!score_muted(&harness));
+    harness.get_by_label("Solo score");
 
     // Clicking the level lets one type a value in decibels.
     harness
@@ -4596,8 +4605,8 @@ fn the_master_rows_mute_and_solo_line_up_with_the_tracks() {
     harness.run();
     let track_mute = harness.get_by_label("M").rect();
     let track_solo = harness.get_by_label("S").rect();
-    let all_mute = harness.get_by_label("Mute all").rect();
-    let all_solo = harness.get_by_label("Solo all").rect();
+    let all_mute = harness.get_by_label("Mute score").rect();
+    let all_solo = harness.get_by_label("Solo score").rect();
     assert!(
         (track_mute.center().x - all_mute.center().x).abs() < 0.5,
         "{track_mute:?} {all_mute:?}"

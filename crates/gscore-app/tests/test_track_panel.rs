@@ -193,21 +193,28 @@ fn the_action_bar_adds_moves_mutes_and_solos_tracks() {
         "the moved track stays shown"
     );
 
-    harness.get_by_label("Mute all").click();
+    // The Master row is the score's source: its mute silences the score's notes without
+    // touching the tracks' own mute and solo, and one undo step brings it back.
+    let score_muted = |harness: &Harness<'static, GuitarScoreApp>| {
+        song(harness)
+            .media_state()
+            .is_some_and(|json| json.contains("\"song_muted\":true"))
+    };
+    harness.get_by_label("Mute score").click();
     harness.run();
-    assert!(song(&harness).tracks().all(|track| track.is_muted()));
-    harness.get_by_label("Mute all").click();
-    harness.run();
-    assert!(song(&harness).tracks().all(|track| !track.is_muted()));
-    undo(&mut harness);
+    assert!(score_muted(&harness));
     assert!(
-        song(&harness).tracks().all(|track| track.is_muted()),
-        "one undo step for all tracks"
+        song(&harness).tracks().all(|track| !track.is_muted()),
+        "the tracks keep their own mute state"
     );
-
-    harness.get_by_label("Solo all").click();
+    harness.get_by_label("Mute score").click();
     harness.run();
-    assert!(song(&harness).tracks().all(|track| track.is_soloed()));
+    assert!(!score_muted(&harness));
+    undo(&mut harness);
+    assert!(score_muted(&harness), "one undo step for the score's mute");
+
+    // The score's solo has nothing to silence without media, so it is greyed.
+    harness.get_by_label("Solo score");
 }
 
 #[test]

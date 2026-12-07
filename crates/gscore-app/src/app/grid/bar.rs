@@ -1,7 +1,6 @@
 //! The song grid's header above the track column (add a track, delete the shown one, move
-//! it up or down, mute all, solo all) and its master row below the tracks (the volume and
-//! pan of all tracks together). The mute/solo buttons and the master controls line up with
-//! the track rows' own.
+//! it up or down) and its master row below the tracks: the score's own mute, solo, volume
+//! and pan, which line up with the track rows' own controls.
 
 use egui::{Align2, FontId, Rect, RichText, Sense, pos2, vec2};
 use gscore_edit::Command;
@@ -10,6 +9,7 @@ use gscore_model::{MASTER_UNITY, MasterMix, TrackIndex};
 use super::rows::TrackRow;
 use super::{GridAction, GridView, ROW_HEIGHT, RULER_HEIGHT, mixer};
 use crate::app::icons::{self, Icon};
+use crate::app::media::MediaState;
 use crate::app::style;
 
 /// The header cell: the "Tracks" title, track actions, and mute/solo for all tracks.
@@ -273,16 +273,15 @@ enum Toggle {
     Solo,
 }
 
-/// The master row: mute/solo-all, and the volume and pan of all tracks together.
+/// The master row: the score's own mute and solo, and the volume and pan of all tracks
+/// together. It is the score's source row, beside the Audio and Video rows.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn master_row(
     ui: &mut egui::Ui,
     width: f32,
     master: MasterMix,
     level: f32,
-    track_count: usize,
-    all_muted: bool,
-    all_soloed: bool,
+    media: Option<&MediaState>,
     actions: &mut Vec<GridAction>,
 ) {
     let (rect, _) = ui.allocate_exact_size(vec2(width, ROW_HEIGHT), Sense::hover());
@@ -296,54 +295,42 @@ pub(super) fn master_row(
         FontId::proportional(12.0),
         visuals.strong_text_color(),
     );
-    // Mute and solo all tracks live here, in the same column as the tracks' own buttons.
-    let mute = !all_muted;
+    // The score is a source of its own, as the Audio and Video rows are: its mute silences
+    // its notes (the tracks keep their own mute and solo), and its solo silences the media.
+    let state = media.cloned().unwrap_or_default();
+    let mute = !state.song_muted;
     if toggle(
         ui,
         mixer::mute_rect(rect),
         Toggle::Mute,
-        "Mute all",
-        all_muted,
+        "Mute score",
+        state.song_muted,
         if mute {
-            "Mute all tracks"
+            "Silence the score's notes (its tracks keep their own mute and solo)"
         } else {
-            "Unmute all tracks"
+            "Hear the score's notes again"
         },
     ) {
-        actions.push(GridAction::Command {
-            command: Command::Batch {
-                commands: (0..track_count)
-                    .map(|index| Command::SetTrackMute {
-                        track: TrackIndex::new(index),
-                        mute,
-                    })
-                    .collect(),
-            },
+        actions.push(GridAction::SetMedia {
+            state: state.song_mute_toggled().to_json(),
             merge: false,
         });
     }
-    let solo = !all_soloed;
+    let solo = !state.song_soloed;
     if toggle(
         ui,
         mixer::solo_rect(rect),
         Toggle::Solo,
-        "Solo all",
-        all_soloed,
+        "Solo score",
+        state.song_soloed,
         if solo {
-            "Solo all tracks"
+            "Hear only the score (the Audio and Video rows go silent)"
         } else {
-            "Unsolo all tracks"
+            "Unsolo the score"
         },
     ) {
-        actions.push(GridAction::Command {
-            command: Command::Batch {
-                commands: (0..track_count)
-                    .map(|index| Command::SetTrackSolo {
-                        track: TrackIndex::new(index),
-                        solo,
-                    })
-                    .collect(),
-            },
+        actions.push(GridAction::SetMedia {
+            state: state.song_solo_toggled().to_json(),
             merge: false,
         });
     }

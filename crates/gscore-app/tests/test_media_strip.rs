@@ -2720,6 +2720,80 @@ fn both_media_sources_can_sound_and_be_mixed_apart() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// Muting both media rows brings the score back, and its controls stay live: a muted solo
+/// must not keep the score silent.
+#[test]
+fn muting_both_media_rows_brings_the_score_back() {
+    let (mut harness, dir) = linked(false);
+    let fake = FakeVideo::new(5_000_000);
+    harness.state_mut().set_video_player(Some(Box::new(fake)));
+    link_video(&mut harness);
+    // Linking a video soloed it and muted the recording: the score is silent.
+    harness.get_by_label("Mute Video").click();
+    harness.run();
+    let state = media_json(&harness);
+    assert_eq!(
+        state["video_level"]["muted"].as_bool(),
+        Some(true),
+        "{state}"
+    );
+    assert_ne!(
+        state["video_level"]["soloed"].as_bool(),
+        Some(true),
+        "muting a row ended its solo: {state}"
+    );
+    assert_eq!(state["mute"].as_bool(), Some(true), "{state}");
+    // Both media are silent, so the score is heard and its track controls work.
+    harness.get_by_label("M").click();
+    harness.run();
+    assert!(
+        harness
+            .state()
+            .document()
+            .unwrap()
+            .song()
+            .track(gscore_model::TrackIndex::new(0))
+            .unwrap()
+            .is_muted(),
+        "the track's mute stayed disabled with both media muted"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The Master row is the score's own source: its solo silences both media rows, and its
+/// mute silences the score (ending a solo) without touching the tracks' own mute.
+#[test]
+fn the_master_row_mutes_and_solos_the_score() {
+    let (mut harness, dir) = linked(false);
+    let fake = FakeVideo::new(5_000_000);
+    harness.state_mut().set_video_player(Some(Box::new(fake)));
+    link_video(&mut harness);
+    // Solo the score: the Audio and Video rows go silent.
+    harness.get_by_label("Solo score").click();
+    harness.run();
+    let soloed = media_json(&harness);
+    assert_eq!(soloed["song_soloed"].as_bool(), Some(true), "{soloed}");
+    // Mute the score: the stale solo ends and the media come back.
+    harness.get_by_label("Mute score").click();
+    harness.run();
+    let muted = media_json(&harness);
+    assert_eq!(muted["song_muted"].as_bool(), Some(true), "{muted}");
+    assert_ne!(muted["song_soloed"].as_bool(), Some(true), "{muted}");
+    // The tracks keep their own mute state.
+    assert!(
+        !harness
+            .state()
+            .document()
+            .unwrap()
+            .song()
+            .track(gscore_model::TrackIndex::new(0))
+            .unwrap()
+            .is_muted(),
+        "the Master mute changed a track's own mute"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// An app showing `file` with a linked recording and video, `tracks` tracks, at the given
 /// size, ready for a snapshot. The recording is a generated take, decoded.
 fn app_with_media(

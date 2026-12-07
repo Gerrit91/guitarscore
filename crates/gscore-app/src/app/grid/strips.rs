@@ -106,8 +106,6 @@ pub(super) fn strips(
     actions: &mut Vec<GridAction>,
 ) {
     let height = ui.available_height().max(ROW_HEIGHT * 4.0);
-    let all_muted = !rows.is_empty() && rows.iter().all(|row| row.muted);
-    let all_soloed = !rows.is_empty() && rows.iter().all(|row| row.soloed);
     egui::ScrollArea::horizontal()
         .id_salt("mixer_strips")
         .auto_shrink([false, false])
@@ -190,17 +188,7 @@ pub(super) fn strips(
                         );
                     }
                 }
-                master_strip(
-                    ui,
-                    master,
-                    readings.master,
-                    height,
-                    rows.len(),
-                    all_muted,
-                    all_soloed,
-                    state,
-                    actions,
-                );
+                master_strip(ui, master, readings.master, height, media, state, actions);
                 metronome_strip(ui, view.metronome, height, state, actions);
             });
         });
@@ -357,9 +345,14 @@ fn track_strip(
         &row.preset,
         Symbol::Instrument(row.instrument),
         Color32::from_rgb(red, green, blue),
-        row.audible,
+        row.audible && view.song_heard,
         16.0,
     );
+    if !view.song_heard
+        && let Some(reason) = view.song_silence
+    {
+        response.clone().on_hover_text(reason);
+    }
     // A drum track's kit opens beside it as part strips.
     if row.drums {
         let arrow = Rect::from_min_size(
@@ -476,8 +469,8 @@ fn media_strip(
     if mute.clicked() {
         let mut next = media.clone();
         match kind {
-            MediaKind::Audio => next.recording.muted = !level.muted,
-            MediaKind::Video => next.video_level.muted = !level.muted,
+            MediaKind::Audio => next.recording.toggle_mute(),
+            MediaKind::Video => next.video_level.toggle_mute(),
         }
         actions.push(GridAction::SetMedia {
             state: next.to_json(),
@@ -496,8 +489,8 @@ fn media_strip(
     if solo.clicked() {
         let mut next = media.clone();
         match kind {
-            MediaKind::Audio => next.recording.soloed = !level.soloed,
-            MediaKind::Video => next.video_level.soloed = !level.soloed,
+            MediaKind::Audio => next.recording.toggle_solo(),
+            MediaKind::Video => next.video_level.toggle_solo(),
         }
         actions.push(GridAction::SetMedia {
             state: next.to_json(),
@@ -525,9 +518,7 @@ fn master_strip(
     master: MasterMix,
     level: Reading,
     height: f32,
-    track_count: usize,
-    all_muted: bool,
-    all_soloed: bool,
+    media: Option<&MediaState>,
     state: &mut MixerState,
     actions: &mut Vec<GridAction>,
 ) {
@@ -590,14 +581,7 @@ fn master_strip(
         vec2(bottom.width(), 20.0),
     );
     let (buttons, stomp, _) = buttons_and_stomp(buttons, false);
-    mute_solo_all(
-        &mut strip,
-        buttons,
-        track_count,
-        all_muted,
-        all_soloed,
-        actions,
-    );
+    mute_solo_score(&mut strip, buttons, media, actions);
     if strip_icon(
         &mut strip,
         stomp,
@@ -615,7 +599,7 @@ fn master_strip(
         "All tracks",
         Symbol::Waveform,
         visuals.selection.bg_fill,
-        !all_muted,
+        media.is_none_or(|media| media.heard().song),
         16.0,
     );
 }
@@ -1909,56 +1893,42 @@ fn mute_solo(
     }
 }
 
-fn mute_solo_all(
+fn mute_solo_score(
     ui: &mut egui::Ui,
     rect: Rect,
-    track_count: usize,
-    all_muted: bool,
-    all_soloed: bool,
+    media: Option<&MediaState>,
     actions: &mut Vec<GridAction>,
 ) {
-    if track_count == 0 {
-        return;
-    }
     let width = (rect.width() - 4.0) / 2.0;
     let mute_rect = Rect::from_min_size(rect.min, vec2(width, rect.height()));
     let solo_rect = Rect::from_min_size(
         pos2(rect.left() + width + 4.0, rect.top()),
         vec2(width, rect.height()),
     );
-    let mute = ui.put(mute_rect, style::mute_button(all_muted));
+    let state = media.cloned().unwrap_or_default();
+    let mute = ui.put(mute_rect, style::mute_button(state.song_muted));
     ui.ctx().accesskit_node_builder(mute.id, |node| {
-        node.set_label("Mute all");
+        node.set_label("Mute score");
     });
-    if mute.on_hover_text("Mute all tracks").clicked() {
-        let mute = !all_muted;
-        actions.push(GridAction::Command {
-            command: Command::Batch {
-                commands: (0..track_count)
-                    .map(|index| Command::SetTrackMute {
-                        track: TrackIndex::new(index),
-                        mute,
-                    })
-                    .collect(),
-            },
+    if mute
+        .on_hover_text("Silence the score's notes (its tracks keep their own mute and solo)")
+        .clicked()
+    {
+        actions.push(GridAction::SetMedia {
+            state: state.song_mute_toggled().to_json(),
             merge: false,
         });
     }
-    let solo = ui.put(solo_rect, style::solo_button(all_soloed));
+    let solo = ui.put(solo_rect, style::solo_button(state.song_soloed));
     ui.ctx().accesskit_node_builder(solo.id, |node| {
-        node.set_label("Solo all");
+        node.set_label("Solo score");
     });
-    if solo.on_hover_text("Solo all tracks").clicked() {
-        let solo = !all_soloed;
-        actions.push(GridAction::Command {
-            command: Command::Batch {
-                commands: (0..track_count)
-                    .map(|index| Command::SetTrackSolo {
-                        track: TrackIndex::new(index),
-                        solo,
-                    })
-                    .collect(),
-            },
+    if solo
+        .on_hover_text("Hear only the score (the Audio and Video rows go silent)")
+        .clicked()
+    {
+        actions.push(GridAction::SetMedia {
+            state: state.song_solo_toggled().to_json(),
             merge: false,
         });
     }

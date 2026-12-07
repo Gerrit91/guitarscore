@@ -193,18 +193,7 @@ pub(super) fn body(
             // The track levels already include the master (the sequence plays the mixed
             // volumes), so the loudest track is the master's level.
             let master_level = levels.iter().copied().fold(0.0_f32, f32::max);
-            let all_muted = !rows.is_empty() && rows.iter().all(|row| row.muted);
-            let all_soloed = !rows.is_empty() && rows.iter().all(|row| row.soloed);
-            bar::master_row(
-                ui,
-                view.track_column,
-                master,
-                master_level,
-                rows.len(),
-                all_muted,
-                all_soloed,
-                actions,
-            );
+            bar::master_row(ui, view.track_column, master, master_level, media, actions);
         },
     );
 }
@@ -357,7 +346,7 @@ fn media_header(
     });
     if can && mute.clicked() {
         let mut next = media.clone();
-        level_mut(&mut next, kind).muted = !level.muted;
+        level_mut(&mut next, kind).toggle_mute();
         actions.push(GridAction::SetMedia {
             state: next.to_json(),
             merge: false,
@@ -377,7 +366,7 @@ fn media_header(
     });
     if can && solo.clicked() {
         let mut next = media.clone();
-        level_mut(&mut next, kind).soloed = !level.soloed;
+        level_mut(&mut next, kind).toggle_solo();
         actions.push(GridAction::SetMedia {
             state: next.to_json(),
             merge: false,
@@ -489,8 +478,11 @@ fn track_header(
     if index == view.shown_track {
         painter.rect_filled(rect, 3.0, visuals.selection.bg_fill.gamma_multiply(0.18));
     }
-    // The track's color, then its instrument tag and name. A silent track recedes.
-    let ink = if row.audible {
+    // The track's color, then its instrument tag and name. A silent track recedes, and so
+    // does every track while the score is silent (a media row soloed, or the Master row
+    // muted): they look exactly like muted tracks.
+    let audible = row.audible && view.song_heard;
+    let ink = if audible {
         visuals.text_color()
     } else {
         visuals.weak_text_color()
@@ -502,7 +494,7 @@ fn track_header(
     painter.rect_filled(
         swatch,
         1.0,
-        mixer::sounding_color(color32(row.color), row.audible),
+        mixer::sounding_color(color32(row.color), audible),
     );
     let icon = Rect::from_center_size(
         pos2(swatch.right() + 13.0, rect.center().y),
@@ -526,7 +518,7 @@ fn track_header(
     icons::paint(
         &painter,
         stomp.shrink(1.0),
-        if row.audible {
+        if audible {
             visuals.text_color()
         } else {
             visuals.weak_text_color()
@@ -594,23 +586,13 @@ fn track_header(
         actions.push(GridAction::ToggleShown { track: index });
     }
 
-    // Mute and solo, on the right of the name: red and amber, filled while engaged. While
-    // the score is silent (a media row is soloed, or the score's own mute is on), they are
-    // greyed: they cannot change what is heard.
+    // Mute and solo, on the right of the name: red and amber, filled while engaged. They
+    // stay live while the score is silent: the row is dimmed like a muted track, but its
+    // own mute and solo can still be set for when the score is heard again.
     let mute = mixer::mute_rect(rect);
     let solo = mixer::solo_rect(rect);
-    let mute_response = ui
-        .add_enabled_ui(view.song_heard, |ui| {
-            ui.put(mute, style::mute_button(row.muted))
-        })
-        .inner;
-    let mute_tip = if view.song_heard {
-        "Mute this track".to_owned()
-    } else {
-        "Mute this track\nThe score is silent (a media source is soloed, or the score is muted)"
-            .to_owned()
-    };
-    if mute_response.on_hover_text(mute_tip).clicked() {
+    let mute_response = ui.put(mute, style::mute_button(row.muted));
+    if mute_response.on_hover_text("Mute this track").clicked() {
         actions.push(GridAction::Command {
             command: Command::SetTrackMute {
                 track: TrackIndex::new(index),
@@ -619,18 +601,8 @@ fn track_header(
             merge: false,
         });
     }
-    let solo_response = ui
-        .add_enabled_ui(view.song_heard, |ui| {
-            ui.put(solo, style::solo_button(row.soloed))
-        })
-        .inner;
-    let solo_tip = if view.song_heard {
-        "Solo this track".to_owned()
-    } else {
-        "Solo this track\nThe score is silent (a media source is soloed, or the score is muted)"
-            .to_owned()
-    };
-    if solo_response.on_hover_text(solo_tip).clicked() {
+    let solo_response = ui.put(solo, style::solo_button(row.soloed));
+    if solo_response.on_hover_text("Solo this track").clicked() {
         actions.push(GridAction::Command {
             command: Command::SetTrackSolo {
                 track: TrackIndex::new(index),
@@ -652,11 +624,7 @@ fn track_header(
     if reset_now {
         mixer_state.reset_volume = None;
     }
-    let volume_response = ui
-        .add_enabled_ui(view.song_heard, |ui| {
-            ui.put(volume_rect, mixer::volume_slider(&mut volume, 0..=127))
-        })
-        .inner;
+    let volume_response = ui.put(volume_rect, mixer::volume_slider(&mut volume, 0..=127));
     if reset_now {
         volume = mixer::TRACK_UNITY;
     }
@@ -671,14 +639,13 @@ fn track_header(
     }
     // A double click resets the fader to 0 dB, like the master's. A slider reports its
     // press as a drag, not as a click, so the presses inside its slot are counted here.
-    let pressed = view.song_heard
-        && ui.input(|input| {
-            input.pointer.button_pressed(egui::PointerButton::Primary)
-                && input
-                    .pointer
-                    .interact_pos()
-                    .is_some_and(|pos| volume_rect.contains(pos))
-        });
+    let pressed = ui.input(|input| {
+        input.pointer.button_pressed(egui::PointerButton::Primary)
+            && input
+                .pointer
+                .interact_pos()
+                .is_some_and(|pos| volume_rect.contains(pos))
+    });
     let now = ui.input(|input| input.time);
     let double = pressed
         && mixer_state
@@ -705,33 +672,27 @@ fn track_header(
         });
     }
     // The gain in text is a field too: click it to type a level, as in the mixer.
-    ui.add_enabled_ui(view.song_heard, |ui| {
-        mixer::db_field(
-            ui,
-            mixer::db_rect(rect),
-            &mut mixer_state.editing_db,
-            index,
-            volume,
-            mixer::TRACK_UNITY,
-            volume_response.dragged(),
-            "Volume",
-            |volume| {
-                actions.push(GridAction::Command {
-                    command: Command::SetTrackVolume {
-                        track: TrackIndex::new(index),
-                        volume,
-                    },
-                    merge: false,
-                });
-            },
-        );
-    });
+    mixer::db_field(
+        ui,
+        mixer::db_rect(rect),
+        &mut mixer_state.editing_db,
+        index,
+        volume,
+        mixer::TRACK_UNITY,
+        volume_response.dragged(),
+        "Volume",
+        |volume| {
+            actions.push(GridAction::Command {
+                command: Command::SetTrackVolume {
+                    track: TrackIndex::new(index),
+                    volume,
+                },
+                merge: false,
+            });
+        },
+    );
     let pan_rect = mixer::pan_rect(rect);
-    let knob = ui
-        .add_enabled_ui(view.song_heard, |ui| {
-            mixer::pan_knob(ui, pan_rect, pan_value, index, "Pan")
-        })
-        .inner;
+    let knob = mixer::pan_knob(ui, pan_rect, pan_value, index, "Pan");
     if knob.boundary {
         actions.push(GridAction::BreakMerge);
     }
@@ -755,20 +716,18 @@ fn track_header(
         node.set_label(format!("Output activity {}", row.name));
     });
     activity.on_hover_text("Output activity (estimated from recent notes)");
-    // The score's tracks are silent (a media row is soloed, or the score is muted): dim the
-    // track controls so it is clear they cannot change what is heard.
-    if !view.song_heard {
-        ui.painter().rect_filled(
-            mixer::controls_rect(rect),
-            3.0,
-            Color32::from_black_alpha(110),
-        );
-    }
-
-    response.clone().on_hover_text(format!(
+    let mut tip = format!(
         "{} — {}\nDouble-click the name to rename",
         row.description, row.name
-    ));
+    );
+    if !view.song_heard
+        && let Some(reason) = view.song_silence
+    {
+        tip.push('\n');
+        tip.push_str(reason);
+    }
+
+    response.clone().on_hover_text(tip);
     if response.clicked() {
         let measure = view.cursor_measure;
         actions.push(GridAction::MoveCursor {
