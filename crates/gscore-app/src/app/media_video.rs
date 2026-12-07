@@ -248,9 +248,11 @@ impl GuitarScoreApp {
     pub(super) fn linked_video(&self) -> Option<(String, MediaState)> {
         let tab = self.tabs.get(self.active)?;
         let state = MediaState::of_song(tab.document.song())?;
-        match &state.video {
-            Some(video) if state.enabled => Some((video.video.clone(), state)),
-            _ => None,
+        let id = state.active_video().map(|video| video.video.clone());
+        if state.enabled {
+            id.map(|id| (id, state))
+        } else {
+            None
         }
     }
 
@@ -259,7 +261,7 @@ impl GuitarScoreApp {
         self.tabs
             .get(self.active)
             .and_then(|tab| MediaState::of_song(tab.document.song()))
-            .is_some_and(|state| state.video.is_some())
+            .is_some_and(|state| state.has_video())
     }
 
     /// Whether the video pane (or window) is hidden (for tests and the automation channel).
@@ -286,7 +288,7 @@ impl GuitarScoreApp {
         else {
             return;
         };
-        if state.video.is_none() {
+        if !state.has_video() {
             return;
         }
         self.switch_tab(index);
@@ -309,13 +311,16 @@ impl GuitarScoreApp {
             return;
         };
         let state = MediaState::of_song(document.song());
-        if state.as_ref().is_none_or(|state| state.source.is_none()) {
+        if state
+            .as_ref()
+            .is_none_or(|state| state.source.is_none() && !state.has_video())
+        {
             self.notice = Some(
                 "Link a recording first: a video follows the recording's sync points.".to_owned(),
             );
             return;
         }
-        let linked = state.and_then(|state| state.video);
+        let linked = state.as_ref().and_then(MediaState::active_video).cloned();
         let view = &mut self.video;
         view.link_problem = None;
         view.link_focused = false;
@@ -327,16 +332,25 @@ impl GuitarScoreApp {
     }
 
     /// Links the video `id` to the open song (one undo step), keeping its sync points and
-    /// its recording, and shows it.
+    /// its recording, and shows it. A link already in the song takes the new offset and
+    /// becomes active; a new one is added and made active.
     fn link_video(&mut self, id: String, offset_micros: i64) {
         let Some(tab) = self.tabs.get(self.active) else {
             return;
         };
         let mut state = MediaState::of_song(tab.document.song()).unwrap_or_default();
-        state.video = Some(VideoLink {
-            video: id,
-            offset_micros,
-        });
+        if let Some(index) = state.videos.iter().position(|video| video.video == id) {
+            if let Some(video) = state.videos.get_mut(index) {
+                video.offset_micros = offset_micros;
+            }
+            state.active_video = index;
+        } else {
+            state.videos.push(VideoLink {
+                video: id,
+                offset_micros,
+            });
+            state.active_video = state.videos.len().saturating_sub(1);
+        }
         state.enabled = true;
         self.video.hidden = false;
         self.apply_command(
@@ -352,6 +366,14 @@ impl GuitarScoreApp {
         let Some(mut text) = self.video.link_text.take() else {
             return;
         };
+        let state = self.document().and_then(|d| MediaState::of_song(d.song()));
+        let videos = state
+            .as_ref()
+            .map(|state| state.videos.clone())
+            .unwrap_or_default();
+        let active = state.as_ref().map_or(0, |state| state.active_video);
+        let mut choose: Option<usize> = None;
+        let mut remove: Option<usize> = None;
         let title = "Link a YouTube Video";
         let mut close = false;
         let mut link = false;
@@ -376,6 +398,53 @@ impl GuitarScoreApp {
                              recording at one offset; Pin the Video Here in the sync strip sets \
                              that offset from where the video is now.",
                         );
+                        // The song may keep several uploads of the same take: one is
+                        // active, each has its own offset. Choosing one keeps the score's
+                        // sync points; adding a new link is the field and button below.
+                        if !videos.is_empty() {
+                            ui.add_space(8.0);
+                            ui.label(RichText::new("Videos in this song").strong());
+                            for (index, video) in videos.iter().enumerate() {
+                                ui.horizontal(|ui| {
+                                    let selected = index == active;
+                                    let label = format!(
+                                        "{}youtu.be/{}",
+                                        if selected { "* " } else { "  " },
+                                        video.video
+                                    );
+                                    let pick = ui.selectable_label(selected, label).on_hover_text(
+                                        "Use this video (the score's sync stays; this link's \
+                                             offset applies)",
+                                    );
+                                    ui.ctx().accesskit_node_builder(pick.id, |node| {
+                                        node.set_label(format!(
+                                            "Use video {}",
+                                            index.saturating_add(1)
+                                        ));
+                                    });
+                                    if pick.clicked() && !selected {
+                                        choose = Some(index);
+                                    }
+                                    ui.label(
+                                        RichText::new(offset_text(video.offset_micros))
+                                            .small()
+                                            .weak(),
+                                    );
+                                    let remove_button = ui
+                                        .small_button("Remove")
+                                        .on_hover_text("Remove this video from the song");
+                                    ui.ctx().accesskit_node_builder(remove_button.id, |node| {
+                                        node.set_label(format!(
+                                            "Remove video {}",
+                                            index.saturating_add(1)
+                                        ));
+                                    });
+                                    if remove_button.clicked() {
+                                        remove = Some(index);
+                                    }
+                                });
+                            }
+                        }
                         ui.add_space(6.0);
                         let field = ui.add(
                             egui::TextEdit::singleline(&mut text)
@@ -460,6 +529,34 @@ impl GuitarScoreApp {
             });
         if ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
             close = true;
+        }
+        if let Some(index) = choose
+            && let Some(mut media) = state.clone()
+            && index < media.videos.len()
+        {
+            media.active_video = index;
+            self.video.follow = Follow::default();
+            self.video.hidden = false;
+            self.apply_command(
+                Command::SetSongMedia {
+                    state: Some(media.to_json()),
+                },
+                false,
+            );
+        }
+        if let Some(index) = remove
+            && let Some(mut media) = state.clone()
+            && index < media.videos.len()
+        {
+            media.videos.remove(index);
+            media.active_video = media.active_video.min(media.videos.len().saturating_sub(1));
+            self.video.follow = Follow::default();
+            self.apply_command(
+                Command::SetSongMedia {
+                    state: Some(media.to_json()),
+                },
+                false,
+            );
         }
         if use_current && let Some(offset) = self.current_video_offset() {
             self.video.link_offset = offset;
@@ -1107,7 +1204,7 @@ impl GuitarScoreApp {
             .player
             .as_mut()
             .is_some_and(|player| player.status().playing());
-        let offset = state.video.as_ref().map_or(0, |video| video.offset_micros);
+        let offset = state.active_video().map_or(0, |video| video.offset_micros);
         let mut seek_step: Option<i64> = None;
         let mut play_pause = false;
         let mut video_play = false;
@@ -1333,13 +1430,10 @@ impl GuitarScoreApp {
         let Some(mut state) = MediaState::of_song(tab.document.song()) else {
             return;
         };
-        let Some(video) = state.video.clone() else {
+        let Some(video) = state.active_video_mut() else {
             return;
         };
-        state.video = Some(VideoLink {
-            offset_micros: offset,
-            ..video
-        });
+        video.offset_micros = offset;
         self.apply_command(
             Command::SetSongMedia {
                 state: Some(state.to_json()),
@@ -1490,7 +1584,7 @@ mod follow {
             // Computed before the player is borrowed, since it reads the document.
             let sequence = self.playback.sequence().cloned();
             let lead = state.lead() as i64;
-            let offset = state.video.as_ref().map_or(0, |video| video.offset_micros);
+            let offset = state.active_video().map_or(0, |video| video.offset_micros);
             let recording = sequence.as_ref().map(|sequence| {
                 let tick = self
                     .position_tick(sequence)

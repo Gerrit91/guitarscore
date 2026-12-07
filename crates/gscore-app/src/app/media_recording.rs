@@ -206,7 +206,7 @@ impl GuitarScoreApp {
             self.recording.view.sync_start_micros = None;
             self.recording.synced = None;
         }
-        let keep = state.video.is_some();
+        let keep = state.has_video();
         self.apply_command(
             Command::SetSongMedia {
                 state: keep.then(|| state.to_json()),
@@ -231,10 +231,11 @@ impl GuitarScoreApp {
         let Some(mut state) = MediaState::of_song(tab.document.song()) else {
             return;
         };
-        if state.video.is_none() {
+        if !state.has_video() {
             return;
         }
-        state.video = None;
+        state.videos.clear();
+        state.active_video = 0;
         let keep = state.source.is_some() || !state.points.is_empty();
         self.apply_command(
             Command::SetSongMedia {
@@ -652,10 +653,11 @@ mod tests {
                 path: "/x/take.wav".to_owned(),
                 name: "take.wav".to_owned(),
             }),
-            video: Some(VideoLink {
+            videos: vec![VideoLink {
                 video: "aB3_dE5-gH7".to_owned(),
                 offset_micros: 0,
-            }),
+            }],
+            active_video: 0,
             points: vec![MediaPoint {
                 measure: 0,
                 beat: 0,
@@ -683,7 +685,7 @@ mod tests {
             .expect("the video keeps the media state");
         assert!(state.source.is_none());
         assert!(state.points.is_empty());
-        assert!(state.video.is_some());
+        assert!(state.has_video());
     }
 
     /// A short mono 16-bit WAV file.

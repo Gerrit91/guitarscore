@@ -608,7 +608,7 @@ pub(super) fn matrix(
             }
             media_row = media_row.saturating_add(1);
         }
-        if let Some(video) = &media.video {
+        if let Some(video) = media.active_video() {
             let video_row = row_rect(rect, media_row);
             video_position(&painter, video_row, video.offset_micros, ui);
         }

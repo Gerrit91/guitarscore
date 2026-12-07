@@ -1740,7 +1740,7 @@ fn syncing_the_video_from_a_bar_uses_the_score_place() {
         .media_state()
         .unwrap();
     let state: serde_json::Value = serde_json::from_str(json).unwrap();
-    let offset = state["video"]["offset_micros"].as_i64().unwrap();
+    let offset = state["videos"][0]["offset_micros"].as_i64().unwrap();
     assert_eq!(offset, expected, "the video offset");
     // Pinning sets the offset and leaves the video exactly where the user put it: the
     // score may not pause it or seek it back to the old offset's place.
@@ -2289,7 +2289,7 @@ fn the_waveform_menu_syncs_the_video_only_with_one_linked() {
         .unwrap()
         .to_owned();
     let parsed: serde_json::Value = serde_json::from_str(&media).unwrap();
-    let offset = parsed["video"]["offset_micros"].as_i64();
+    let offset = parsed["videos"][0]["offset_micros"].as_i64();
     assert!(
         offset.is_some_and(|offset| (offset - 3_000_000).abs() < 40_000),
         "the video's offset: {offset:?} ({media})"
@@ -2653,5 +2653,78 @@ fn the_media_rows_match_their_snapshot_with_drums() {
     harness.get_by_label("Mixer view").click();
     harness.run_steps(3);
     harness.snapshot("media_rows_mixer_drums");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The link dialogue lists the song's videos: one can be chosen (the score's sync stays) and
+/// another removed.
+#[test]
+fn the_link_dialogue_lists_chooses_and_removes_the_songs_videos() {
+    let (mut harness, dir) = linked(false);
+    let mut state = media_json(&harness);
+    let points = state["points"].clone();
+    if let Some(object) = state.as_object_mut() {
+        object.remove("video");
+    }
+    state["videos"] = serde_json::json!([
+        {"video": "dQw4w9WgXcQ", "offset_micros": 0},
+        {"video": "aB3_dE5-gH7", "offset_micros": 1_500_000},
+    ]);
+    state["active_video"] = serde_json::json!(0);
+    harness
+        .state_mut()
+        .document_mut()
+        .unwrap()
+        .editor_mut()
+        .execute_command(Command::SetSongMedia {
+            state: Some(state.to_string()),
+        })
+        .unwrap();
+    harness.run_steps(3);
+
+    let fake = FakeVideo::new(5_000_000);
+    harness.state_mut().set_video_player(Some(Box::new(fake)));
+    harness.run();
+    harness.get_by_label("Link YouTube video").click();
+    harness.run_steps(2);
+    harness.get_by_label("Use video 2").click();
+    harness.run_steps(3);
+    let chosen = media_json(&harness);
+    assert_eq!(chosen["active_video"], 1, "{chosen}");
+    assert_eq!(chosen["videos"].as_array().unwrap().len(), 2, "{chosen}");
+    let chosen_points: Vec<(u64, i64)> = chosen["points"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|point| {
+            (
+                point["measure"].as_u64().unwrap(),
+                point["media_micros"].as_i64().unwrap(),
+            )
+        })
+        .collect();
+    let before: Vec<(u64, i64)> = points
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|point| {
+            (
+                point["measure"].as_u64().unwrap(),
+                point["media_micros"].as_i64().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(chosen_points, before, "choosing moved the score's sync");
+
+    harness.get_by_label("Remove video 2").click();
+    harness.run_steps(3);
+    let removed = media_json(&harness);
+    assert_eq!(removed["videos"].as_array().unwrap().len(), 1, "{removed}");
+    assert_eq!(
+        removed["active_video"].as_u64().unwrap_or(0),
+        0,
+        "{removed}"
+    );
+    assert_eq!(removed["videos"][0]["video"], "dQw4w9WgXcQ", "{removed}");
     let _ = std::fs::remove_dir_all(dir);
 }

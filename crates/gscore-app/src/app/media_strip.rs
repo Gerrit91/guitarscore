@@ -802,7 +802,7 @@ impl GuitarScoreApp {
         };
         // A song with only a video keeps the whole strip (the speaker, what is heard, the
         // video's buttons); the waveform's place then offers to link a recording.
-        if state.source.is_none() && state.video.is_none() {
+        if state.source.is_none() && !state.has_video() {
             self.no_audio_strip(ui);
             return;
         }
@@ -871,7 +871,7 @@ impl GuitarScoreApp {
             state.chosen()
         };
         let recording_loaded = self.loaded_recording().is_some();
-        let video_linked = state.video.is_some();
+        let video_linked = state.has_video();
         let media_linked = state.source.is_some() || video_linked;
         let can_choose = state.enabled && !sync_mode;
         let video_available = self.video.available();
@@ -2018,7 +2018,7 @@ impl GuitarScoreApp {
             name_widget.on_hover_text(name.as_str());
         }
 
-        if self.recording.view.show_volume && (state.source.is_some() || state.video.is_some()) {
+        if self.recording.view.show_volume && (state.source.is_some() || state.has_video()) {
             // Right under the speaker that opened it, over the waveform.
             let box_rect = self.recording.view.volume_button.map_or_else(
                 || {

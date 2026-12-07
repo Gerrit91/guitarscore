@@ -49,7 +49,7 @@ pub(crate) fn height_for(tracks: usize) -> f32 {
 /// between the last track and the master.
 fn media_row_count(media: Option<&MediaState>) -> usize {
     media.map_or(0, |media| {
-        usize::from(media.source.is_some()) + usize::from(media.video.is_some())
+        usize::from(media.source.is_some()) + usize::from(media.has_video())
     })
 }
 

@@ -177,7 +177,7 @@ pub(super) fn strips(
                             actions,
                         );
                     }
-                    if media.video.is_some() {
+                    if media.has_video() {
                         media_strip(
                             ui,
                             media,

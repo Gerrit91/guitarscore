@@ -177,7 +177,7 @@ pub(super) fn body(
                     );
                     index = index.saturating_add(1);
                 }
-                if media.video.is_some() {
+                if media.has_video() {
                     media_header(
                         ui,
                         index,

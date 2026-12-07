@@ -320,9 +320,12 @@ pub(crate) struct MediaState {
     /// folder did not move with it. Empty for an absolute source.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub source_absolute: String,
-    /// The YouTube video played beside the recording, if one is linked.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub video: Option<VideoLink>,
+    /// The YouTube videos played beside the recording; one is active at a time.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub videos: Vec<VideoLink>,
+    /// Which of [`MediaState::videos`] is shown and heard (its offset applies).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub active_video: usize,
     /// What is heard while the media is linked.
     #[serde(skip_serializing_if = "AudioSource::is_auto")]
     pub hear: AudioSource,
@@ -350,6 +353,8 @@ struct RawMediaState {
     source_base: PathBase,
     source_absolute: String,
     video: Option<VideoLink>,
+    videos: Vec<VideoLink>,
+    active_video: usize,
     hear: Option<AudioSource>,
     /// The old "hear the song" switch (`muted` in old payloads).
     muted: Option<bool>,
@@ -373,6 +378,8 @@ impl Default for RawMediaState {
             source_base: PathBase::Absolute,
             source_absolute: String::new(),
             video: None,
+            videos: Vec::new(),
+            active_video: 0,
             hear: None,
             muted: None,
             mute: false,
@@ -394,11 +401,18 @@ impl From<RawMediaState> for MediaState {
         } else {
             AudioSource::Auto
         });
+        let videos = if raw.videos.is_empty() {
+            raw.video.into_iter().collect()
+        } else {
+            raw.videos
+        };
+        let active_video = raw.active_video.min(videos.len().saturating_sub(1));
         MediaState {
             source: raw.source,
             source_base: raw.source_base,
             source_absolute: raw.source_absolute,
-            video: raw.video,
+            videos,
+            active_video,
             hear,
             enabled: raw.enabled,
             // The old top-level volume/mute were the recording's and the video's shared
@@ -421,7 +435,8 @@ impl Default for MediaState {
             source: None,
             source_base: PathBase::Absolute,
             source_absolute: String::new(),
-            video: None,
+            videos: Vec::new(),
+            active_video: 0,
             hear: AudioSource::Auto,
             enabled: true,
             recording: Level::default(),
@@ -444,8 +459,10 @@ struct WrittenMediaState<'a> {
     source_base: PathBase,
     #[serde(skip_serializing_if = "String::is_empty")]
     source_absolute: &'a String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    video: &'a Option<VideoLink>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    videos: &'a Vec<VideoLink>,
+    #[serde(skip_serializing_if = "is_zero")]
+    active_video: usize,
     #[serde(skip_serializing_if = "AudioSource::is_auto")]
     hear: AudioSource,
     enabled: bool,
@@ -467,7 +484,8 @@ impl Serialize for MediaState {
             source: &self.source,
             source_base: self.source_base,
             source_absolute: &self.source_absolute,
-            video: &self.video,
+            videos: &self.videos,
+            active_video: self.active_video,
             hear: self.hear,
             enabled: self.enabled,
             volume: self.recording.volume,
@@ -489,7 +507,7 @@ impl Serialize for MediaState {
 /// video without owning the recording the points were made against.
 pub(crate) fn shareable(json: Option<String>) -> Option<String> {
     let state = MediaState::from_json(json.as_deref()?)?;
-    if state.video.is_none() && state.points.is_empty() {
+    if state.videos.is_empty() && state.points.is_empty() {
         return None;
     }
     let hear = if state.source.is_some()
@@ -530,6 +548,22 @@ pub(crate) fn offset_for_pin(video_micros: i64, recording_micros: i64) -> i64 {
 }
 
 impl MediaState {
+    /// The active video, if the song links any.
+    pub(crate) fn active_video(&self) -> Option<&VideoLink> {
+        self.videos.get(self.active_video)
+    }
+
+    /// The active video, to change its offset or make another link active.
+    pub(crate) fn active_video_mut(&mut self) -> Option<&mut VideoLink> {
+        let index = self.active_video;
+        self.videos.get_mut(index)
+    }
+
+    /// Whether the song links any video.
+    pub(crate) fn has_video(&self) -> bool {
+        !self.videos.is_empty()
+    }
+
     /// The media state `song` carries, or `None` when it has none (or one that does not
     /// read).
     pub(crate) fn of_song(song: &Song) -> Option<Self> {
@@ -562,7 +596,12 @@ impl MediaState {
         } else if self.source_base == PathBase::Absolute {
             self.source_absolute.clear();
         }
-        self.video = self.video.and_then(VideoLink::sanitized);
+        self.videos = self
+            .videos
+            .into_iter()
+            .filter_map(VideoLink::sanitized)
+            .collect();
+        self.active_video = self.active_video.min(self.videos.len().saturating_sub(1));
         self.recording = self.recording.sanitized();
         self.video_level = self.video_level.sanitized();
         self.points.retain(|point| {
@@ -578,7 +617,7 @@ impl MediaState {
     /// with the media rows' mute and solo applied.
     pub(crate) fn heard(&self) -> Heard {
         let recording = self.source.is_some();
-        let video = self.video.is_some();
+        let video = !self.videos.is_empty();
         let auto = automatic(recording, video);
         let mut heard = match self.hear {
             AudioSource::Auto => auto,
@@ -645,7 +684,7 @@ impl MediaState {
     /// buttons are on for.
     pub(crate) fn chosen(&self) -> Heard {
         let recording = self.source.is_some();
-        let video = self.video.is_some();
+        let video = !self.videos.is_empty();
         let auto = automatic(recording, video);
         match self.hear {
             AudioSource::Auto => auto,
@@ -684,7 +723,7 @@ impl MediaState {
     pub(crate) fn toggling(&self, toggle: SourceToggle) -> Self {
         let mut chosen = self.chosen();
         let recording = self.source.is_some();
-        let video = self.video.is_some();
+        let video = !self.videos.is_empty();
         match toggle {
             SourceToggle::Recording => chosen.recording = recording && !chosen.recording,
             SourceToggle::Video => chosen.video = video && !chosen.video,
@@ -925,7 +964,7 @@ mod tests {
 
     /// A song as Save and Share Link write it: `media` in the app's state block of its
     /// notes.
-    fn shared_song(media: Option<String>) -> Song {
+    pub(super) fn shared_song(media: Option<String>) -> Song {
         use super::super::song_state::{SongState, encode};
         let song =
             gscore_model::testing::song(&[gscore_model::testing::GUITAR_6], 4).expect("a song");
@@ -934,13 +973,13 @@ mod tests {
     }
 
     /// The song a share link opens as (decoded and its state block applied, as Open does).
-    fn through_a_link(song: &Song) -> Song {
+    pub(super) fn through_a_link(song: &Song) -> Song {
         let payload = gscore_io::share_bytes(song).expect("shared");
         let read = gscore_io::import_shared_bytes(&payload).expect("read").song;
         super::super::files::as_written(read)
     }
 
-    fn point(measure: usize, beat: usize, media_micros: i64) -> MediaPoint {
+    pub(super) fn point(measure: usize, beat: usize, media_micros: i64) -> MediaPoint {
         MediaPoint {
             measure,
             beat,
@@ -950,7 +989,7 @@ mod tests {
         }
     }
 
-    fn video(offset_micros: i64) -> VideoLink {
+    pub(super) fn video(offset_micros: i64) -> VideoLink {
         VideoLink {
             video: "aB3_dE5-gH7".to_owned(),
             offset_micros,
@@ -964,7 +1003,7 @@ mod tests {
                 path: "/home/someone/Music/take.wav".to_owned(),
                 name: "take.wav".to_owned(),
             }),
-            video: Some(video(-1_500_000)),
+            videos: vec![video(-1_500_000)],
             hear: AudioSource::Recording,
             points: vec![point(0, 0, 1_500_000), point(2, 0, 5_000_000)],
             ..MediaState::default()
@@ -974,7 +1013,7 @@ mod tests {
         // The recording does not travel; the video, its offset and the points do, and a
         // recording-only choice falls back to the automatic one so the video is heard.
         assert_eq!(shared.source, None);
-        assert_eq!(shared.video, Some(video(-1_500_000)));
+        assert_eq!(shared.videos, vec![video(-1_500_000)]);
         assert_eq!(shared.points, state.points);
         assert_eq!(shared.hear, AudioSource::Auto);
         assert_eq!(shared.heard(), Heard::video());
@@ -995,7 +1034,7 @@ mod tests {
         let opened = through_a_link(&shared_song(Some(points.to_json())));
         let shared = MediaState::of_song(&opened).expect("the points travel");
         assert_eq!(shared.source, None);
-        assert_eq!(shared.video, None);
+        assert!(shared.videos.is_empty());
         assert_eq!(shared.points, points.points);
         assert_eq!(shared.heard(), Heard::song());
 
@@ -1048,7 +1087,7 @@ mod tests {
                 path: "/x/take.wav".to_owned(),
                 name: "take.wav".to_owned(),
             }),
-            video: Some(video(0)),
+            videos: vec![video(0)],
             recording: Level {
                 volume: 0.25,
                 muted: true,
@@ -1102,7 +1141,9 @@ mod tests {
 
     #[test]
     fn video_offsets_and_ids_are_kept_only_when_they_make_sense() {
-        let read = |json: &str| MediaState::from_json(json).and_then(|state| state.video);
+        let read = |json: &str| {
+            MediaState::from_json(json).and_then(|state| state.active_video().cloned())
+        };
         assert_eq!(
             read(
                 r#"{"source":{"kind":"local","path":"/x"},"video":{"video":"aB3_dE5-gH7","offset_micros":-1500000}}"#
@@ -1129,7 +1170,7 @@ mod tests {
                 path: "/x/take.wav".to_owned(),
                 name: "take.wav".to_owned(),
             }),
-            video,
+            videos: video.into_iter().collect(),
             hear,
             ..MediaState::default()
         }
@@ -1273,7 +1314,7 @@ mod tests {
                 path: "/x/take.wav".to_owned(),
                 name: "take.wav".to_owned(),
             }),
-            video: Some(video(0)),
+            videos: vec![video(0)],
             ..MediaState::default()
         };
         // Auto hears the video (it is preferred over the recording).
@@ -1380,7 +1421,8 @@ mod tests {
             }),
             source_base: PathBase::Absolute,
             source_absolute: String::new(),
-            video: Some(video(2_500_000)),
+            videos: vec![video(2_500_000)],
+            active_video: 0,
             hear: AudioSource::Video,
             enabled: true,
             recording: Level {
@@ -1428,7 +1470,7 @@ mod tests {
             MAX_MEDIA_MICROS + 1
         );
         let state = MediaState::from_json(&json).expect("a state");
-        assert_eq!(state.video, None);
+        assert!(state.videos.is_empty());
         assert_eq!(state.recording.volume, 1.0);
         assert_eq!(state.points, vec![point(0, 3, 1), point(4, 0, 2)]);
 
@@ -1627,7 +1669,7 @@ mod tests {
                 path: "/music/take.wav".to_owned(),
                 name: "take.wav".to_owned(),
             }),
-            video: Some(video(0)),
+            videos: vec![video(0)],
             points: vec![point(0, 0, 500_000), point(1, 0, 2_500_000)],
             ..MediaState::default()
         };
@@ -1647,5 +1689,137 @@ mod tests {
         assert!(!app.playback.media_linked());
         app.apply_command(gscore_edit::Command::Redo, false);
         assert!(app.playback.media_linked());
+    }
+}
+
+#[cfg(test)]
+mod alternative_video_tests {
+    use super::tests::{point, shared_song, through_a_link, video};
+    use super::*;
+
+    #[test]
+    fn an_old_single_video_reads_as_a_one_item_list() {
+        let state =
+            MediaState::from_json(r#"{"video":{"video":"aB3_dE5-gH7","offset_micros":-1500000}}"#)
+                .expect("a state");
+        assert_eq!(state.videos, vec![video(-1_500_000)]);
+        assert_eq!(state.active_video, 0);
+        // The list is what is written now.
+        let json = state.to_json();
+        assert!(json.contains("\"videos\""), "{json}");
+        assert!(!json.contains("\"video\":{"), "{json}");
+        let back = MediaState::from_json(&json).expect("a state");
+        assert_eq!(back.videos, state.videos);
+    }
+
+    #[test]
+    fn a_list_of_videos_keeps_the_active_one_and_drops_broken_links() {
+        let read = MediaState::from_json(
+            r#"{"videos":[
+                    {"video":"aB3_dE5-gH7","offset_micros":1000000},
+                    {"video":"zY9_xW8-vU6","offset_micros":2000000}],
+                "active_video":1}"#,
+        )
+        .expect("a state");
+        assert_eq!(read.videos.len(), 2);
+        assert_eq!(read.active_video, 1);
+        assert_eq!(
+            read.active_video().map(|video| video.offset_micros),
+            Some(2_000_000)
+        );
+        // A malformed id is dropped; an active index past the list falls back to the first.
+        let broken = MediaState::from_json(
+            r#"{"videos":[{"video":"bad"},{"video":"aB3_dE5-gH7"}],"active_video":9}"#,
+        )
+        .expect("a state");
+        assert_eq!(broken.videos.len(), 1);
+        assert_eq!(broken.active_video, 0);
+        assert_eq!(
+            broken.videos.first().map(|video| video.video.as_str()),
+            Some("aB3_dE5-gH7")
+        );
+    }
+
+    #[test]
+    fn switching_the_active_video_keeps_the_sync_and_applies_its_own_offset() {
+        let mut state = MediaState {
+            videos: vec![
+                video(0),
+                VideoLink {
+                    video: "zY9_xW8-vU6".to_owned(),
+                    offset_micros: 2_000_000,
+                },
+            ],
+            active_video: 0,
+            points: vec![point(0, 0, 1_000_000), point(4, 0, 8_000_000)],
+            ..MediaState::default()
+        };
+        let points = state.points.clone();
+        state.active_video = 1;
+        assert_eq!(state.points, points, "the score's sync did not move");
+        assert_eq!(
+            state.active_video().map(|video| video.offset_micros),
+            Some(2_000_000)
+        );
+        assert_eq!(
+            video_micros_at(
+                1_000_000,
+                state.active_video().map_or(0, |v| v.offset_micros)
+            ),
+            Some(3_000_000)
+        );
+        // It reads back with the same active link.
+        let back = MediaState::from_json(&state.to_json()).expect("a state");
+        assert_eq!(back.active_video, 1);
+        assert_eq!(back.videos, state.videos);
+    }
+
+    #[test]
+    fn a_video_only_share_carries_every_alternative_and_keeps_the_active_one() {
+        let state = MediaState {
+            videos: vec![
+                video(0),
+                VideoLink {
+                    video: "zY9_xW8-vU6".to_owned(),
+                    offset_micros: 2_000_000,
+                },
+            ],
+            active_video: 1,
+            points: vec![point(0, 0, 1_000_000)],
+            ..MediaState::default()
+        };
+        let shared = shareable(Some(state.to_json())).expect("a video-only song shares");
+        let read = MediaState::from_json(&shared).expect("a state");
+        assert_eq!(read.videos, state.videos);
+        assert_eq!(read.active_video, 1);
+        assert_eq!(read.points, state.points);
+        assert_eq!(read.heard(), Heard::video());
+    }
+
+    #[test]
+    fn a_share_link_carries_every_video_and_the_active_one() {
+        let state = MediaState {
+            source: Some(MediaSource::Local {
+                path: "/x/take.wav".to_owned(),
+                name: "take.wav".to_owned(),
+            }),
+            videos: vec![
+                video(0),
+                VideoLink {
+                    video: "zY9_xW8-vU6".to_owned(),
+                    offset_micros: 2_000_000,
+                },
+            ],
+            active_video: 1,
+            points: vec![point(0, 0, 1_000_000)],
+            ..MediaState::default()
+        };
+        let opened = through_a_link(&shared_song(Some(state.to_json())));
+        let shared = MediaState::of_song(&opened).expect("the videos travel");
+        assert!(shared.source.is_none(), "the recording stays home");
+        assert_eq!(shared.videos, state.videos);
+        assert_eq!(shared.active_video, 1);
+        assert_eq!(shared.points, state.points);
+        assert_eq!(shared.heard(), Heard::video());
     }
 }
