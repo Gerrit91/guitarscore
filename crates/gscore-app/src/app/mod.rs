@@ -45,6 +45,7 @@ mod lyrics_editor;
 mod master_chain_window;
 mod media;
 pub(crate) use media::Heard;
+pub(crate) use media::MediaState;
 mod media_gp8;
 mod media_marks;
 mod media_recording;
@@ -1111,7 +1112,7 @@ impl GuitarScoreApp {
             let tracks = self.document().map_or(1, |d| d.song().track_count());
             let media_rows = self
                 .document()
-                .and_then(|d| media::MediaState::of_song(d.song()))
+                .and_then(|d| MediaState::of_song(d.song()))
                 .as_ref()
                 .map_or(0, |media| grid::media_row_count(Some(media)));
             let rows_total = tracks.saturating_add(media_rows);

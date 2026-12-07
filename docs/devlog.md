@@ -10294,6 +10294,8 @@ still finds it; `test_media_strip` 14 passed with the changed snapshot awaiting 
   unmutes it, and `heard()` ignores a solo on a muted source. Muting both media rows now
   brings the score back instead of leaving everything silent. The new `song_soloed` field is
   saved with the media state (skipped when false, so old payloads read unchanged).
+- A Master-muted score is left out of the built sequence itself, not only the synthesizer's
+  mix, so the mute reaches MIDI output too; a change rebuilds at the same position.
 - Tests: `test_media_strip` 51 (both-media mute brings the score back; Master mute/solo),
   `test_app` 125, `test_track_panel` 52, media unit tests 26; media snapshots regenerated and
   looked at (track rows now dim like muted rows).

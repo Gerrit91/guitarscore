@@ -322,6 +322,9 @@ pub struct Playback {
     soundfont: Option<PathBuf>,
     /// Connected on the first play, dropped when the output changes.
     player: Option<Active>,
+    /// Whether the score's tracks were left out of the built sequence because the Master
+    /// row is muted.
+    score_silent: bool,
     /// The open song's sequence, built on the first play.
     sequence: Option<Arc<Sequence>>,
     /// The output error last reported to the user, so it is reported once.
@@ -467,6 +470,7 @@ impl Default for Playback {
             output: Output::default(),
             soundfont: None,
             player: None,
+            score_silent: false,
             sequence: None,
             reported: None,
             paused_at: None,
@@ -1412,6 +1416,26 @@ impl Playback {
         self.reset_trainer();
     }
 
+    /// Whether the open song's Master row mutes the score: its sequence then leaves the
+    /// tracks out, so the mute reaches every output (MIDI too), not just the synthesizer.
+    fn score_silent(song: &Song) -> bool {
+        crate::app::MediaState::of_song(song).is_some_and(|state| state.song_muted)
+    }
+
+    /// The Master row's mute changed: while a sequence is loaded, rebuild it so its notes
+    /// take effect (or stop) at the same position.
+    pub fn score_mute_changed(&mut self, song: &Song) -> Result<(), String> {
+        let silent = Self::score_silent(song);
+        if silent == self.score_silent {
+            return Ok(());
+        }
+        self.score_silent = silent;
+        if self.sequence.is_none() {
+            return Ok(());
+        }
+        self.mix_changed(song)
+    }
+
     /// The song's mix (volume, pan, mute, solo) changed: rebuild the sequence. While it is
     /// playing or paused, the new mix takes over at the same position, so a slider is heard
     /// at once.
@@ -1638,11 +1662,18 @@ impl Playback {
     /// MIDI-out tracks are split off: the main output gets the others, each MIDI port its
     /// own tracks.
     fn build_sequence(&mut self, song: &Song) -> Result<Arc<Sequence>, String> {
-        let sequence = Sequence::with_click(song, None, self.metronome.then(|| self.click()))
-            .map(|sequence| self.engines(sequence))
-            .map(|sequence| self.synchronized(song, sequence))
-            .map(Arc::new)
-            .map_err(|e| e.to_string())?;
+        let silent = Self::score_silent(song);
+        self.score_silent = silent;
+        let tracks = silent.then(Vec::new);
+        let sequence = Sequence::with_click(
+            song,
+            tracks.as_deref(),
+            self.metronome.then(|| self.click()),
+        )
+        .map(|sequence| self.engines(sequence))
+        .map(|sequence| self.synchronized(song, sequence))
+        .map(Arc::new)
+        .map_err(|e| e.to_string())?;
         #[cfg(not(target_arch = "wasm32"))]
         if gscore_plugin::log::enabled() {
             for (position, track) in sequence.performance.tracks.iter().enumerate() {
@@ -2647,6 +2678,45 @@ mod tests {
         assert_eq!(
             engine(&mut playback),
             TrackEngine::Modelled(StringKind::Steel)
+        );
+    }
+
+    #[test]
+    fn a_muted_master_leaves_the_scores_notes_out_of_the_sequence() {
+        let mut song = gscore_model::testing::song_with_notes(&[(
+            1,
+            &[gscore_model::testing::TestNote::new(3, 2)],
+        )])
+        .unwrap();
+        let mut playback = Playback::default();
+        assert_eq!(
+            playback
+                .build_sequence(&song)
+                .unwrap()
+                .performance
+                .tracks
+                .len(),
+            1
+        );
+        // The Master row's mute is a media-state flag; the sequence leaves the tracks out,
+        // so it silences MIDI output as much as the synthesizer.
+        let _ = song
+            .set_media_state(Some(r#"{"song_muted":true,"rows":true}"#.to_owned()))
+            .unwrap();
+        let silent = playback.build_sequence(&song).unwrap();
+        assert!(silent.performance.tracks.is_empty());
+        // Unmuted, the tracks return.
+        let _ = song
+            .set_media_state(Some(r#"{"song_muted":false,"rows":true}"#.to_owned()))
+            .unwrap();
+        assert_eq!(
+            playback
+                .build_sequence(&song)
+                .unwrap()
+                .performance
+                .tracks
+                .len(),
+            1
         );
     }
 
