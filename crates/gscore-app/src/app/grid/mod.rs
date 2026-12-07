@@ -70,6 +70,8 @@ pub(super) enum GridAction {
     ToggleMixer,
     /// Show or hide the sync strip above the grid (only while a recording is linked).
     ToggleSyncStrip,
+    /// Show or hide the video pane (or window, when the grid is hidden).
+    ToggleVideo,
     /// Run a command, then show `track` (a track that was added or moved).
     CommandShowing { command: Command, track: usize },
     /// A slider drag started or ended: the next command starts a new undo step.
@@ -184,6 +186,9 @@ impl GuitarScoreApp {
         };
         let sync_strip_available = self.document().is_some();
         let sync_mode = self.sync_mode_active();
+        let video_linked = self.links_video();
+        let video_available = self.video.available();
+        let video_shown = !self.video.hidden;
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
         };
@@ -413,6 +418,9 @@ impl GuitarScoreApp {
                 mixer: self.view.grid_mixer,
                 sync_strip: self.view.show_sync_strip,
                 sync_strip_available,
+                video_linked,
+                video_available,
+                video_shown,
                 zoom: self.view.grid_zoom,
                 metronome: (
                     self.playback.metronome_volume(),
@@ -480,6 +488,7 @@ impl GuitarScoreApp {
                 // The strip's state is remembered across restarts, like the mixer's.
                 self.save_settings();
             }
+            GridAction::ToggleVideo => self.video.hidden = !self.video.hidden,
             GridAction::BreakMerge => {
                 if let Some(tab) = self.tabs.get_mut(self.active) {
                     tab.document.editor_mut().break_merge();
@@ -949,6 +958,11 @@ pub(super) struct GridView {
     /// Whether the sync strip above the grid is shown, and whether a recording can show it.
     sync_strip: bool,
     sync_strip_available: bool,
+    /// Whether a YouTube video is linked, whether this build can play it, and whether its
+    /// pane is shown (the grid header's eye).
+    video_linked: bool,
+    video_available: bool,
+    video_shown: bool,
     /// The width of one measure column, relative to a square cell (0.2 to 3).
     zoom: f32,
     /// The metronome's volume and how loud it sounds right now (both 0 to 1).

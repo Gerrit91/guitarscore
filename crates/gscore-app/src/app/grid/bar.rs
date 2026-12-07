@@ -137,13 +137,14 @@ pub(super) fn header(
             });
         },
     );
-    // The right end of the header in the grid view: the sync strip's toggle and the grid's
-    // zoom (the score's magnifier buttons and its 100 % reset). The mixer view's columns
-    // are the faders instead.
+    // The right end of the header in the grid view: the sync strip's toggle, the video's
+    // show/hide eye, and the grid's zoom (the score's magnifier buttons and its 100 %
+    // reset). The mixer view's columns are the faders instead.
     if !view.mixer {
         let zoom_width = 106.0;
         let zoom_left = rect.right() - 8.0 - zoom_width;
-        let strip_left = zoom_left - 8.0 - 26.0;
+        let video_left = zoom_left - 8.0 - 26.0;
+        let strip_left = video_left - 6.0 - 26.0;
         bar.scope_builder(
             egui::UiBuilder::new()
                 .max_rect(Rect::from_min_size(
@@ -165,6 +166,37 @@ pub(super) fn header(
                     {
                         actions.push(GridAction::ToggleSyncStrip);
                     }
+                });
+            },
+        );
+        // Right of the strip: the video's eye, present only while a video is linked (the
+        // strip keeps the control that links one).
+        bar.scope_builder(
+            egui::UiBuilder::new()
+                .max_rect(Rect::from_min_size(
+                    pos2(video_left, rect.top()),
+                    vec2(26.0, rect.height()),
+                ))
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+            |ui| {
+                let eye = ui
+                    .add_enabled_ui(view.video_linked, |ui| {
+                        icons::toggle_button(
+                            ui,
+                            Icon::Eye,
+                            "Show the video",
+                            "Show video",
+                            view.video_shown,
+                        )
+                    })
+                    .inner;
+                if eye.clicked() {
+                    actions.push(GridAction::ToggleVideo);
+                }
+                eye.on_disabled_hover_text(if view.video_available {
+                    "Show video\nLink a YouTube video first"
+                } else {
+                    "Show video\nThis build has no video player"
                 });
             },
         );

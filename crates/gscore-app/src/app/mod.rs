@@ -232,6 +232,8 @@ pub struct GuitarScoreApp {
     new_song_dialog: Option<new_song::NewSongDialog>,
     /// The Share Link window (a link made, or one to open).
     share_dialog: Option<share_dialog::ShareDialog>,
+    /// The add-sync-marker dialogue, while it is open.
+    sync_marker_dialog: Option<media_strip::SyncMarkerDialog>,
     /// The "paste before or after" dialog, while it is open.
     paste_around: Option<paste::PasteAround>,
     /// The empty workspace's recent songs, search and preview.
@@ -502,6 +504,7 @@ impl GuitarScoreApp {
             score_views: None,
             new_song_dialog: None,
             share_dialog: None,
+            sync_marker_dialog: None,
             paste_around: None,
             recent: recent::RecentFiles::default(),
             pending_opens: VecDeque::new(),
@@ -1564,6 +1567,7 @@ impl GuitarScoreApp {
         self.show_updates(&ctx);
         self.show_video_link_dialog(&ctx);
         self.show_share_dialog(&ctx);
+        self.show_sync_marker_dialog(&ctx);
         self.show_video(&ctx);
         // What was said this frame shows now, over the windows.
         self.collect_notice();
@@ -1654,6 +1658,26 @@ fn dialog_lock_sheet(ctx: &egui::Context) {
                 ui.label(DIALOG_LOCK_NOTE);
             });
         });
+}
+
+/// The id egui gives the panel `salt` shown in `ui`.
+fn panel_id(ui: &egui::Ui, salt: &str) -> egui::Id {
+    ui.scope_id().with_salt(egui::IdSalt::new(salt))
+}
+
+/// Whether the resize border of the panel `salt` (shown in `ui`) was double-clicked in the
+/// last frame: the panel goes back to its first size.
+fn panel_border_double_clicked(ui: &egui::Ui, salt: &str) -> bool {
+    ui.ctx()
+        .read_response(panel_id(ui, salt).with("__resize"))
+        .is_some_and(|response| response.double_clicked())
+}
+
+/// Forgets the size egui keeps for the panel `salt`, so its default size counts again.
+fn forget_panel(ui: &egui::Ui, salt: &str) {
+    let id = panel_id(ui, salt);
+    ui.ctx()
+        .data_mut(|data| data.remove::<egui::containers::panel::PanelState>(id));
 }
 
 #[cfg(test)]
@@ -1909,24 +1933,4 @@ mod tests {
         assert_eq!(chosen_grid_height(Some(420.0), None, 1), None);
         assert_eq!(chosen_grid_height(None, Some(6), 6), None);
     }
-}
-
-/// The id egui gives the panel `salt` shown in `ui`.
-fn panel_id(ui: &egui::Ui, salt: &str) -> egui::Id {
-    ui.scope_id().with_salt(egui::IdSalt::new(salt))
-}
-
-/// Whether the resize border of the panel `salt` (shown in `ui`) was double-clicked in the
-/// last frame: the panel goes back to its first size.
-fn panel_border_double_clicked(ui: &egui::Ui, salt: &str) -> bool {
-    ui.ctx()
-        .read_response(panel_id(ui, salt).with("__resize"))
-        .is_some_and(|response| response.double_clicked())
-}
-
-/// Forgets the size egui keeps for the panel `salt`, so its default size counts again.
-fn forget_panel(ui: &egui::Ui, salt: &str) {
-    let id = panel_id(ui, salt);
-    ui.ctx()
-        .data_mut(|data| data.remove::<egui::containers::panel::PanelState>(id));
 }

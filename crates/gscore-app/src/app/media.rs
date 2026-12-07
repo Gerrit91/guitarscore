@@ -16,6 +16,8 @@
 // state as the opaque string it is saved as, so the helpers below are never called there.
 #![cfg_attr(target_arch = "wasm32", allow(dead_code))]
 
+use std::path::{Component, Path, PathBuf};
+
 use gscore_model::{BeatIndex, MeasureIndex, Song};
 use gscore_play::{MAX_MEDIA_MICROS, MAX_SYNC_POINTS, SyncPoint};
 
@@ -27,6 +29,32 @@ use serde::{Deserialize, Serialize};
 const MAX_PATH_BYTES: usize = 4096;
 /// A YouTube video id's length.
 const YOUTUBE_ID_LENGTH: usize = 11;
+/// Most components a stored song-relative path may have (a bound on hostile input).
+const MAX_PATH_COMPONENTS: usize = 64;
+/// Most `..` steps a song-relative path may take: the audio lies under the song's folder
+/// or in a folder beside it.
+const MAX_PATH_UPS: usize = 1;
+
+/// What a linked recording's path is relative to.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum PathBase {
+    /// The path is absolute, as picked (old songs: the serde default).
+    #[default]
+    Absolute,
+    /// The path is relative to the song's folder, so the two can move together.
+    Song,
+}
+
+impl PathBase {
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde's skip_serializing_if"
+    )]
+    fn is_absolute(&self) -> bool {
+        *self == PathBase::Absolute
+    }
+}
 
 /// Where the recording comes from. A local source keeps its path and name, never the
 /// recording's bytes.
@@ -184,6 +212,13 @@ pub(crate) struct MediaState {
     /// The recording, if one is linked.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source: Option<MediaSource>,
+    /// Whether [`MediaState::source`]'s path is the song's-relative or absolute.
+    #[serde(default, skip_serializing_if = "PathBase::is_absolute")]
+    pub source_base: PathBase,
+    /// The absolute path kept beside a song-relative one, to find the file when the song's
+    /// folder did not move with it. Empty for an absolute source.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub source_absolute: String,
     /// The YouTube video played beside the recording, if one is linked.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub video: Option<VideoLink>,
@@ -212,6 +247,8 @@ pub(crate) struct MediaState {
 #[serde(default)]
 struct RawMediaState {
     source: Option<MediaSource>,
+    source_base: PathBase,
+    source_absolute: String,
     video: Option<VideoLink>,
     hear: Option<AudioSource>,
     /// The old "hear the song" switch (`muted` in old payloads).
@@ -229,6 +266,8 @@ impl Default for RawMediaState {
     fn default() -> Self {
         RawMediaState {
             source: None,
+            source_base: PathBase::Absolute,
+            source_absolute: String::new(),
             video: None,
             hear: None,
             muted: None,
@@ -251,6 +290,8 @@ impl From<RawMediaState> for MediaState {
         });
         MediaState {
             source: raw.source,
+            source_base: raw.source_base,
+            source_absolute: raw.source_absolute,
             video: raw.video,
             hear,
             enabled: raw.enabled,
@@ -266,6 +307,8 @@ impl Default for MediaState {
     fn default() -> Self {
         MediaState {
             source: None,
+            source_base: PathBase::Absolute,
+            source_absolute: String::new(),
             video: None,
             hear: AudioSource::Auto,
             enabled: true,
@@ -298,6 +341,8 @@ pub(crate) fn shareable(json: Option<String>) -> Option<String> {
     Some(
         MediaState {
             source: None,
+            source_base: PathBase::Absolute,
+            source_absolute: String::new(),
             hear,
             ..state
         }
@@ -347,6 +392,14 @@ impl MediaState {
     /// [`MAX_SYNC_POINTS`] of them.
     fn sanitized(mut self) -> Self {
         self.source = self.source.and_then(MediaSource::sanitized);
+        self.source_absolute = truncated(std::mem::take(&mut self.source_absolute), MAX_PATH_BYTES);
+        // Only a local recording can be song-relative; nothing else keeps a fallback.
+        if !matches!(self.source, Some(MediaSource::Local { .. })) {
+            self.source_base = PathBase::Absolute;
+            self.source_absolute.clear();
+        } else if self.source_base == PathBase::Absolute {
+            self.source_absolute.clear();
+        }
         self.video = self.video.and_then(VideoLink::sanitized);
         self.volume = if self.volume.is_finite() {
             self.volume.clamp(0.0, 1.0)
@@ -487,6 +540,133 @@ impl MediaState {
             .filter(|earliest| *earliest < 0)
             .map_or(0, i64::unsigned_abs)
     }
+
+    /// The local recording's paths: the song-relative candidate (with `song_dir`) and the
+    /// absolute fallback. Only one of the two may be there. `None` when no local recording
+    /// is linked.
+    pub(crate) fn local_paths(
+        &self,
+        song_dir: Option<&Path>,
+    ) -> Option<(Option<PathBuf>, Option<PathBuf>)> {
+        let Some(MediaSource::Local { path, .. }) = &self.source else {
+            return None;
+        };
+        let absolute = PathBuf::from(&self.source_absolute);
+        let absolute = (!absolute.as_os_str().is_empty()).then_some(absolute);
+        match self.source_base {
+            PathBase::Absolute => {
+                let path = PathBuf::from(path);
+                (!path.as_os_str().is_empty()).then_some((None, Some(path)))
+            }
+            PathBase::Song => {
+                let relative = song_dir.and_then(|dir| resolve_song_path(dir, path));
+                (relative.is_some() || absolute.is_some()).then_some((relative, absolute))
+            }
+        }
+    }
+}
+
+/// `stored`, a path written relative to a song's folder, joined onto `song_dir`; `None`
+/// for an empty, over-long or absolute path, a network path, or a drive. Both separators
+/// are accepted, so a song written on Windows resolves on Linux and the other way round.
+pub(crate) fn resolve_song_path(song_dir: &Path, stored: &str) -> Option<PathBuf> {
+    let components = stored_components(stored)?;
+    if components.is_empty() || components.len() > MAX_PATH_COMPONENTS {
+        return None;
+    }
+    // A drive (`C:`) is absolute, never relative to the song.
+    if components
+        .first()
+        .is_some_and(|part| part.len() == 2 && part.ends_with(':'))
+    {
+        return None;
+    }
+    let mut path = song_dir.to_path_buf();
+    let mut ups = 0_usize;
+    for part in components {
+        if part == ".." {
+            ups = ups.saturating_add(1);
+            if ups > MAX_PATH_UPS || !path.pop() {
+                return None;
+            }
+        } else if part.is_empty() {
+            return None;
+        } else {
+            path.push(part);
+        }
+    }
+    Some(path)
+}
+
+/// `audio` written relative to `song_dir` (an absolute folder), with `/` separators, when
+/// it lies under that folder or in one beside it; `None` otherwise (another drive, a
+/// network path, a folder further away, or a path that is not absolute).
+pub(crate) fn relative_between(song_dir: &Path, audio: &Path) -> Option<String> {
+    let song = components_of(song_dir)?;
+    let sound = components_of(audio)?;
+    if song.is_empty()
+        || sound.is_empty()
+        || song.len() > MAX_PATH_COMPONENTS
+        || sound.len() > MAX_PATH_COMPONENTS
+        || sound.iter().any(|part| part == "..")
+    {
+        return None;
+    }
+    // The roots (a Unix `/`, a Windows drive) must be the same.
+    if song.first() != sound.first() {
+        return None;
+    }
+    let common = song
+        .iter()
+        .zip(&sound)
+        .take_while(|(mine, theirs)| mine == theirs)
+        .count();
+    let ups = song.len().checked_sub(common)?;
+    if ups > MAX_PATH_UPS {
+        return None;
+    }
+    let mut parts: Vec<&str> = std::iter::repeat_n("..", ups).collect();
+    parts.extend(sound.get(common..)?.iter().map(String::as_str));
+    (!parts.is_empty()).then(|| parts.join("/"))
+}
+
+/// The components of a stored relative path, split on both `/` and `\`. `None` for a
+/// network path (`\\server\share`, never resolved on Linux).
+fn stored_components(stored: &str) -> Option<Vec<String>> {
+    let stored = stored.replace('\\', "/");
+    if stored.starts_with("//") || stored.starts_with('/') {
+        return None;
+    }
+    let mut components = Vec::new();
+    for part in stored.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => components.push("..".to_owned()),
+            _ if components.len() >= MAX_PATH_COMPONENTS => return None,
+            _ => components.push(part.to_owned()),
+        }
+    }
+    Some(components)
+}
+
+/// The string form of every component of an absolute path, its root or drive first.
+fn components_of(path: &Path) -> Option<Vec<String>> {
+    if !path.is_absolute() {
+        return None;
+    }
+    Some(
+        path.components()
+            .filter_map(|component| match component {
+                Component::Prefix(prefix) => {
+                    Some(format!("prefix:{}", prefix.as_os_str().to_string_lossy()))
+                }
+                Component::RootDir => Some("root".to_owned()),
+                Component::CurDir => None,
+                Component::ParentDir => Some("..".to_owned()),
+                Component::Normal(name) => name.to_str().map(str::to_owned),
+            })
+            .collect::<Vec<String>>(),
+    )
 }
 
 /// `text` cut to at most `max` bytes, at a character boundary.
@@ -783,6 +963,8 @@ mod tests {
                 path: "/music/take 1.ogg".to_owned(),
                 name: "take 1.ogg".to_owned(),
             }),
+            source_base: PathBase::Absolute,
+            source_absolute: String::new(),
             video: Some(video(2_500_000)),
             hear: AudioSource::Video,
             enabled: true,
@@ -859,6 +1041,124 @@ mod tests {
         );
         state.enabled = false;
         assert!(state.sync_points().is_empty());
+    }
+
+    #[test]
+    fn old_songs_keep_their_absolute_recording_path() {
+        // A song saved before paths could be relative: no base, no fallback.
+        let state = MediaState::from_json(
+            r#"{"source":{"kind":"local","path":"/music/take.wav","name":"take.wav"}}"#,
+        )
+        .expect("a state");
+        assert_eq!(state.source_base, PathBase::Absolute);
+        assert!(state.source_absolute.is_empty());
+        assert_eq!(
+            state.local_paths(None),
+            Some((None, Some(PathBuf::from("/music/take.wav"))))
+        );
+        // It reads back unchanged (no new keys for an absolute path).
+        assert!(
+            !state.to_json().contains("source_base"),
+            "{}",
+            state.to_json()
+        );
+    }
+
+    #[test]
+    fn a_song_relative_path_resolves_from_the_song_and_falls_back() {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let root = std::env::temp_dir().join(format!(
+            "gscore-relative-audio-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        let song_dir = root.join("Song Folder");
+        let audio_dir = song_dir.join("Audio");
+        std::fs::create_dir_all(&audio_dir).expect("a folder");
+        let audio = audio_dir.join("take.wav");
+        std::fs::write(&audio, b"not audio").expect("written");
+        let state = MediaState {
+            source: Some(MediaSource::Local {
+                path: "Audio/take.wav".to_owned(),
+                name: "take.wav".to_owned(),
+            }),
+            source_base: PathBase::Song,
+            source_absolute: audio.to_string_lossy().into_owned(),
+            ..MediaState::default()
+        };
+        let (relative, absolute) = state
+            .local_paths(Some(&song_dir))
+            .expect("a local recording");
+        assert_eq!(relative, Some(audio.clone()));
+        assert_eq!(absolute, Some(audio.clone()));
+        // The whole folder moves: the relative path finds the file there.
+        let moved = root.join("Moved Song");
+        std::fs::rename(&song_dir, &moved).expect("moved");
+        let (relative, _) = state.local_paths(Some(&moved)).expect("a local recording");
+        assert_eq!(relative, Some(moved.join("Audio/take.wav")));
+        // The relative path reads back from the payload.
+        assert_eq!(MediaState::from_json(&state.to_json()), Some(state));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_relative_path_is_bounded_and_handles_windows_separators() {
+        let dir = Path::new("/music/band");
+        assert_eq!(
+            resolve_song_path(dir, "audio/take.wav"),
+            Some(PathBuf::from("/music/band/audio/take.wav"))
+        );
+        // A path written on Windows (separators and a `.`).
+        assert_eq!(
+            resolve_song_path(dir, "audio\\take.wav"),
+            Some(PathBuf::from("/music/band/audio/take.wav"))
+        );
+        assert_eq!(
+            resolve_song_path(dir, ".\\audio\\..\\take.wav"),
+            Some(PathBuf::from("/music/band/take.wav"))
+        );
+        // A sibling folder is allowed, a folder further away is not.
+        assert_eq!(
+            resolve_song_path(dir, "../takes/take.wav"),
+            Some(PathBuf::from("/music/takes/take.wav"))
+        );
+        assert_eq!(resolve_song_path(dir, "../../takes/take.wav"), None);
+        // Absolute, network and drive paths are never song-relative.
+        assert_eq!(resolve_song_path(dir, "/music/take.wav"), None);
+        assert_eq!(resolve_song_path(dir, "\\\\server\\share\\take.wav"), None);
+        assert_eq!(resolve_song_path(dir, "C:/music/take.wav"), None);
+        assert_eq!(resolve_song_path(dir, ""), None);
+        let long = vec!["a"; MAX_PATH_COMPONENTS + 1].join("/");
+        assert_eq!(resolve_song_path(dir, &long), None);
+    }
+
+    #[test]
+    fn a_recording_beside_the_song_is_stored_relative_to_it() {
+        let folder = Path::new("/music/band");
+        assert_eq!(
+            relative_between(folder, Path::new("/music/band/audio/take.wav")),
+            Some("audio/take.wav".to_owned())
+        );
+        // A folder beside the song's own.
+        assert_eq!(
+            relative_between(folder, Path::new("/music/takes/take.wav")),
+            Some("../takes/take.wav".to_owned())
+        );
+        // Further away, another root, or not absolute: kept absolute.
+        assert_eq!(
+            relative_between(folder, Path::new("/music/other/band/take.wav")),
+            Some("../other/band/take.wav".to_owned())
+        );
+        assert_eq!(
+            relative_between(folder, Path::new("/other/take.wav")),
+            None,
+            "two folders up is not a sibling"
+        );
+        assert_eq!(
+            relative_between(folder, Path::new("music/band/take.wav")),
+            None,
+            "a relative audio path cannot be made song-relative"
+        );
     }
 
     #[test]

@@ -262,6 +262,16 @@ impl GuitarScoreApp {
             .is_some_and(|state| state.video.is_some())
     }
 
+    /// Whether the video pane (or window) is hidden (for tests and the automation channel).
+    pub fn video_hidden(&self) -> bool {
+        self.video.hidden
+    }
+
+    /// Where the docked video's picture is drawn this frame, if it is docked and shown.
+    pub fn video_picture(&self) -> Option<Rect> {
+        self.video.dock_picture
+    }
+
     /// Shows `tab`'s linked video (the notification's button): switches to it if another
     /// song is active, turns play along on if it was off (so the Video window is drawn),
     /// and un-hides a window the user closed.
