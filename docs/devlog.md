@@ -10181,3 +10181,20 @@ still finds it; `test_media_strip` 14 passed with the changed snapshot awaiting 
   window, drags its bottom-right corner inward, and checks the picture shrank, ends above
   the control row and stays inside the window (it fails against the previous layout).
   `test_media_strip` 24 passed.
+
+## 2026-12-07 — Next-work plan refined
+
+- Rewrote `docs/some-more-tasks.md` from the scratch list into a priced work plan: the
+  decisions for the maintainer (add-marker dialogue, automatic-point push rule, media rows
+  and mixing, alternative videos, tab "New", video controls), workstreams A (media sync and
+  video), B (recovery/save first, then app fixes), C (self-updating releases, design note),
+  D (M28 audio-input planning document), an order of work, and a GP8 shortcut proposal
+  (nothing bound). Every original note is mapped in the appendix.
+- Recorded what is already in `main` so the plan verifies instead of rebuilding: hand-point
+  dragging (`move_point`), the first-sync-only notice (`auto_synced`), the mixer's dB
+  editing, and the SoundFont loading bar.
+- Decisions settled the same day: a new pin that would cross a hand marker is refused (hand
+  markers never move); the recording and the video may sound together; the marker dialogue
+  defaults to the cursor's bar; the empty tab strip's "New" is New Song…; "Link YouTube
+  video" stays in the sync strip while only show/hide moves to the grid header; the
+  waveform entry is "Sync Video Here".
