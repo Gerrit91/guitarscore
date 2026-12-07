@@ -173,6 +173,15 @@ pub(super) struct VideoView {
     /// The video id the player last loaded. A hidden window still unloads another song's
     /// video, so its sound cannot linger.
     shown_id: Option<String>,
+    /// Whether the picture was shown at the last frame. While it is hidden (the window was
+    /// closed, or a window or tooltip covers it) the page keeps playing for its sound, but
+    /// its report is not trusted for drift: a host may stop polling a hidden page, and
+    /// correcting drift from an old report is heard as a stutter.
+    pub(super) picture_shown: bool,
+    /// The picture was shown again at this frame, after being hidden: the platform may
+    /// have paused it while it was not visible, so it is caught up once (see
+    /// [`GuitarScoreApp::follow_video`]).
+    pub(super) revealed: bool,
 }
 
 impl Default for VideoView {
@@ -204,6 +213,8 @@ impl Default for VideoView {
             #[cfg(not(target_arch = "wasm32"))]
             player: None,
             shown_id: None,
+            picture_shown: false,
+            revealed: false,
         }
     }
 }
@@ -529,6 +540,27 @@ impl GuitarScoreApp {
             .is_some_and(|layer| ctx.top_layer_id() != Some(layer))
     }
 
+    /// Whether a window or a dialog really covers the picture `rect`, as opposed to
+    /// [`Self::video_covered`] (which also answers for the video's shortcuts, where any
+    /// open window takes the keyboard). The native view only steps aside for something
+    /// that would otherwise be drawn behind it: the notifications list at the window's top
+    /// right must not hide a video docked at its bottom right.
+    fn picture_covered(&self, ctx: &egui::Context, rect: Rect) -> bool {
+        // A file dialog is the system's own window and may be placed over the app's.
+        if self.tasks.dialog_open() {
+            return true;
+        }
+        ctx.memory(|memory| {
+            memory.areas().visible_layer_ids().into_iter().any(|layer| {
+                Some(layer) != self.video.layer
+                    && layer.order != egui::Order::Background
+                    && memory
+                        .area_rect(layer.id)
+                        .is_some_and(|area| area.intersects(rect))
+            })
+        })
+    }
+
     /// What the Video window's shortcuts do: `.` and `,` step one frame, `j` and `l` jump
     /// ten seconds, the left and right arrows seek five, and the up and down arrows change
     /// the volume. A repeated key acts too; the volume is written to the song once when its
@@ -707,6 +739,8 @@ impl GuitarScoreApp {
             self.video.shown_id = None;
             self.video.key_volume = None;
             self.video.keys = false;
+            self.video.picture_shown = false;
+            self.video.revealed = false;
             self.video.follow = Follow::default();
             return;
         };
@@ -724,14 +758,14 @@ impl GuitarScoreApp {
             self.video_window(ctx, &state)
         };
         // The native picture (the browser's iframe or the GTK host's WebKit view) sits
-        // above the egui drawing, so it must hide while one of the app's own windows or a
-        // dialog covers the Video window (Settings, a question, a menu), and while a
-        // tooltip needs the room: the tooltip then shows over the black picture instead of
-        // disappearing behind the video. The score and the window stay visible underneath;
-        // the video comes back when the dialog or the tooltip closes.
-        let covered = self.video_covered(ctx);
+        // above the egui drawing, so it must hide while a window or a tooltip actually
+        // covers the Video window (Settings, a question, the notifications list, a menu),
+        // and while a tooltip needs the room: the tooltip then shows over the black picture
+        // instead of disappearing behind the video. The score and the window stay visible
+        // underneath; the video comes back when the dialog or the tooltip closes. The page
+        // itself is kept loaded and playing throughout: only its picture steps aside.
         let picture = match picture {
-            Some(rect) if covered || tooltip_covers(ctx, rect) => None,
+            Some(rect) if self.picture_covered(ctx, rect) || tooltip_covers(ctx, rect) => None,
             // The native view is not clipped by egui: a picture that is not wholly inside
             // the app and its window (or the dock's pane) would show outside them. That
             // happens for a frame while a window opens or moves into place, so the view
@@ -742,8 +776,13 @@ impl GuitarScoreApp {
             }
             picture => picture,
         };
+        let shown_now = picture.is_some();
+        self.video.revealed = shown_now && !self.video.picture_shown;
+        self.video.picture_shown = shown_now;
         // The player changes outside egui (its time, an ad, its own buttons): look again
-        // ten times a second while the picture is shown. A hidden window is not polled.
+        // ten times a second while the picture is shown. A hidden picture is still polled
+        // by the players that can, but the driver does not correct its drift from a report
+        // that may be old (see `follow_video`).
         match picture {
             Some(rect) => {
                 if let Some(player) = self.video.player.as_mut() {
@@ -1525,6 +1564,56 @@ mod follow {
             let ahead = follow.ahead(speed);
             follow.last = Some((recording, now));
             follow.last_state = Some(app_state);
+            // While the picture is hidden (the window was closed, or a window or tooltip
+            // covers it) the page keeps playing for its sound, and its host may have stopped
+            // polling it. Correcting drift from a report that is a second old would seek the
+            // video again and again, which is heard as a stutter: here only the score's own
+            // start, jump or pause moves the video, and never a reload.
+            if !self.video.picture_shown {
+                if app_state == PlayState::Playing {
+                    match desired {
+                        // Play pressed, a loop, a click, or a page that became ready while
+                        // it was hidden: the video goes where the score is.
+                        Some(desired) if started || jumped || just_ready => {
+                            player.seek(desired + ahead);
+                            player.call("play", &[]);
+                            follow.moved_at = now;
+                        }
+                        // The recording is still before the video's start: hold it there.
+                        None => {
+                            if video_plays {
+                                player.call("pause", &[]);
+                                follow.moved_at = now;
+                            }
+                        }
+                        Some(_) => {}
+                    }
+                } else if app_state == PlayState::Paused && was_playing && video_plays {
+                    player.call("pause", &[]);
+                }
+                return;
+            }
+            // Shown again after a window or a tooltip hid the picture: a platform can pause
+            // a video that is not visible. The page was never unloaded, so a seek is only
+            // needed when the picture is off by more than a frame; a seek would make
+            // YouTube load again, so an aligned video just plays on where it is.
+            if self.video.revealed {
+                follow.moved_at = now;
+                if app_state == PlayState::Playing
+                    && let Some(desired) = desired
+                {
+                    let off = status.micros.saturating_sub(desired).saturating_abs();
+                    if !video_plays && off > super::FRAME_MICROS {
+                        player.seek(desired + ahead);
+                        player.call("play", &[]);
+                        return;
+                    }
+                    if !video_plays {
+                        player.call("play", &[]);
+                        return;
+                    }
+                }
+            }
             match app_state {
                 PlayState::Playing => {
                     let Some(desired) = desired else {
