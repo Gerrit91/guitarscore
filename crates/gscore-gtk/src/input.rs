@@ -35,6 +35,7 @@ pub(crate) fn install_keys(
     im_keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
     im_keys.connect_event({
         let im = gtk4::IMMulticontext::clone(im);
+        let input = Rc::clone(input);
         move |_controller, event| {
             if matches!(
                 event.event_type(),
@@ -42,6 +43,7 @@ pub(crate) fn install_keys(
             ) {
                 im.filter_keypress(event);
             }
+            sync_event_modifiers(&input, event);
             glib::Propagation::Proceed
         }
     });
@@ -381,13 +383,66 @@ fn push_button(
     let mut input = input.borrow_mut();
     let position = egui::pos2(x as f32, y as f32);
     input.pointer = Some(position);
-    let modifiers = input.modifiers;
+    let modifiers = event_modifiers(gesture, input.modifiers);
+    // The press's own modifier state, not the last key event's: on X11 a Shift press
+    // carries the state from before the Shift (its release carries it afterwards), so
+    // the tracked state is stale until another key arrives and a Shift-click saw none.
+    if input.modifiers != modifiers {
+        input.modifiers = modifiers;
+        input.push(egui::Event::ModifiersChanged(modifiers));
+    }
+    if std::env::var_os("GSCORE_DEBUG_POINTER").is_some() {
+        log::info!(
+            "pointer {} x={x} y={y} button={} modifiers={modifiers:?}",
+            if pressed { "press" } else { "release" },
+            gesture.current_button()
+        );
+    }
     input.push(egui::Event::PointerButton {
         pos: position,
         button,
         pressed,
         modifiers,
     });
+}
+
+/// The modifier state carried by the gesture's event, or `fallback` when the gesture has
+/// none (a signal emitted by hand).
+fn event_modifiers(gesture: &gtk4::GestureClick, fallback: egui::Modifiers) -> egui::Modifiers {
+    gesture
+        .last_updated_sequence()
+        .and_then(|sequence| gesture.last_event(Some(&sequence)))
+        .map_or(fallback, |event| gdk_modifiers(event.modifier_state()))
+}
+
+/// Keeps the tracked modifier state current from the events that carry one. The key
+/// controller's `modifiers` signal fires for key events only, and on X11 (and for a Wayland
+/// key that arrives before its `wl_keyboard.modifiers`) the state of a Shift press is the
+/// state before the Shift, while its release still has it. Pointer motion and the pointer
+/// buttons carry the state as it is now, so a Shift-click and the click after a released
+/// Shift both see the truth.
+fn sync_event_modifiers(input: &Rc<RefCell<Input>>, event: &gdk::Event) {
+    if !matches!(
+        event.event_type(),
+        gdk::EventType::KeyPress
+            | gdk::EventType::KeyRelease
+            | gdk::EventType::ButtonPress
+            | gdk::EventType::ButtonRelease
+            | gdk::EventType::MotionNotify
+            | gdk::EventType::Scroll
+            | gdk::EventType::TouchBegin
+            | gdk::EventType::TouchUpdate
+            | gdk::EventType::TouchEnd
+            | gdk::EventType::TouchCancel
+    ) {
+        return;
+    }
+    let modifiers = gdk_modifiers(event.modifier_state());
+    let mut input = input.borrow_mut();
+    if input.modifiers != modifiers {
+        input.modifiers = modifiers;
+        input.push(egui::Event::ModifiersChanged(modifiers));
+    }
 }
 
 /// GDK modifiers to egui's. On Linux the command key is Ctrl (there is no mac_cmd).
