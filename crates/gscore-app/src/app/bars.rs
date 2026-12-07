@@ -279,7 +279,8 @@ impl GuitarScoreApp {
                 // A browser tab is closed by the browser, not from the page.
                 if cfg!(not(target_arch = "wasm32")) && self.action_button(ui, ActionId::Quit, true)
                 {
-                    ui.send_viewport_cmd(egui::ViewportCommand::Close);
+                    // Asks about unsaved changes first, like the window's close button.
+                    self.request_close(ui.ctx());
                 }
             });
             ui.menu_button("Edit", |ui| {

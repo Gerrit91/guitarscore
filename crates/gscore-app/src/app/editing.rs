@@ -404,7 +404,7 @@ impl GuitarScoreApp {
                 // A browser tab is closed by the browser.
                 ActionId::Quit => {
                     if cfg!(not(target_arch = "wasm32")) {
-                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                        self.request_close(ctx);
                     }
                     return;
                 }

@@ -830,16 +830,27 @@ impl GuitarScoreApp {
         }
     }
 
-    /// Keeps the window open when it is closed with unsaved changes, and asks about each
-    /// changed tab in turn before letting it close.
+    /// Keeps the window open when the window manager asks to close it with unsaved changes,
+    /// and asks about each changed tab in turn before letting it close.
     pub(super) fn handle_close_request(&mut self, ctx: &egui::Context) {
-        let requested = ctx.input(|i| i.viewport().close_requested());
-        if !requested || self.may_close {
+        if ctx.input(|i| i.viewport().close_requested()) {
+            self.request_close(ctx);
+        }
+    }
+
+    /// Asks about every changed tab in turn, then closes the window. The window manager's
+    /// close request, the app's own close button and Quit all come through here: a
+    /// `ViewportCommand::Close` closes the window at once, so it must never come before
+    /// these questions.
+    pub(super) fn request_close(&mut self, ctx: &egui::Context) {
+        if self.may_close {
             return;
         }
+        let requested = ctx.input(|i| i.viewport().close_requested());
         log::info!(
             target: "gscore_app::close",
-            "the window asked to close: {} dirty tab(s), {} already handled",
+            "asked to close ({}): {} dirty tab(s), {} already handled",
+            if requested { "the window manager" } else { "the app" },
             self.tabs.iter().filter(|tab| tab.document.is_dirty()).count(),
             self.close_handled.len()
         );
@@ -848,7 +859,11 @@ impl GuitarScoreApp {
             self.close_handled.clear();
         }
         if let Some(id) = self.first_dirty_tab() {
-            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            // The window's own request has to be called off first; the app's buttons have
+            // none to cancel.
+            if requested {
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            }
             // Already asking (or saving for it, or another question is up): just stay open.
             if self.closing_window || self.dialog.is_some() || self.saving_tab.is_some() {
                 return;
@@ -1440,6 +1455,41 @@ mod tests {
             egui::ViewportCommand::Focus,
         ] {
             assert!(commands.contains(&wanted), "{wanted:?} in {commands:?}");
+        }
+    }
+
+    #[test]
+    fn the_apps_own_quit_and_close_ask_before_closing() {
+        // The bug this guards against: the app's close button and Quit sent
+        // `ViewportCommand::Close` at once, and a window backend (GTK) closed on it without
+        // the questions; only the window manager's own close request was held.
+        let ctx = egui::Context::default();
+        let mut app = app_with_tabs(1);
+        app.tabs[0]
+            .document
+            .editor_mut()
+            .perform(gscore_edit::Action::Digit(5), 0)
+            .unwrap();
+        assert!(app.tabs[0].document.is_dirty());
+        app.request_close(&ctx);
+        assert!(matches!(app.dialog, Some(Dialog::Unsaved(_))));
+        assert!(!app.may_close);
+        assert!(app.closing_window);
+
+        // Without changes it closes at once (not on macOS, where closing goes through
+        // `NSApplication terminate:` and would end the test process).
+        #[cfg(not(target_os = "macos"))]
+        {
+            let mut app = app_with_tabs(1);
+            let mut output =
+                ctx.run_ui(egui::RawInput::default(), |ui| app.request_close(ui.ctx()));
+            output.textures_delta.clear();
+            assert!(app.may_close);
+            let commands = &output.viewport_output[&egui::ViewportId::ROOT].commands;
+            assert!(
+                commands.contains(&egui::ViewportCommand::Close),
+                "closing at once: {commands:?}"
+            );
         }
     }
 
