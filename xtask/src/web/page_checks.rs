@@ -54,7 +54,19 @@ pub(super) fn new_build_takes_over(
     };
     write(&worker, &new_worker)?;
     write(&page, &new_page)?;
-    let result = visit_until_new(browser, url);
+    // The smoke server keeps `sw.js` in the browser's HTTP cache like GitHub Pages does, so
+    // a plain fetch still sees the old worker: the page's cache-busting fetch is what makes
+    // the deploy visible. Without that path this check would pass even on a real host.
+    let cached = "fetch('./sw.js').then((r) => r.text()).then((t) => \
+                  t.includes('next-') ? 'fresh' : 'cached').catch((e) => 'failed: ' + e)";
+    let result = match browser.eval(cached) {
+        Ok(state) if state == "cached" => visit_until_new(browser, url),
+        Ok(state) => Err(format!(
+            "the browser did not keep the old worker script in its HTTP cache ({state}); \
+             this run cannot prove that a deploy gets past a stale worker"
+        )),
+        Err(error) => Err(error),
+    };
     write(&worker, &old_worker)?;
     write(&page, &old_page)?;
     result
@@ -242,7 +254,7 @@ pub(super) fn the_next_visit_restores_the_copy(
 /// speakers (`smokeAudio.analyser`) so the test can tell sound from silence. It only
 /// listens; the page plays as it would without it.
 pub(super) const AUDIO_PROBE: &str = r#"(() => {
-  const probe = { sent: [], status: [], analyser: null };
+  const probe = { sent: [], status: [], analyser: null, oscillators: [] };
   globalThis.smokeAudio = probe;
   const listened = new WeakSet();
   const post = MessagePort.prototype.postMessage;
@@ -272,7 +284,120 @@ pub(super) const AUDIO_PROBE: &str = r#"(() => {
     }
     return result;
   };
+  // The tuner's reference tone is a plain OscillatorNode (not the worklet): record its
+  // frequency at start and whether it was stopped, so the smoke test can check it.
+  if (typeof BaseAudioContext !== "undefined") {
+    const createOscillator = BaseAudioContext.prototype.createOscillator;
+    BaseAudioContext.prototype.createOscillator = function () {
+      const oscillator = createOscillator.call(this);
+      const entry = { frequency: null, started: false, stopped: false };
+      probe.oscillators.push(entry);
+      const start = oscillator.start;
+      oscillator.start = function (...args) {
+        entry.frequency = oscillator.frequency.value;
+        entry.started = true;
+        return start.apply(oscillator, args);
+      };
+      const stop = oscillator.stop;
+      oscillator.stop = function (...args) {
+        entry.stopped = true;
+        return stop.apply(oscillator, args);
+      };
+      return oscillator;
+    };
+  }
 })();"#;
+
+/// With a song open: opens Settings (Ctrl+,), clicks its Page layout tab, and checks that
+/// the page preview laid the song out (its pages and drawing operations, its ink). Leaves
+/// the window open for the caller's screenshot; [`close_settings`] closes it.
+pub(super) fn settings_page_preview_shows_ink(browser: &mut Browser) -> Result<String, String> {
+    let open = "(() => { const canvas = document.getElementById('guitarscore'); canvas.focus(); \
+        const key = (type, k, code) => canvas.dispatchEvent(new KeyboardEvent(type, \
+          { key: k, code, ctrlKey: true, bubbles: true, cancelable: true })); \
+        key('keydown', ',', 'Comma'); key('keyup', ',', 'Comma'); return 'sent'; })()";
+    browser.eval(open)?;
+    std::thread::sleep(Duration::from_millis(700));
+    // The Settings window is 780x580 in the smoke test's 1280x900 window; the "Page
+    // layout" tab sits in its first row.
+    click(browser, 358, 155)?;
+    let check = "new Promise((resolve) => { const started = Date.now(); \
+         const poll = () => { const info = globalThis.guitarscorePagePreview; \
+         if (info && info.pages > 0 && info.ops > 0) \
+           return resolve('ok, ' + info.pages + ' pages, ' + info.ops + ' draw operations'); \
+         if (Date.now() - started > 10000) return resolve('no ink: ' + JSON.stringify(info)); \
+         setTimeout(poll, 100); }; poll(); })";
+    let result = browser.eval(check)?;
+    if result.starts_with("ok") {
+        Ok(result)
+    } else {
+        Err(result)
+    }
+}
+
+/// Closes the Settings window the test opened (Escape), so the next check starts clean.
+pub(super) fn close_settings(browser: &mut Browser) -> Result<(), String> {
+    let close = "(() => { const canvas = document.getElementById('guitarscore'); canvas.focus(); \
+        const key = (type) => canvas.dispatchEvent(new KeyboardEvent(type, \
+          { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true })); \
+        key('keydown'); key('keyup'); return 'sent'; })()";
+    browser.eval(close)?;
+    std::thread::sleep(Duration::from_millis(300));
+    Ok(())
+}
+
+/// Opens the tuner (its toolbar button), plays the reference tone, checks it is A4 within a
+/// cent in the page's AudioContext ([`AUDIO_PROBE`] records the oscillator), stops it (the
+/// oscillator must stop), and closes the window.
+pub(super) fn tuner_plays_a_reference_tone(browser: &mut Browser) -> Result<String, String> {
+    click(browser, 1180, 52)?;
+    std::thread::sleep(Duration::from_millis(700));
+    // The tuner window is 412x430, centred; its Play/Stop button is at the bottom right.
+    click(browser, 679, 544)?;
+    let check = "new Promise((resolve) => { const started = Date.now(); \
+         const poll = () => { const probe = globalThis.smokeAudio; \
+         const play = (probe?.oscillators ?? []).find((o) => o.started); \
+         if (play) { \
+           const cents = 1200 * Math.log2(play.frequency / 440); \
+           if (Math.abs(cents) > 1) \
+             return resolve('the tone is ' + play.frequency.toFixed(3) + ' Hz, ' + \
+               cents.toFixed(2) + ' cents from A4'); \
+           return resolve('ok, ' + play.frequency.toFixed(3) + ' Hz'); } \
+         if (Date.now() - started > 10000) return resolve('the tuner started no tone'); \
+         setTimeout(poll, 100); }; poll(); })";
+    let result = browser.eval(check)?;
+    if !result.starts_with("ok") {
+        return Err(result);
+    }
+    // Play is now Stop; the tone must stop. Then Close.
+    click(browser, 679, 544)?;
+    std::thread::sleep(Duration::from_millis(400));
+    let stopped = "(() => { const probe = globalThis.smokeAudio; \
+         const play = (probe?.oscillators ?? []).find((o) => o.started); \
+         if (!play) return 'no tone was played'; \
+         return play.stopped ? 'ok' : 'the tone did not stop'; })()";
+    let result = browser.eval(stopped)?;
+    if result != "ok" {
+        return Err(result);
+    }
+    click(browser, 779, 544)?;
+    std::thread::sleep(Duration::from_millis(300));
+    Ok(result)
+}
+
+/// Dispatches a left click at the page point `(x, y)` on the editor's canvas.
+fn click(browser: &mut Browser, x: i32, y: i32) -> Result<(), String> {
+    let script = format!(
+        "(() => {{ const canvas = document.getElementById('guitarscore'); \
+           const options = {{ clientX: {x}, clientY: {y}, bubbles: true, cancelable: true, \
+             pointerId: 1, pointerType: 'mouse', button: 0, buttons: 1, isPrimary: true }}; \
+           canvas.dispatchEvent(new PointerEvent('pointermove', options)); \
+           canvas.dispatchEvent(new PointerEvent('pointerdown', options)); \
+           canvas.dispatchEvent(new PointerEvent('pointerup', {{ ...options, buttons: 0 }})); \
+           return 'clicked'; }})()"
+    );
+    browser.eval(&script).map(|_| ())
+}
 
 /// With the dropped song open: its string sounds and chains have reached the worklet;
 /// Space sends the song (it goes over when it is first played) and play, the worklet

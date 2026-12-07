@@ -1505,6 +1505,14 @@ impl GuitarScoreApp {
             Ok(false) => {}
             Err(error) => self.notice = Some(error),
         }
+        // A Play pressed while the SoundFont loaded starts once it is ready.
+        if let Some(tab) = self.tabs.get(self.active) {
+            match self.playback.poll_pending_play(tab.document.song()) {
+                Ok(true) => ctx.request_repaint_after(std::time::Duration::from_millis(50)),
+                Ok(false) => {}
+                Err(error) => self.notice = Some(error),
+            }
+        }
         // An entered note stops after a moment.
         if let Some(left) = self.playback.poll_audition() {
             ctx.request_repaint_after(left);

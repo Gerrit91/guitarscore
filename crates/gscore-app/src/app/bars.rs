@@ -573,6 +573,13 @@ impl GuitarScoreApp {
                         .request_repaint_after(std::time::Duration::from_millis(100));
                 }
                 None => {
+                    // Loading sounds first (left of the file name), so it is seen as the
+                    // app starts; Play waits for it rather than reporting keep-up errors.
+                    if self.playback.is_loading()
+                        && sounds_loading(ui, self.playback.load_progress())
+                    {
+                        self.playback.cancel_loading();
+                    }
                     if let Some(document) = self.document() {
                         // The file name only (screenshots stay the same wherever the file
                         // is); the full path on hover.
@@ -602,11 +609,6 @@ impl GuitarScoreApp {
                             ui.add(egui::Spinner::new().size(14.0))
                                 .on_hover_text("Working…");
                         }
-                    }
-                    if self.playback.is_loading()
-                        && sounds_loading(ui, self.playback.load_progress())
-                    {
-                        self.playback.cancel_loading();
                     }
                 }
             }
@@ -679,7 +681,6 @@ impl GuitarScoreApp {
 /// sounds…", a slim progress bar (a spinner until the size is known) and a Cancel link.
 /// Returns whether Cancel was clicked.
 fn sounds_loading(ui: &mut egui::Ui, progress: Option<(u64, u64)>) -> bool {
-    ui.separator();
     ui.label("Loading sounds…");
     let (fraction, text) = match progress {
         Some((done, total)) if total > 0 => {
@@ -699,7 +700,9 @@ fn sounds_loading(ui: &mut egui::Ui, progress: Option<(u64, u64)>) -> bool {
     );
     ui.ctx()
         .request_repaint_after(std::time::Duration::from_millis(100));
-    ui.link("Cancel").clicked()
+    let cancel = ui.link("Cancel").clicked();
+    ui.separator();
+    cancel
 }
 
 /// "1 track", "3 tracks".
