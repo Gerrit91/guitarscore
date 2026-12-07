@@ -11,6 +11,7 @@ has the overview.
 | `0`–`9` | Type a fret; two digits typed quickly make one number (`1` `2` is fret 12) |
 | `+` / `-` | Shorter / longer note |
 | Insert / Delete | Add a beat; Delete removes the note under the cursor, or the whole beat when that string has none; with Ctrl: a bar |
+| Shift+Insert | Name the section that starts at the bar (Guitar Pro's Edit Section) |
 | Right at the end of a bar | Fill it with rests, then start a new bar |
 | Shift+arrows | Select beats |
 | `b` / `w` | Bend / whammy bar editor |

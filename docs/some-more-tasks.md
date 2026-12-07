@@ -745,43 +745,66 @@ Do not batch unrelated items into one branch. Suggested branches: `fix-recovery-
 
 ---
 
-## 7. GP8 shortcut carry-over — proposals only
+## 7. GP8 shortcut carry-over — the list, for approval
 
-You asked for suggestions from the official GP8 list, without applying them. Here they are,
-marked against our current `DEFAULT_KEYMAP`. Nothing is bound until you choose.
+Source: Guitar Pro's official "GP8 — List of keyboard shortcuts"
+(`support.guitar-pro.com/hc/en-us/articles/360001646978`, read 2026-12-08), checked against
+our `DEFAULT_KEYMAP` (`crates/gscore-edit/src/keymap.rs`). **Bound so far: `Shift+Insert` =
+Edit Section** (2026-12-08, B13). Everything else is a proposal; nothing more is bound until
+you choose. Every chord below is free in that context (step entry has its own context).
 
-**Recommended, no conflict with our keymap:**
+### 7.1 Proposed — free keys, small work
 
-| Action | GP8 key | Our status / note |
-|---|---|---|
-| Edit Section… | `Shift+Ins` | Free (`Cmd+Shift+Ins` stays Paste Around); pairs with B13 |
-| Add track | `Ctrl+Shift+Ins` | Free; on Windows egui turns `Ctrl+Ins` into Copy, so test `Ctrl+Shift+Ins` there |
-| Next / previous tab | `Ctrl+Tab` / `Ctrl+Shift+Tab` | Free; also natural with B4 |
-| Play from the beginning | `Ctrl+Space` or `Shift+Space` | Free; our Play/Pause is Space |
-| Toggle loop | `F9` | Free; F2/F3/F11 are taken |
-| Go to bar | `Ctrl+G` | New command; free |
-| Time signature | `Ctrl+T` | Free; opens the existing dialog |
-| Key signature | `Ctrl+K` | Free; opens the existing dialog |
-| Fermata | `F` | Free; step entry uses F only in its context |
-| Previous / next section | `Ctrl+Alt+Left` / `Ctrl+Alt+Right` | Free; useful with sections |
-| Previous / next track | `Ctrl+Up` / `Ctrl+Down` | Free outside step entry (where they are octave) |
-| Close all | `Ctrl+Shift+W` | Free; pairs with B4 |
-| Save All | (none in GP8) | Suggest `Ctrl+Alt+S` for B4 |
-| Voices 1–4 | (`Ctrl+1..4` in GP8) | **Conflict**: ours are note values; suggest `Alt+1..4` outside step entry |
-| Next / previous staff | `Tab` / `Shift+Tab` | Free, but Tab is egui's focus key; try it and keep it if dialogs still navigate |
-| Multirest / multivoice | `Ctrl+R` / `Ctrl+M` | Free; `Ctrl+R` reloads in a browser, so web users would lose it |
-| Print | `Ctrl+P` | Free; only meaningful once native printing exists (M21 backlog) |
-| Design mode | `Ctrl+Alt+D` | Free; decide whether it is a keymap action or a view toggle |
+| # | Action | GP8 key | Our state |
+|---|---|---|---|
+| 1 | Key signature… | `Ctrl+K` | Free; opens the existing dialog on the cursor's bar, as `Shift+Insert` does for sections |
+| 2 | Time signature… | `Ctrl+T` | Free; same |
+| 3 | Fermata… | `F` | Free outside step entry (there `F` is a note name) |
+| 4 | Previous / next section | `Ctrl+Alt+Left` / `Ctrl+Alt+Right` | Free; puts the cursor on the previous/next section's first bar |
+| 5 | Previous / next track | `Ctrl+Up` / `Ctrl+Down` | Free outside step entry (there `Cmd+Up`/`Cmd+Down` are octave up/down) |
+| 6 | Next / previous tab | `Ctrl+Tab` / `Ctrl+Shift+Tab` | Free; a browser reserves both, so it is desktop-only in practice |
+| 7 | Play from the beginning | `Shift+Space` (GP also `Ctrl+Space`) | Free; stop and play from the song's start |
+| 8 | Fade out | `Shift+.` | Free; pairs with fade in, already on `<` (`IntlBackslash`) |
+| 9 | Note a semitone up / down | `Alt+Shift+Up` / `Alt+Shift+Down` | The actions exist and are unbound (GP's "One semitone up/down") |
+| 10 | Arpeggio down / up | `Ctrl+Shift+D` / `Ctrl+Shift+U` | The palette actions exist and are unbound |
+| 11 | Design mode | `Ctrl+Alt+D` | Free; our design mode is a view toggle today |
+| 12 | Add track… | `Ctrl+Shift+Insert` | Free; inserts below the cursor's track, as the menu's "Add track below…" (Windows: check egui does not read it as Copy) |
+| 13 | Save All | (none in GP8) | Free; the menu and tab menu entries exist (B4) |
+| 14 | Close all tabs | `Ctrl+Shift+W` | Free; a browser reserves it |
 
-**Deliberately not carried over (ours is already better for tablature):** `Ctrl+1..7`
-(note values), `A`/`B`/`N`/`G`/`H`/`S`/`V`/`W` (techniques; GP8 uses different letters),
-`Delete`/`Backspace` (ours deletes the selection/note), `+`/`-` (ours already matches
-GP8's direction: `+` shorter, `-` longer), arrows (cursor), `Home`/`End` (bar bounds).
+### 7.2 Not now — no feature to bind yet
+
+- **Go to bar (`Ctrl+G`)**: needs a small "bar number" input window; we have none.
+- **Toggle loop (`F9`)**: the player loops, but only the practice view sets a loop; a key needs
+  a rule (the bar selection?).
+- **Voices 1–4 (`Alt+1..4`; GP's `Ctrl+1..4` clash with our note values)**: we have no voice
+  commands yet, and step entry binds `Alt+0..9` to chord frets.
+- **Multirest `Ctrl+R` / multivoice `Ctrl+M`**: `Ctrl+R` reloads the page in a browser; there is
+  no multivoice mode.
+- **Print `Ctrl+P`**: native printing is M21 backlog; in a browser it prints the page.
+- **Show/hide panels (`F5`, `F6`, `F8`), score stylesheet `F7`, measure-duration check `F4`**:
+  no equivalent windows yet (ours: `F2` practice view, `F3` mixer).
+- **Repeat signs `[`/`]`, one/two-bar repeat `%`**: on German layouts these need AltGr, which
+  our keymap rule forbids (AGENTS.md section 5, decision 7); the bar menu and palette have them.
+- **Accidentals (`Ctrl+7/8/9`, `Ctrl+Alt+7/8/9`)**: ours are key-aware from the notation; there is
+  no accidental action to bind.
+- **Barre, slap/pop, wah, volume swell, tremolo bar (`Shift+I`, `$`, `)`, `Ctrl+Alt+C/O`,
+  `Alt+</>`, `Ctrl+Alt+V`)**: not in our model yet; ours are `Shift+T` (tapping) and `W` (whammy).
+- **Move the selection up/down (`Alt+Up/Down`), next/previous staff (`Tab`/`Shift+Tab`)**: the
+  Alt+arrows are step entry, and `Tab` is egui's focus key.
+- **Copy last beat (`C`), triplet feel (`Ctrl+/`)**: `C` is step entry; the feel is a dialog.
+
+### 7.3 Deliberately not carried over (ours is already better for tablature)
+
+`Ctrl+1..7` (note values), `A`/`B`/`N`/`G`/`H`/`S`/`V`/`W` (techniques; GP8 uses different
+letters), `Delete`/`Backspace` (ours deletes the selection or note), `+`/`-` (ours already
+matches GP8's direction: `+` shorter, `-` longer), arrows (cursor), `Home`/`End` (bar bounds),
+`Insert`/`Ctrl+Insert` (ours: beat/bar; GP: bar/beat), `Ctrl++`/`Ctrl+-` (zoom, the same).
 
 **Method when you approve.** Add the line to `DEFAULT_KEYMAP` in `crates/gscore-edit/src/keymap.rs`,
-add or reuse the `ActionId`, update the shortcut sheet (`app/shortcuts.rs`), and add a test
-in `crates/gscore-edit/tests/test_keymap.rs` that the chord resolves to the action and does
-not collide with an existing one. Existing users' overrides are unaffected.
+add or reuse the `ActionId`, update the shortcut sheet (`app/shortcuts.rs`) and `docs/usage.md`,
+and add a test in `crates/gscore-edit/tests/test_keymap.rs` that the chord resolves to the
+action and does not collide with an existing one. Existing users' overrides are unaffected.
 
 ---
 

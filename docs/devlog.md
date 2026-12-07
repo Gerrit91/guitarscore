@@ -10374,3 +10374,20 @@ still finds it; `test_media_strip` 14 passed with the changed snapshot awaiting 
   more bars than the page and the line fills the visible width; 1366: nothing scrolls
   sideways); `test_editing` 58, `test_app` 125, `test_practice` 14, `gscore-layout` all,
   clippy clean. Looked at both views rendered at 1600×900.
+
+## 2026-12-08 — Shift+Insert opens the section editor; the GP8 shortcut list is complete
+
+- `Shift+Insert` (Guitar Pro's Edit Section) was the one B13 piece left unbound. It is a new
+  palette action, `edit_section`: the section dialog opens on the cursor's bar, prefilled with
+  the bar's own title and colour or blank when the bar starts none, so one key both creates
+  and edits a section (one undo step, as from the bar menu). The shortcut sheet picks it up
+  from `ACTIONS`; `docs/usage.md` lists it.
+- `docs/some-more-tasks.md` section 7 is now the full carry-over list from Guitar Pro's
+  official shortcut page (read 2026-12-08): 14 proposals with free keys (signatures, fermata,
+  section/track/tab navigation, play from the beginning, fade out, semitones, arpeggios,
+  design mode, add track, Save All, close all), then what has no feature to bind yet and why,
+  then what we deliberately keep different. Nothing beyond Shift+Insert is bound until the
+  maintainer picks.
+- Tests: `shift_insert_opens_the_section_editor_on_the_cursors_bar` (bar 2, not the first;
+  creates, then edits the same section), the keymap's `Shift+Insert` binding, `test_editing`
+  59, `test_app` 125, `gscore-edit` all, clippy clean.
