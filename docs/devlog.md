@@ -10416,3 +10416,22 @@ still finds it; `test_media_strip` 14 passed with the changed snapshot awaiting 
 - Known platform caveat: many Linux desktops keep `Ctrl+Alt+arrows` for workspaces and
   `Ctrl+Alt+D` for the desktop; the same commands are in the menus. `docs/usage.md` lists the
   keys; the plan's section 7 marks them bound.
+
+## 2026-12-08 — Every shortcut shown in the app comes from the keymap
+
+- The File menu's Save All had no key (it was a plain button), and the new Close All was only
+  in the tab menus. Both are menu entries now, with their keys. The tab strip's context menu
+  and the empty strip's menu show Save, Save As, Save All, Close and Close All; the empty
+  workspace's "New song…"/"Open song…" show Ctrl+N/Ctrl+O; the bar menu's New/Edit section
+  show Shift+Insert; Tools › Step entry shows Shift+N (a selectable entry now, not a
+  checkbox); the grid's New track button, its "Add track below" menu and the mixer switch's
+  tooltip show their keys.
+- All of them read one helper, `toolbar::menu_shortcut` (the first key a keymap binds) or
+  `key_hint` for tooltips, from the live keymap: a custom binding shows at once. Tested by
+  rebinding Save All in the shortcut editor and reading the File menu again (Ctrl+Alt+J).
+- The grid takes the keymap as a parameter now (`grid::draw`, `body`, `bar::header`,
+  `rows::body`/`track_header`) instead of hard-coded text; `tab_widget` does too.
+- Tests: `menus_show_every_key_from_the_keymap_and_follow_a_rebind`; the empty-workspace and
+  update-question snapshots regenerated and looked at (two buttons gained their keys);
+  `test_app` 126, `test_editing` 61, `test_track_panel` 52, `test_song_grid` 9,
+  `test_media_strip` 53, `gscore-edit` all, clippy clean.
