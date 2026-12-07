@@ -148,6 +148,9 @@ struct Drag {
     micros: i64,
     low: i64,
     high: i64,
+    /// How far right of the marker's line the pointer grabbed it (its flag's label): the
+    /// line follows the same offset, so grabbing the number does not jump the marker.
+    grab: i64,
 }
 
 /// A change the strip asks for, carried out after drawing.
@@ -1795,6 +1798,7 @@ impl GuitarScoreApp {
                             micros: point.media_micros,
                             low,
                             high,
+                            grab: micros_of(at.x).saturating_sub(point.media_micros),
                         });
                         view.drag_rejected = false;
                         if std::env::var_os("GSCORE_DEBUG_DRAG").is_some() {
@@ -1807,7 +1811,9 @@ impl GuitarScoreApp {
                         }
                     }
                     if enabled && let (Some(drag), Some(at)) = (view.drag.as_mut(), pointer) {
-                        let wanted = micros_of(at.x).clamp(drag.low, drag.high);
+                        let wanted = micros_of(at.x)
+                            .saturating_sub(drag.grab)
+                            .clamp(drag.low, drag.high);
                         // A hand-set point may push automatic points; stop where that
                         // would put the points out of order.
                         let accepted = move_point(&state.points, drag.index, wanted).is_some();
@@ -2317,72 +2323,129 @@ pub(super) fn move_point(
         return Some(points.to_vec());
     }
     let mut moved = points.to_vec();
-    // Both a hand-set and an automatic dragged point push the automatic points they cross
-    // (a hand-set one is what usually starts it). Hand-set points themselves never move.
-    let delta = micros.checked_sub(old)?;
-    for (other, pushed) in moved.iter_mut().enumerate() {
-        if other == index || !pushed.auto {
-            continue;
+    if point.auto {
+        // An automatic point is bounded by its neighbours on screen; it pushes the
+        // automatic points it crosses but never moves a hand-set one, and stops where the
+        // pushed point would reach the next hand-set one.
+        let delta = micros.checked_sub(old)?;
+        for (other, pushed) in moved.iter_mut().enumerate() {
+            if other == index || !pushed.auto {
+                continue;
+            }
+            let swept = if delta > 0 {
+                pushed.media_micros > old && pushed.media_micros <= micros
+            } else {
+                pushed.media_micros >= micros && pushed.media_micros < old
+            };
+            if swept {
+                pushed.media_micros = pushed.media_micros.checked_add(delta)?;
+            }
         }
-        let swept = if delta > 0 {
-            pushed.media_micros > old && pushed.media_micros <= micros
+        // A pushed automatic marker stays between the same hand-set points; it never
+        // crosses one.
+        if delta > 0 {
+            let next_hand = points
+                .iter()
+                .filter(|point| !point.auto && point.media_micros > old)
+                .map(|point| point.media_micros)
+                .min();
+            if let Some(next_hand) = next_hand
+                && points.iter().zip(&moved).any(|(before, after)| {
+                    before.auto
+                        && before.media_micros > old
+                        && before.media_micros <= micros
+                        && after.media_micros >= next_hand
+                })
+            {
+                return None;
+            }
         } else {
-            pushed.media_micros >= micros && pushed.media_micros < old
-        };
-        if swept {
-            pushed.media_micros = pushed.media_micros.checked_add(delta)?;
+            let previous_hand = points
+                .iter()
+                .filter(|point| !point.auto && point.media_micros < old)
+                .map(|point| point.media_micros)
+                .max();
+            if let Some(previous_hand) = previous_hand
+                && points.iter().zip(&moved).any(|(before, after)| {
+                    before.auto
+                        && before.media_micros >= micros
+                        && before.media_micros < old
+                        && after.media_micros <= previous_hand
+                })
+            {
+                return None;
+            }
         }
+        if let Some(point) = moved.get_mut(index) {
+            point.media_micros = micros;
+        }
+        return Some(moved);
     }
-    // A pushed automatic marker stays between the same hand-set points; it never crosses
-    // one, whichever marker is being dragged.
-    if delta > 0 {
+    // A hand-set point drags the automatic points after it (or before it) along, keeping
+    // their spacing, until it reaches the next hand-set point. Moving only the crossed ones
+    // would let the first pushed point overtake an untouched one further on, which the
+    // ordered check below used to refuse: with automatic points at every bar, a hand-set
+    // marker then could not move at all.
+    if micros > old {
         let next_hand = points
             .iter()
-            .filter(|point| !point.auto && point.media_micros > old)
-            .map(|point| point.media_micros)
-            .min();
-        if let Some(next_hand) = next_hand
-            && points.iter().zip(&moved).any(|(before, after)| {
-                before.auto
-                    && before.media_micros > old
-                    && before.media_micros <= micros
-                    && after.media_micros >= next_hand
-            })
-        {
+            .skip(index.saturating_add(1))
+            .find(|point| !point.auto)
+            .map(|point| point.media_micros);
+        if next_hand.is_some_and(|next_hand| micros >= next_hand) {
             return None;
+        }
+        if let Some(point) = moved.get_mut(index) {
+            point.media_micros = micros;
+        }
+        let mut prev_new = micros;
+        let mut prev_old = old;
+        for other in index.saturating_add(1)..moved.len() {
+            let pushed = *points.get(other)?;
+            if !pushed.auto || pushed.media_micros > prev_new {
+                break;
+            }
+            let spacing = pushed.media_micros.saturating_sub(prev_old);
+            let next = prev_new.checked_add(spacing)?;
+            if next_hand.is_some_and(|next_hand| next >= next_hand) {
+                return None;
+            }
+            if let Some(point) = moved.get_mut(other) {
+                point.media_micros = next;
+            }
+            prev_new = next;
+            prev_old = pushed.media_micros;
         }
     } else {
         let previous_hand = points
             .iter()
-            .filter(|point| !point.auto && point.media_micros < old)
-            .map(|point| point.media_micros)
-            .max();
-        if let Some(previous_hand) = previous_hand
-            && points.iter().zip(&moved).any(|(before, after)| {
-                before.auto
-                    && before.media_micros >= micros
-                    && before.media_micros < old
-                    && after.media_micros <= previous_hand
-            })
-        {
+            .take(index)
+            .rev()
+            .find(|point| !point.auto)
+            .map(|point| point.media_micros);
+        if previous_hand.is_some_and(|previous_hand| micros <= previous_hand) {
             return None;
         }
-    }
-    if let Some(point) = moved.get_mut(index) {
-        point.media_micros = micros;
-    }
-    // A hand-set point must stay in recording order with every point (it pushes automatic
-    // ones). An automatic point is bounded by every distinct-time neighbour in
-    // `drag_bounds`, so a move inside those bounds can only pass another point that
-    // already shared its time: allow that, or two bars auto-synced to the same moment
-    // could never be pulled apart.
-    if !point.auto {
-        let mut last = i64::MIN;
-        for point in &moved {
-            if point.media_micros < last {
+        if let Some(point) = moved.get_mut(index) {
+            point.media_micros = micros;
+        }
+        let mut prev_new = micros;
+        let mut prev_old = old;
+        for other in (0..index).rev() {
+            let pushed = *points.get(other)?;
+            if !pushed.auto || pushed.media_micros < prev_new {
+                break;
+            }
+            let spacing = prev_old.saturating_sub(pushed.media_micros);
+            let next = prev_new.checked_sub(spacing)?;
+            if previous_hand.is_some_and(|previous_hand| next <= previous_hand) {
                 return None;
             }
-            last = point.media_micros;
+            if let Some(point) = moved.get_mut(other) {
+                point.media_micros = next;
+            }
+            prev_new = next;
+            prev_old = pushed.media_micros;
         }
     }
     Some(moved)
@@ -3168,6 +3231,23 @@ mod tests {
         // It would cross the next hand-set point: the drag stops.
         let blocked = vec![point(0, 0, 0), auto(1, 5_000_000), point(2, 0, 10_000_000)];
         assert!(move_point(&blocked, 0, 6_000_000).is_none());
+
+        // Two automatic points ahead: the tail follows, keeping its spacing, instead of the
+        // first pushed one overtaking the second and refusing the whole drag (a hand marker
+        // beside a dense automatic sync could then not move at all).
+        let dense = vec![point(0, 0, 500_000), auto(1, 1_500_000), auto(2, 2_500_000)];
+        let moved = move_point(&dense, 0, 2_000_000).expect("the tail follows");
+        assert_eq!(moved[0].media_micros, 2_000_000);
+        assert_eq!(moved[1].media_micros, 3_000_000);
+        assert_eq!(moved[2].media_micros, 4_000_000);
+        // The tail does not reach the next hand-set point: the drag stops there.
+        let dense_blocked = vec![
+            point(0, 0, 500_000),
+            auto(1, 1_500_000),
+            auto(2, 2_500_000),
+            point(3, 0, 3_500_000),
+        ];
+        assert!(move_point(&dense_blocked, 0, 2_000_000).is_none());
 
         // To the left, the same, with no previous hand-set point.
         let left = vec![auto(0, 5_000_000), point(1, 0, 10_000_000)];

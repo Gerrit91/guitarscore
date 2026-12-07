@@ -571,6 +571,58 @@ fn an_automatic_marker_can_be_dragged_too() {
 }
 
 #[test]
+fn a_hand_marker_drags_past_nearby_automatic_points() {
+    let (mut harness, dir) = linked(false);
+    // A hand-set bar 1 and an automatic point at each of the next two bars.
+    let state = serde_json::json!({
+        "source": {"kind": "local", "path": dir.join("take.wav").to_string_lossy(), "name": "take.wav"},
+        "points": [
+            {"measure": 0, "media_micros": 500_000},
+            {"measure": 1, "media_micros": 1_500_000, "auto": true},
+            {"measure": 2, "media_micros": 2_500_000, "auto": true},
+        ],
+    });
+    harness
+        .state_mut()
+        .document_mut()
+        .unwrap()
+        .editor_mut()
+        .execute_command(Command::SetSongMedia {
+            state: Some(state.to_string()),
+        })
+        .unwrap();
+    harness.run_steps(3);
+    let y = wave_y(&harness);
+    drag(
+        &mut harness,
+        egui::pos2(x_at(0.5, FIT) + 1.0, y),
+        egui::pos2(x_at(2.0, FIT), y),
+    );
+    let micros = point_micros(&harness, 0);
+    assert!((micros - 2_000_000).abs() < 60_000, "bar 1 at {micros} µs");
+    // The automatic points after it followed, keeping their spacing.
+    let second = point_micros(&harness, 1);
+    let third = point_micros(&harness, 2);
+    assert!((second - 3_000_000).abs() < 60_000, "bar 2 at {second} µs");
+    assert!((third - 4_000_000).abs() < 60_000, "bar 3 at {third} µs");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_hand_markers_flag_drags_like_its_line() {
+    let (mut harness, dir) = linked(false);
+    let top = harness.get_by_label("Sync waveform").rect().top() + 4.0;
+    drag(
+        &mut harness,
+        egui::pos2(x_at(0.5, FIT) + 10.0, top),
+        egui::pos2(x_at(1.5, FIT) + 10.0, top),
+    );
+    let micros = point_micros(&harness, 0);
+    assert!((micros - 1_500_000).abs() < 60_000, "bar 1 at {micros} µs");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn a_marker_held_at_the_edge_scrolls_the_zoomed_waveform() {
     let (mut harness, dir) = linked(false);
     // Zoomed in about five seconds to the view: bar 5 (8.5 s) is out of sight.
