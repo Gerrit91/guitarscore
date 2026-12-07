@@ -493,11 +493,13 @@ mod tests {
     #[test]
     fn a_shift_click_from_the_bridge_grows_the_page_selection() {
         use std::path::PathBuf;
-        use std::time::{Duration, Instant};
+        use std::time::Duration;
 
         use egui_kittest::Harness;
         use egui_kittest::kittest::Queryable;
         use gscore_edit::Selection;
+
+        use crate::Instant;
 
         let path =
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../testdata/basic/note_lengths.gp");
