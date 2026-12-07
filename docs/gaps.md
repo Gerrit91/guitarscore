@@ -84,8 +84,12 @@ in AGENTS.md section 9.
   automatic sync after linking tells); and disabling the audio dims the waveform and leaves
   it visible instead of hiding it. The Audio and Video rows sit between the song's tracks
   and Master and are the playback controls: mute, solo (only that source; the score is
-  silent), volume and a mixer strip. The strip's disc/camera/notes toggles mirror them. The
-  recording's waveform moved to the Audio row and Master controls only the song; a newly
+  silent), volume and a mixer strip. The Master row is the score's own source: its mute
+  silences its notes (each track keeps its own mute and solo) and its solo silences both
+  media rows; the strip's disc/camera/notes toggles mirror the three. While the score is
+  silent its tracks look like muted tracks, stay editable, and their hover text says why.
+  A muted row cannot stay soloed, so muting both media rows brings the score back. The
+  recording's waveform moved to the Audio row; a newly
   linked recording or video is heard alone so the same take does not double, and the others
   are one click away. The panel's opening height and maximum include the media rows, while a
   dragged height stays with its track count. A song can list

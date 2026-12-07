@@ -97,10 +97,13 @@ video…**. The toggles share one rounded background and are a CD for the record
 camera for the video and beamed notes for the score. They mirror the Audio and Video rows and
 the score's own mute: clicking one adds or removes that source (and ends a media solo).
 The Audio and Video rows below are the real controls: each has mute, solo (only that source
-is heard; the score is silent), volume and a mixer strip. The score plays through its own
-tracks' mute and solo; while it is silent (a media row is soloed, or the score's notes toggle
-is off) its track controls are greyed. Linking a video or a recording hears only the newly
-linked source; clear its solo (or click the disc/camera toggle) to mix the others in.
+is heard; the score is silent), volume and a mixer strip. The Master row is the score's own
+source: its mute silences the score's notes (the tracks keep their own mute and solo), its
+solo silences both media rows, and its level and pan still apply to all tracks. The strip's
+notes toggle mirrors that mute. When the score is silent its tracks look exactly like muted
+tracks, stay fully editable, and their hover text says why (Master is muted, or Audio/Video is
+soloed). Linking a video or a recording hears only the newly linked source; clear its solo
+(or click the disc/camera toggle) to mix the others in, and muting a soloed row ends its solo.
 The sync tools (Coupled, Add sync point, Sync
 Automatically, Steady tempo, Clear Sync Points) sit centered in the row, with the time and
 the waveform's zoom at the right. The strip is about the recording only; the video's own
@@ -124,8 +127,8 @@ playhead. The grid's Audio row draws each bar's first pass of the recording in i
 with the sync points and the position; the Video row in the track column says only **Video**,
 and its matrix row has room for the video's title (once the player reports it) and its offset.
 The Audio and Video rows sit between the song's tracks and Master, each with mute, solo, volume
-and its own mixer strip; the Master row controls only the song's tracks again. A double click on
-the Video row opens the link dialogue. The repeat signs and endings are drawn in the measure
+and its own mixer strip; the Master row is the score's own source (mute, solo, and the volume
+and pan of all tracks). A double click on the Video row opens the link dialogue. The repeat signs and endings are drawn in the measure
 ruler. A video without a recording (a share link) has no strip: its window still opens, and its
 row chooses its level and mute.
 

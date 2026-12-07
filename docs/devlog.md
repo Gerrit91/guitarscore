@@ -10279,3 +10279,21 @@ still finds it; `test_media_strip` 14 passed with the changed snapshot awaiting 
   **Link a video…** text button.
 - Tests: `test_media_strip` 49 (source-toggle mirror, both-media mixing, video title state,
   media-row snapshots looked at); `test_app` 125; app clippy clean.
+
+## 2026-12-07 — Master row is the score's source; silent tracks look muted
+
+- The Master row is now the score's own source row, beside Audio and Video: its mute sets the
+  global score mute (no more batch track mutes, so each track keeps its own state), and its
+  solo silences both media rows. The mixer's master strip does the same. The strip's notes
+  toggle still mirrors the mute.
+- While the score is silent (Master muted, or Audio/Video soloed) its track rows look exactly
+  like muted tracks and stay fully editable instead of taking a dark overlay. Hovering a row
+  gives the reason: "Master is muted", "Audio is soloed", "Video is soloed" or both. The mixer
+  strips dim their names the same way and give the same hover reason.
+- A muted source no longer keeps a stale solo: muting a row ends its solo, soloing a row
+  unmutes it, and `heard()` ignores a solo on a muted source. Muting both media rows now
+  brings the score back instead of leaving everything silent. The new `song_soloed` field is
+  saved with the media state (skipped when false, so old payloads read unchanged).
+- Tests: `test_media_strip` 51 (both-media mute brings the score back; Master mute/solo),
+  `test_app` 125, `test_track_panel` 52, media unit tests 26; media snapshots regenerated and
+  looked at (track rows now dim like muted rows).
