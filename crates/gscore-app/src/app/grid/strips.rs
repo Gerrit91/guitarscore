@@ -2,14 +2,14 @@
 //! compressor buses and a master strip, with a fader, a decibel scale, an activity meter,
 //! pan and the sends.
 
-use egui::{Align2, Color32, FontId, Rect, RichText, Sense, Stroke, UiBuilder, pos2, vec2};
+use egui::{Align2, Color32, FontId, Rect, Sense, Stroke, UiBuilder, pos2, vec2};
 use gscore_edit::Command;
 use gscore_model::{MASTER_UNITY, MasterMix, TrackIndex};
 
 use crate::chain_settings::DrumPart;
 use crate::settings::{ChorusBus, CompressorBus, ReverbBus};
 
-use super::mixer::{self, FLOOR_DB, TRACK_UNITY, db_value, volume_from_db};
+use super::mixer::{self, FLOOR_DB, TRACK_UNITY, db_value};
 use super::rows::TrackRow;
 use super::{GridAction, GridView, ROW_HEIGHT};
 use crate::app::sound_chain::DraggedBlock;
@@ -47,20 +47,17 @@ const METER_MARKS: [f32; 11] = [
     0.0, -6.0, -12.0, -18.0, -24.0, -30.0, -36.0, -42.0, -48.0, -54.0, -60.0,
 ];
 
-/// The dB field being typed into.
-#[derive(Debug)]
-struct DbEdit {
-    /// Track index, or `usize::MAX` for the master.
-    target: usize,
-    text: String,
-    focused: bool,
-}
-
 /// State the mixer view keeps between frames.
 #[derive(Debug, Default)]
 pub(crate) struct MixerState {
     /// The decibel field being edited, if any.
-    editing_db: Option<DbEdit>,
+    pub(super) editing_db: Option<mixer::DbEdit>,
+    /// The last click on a track's fader (the track and the time), so a second click
+    /// within the double-click window resets it to 0 dB.
+    pub(super) last_volume_click: Option<(usize, f64)>,
+    /// A track's fader whose double click reset waits for the button's release (the
+    /// slider's own release handling would put its dragged value back).
+    pub(super) reset_volume: Option<usize>,
     /// The drum tracks whose part strips are open.
     open_parts: std::collections::BTreeSet<usize>,
     /// The compact strips (set by the view that draws them, each frame).
@@ -270,13 +267,14 @@ fn track_strip(
         pos2(bottom.left(), bottom.top()),
         vec2(bottom.width(), 16.0),
     );
-    db_field(
+    mixer::db_field(
         &mut strip,
         db_rect,
-        state,
+        &mut state.editing_db,
         index,
         row.volume,
         TRACK_UNITY,
+        false,
         &format!("Level {}", row.name),
         |volume| {
             actions.push(GridAction::Command {
@@ -394,13 +392,14 @@ fn master_strip(
         pos2(bottom.left(), bottom.top()),
         vec2(bottom.width(), 16.0),
     );
-    db_field(
+    mixer::db_field(
         &mut strip,
         db_rect,
-        state,
+        &mut state.editing_db,
         usize::MAX,
         master.volume,
         MASTER_UNITY,
+        false,
         "Master level",
         |volume| {
             actions.push(GridAction::Command {
@@ -517,13 +516,14 @@ fn bus_strip(
         pos2(bottom.left(), bottom.top()),
         vec2(bottom.width(), 16.0),
     );
-    db_field(
+    mixer::db_field(
         &mut strip,
         db_rect,
-        state,
+        &mut state.editing_db,
         id,
         level,
         127,
+        false,
         &format!("{name} bus level"),
         |level| changes.push(BusChange::Level { level }),
     );
@@ -878,13 +878,14 @@ fn part_strip(
         pos2(bottom.left(), bottom.top()),
         vec2(bottom.width(), 16.0),
     );
-    db_field(
+    mixer::db_field(
         &mut strip,
         db_rect,
-        state,
+        &mut state.editing_db,
         id,
         part.level,
         127,
+        false,
         &format!("{} level", part.part.label()),
         |level| {
             actions.push(GridAction::DrumPart {
@@ -1025,13 +1026,14 @@ fn metronome_strip(
         pos2(bottom.left(), bottom.top()),
         vec2(bottom.width(), 16.0),
     );
-    db_field(
+    mixer::db_field(
         &mut strip,
         db_rect,
-        state,
+        &mut state.editing_db,
         METRONOME,
         value,
         127,
+        false,
         "Metronome level",
         |value| actions.push(GridAction::SetMetronomeVolume(set(value))),
     );
@@ -1687,85 +1689,6 @@ fn paint_meter_scale(ui: &egui::Ui, rect: Rect, area: Rect) {
         FontId::monospace(7.0),
         weak,
     );
-}
-
-/// The editable decibel readout; click it to type a level.
-#[allow(clippy::too_many_arguments)]
-fn db_field(
-    ui: &mut egui::Ui,
-    rect: Rect,
-    state: &mut MixerState,
-    target: usize,
-    volume: u8,
-    unity: u8,
-    label: &str,
-    mut on_change: impl FnMut(u8),
-) {
-    if let Some(edit) = &mut state.editing_db
-        && edit.target == target
-    {
-        let response = ui.put(
-            rect,
-            egui::TextEdit::singleline(&mut edit.text)
-                .font(FontId::monospace(9.0))
-                .desired_width(rect.width()),
-        );
-        let accessible = format!("{label} in decibels");
-        ui.ctx().accesskit_node_builder(response.id, |node| {
-            node.set_label(&accessible);
-        });
-        if !edit.focused {
-            response.request_focus();
-            edit.focused = true;
-        }
-        let escape = ui.input(|input| input.key_pressed(egui::Key::Escape));
-        let enter = ui.input(|input| input.key_pressed(egui::Key::Enter));
-        if escape {
-            state.editing_db = None;
-        } else if enter || response.lost_focus() {
-            let text = edit.text.trim().replace(',', ".");
-            // A typed minus sign may be the Unicode one the readout shows; "dB" is optional.
-            let text = text
-                .replace('−', "-")
-                .trim_end_matches(|c: char| c.is_ascii_alphabetic() || c.is_whitespace())
-                .to_owned();
-            let db = if text.is_empty() || text.contains("inf") || text.contains('∞') {
-                Some(f32::NEG_INFINITY)
-            } else {
-                text.parse::<f32>().ok().filter(|db| db.is_finite())
-            };
-            if let Some(db) = db {
-                // Above the fader's top is the top; very quiet is silence.
-                let new = volume_from_db(db, unity);
-                if new != volume {
-                    on_change(new);
-                }
-            }
-            state.editing_db = None;
-        }
-        return;
-    }
-    let text = mixer::db_text(volume, unity);
-    let response = ui.put(
-        rect,
-        egui::Button::new(RichText::new(text).size(9.0)).frame(false),
-    );
-    let accessible = format!("{label} in decibels");
-    ui.ctx().accesskit_node_builder(response.id, |node| {
-        node.set_label(&accessible);
-    });
-    let response = response.on_hover_text("Click to type a level in dB");
-    if response.clicked() {
-        state.editing_db = Some(DbEdit {
-            target,
-            text: if volume == 0 {
-                "-inf".to_owned()
-            } else {
-                format!("{:.1}", db_value(volume, unity))
-            },
-            focused: false,
-        });
-    }
 }
 
 fn mute_solo(

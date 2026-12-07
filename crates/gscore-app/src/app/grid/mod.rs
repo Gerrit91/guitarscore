@@ -1019,8 +1019,20 @@ fn draw(
         let width = last.map(|(_, width)| width);
         matrix::ruler(ui, grid, view, offset.x, width, actions);
     });
-    let scrolled =
-        ui.horizontal_top(|ui| body(ui, wave, rows, master, grid, view, levels, offset, actions));
+    let scrolled = ui.horizontal_top(|ui| {
+        body(
+            ui,
+            wave,
+            rows,
+            master,
+            grid,
+            view,
+            levels,
+            offset,
+            mixer_state,
+            actions,
+        )
+    });
     if Some(scrolled.inner) != last {
         // The ruler and the track column follow the matrix on the next frame.
         ui.ctx()
@@ -1047,6 +1059,7 @@ fn body(
     view: GridView,
     levels: &[f32],
     offset: egui::Vec2,
+    mixer_state: &mut MixerState,
     actions: &mut Vec<GridAction>,
 ) -> (egui::Vec2, f32) {
     ui.style_mut().spacing.scroll = egui::style::ScrollStyle::solid();
@@ -1064,7 +1077,7 @@ fn body(
             // The area takes the panel's sideways layout; the rows and the room below go down.
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
-                rows::body(ui, rows, master, view, levels, actions);
+                rows::body(ui, rows, master, view, levels, mixer_state, actions);
                 // Room for the matrix's horizontal bar, so both scroll down equally far.
                 if wide {
                     ui.add_space(bar);

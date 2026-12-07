@@ -1857,6 +1857,26 @@ fn the_track_grid_mixes_and_undoes_tracks() {
         "volume did not go down: {before} -> {after}"
     );
 
+    // The dB readout is a click-to-type field here too, as in the mixer.
+    harness.get_by_label("Volume in decibels").click();
+    harness.run();
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    harness.get_by_label("Volume in decibels").type_text("-6.0");
+    harness.key_press(egui::Key::Enter);
+    harness.run();
+    let typed = harness
+        .state()
+        .document()
+        .unwrap()
+        .song()
+        .track_sound(gscore_model::TrackIndex::new(0))
+        .unwrap()
+        .volume;
+    assert!(
+        typed < after,
+        "the typed level did not apply: {after} -> {typed}"
+    );
+
     // A pan knob is exposed too (dragging it is covered by the model tests).
     harness.get_by_label("Pan");
 
@@ -1871,6 +1891,47 @@ fn the_track_grid_mixes_and_undoes_tracks() {
     harness.get_by_label("Track grid").click();
     harness.run();
     harness.get_by_label("Song grid");
+}
+
+/// A double click on a track's fader resets it to 0 dB (its own short frame time: the
+/// default 250 ms per step would put the two clicks beyond egui's double-click window).
+#[test]
+fn a_double_click_on_a_track_fader_resets_it_to_0_db() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1000.0, 700.0))
+        .with_step_dt(0.01)
+        .build_eframe(|cc| {
+            GuitarScoreApp::new(&cc.egui_ctx, Some(testdata("basic/steel_guitar_dadgad.gp")))
+        });
+    let started = Instant::now();
+    while harness.state().is_busy() {
+        assert!(
+            started.elapsed() < Duration::from_secs(30),
+            "opening timed out"
+        );
+        harness.step();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    harness.run();
+    let volume = |harness: &Harness<'static, GuitarScoreApp>| {
+        harness
+            .state()
+            .document()
+            .unwrap()
+            .song()
+            .track_sound(gscore_model::TrackIndex::new(0))
+            .unwrap()
+            .volume
+    };
+    // Away from unity first, so the reset has something to do.
+    harness.get_by_label("Volume").decrement_accesskit();
+    harness.run();
+    assert!(volume(&harness) < 127);
+    for _ in 0..2 {
+        harness.get_by_label("Volume").click();
+        harness.step();
+    }
+    assert_eq!(volume(&harness), 127, "the fader did not go back to 0 dB");
 }
 
 /// The sound of the first track.

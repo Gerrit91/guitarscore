@@ -1,7 +1,7 @@
 //! Mixer widgets for a track row: a pan knob and the geometry the volume slider, mute and
 //! solo buttons share. (The volume slider itself is egui's slider, placed by the row.)
 
-use egui::{Align2, Color32, FontId, Rect, Sense, Stroke, Vec2, pos2};
+use egui::{Align2, Color32, FontId, Rect, RichText, Sense, Stroke, Vec2, pos2};
 
 /// The x range the mixer controls get in a track row.
 pub(super) fn controls_rect(row: Rect) -> Rect {
@@ -57,8 +57,8 @@ pub(super) fn volume_rect(row: Rect) -> Rect {
     )
 }
 
-/// The decibel readout between the volume slider and the pan knob.
-fn db_rect(row: Rect) -> Rect {
+/// The decibel readout's slot in a row (shared with the grid rows).
+pub(super) fn db_rect(row: Rect) -> Rect {
     let controls = controls_rect(row);
     Rect::from_min_size(
         pos2(controls.left() + STOMP_ROOM + 140.0, row.center().y - 8.0),
@@ -192,6 +192,105 @@ pub(super) fn paint_db(ui: &egui::Ui, row: Rect, volume: u8, unity: u8, active: 
         FontId::proportional(10.0),
         color,
     );
+}
+
+/// The decibel field being typed into; shared by the grid rows and the mixer strips.
+#[derive(Debug)]
+pub(super) struct DbEdit {
+    /// Track index, or `usize::MAX` for the master (the strips use other ids too).
+    pub(super) target: usize,
+    pub(super) text: String,
+    pub(super) focused: bool,
+}
+
+/// The editable decibel readout; click it to type a level. `editing` is the shared state of
+/// the grid's rows and the mixer's strips; `active` highlights it while its slider is
+/// dragged. Calls `on_change` once when a typed level is committed.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn db_field(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    editing: &mut Option<DbEdit>,
+    target: usize,
+    volume: u8,
+    unity: u8,
+    active: bool,
+    label: &str,
+    mut on_change: impl FnMut(u8),
+) {
+    if editing.as_ref().is_some_and(|edit| edit.target == target) {
+        let Some(edit) = editing.as_mut() else {
+            return;
+        };
+        let response = ui.put(
+            rect,
+            egui::TextEdit::singleline(&mut edit.text)
+                .font(FontId::monospace(9.0))
+                .desired_width(rect.width()),
+        );
+        let accessible = format!("{label} in decibels");
+        ui.ctx().accesskit_node_builder(response.id, |node| {
+            node.set_label(&accessible);
+        });
+        if !edit.focused {
+            response.request_focus();
+            edit.focused = true;
+        }
+        let escape = ui.input(|input| input.key_pressed(egui::Key::Escape));
+        let enter = ui.input(|input| input.key_pressed(egui::Key::Enter));
+        if escape {
+            *editing = None;
+        } else if enter || response.lost_focus() {
+            let text = edit.text.trim().replace(',', ".");
+            // A typed minus sign may be the Unicode one the readout shows; "dB" is optional.
+            let text = text
+                .replace('−', "-")
+                .trim_end_matches(|c: char| c.is_ascii_alphabetic() || c.is_whitespace())
+                .to_owned();
+            let db = if text.is_empty() || text.contains("inf") || text.contains('∞') {
+                Some(f32::NEG_INFINITY)
+            } else {
+                text.parse::<f32>().ok().filter(|db| db.is_finite())
+            };
+            if let Some(db) = db {
+                // Above the fader's top is the top; very quiet is silence.
+                let new = volume_from_db(db, unity);
+                if new != volume {
+                    on_change(new);
+                }
+            }
+            *editing = None;
+        }
+        return;
+    }
+    if active {
+        ui.painter().rect_filled(
+            rect,
+            3.0,
+            ui.visuals().selection.bg_fill.gamma_multiply(0.25),
+        );
+    }
+    let text = db_text(volume, unity);
+    let response = ui.put(
+        rect,
+        egui::Button::new(RichText::new(text).size(9.0)).frame(false),
+    );
+    let accessible = format!("{label} in decibels");
+    ui.ctx().accesskit_node_builder(response.id, |node| {
+        node.set_label(&accessible);
+    });
+    let response = response.on_hover_text("Click to type a level in dB");
+    if response.clicked() {
+        *editing = Some(DbEdit {
+            target,
+            text: if volume == 0 {
+                "-inf".to_owned()
+            } else {
+                format!("{:.1}", db_value(volume, unity))
+            },
+            focused: false,
+        });
+    }
 }
 
 /// What a pan knob asks for: a new value (and whether it continues the current drag), and
