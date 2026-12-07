@@ -206,7 +206,10 @@ Corrections, after alphaTab's sync editor:
 Every change is a `SetSongMedia` command: it can be undone and is saved with the song.
 
 The markers show who set them: hand-set points are red, automatic ones blue (dimmed when
-they no longer fit the score). Both kinds drag; grabbing a flag labels it without the marker
+they no longer fit the score). Flags are drawn left to right in recording order, so a
+repeated section keeps the first pass's bar numbers and its later passes add **(2×)**, **(3×)**
+after the bar number; points are kept in the order they are heard, not in score order. Both
+kinds drag; grabbing a flag labels it without the marker
 jumping (the line keeps the pointer's grab offset). A hand-set marker pushes the automatic
 markers after it along, keeping their spacing, and stops rather than cross another hand-set
 point; so it can pass the automatic points around it even when there is one at every bar. No

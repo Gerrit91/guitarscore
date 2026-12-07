@@ -1544,7 +1544,7 @@ impl GuitarScoreApp {
                     let preview = view
                         .drag
                         .and_then(|drag| move_point(&state.points, drag.index, drag.micros));
-                    let markers: Vec<(usize, f32)> = state
+                    let mut markers: Vec<(usize, f32)> = state
                         .points
                         .iter()
                         .enumerate()
@@ -1556,6 +1556,10 @@ impl GuitarScoreApp {
                             (index, x_of(micros))
                         })
                         .collect();
+                    // Draw the flags in recording order: a repeated section's second pass is
+                    // later in time but earlier in score order than the bars before the
+                    // repeat, and the label room below walks left to right.
+                    markers.sort_by(|a, b| a.1.total_cmp(&b.1));
                     // A press on a flag's label counts as a press on its line: the flag
                     // stretches right of the line, and clicking the visible number is what
                     // a person does. A hand-set point is preferred over an automatic one

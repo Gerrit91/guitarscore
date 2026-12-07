@@ -373,7 +373,7 @@ pub(crate) struct MediaState {
     /// by hand by the written tempo, instead of where the music puts them.
     #[serde(skip_serializing_if = "is_false")]
     pub steady: bool,
-    /// The sync points, in score order.
+    /// The sync points, in the order they are heard (recording time).
     pub points: Vec<MediaPoint>,
 }
 
@@ -686,8 +686,14 @@ impl MediaState {
             (-MAX_LEAD_MICROS..=MAX_MEDIA_MICROS as i64).contains(&point.media_micros)
         });
         self.points.truncate(MAX_SYNC_POINTS);
-        self.points
-            .sort_by_key(|point| (point.measure, point.occurrence, point.beat));
+        self.points.sort_by_key(|point| {
+            (
+                point.media_micros,
+                point.measure,
+                point.occurrence,
+                point.beat,
+            )
+        });
         self
     }
 
@@ -1492,6 +1498,25 @@ mod tests {
             ],
         };
         assert_eq!(MediaState::from_json(&state.to_json()), Some(state));
+    }
+
+    #[test]
+    fn points_keep_their_played_order_across_repeats() {
+        // A repeat: bar 7's first pass (measure 6, occurrence 0) plays at 9 s, then bar 6's
+        // second pass (measure 5, occurrence 1) at 20 s. Sorting by score position would put
+        // the second pass first and the strip would lose the first pass's flags; the points
+        // stay in the order they are heard.
+        let state = MediaState::from_json(
+            r#"{"points":[
+                {"measure":5,"occurrence":1,"media_micros":20000000},
+                {"measure":6,"occurrence":0,"media_micros":9000000}
+            ],"rows":true}"#,
+        )
+        .expect("a state");
+        assert_eq!(state.points[0].measure, 6);
+        assert_eq!(state.points[0].occurrence, 0);
+        assert_eq!(state.points[1].measure, 5);
+        assert_eq!(state.points[1].occurrence, 1);
     }
 
     #[test]

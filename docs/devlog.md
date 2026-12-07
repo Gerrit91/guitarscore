@@ -10311,3 +10311,13 @@ still finds it; `test_media_strip` 14 passed with the changed snapshot awaiting 
 - Tests: `test_media_strip` 53 (a hand marker past two automatic points; a flag-label drag),
   `move_point`'s unit test covers the dense tail and its stop at the next hand point; app
   clippy clean.
+
+## 2026-12-07 — Sync flags in repeats: points stay in the order they are heard
+
+- A song with a repeat lost the first pass's flags between the repeat and the bars before
+  it: the media state sorted its points by score position (measure, pass), which puts the
+  repeat's second pass of an early bar before the first pass of the next bar, and the flag
+  labels are placed left to right. Points are now sorted by recording time, and the flags are
+  drawn in recording order too; a repeated section shows its first-pass bar numbers and then
+  the same bars with `(2×)`, `(3×)`.
+- Tests: media unit test for the repeat order; `test_media_strip` 53; app clippy clean.
