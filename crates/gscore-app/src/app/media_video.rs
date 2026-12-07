@@ -16,7 +16,7 @@ use gscore_edit::Command;
 
 use super::GuitarScoreApp;
 use super::icons::{self, Icon};
-use super::media::{AudioSource, MediaState, VideoLink, offset_for_pin};
+use super::media::{MediaState, VideoLink, offset_for_pin};
 use super::style;
 use super::tab::TabId;
 use super::video_player::{VideoPlayer, VideoStatus};
@@ -356,12 +356,23 @@ impl GuitarScoreApp {
             }
             state.active_video = index;
         } else {
+            let first_video = state.videos.is_empty();
             state.videos.push(VideoLink {
                 video: id,
+                title: String::new(),
                 offset_micros,
             });
             state.active_video = state.videos.len().saturating_sub(1);
+            // The video is what the user just linked: only it is heard (the score and the
+            // recording are silent), as the strip's camera toggle would leave it. Clearing
+            // the solo later brings the score back.
+            if first_video {
+                state.recording.muted = true;
+                state.video_level.soloed = true;
+            }
         }
+        state.video_level.muted = false;
+        state.song_muted = false;
         state.enabled = true;
         self.video.hidden = false;
         self.apply_command(
@@ -927,8 +938,7 @@ impl GuitarScoreApp {
     /// playing the video is the user's: Play/Pause and the frame buttons search it
     /// without moving the score.
     fn video_window(&mut self, ctx: &egui::Context, state: &MediaState) -> Option<Rect> {
-        let show_audio = !self.shows_media_strip();
-        let rows = if show_audio { 58.0 } else { 32.0 };
+        let rows = 32.0;
         // Outside the picture: the title bar and the frame's stroke. A window's minimum and
         // default sizes are its whole footprint, so both must be counted or the picture
         // they leave for would push the controls out of the window.
@@ -977,53 +987,6 @@ impl GuitarScoreApp {
                 // the window's size, so the picture can never overgrow the frame or sit
                 // over the controls when the window is shrunk.
                 ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
-                    if show_audio {
-                        // Without the strip (a video-only song, or a hidden strip) the Video
-                        // window still chooses what is heard.
-                        bottom_up_row(ui, "audio", |ui| {
-                            let chosen = state.chosen();
-                            let mut choices = vec![
-                                (AudioSource::Video, "Hear the video"),
-                                (AudioSource::VideoSong, "Hear the video and the song"),
-                                (AudioSource::Song, "Hear the song"),
-                            ];
-                            if state.source.is_some() {
-                                choices.insert(
-                                    0,
-                                    (AudioSource::Both, "Hear the recording and the song"),
-                                );
-                                choices.insert(0, (AudioSource::Recording, "Hear the recording"));
-                            }
-                            for (source, label) in choices {
-                                let only = |recording: bool, video: bool, song: bool| {
-                                    chosen.recording == recording
-                                        && chosen.video == video
-                                        && chosen.song == song
-                                };
-                                let active = match source {
-                                    AudioSource::Recording => only(true, false, false),
-                                    AudioSource::Both => only(true, false, true),
-                                    AudioSource::Video => only(false, true, false),
-                                    AudioSource::VideoSong => only(false, true, true),
-                                    AudioSource::Song => only(false, false, true),
-                                    AudioSource::Auto
-                                    | AudioSource::Silent
-                                    | AudioSource::RecordingVideo
-                                    | AudioSource::RecordingVideoSong => false,
-                                };
-                                if ui
-                                    .selectable_label(active, label)
-                                    .on_hover_text(label)
-                                    .clicked()
-                                    && !active
-                                {
-                                    let mut next = state.clone();
-                                    next.hear = source;
-                                    write = Some(next);
-                                }
-                            }
-                        });
-                    }
                     bottom_up_row(ui, "controls", |ui| {
                         if icons::toolbar_button(
                             ui,
@@ -1508,6 +1471,7 @@ impl GuitarScoreApp {
 
 /// The clock coupling: the recording drives the video.
 mod follow {
+    use gscore_edit::Command;
     use gscore_play::PlayState;
 
     use super::super::GuitarScoreApp;
@@ -1595,6 +1559,24 @@ mod follow {
             if !status.error.is_empty() && status.error != self.video.follow.reported {
                 self.video.follow.reported = status.error.clone();
                 self.notice = Some(format!("The video does not play: {}.", status.error));
+            }
+            // The player knows the video's title once it is ready; keep it in the link so
+            // the Video row can name the song. One media command, merged with the link.
+            if status.ready
+                && !status.title.is_empty()
+                && let Some(active) = state.active_video()
+                && active.title != status.title
+            {
+                let mut next = state.clone();
+                if let Some(video) = next.active_video_mut() {
+                    video.title = status.title.chars().take(200).collect();
+                }
+                self.apply_command(
+                    Command::SetSongMedia {
+                        state: Some(next.to_json()),
+                    },
+                    true,
+                );
             }
             // What is heard; while the video is unavailable, fall back to the recording or
             // the song instead of silence.
@@ -1920,6 +1902,7 @@ mod player {
                 micros: micros(number(2)),
                 duration_micros: micros(number(3)),
                 error: fields.get(4).as_string().unwrap_or_default(),
+                title: fields.get(6).as_string().unwrap_or_default(),
                 rate: if rate.is_finite() && rate > 0.0 {
                     rate
                 } else {

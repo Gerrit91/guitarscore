@@ -183,9 +183,9 @@ pub(super) fn header(
                     .add_enabled_ui(view.video_linked, |ui| {
                         icons::toggle_button(
                             ui,
-                            Icon::Eye,
-                            "Show the video",
-                            "Show video",
+                            Icon::Video,
+                            "Video",
+                            "Show or hide the video window",
                             view.video_shown,
                         )
                     })
@@ -194,9 +194,9 @@ pub(super) fn header(
                     actions.push(GridAction::ToggleVideo);
                 }
                 eye.on_disabled_hover_text(if view.video_available {
-                    "Show video\nLink a YouTube video first"
+                    "Show or hide the video window\nLink a YouTube video first"
                 } else {
-                    "Show video\nThis build has no video player"
+                    "Show or hide the video window\nThis build has no video player"
                 });
             },
         );

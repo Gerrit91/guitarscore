@@ -40,14 +40,14 @@ pub(crate) const OPEN_ROWS: usize = 8;
 /// The panel's margins and the horizontal scroll bar, around the rows.
 const PANEL_EXTRA: f32 = 22.0;
 
-/// The panel's height for `tracks` rows plus the master row.
-pub(crate) fn height_for(tracks: usize) -> f32 {
-    RULER_HEIGHT + (tracks as f32 + 1.0) * ROW_HEIGHT + PANEL_EXTRA
+/// The panel's height for `rows` rows plus the master row.
+pub(crate) fn height_for(rows: usize) -> f32 {
+    RULER_HEIGHT + (rows as f32 + 1.0) * ROW_HEIGHT + PANEL_EXTRA
 }
 
 /// How many media rows the grid shows: one for the recording and one for a linked video,
 /// between the last track and the master.
-fn media_row_count(media: Option<&MediaState>) -> usize {
+pub(crate) fn media_row_count(media: Option<&MediaState>) -> usize {
     media.map_or(0, |media| {
         usize::from(media.source.is_some()) + usize::from(media.has_video())
     })
@@ -63,9 +63,10 @@ pub(crate) const MIXER_HEIGHT: f32 = 390.0;
 pub(crate) const MIXER_MIN_HEIGHT: f32 = 240.0;
 pub(crate) const MIXER_MAX_HEIGHT: f32 = 620.0;
 
-/// The height the panel opens at: all tracks (up to eight) and the master row.
-pub(crate) fn opening_height(tracks: usize) -> f32 {
-    height_for(tracks.min(OPEN_ROWS))
+/// The height the panel opens at: up to eight track rows plus every media row, and the
+/// master row.
+pub(crate) fn opening_height(tracks: usize, media_rows: usize) -> f32 {
+    height_for(tracks.min(OPEN_ROWS).saturating_add(media_rows))
 }
 
 /// Width of one measure column: the same as a row, so every cell is a square.
@@ -89,6 +90,8 @@ pub(super) enum GridAction {
     ToggleSyncStrip,
     /// Show or hide the video pane (or window, when the grid is hidden).
     ToggleVideo,
+    /// Open the Link a video dialogue for the Video row.
+    EditVideoLink,
     /// Run a command, then show `track` (a track that was added or moved).
     CommandShowing { command: Command, track: usize },
     /// A slider drag started or ended: the next command starts a new undo step.
@@ -226,6 +229,7 @@ impl GuitarScoreApp {
         }
         let rows = rows::track_rows(document, &shown);
         let media = MediaState::of_song(document.song());
+        let song_heard = media.as_ref().is_none_or(|media| media.heard().song);
         let master = document.song().master_mix();
         let measure_count = document.song().measure_count();
         let playing = if sync_mode {
@@ -440,6 +444,7 @@ impl GuitarScoreApp {
                 video_linked,
                 video_available,
                 video_shown,
+                song_heard,
                 zoom: self.view.grid_zoom,
                 metronome: (
                     self.playback.metronome_volume(),
@@ -511,6 +516,7 @@ impl GuitarScoreApp {
                 self.save_settings();
             }
             GridAction::ToggleVideo => self.video.hidden = !self.video.hidden,
+            GridAction::EditVideoLink => self.ask_for_video(),
             GridAction::BreakMerge => {
                 if let Some(tab) = self.tabs.get_mut(self.active) {
                     tab.document.editor_mut().break_merge();
@@ -985,6 +991,9 @@ pub(super) struct GridView {
     video_linked: bool,
     video_available: bool,
     video_shown: bool,
+    /// Whether the score's own tracks are heard; a soloed media row (or the score's own
+    /// mute) leaves them silent and greys their controls.
+    song_heard: bool,
     /// The width of one measure column, relative to a square cell (0.2 to 3).
     zoom: f32,
     /// The metronome's volume and how loud it sounds right now (both 0 to 1).

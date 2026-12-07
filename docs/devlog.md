@@ -10262,3 +10262,20 @@ still finds it; `test_media_strip` 14 passed with the changed snapshot awaiting 
   pause or remove while covered; `test_media_strip` 46, `gscore-gtk` 9.
 - **Still open** (manual): GTK Shift delivery for B3; Windows/Edge web update; iOS tuner;
   the parked-view visibility on a real GTK display; the full `cargo xtask corpus` run.
+
+## 2026-12-07 — Media rows feedback: the rows drive playback
+
+- The Audio and Video rows are now the playback controls; the strip's disc/camera/notes
+  toggles mirror them (a click adds or removes that source and ends a media solo). A soloed
+  media row is heard alone and silences the score; the score's own notes toggle mutes it;
+  while the score is silent its track mute/solo/volume/pan are greyed and inert. Linking a
+  video (or a recording) hears only the new source, so the same take never doubles.
+- The grid panel's opening height and maximum include the media rows; a height the user
+  dragged is still kept per track count (media rows may scroll). The volume slider moved
+  left and the dB text right so 0 dB never sits under the handle.
+- The grid track column names the video row only "Video"; its matrix row shows the YouTube
+  title (once the player reports it) and the offset. Double-clicking the row opens the link
+  dialogue. The grid header uses the camera icon for show/hide, and the strip's link is a
+  **Link a video…** text button.
+- Tests: `test_media_strip` 49 (source-toggle mirror, both-media mixing, video title state,
+  media-row snapshots looked at); `test_app` 125; app clippy clean.

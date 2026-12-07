@@ -1536,6 +1536,7 @@ mod tests {
         let state = MediaState {
             videos: vec![VideoLink {
                 video: "aB3_dE5-gH7".to_owned(),
+                title: String::new(),
                 offset_micros: 0,
             }],
             ..MediaState::default()
@@ -1570,6 +1571,7 @@ mod tests {
             }),
             videos: vec![VideoLink {
                 video: "aB3_dE5-gH7".to_owned(),
+                title: String::new(),
                 offset_micros: -1_500_000,
             }],
             points: vec![MediaPoint {
@@ -1607,6 +1609,7 @@ mod tests {
             }),
             videos: vec![VideoLink {
                 video: "aB3_dE5-gH7".to_owned(),
+                title: String::new(),
                 offset_micros: 1_500_000,
             }],
             points: vec![

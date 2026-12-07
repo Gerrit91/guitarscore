@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use egui::{Align2, Color32, FontId, Rect, Response, Sense, Stroke, pos2, vec2};
 
-use crate::app::media::MediaState;
+use crate::app::media::{MediaState, VideoLink};
 use crate::app::media_strip::draw_span_peaks;
 use crate::app::style;
 use crate::document::GridData;
@@ -610,7 +610,7 @@ pub(super) fn matrix(
         }
         if let Some(video) = media.active_video() {
             let video_row = row_rect(rect, media_row);
-            video_position(&painter, video_row, video.offset_micros, ui);
+            video_position(&painter, video_row, video, ui);
         }
     }
 
@@ -838,14 +838,19 @@ fn media_wave(
 
 /// The video's row: its offset from the recording, and its time where the score's position
 /// puts it when a recording is loaded. No waveform: the video's samples are not ours.
-fn video_position(painter: &egui::Painter, row: Rect, offset_micros: i64, ui: &egui::Ui) {
+fn video_position(painter: &egui::Painter, row: Rect, video: &VideoLink, ui: &egui::Ui) {
     let tokens = style::tokens(ui);
     let offset = format!(
         "offset {}{}",
-        if offset_micros < 0 { "−" } else { "+" },
-        short_time(offset_micros.unsigned_abs())
+        if video.offset_micros < 0 { "−" } else { "+" },
+        short_time(video.offset_micros.unsigned_abs())
     );
-    let text = format!("Video  ·  {offset}");
+    let title = video.title.trim();
+    let text = if title.is_empty() {
+        format!("Video  ·  {offset}")
+    } else {
+        format!("{title}  ·  {offset}")
+    };
     painter.with_clip_rect(row).text(
         pos2(row.left() + 6.0, row.center().y),
         Align2::LEFT_CENTER,

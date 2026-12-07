@@ -92,46 +92,51 @@ The strip starts hidden; the waveform icon in the grid header (or View › Sync 
 and the state is kept in the settings across restarts. While the open song links a recording,
 the strip above the song grid shows it. At the left are Enable (power: the song follows the
 recording's time), the trash that unlinks the recording and its sync points after asking, the
-speaker (which shows or hides the level knob), three source toggles, and the button that links
-a YouTube video. The toggles share one rounded background and are a CD for the recording, a
-film camera for the video and beamed notes for the song's own tracks: each of the three can
-be heard alone or together (the Audio and Video rows below set their levels), and clicking
-the only heard source leaves nothing heard. `Auto` still prefers the video, then the
-recording, then the song, so linking a video does not suddenly double the same performance.
+speaker (which shows or hides the level knob), the three source toggles, and **Link a
+video…**. The toggles share one rounded background and are a CD for the recording, a film
+camera for the video and beamed notes for the score. They mirror the Audio and Video rows and
+the score's own mute: clicking one adds or removes that source (and ends a media solo).
+The Audio and Video rows below are the real controls: each has mute, solo (only that source
+is heard; the score is silent), volume and a mixer strip. The score plays through its own
+tracks' mute and solo; while it is silent (a media row is soloed, or the score's notes toggle
+is off) its track controls are greyed. Linking a video or a recording hears only the newly
+linked source; clear its solo (or click the disc/camera toggle) to mix the others in.
 The sync tools (Coupled, Add sync point, Sync
 Automatically, Steady tempo, Clear Sync Points) sit centered in the row, with the time and
 the waveform's zoom at the right. The strip is about the recording only; the video's own
-controls live in its pane (below), and its show/hide eye is in the grid header beside the
-sync strip's icon. Every control stays in place; one whose media or state is missing is
-greyed out with the reason in its tooltip. Show the whole recording (the long-timeline icon)
-appears when the song is only part of a long take: on shows all of it, off only the song's
-part; when the song already fills the recording it is greyed. The recording's full path
-(elided, with the full path in the tooltip) is at the waveform's bottom-left in light grey
-over a translucent dark backing, and it hides while the pointer is on the waveform so the
-waveform stays free; the bar numbers under it are skipped, and a strip too narrow for both
-leaves the name out. The bar numbers have the same backing so they read over the waveform.
-The volume knob and mute open directly under the speaker. Disabling the audio with the power
-button keeps the waveform, bar numbers, markers and playhead, dimmed and inert, so what is
-heard and what is not stays visible; only the power, unlink and link controls stay live. The
-strip resizes like the grid, with the same border and separator. Below the controls the
-waveform, with two seconds before the recording's start (a pickup's rests are not recorded,
-so bar 1 may start before it), every played bar's start as a faint line (each pass of a
-repeated bar its own), the sync points as flags and the playhead. The grid's Audio row draws
-each bar's first pass of the recording in its column, with the sync points and the position;
-the Video row shows the video's offset. The Audio and Video rows sit between the song's
-tracks and Master, each with mute, solo (that source alone), volume and its own mixer strip;
-the Master row controls only the song's tracks again. The repeat signs and endings are drawn
-in the measure ruler. A video without a recording (a share link) has no strip: its window
-still opens, and its row chooses its level and mute.
+controls live in its pane (below), and its camera button in the grid header beside the sync
+strip's icon shows or hides the window. Every control stays in place; one whose media or
+state is missing is greyed out with the reason in its tooltip. Show the whole recording (the
+long-timeline icon) appears when the song is only part of a long take: on shows all of it,
+off only the song's part; when the song already fills the recording it is greyed. The
+recording's full path (elided, with the full path in the tooltip) is at the waveform's
+bottom-left in light grey over a translucent dark backing, and it hides while the pointer is
+on the waveform so the waveform stays free; the bar numbers under it are skipped, and a strip
+too narrow for both leaves the name out. The bar numbers have the same backing so they read
+over the waveform. The volume knob and mute open directly under the speaker. Disabling the
+audio with the power button keeps the waveform, bar numbers, markers and playhead, dimmed and
+inert, and greys the media rows, so what is heard and what is not stays visible; only the
+power, unlink and link controls stay live. The strip resizes like the grid, with the same
+border and separator. Below the controls the waveform, with two seconds before the recording's
+start (a pickup's rests are not recorded, so bar 1 may start before it), every played bar's
+start as a faint line (each pass of a repeated bar its own), the sync points as flags and the
+playhead. The grid's Audio row draws each bar's first pass of the recording in its column,
+with the sync points and the position; the Video row in the track column says only **Video**,
+and its matrix row has room for the video's title (once the player reports it) and its offset.
+The Audio and Video rows sit between the song's tracks and Master, each with mute, solo, volume
+and its own mixer strip; the Master row controls only the song's tracks again. A double click on
+the Video row opens the link dialogue. The repeat signs and endings are drawn in the measure
+ruler. A video without a recording (a share link) has no strip: its window still opens, and its
+row chooses its level and mute.
 
 The Video pane docks at the right of the grid panel, beside the bars and the waveform, so
 it does not float over the score. Drag its left border to make it wider or narrower. It
 shows the picture and one row below it, in the order of the score's transport: back ten
 seconds, previous frame (30 fps), Play/Pause, next frame, forward ten seconds, **Sync Video
 Here**, the current offset, and **Float the video** (the floating window offers **Dock the
-video**). Its show/hide eye sits in the grid header, right of the sync strip's icon (greyed
-when no video is linked). Volume and mute are the strip's speaker (the floating window has
-its own level and mute). While the score is not playing (stopped or paused, both show Play)
+video**). Its camera button sits in the grid header, right of the sync strip's icon (greyed
+when no video is linked), and shows or hides the window. Volume and mute are the strip's
+speaker (the floating window has its own level and mute). While the score is not playing (stopped or paused, both show Play)
 the video is free: search it with YouTube's own controls, the pane's Play/Pause, the frame
 buttons, the arrows or `j`/`l`; the score does not move. When the score plays, the video
 follows the recording plus the one offset. Pausing the score pauses the video once; starting
@@ -143,9 +148,12 @@ score moved by more than a frame meanwhile. The notifications list does not cove
 video, so opening it does not interrupt the picture at all.
 
 **Several videos.** The link dialogue lists the song's YouTube links; each has its own
-offset. Choosing another keeps the score's sync points and applies that link's offset (pin
-it with Sync Video Here first if it has none), and removing one clamps the choice. A share
-link carries all of them, so a recipient can pick the backing track for their instrument.
+offset and, once the player reported it, its title. Choosing another keeps the score's sync
+points and applies that link's offset (pin it with Sync Video Here first if it has none), and
+removing one clamps the choice. The Video row in the track column says only **Video**; a
+double click on it opens the link dialogue, and its matrix row shows the title and the
+offset. A share link carries all of them, so a recipient can pick the backing track for their
+instrument.
 
 **Sync a video by hand.** Audio is synced first. Go to the bar in the score (for example bar
 5) and, while the score is not playing, search the video until that frame shows. Click

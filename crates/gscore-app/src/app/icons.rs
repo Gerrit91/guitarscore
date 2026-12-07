@@ -150,7 +150,7 @@ pub(crate) enum Icon {
     Disc,
     /// A camera: the linked video.
     Camera,
-    /// Beamed notes: the song's own tracks.
+    /// Beamed notes: the score.
     Notes,
 }
 

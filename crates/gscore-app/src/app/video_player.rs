@@ -26,6 +26,8 @@ pub struct VideoStatus {
     pub duration_micros: i64,
     /// Why the video does not play (removed, embedding refused, no network), or empty.
     pub error: String,
+    /// The video's title, once YouTube reports it (empty until then).
+    pub title: String,
     /// The rate the player actually plays at (YouTube rounds one it does not offer).
     pub rate: f64,
 }
@@ -38,6 +40,7 @@ impl Default for VideoStatus {
             micros: 0,
             duration_micros: 0,
             error: String::new(),
+            title: String::new(),
             rate: 1.0,
         }
     }

@@ -52,17 +52,17 @@ pub(super) fn solo_rect(row: Rect) -> Rect {
 pub(super) fn volume_rect(row: Rect) -> Rect {
     let controls = controls_rect(row);
     Rect::from_min_size(
-        pos2(controls.left() + STOMP_ROOM + 54.0, row.center().y - 8.0),
-        Vec2::new(80.0, 16.0),
+        pos2(controls.left() + STOMP_ROOM + 46.0, row.center().y - 8.0),
+        Vec2::new(66.0, 16.0),
     )
 }
 
-/// The decibel readout's slot in a row (shared with the grid rows).
+/// The decibel readout between the volume slider and the pan knob.
 pub(super) fn db_rect(row: Rect) -> Rect {
     let controls = controls_rect(row);
     Rect::from_min_size(
-        pos2(controls.left() + STOMP_ROOM + 140.0, row.center().y - 8.0),
-        Vec2::new(48.0, 16.0),
+        pos2(controls.left() + STOMP_ROOM + 154.0, row.center().y - 8.0),
+        Vec2::new(38.0, 16.0),
     )
 }
 
@@ -420,7 +420,21 @@ fn pan_label(pan: u8) -> String {
 mod tests {
     use gscore_model::MASTER_UNITY;
 
-    use super::{TRACK_UNITY, db_text, db_value, volume_from_db};
+    use super::{TRACK_UNITY, db_rect, db_text, db_value, pan_rect, volume_from_db, volume_rect};
+    use egui::{Rect, Vec2, pos2};
+
+    #[test]
+    fn the_level_text_clears_the_volume_handle() {
+        // The handle at 0 dB sits at the slider's right end; the text must not start under
+        // it (it is wider than the visible handle's inset).
+        let row = Rect::from_min_size(pos2(0.0, 0.0), Vec2::new(452.0, 24.0));
+        let gap = db_rect(row).left() - volume_rect(row).right();
+        assert!(
+            gap >= 6.0,
+            "the level text starts {gap} points after the slider"
+        );
+        assert!(db_rect(row).right() <= pan_rect(row).left() + 8.0);
+    }
 
     #[test]
     fn track_volumes_are_shown_as_the_synthesizer_plays_them() {

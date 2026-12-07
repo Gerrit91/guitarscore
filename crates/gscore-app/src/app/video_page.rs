@@ -88,15 +88,16 @@ api.onerror = () => fail("YouTube could not be reached.");
 document.head.append(api);
 function report() {{
   let state = "loading";
-  let time = 0, duration = 0, rate = 1;
+  let time = 0, duration = 0, rate = 1, title = "";
   if (player && typeof player.getPlayerState === "function") {{
     state = STATE[player.getPlayerState()] || "unknown";
     try {{ time = player.getCurrentTime() || 0; }} catch (e) {{}}
     try {{ duration = player.getDuration() || 0; }} catch (e) {{}}
     try {{ rate = player.getPlaybackRate() || 1; }} catch (e) {{}}
+    try {{ title = player.getVideoData()?.title ?? ""; }} catch (e) {{}}
   }}
   return JSON.stringify({{ ready: ready, state: state, time: time,
-    duration: duration, error: error, rate: rate }});
+    duration: duration, error: error, rate: rate, title: title }});
 }}
 function post() {{
   if (window.ipc) window.ipc.postMessage(report());
@@ -153,6 +154,8 @@ struct Report {
     #[serde(default)]
     error: String,
     #[serde(default)]
+    title: String,
+    #[serde(default)]
     rate: f64,
 }
 
@@ -170,6 +173,7 @@ pub fn parse_report(json: &str) -> Option<VideoStatus> {
         micros: micros(report.time),
         duration_micros: micros(report.duration),
         error: report.error,
+        title: report.title,
         rate: if report.rate.is_finite() && report.rate > 0.0 {
             report.rate
         } else {

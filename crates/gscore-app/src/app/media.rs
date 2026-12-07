@@ -147,6 +147,9 @@ impl Level {
 pub(crate) struct VideoLink {
     /// The video's id (11 characters of `A-Z a-z 0-9 - _`).
     pub video: String,
+    /// The video's title, once the player reported it (empty until then).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub title: String,
     /// Where the video's time is relative to the recording's, in microseconds: positive
     /// when the video starts after the recording does, negative when it starts before.
     #[serde(default, skip_serializing_if = "is_zero_i64")]
@@ -161,12 +164,18 @@ impl VideoLink {
         let offset_micros = self.offset_micros.clamp(-limit, limit);
         youtube_id(&self.video).then_some(VideoLink {
             video: self.video,
+            title: truncated(self.title, 200),
             offset_micros,
         })
     }
 }
 
 /// What is heard while media is linked: the recording, the video, or the song's own tracks.
+///
+/// The three source toggles of older payloads (`hear`) only choose what their builds played;
+/// since the Audio and Video rows, the rows' mute and solo decide, together with the song's
+/// own track mute and solo. `hear` is still written for older builds and read to migrate
+/// their choice into the rows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum AudioSource {
@@ -197,7 +206,8 @@ impl AudioSource {
     }
 }
 
-/// The three source toggles in the strip: the recording, the video, and the song.
+/// The three source toggles in the strip: the recording, the video, and the score. They
+/// mirror the rows and the score's global mute.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SourceToggle {
     Recording,
@@ -326,6 +336,9 @@ pub(crate) struct MediaState {
     /// Which of [`MediaState::videos`] is shown and heard (its offset applies).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub active_video: usize,
+    /// Whether the score's own tracks are muted as a whole (the strip's notes toggle).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub song_muted: bool,
     /// What is heard while the media is linked.
     #[serde(skip_serializing_if = "AudioSource::is_auto")]
     pub hear: AudioSource,
@@ -355,6 +368,12 @@ struct RawMediaState {
     video: Option<VideoLink>,
     videos: Vec<VideoLink>,
     active_video: usize,
+    /// The score's global mute, and whether a newer build wrote the rows (then their
+    /// levels are authoritative; older payloads are migrated from `hear`).
+    #[serde(default)]
+    song_muted: bool,
+    #[serde(default)]
+    rows: bool,
     hear: Option<AudioSource>,
     /// The old "hear the song" switch (`muted` in old payloads).
     muted: Option<bool>,
@@ -380,9 +399,11 @@ impl Default for RawMediaState {
             video: None,
             videos: Vec::new(),
             active_video: 0,
+            song_muted: false,
             hear: None,
             muted: None,
             mute: false,
+            rows: false,
             recording: None,
             video_level: None,
             enabled: true,
@@ -407,22 +428,47 @@ impl From<RawMediaState> for MediaState {
             raw.videos
         };
         let active_video = raw.active_video.min(videos.len().saturating_sub(1));
+        let has_source = raw.source.is_some();
+        let has_video = !videos.is_empty();
+        let mut recording = raw.recording.unwrap_or(Level {
+            volume: raw.volume,
+            muted: raw.mute,
+            soloed: false,
+        });
+        let mut video_level = raw.video_level.unwrap_or_default();
+        let mut song_muted = raw.song_muted;
+        if !raw.rows {
+            // An older payload chose with `hear` (its source toggles). Turn that choice into
+            // the rows' mute states, so the rows control playback from now on. A score the
+            // old choice left out starts globally muted; the notes toggle re-enables it.
+            let chosen = MediaState {
+                source: raw.source.clone(),
+                videos: videos.clone(),
+                hear,
+                ..MediaState::default()
+            }
+            .chosen();
+            if has_source && !chosen.recording {
+                recording.muted = true;
+            }
+            if has_video && (!chosen.video || raw.mute) {
+                video_level.muted = true;
+            }
+            song_muted |= !chosen.song;
+        }
         MediaState {
             source: raw.source,
             source_base: raw.source_base,
             source_absolute: raw.source_absolute,
             videos,
             active_video,
+            song_muted,
             hear,
             enabled: raw.enabled,
             // The old top-level volume/mute were the recording's and the video's shared
             // level; they now belong to the recording's row.
-            recording: raw.recording.unwrap_or(Level {
-                volume: raw.volume,
-                muted: raw.mute,
-                soloed: false,
-            }),
-            video_level: raw.video_level.unwrap_or_default(),
+            recording,
+            video_level,
             steady: raw.steady,
             points: raw.points,
         }
@@ -437,6 +483,7 @@ impl Default for MediaState {
             source_absolute: String::new(),
             videos: Vec::new(),
             active_video: 0,
+            song_muted: false,
             hear: AudioSource::Auto,
             enabled: true,
             recording: Level::default(),
@@ -463,8 +510,12 @@ struct WrittenMediaState<'a> {
     videos: &'a Vec<VideoLink>,
     #[serde(skip_serializing_if = "is_zero")]
     active_video: usize,
+    #[serde(skip_serializing_if = "is_false")]
+    song_muted: bool,
     #[serde(skip_serializing_if = "AudioSource::is_auto")]
     hear: AudioSource,
+    /// Always true: this build wrote the Audio and Video rows.
+    rows: bool,
     enabled: bool,
     volume: f32,
     #[serde(skip_serializing_if = "is_false")]
@@ -486,7 +537,9 @@ impl Serialize for MediaState {
             source_absolute: &self.source_absolute,
             videos: &self.videos,
             active_video: self.active_video,
+            song_muted: self.song_muted,
             hear: self.hear,
+            rows: true,
             enabled: self.enabled,
             volume: self.recording.volume,
             mute: self.recording.muted,
@@ -510,24 +563,18 @@ pub(crate) fn shareable(json: Option<String>) -> Option<String> {
     if state.videos.is_empty() && state.points.is_empty() {
         return None;
     }
-    let hear = if state.source.is_some()
-        && matches!(state.hear, AudioSource::Recording | AudioSource::Both)
-    {
-        // The recording does not travel; let the video be heard instead.
-        AudioSource::Auto
-    } else {
-        state.hear
+    let mut state = MediaState {
+        source: None,
+        source_base: PathBase::Absolute,
+        source_absolute: String::new(),
+        // Older builds read `hear`; the video is what a share link can carry now.
+        hear: AudioSource::Auto,
+        ..state
     };
-    Some(
-        MediaState {
-            source: None,
-            source_base: PathBase::Absolute,
-            source_absolute: String::new(),
-            hear,
-            ..state
-        }
-        .to_json(),
-    )
+    // The recording does not travel: its row is silent and the video's is heard.
+    state.recording.muted = true;
+    state.video_level.muted = false;
+    Some(state.to_json())
 }
 
 /// Where in the video the recording's `recording_micros` lies, if it has reached the video;
@@ -613,76 +660,29 @@ impl MediaState {
         self
     }
 
-    /// What is heard: the explicit choice when its source exists, else the automatic one,
-    /// with the media rows' mute and solo applied.
+    /// What is heard: the Audio and Video rows' mute and solo, and the song's own tracks.
+    /// A soloed media row is heard alone (the score is silent); muting both media rows leaves
+    /// the score. With the audio switched off, only the score plays.
     pub(crate) fn heard(&self) -> Heard {
+        if !self.enabled {
+            return Heard {
+                song: !self.song_muted,
+                ..Heard::default()
+            };
+        }
         let recording = self.source.is_some();
         let video = !self.videos.is_empty();
-        let auto = automatic(recording, video);
-        let mut heard = match self.hear {
-            AudioSource::Auto => auto,
-            AudioSource::Recording => {
-                if recording {
-                    Heard::recording()
-                } else {
-                    auto
-                }
-            }
-            AudioSource::Both => {
-                if recording {
-                    Heard::recording_and_song()
-                } else {
-                    auto
-                }
-            }
-            AudioSource::RecordingVideo => match (recording, video) {
-                (true, true) => Heard::recording_and_video(),
-                (true, false) => Heard::recording(),
-                (false, true) => Heard::video(),
-                (false, false) => auto,
-            },
-            AudioSource::RecordingVideoSong => match (recording, video) {
-                (true, true) => Heard {
-                    recording: true,
-                    video: true,
-                    song: true,
-                },
-                (true, false) => Heard::recording_and_song(),
-                (false, true) => Heard::video_and_song(),
-                (false, false) => Heard::song(),
-            },
-            AudioSource::Video => {
-                if video {
-                    Heard::video()
-                } else {
-                    auto
-                }
-            }
-            AudioSource::VideoSong => {
-                if video {
-                    Heard::video_and_song()
-                } else {
-                    auto
-                }
-            }
-            AudioSource::Song => Heard::song(),
-            AudioSource::Silent => Heard::silent(),
-        };
-        // A soloed media row is heard alone; a muted one never is. The song's tracks are
-        // not a media row: they stay as the choice had them.
-        if self.recording.soloed || self.video_level.soloed {
-            heard.recording = self.recording.soloed && recording && !self.recording.muted;
-            heard.video = self.video_level.soloed && video && !self.video_level.muted;
-        } else {
-            heard.recording &= recording && !self.recording.muted;
-            heard.video &= video && !self.video_level.muted;
+        let soloed = self.recording.soloed || self.video_level.soloed;
+        Heard {
+            recording: recording && !self.recording.muted && (!soloed || self.recording.soloed),
+            video: video && !self.video_level.muted && (!soloed || self.video_level.soloed),
+            song: !self.song_muted && !soloed,
         }
-        heard
     }
 
-    /// The choice the three source toggles show, before the rows' levels: what the strip's
-    /// buttons are on for.
-    pub(crate) fn chosen(&self) -> Heard {
+    /// The choice an older payload's `hear` made, before the rows existed: what its source
+    /// toggles were on for. Read to migrate `hear` into the rows.
+    fn chosen(&self) -> Heard {
         let recording = self.source.is_some();
         let video = !self.videos.is_empty();
         let auto = automatic(recording, video);
@@ -718,44 +718,19 @@ impl MediaState {
         }
     }
 
-    /// The state after clicking one of the three source toggles: each source is added or
-    /// removed on its own, so the recording and the video can both be heard.
-    pub(crate) fn toggling(&self, toggle: SourceToggle) -> Self {
-        let mut chosen = self.chosen();
-        let recording = self.source.is_some();
-        let video = !self.videos.is_empty();
+    /// The state after clicking one of the three source toggles. They mirror the rows: a
+    /// source that is heard turns off, one that is not turns on, and a media solo ends.
+    pub(crate) fn source_toggle(&self, toggle: SourceToggle) -> Self {
+        let heard = self.heard();
+        let mut next = self.clone();
+        next.recording.soloed = false;
+        next.video_level.soloed = false;
         match toggle {
-            SourceToggle::Recording => chosen.recording = recording && !chosen.recording,
-            SourceToggle::Video => chosen.video = video && !chosen.video,
-            SourceToggle::Song => chosen.song = !chosen.song,
+            SourceToggle::Recording => next.recording.muted = heard.recording,
+            SourceToggle::Video => next.video_level.muted = heard.video,
+            SourceToggle::Song => next.song_muted = heard.song,
         }
-        let hear = if chosen.recording {
-            if chosen.video {
-                if chosen.song {
-                    AudioSource::RecordingVideoSong
-                } else {
-                    AudioSource::RecordingVideo
-                }
-            } else if chosen.song {
-                AudioSource::Both
-            } else {
-                AudioSource::Recording
-            }
-        } else if chosen.video {
-            if chosen.song {
-                AudioSource::VideoSong
-            } else {
-                AudioSource::Video
-            }
-        } else if chosen.song {
-            AudioSource::Song
-        } else {
-            AudioSource::Silent
-        };
-        MediaState {
-            hear,
-            ..self.clone()
-        }
+        next
     }
 
     /// The sync points playback follows, on the piece's clock (see [`MediaState::lead`]):
@@ -992,6 +967,7 @@ mod tests {
     pub(super) fn video(offset_micros: i64) -> VideoLink {
         VideoLink {
             video: "aB3_dE5-gH7".to_owned(),
+            title: String::new(),
             offset_micros,
         }
     }
@@ -1010,13 +986,13 @@ mod tests {
         };
         let opened = through_a_link(&shared_song(Some(state.to_json())));
         let shared = MediaState::of_song(&opened).expect("media travels");
-        // The recording does not travel; the video, its offset and the points do, and a
-        // recording-only choice falls back to the automatic one so the video is heard.
+        // The recording does not travel; the video, its offset and the points do, and the
+        // video's row stays audible while the recording's has no source.
         assert_eq!(shared.source, None);
         assert_eq!(shared.videos, vec![video(-1_500_000)]);
         assert_eq!(shared.points, state.points);
         assert_eq!(shared.hear, AudioSource::Auto);
-        assert_eq!(shared.heard(), Heard::video());
+        assert_eq!(shared.heard(), Heard::video_and_song());
         assert!(
             !shared_song(Some(state.to_json()))
                 .notes()
@@ -1055,8 +1031,8 @@ mod tests {
             .expect("a state");
         assert_eq!(song.hear, AudioSource::Song);
         assert_eq!(song.heard(), Heard::song());
-        // The old key is not the new mute (which serializes as `mute`).
-        assert!(!song.recording.muted);
+        // The old "hear the song" switch becomes a muted recording row.
+        assert!(song.recording.muted);
         let state = MediaState::from_json(r#"{"muted":false}"#).expect("a state");
         assert_eq!(state.hear, AudioSource::Auto);
         assert_eq!(state.heard(), Heard::song());
@@ -1177,203 +1153,137 @@ mod tests {
     }
 
     #[test]
-    fn heard_covers_every_combination_of_the_three_sources() {
+    fn the_rows_decide_what_is_heard_and_the_score_plays_along() {
         let video = Some(video(0));
-        // Auto prefers the video, then the recording, then the song.
-        assert_eq!(
-            recording(AudioSource::Auto, video.clone()).heard(),
-            Heard::video()
-        );
-        assert_eq!(
-            recording(AudioSource::Auto, None).heard(),
-            Heard::recording()
-        );
-        assert_eq!(MediaState::default().heard(), Heard::song());
-        // Every explicit combination, while its sources exist.
-        assert_eq!(
-            recording(AudioSource::Recording, video.clone()).heard(),
-            Heard::recording()
-        );
-        assert_eq!(
-            recording(AudioSource::Both, video.clone()).heard(),
-            Heard::recording_and_song()
-        );
-        assert_eq!(
-            recording(AudioSource::Video, video.clone()).heard(),
-            Heard::video()
-        );
-        assert_eq!(
-            recording(AudioSource::VideoSong, video.clone()).heard(),
-            Heard::video_and_song()
-        );
-        assert_eq!(
-            recording(AudioSource::Song, video.clone()).heard(),
-            Heard::song()
-        );
-        assert_eq!(
-            recording(AudioSource::Silent, video.clone()).heard(),
-            Heard::silent()
-        );
-        let both = Heard {
+        let all = Heard {
             recording: true,
             video: true,
-            song: false,
+            song: true,
         };
+        // Every linked source is heard by default, and the score always joins them; the
+        // old `hear` choice no longer silences anything.
+        assert_eq!(recording(AudioSource::Auto, video.clone()).heard(), all);
+        assert_eq!(recording(AudioSource::Video, video.clone()).heard(), all);
         assert_eq!(
             recording(AudioSource::RecordingVideo, video.clone()).heard(),
-            both
+            all
         );
-        assert_eq!(
-            recording(AudioSource::RecordingVideoSong, video.clone()).heard(),
-            Heard {
-                recording: true,
-                video: true,
-                song: true
-            }
-        );
-        // A missing choice falls back to what is there.
-        assert_eq!(
-            recording(AudioSource::Video, None).heard(),
-            Heard::recording()
-        );
-        assert_eq!(
-            recording(AudioSource::Recording, video.clone())
-                .with_no_source()
-                .heard(),
-            Heard::video()
-        );
-        assert_eq!(
-            recording(AudioSource::Both, video.clone())
-                .with_no_source()
-                .heard(),
-            Heard::video()
-        );
-        // The combined choices degrade to the sources that are present, not to silence.
-        assert_eq!(
-            recording(AudioSource::RecordingVideo, None).heard(),
-            Heard::recording()
-        );
-        assert_eq!(
-            recording(AudioSource::RecordingVideoSong, None).heard(),
-            Heard::recording_and_song()
-        );
-        let only_video = recording(AudioSource::RecordingVideoSong, video.clone()).with_no_source();
-        assert_eq!(only_video.heard(), Heard::video_and_song());
-    }
-
-    #[test]
-    fn the_rows_mute_and_solo_resolve_what_is_heard() {
-        let state = recording(AudioSource::RecordingVideoSong, Some(video(0)));
-        // Mute one: it alone falls silent.
-        let mut muted = state.clone();
-        muted.video_level.muted = true;
-        assert_eq!(muted.heard(), Heard::recording_and_song());
-        let mut muted = state.clone();
+        assert_eq!(MediaState::default().heard(), Heard::song());
+        // Muting a row silences only that source.
+        let mut muted = recording(AudioSource::Auto, video.clone());
         muted.recording.muted = true;
         assert_eq!(muted.heard(), Heard::video_and_song());
-        // Solo one: it is heard alone among the media, also when the choice did not
-        // include it (the Auto choice hears the video; soloing the recording switches it).
-        let mut solo = state.clone();
+        let mut muted = recording(AudioSource::Auto, video.clone());
+        muted.video_level.muted = true;
+        assert_eq!(muted.heard(), Heard::recording_and_song());
+        let mut both_muted = recording(AudioSource::Auto, video.clone());
+        both_muted.recording.muted = true;
+        both_muted.video_level.muted = true;
+        assert_eq!(both_muted.heard(), Heard::song());
+        // Soloing a media row is "only that source": the score is silent.
+        let mut solo = recording(AudioSource::Auto, video.clone());
         solo.recording.soloed = true;
-        assert_eq!(solo.heard(), Heard::recording_and_song());
-        let mut solo = state.clone();
+        assert_eq!(solo.heard(), Heard::recording());
+        let mut solo = recording(AudioSource::Auto, video.clone());
         solo.video_level.soloed = true;
-        assert_eq!(solo.heard(), Heard::video_and_song());
-        let auto = recording(AudioSource::Auto, Some(video(0)));
-        let mut solo_recording = auto.clone();
-        solo_recording.recording.soloed = true;
-        assert_eq!(solo_recording.heard(), Heard::recording());
-        // Both soloed: both are heard.
-        let mut both = state.clone();
-        both.recording.soloed = true;
-        both.video_level.soloed = true;
+        assert_eq!(solo.heard(), Heard::video());
+        let mut both_soloed = recording(AudioSource::Auto, video.clone());
+        both_soloed.recording.soloed = true;
+        both_soloed.video_level.soloed = true;
         assert_eq!(
-            both.heard(),
-            Heard {
-                recording: true,
-                video: true,
-                song: true
-            }
-        );
-        // A mute wins over a solo: the media fall silent, the song stays as chosen.
-        let mut muted_solo = state.clone();
-        muted_solo.recording.soloed = true;
-        muted_solo.recording.muted = true;
-        assert_eq!(muted_solo.heard(), Heard::song());
-        // The source toggles show the choice before the levels.
-        let mut chosen = state.clone();
-        chosen.recording.muted = true;
-        assert!(chosen.chosen().recording);
-        assert_eq!(chosen.heard(), Heard::video_and_song());
-    }
-
-    #[test]
-    fn the_three_source_toggles_add_and_remove_each_source() {
-        let linked = MediaState {
-            source: Some(MediaSource::Local {
-                path: "/x/take.wav".to_owned(),
-                name: "take.wav".to_owned(),
-            }),
-            videos: vec![video(0)],
-            ..MediaState::default()
-        };
-        // Auto hears the video (it is preferred over the recording).
-        assert_eq!(linked.heard(), Heard::video());
-        // The recording is added beside the video: the explicit both combination.
-        let recording = linked.toggling(SourceToggle::Recording);
-        assert_eq!(recording.hear, AudioSource::RecordingVideo);
-        assert_eq!(
-            recording.heard(),
+            both_soloed.heard(),
             Heard {
                 recording: true,
                 video: true,
                 song: false
             }
         );
-        // Clicking the video off leaves the recording, not the song.
-        let recording_only = recording.toggling(SourceToggle::Video);
-        assert_eq!(recording_only.hear, AudioSource::Recording);
-        assert_eq!(recording_only.heard(), Heard::recording());
-        // The song adds to either; clicking that source off again leaves the media.
-        let with_song = recording_only.toggling(SourceToggle::Song);
-        assert_eq!(with_song.hear, AudioSource::Both);
-        assert_eq!(with_song.heard(), Heard::recording_and_song());
+        // A mute wins over a solo.
+        let mut muted_solo = recording(AudioSource::Auto, video.clone());
+        muted_solo.recording.soloed = true;
+        muted_solo.recording.muted = true;
+        assert_eq!(muted_solo.heard(), Heard::silent());
+        // The audio power switch leaves the score alone.
+        let mut off = recording(AudioSource::Auto, video.clone());
+        off.enabled = false;
+        assert_eq!(off.heard(), Heard::song());
+        // A source that is not there is not heard, and its row has nothing to mute.
+        let only_video = recording(AudioSource::Auto, video).with_no_source();
+        assert_eq!(only_video.heard(), Heard::video_and_song());
+    }
+
+    #[test]
+    fn the_source_toggles_mirror_the_rows_and_clear_a_solo() {
+        let state = recording(AudioSource::Auto, Some(video(0)));
         assert_eq!(
-            with_song.toggling(SourceToggle::Recording).heard(),
-            Heard::song()
-        );
-        // Recording and video and song together, from the video-and-song state.
-        let off = recording_only.toggling(SourceToggle::Recording);
-        assert_eq!(off.hear, AudioSource::Silent);
-        let video_only = off.toggling(SourceToggle::Video);
-        assert_eq!(video_only.hear, AudioSource::Video);
-        let with_song = video_only.toggling(SourceToggle::Song);
-        assert_eq!(with_song.hear, AudioSource::VideoSong);
-        let all = with_song.toggling(SourceToggle::Recording);
-        assert_eq!(all.hear, AudioSource::RecordingVideoSong);
-        assert_eq!(
-            all.heard(),
+            state.heard(),
             Heard {
                 recording: true,
                 video: true,
                 song: true
             }
         );
-        // Clicking the only heard source off leaves nothing heard.
-        assert_eq!(off.hear, AudioSource::Silent);
-        assert_eq!(off.heard(), Heard::silent());
-        // The new choices read back from the song.
+        // The video toggle mutes it; clicking it again unmutes it.
+        let no_video = state.source_toggle(SourceToggle::Video);
+        assert!(no_video.video_level.muted);
+        assert_eq!(no_video.heard(), Heard::recording_and_song());
+        let video_back = no_video.source_toggle(SourceToggle::Video);
+        assert_eq!(video_back.heard(), state.heard());
+        // Soloing the recording and then clicking the score toggle ends the solo and brings
+        // the score back.
+        let mut solo = state.clone();
+        solo.recording.soloed = true;
+        assert_eq!(solo.heard(), Heard::recording());
+        let with_score = solo.source_toggle(SourceToggle::Song);
+        assert!(!with_score.recording.soloed);
+        assert!(!with_score.song_muted);
+        assert_eq!(with_score.heard(), state.heard());
+        // The score toggle off mutes the score alone.
+        let no_score = state.source_toggle(SourceToggle::Song);
+        assert!(no_score.song_muted);
+        assert_eq!(no_score.heard(), Heard::recording_and_video());
+    }
+
+    #[test]
+    fn an_old_hear_choice_becomes_the_rows_mute_state() {
+        let read = |json: &str| MediaState::from_json(json).expect("a state");
+        // The video was chosen: the recording's row starts muted, the video's does not.
+        let video = read(
+            r#"{"source":{"kind":"local","path":"/x"},"videos":[{"video":"aB3_dE5-gH7"}],
+                "hear":"video"}"#,
+        );
+        assert!(video.recording.muted);
+        assert!(!video.video_level.muted);
+        assert_eq!(video.heard(), Heard::video());
+        // The recording was chosen: the video's row starts muted, and the score was off.
+        let recording = read(
+            r#"{"source":{"kind":"local","path":"/x"},"videos":[{"video":"aB3_dE5-gH7"}],
+                "hear":"recording"}"#,
+        );
+        assert!(!recording.recording.muted);
+        assert!(recording.video_level.muted);
+        assert_eq!(recording.heard(), Heard::recording());
+        // Silent muted both media rows and the score.
+        let silent = read(
+            r#"{"source":{"kind":"local","path":"/x"},"videos":[{"video":"aB3_dE5-gH7"}],
+                "hear":"silent"}"#,
+        );
+        assert!(silent.recording.muted);
+        assert!(silent.video_level.muted);
+        assert_eq!(silent.heard(), Heard::silent());
+        // A payload written with the rows keeps their levels as they are, whatever `hear`
+        // says (the rows are authoritative now).
+        let rows = read(
+            r#"{"source":{"kind":"local","path":"/x"},"videos":[{"video":"aB3_dE5-gH7"}],
+                "hear":"video","rows":true,
+                "recording":{"volume":1.0,"muted":false,"soloed":true}}"#,
+        );
+        assert!(!rows.recording.muted);
+        assert_eq!(rows.heard(), Heard::recording());
+        // The new choices still read back from an old payload.
         assert_eq!(
             MediaState::from_json(r#"{"hear":"recording_video"}"#).map(|state| state.hear),
             Some(AudioSource::RecordingVideo)
-        );
-        assert_eq!(
-            MediaState::from_json(r#"{"hear":"recording_video_song"}"#).map(|state| state.hear),
-            Some(AudioSource::RecordingVideoSong)
-        );
-        assert_eq!(
-            MediaState::from_json(r#"{"hear":"video_song"}"#).map(|state| state.hear),
-            Some(AudioSource::VideoSong)
         );
         assert_eq!(
             MediaState::from_json(r#"{"hear":"silent"}"#).map(|state| state.hear),
@@ -1423,6 +1333,7 @@ mod tests {
             source_absolute: String::new(),
             videos: vec![video(2_500_000)],
             active_video: 0,
+            song_muted: false,
             hear: AudioSource::Video,
             enabled: true,
             recording: Level {
@@ -1747,6 +1658,7 @@ mod alternative_video_tests {
                 video(0),
                 VideoLink {
                     video: "zY9_xW8-vU6".to_owned(),
+                    title: String::new(),
                     offset_micros: 2_000_000,
                 },
             ],
@@ -1781,6 +1693,7 @@ mod alternative_video_tests {
                 video(0),
                 VideoLink {
                     video: "zY9_xW8-vU6".to_owned(),
+                    title: String::new(),
                     offset_micros: 2_000_000,
                 },
             ],
@@ -1793,7 +1706,7 @@ mod alternative_video_tests {
         assert_eq!(read.videos, state.videos);
         assert_eq!(read.active_video, 1);
         assert_eq!(read.points, state.points);
-        assert_eq!(read.heard(), Heard::video());
+        assert_eq!(read.heard(), Heard::video_and_song());
     }
 
     #[test]
@@ -1807,6 +1720,7 @@ mod alternative_video_tests {
                 video(0),
                 VideoLink {
                     video: "zY9_xW8-vU6".to_owned(),
+                    title: String::new(),
                     offset_micros: 2_000_000,
                 },
             ],
@@ -1820,6 +1734,6 @@ mod alternative_video_tests {
         assert_eq!(shared.videos, state.videos);
         assert_eq!(shared.active_video, 1);
         assert_eq!(shared.points, state.points);
-        assert_eq!(shared.heard(), Heard::video());
+        assert_eq!(shared.heard(), Heard::video_and_song());
     }
 }

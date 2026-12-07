@@ -861,14 +861,15 @@ impl GuitarScoreApp {
             }
         }
 
-        // The controls: the link and what is heard at the left, the sync tools in the
-        // middle, the time and the waveform's zoom at the right. Every button is always
-        // drawn (greyed out while its media is missing or its state makes it useless), so
-        // the row does not change shape when a video or a recording is linked.
-        let chosen = if sync_mode {
+        // The controls: the link at the left, the sync tools in the middle, the time and the
+        // waveform's zoom at the right. Every button is always drawn (greyed out while its
+        // media is missing or its state makes it useless), so the row does not change shape
+        // when a video or a recording is linked. What is heard is set by the Audio and Video
+        // rows and the song's own tracks, not here.
+        let shown = if sync_mode {
             Heard::recording()
         } else {
-            state.chosen()
+            state.heard()
         };
         let recording_loaded = self.loaded_recording().is_some();
         let video_linked = state.has_video();
@@ -883,160 +884,149 @@ impl GuitarScoreApp {
                 let row = ui.max_rect();
 
                 // Left: the link itself, the volume, what is heard, and the video.
-                let left = ui.scope_builder(
-                    UiBuilder::new()
-                        .max_rect(row)
-                        .layout(Layout::left_to_right(Align::Center)),
-                    |ui| {
-                        ui.spacing_mut().item_spacing.x = 6.0;
-                        if icons::toggle_button(
-                            ui,
-                            Icon::Power,
-                            "Enable",
-                            "Enable audio",
-                            state.enabled,
-                        )
-                        .clicked()
-                        {
-                            actions.push(Action::Write(MediaState {
-                                enabled: !state.enabled,
-                                ..state.clone()
-                            }));
-                        }
-                        // The trash removes the recording and its sync points, after asking.
-                        let unlink = ui
-                            .add_enabled_ui(state.source.is_some(), |ui| {
-                                icons::toolbar_button(
-                                    ui,
-                                    Icon::Delete,
-                                    "Unlink audio",
-                                    "Unlink audio",
-                                )
-                            })
-                            .inner;
-                        if unlink.clicked() {
-                            actions.push(Action::UnlinkRecording);
-                        }
-                        unlink.on_disabled_hover_text("Unlink audio\nNo recording is linked");
-                        // The speaker shows or hides the volume and mute underneath the row.
-                        let volume = ui
-                            .add_enabled_ui(media_linked, |ui| {
-                                icons::toggle_button(
-                                    ui,
-                                    Icon::Volume,
-                                    "Volume",
-                                    "Volume",
-                                    self.recording.view.show_volume,
-                                )
-                            })
-                            .inner;
-                        self.recording.view.volume_button = Some(volume.rect);
-                        if volume.clicked() {
-                            self.recording.view.show_volume = !self.recording.view.show_volume;
-                        }
-                        volume.on_disabled_hover_text("Volume\nLink a recording or a video first");
-                        // What is heard: the recording, the video, and the song's tracks.
-                        // The recording and the video replace each other; the song adds to
-                        // either (or plays alone).
-                        let recording_on = chosen.recording;
-                        let video_on = chosen.video;
-                        let song_on = chosen.song;
-                        // The three source toggles share one background, like the
-                        // toolbar's undo/redo group.
-                        egui::Frame::new()
-                            .fill(tokens.control)
-                            .corner_radius(6.0)
-                            .inner_margin(egui::Margin::symmetric(4, 1))
-                            .show(ui, |ui| {
-                                ui.spacing_mut().item_spacing.x = 2.0;
-                                ui.horizontal(|ui| {
-                                    let recording = ui
-                                        .add_enabled_ui(
+                let left =
+                    ui.scope_builder(
+                        UiBuilder::new()
+                            .max_rect(row)
+                            .layout(Layout::left_to_right(Align::Center)),
+                        |ui| {
+                            ui.spacing_mut().item_spacing.x = 6.0;
+                            if icons::toggle_button(
+                                ui,
+                                Icon::Power,
+                                "Enable",
+                                "Enable audio",
+                                state.enabled,
+                            )
+                            .clicked()
+                            {
+                                actions.push(Action::Write(MediaState {
+                                    enabled: !state.enabled,
+                                    ..state.clone()
+                                }));
+                            }
+                            // The trash removes the recording and its sync points, after asking.
+                            let unlink = ui
+                                .add_enabled_ui(state.source.is_some(), |ui| {
+                                    icons::toolbar_button(
+                                        ui,
+                                        Icon::Delete,
+                                        "Unlink audio",
+                                        "Unlink audio",
+                                    )
+                                })
+                                .inner;
+                            if unlink.clicked() {
+                                actions.push(Action::UnlinkRecording);
+                            }
+                            unlink.on_disabled_hover_text("Unlink audio\nNo recording is linked");
+                            // The speaker shows or hides the volume and mute underneath the row.
+                            let volume = ui
+                                .add_enabled_ui(media_linked, |ui| {
+                                    icons::toggle_button(
+                                        ui,
+                                        Icon::Volume,
+                                        "Volume",
+                                        "Volume",
+                                        self.recording.view.show_volume,
+                                    )
+                                })
+                                .inner;
+                            self.recording.view.volume_button = Some(volume.rect);
+                            if volume.clicked() {
+                                self.recording.view.show_volume = !self.recording.view.show_volume;
+                            }
+                            volume.on_disabled_hover_text(
+                                "Volume\nLink a recording or a video first",
+                            );
+                            // The three source toggles mirror the rows and the score's mute; a
+                            // click adds or removes that source. They are disabled while the
+                            // audio is off or decoupled (Sync mode).
+                            egui::Frame::new()
+                                .fill(tokens.control)
+                                .corner_radius(6.0)
+                                .inner_margin(egui::Margin::symmetric(4, 1))
+                                .show(ui, |ui| {
+                                    ui.spacing_mut().item_spacing.x = 2.0;
+                                    ui.horizontal(|ui| {
+                                        let mut button =
+                                        |ui: &mut egui::Ui,
+                                         toggle: SourceToggle,
+                                         icon: Icon,
+                                         label: &str,
+                                         tip: &str,
+                                         on: bool,
+                                         enabled: bool| {
+                                            let response = ui
+                                                .add_enabled_ui(enabled, |ui| {
+                                                    icons::toggle_button(ui, icon, label, tip, on)
+                                                })
+                                                .inner;
+                                            if response.clicked() {
+                                                actions.push(Action::Write(
+                                                    state.source_toggle(toggle),
+                                                ));
+                                            }
+                                            response
+                                        };
+                                        button(
+                                            ui,
+                                            SourceToggle::Recording,
+                                            Icon::Disc,
+                                            "Recording",
+                                            "Hear the audio",
+                                            shown.recording,
                                             can_choose && state.source.is_some(),
-                                            |ui| {
-                                                icons::toggle_button(
-                                                    ui,
-                                                    Icon::Disc,
-                                                    "Recording",
-                                                    "Hear the audio",
-                                                    recording_on,
-                                                )
-                                            },
                                         )
-                                        .inner;
-                                    if recording.clicked() {
-                                        actions.push(Action::Write(
-                                            state.toggling(SourceToggle::Recording),
-                                        ));
-                                    }
-                                    recording.on_disabled_hover_text(if state.source.is_none() {
-                                        "Hear the audio\nNo recording is linked"
-                                    } else {
-                                        "Hear the audio\nAudio is off, or Decoupled (Sync mode)"
-                                    });
-                                    let video = ui
-                                        .add_enabled_ui(can_choose && video_linked, |ui| {
-                                            icons::toggle_button(
-                                                ui,
-                                                Icon::Camera,
-                                                "Video",
-                                                "Hear the video",
-                                                video_on,
-                                            )
-                                        })
-                                        .inner;
-                                    if video.clicked() {
-                                        actions.push(Action::Write(
-                                            state.toggling(SourceToggle::Video),
-                                        ));
-                                    }
-                                    video.on_disabled_hover_text(if video_linked {
-                                        "Hear the video\nAudio is off, or Decoupled (Sync mode)"
-                                    } else {
-                                        "Hear the video\nNo video is linked"
-                                    });
-                                    let song = ui
-                                        .add_enabled_ui(can_choose, |ui| {
-                                            icons::toggle_button(
-                                                ui,
-                                                Icon::Notes,
-                                                "Song",
-                                                "Hear the score",
-                                                song_on,
-                                            )
-                                        })
-                                        .inner;
-                                    if song.clicked() {
-                                        actions.push(Action::Write(
-                                            state.toggling(SourceToggle::Song),
-                                        ));
-                                    }
-                                    song.on_disabled_hover_text(
+                                        .on_disabled_hover_text(if state.source.is_none() {
+                                            "Hear the audio\nNo recording is linked"
+                                        } else {
+                                            "Hear the audio\nAudio is off, or Decoupled (Sync mode)"
+                                        });
+                                        button(
+                                            ui,
+                                            SourceToggle::Video,
+                                            Icon::Camera,
+                                            "Video source",
+                                            "Hear the video",
+                                            shown.video,
+                                            can_choose && video_linked,
+                                        )
+                                        .on_disabled_hover_text(if video_linked {
+                                            "Hear the video\nAudio is off, or Decoupled (Sync mode)"
+                                        } else {
+                                            "Hear the video\nNo video is linked"
+                                        });
+                                        button(
+                                        ui,
+                                        SourceToggle::Song,
+                                        Icon::Notes,
+                                        "Score",
+                                        "Hear the score",
+                                        shown.song,
+                                        can_choose,
+                                    )
+                                    .on_disabled_hover_text(
                                         "Hear the score\nAudio is off, or Decoupled (Sync mode)",
                                     );
+                                    });
                                 });
-                            });
 
-                        // The video's link (its show/hide toggle lives in the grid header).
-                        let link_video = ui
-                            .add_enabled_ui(video_available, |ui| {
-                                icons::toolbar_button(
-                                    ui,
-                                    Icon::Video,
-                                    "Link YouTube video",
-                                    "Link a YouTube video",
-                                )
-                            })
-                            .inner;
-                        if link_video.clicked() {
-                            self.ask_for_video();
-                        }
-                        link_video.on_disabled_hover_text(
-                            "Link a YouTube video\nThis build has no video player (GTK 4 + \
+                            // The video's link (its show/hide toggle lives in the grid header).
+                            let link_video = ui
+                                .add_enabled_ui(video_available, |ui| {
+                                    ui.add(egui::Button::new("Link a video…"))
+                                })
+                                .inner;
+                            if link_video.clicked() {
+                                self.ask_for_video();
+                            }
+                            link_video.on_disabled_hover_text(
+                                "Link a YouTube video\nThis build has no video player (GTK 4 + \
                              WebKitGTK 6.0 on Linux)",
-                        );
-                    },
-                );
+                            );
+                        },
+                    );
                 let left_end = left.response.rect.right();
 
                 // Right: the recording's time and the waveform's zoom.
@@ -1494,6 +1484,9 @@ impl GuitarScoreApp {
                 let shown = area.show(ui, |ui| {
                     let (rect, response) =
                         ui.allocate_exact_size(vec2(width, wave_height), Sense::click_and_drag());
+                    response.widget_info(|| {
+                        egui::WidgetInfo::labeled(egui::Role::Group, true, "Sync waveform")
+                    });
                     name_hidden = response.hovered() && !path_under_pointer(response.hover_pos());
                     // While the path hides under the pointer its room goes back to the bar
                     // numbers.

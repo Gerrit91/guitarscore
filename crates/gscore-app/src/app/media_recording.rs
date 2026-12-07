@@ -113,6 +113,7 @@ impl GuitarScoreApp {
             return;
         };
         let mut state = MediaState::of_song(tab.document.song()).unwrap_or_default();
+        let replacing = state.source.is_some();
         let name = path
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
@@ -134,6 +135,14 @@ impl GuitarScoreApp {
             String::new()
         };
         state.source = Some(MediaSource::Local { path: stored, name });
+        // A newly linked recording is what the user wants to hear: only it, as its Audio
+        // row solo would. Replacing a recording's file leaves the rows as they were.
+        if !replacing {
+            state.recording.muted = false;
+            state.recording.soloed = true;
+            state.video_level.muted = true;
+            state.song_muted = false;
+        }
         state.enabled = true;
         self.apply_command(
             Command::SetSongMedia {
@@ -655,6 +664,7 @@ mod tests {
             }),
             videos: vec![VideoLink {
                 video: "aB3_dE5-gH7".to_owned(),
+                title: String::new(),
                 offset_micros: 0,
             }],
             active_video: 0,

@@ -1109,6 +1109,13 @@ impl GuitarScoreApp {
             // fitting height makes egui take the new default. The mixer view has its own,
             // taller default and its own remembered height.
             let tracks = self.document().map_or(1, |d| d.song().track_count());
+            let media_rows = self
+                .document()
+                .and_then(|d| media::MediaState::of_song(d.song()))
+                .as_ref()
+                .map_or(0, |media| grid::media_row_count(Some(media)));
+            let rows_total = tracks.saturating_add(media_rows);
+            let fit_rows = tracks.min(grid::OPEN_ROWS).saturating_add(media_rows);
             let mixer = self.view.grid_mixer;
             let (fit, min, max, chosen, id) = if mixer {
                 let chosen = self.panel_sizes.mixer;
@@ -1124,17 +1131,17 @@ impl GuitarScoreApp {
                     id,
                 )
             } else {
-                let fit = grid::opening_height(tracks);
+                let fit = grid::opening_height(tracks, media_rows);
                 let chosen =
                     chosen_grid_height(self.panel_sizes.grid, self.panel_sizes.grid_tracks, tracks);
                 let id = match chosen {
                     Some(_) => "track_grid_chosen".to_owned(),
-                    None => format!("track_grid_fit_{}", tracks.min(grid::OPEN_ROWS)),
+                    None => format!("track_grid_fit_{fit_rows}"),
                 };
                 (
                     fit,
                     grid::height_for(0),
-                    grid::height_for(tracks),
+                    grid::height_for(rows_total),
                     chosen,
                     id,
                 )
@@ -1143,7 +1150,7 @@ impl GuitarScoreApp {
             let fit_id = if mixer {
                 "mixer_fit".to_owned()
             } else {
-                format!("track_grid_fit_{}", tracks.min(grid::OPEN_ROWS))
+                format!("track_grid_fit_{fit_rows}")
             };
             let reset = panel_border_double_clicked(ui, &id);
             if reset {
@@ -1946,5 +1953,10 @@ mod tests {
         // A height without a count is an old setting: do not trust it.
         assert_eq!(chosen_grid_height(Some(420.0), None, 1), None);
         assert_eq!(chosen_grid_height(None, Some(6), 6), None);
+        // The Audio and Video rows add to the fitting height (and the draggable maximum)
+        // but do not change which track count a dragged height belongs to.
+        assert_eq!(grid::opening_height(1, 2), grid::height_for(3));
+        assert_eq!(grid::opening_height(8, 2), grid::height_for(10));
+        assert_eq!(chosen_grid_height(Some(420.0), Some(1), 1), Some(420.0));
     }
 }

@@ -296,6 +296,7 @@ fn media_header(
         pos2(icon.right() + 4.0, rect.top()),
         pos2(controls.left(), rect.bottom()),
     );
+    // The video row names only the kind; its title has room in the matrix row.
     painter.with_clip_rect(name_rect).text(
         pos2(name_rect.left(), rect.center().y),
         Align2::LEFT_CENTER,
@@ -307,28 +308,54 @@ fn media_header(
             visuals.weak_text_color()
         },
     );
-    // A click anywhere on the row only hovers: media rows are not the song's tracks.
+    // A click anywhere on the row only hovers: media rows are not the song's tracks. A
+    // double click on the Video row opens its link dialogue.
+    let video = (kind == MediaKind::Video)
+        .then(|| media.active_video())
+        .flatten();
+    let name = kind.label();
     let row = ui.interact(
         rect,
         ui.scope_id().with(("media_row", kind.label())),
-        Sense::hover(),
+        Sense::click(),
     );
     ui.ctx().accesskit_node_builder(row.id, |node| {
-        node.set_label(format!("{} row", kind.label()));
+        node.set_label(format!("{} row: {name}", kind.label()));
         node.set_role(egui::Role::Group);
     });
+    if kind == MediaKind::Video && row.double_clicked() {
+        actions.push(GridAction::EditVideoLink);
+    }
     row.on_hover_text(match kind {
-        MediaKind::Audio => "The recording (not a song track)",
-        MediaKind::Video => "The video (not a song track)",
+        MediaKind::Audio => "The recording (not a song track)".to_owned(),
+        MediaKind::Video => video.map_or_else(
+            || "No video is linked".to_owned(),
+            |video| {
+                let id = &video.video;
+                if video.title.trim().is_empty() {
+                    format!("YouTube video {id} (double-click: link a video…)")
+                } else {
+                    format!(
+                        "{} — youtu.be/{id} (double-click: link a video…)",
+                        video.title.trim()
+                    )
+                }
+            },
+        ),
     });
-    // Mute and solo, in the same columns as the tracks' own buttons.
+    // Mute and solo, in the same columns as the tracks' own buttons. While the audio is
+    // switched off (the strip's power), the rows show their state but cannot change it.
+    let can = media.enabled;
     let mute = ui
-        .put(mixer::mute_rect(rect), style::mute_button(level.muted))
+        .add_enabled_ui(can, |ui| {
+            ui.put(mixer::mute_rect(rect), style::mute_button(level.muted))
+        })
+        .inner
         .on_hover_text(format!("Mute the {}", kind.label().to_lowercase()));
     ui.ctx().accesskit_node_builder(mute.id, |node| {
         node.set_label(format!("Mute {}", kind.label()));
     });
-    if mute.clicked() {
+    if can && mute.clicked() {
         let mut next = media.clone();
         level_mut(&mut next, kind).muted = !level.muted;
         actions.push(GridAction::SetMedia {
@@ -337,15 +364,18 @@ fn media_header(
         });
     }
     let solo = ui
-        .put(mixer::solo_rect(rect), style::solo_button(level.soloed))
+        .add_enabled_ui(can, |ui| {
+            ui.put(mixer::solo_rect(rect), style::solo_button(level.soloed))
+        })
+        .inner
         .on_hover_text(format!(
-            "Solo the {} (alone among the media sources)",
+            "Solo the {}: only it is heard (the score is silent)",
             kind.label().to_lowercase()
         ));
     ui.ctx().accesskit_node_builder(solo.id, |node| {
         node.set_label(format!("Solo {}", kind.label()));
     });
-    if solo.clicked() {
+    if can && solo.clicked() {
         let mut next = media.clone();
         level_mut(&mut next, kind).soloed = !level.soloed;
         actions.push(GridAction::SetMedia {
@@ -355,10 +385,14 @@ fn media_header(
     }
     // Volume, and the decibel field beside it.
     let mut volume = level_to_value(level.volume);
-    let slider = ui.put(
-        mixer::volume_rect(rect),
-        mixer::volume_slider(&mut volume, 0..=127),
-    );
+    let slider = ui
+        .add_enabled_ui(can, |ui| {
+            ui.put(
+                mixer::volume_rect(rect),
+                mixer::volume_slider(&mut volume, 0..=127),
+            )
+        })
+        .inner;
     ui.ctx().accesskit_node_builder(slider.id, |node| {
         node.set_label(format!("{} volume", kind.label()));
     });
@@ -370,7 +404,7 @@ fn media_header(
     if slider.drag_started() || slider.drag_stopped() {
         actions.push(GridAction::BreakMerge);
     }
-    if slider.changed() && volume != level_to_value(level.volume) {
+    if can && slider.changed() && volume != level_to_value(level.volume) {
         let mut next = media.clone();
         level_mut(&mut next, kind).volume = f32::from(volume) / 127.0;
         actions.push(GridAction::SetMedia {
@@ -378,33 +412,42 @@ fn media_header(
             merge: slider.dragged() && !slider.drag_started() && !slider.clicked(),
         });
     }
-    mixer::db_field(
-        ui,
-        mixer::db_rect(rect),
-        &mut mixer_state.editing_db,
-        kind.id(),
-        volume,
-        mixer::TRACK_UNITY,
-        slider.dragged(),
-        &format!("{} volume", kind.label()),
-        |volume| {
-            let mut next = media.clone();
-            level_mut(&mut next, kind).volume = f32::from(volume) / 127.0;
-            actions.push(GridAction::SetMedia {
-                state: next.to_json(),
-                merge: false,
-            });
-        },
-    );
+    ui.add_enabled_ui(can, |ui| {
+        mixer::db_field(
+            ui,
+            mixer::db_rect(rect),
+            &mut mixer_state.editing_db,
+            kind.id(),
+            volume,
+            mixer::TRACK_UNITY,
+            slider.dragged(),
+            &format!("{} volume", kind.label()),
+            |volume| {
+                let mut next = media.clone();
+                level_mut(&mut next, kind).volume = f32::from(volume) / 127.0;
+                actions.push(GridAction::SetMedia {
+                    state: next.to_json(),
+                    merge: false,
+                });
+            },
+        );
+    });
     mixer::paint_activity(
         ui,
         mixer::activity_rect(rect),
-        if audible {
+        if audible && can {
             f32::from(level_to_value(level.volume)) / 127.0
         } else {
             0.0
         },
     );
+    if !can {
+        ui.painter().rect_filled(
+            mixer::controls_rect(rect),
+            3.0,
+            Color32::from_black_alpha(110),
+        );
+    }
 }
 
 /// A media level's volume as a fader value (0 to 127).
@@ -551,14 +594,23 @@ fn track_header(
         actions.push(GridAction::ToggleShown { track: index });
     }
 
-    // Mute and solo, on the right of the name: red and amber, filled while engaged.
+    // Mute and solo, on the right of the name: red and amber, filled while engaged. While
+    // the score is silent (a media row is soloed, or the score's own mute is on), they are
+    // greyed: they cannot change what is heard.
     let mute = mixer::mute_rect(rect);
     let solo = mixer::solo_rect(rect);
-    if ui
-        .put(mute, style::mute_button(row.muted))
-        .on_hover_text("Mute this track")
-        .clicked()
-    {
+    let mute_response = ui
+        .add_enabled_ui(view.song_heard, |ui| {
+            ui.put(mute, style::mute_button(row.muted))
+        })
+        .inner;
+    let mute_tip = if view.song_heard {
+        "Mute this track".to_owned()
+    } else {
+        "Mute this track\nThe score is silent (a media source is soloed, or the score is muted)"
+            .to_owned()
+    };
+    if mute_response.on_hover_text(mute_tip).clicked() {
         actions.push(GridAction::Command {
             command: Command::SetTrackMute {
                 track: TrackIndex::new(index),
@@ -567,11 +619,18 @@ fn track_header(
             merge: false,
         });
     }
-    if ui
-        .put(solo, style::solo_button(row.soloed))
-        .on_hover_text("Solo this track")
-        .clicked()
-    {
+    let solo_response = ui
+        .add_enabled_ui(view.song_heard, |ui| {
+            ui.put(solo, style::solo_button(row.soloed))
+        })
+        .inner;
+    let solo_tip = if view.song_heard {
+        "Solo this track".to_owned()
+    } else {
+        "Solo this track\nThe score is silent (a media source is soloed, or the score is muted)"
+            .to_owned()
+    };
+    if solo_response.on_hover_text(solo_tip).clicked() {
         actions.push(GridAction::Command {
             command: Command::SetTrackSolo {
                 track: TrackIndex::new(index),
@@ -593,7 +652,11 @@ fn track_header(
     if reset_now {
         mixer_state.reset_volume = None;
     }
-    let volume_response = ui.put(volume_rect, mixer::volume_slider(&mut volume, 0..=127));
+    let volume_response = ui
+        .add_enabled_ui(view.song_heard, |ui| {
+            ui.put(volume_rect, mixer::volume_slider(&mut volume, 0..=127))
+        })
+        .inner;
     if reset_now {
         volume = mixer::TRACK_UNITY;
     }
@@ -608,13 +671,14 @@ fn track_header(
     }
     // A double click resets the fader to 0 dB, like the master's. A slider reports its
     // press as a drag, not as a click, so the presses inside its slot are counted here.
-    let pressed = ui.input(|input| {
-        input.pointer.button_pressed(egui::PointerButton::Primary)
-            && input
-                .pointer
-                .interact_pos()
-                .is_some_and(|pos| volume_rect.contains(pos))
-    });
+    let pressed = view.song_heard
+        && ui.input(|input| {
+            input.pointer.button_pressed(egui::PointerButton::Primary)
+                && input
+                    .pointer
+                    .interact_pos()
+                    .is_some_and(|pos| volume_rect.contains(pos))
+        });
     let now = ui.input(|input| input.time);
     let double = pressed
         && mixer_state
@@ -641,27 +705,33 @@ fn track_header(
         });
     }
     // The gain in text is a field too: click it to type a level, as in the mixer.
-    mixer::db_field(
-        ui,
-        mixer::db_rect(rect),
-        &mut mixer_state.editing_db,
-        index,
-        volume,
-        mixer::TRACK_UNITY,
-        volume_response.dragged(),
-        "Volume",
-        |volume| {
-            actions.push(GridAction::Command {
-                command: Command::SetTrackVolume {
-                    track: TrackIndex::new(index),
-                    volume,
-                },
-                merge: false,
-            });
-        },
-    );
+    ui.add_enabled_ui(view.song_heard, |ui| {
+        mixer::db_field(
+            ui,
+            mixer::db_rect(rect),
+            &mut mixer_state.editing_db,
+            index,
+            volume,
+            mixer::TRACK_UNITY,
+            volume_response.dragged(),
+            "Volume",
+            |volume| {
+                actions.push(GridAction::Command {
+                    command: Command::SetTrackVolume {
+                        track: TrackIndex::new(index),
+                        volume,
+                    },
+                    merge: false,
+                });
+            },
+        );
+    });
     let pan_rect = mixer::pan_rect(rect);
-    let knob = mixer::pan_knob(ui, pan_rect, pan_value, index, "Pan");
+    let knob = ui
+        .add_enabled_ui(view.song_heard, |ui| {
+            mixer::pan_knob(ui, pan_rect, pan_value, index, "Pan")
+        })
+        .inner;
     if knob.boundary {
         actions.push(GridAction::BreakMerge);
     }
@@ -685,6 +755,15 @@ fn track_header(
         node.set_label(format!("Output activity {}", row.name));
     });
     activity.on_hover_text("Output activity (estimated from recent notes)");
+    // The score's tracks are silent (a media row is soloed, or the score is muted): dim the
+    // track controls so it is clear they cannot change what is heard.
+    if !view.song_heard {
+        ui.painter().rect_filled(
+            mixer::controls_rect(rect),
+            3.0,
+            Color32::from_black_alpha(110),
+        );
+    }
 
     response.clone().on_hover_text(format!(
         "{} — {}\nDouble-click the name to rename",

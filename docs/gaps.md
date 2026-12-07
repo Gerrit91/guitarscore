@@ -82,11 +82,16 @@ in AGENTS.md section 9.
   cross (hand points are never moved, and a crossing pin is refused); a recording's path
   can be stored relative to the song; a manual Sync Automatically is quiet (only the first
   automatic sync after linking tells); and disabling the audio dims the waveform and leaves
-  it visible instead of hiding it. The Audio and Video rows now sit between the song's tracks
-  and Master, each with mute, solo, volume and a mixer strip; the recording's waveform moved
-  to the Audio row and Master controls only the song; the recording and video can sound
-  together (Auto still prefers the video so the same take does not double). A song can list
-  several YouTube links, each with its own offset, and a share link carries them all. A window
+  it visible instead of hiding it. The Audio and Video rows sit between the song's tracks
+  and Master and are the playback controls: mute, solo (only that source; the score is
+  silent), volume and a mixer strip. The strip's disc/camera/notes toggles mirror them. The
+  recording's waveform moved to the Audio row and Master controls only the song; a newly
+  linked recording or video is heard alone so the same take does not double, and the others
+  are one click away. The panel's opening height and maximum include the media rows, while a
+  dragged height stays with its track count. A song can list
+  several YouTube links, each with its own offset and (once the player reports it) title, and
+  a share link carries them all. The Video row's matrix row shows the title and offset; a
+  double click opens the link dialogue. A window
   over the video parks its picture instead of unloading it, so the video keeps playing and
   resumes without a stutter (2026-12-07). Desktop video
   on Linux is built: the GTK 4 +
