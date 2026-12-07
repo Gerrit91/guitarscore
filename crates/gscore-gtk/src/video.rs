@@ -4,6 +4,9 @@
 //! draws egui. The app asks for it through [`gscore_app::VideoPlayer`]: it is moved and
 //! sized to the Video window's picture every frame, and its report (ready, state, time,
 //! duration, error, rate) is polled on a GLib timeout only while the picture is shown.
+//! While the picture steps aside (a window or a tooltip covers it, or the window was
+//! closed) the page stays loaded and playing: the view is parked past the window's left
+//! edge, invisible but mapped, because WebKit pauses a web view that is not visible.
 //!
 //! The page is YouTube's official embedded player (the IFrame Player API), loaded from
 //! `http://localhost/` because YouTube refuses embeds without an origin. Nothing is
@@ -152,10 +155,11 @@ impl VideoPlayer for WebKitVideo {
         self.stop_poll();
         let focused = {
             let mut inner = self.inner.borrow_mut();
-            inner.placed = None;
-            let focused = inner.view.has_focus();
-            inner.view.set_visible(false);
-            focused
+            // The page is kept loaded and playing: WebKit treats a web view that is not
+            // visible as a hidden page, and YouTube then pauses its sound. The view stays
+            // mapped but is moved past the window's left edge, where it cannot be seen.
+            park(&mut inner);
+            inner.view.has_focus()
         };
         if focused {
             // Closing or hiding the video gives the score (and its shortcuts) the keyboard.
@@ -225,7 +229,11 @@ impl WebKitVideo {
     /// Places the view where the Video window's picture is: `rect` in egui points, with
     /// egui's `zoom` turning them into GTK's logical pixels.
     fn place(&mut self, rect: egui::Rect, zoom: f32) {
-        let placement = placement(rect, zoom);
+        self.place_at(placement(rect, zoom));
+    }
+
+    /// Places the view at `placement`, showing it.
+    fn place_at(&mut self, placement: Placement) {
         let mut inner = self.inner.borrow_mut();
         inner.view.set_visible(true);
         if inner.placed == Some(placement) {
@@ -326,6 +334,37 @@ fn placement(rect: egui::Rect, zoom: f32) -> Placement {
     }
 }
 
+/// Moves the view out of sight without unmapping it: the page stays visible to WebKit (and
+/// its sound keeps playing) while nothing of it can be seen. A view that is hidden with
+/// `set_visible(false)` is a hidden page, and YouTube then pauses the video.
+fn park(inner: &mut Inner) {
+    let placement = parked(inner.placed);
+    if inner.placed == Some(placement) {
+        return;
+    }
+    inner.placed = Some(placement);
+    // A view that was never shown still needs to be mapped for its page to run.
+    inner.view.set_visible(true);
+    inner
+        .view
+        .set_size_request(placement.width, placement.height);
+    if let Some(parent) = inner.view.parent() {
+        parent.queue_allocate();
+    }
+}
+
+/// Where a parked view goes: fully past the window's left edge, at its last size (so the
+/// page is not laid out again), or 1×1 before it was ever placed.
+fn parked(placed: Option<Placement>) -> Placement {
+    let (width, height) = placed.map_or((1, 1), |place| (place.width.max(1), place.height.max(1)));
+    Placement {
+        x: -(width.saturating_add(8)),
+        y: 0,
+        width,
+        height,
+    }
+}
+
 /// Asks the page for its report and keeps it.
 fn poll(inner: &Rc<RefCell<Inner>>) {
     let view = inner.borrow().view.clone();
@@ -395,5 +434,27 @@ mod tests {
                 height: 1
             }
         );
+    }
+
+    #[test]
+    fn a_parked_view_is_off_the_window_and_keeps_its_size() {
+        let placed = Placement {
+            x: 10,
+            y: 20,
+            width: 480,
+            height: 270,
+        };
+        let parked_place = parked(Some(placed));
+        assert_eq!(parked_place.width, 480);
+        assert_eq!(parked_place.height, 270, "the page is not laid out again");
+        assert!(
+            parked_place.x.saturating_add(480) <= 0,
+            "not fully left of the window: {parked_place:?}"
+        );
+        // Parking again does not move it further.
+        assert_eq!(parked(Some(parked_place)), parked_place);
+        // Before the picture was ever placed there is still somewhere to go.
+        let never = parked(None);
+        assert!(never.x < 0 && never.width >= 1 && never.height >= 1);
     }
 }

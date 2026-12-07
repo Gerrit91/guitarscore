@@ -1153,6 +1153,8 @@ struct FakeState {
     picture: Option<egui::Rect>,
     /// Whether the last call was `show` (true) or `hide` (false).
     shown: bool,
+    /// How often the app took the video away entirely.
+    removed: usize,
 }
 
 impl FakeVideo {
@@ -1168,6 +1170,7 @@ impl FakeVideo {
                 calls: Vec::new(),
                 picture: None,
                 shown: false,
+                removed: 0,
             })),
         }
     }
@@ -1188,7 +1191,12 @@ impl VideoPlayer for FakeVideo {
         self.state.lock().unwrap().shown = false;
     }
 
-    fn remove(&mut self) {}
+    fn remove(&mut self) {
+        let mut state = self.state.lock().unwrap();
+        state.removed += 1;
+        state.shown = false;
+        state.picture = None;
+    }
 
     fn seek(&mut self, micros: i64) {
         let mut state = self.state.lock().unwrap();
@@ -2223,6 +2231,90 @@ fn the_sync_marker_dialogue_defaults_to_the_audio_cursor_when_decoupled() {
     harness.run_steps(4);
     let micros = hand_point(&harness, 0).expect("bar 1 is pinned");
     assert!((micros - 3_200_000).abs() < 80_000, "bar 1 at {micros} µs");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Opening a window over the video must not interrupt it (B6): a window that does not
+/// cover the picture leaves it alone, and one that does makes only the picture step aside.
+/// The page stays loaded and playing (no `remove`, no `seek`), so its sound has no gap.
+#[test]
+fn a_window_over_the_video_does_not_interrupt_it() {
+    let (mut harness, dir) = linked(false);
+    let fake = FakeVideo::new(5_000_000);
+    let fake_state = fake.state.clone();
+    harness.state_mut().set_video_player(Some(Box::new(fake)));
+    link_video(&mut harness);
+    if harness.query_by_label("Close Notifications").is_some() {
+        harness.get_by_label("Close Notifications").click();
+        harness.run_steps(2);
+    }
+    {
+        let mut state = fake_state.lock().unwrap();
+        state.status.state = "playing".to_owned();
+        state.calls.clear();
+    }
+    let removed_before = fake_state.lock().unwrap().removed;
+    let position = harness.state().playback().position();
+
+    // The notifications hang at the window's top right; the video is docked at its bottom
+    // right, so the list does not cover the picture and nothing steps aside.
+    harness.state_mut().set_notice("A message");
+    harness.run_steps(4);
+    assert!(harness.state().messages_open());
+    assert!(
+        fake_state.lock().unwrap().shown,
+        "the notifications hid a docked video they do not cover"
+    );
+    harness.get_by_label("Close Notifications").click();
+    harness.run_steps(3);
+
+    // Floated and moved under the list, the picture is covered: it steps aside while the
+    // page keeps playing and is neither seeked nor removed.
+    harness.get_by_label("Float the video").click();
+    harness.run_steps(3);
+    let window = harness
+        .get_by_role_and_label(egui::accesskit::Role::Window, "Video")
+        .rect();
+    drag(
+        &mut harness,
+        egui::pos2(window.center().x, window.top() + 12.0),
+        egui::pos2(window.center().x, 140.0),
+    );
+    harness.run_steps(3);
+    harness.state_mut().set_notice("Another message");
+    harness.run_steps(4);
+    assert!(harness.state().messages_open());
+    assert!(
+        !fake_state.lock().unwrap().shown,
+        "the picture did not step aside under the notifications: {:?}",
+        harness.state().video_picture()
+    );
+    // Closing the list brings the picture back, still without a seek: it never stopped.
+    harness.get_by_label("Close Notifications").click();
+    harness.run_steps(4);
+    assert!(
+        fake_state.lock().unwrap().shown,
+        "the picture did not come back after the notifications closed"
+    );
+    let state = fake_state.lock().unwrap();
+    assert!(
+        !state.calls.iter().any(|call| call.starts_with("seek:")),
+        "a dialog seeked the video: {:?}",
+        state.calls
+    );
+    assert!(
+        !state.calls.iter().any(|call| call.starts_with("pause")),
+        "a dialog paused the video: {:?}",
+        state.calls
+    );
+    assert_eq!(state.status.state, "playing", "the video stopped playing");
+    assert_eq!(state.removed, removed_before, "the page was unloaded");
+    drop(state);
+    assert_eq!(
+        harness.state().playback().position(),
+        position,
+        "the score moved"
+    );
     let _ = std::fs::remove_dir_all(dir);
 }
 

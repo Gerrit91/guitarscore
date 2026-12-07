@@ -11,6 +11,10 @@
 //! host is GTK 4 + WebKitGTK 6.0 (`docs/plan-gtk-video.md`). When the system web view
 //! cannot be created (Windows without the WebView2 Runtime), no player is installed and
 //! the Video window says so; the recording or the song's tracks keep playing.
+//!
+//! While the picture steps aside (a window or a tooltip covers it, or the window was
+//! closed) the page stays loaded and playing: the view is parked past the window's left
+//! edge instead of being hidden, because WebView2 and WKWebView pause a hidden page.
 
 #![cfg(any(target_os = "windows", target_os = "macos"))]
 
@@ -25,7 +29,7 @@ use egui::Rect;
 use raw_window_handle::HasWindowHandle;
 
 use super::video_page::{parse_report, valid_video_id, youtube_page};
-use super::video_placement::{Placement, physical};
+use super::video_placement::{Placement, parked, physical};
 use super::video_player::{VideoPlayer, VideoStatus};
 
 /// The page's own address. It is served by the custom protocol below, which gives the page
@@ -122,7 +126,11 @@ impl WebViewVideo {
 
     /// Places the view at the Video window's picture, in physical pixels.
     fn place(&mut self, rect: Rect) {
-        let placement = physical(rect, self.pixels_per_point);
+        self.place_at(physical(rect, self.pixels_per_point));
+    }
+
+    /// Places the view at `placement`.
+    fn place_at(&mut self, placement: Placement) {
         if self.placed == Some(placement) {
             return;
         }
@@ -134,6 +142,12 @@ impl WebViewVideo {
             log::debug!("video: cannot place the web view: {error}");
         }
         self.placed = Some(placement);
+    }
+
+    /// Moves the view past the window's left edge, at its last size, without hiding it:
+    /// a hidden system web view is a hidden page, and YouTube then pauses its sound.
+    fn park(&mut self) {
+        self.place_at(video_placement::parked(self.placed));
     }
 
     /// Runs a page command; a failure is not a video error (the page may still be loading,
@@ -203,11 +217,10 @@ impl VideoPlayer for WebViewVideo {
             return;
         }
         self.visible = false;
-        self.placed = None;
+        // The page is kept loaded and playing (a hidden web view pauses its sound); only
+        // the picture goes out of the window.
+        self.park();
         self.evaluate("if (typeof guitarscore === 'object') guitarscore.poll(false);");
-        if let Err(error) = self.web.set_visible(false) {
-            log::debug!("video: cannot hide the web view: {error}");
-        }
     }
 
     fn remove(&mut self) {
@@ -219,6 +232,10 @@ impl VideoPlayer for WebViewVideo {
             // Unloads the page, so its sound cannot linger after the link is removed.
             if let Err(error) = self.web.load_url("about:blank") {
                 log::debug!("video: cannot unload the web view: {error}");
+            }
+            // Nothing is left to keep running; release the parked view now.
+            if let Err(error) = self.web.set_visible(false) {
+                log::debug!("video: cannot hide the web view: {error}");
             }
         }
     }
