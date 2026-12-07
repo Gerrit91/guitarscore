@@ -194,8 +194,14 @@ impl GuitarScoreApp {
         // The practice view fits the score to a phone's screen: less paper around it, and
         // fret numbers a little bigger and bold.
         let practice = self.practice.shown;
+        let score_view = self.view.score_view;
+        // Space around the score: the desk around the paper in the page views. The vertical
+        // screen view has no paper, so every visible point is score (the layout keeps a
+        // small margin of its own).
         let page_margin = if practice {
             PRACTICE_PAGE_MARGIN
+        } else if score_view == ScoreView::ScreenVertical {
+            0.0
         } else {
             PAGE_MARGIN
         };
@@ -228,7 +234,6 @@ impl GuitarScoreApp {
             .options
             .clone()
             .with_page_setup(&document.song().page_setup());
-        let score_view = self.view.score_view;
         let zoom = self.view.zoom();
         let options = if score_view.on_pages() {
             options.on_pages()

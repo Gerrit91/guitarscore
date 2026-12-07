@@ -1637,6 +1637,69 @@ fn the_view_menu_switches_between_the_five_score_views() {
 }
 
 #[test]
+fn the_screen_view_uses_the_whole_window_and_shows_more_bars_when_it_is_wide() {
+    // One staff space is six points on screen at zoom 100 %.
+    const POINTS_PER_SPACE: f32 = 6.0;
+    let measures_per_line = |harness: &Harness<'static, GuitarScoreApp>| {
+        let document = harness.state().document().expect("a document");
+        let layout = document.shown_layout().expect("a layout");
+        let mut per = std::collections::BTreeMap::new();
+        for place in &layout.places.measures {
+            *per.entry(place.system).or_insert(0_usize) += 1;
+        }
+        per.into_values().collect::<Vec<_>>()
+    };
+    let line_points = |harness: &Harness<'static, GuitarScoreApp>| {
+        let document = harness.state().document().expect("a document");
+        let layout = document.shown_layout().expect("a layout");
+        layout.pages.first().map_or(0.0, |page| page.width) * POINTS_PER_SPACE
+    };
+    // A window wide enough for a real desktop: the score area is wider than A4.
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1920.0, 1080.0))
+        .with_max_steps(64)
+        .build_eframe(|cc| GuitarScoreApp::new(&cc.egui_ctx, Some(testdata("basic/staff.gp5"))));
+    settle(&mut harness);
+    let page = measures_per_line(&harness);
+    let page_bars = page.iter().copied().max().unwrap_or(0);
+    assert_eq!(page_bars, 6, "the file's A4 line");
+
+    harness.state_mut().view_mut().score_view = gscore_app::ScoreView::ScreenVertical;
+    harness.run_steps(3);
+    let screen = measures_per_line(&harness);
+    let screen_bars = screen.iter().copied().max().unwrap_or(0);
+    assert!(
+        screen_bars > page_bars,
+        "a wide screen fits more bars: {screen:?} against the page's {page:?}"
+    );
+    // No desk around it: the line is as wide as the visible score, so no point of the
+    // window is left unused (the page view keeps its paper margins).
+    let surface = harness.get_by_label("Score page").rect();
+    let line = line_points(&harness);
+    assert!(
+        (line - surface.width()).abs() < 2.0,
+        "the line ({line}) fills the visible width ({})",
+        surface.width()
+    );
+
+    // A laptop-sized window is about as wide as A4 at this scale, so the count stays the
+    // same or lower (and the view never scrolls sideways).
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1366.0, 768.0))
+        .with_max_steps(64)
+        .build_eframe(|cc| GuitarScoreApp::new(&cc.egui_ctx, Some(testdata("basic/staff.gp5"))));
+    settle(&mut harness);
+    harness.state_mut().view_mut().score_view = gscore_app::ScoreView::ScreenVertical;
+    harness.run_steps(3);
+    let surface = harness.get_by_label("Score page").rect();
+    let line = line_points(&harness);
+    assert!(
+        line <= surface.width() + 2.0,
+        "nothing to scroll sideways: the line ({line}) fits {surface:?}"
+    );
+}
+
+#[test]
 fn staff_tiles_open_dialogs_for_repeats_barlines_and_breaks() {
     let mut harness = app_with(&testdata("basic/ornaments.gp"));
     let measure = MeasureIndex::new(1);
