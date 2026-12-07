@@ -122,10 +122,12 @@ globalThis.guitarscoreVideo = {
       host.innerHTML = '<div id="guitarscore-video-player"></div>';
     }
   },
-  // What the player does: [ready, state, time (s), duration (s), error or "", speed]. The
-  // speed is the one it plays at: YouTube rounds one it does not offer.
+  // What the player does: [ready, state, time (s), duration (s), error or "", speed,
+  // title]. The speed is the one it plays at: YouTube rounds one it does not offer.
   status() {
-    if (!ready || !player?.getPlayerState) return [false, "loading", 0, 0, error ?? "", 1];
+    if (!ready || !player?.getPlayerState) return [false, "loading", 0, 0, error ?? "", 1, ""];
+    let title = "";
+    try { title = player.getVideoData()?.title ?? ""; } catch (e) {}
     return [
       true,
       STATE[player.getPlayerState()] ?? "unknown",
@@ -133,6 +135,7 @@ globalThis.guitarscoreVideo = {
       player.getDuration() || 0,
       error ?? "",
       player.getPlaybackRate() || 1,
+      title,
     ];
   },
   play() {
