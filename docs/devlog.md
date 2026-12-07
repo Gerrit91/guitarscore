@@ -10435,3 +10435,12 @@ still finds it; `test_media_strip` 14 passed with the changed snapshot awaiting 
   update-question snapshots regenerated and looked at (two buttons gained their keys);
   `test_app` 126, `test_editing` 61, `test_track_panel` 52, `test_song_grid` 9,
   `test_media_strip` 53, `gscore-edit` all, clippy clean.
+
+## 2026-12-08 — Rule: shortcuts shown in the UI come from the keymap
+
+- Added to `AGENTS.md` (section 5, decision 7, and the definition of done) and `CLAUDE.md`:
+  every place that shows a key — menus, tab and empty-strip menus, tooltips, dialogs, the
+  empty workspace, in-app help — looks it up from the keymap when it is drawn, never as typed
+  text, so a user's override shows at once. Menus use `action_button`/`menu_shortcut`,
+  tooltips `key_hint`; only the interface zoom (read by the app itself) is fixed text, with a
+  comment. `docs/usage.md` lists the defaults and is documentation.
