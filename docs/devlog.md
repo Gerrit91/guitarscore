@@ -10321,3 +10321,17 @@ still finds it; `test_media_strip` 14 passed with the changed snapshot awaiting 
   drawn in recording order too; a repeated section shows its first-pass bar numbers and then
   the same bars with `(2×)`, `(3×)`.
 - Tests: media unit test for the repeat order; `test_media_strip` 53; app clippy clean.
+
+## 2026-12-07 — The app's own close button and Quit ask about unsaved changes
+
+- Closing with the title bar's X (the only one visible on Linux: the GTK window is
+  undecorated) or with Quit ended the app without the unsaved-changes question. Both sent
+  `ViewportCommand::Close`, and the GTK host takes that as the app's answer after the
+  question (`allow_close`) and destroys the window at once; only the window manager's own
+  close request went through the guard. The guard is now `request_close`, reached by the
+  window manager's request (`handle_close_request`) and by the close button, the File menu
+  and Ctrl+Q alike; `ViewportCommand::Close` is sent only by `close_window`, after the
+  questions. The work was in the journal, but the question the user expects was missing.
+- Tests: `the_apps_own_quit_and_close_ask_before_closing` (a dirty tab asks and the window
+  stays; a clean app closes at once); `a_close_with_unsaved_changes_is_held_and_shows_the_window`;
+  app lib tests 461, clippy clean.
