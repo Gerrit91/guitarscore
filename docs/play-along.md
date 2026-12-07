@@ -50,12 +50,15 @@ makes a share link useful without the recording file: the link carries the YouTu
 the sync points, so its recipient can play the video's audio in time without owning the audio
 the points were made against.
 
-A recording linked from a file of its own is never copied into the song: Save keeps its
-link (path and name) in the notes block, no audio (decided 2026-12-04; a recording is not
-the user's to pass on). Opened where the file is missing (another computer), the song tells
-so in a notification and the strip says File not found with the saved path; a click anywhere
-on the strip (or Find the File…) opens the recording picker, and the sync points stay. A
-local source stores its path/name, never its audio bytes in the JSON. Opening a song that
+A recording linked from a file of its own is never copied into the song: Save keeps its link
+(path and name) in the notes block, no audio (decided 2026-12-04; a recording is not
+the user's to pass on). The link can be stored **relative to the song file** (the default
+when the audio lies under the song's folder or beside it), so a folder of tabs and takes can
+move together or be shared; on open the song's folder is tried first, then the saved
+absolute path. A missing recording on another computer is reported in a notification and
+the strip says File not found with the saved path; a click anywhere on the strip (or Find
+the File…) opens the recording picker, and the sync points stay. A local source stores its
+path/name, never its audio bytes in the JSON. Opening a song that
 carries a YouTube video link offers it in the notifications with a Show button (play along is
 turned on then if it was off). A share link (<File › Export › Share Link…>)
 drops the recording, keeps the video, its offset and the sync points in the notes block, and
@@ -89,66 +92,84 @@ The strip starts hidden; the waveform icon in the grid header (or View › Sync 
 and the state is kept in the settings across restarts. While the open song links a recording,
 the strip above the song grid shows it. At the left are Enable (power: the song follows the
 recording's time), the trash that unlinks the recording and its sync points after asking, the
-speaker (which shows or hides the level knob), three source toggles, and the video's link and
-show controls. The toggles share one rounded background and are a CD for the recording, a
+speaker (which shows or hides the level knob), three source toggles, and the button that links
+a YouTube video. The toggles share one rounded background and are a CD for the recording, a
 film camera for the video and beamed notes for the song's own tracks: the recording and the
 video replace each other, the song adds to either (or plays alone), and clicking the only
 heard source leaves nothing heard. The sync tools (Coupled, Add sync point, Sync
 Automatically, Steady tempo, Clear Sync Points) sit centered in the row, with the time and
 the waveform's zoom at the right. The strip is about the recording only; the video's own
-controls live in its pane (below). Every control stays in place; one whose media or
-state is missing is greyed out with the reason in its tooltip. Show the whole recording (the
-long-timeline icon) appears when the song is only part of a long take: on shows all of it,
-off only the song's part; when the song already fills the recording it is greyed. The
-recording's full path (elided, with the full path in the tooltip) is at the waveform's
-bottom-left in light grey over a translucent dark backing, and it hides while the pointer is
-on the waveform so the waveform stays free; the bar numbers under it are skipped, and a strip
-too narrow for both leaves the name out. The bar
-numbers have the same backing so they read over the waveform. The volume knob and mute open
-directly under the speaker. The strip resizes like the grid, with the same border and
-separator. Below the controls the waveform, with two seconds before the recording's start (a
-pickup's rests are not recorded, so bar 1 may start before it), every played bar's start as a
-faint line (each pass of a repeated bar its own), the sync points as flags and the playhead.
-The grid's Master row draws each bar's first pass of the recording in its column, with the
-sync points and the position; the repeat signs and endings are drawn in the measure ruler. A
-video without a recording (a share link) has no strip: its window still opens, and its own
-small row chooses whether the video or the song is heard and sets the volume.
+controls live in its pane (below), and its show/hide eye is in the grid header beside the
+sync strip's icon. Every control stays in place; one whose media or state is missing is
+greyed out with the reason in its tooltip. Show the whole recording (the long-timeline icon)
+appears when the song is only part of a long take: on shows all of it, off only the song's
+part; when the song already fills the recording it is greyed. The recording's full path
+(elided, with the full path in the tooltip) is at the waveform's bottom-left in light grey
+over a translucent dark backing, and it hides while the pointer is on the waveform so the
+waveform stays free; the bar numbers under it are skipped, and a strip too narrow for both
+leaves the name out. The bar numbers have the same backing so they read over the waveform.
+The volume knob and mute open directly under the speaker. Disabling the audio with the power
+button keeps the waveform, bar numbers, markers and playhead, dimmed and inert, so what is
+heard and what is not stays visible; only the power, unlink and link controls stay live. The
+strip resizes like the grid, with the same border and separator. Below the controls the
+waveform, with two seconds before the recording's start (a pickup's rests are not recorded,
+so bar 1 may start before it), every played bar's start as a faint line (each pass of a
+repeated bar its own), the sync points as flags and the playhead. The grid's Master row draws
+each bar's first pass of the recording in its column, with the sync points and the position;
+the repeat signs and endings are drawn in the measure ruler. A video without a recording (a
+share link) has no strip: its window still opens, and its own small row chooses whether the
+video or the song is heard and sets the volume.
 
 The Video pane docks at the right of the grid panel, beside the bars and the waveform, so
 it does not float over the score. Drag its left border to make it wider or narrower. It
 shows the picture and one row below it, in the order of the score's transport: back ten
 seconds, previous frame (30 fps), Play/Pause, next frame, forward ten seconds, **Sync Video
 Here**, the current offset, and **Float the video** (the floating window offers **Dock the
-video**). Volume and mute are the strip's speaker (the floating window has its own level
-and mute). While the score is not playing (stopped or paused, both show Play) the video is
-free: search it with YouTube's own controls, the pane's Play/Pause, the frame buttons, the
-arrows or `j`/`l`; the score does not move. When the score plays, the video follows the
-recording plus the one offset. Pausing the score pauses the video once; starting the score
-seeks it to the score's place and plays it; when the song ends, the video stops with it.
-The pane's native picture hides while any of the app's own windows or dialogs is open
-(Settings, a question, the Sound chain), so it never covers them, and returns when the
+video**). Its show/hide eye sits in the grid header, right of the sync strip's icon (greyed
+when no video is linked). Volume and mute are the strip's speaker (the floating window has
+its own level and mute). While the score is not playing (stopped or paused, both show Play)
+the video is free: search it with YouTube's own controls, the pane's Play/Pause, the frame
+buttons, the arrows or `j`/`l`; the score does not move. When the score plays, the video
+follows the recording plus the one offset. Pausing the score pauses the video once; starting
+the score seeks it to the score's place and plays it; when the song ends, the video stops
+with it. The pane's native picture hides while any of the app's own windows or dialogs is
+open (Settings, a question, the Sound chain), so it never covers them, and returns when the
 dialog closes.
 
 **Sync a video by hand.** Audio is synced first. Go to the bar in the score (for example bar
 5) and, while the score is not playing, search the video until that frame shows. Click
-**Sync Video Here**: it computes `offset = video_time - the score's recording time` and leaves
-the video exactly on that frame. Play the score (the main Play or Space) and the video follows
-from there; Stop pauses it. The link dialog also shows and edits the offset. This is the only
-way to place a video: there is no video timeline and no sync point made against a video
-alone. The picture follows the recording, never the other way.
+**Sync Video Here** (in the pane, or the waveform's right-click menu when a video is linked):
+it computes `offset = video_time - the score's recording time` and leaves the video exactly
+on that frame. Play the score (the main Play or Space) and the video follows from there; Stop
+pauses it. The link dialog also shows and edits the offset. This is the only way to place a
+video: there is no video timeline and no sync point made against a video alone. The picture
+follows the recording, never the other way.
 
 Once a recording is decoded and the song has no sync points, the app syncs by itself
 (`gscore_audio::align_recording`: landmarks such as band entries and breaks paired first,
 then chroma and onset matching, each bar settled on the recording's onsets) and pins every
-bar where it is played, as one undo step. Points it placed are marked `auto`; a point dragged,
-pinned or moved by key is placed by hand. Sync Automatically keeps those and corrects only
-around each of them. Steady tempo (a band that played to a click) spaces the bars between
-placed ones by the written tempo.
+bar where it is played, as one undo step. It tells the user only for that first automatic
+sync, when the recording is linked; a later press of Sync Automatically shows its result on
+the strip without a notification. Points it placed are marked `auto`; a point dragged, pinned
+or moved by key is placed by hand. Sync Automatically keeps those and corrects only around
+each of them. Steady tempo (a band that played to a click) spaces the bars between placed
+ones by the written tempo.
+
+**Adding and moving points.** Add sync point (the single-marker icon) works in both modes and
+opens a small dialogue: the bar (the cursor's bar, editable), an optional beat, and the time
+(the playhead; the audio cursor in Sync mode, with a button for it), with a summary and a
+preview of what will move. The waveform's right-click menu opens the same dialogue at the
+clicked time. A new hand point keeps the score in played order: automatic points it would
+cross move out of the way (the first to one neighbour gap past it, the others keeping their
+spacing; earlier points move before it the same way). Hand-set points never move: a pin that
+would cross one is refused, naming the marker to move first.
 
 Corrections, after alphaTab's sync editor:
 
-- Drag a flag: its time in the recording (it stays between its neighbours; held at the
-  view's edge the zoomed waveform scrolls on).
+- Drag a flag, hand-set or automatic: its time in the recording (it stays between its
+  neighbours; held at the view's edge the zoomed waveform scrolls on). A hand-set flag
+  pushes the automatic flags it crosses; it stops at another hand-set flag, which never
+  moves.
 - Click the waveform: playback (stopped: the cursor) goes to that exact place, and the
   marker there is chosen. The strip then has the keyboard until a press elsewhere or Escape.
 - ← / →: the previous or next marker; Shift + ← / →: the previous or next sync point.
@@ -156,17 +177,20 @@ Corrections, after alphaTab's sync editor:
   becomes one. Moves of one marker in a row are one undo step.
 - Enter or a double-click on a marker: make it a sync point where it plays now, or no longer
   one. Delete or Backspace: no longer a sync point.
-- Right-click: pin the cursor's bar at that place, or remove a sync point.
+- Right-click: pin the cursor's bar at that place (the dialogue above), sync the video here
+  when one is linked, or remove a sync point.
 - Ctrl + wheel or the zoom buttons zoom; Fit shows the whole recording.
 
 Every change is a `SetSongMedia` command: it can be undone and is saved with the song.
 
 The markers show who set them: hand-set points are red, automatic ones blue (dimmed when
-they no longer fit the score). Dragging a hand-set marker pushes the automatic markers it
-crosses along by the same amount; it stops rather than cross another hand-set point. The
-marker keys keep an automatic marker between its neighbours (only dragging pushes). After a
-hand-set point changes or is created, Sync Automatically's icon turns yellow: a new automatic
-sync can now realign the automatic markers around the ones placed by hand. Dragging the
+they no longer fit the score). Both kinds drag; a hand-set marker pushes the automatic
+markers it crosses along by the same amount and stops rather than cross another hand-set
+point. No other action moves a hand-set marker: the marker keys keep an automatic marker
+between its neighbours (only dragging pushes), and a new pin that would cross one is
+refused. After a hand-set point changes or is created, Sync Automatically's icon turns
+yellow: a new automatic sync can now realign the automatic markers around the ones placed by
+hand. Dragging the
 strip's top border sets its height (with the resize cursor and no extra line, like the grid
 panel's border; the height is kept in the settings), and its time reads exactly like the
 player's (`MM:SS`, same font and size).
@@ -188,10 +212,10 @@ together; turn it off (**Decoupled**, Sync mode) to search the audio:
   can then be nudged (1 s, Shift 5 s) and played again from there.
 - Click the grid or the score to choose the place in the score; the audio cursor does not
   move.
-- Add Sync Point (the single-marker icon) adds a hand-set point at the audio cursor for the
-  score's current position; right-click the waveform and choose Add Sync Marker Here to use
-  that place instead. Next to it, Sync video here (the video-screen marker) puts the video's
-  current frame at the score's place as one offset.
+- Add Sync Point (the single-marker icon) opens the dialogue above with the audio cursor's
+  time and the score's bar; right-click the waveform to use that place instead. Next to it,
+  Sync video here (the video-screen marker) puts the video's current frame at the score's
+  place as one offset.
 - Turn Coupled back on to return to playback that plays the audio along with the
   score.
 

@@ -10198,3 +10198,54 @@ still finds it; `test_media_strip` 14 passed with the changed snapshot awaiting 
   defaults to the cursor's bar; the empty tab strip's "New" is New Song…; "Link YouTube
   video" stays in the sync strip while only show/hide moves to the grid header; the
   waveform entry is "Sync Video Here".
+
+## 2026-12-07 — First plan batch: recovery, media markers, tabs, updates, browser
+
+- **Recovery and saving.** Closing with the window's X asks about every changed tab; an exit
+  that bypassed the questions keeps the journals and writes a snapshot, so the next start
+  offers the work, and a recovered session is never opened twice (the startup reopen is
+  dropped for its path, or the recovery replaces the already-open tab). The GP7 save
+  message "pan 64 became 105" was a real bug: an inserted/duplicated track kept its
+  neighbour's MIDI port while taking the next channel slot, and a 10th non-drum track could
+  land on channel 9. `place_on_channel` sets both, appended channels skip 9, and
+  `test_track_sound` saves and rereads every field plus 20-track multi-port songs. The save
+  dialogs now separate "Guitar Pro 7 cannot keep these details" from "The saved file would
+  differ" (a defect), and show plain values. `test_recovery` 10, `test_save` 8,
+  `gscore-io` all, `gscore-model` 230, screenshot of both dialogs.
+- **Media sync (A1–A3, A5–A8).** A hand-set marker now drags like an automatic one (a
+  shared place prefers the hand point; autos it crosses move, hand points stop it). Add sync
+  point is a dialogue in both modes: bar (cursor's, editable), beat, time (playhead or audio
+  cursor), summary and push preview; the waveform menu opens it at the click. A new pin
+  walks played order: crossed automatic points move to one gap past it and keep their
+  spacing, hand points never move, and a crossing pin is refused naming the marker. A
+  recording's path can be stored relative to the song (song folder first, absolute
+  fallback). Only the first automatic sync after linking notifies; a manual one is quiet.
+  The video's show/hide eye moved to the grid header; "Sync Video Here" joined the waveform
+  menu. With audio off the waveform, bars, markers and playhead stay, dimmed and inert.
+  `test_media_strip` 39; snapshots `media_strip`, `media_strip_off`, `video_dock` looked at.
+- **Page, selection and sections.** A Shift press on the score grows the selection from the
+  press origin and never starts a free drag (`test_editing` shift test; GTK mouse delivery
+  still manual). The vertical screen view ignores a track's bars-per-line limit and fills the
+  width (`test_layout`, A4 vs wide). The bar menu has New/Edit/Remove section, using the
+  existing section dialog; no key was bound. `test_editing` 57, `gscore-layout` all.
+- **Tabs.** Right-click a tab for Save, Save As, Save All, Close, Close Others, Close to the
+  Right, Close All; the empty strip offers New song, Open, Save All, Close All; tabs drag
+  into another order and the active tab follows its id. Save All walks the dirty tabs one at
+  a time and stops at the first question. `test_app` 125, tab unit tests for moves, slots and
+  close sets.
+- **Updates, web, transpose.** A manual update check answers in the inbox for both "latest"
+  and "newer"; the menu says it is checking. The web build fetches `sw.js` past the HTTP
+  cache, calls `registration.update()` on load/visibility, offers a waiting worker's bar at
+  once, adds Help/About "Clear cached app files" and a build stamp; the smoke test serves
+  `sw.js` with Pages' 10-minute cache and proves an old worker updates. `+` is above `−` in
+  the step pairs. `updates` 10, `xtask` 22, `cargo xtask web --smoke` passed.
+- **Startup and the browser.** Play pressed while the SoundFont loads is queued and starts
+  when ready (real keep-up messages at most every 5 s); the loading bar moved to the left of
+  the file name. The browser tuner is an `OscillatorNode` reference tone (no microphone); the
+  Settings page preview got a wasm-safe guard and a smoke check (1 page, 71 draw ops). Smoke
+  also checks A4 at 440 Hz and stops it; `gscore-audio` all, wasm check passed.
+- **Snapshots** were regenerated for the combined UI (toolbar, grid eye, +/−, dialogs) and
+  looked at.
+- **Still open:** A4/A9 media rows and B6 video/dialog stutter (worktrees `wt/media-rows`,
+  `wt/video-dialogs`); GTK Shift delivery; Windows/Edge web update; iOS tuner; the full
+  `cargo xtask ci` and corpus run for this batch.

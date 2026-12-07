@@ -120,14 +120,20 @@ The browser has no audio device API from wasm, so playback goes through an Audio
 
 At startup the page fetches `assets/soundfonts/soundfont.json`, then the versioned `.sf2`
 it names (falling back to `default.sf2` for a hand-assembled site). The response is read
-as a stream, so the page's loading screen and the toolbar's "Loading sounds…" bar show
+as a stream, so the page's loading screen and the status bar's "Loading sounds…" bar (bottom,
+left of the file name) show
 real bytes (the app writes `data-guitarscore-sound-bytes` on `<body>` for the page; the
 screen's "Start without waiting" leaves the download to the toolbar), and the bytes are
 transferred to the worklet rather than copied. The worklet parses the font on the audio
 thread and answers `loaded`; a Play, seek or tempo change made meanwhile takes effect once
-it is loaded. Measured in the smoke test: about 2.2 s from page start to a decoded, parsed font
+it is loaded (a Play is queued, so it no longer reports "the synthesizer is not keeping
+up"). Measured in the smoke test: about 2.2 s from page start to a decoded, parsed font
 (local server). A site without one says so on Play; editing works either way. The app names
 the font in About; choosing another one from the browser is not wired up yet.
+
+The tuner plays a reference tone through a page `OscillatorNode` and a `GainNode` (the same
+`TunerPlayer` API as the desktop, no microphone); it resumes the page's `AudioContext` when
+Play is pressed and closes it when the tuner is dropped (2026-12-07).
 
 ## Smoke test
 
@@ -146,7 +152,13 @@ not wait for wasm and AudioWorklet loading). It checks:
   moving position, and the analyser must hear sound; Space again must stop it;
 - a deploy: once the service worker controls the page, the built `sw.js` and `index.html`
   are changed as a new build's would be, and one visit later the page must run the new
-  build (the files are put back afterwards);
+  build (the files are put back afterwards); the server mimics GitHub Pages' ten-minute
+  HTTP cache on `sw.js`, and the test also covers a page already in use;
+- Settings › Page layout: the preview must lay out at least one page and some draw
+  operations (the wasm global `guitarscorePagePreview`), and `smoke-settings-page.png` is
+  saved;
+- the tuner: A4 is played (the probe records the page's `OscillatorNode`), its frequency must
+  be 440 Hz within a cent, and Stop must silence it;
 - `worklet-check.html` loads the AudioWorklet module, instantiates the synth wasm, loads
   the bundled SoundFont, plays middle C through an analyser, requires non-silent samples,
   and saves `smoke-worklet.png`.
