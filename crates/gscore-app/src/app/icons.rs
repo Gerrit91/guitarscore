@@ -265,9 +265,9 @@ pub(crate) fn tiny_button(
     response.on_hover_text(tip)
 }
 
-/// The small split pair for stepping a value: one button over the other (a step down over
-/// a step up). Each is `(accessibility label, tooltip, enabled)`; returns whether each was
-/// clicked.
+/// The small split pair for stepping a value: one button over the other (a step up over
+/// a step down). Each is `(accessibility label, tooltip, enabled)`; returns whether each
+/// was clicked, as `(down, up)` (the drawn order changed in 2026-12-07, the tuple did not).
 pub(crate) fn step_pair(
     ui: &mut egui::Ui,
     down: (&str, &str, bool),
@@ -278,8 +278,8 @@ pub(crate) fn step_pair(
         vec2(18.0, 18.0),
         egui::Layout::top_down(egui::Align::Center),
         |ui| {
-            clicked.0 = tiny_button(ui, "−", down.0, down.1, down.2).clicked();
             clicked.1 = tiny_button(ui, "+", up.0, up.1, up.2).clicked();
+            clicked.0 = tiny_button(ui, "−", down.0, down.1, down.2).clicked();
         },
     );
     clicked

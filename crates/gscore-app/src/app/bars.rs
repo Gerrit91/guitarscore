@@ -513,6 +513,19 @@ impl GuitarScoreApp {
                     self.check_for_updates(ui.ctx());
                     ui.close();
                 }
+                // The last resort when the browser keeps serving an old build.
+                #[cfg(target_arch = "wasm32")]
+                if ui
+                    .button("Clear cached app files")
+                    .on_hover_text(
+                        "Removes this site's cached copy of the app and its service worker, \
+                         then reloads from the network. Songs and settings are kept.",
+                    )
+                    .clicked()
+                {
+                    super::about::clear_cached_app_files();
+                    ui.close();
+                }
                 if ui.button("Show app logs…").clicked() {
                     self.open_logs();
                     ui.close();

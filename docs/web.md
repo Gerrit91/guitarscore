@@ -189,13 +189,26 @@ its copies are offered too. A copy the browser cannot store (quota) is not repor
 
 ## Updates
 
-The browser looks for a new build at each visit; a tab that stays open looks again every
-hour and when it is shown again (at most every ten minutes). A new build's service worker
-installs in the background and then waits. A page nobody has touched yet (no key, click or
-dropped file) lets it take over at once and reloads, so the visit after a deploy runs the
-new build. A page in use is never reloaded under the user: a bar offers "A new version of
-GuitarScore is ready" with Reload and Later; Later leaves the new build for the next visit.
-The smoke test checks both.
+The page looks for a new build on load, when the tab is shown again, and every hour while
+it stays open. Its check fetches `sw.js` with `cache: "reload"` and then calls
+`registration.update()`: hosts keep `sw.js` in the browser's HTTP cache (GitHub Pages for
+several minutes), so `update()` alone can keep reading the old worker and leave the site on
+the old build even after a shift reload. The worker itself never serves `sw.js` from its
+cache, so the cache-busting fetch reaches the network.
+
+A new build's service worker installs in the background and then waits. A page nobody has
+touched yet (no key, click or dropped file) lets it take over at once and reloads, so the
+visit after a deploy runs the new build. A page in use is never reloaded under the user: the
+bar "A new version of GuitarScore is ready" appears at once, and the app's Notifications
+offer the same update. Reload in either skips the wait, claims the page and reloads into the
+new build; Later leaves it for the next visit. (The app marks the offer as taken, and the
+bar steps aside, so the same update is not shown twice.)
+
+If a site somehow stays on an old build, Help › Clear cached app files (also in About)
+unregisters the service worker, deletes the app's caches and reloads from the network;
+songs and settings are kept. About also shows the build stamp stamped into the page by
+`cargo xtask web` (version and build time), so a user can tell which build runs and whether
+a reload did anything.
 
 Help › Check for updates works in the browser too (2026-12-02): it asks GitHub through the
 page's own `fetch` and shows the same release window as the desktop. The browser still does
@@ -206,11 +219,15 @@ of its own build until the new build takes over (an older app given a newer font
 read reported "not a usable SoundFont").
 
 `cargo xtask web` stamps a cache name unique to the build into `sw.js` (version and build
-time). The worker fetches the app shell with `cache: "reload"`, so the browser's HTTP cache
-cannot hand it the previous build's files. The visit after a deploy is still served by the
-old worker; when the new one takes over, the page reloads itself once (`controllerchange`
-in `index.html`; the unsaved-edits guard asks first), so the new build runs at that visit
-rather than the one after.
+time), and the same stamp into the page for About. The worker fetches the app shell with
+`cache: "reload"`, so the browser's HTTP cache cannot hand it the previous build's files.
+The visit after a deploy is still served by the old worker; when the new one takes over,
+the page reloads itself once (`controllerchange` in `index.html`; the unsaved-edits guard
+asks first), so the new build runs at that visit rather than the one after.
+
+The smoke test serves the site the way GitHub Pages does (a ten-minute HTTP cache on
+`sw.js`) and checks that an old worker then a deploy updates without a manual cache clear,
+both at the next visit and on a page in use.
 
 ## GitHub Pages
 

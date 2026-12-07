@@ -5,6 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="dark light" />
     <meta name="theme-color" content="#181a1f" />
+    <!-- Stamped by `cargo xtask web` as `version|unix seconds`; About shows it so a user
+         can tell which build a page runs. -->
+    <meta name="gscore-build-stamp" content="__BUILD_STAMP__" />
     <title>GuitarScore</title>
     <link rel="manifest" href="manifest.json" />
     <link rel="icon" href="assets/icon.png" type="image/png" />
@@ -247,6 +250,39 @@
       // Used by the browser smoke test to measure download + SoundFont load.
       globalThis.__guitarscoreStarted = performance.now();
 
+      // Which build this page is, for About (`cargo xtask web` stamps the meta tag). A
+      // page served without a stamp (a file copy) gives none.
+      try {
+        const stamp = document.querySelector('meta[name="gscore-build-stamp"]');
+        const content = stamp?.content ?? "";
+        if (content && !content.includes("__")) {
+          const [version, seconds] = content.split("|");
+          const date = Number(seconds) > 0 ? new Date(Number(seconds) * 1000) : null;
+          const when = date && !Number.isNaN(date.getTime()) ? date.toLocaleString() : "";
+          globalThis.guitarscoreBuildStamp = {
+            version,
+            time: when,
+            text: when ? `${version} · built ${when}` : version,
+          };
+        }
+      } catch {}
+
+      // The last resort when a site is stuck on an old build (Help › Clear cached app
+      // files): drop every service worker and cache this origin has for the app, then
+      // reload from the network. Settings in localStorage and songs are left alone.
+      globalThis.guitarscoreClearCaches = async () => {
+        try {
+          const registrations = await navigator.serviceWorker?.getRegistrations?.();
+          await Promise.all((registrations ?? []).map((registration) => registration.unregister()));
+        } catch {}
+        try {
+          const keys = await caches.keys();
+          await Promise.all(keys.map((key) => caches.delete(key)));
+        } catch {}
+        location.reload();
+      };
+
+
       // Sound on phones. iOS Safari starts Web Audio only inside a tap or key press, but
       // the editor handles a tap in its next frame, a moment later: so the page resumes
       // the editor's audio (globalThis.guitarscoreAudio, set by the player) in the tap
@@ -424,39 +460,50 @@
 
         // When a new build may take over. A page nobody has touched yet (a key, a click, a
         // dropped file) takes it at once: the visit after a deploy runs the new build. A
-        // page in use is not reloaded under the user: the app's Notifications offer the
-        // new version (it takes `guitarscoreUpdateWaiting` and calls
-        // `guitarscoreTakeUpdate` for Reload); the bar below is the fallback when the app
-        // does not take the offer (it did not start). Reload (or the next visit) brings
-        // the new build in.
+        // page in use is never reloaded under the user: the bar below says so at once and
+        // the app's Notifications offer it too (it takes `guitarscoreUpdateWaiting` and
+        // calls `guitarscoreTakeUpdate` for Reload). Reload (or the next visit) brings the
+        // new build in. An old worker keeps serving this page, so a page used all day must
+        // be offered a deploy that happened while it was open.
         let touched = false;
         for (const type of ["keydown", "pointerdown", "drop"]) {
           window.addEventListener(type, () => (touched = true), { capture: true, once: true });
         }
         const bar = document.getElementById("update");
         let waiting = null;
-        const takeOver = () => waiting?.postMessage({ type: "skipWaiting" });
+        const takeOver = () => {
+          bar.hidden = true;
+          waiting?.postMessage({ type: "skipWaiting" });
+        };
         globalThis.guitarscoreTakeUpdate = takeOver;
         const offer = (worker) => {
-          if (crashed) return;
+          if (crashed || globalThis.guitarscoreUpdateOffered === "app") return;
           waiting = worker;
-          if (touched) {
-            globalThis.guitarscoreUpdateWaiting = true;
-            setTimeout(() => {
-              if (globalThis.guitarscoreUpdateWaiting) {
-                globalThis.guitarscoreUpdateOffered = "bar";
-                bar.hidden = false;
-              }
-            }, 3000);
-          } else {
+          if (!touched) {
             takeOver();
+            return;
           }
+          globalThis.guitarscoreUpdateWaiting = true;
+          // Show it at once: a used page may sit on the old build for hours. The app's
+          // Notifications pick the offer up in the next frame and mark it "app"; if the
+          // app did not start, the bar stays as the fallback.
+          bar.hidden = false;
+          setTimeout(() => {
+            if (globalThis.guitarscoreUpdateWaiting) {
+              globalThis.guitarscoreUpdateOffered = "bar";
+              bar.hidden = false;
+            } else {
+              // The app took the offer into its Notifications; this bar is not needed.
+              bar.hidden = true;
+            }
+          }, 3000);
         };
         document.getElementById("update-reload").addEventListener("click", () => {
           bar.hidden = true;
           takeOver();
         });
         document.getElementById("update-later").addEventListener("click", () => {
+          globalThis.guitarscoreUpdateWaiting = false;
           bar.hidden = true;
         });
 
@@ -475,27 +522,45 @@
                 }
               });
             });
-            // The browser looks for a new build at each visit. A tab that stays open (a
-            // practice session) looks again every hour and when it is shown again, at
-            // most every ten minutes.
-            let checked = Date.now();
-            const check = () => {
-              checked = Date.now();
-              registration.update().catch(() => {});
+            // Looking for a new build: fetch the worker script with `cache: "reload"`
+            // first. GitHub Pages keeps `sw.js` in the browser's HTTP cache for a while,
+            // so `update()` alone can keep reading the old worker and the page stays on
+            // the old build even after a shift reload. The fresh fetch replaces that
+            // cached copy; `update()` then installs the real new worker.
+            let lastCheck = 0;
+            let checking = null;
+            const check = (force) => {
+              if (checking) return checking;
+              const now = Date.now();
+              if (!force && now - lastCheck < 15000) return Promise.resolve();
+              lastCheck = now;
+              checking = (async () => {
+                try {
+                  await fetch("./sw.js", { cache: "reload" });
+                } catch {}
+                try {
+                  await registration.update();
+                } catch {}
+                if (registration.waiting && navigator.serviceWorker.controller) {
+                  offer(registration.waiting);
+                }
+              })();
+              return checking.finally(() => {
+                checking = null;
+              });
             };
-            setInterval(check, 60 * 60 * 1000);
+            // Look at load, when the tab is shown again, every hour while it stays open,
+            // and when the window comes back (at most every two minutes).
+            check(true);
+            setInterval(() => check(true), 60 * 60 * 1000);
             document.addEventListener("visibilitychange", () => {
-              if (document.visibilityState === "visible" && Date.now() - checked > 10 * 60 * 1000) {
-                check();
-              }
+              if (document.visibilityState === "visible") check(false);
             });
-            // Coming back to the window (from an editor or a terminal) looks again too, at
-            // most every two minutes.
             window.addEventListener("focus", () => {
-              if (Date.now() - checked > 2 * 60 * 1000) check();
+              if (Date.now() - lastCheck > 2 * 60 * 1000) check(false);
             });
             // For the smoke test: look for a new build now.
-            globalThis.guitarscoreCheckForUpdate = check;
+            globalThis.guitarscoreCheckForUpdate = () => check(true);
           })
           .catch(() => {});
       }

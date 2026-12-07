@@ -16,6 +16,10 @@ use super::GuitarScoreApp;
 use super::alert::{AlertIcon, Answer, Reply, alert};
 use crate::update::{self, Release};
 
+/// What the status bar says while a check the user asked for runs (not a result: those go
+/// to the notifications).
+const CHECKING: &str = "Checking for updates…";
+
 /// The update check's state while the app runs.
 #[derive(Debug, Default)]
 pub(super) struct Updates {
@@ -76,6 +80,7 @@ impl GuitarScoreApp {
 
     /// Asks GitHub for the latest release now (Help › Check for updates).
     pub(super) fn check_for_updates(&mut self, ctx: &egui::Context) {
+        self.status = Some(CHECKING.to_owned());
         self.start_update_check(ctx, true);
     }
 
@@ -160,6 +165,10 @@ impl GuitarScoreApp {
             Err(TryRecvError::Disconnected) => Err("the check stopped unexpectedly".to_owned()),
         };
         self.updates.running = None;
+        // The progress line makes way for the answer (a notification or a notice).
+        if manual && self.status.as_deref() == Some(CHECKING) {
+            self.status = None;
+        }
         let current = self.updates.current.0;
         match answer.and_then(|json| update::newer_release(&json, current)) {
             Ok(Some(release)) => {
@@ -176,7 +185,9 @@ impl GuitarScoreApp {
                 }
             }
             Ok(None) if manual => {
-                self.status = Some(format!("GuitarScore {current} is the latest version"));
+                // The user asked, so the answer belongs in the notifications (the bell),
+                // not in the status bar, which is only a passing confirmation.
+                self.inform(format!("GuitarScore {current} is the latest version"));
             }
             Err(error) if manual => {
                 self.notice = Some(format!("Could not check for updates: {error}"));
@@ -370,12 +381,18 @@ mod tests {
     }
 
     #[test]
-    fn an_up_to_date_build_says_so_only_when_asked() {
+    fn an_up_to_date_build_says_so_in_the_notifications_when_asked() {
         let mut app = app_answering(answer("v0.0.1"));
         checked(&mut app, false);
         assert_eq!((app.status.clone(), app.notice.clone()), (None, None));
+        assert_eq!(app.inbox.messages().count(), 0);
         checked(&mut app, true);
-        assert!(app.status.unwrap().contains("is the latest version"));
+        assert!(
+            app.notice()
+                .is_some_and(|text| text.contains("is the latest version")),
+            "the answer is a notification, not the status bar"
+        );
+        assert_eq!(app.status, None, "no transient status for an answer");
         assert!(app.updates.found.is_none());
     }
 
@@ -396,6 +413,34 @@ mod tests {
             app.notice
                 .unwrap()
                 .starts_with("Could not check for updates")
+        );
+    }
+
+    #[test]
+    fn a_second_click_does_not_start_another_check() {
+        let mut app = app_answering(answer("v0.0.1"));
+        let ctx = egui::Context::default();
+        app.start_update_check(&ctx, true);
+        assert!(app.updates.running.is_some());
+        // The menu item is disabled while it runs; a second call (a double click before
+        // the frame) must still not start a second check.
+        app.check_for_updates(&ctx);
+        assert!(app.updates.running.is_some());
+        assert_eq!(
+            app.status.as_deref(),
+            Some(CHECKING),
+            "it says it is checking"
+        );
+        app.receive_update_answer();
+        assert!(app.updates.running.is_none());
+        assert_eq!(
+            app.status, None,
+            "the progress line makes way for the answer"
+        );
+        assert_eq!(
+            app.inbox.messages().count(),
+            1,
+            "one answer for one check, not two"
         );
     }
 
