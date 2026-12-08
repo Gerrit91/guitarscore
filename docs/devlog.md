@@ -10626,3 +10626,18 @@ still finds it; `test_media_strip` 14 passed with the changed snapshot awaiting 
 - The Audio and Video rows no longer paint a black `from_black_alpha(110)` box over their
   controls while the audio is switched off; the widgets' own disabled dimming greys them as
   ordinary controls (`media_strip_off` snapshot regenerated).
+
+## 2026-12-08 — Windows video: the WebView2 workaround URL, and a page that says it never started
+
+- Fixes the Windows desktop video showing a black pane with no sound. `webview_video` loaded
+  the page with `guitarscore://localhost/` through `wry::WebView::load_url`, but wry only
+  rewrites a custom scheme to its WebView2 workaround (`http://guitarscore.localhost`) for a
+  URL given to the builder; `load_url` hands the URL to WebView2 unchanged. WebView2 cannot
+  navigate that scheme, so the view stayed on the initial black blank page. Windows now
+  asks for the workaround address itself (`PAGE_URL` is per platform); macOS keeps
+  `guitarscore://localhost/`.
+- The system web view now logs when it is created, each page-load start/finish, and the page
+  URL (target `gscore_app::video`), and a page that sends no report within 10 s becomes an
+  error (`status`), so the Video window parks the native view and shows the message and the
+  app falls back to the recording or the score instead of a silent black picture. The lines
+  are in `Help › Show app logs…`.
