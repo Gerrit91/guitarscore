@@ -147,7 +147,7 @@ impl WebViewVideo {
     /// Moves the view past the window's left edge, at its last size, without hiding it:
     /// a hidden system web view is a hidden page, and YouTube then pauses its sound.
     fn park(&mut self) {
-        self.place_at(video_placement::parked(self.placed));
+        self.place_at(parked(self.placed));
     }
 
     /// Runs a page command; a failure is not a video error (the page may still be loading,
