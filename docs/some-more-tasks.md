@@ -57,7 +57,8 @@ guard, a preview-ink smoke check and the browser tuner instead; B9's real Window
 is still manual; B3's GTK Shift delivery is still a manual check. B11's fader reset needed a
 second pass (2026-12-08): egui's slider senses only drags, so it reports no double click at
 all; the reset now lands on the click's release, as one undo step, on the track, media and
-master faders (`mixer::volume_fader`), and the fader no longer overlaps the solo button.
+master faders (`mixer::volume_fader`) and on every mixer strip's fader, and the grid fader
+no longer overlaps the solo button.
 
 Ground rules from `AGENTS.md` apply: no panics, commands stay transactional, every fix has
 a regression test, `cargo xtask ci` decides "done", and `docs/devlog.md`, `docs/gaps.md`

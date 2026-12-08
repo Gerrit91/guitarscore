@@ -10463,3 +10463,21 @@ still finds it; `test_media_strip` 14 passed with the changed snapshot awaiting 
   undo step back, and a single click still setting the value), plus the mixer geometry test
   `the_fader_starts_after_the_solo_button`; app snapshots regenerated and looked at
   (the faders moved 6 points right).
+
+## 2026-12-08 — The double click reset on the mixer strips' faders
+
+- Every strip fader in the mixer (tracks, the audio and video rows, the master, the drum
+  parts and the reverb, compressor and chorus buses, the metronome) now resets to its 0 dB
+  on a double click, as the grid's rows already did; the strip's tooltip says so. A third
+  click counts too: egui calls a fast click before the pair a triple click, and the reset is
+  the right answer for that gesture as well.
+- One undo step for the whole double click. The strip faders' changes arrive with no merge
+  flag (`sound_merge` needs the pointer down, so the release frame's reset would have
+  started its own entry), so `GridAction::JoinPrevious` lets a reset continue the entry the
+  click began: `Editor::last_undo_id`, the app's `press_entry_before`/`press_time` and
+  `join_next` (a sound change counts as continuing for that action). It joins only when the
+  double click's own first press changed something, so it never swallows an older edit.
+- Tests: `a_double_click_on_a_mixer_fader_resets_it_to_0_db` (track and master strips, one
+  undo step), `double_clicking_a_media_strips_fader_resets_it_to_0_db` (the Audio strip) and
+  `a_double_click_on_a_drum_parts_fader_resets_it_to_0_db` (the Kick, which has no level of
+  its own until it is edited).
