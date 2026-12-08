@@ -1723,8 +1723,15 @@ fn guitar_pros_keys_save_and_close_every_tab() {
     };
     harness.key_press_modifiers(alt_ctrl, Key::N);
     harness.run();
-    harness.get_by_label("Close New track").click();
+    harness.get_by_label("Close New track");
+    // Escape closes it (the title bar's × needs a press and a release in separate frames,
+    // which a test sending both at once does not give it).
+    harness.key_press(Key::Escape);
     harness.run();
+    assert!(
+        harness.query_by_label("Close New track").is_none(),
+        "Escape closes the New track dialog"
+    );
 
     // Ctrl+Alt+S saves both tabs; Ctrl+Shift+W then closes them all.
     type_char(&mut harness, "3", Modifiers::NONE);

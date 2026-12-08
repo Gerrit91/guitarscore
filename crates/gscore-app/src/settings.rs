@@ -1850,14 +1850,14 @@ mod tests {
         assert!(settings.shortcuts.is_empty(), "nothing changed");
 
         let mut keymap = Keymap::default();
-        let chord = gscore_edit::Chord::parse("Cmd+K").expect("a valid chord");
+        let chord = gscore_edit::Chord::parse("Cmd+Alt+K").expect("a valid chord");
         keymap
             .bind(gscore_edit::ActionId::Copy, chord)
             .expect("copy can be bound");
         settings.store_shortcuts(&keymap);
         assert_eq!(
             settings.shortcuts.get("copy"),
-            Some(&["Cmd+K".to_owned()][..])
+            Some(&["Cmd+Alt+K".to_owned()][..])
         );
         assert_eq!(settings.shortcuts.len(), 1);
         let mut loaded = Keymap::default();
