@@ -10607,3 +10607,22 @@ still finds it; `test_media_strip` 14 passed with the changed snapshot awaiting 
   for a track, +4.7 dB for the master, shown +4.5): the gain is still the synthesizer's
   channel-volume curve, so it has no +10 dB headroom. Tests: the mixer's dB unit tests and
   the regenerated grid/bus snapshots (their pixel diffs are only the readout glyphs).
+
+## 2026-12-08 — Missing media is a normal notification, and the score takes over
+
+- Opening a song whose linked recording is not on this machine (another computer, or the
+  file moved) no longer starts a doomed decode that raised an error *alert* and opened the
+  notifications window. The file is recognized as missing before decoding, the bell gets a
+  normal notification ("take.wav is not here: the song plays its own sound…"), and the sync
+  strip keeps saying File not found with Find the File… (`sync_recording`).
+- A chosen source that cannot play now falls back to the score, in the sound and in the
+  grid: a recording that is not read (missing, or still decoding) and a video this build
+  cannot show drop out of `Heard`, so the score's tracks are no longer greyed as if muted
+  while they actually play. `heard_playable` in `media.rs`; the grid and the mixer use it
+  through `GridView::media_heard`. A Master mute is the user's own choice and stays.
+  Tests: `a_source_that_cannot_play_gives_the_score_its_sound_back` and the updated
+  missing-recording test (the list stays closed); grid and mixer media snapshots regenerated
+  (their diffs are only the idle Audio/Video rows and strips).
+- The Audio and Video rows no longer paint a black `from_black_alpha(110)` box over their
+  controls while the audio is switched off; the widgets' own disabled dimming greys them as
+  ordinary controls (`media_strip_off` snapshot regenerated).

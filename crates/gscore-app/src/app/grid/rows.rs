@@ -162,7 +162,7 @@ pub(super) fn body(
             }
             // The media's own rows, before the master: the recording and the video, each
             // with its mute, solo and level.
-            let heard = media.map(MediaState::heard).unwrap_or_default();
+            let heard = view.media_heard;
             let mut index = rows.len();
             if let Some(media) = media {
                 if media.source.is_some() {
@@ -439,13 +439,6 @@ fn media_header(
             0.0
         },
     );
-    if !can {
-        ui.painter().rect_filled(
-            mixer::controls_rect(rect),
-            3.0,
-            Color32::from_black_alpha(110),
-        );
-    }
 }
 
 /// A media level's volume as a fader value (0 to 127).

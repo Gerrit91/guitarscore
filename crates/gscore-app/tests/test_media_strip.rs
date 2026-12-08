@@ -1141,16 +1141,22 @@ fn a_linked_recording_is_saved_as_a_link_only_and_reported_when_missing() {
         "the take is not in the file"
     );
 
-    // Without the take on disk (another computer): a notification says so, and the strip
-    // offers to find the file; the sync points stay.
+    // Without the take on disk (another computer): a normal notification says so (the
+    // list stays closed), and the strip offers to find the file; the sync points stay.
     std::fs::remove_file(&wav).unwrap();
     let mut harness = open(&path);
     show_strip(&mut harness);
     settle(&mut harness);
     settle(&mut harness);
-    assert!(harness.state().messages_open(), "the notification is shown");
-    // Named in the notification and in the strip, which says the file is missing.
-    assert!(harness.query_all_by_label_contains("take.wav").count() >= 2);
+    assert!(
+        !harness.state().messages_open(),
+        "a missing recording must not open the notification list as an error"
+    );
+    let notice = harness.state().notice().unwrap_or_default().to_owned();
+    assert!(notice.contains("take.wav"), "{notice}");
+    assert!(notice.contains("plays its own sound"), "{notice}");
+    // Named in the strip, which says the file is missing.
+    assert!(harness.query_all_by_label_contains("take.wav").count() >= 1);
     assert!(
         harness.query_by_label_contains("File not found").is_some(),
         "the strip names the missing file"

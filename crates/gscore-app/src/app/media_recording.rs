@@ -17,7 +17,7 @@ use gscore_edit::Command;
 use super::GuitarScoreApp;
 use super::alert::{AlertIcon, Answer, Reply, alert};
 use super::files::Dialog;
-use super::media::{Heard, MediaSource, MediaState, PathBase, relative_between};
+use super::media::{Heard, MediaSource, MediaState, PathBase, heard_playable, relative_between};
 use super::tab::TabId;
 
 /// Why an automatic sync runs: right after linking a recording (it then says it did it), or
@@ -255,6 +255,18 @@ impl GuitarScoreApp {
         );
     }
 
+    /// What is actually heard of `media`: a recording that is linked but has not been read
+    /// (a file from another computer, or one still decoding) and a video this build cannot
+    /// play fall back to the score, so a song opened elsewhere is never silent. A Master
+    /// mute is the user's own choice and stays.
+    pub(super) fn heard_media(&self, media: &MediaState) -> Heard {
+        heard_playable(
+            media,
+            self.recording.loaded.is_some(),
+            self.video.available(),
+        )
+    }
+
     /// Hands the open song's recording and its level to playback when the song changed
     /// since the last look, starting a decode for a file not read yet. Call every frame.
     pub(super) fn sync_recording(&mut self, ctx: &egui::Context) {
@@ -311,22 +323,17 @@ impl GuitarScoreApp {
         });
         let gain = state.as_ref().map_or(1.0, |state| state.recording.volume);
         self.playback.set_media_gain(gain);
-        // What is heard, with the media rows' levels already applied. A video that this
-        // build cannot play falls back to the recording (or the song), so a song with a
-        // kept video link is never silent.
-        let mut heard = state.as_ref().map_or(Heard::song(), MediaState::heard);
-        if heard.video && !self.video.available() {
-            heard.video = false;
-            if !heard.recording && !heard.song {
-                if state.as_ref().is_some_and(|state| state.source.is_some()) {
-                    heard.recording = true;
-                } else {
-                    heard.song = true;
-                }
-            }
-        }
+        // What is heard, with the media rows' levels already applied. A source that cannot
+        // play (a recording from another computer, a video this build has no player for)
+        // gives the score its own sound back.
+        let mut heard = media
+            .as_ref()
+            .map_or(Heard::song(), |media| self.heard_media(media));
         // The alternative sync mode always listens to the recording; the score is silent.
-        if sync_mode && state.as_ref().is_some_and(|state| state.source.is_some()) {
+        if sync_mode
+            && self.recording.loaded.is_some()
+            && state.as_ref().is_some_and(|state| state.source.is_some())
+        {
             heard = Heard::recording();
         }
         self.playback.set_heard(heard);
@@ -350,6 +357,17 @@ impl GuitarScoreApp {
         self.recording.error = None;
         self.playback.set_media_recording(None);
         if let Some(path) = wanted {
+            if missing {
+                // The linked file is not on this machine (another computer, or it moved):
+                // the score plays its own sound until the file is found again. This is a
+                // normal notification, not an error, since the song itself opened fine.
+                self.inform(format!(
+                    "{} is not here: the song plays its own sound. Find it in the sync \
+                     strip to play along.",
+                    file_name(&path)
+                ));
+                return;
+            }
             let cancel = Arc::new(AtomicBool::new(false));
             self.recording.decoding = Some(Arc::clone(&cancel));
             let started = match embedded {

@@ -11,7 +11,7 @@ use gscore_edit::Command;
 use gscore_model::TrackIndex;
 
 use super::GuitarScoreApp;
-use super::media::MediaState;
+use super::media::{Heard, MediaState, heard_playable};
 use super::shape_editor::Outcome;
 use super::style;
 use crate::chain_settings::{BlockSetting, DrumPart};
@@ -213,6 +213,8 @@ impl GuitarScoreApp {
         let video_linked = self.links_video();
         let video_available = self.video.available();
         let video_shown = !self.video.hidden;
+        // Read before the document's tab is borrowed mutably.
+        let recording_loaded = self.loaded_recording().is_some();
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
         };
@@ -233,8 +235,17 @@ impl GuitarScoreApp {
         }
         let rows = rows::track_rows(document, &shown);
         let media = MediaState::of_song(document.song());
-        let song_heard = media.as_ref().is_none_or(|media| media.heard().song);
-        let song_silence = media.as_ref().and_then(MediaState::song_silence);
+        // What is actually heard: a missing recording or an unplayable video falls back to
+        // the score, so the grid shows the score sounding rather than greyed as if muted.
+        let heard = media.as_ref().map_or(Heard::song(), |media| {
+            heard_playable(media, recording_loaded, video_available)
+        });
+        let song_heard = heard.song;
+        let song_silence = if heard.song {
+            None
+        } else {
+            media.as_ref().and_then(MediaState::song_silence)
+        };
         let master = document.song().master_mix();
         let measure_count = document.song().measure_count();
         let playing = if sync_mode {
@@ -445,6 +456,7 @@ impl GuitarScoreApp {
                 ),
                 shown_track: tab.track,
                 mixer: self.view.grid_mixer,
+                media_heard: heard,
                 sync_strip: self.view.show_sync_strip,
                 sync_strip_available,
                 video_linked,
@@ -1021,6 +1033,9 @@ pub(super) struct GridView {
     song_heard: bool,
     /// Why the score's tracks are silent, for the hover text of a greyed track.
     song_silence: Option<&'static str>,
+    /// What is actually heard of the media: a missing recording or an unplayable video
+    /// falls back to the score, and its row then looks idle.
+    media_heard: Heard,
     /// The width of one measure column, relative to a square cell (0.2 to 3).
     zoom: f32,
     /// The metronome's volume and how loud it sounds right now (both 0 to 1).

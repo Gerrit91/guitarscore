@@ -298,6 +298,31 @@ impl Heard {
     }
 }
 
+/// What is actually heard of `media` when a chosen source cannot play: a recording that is
+/// linked but not read (a file from another computer, or one still decoding) and a video
+/// this build cannot show fall back to the score, so a song opened elsewhere is never
+/// silent. A Master mute is the user's own choice and stays.
+pub(crate) fn heard_playable(
+    media: &MediaState,
+    recording_loaded: bool,
+    video_available: bool,
+) -> Heard {
+    let mut heard = media.heard();
+    let mut unplayable = false;
+    if heard.recording && !recording_loaded {
+        heard.recording = false;
+        unplayable = true;
+    }
+    if heard.video && !video_available {
+        heard.video = false;
+        unplayable = true;
+    }
+    if unplayable && !media.song_muted && !heard.song && !heard.recording && !heard.video {
+        heard.song = true;
+    }
+    heard
+}
+
 /// One sync point: a beat of the score pinned to a time in the recording.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct MediaPoint {
@@ -1321,6 +1346,25 @@ mod tests {
         // A source that is not there is not heard, and its row has nothing to mute.
         let only_video = recording(AudioSource::Auto, video).with_no_source();
         assert_eq!(only_video.heard(), Heard::video_and_song());
+    }
+
+    #[test]
+    fn a_source_that_cannot_play_gives_the_score_its_sound_back() {
+        let mut solo = recording(AudioSource::Auto, Some(video(0)));
+        solo.recording.soloed = true;
+        // The recording is soloed but has not been read (a file from another computer, or
+        // one still decoding): the score plays instead of silence.
+        assert_eq!(heard_playable(&solo, false, true), Heard::song());
+        // Once it is read, the solo is honored.
+        assert_eq!(heard_playable(&solo, true, true), Heard::recording());
+        // A video this build cannot show falls back the same way.
+        let mut video_solo = recording(AudioSource::Auto, Some(video(0)));
+        video_solo.video_level.soloed = true;
+        assert_eq!(heard_playable(&video_solo, true, false), Heard::song());
+        // A Master mute is the user's own choice: a missing recording does not undo it.
+        let mut master_muted = solo;
+        master_muted.song_muted = true;
+        assert_eq!(heard_playable(&master_muted, false, true), Heard::silent());
     }
 
     #[test]
