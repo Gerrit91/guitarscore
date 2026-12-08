@@ -10505,3 +10505,18 @@ still finds it; `test_media_strip` 14 passed with the changed snapshot awaiting 
 - Checks: the five failed targets green on the machine and in `bwrap`, `cargo test
   --workspace` green, cross clippy green for `x86_64-pc-windows-msvc` (cargo-xwin) and
   `aarch64-apple-darwin` with the `~/.cache/gscore-cross` toolchain.
+
+## 2026-12-08 — A pre-release published from a draft did not build
+
+- The v0.5.1 release was saved as a draft (created 00:48 UTC) and published as a pre-release
+  later (06:37); no Release run started. Nothing in `.github/workflows/` had changed since
+  v0.5.0 (the trigger was the same): GitHub fires no `prereleased` event for a pre-release
+  published from a draft, only `published` — its documented exception, so a release created
+  directly and one saved as a draft first behaved differently.
+- The Release workflow now triggers on `published`, and its first job runs only for a
+  pre-release (`if: github.event_name == 'workflow_dispatch' ||
+  github.event.release.prerelease == true`), so a pre-release builds whether it was a draft
+  or not, and a full release — or promoting a pre-release — still builds nothing (every job
+  needs that first one).
+- The existing v0.5.1 release: "Run workflow" with tag `v0.5.1` (the workflow's existing
+  `workflow_dispatch` input) builds its current commit and attaches the assets.
