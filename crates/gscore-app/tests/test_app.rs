@@ -1934,6 +1934,105 @@ fn a_double_click_on_a_track_fader_resets_it_to_0_db() {
     assert_eq!(volume(&harness), 127, "the fader did not go back to 0 dB");
 }
 
+/// A double click resets a mixer strip's fader to 0 dB too, the track's and the master's,
+/// each as one undo step.
+#[test]
+fn a_double_click_on_a_mixer_fader_resets_it_to_0_db() {
+    // Short frames: the two clicks of a double click must land inside egui's window.
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1000.0, 700.0))
+        .with_step_dt(1.0 / 120.0)
+        .build_eframe(|cc| {
+            GuitarScoreApp::new(&cc.egui_ctx, Some(testdata("basic/steel_guitar_dadgad.gp")))
+        });
+    let started = Instant::now();
+    while harness.state().is_busy() {
+        assert!(
+            started.elapsed() < Duration::from_secs(30),
+            "opening timed out"
+        );
+        harness.step();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    harness.run();
+    harness.get_by_label("Mixer view").click();
+    harness.run();
+    let track_volume = |harness: &Harness<'static, GuitarScoreApp>| {
+        harness
+            .state()
+            .document()
+            .unwrap()
+            .song()
+            .track_sound(gscore_model::TrackIndex::new(0))
+            .unwrap()
+            .volume
+    };
+    let master_volume = |harness: &Harness<'static, GuitarScoreApp>| {
+        harness
+            .state()
+            .document()
+            .unwrap()
+            .song()
+            .master_mix()
+            .volume
+    };
+    // Away from unity first, so the reset has something to do.
+    {
+        let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+        editor
+            .execute_command(gscore_edit::Command::SetTrackVolume {
+                track: gscore_model::TrackIndex::new(0),
+                volume: 64,
+            })
+            .unwrap();
+        editor
+            .execute_command(gscore_edit::Command::SetMasterVolume { volume: 64 })
+            .unwrap();
+    }
+    harness.run();
+    assert_eq!(track_volume(&harness), 64);
+
+    let track = harness.get_by_label("Volume Steel Guitar").rect();
+    click_frames(&mut harness, track.center(), 2);
+    assert_eq!(track_volume(&harness), 127, "the strip fader did not reset");
+
+    // One undo step for the double click, back to where it started.
+    harness
+        .state_mut()
+        .document_mut()
+        .unwrap()
+        .editor_mut()
+        .execute_command(gscore_edit::Command::Undo)
+        .unwrap();
+    harness.run();
+    assert_eq!(
+        track_volume(&harness),
+        64,
+        "one undo step for the double click"
+    );
+
+    let master = harness.get_by_label("Master volume").rect();
+    click_frames(&mut harness, master.center(), 2);
+    assert_eq!(
+        master_volume(&harness),
+        gscore_model::MASTER_UNITY,
+        "the master strip's fader did not reset"
+    );
+    harness
+        .state_mut()
+        .document_mut()
+        .unwrap()
+        .editor_mut()
+        .execute_command(gscore_edit::Command::Undo)
+        .unwrap();
+    harness.run();
+    assert_eq!(
+        master_volume(&harness),
+        64,
+        "one undo step for the double click"
+    );
+}
+
 /// The sound of the first track.
 fn first_sound(harness: &Harness<'static, GuitarScoreApp>) -> gscore_model::TrackSound {
     harness
@@ -2922,6 +3021,24 @@ fn right_click_at(harness: &mut Harness<'static, GuitarScoreApp>, pos: egui::Pos
 /// Clicks at `pos` with the primary button.
 fn left_click_at(harness: &mut Harness<'static, GuitarScoreApp>, pos: egui::Pos2) {
     click_with(harness, pos, egui::Modifiers::NONE);
+}
+
+/// Clicks `times` times at `pos` with the primary button, a frame per press and release
+/// (short frames put the two clicks of a double click inside egui's window).
+fn click_frames(harness: &mut Harness<'static, GuitarScoreApp>, pos: egui::Pos2, times: usize) {
+    harness.hover_at(pos);
+    for _ in 0..times {
+        for pressed in [true, false] {
+            harness.input_mut().events.push(egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            });
+            harness.step();
+        }
+    }
+    harness.run();
 }
 
 /// Double-clicks at `pos` with the primary button, both clicks in one frame (as a quick

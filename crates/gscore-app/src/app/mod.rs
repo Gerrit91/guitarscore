@@ -301,6 +301,18 @@ pub struct GuitarScoreApp {
     /// (a knob, a slider) continues the undo step before it only while it is, and a new
     /// press starts a new one.
     pointer_held: bool,
+    /// Set while an action that completes the undo step before it runs (a double click's
+    /// fader reset): a sound change then counts as continuing, even with no pointer down.
+    join_next: bool,
+    /// The undo entry the click before the last press began, when that click changed
+    /// something: a double click's reset completes it (see `GridAction::JoinPrevious`).
+    join_target: Option<u64>,
+    /// The last undo entry when the pointer was last pressed, to tell whether the click
+    /// before it began an entry of its own.
+    press_entry_before: Option<u64>,
+    /// When the pointer was last pressed, so the app knows a press is the second click of
+    /// a double click (as the faders do).
+    press_time: Option<f64>,
     /// The tab and editor revision whose sound state playback was last given, so an
     /// unchanged song is not handed over again every frame.
     sound_synced: Option<(tab::TabId, u64)>,
@@ -538,6 +550,10 @@ impl GuitarScoreApp {
             panel_sizes,
             last_window,
             pointer_held: false,
+            join_next: false,
+            join_target: None,
+            press_entry_before: None,
+            press_time: None,
             sound_synced: None,
             recording: media_recording::RecordingLink::default(),
             #[cfg(target_arch = "wasm32")]

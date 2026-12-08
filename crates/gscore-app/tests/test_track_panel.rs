@@ -721,6 +721,82 @@ fn an_empty_block_pastes_from_its_context_menu() {
     harness.get_by_label(&format!("Block {next}: EQ"));
 }
 
+/// Presses and releases the primary button `times` times at `at`, all in one frame (as a
+/// quick double click arrives).
+fn click_at(harness: &mut Harness<'static, GuitarScoreApp>, at: egui::Pos2, times: usize) {
+    harness.hover_at(at);
+    for _ in 0..times {
+        for pressed in [true, false] {
+            harness.input_mut().events.push(egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            });
+        }
+    }
+    harness.run();
+}
+
+/// The mixing level of the Kick in the drum track's sound payload (the sixth track of
+/// `multi_staff.gp`); a level left out of the payload is unity.
+fn kick_level(harness: &Harness<'static, GuitarScoreApp>) -> u8 {
+    let json = harness
+        .state()
+        .document()
+        .unwrap()
+        .song()
+        .track(TrackIndex::new(5))
+        .and_then(|track| track.sound_state())
+        .expect("the drum track's sound");
+    let value: serde_json::Value = serde_json::from_str(json).unwrap();
+    value
+        .get("drum_parts")
+        .and_then(serde_json::Value::as_array)
+        .and_then(|parts| {
+            parts
+                .iter()
+                .find(|part| part.get("part").and_then(serde_json::Value::as_str) == Some("kick"))
+        })
+        .and_then(|kick| kick.get("level").and_then(serde_json::Value::as_u64))
+        .map_or(127, |level| u8::try_from(level).unwrap_or(127))
+}
+
+/// A double click resets a drum part's fader to 0 dB too, as one undo step.
+#[test]
+fn a_double_click_on_a_drum_parts_fader_resets_it_to_0_db() {
+    let mut harness = app_with("basic/multi_staff.gp");
+    harness.state_mut().set_shown_track(5);
+    harness.get_by_label("Mixer view").click();
+    harness.run();
+    harness.get_by_label("Show the drum parts").click();
+    harness.run();
+    let fader = harness.get_by_label("Kick level").rect();
+    // A single click well below unity, then past the double-click window.
+    click_at(&mut harness, fader.center(), 1);
+    harness.run_steps(2);
+    let lowered = kick_level(&harness);
+    assert!(lowered < 127, "the click turned the Kick down ({lowered})");
+
+    click_at(&mut harness, fader.center(), 2);
+    assert_eq!(kick_level(&harness), 127, "the Kick's fader did not reset");
+
+    // One undo step for the double click, back to where it started.
+    harness
+        .state_mut()
+        .document_mut()
+        .unwrap()
+        .editor_mut()
+        .undo()
+        .expect("undo");
+    harness.run();
+    assert_eq!(
+        kick_level(&harness),
+        lowered,
+        "one undo step for the double click"
+    );
+}
+
 /// A drum part's own chain in the drum track's sound payload (the sixth track of
 /// `multi_staff.gp`).
 fn drum_part_chain(

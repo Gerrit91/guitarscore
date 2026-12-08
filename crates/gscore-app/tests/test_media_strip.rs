@@ -146,6 +146,74 @@ fn linked_with(gpu: bool, step_dt: Option<f32>) -> (Harness<'static, GuitarScore
     (harness, dir)
 }
 
+/// A double click resets a media strip's fader to 0 dB as well, as one undo step.
+#[test]
+fn double_clicking_a_media_strips_fader_resets_it_to_0_db() {
+    let (mut harness, dir) = linked_with(false, Some(1.0 / 120.0));
+    harness.get_by_label("Mixer view").click();
+    harness.run_steps(3);
+    let recording = |harness: &Harness<'static, GuitarScoreApp>| -> f64 {
+        let media = harness
+            .state()
+            .document()
+            .unwrap()
+            .song()
+            .media_state()
+            .unwrap()
+            .to_owned();
+        let media: serde_json::Value = serde_json::from_str(&media).unwrap();
+        // The level at unity is left out of the stored state.
+        media["recording"]["volume"].as_f64().unwrap_or(1.0)
+    };
+    // Away from unity first, so the reset has something to do.
+    let mut state: serde_json::Value = serde_json::from_str(
+        harness
+            .state()
+            .document()
+            .unwrap()
+            .song()
+            .media_state()
+            .unwrap(),
+    )
+    .unwrap();
+    state["recording"]["volume"] = serde_json::json!(0.5);
+    harness
+        .state_mut()
+        .document_mut()
+        .unwrap()
+        .editor_mut()
+        .execute_command(Command::SetSongMedia {
+            state: Some(state.to_string()),
+        })
+        .unwrap();
+    harness.run_steps(3);
+    assert!((recording(&harness) - 0.5).abs() < 0.01);
+
+    let fader = harness.get_by_label("Audio volume").rect();
+    click(&mut harness, fader.center(), 2);
+    assert!(
+        (recording(&harness) - 1.0).abs() < 0.01,
+        "the media strip's fader did not reset (at {})",
+        recording(&harness)
+    );
+
+    // One undo step for the double click, back to where it started.
+    harness
+        .state_mut()
+        .document_mut()
+        .unwrap()
+        .editor_mut()
+        .execute_command(Command::Undo)
+        .unwrap();
+    harness.run_steps(3);
+    assert!(
+        (recording(&harness) - 0.5).abs() < 0.01,
+        "one undo step for the double click (at {})",
+        recording(&harness)
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 #[test]
 fn the_recording_path_hides_while_the_pointer_is_on_the_waveform() {
     let (mut harness, dir) = linked(false);

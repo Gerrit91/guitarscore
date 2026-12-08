@@ -96,9 +96,10 @@ pub(super) enum GridAction {
     CommandShowing { command: Command, track: usize },
     /// A slider drag started or ended: the next command starts a new undo step.
     BreakMerge,
-    /// A command that completes the undo step before it, even though a press began it: a
-    /// double click's reset is one step with the click that starts it.
-    JoinPrevious { command: Command },
+    /// An action that completes the undo step before it, even though a press began it: a
+    /// double click's reset is one step with the click that starts it. The inner action asks
+    /// to merge (its `merge` is true), which the join lets it do.
+    JoinPrevious(Box<GridAction>),
     /// Move the cursor to the first beat of a track and measure.
     MoveCursor { track: usize, measure: usize },
     /// A plain click on a bar: drop the selection (and the loop it turned on), put the
@@ -528,11 +529,23 @@ impl GuitarScoreApp {
                     tab.document.editor_mut().break_merge();
                 }
             }
-            GridAction::JoinPrevious { command } => {
+            GridAction::JoinPrevious(action) => {
+                let target = self.join_target;
                 if let Some(tab) = self.tabs.get_mut(self.active) {
-                    tab.document.editor_mut().join_previous();
+                    let editor = tab.document.editor_mut();
+                    // Join the entry the click before this press began, but only while
+                    // nothing was added since (a press that moved the value starts its own).
+                    if target.is_some() && editor.last_undo_id() == target {
+                        editor.join_previous();
+                    } else {
+                        editor.break_merge();
+                    }
                 }
-                self.apply_command(command, true);
+                // The sound changes a strip's fader makes count as continuing too (they
+                // otherwise need the pointer down), for this action only.
+                self.join_next = true;
+                self.apply_grid_action(*action);
+                self.join_next = false;
             }
             GridAction::MoveCursor { track, measure } => {
                 self.move_cursor_to(track, measure);

@@ -274,6 +274,12 @@ impl Editor {
         self.merge_barrier = false;
     }
 
+    /// The id of the last undo entry (`None` with no history); it does not change while a
+    /// command merges into it, so a caller can tell whether a press added an entry.
+    pub fn last_undo_id(&self) -> Option<u64> {
+        self.undo.back().map(|entry| entry.id)
+    }
+
     /// Applies `command`, or handles `undo`/`redo`. A failed command changes nothing and is
     /// not added to the history.
     pub fn execute(&mut self, command: Command) -> Result<(), EditError> {

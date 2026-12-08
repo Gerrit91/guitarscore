@@ -265,6 +265,11 @@ impl TabEditor {
         self.editor.join_previous();
     }
 
+    /// The id of the last undo entry (see [`Editor::last_undo_id`]).
+    pub fn last_undo_id(&self) -> Option<u64> {
+        self.editor.last_undo_id()
+    }
+
     /// Runs `command` at the cursor (for example from a panel or menu), keeping undo and
     /// the cursor. An error leaves the song unchanged.
     pub fn execute_command(&mut self, command: Command) -> Result<Outcome, EditError> {

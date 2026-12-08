@@ -656,7 +656,10 @@ fn track_header(
         };
         if reset {
             // The whole double click is one undo step: the reset completes its first press.
-            actions.push(GridAction::JoinPrevious { command });
+            actions.push(GridAction::JoinPrevious(Box::new(GridAction::Command {
+                command,
+                merge: true,
+            })));
         } else if volume_response.dragged()
             && !volume_response.drag_started()
             && !volume_response.clicked()

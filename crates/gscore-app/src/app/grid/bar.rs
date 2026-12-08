@@ -364,7 +364,10 @@ pub(super) fn master_row(
         let command = Command::SetMasterVolume { volume };
         if reset {
             // The whole double click is one undo step: the reset completes its first press.
-            actions.push(GridAction::JoinPrevious { command });
+            actions.push(GridAction::JoinPrevious(Box::new(GridAction::Command {
+                command,
+                merge: true,
+            })));
         } else {
             let merge = slider.dragged() && !slider.drag_started() && !slider.clicked();
             actions.push(GridAction::Command { command, merge });

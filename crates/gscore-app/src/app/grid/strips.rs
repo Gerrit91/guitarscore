@@ -271,13 +271,17 @@ fn track_strip(
         level,
         TRACK_UNITY,
         &format!("Volume {}", row.name),
-        |volume, merge| {
-            actions.push(GridAction::Command {
+        |volume, change| {
+            let action = GridAction::Command {
                 command: Command::SetTrackVolume {
                     track: TrackIndex::new(index),
                     volume,
                 },
-                merge,
+                merge: change != FaderChange::Fresh,
+            };
+            actions.push(match change {
+                FaderChange::SameClick => GridAction::JoinPrevious(Box::new(action)),
+                _ => action,
             });
         },
     );
@@ -412,15 +416,19 @@ fn media_strip(
         Reading::estimated(0.0, 64),
         TRACK_UNITY,
         &format!("{} volume", kind.label()),
-        |volume, merge| {
+        |volume, change| {
             let mut next = media.clone();
             match kind {
                 MediaKind::Audio => next.recording.volume = f32::from(volume) / 127.0,
                 MediaKind::Video => next.video_level.volume = f32::from(volume) / 127.0,
             }
-            actions.push(GridAction::SetMedia {
+            let action = GridAction::SetMedia {
                 state: next.to_json(),
-                merge,
+                merge: change != FaderChange::Fresh,
+            };
+            actions.push(match change {
+                FaderChange::SameClick => GridAction::JoinPrevious(Box::new(action)),
+                _ => action,
             });
         },
     );
@@ -549,10 +557,14 @@ fn master_strip(
         level,
         MASTER_UNITY,
         "Master volume",
-        |volume, merge| {
-            actions.push(GridAction::Command {
+        |volume, change| {
+            let action = GridAction::Command {
                 command: Command::SetMasterVolume { volume },
-                merge,
+                merge: change != FaderChange::Fresh,
+            };
+            actions.push(match change {
+                FaderChange::SameClick => GridAction::JoinPrevious(Box::new(action)),
+                _ => action,
             });
         },
     );
@@ -1022,8 +1034,8 @@ fn part_strip(
         level,
         127,
         &format!("{} level", part.part.label()),
-        |level, merge| {
-            actions.push(GridAction::DrumPart {
+        |level, change| {
+            let action = GridAction::DrumPart {
                 track,
                 part: part.part,
                 level,
@@ -1031,7 +1043,11 @@ fn part_strip(
                 room: part.room,
                 muted: part.muted,
                 soloed: part.soloed,
-                merge,
+                merge: change != FaderChange::Fresh,
+            };
+            actions.push(match change {
+                FaderChange::SameClick => GridAction::JoinPrevious(Box::new(action)),
+                _ => action,
             });
         },
     );
@@ -1534,6 +1550,18 @@ fn compact_knobs(
     });
 }
 
+/// How a fader's value change continues the undo history.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FaderChange {
+    /// A new undo step: a click, a key, or the first frame of a drag.
+    Fresh,
+    /// Continues the drag it belongs to, so a whole drag is one undo step.
+    Dragging,
+    /// Completes the click whose press began it: a double click's reset is one undo step.
+    SameClick,
+}
+
+/// A strip's fader, with a double click resetting it to `unity` (its 0 dB).
 #[allow(clippy::too_many_arguments)]
 fn fader(
     ui: &mut egui::Ui,
@@ -1543,7 +1571,7 @@ fn fader(
     level: Reading,
     unity: u8,
     label: &str,
-    mut on_change: impl FnMut(u8, bool),
+    mut on_change: impl FnMut(u8, FaderChange),
 ) {
     let gain_scale = Rect::from_min_size(pos2(area.left(), area.top()), vec2(28.0, area.height()));
     let fader_rect = Rect::from_min_size(
@@ -1572,7 +1600,7 @@ fn fader(
         node.set_numeric_value(f64::from(value));
     });
     let response = response.on_hover_text(format!(
-        "{label}: {} (volume {value})",
+        "{label}: {} (volume {value}; double-click: 0 dB)",
         mixer::db_text(value, unity)
     ));
     if response.clicked() {
@@ -1585,10 +1613,22 @@ fn fader(
         let fraction = ((area.bottom() - pointer.y) / area.height()).clamp(0.0, 1.0);
         let candidate = volume_at_fraction(fraction);
         if candidate != value {
-            let merge = response.dragged() && !response.drag_started();
-            on_change(candidate, merge);
+            let change = if response.dragged() && !response.drag_started() {
+                FaderChange::Dragging
+            } else {
+                FaderChange::Fresh
+            };
+            on_change(candidate, change);
         }
         new = candidate;
+    }
+    // A double click resets the fader to 0 dB, as the grid's rows do. It completes the click
+    // whose press began it, so the whole double click is one undo step. A third click is
+    // egui's triple click of the same gesture (a click just before the pair counts too), and
+    // resets the same.
+    if response.double_clicked() || response.triple_clicked() {
+        on_change(unity, FaderChange::SameClick);
+        new = unity;
     }
     if response.has_focus() {
         let step = if ui.input(|input| input.modifiers.shift) {
@@ -1618,7 +1658,7 @@ fn fader(
             moved = true;
         }
         if moved && keyboard != value {
-            on_change(keyboard.min(127), false);
+            on_change(keyboard.min(127), FaderChange::Fresh);
             new = keyboard.min(127);
         }
     }
