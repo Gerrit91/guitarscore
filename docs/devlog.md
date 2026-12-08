@@ -10481,3 +10481,27 @@ still finds it; `test_media_strip` 14 passed with the changed snapshot awaiting 
   undo step), `double_clicking_a_media_strips_fader_resets_it_to_0_db` (the Audio strip) and
   `a_double_click_on_a_drum_parts_fader_resets_it_to_0_db` (the Kick, which has no level of
   its own until it is edited).
+
+## 2026-12-08 — CI on the merged branch: one platform bug, two stale tests, the snapshots
+
+- Windows and macOS failed to compile: `webview_video.rs::park` called
+  `video_placement::parked(...)`, but the module is imported for its items
+  (`use super::video_placement::{Placement, parked, physical}`), so both jobs stopped at
+  `E0433` plus an unused import. Linux never compiles that file, so `cargo xtask layers`
+  stayed green. It calls the imported `parked(...)` now.
+- `only_changed_shortcuts_are_stored_and_bad_ones_are_skipped` bound Copy to `Cmd+K`, which
+  is the key signature's default now: taking it over stores an empty override for
+  `key_signature` too (correct, so the default does not come back), so the test saw two
+  entries. It binds `Cmd+Alt+K` (a free chord).
+- `guitar_pros_keys_save_and_close_every_tab` closed the New track dialog by clicking its
+  title bar's ×; kittest sends the press and the release in one frame, which that button (a
+  `click_and_drag` title bar with a nested click) does not register. It closes with Escape
+  now and asserts the dialog is gone.
+- 18 snapshots were stale: four dialogs over the empty workspace (its buttons gained
+  `Ctrl+N`/`Ctrl+O`), thirteen grid and score views (the volume faders moved 6 points right,
+  clear of the solo button) and `screen_view` (the vertical screen view fills the width).
+  Regenerated with `UPDATE_SNAPSHOTS=1` and every changed image looked at: the pixel diffs
+  lie only at those places.
+- Checks: the five failed targets green on the machine and in `bwrap`, `cargo test
+  --workspace` green, cross clippy green for `x86_64-pc-windows-msvc` (cargo-xwin) and
+  `aarch64-apple-darwin` with the `~/.cache/gscore-cross` toolchain.
