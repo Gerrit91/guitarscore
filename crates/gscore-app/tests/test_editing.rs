@@ -242,6 +242,13 @@ fn keys_move_the_cursor_enter_frets_and_undo() {
     assert_ne!(fret_at_cursor(harness.state(), 2), Some(7));
     assert_eq!(harness.state().notice(), None);
 
+    // Ctrl+Shift+Z undoes too.
+    type_char(&mut harness, "7", Modifiers::SHIFT);
+    assert_eq!(fret_at_cursor(harness.state(), 2), Some(7));
+    harness.key_press_modifiers(Modifiers::CTRL | Modifiers::SHIFT, Key::Z);
+    harness.run();
+    assert_ne!(fret_at_cursor(harness.state(), 2), Some(7));
+
     // A character no key is bound to does nothing; neither does a space typed as text.
     type_char(&mut harness, "q", Modifiers::NONE);
     assert_eq!(harness.state().notice(), None);
@@ -3199,4 +3206,71 @@ fn only_a_bar_just_added_steps_out_of_a_multi_bar_rest() {
     put_cursor(&mut harness, 0, 0, 1);
     harness.run();
     assert!(one_rest(&bar_widths(&harness, bars, 5)), "joined again");
+}
+
+/// A slide over a run of selected notes joins each pair once; the last note on the string
+/// starts no second slide (and a single note still slides on to the next one).
+#[test]
+fn a_slide_over_a_run_of_selected_notes_links_each_pair_once() {
+    let high = [gscore_model::testing::TestNote::new(1, 5)];
+    let middle = [gscore_model::testing::TestNote::new(1, 7)];
+    let low = [gscore_model::testing::TestNote::new(1, 9)];
+    let song =
+        gscore_model::testing::song_with_notes(&[(4, &high), (4, &middle), (4, &low)]).unwrap();
+    let dir = std::env::temp_dir().join(format!("gscore-slide-run-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("slide-run.gp");
+    std::fs::write(
+        &file,
+        gscore_io::export_to_bytes(&song, gscore_io::FileFormat::Gp).unwrap(),
+    )
+    .unwrap();
+    let mut harness = app_with(&file);
+    let slides = |harness: &Harness<'static, GuitarScoreApp>, beat: usize| {
+        let document = harness.state().document().unwrap();
+        let at = BeatPosition {
+            staff: gscore_model::StaffIndex::new(0),
+            track: TrackIndex::new(0),
+            measure: MeasureIndex::new(0),
+            voice: VoiceIndex::new(0),
+            beat: BeatIndex::new(beat),
+        };
+        document.song().beat(at).map_or_else(Vec::new, |beat| {
+            beat.notes()
+                .find(|note| note.string().ok() == StringNumber::new(1).ok())
+                .map_or_else(Vec::new, |note| note.slides().collect())
+        })
+    };
+
+    // Two notes selected: one slide, from the first to the second.
+    select_beats(&mut harness, 0, 0, 1);
+    harness.run();
+    type_char(&mut harness, "s", Modifiers::NONE);
+    assert_eq!(
+        slides(&harness, 0),
+        [gscore_model::SlideKind::ShiftSlideTo],
+        "the first note starts one slide"
+    );
+    assert!(
+        slides(&harness, 1).is_empty(),
+        "the second note is its target, not another slide"
+    );
+    // The tile still reads as on, so pressing the key again takes the slide off.
+    type_char(&mut harness, "s", Modifiers::NONE);
+    assert!(slides(&harness, 0).is_empty(), "taken off again");
+
+    // Three notes selected: two slides, not three.
+    select_beats(&mut harness, 0, 0, 2);
+    harness.run();
+    type_char(&mut harness, "s", Modifiers::NONE);
+    assert_eq!(slides(&harness, 0), [gscore_model::SlideKind::ShiftSlideTo]);
+    assert_eq!(slides(&harness, 1), [gscore_model::SlideKind::ShiftSlideTo]);
+    assert!(slides(&harness, 2).is_empty(), "the run's end is a target");
+
+    // With only the cursor, the note slides on to the next note as before.
+    deselect(&mut harness);
+    put_cursor(&mut harness, 0, 2, 1);
+    harness.run();
+    type_char(&mut harness, "s", Modifiers::NONE);
+    assert_eq!(slides(&harness, 2), [gscore_model::SlideKind::ShiftSlideTo]);
 }

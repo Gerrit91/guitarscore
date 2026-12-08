@@ -185,16 +185,12 @@ impl GuitarScoreApp {
                             "Moves the notes themselves on the fretboard, re-fingered onto the \
                              strings, so the tablature shows the new pitches.",
                         );
-                    ui.radio_value(
-                        &mut window.mode,
-                        Mode::Sound,
-                        "Only the sound (like the tuning fork)",
-                    )
-                    .on_hover_text(
-                        "Plays the song higher or lower without changing anything written, as \
-                         the toolbar's tuning fork does; the notes, the tablature and the \
-                         score stay as they are.",
-                    );
+                    ui.radio_value(&mut window.mode, Mode::Sound, "Only the sound")
+                        .on_hover_text(
+                            "Plays the song higher or lower without changing anything written: \
+                             the notes, the tablature and the score stay as they are. It moves \
+                             no instrument and is not saved to the file.",
+                        );
                     if let Some(error) = &window.error {
                         ui.add_space(4.0);
                         ui.colored_label(ui.visuals().error_fg_color, error);

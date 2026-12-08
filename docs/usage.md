@@ -16,7 +16,7 @@ has the overview.
 | Shift+arrows | Select beats |
 | `b` / `w` | Bend / whammy bar editor |
 | `p`, `h`, `v`, `x`, `g` … | Palm mute, hammer-on, vibrato, dead note, ghost note …; the palette's tooltips show every key |
-| Ctrl+Z / Ctrl+Y | Undo / redo |
+| Ctrl+Z or Ctrl+Shift+Z / Ctrl+Y | Undo / redo |
 | Ctrl+C / Ctrl+X / Ctrl+V | Copy / cut / paste |
 | Space | Play / pause |
 | Shift+Space | Play from the song's beginning |
@@ -136,7 +136,9 @@ kit shares (as a room's overheads glue a kit together), the drum strip's own "Ro
 sends the whole kit, and the Sound chain window's "Kit room…" button opens that room's
 size, decay, damping and tone. The kit's own strip is the drum bus. The buses have their
 own windows; the master strip has a chain too. There is no limiter yet: a mix that is too
-loud clips.
+loud clips. Click a strip's decibel readout to type a level (the click selects the number,
+so typing replaces it); the readout uses half-decibel steps down to −36 dB, below which it
+shows silence (−∞).
 
 ### Plugins (desktop)
 

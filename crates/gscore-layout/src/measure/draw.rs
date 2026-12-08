@@ -252,16 +252,9 @@ fn draw_tab_barline_links(
             ornaments::draw_tie_fragment(from_x, out, y, thickness, ops);
             ornaments::draw_tie_fragment(into, to_x, target_y, thickness, ops);
         } else {
-            for (from, to, at) in [(from_x, out, y), (into, to_x, target_y)] {
-                if to > from {
-                    ops.push(DrawOp::Line {
-                        from: Point::new(from, at),
-                        to: Point::new(to, at),
-                        thickness,
-                        color: ColorToken::Notation,
-                    });
-                }
-            }
+            let descending = matches!((source.fret, dest.fret), (Some(a), Some(b)) if b < a);
+            ornaments::draw_slide_fragment(from_x, out, y, descending, ops);
+            ornaments::draw_slide_fragment(into, to_x, target_y, descending, ops);
         }
     }
 }

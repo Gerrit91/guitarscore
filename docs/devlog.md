@@ -10574,3 +10574,36 @@ still finds it; `test_media_strip` 14 passed with the changed snapshot awaiting 
 - Open: chord diagrams (their names) and the capo are not changed by a retune; a string
   track whose file stored no tuning is left alone; `cargo xtask corpus`/`bench` not yet run
   for this change.
+
+## 2026-12-08 — One slide per pair, visible line-break fragments, Ctrl+Shift+Z undo
+
+- A link effect (shift slide, legato slide, hammer-on, pick slide) toggled over a selection
+  now joins each pair of selected notes on a string once: the last note of a run is the
+  target and starts no second link (`link_origins` in `edit_effects.rs`). The palette tile
+  reads "on" from the origins, so a second press takes the link off again; a single note
+  still links on to the note after the selection. Tests:
+  `a_slide_over_a_run_of_selected_notes_links_each_pair_once` (two and three notes, on and
+  off, and the single-note case).
+- A slide across a system break is drawn as a short **slanted** tick on each side; before,
+  the tab's ticks were flat on the string line and so invisible. New
+  `ornaments::draw_slide_fragment` (tab) and `SLIDE_FRAGMENT_RISE` (notation); the layout
+  test now requires the ticks to be slanted.
+- `Ctrl+Shift+Z` is a second undo key (`Ctrl` is physically Control on macOS, so
+  Command+Shift+Z stays free; on Windows and Linux `Ctrl` is the primary modifier). The
+  keymap tests expect both keys for undo.
+- The Transpose window's third choice is labelled "Only the sound" (no tuning-fork
+  reference, which not every user knows); the prose in `docs/usage.md` still says what it
+  does.
+
+## 2026-12-08 — The dB field selects its text and shows half-decibel steps
+
+- Clicking a track's, bus's or the master's decibel readout now selects the whole number
+  (`TextEditState` + `CCursorRange::select_all_str`), so typing replaces it instead of
+  having to select it by hand first (`the_grid_switches_to_a_mixer_view` types without
+  Ctrl+A now).
+- The readout and a typed level use Guitar Pro 7's half-decibel steps, and below −36 dB the
+  readout is −∞ (typing below it sets silence). Entering −11 now shows −11.0 instead of
+  −11.1; −36.0 shows −36.0, −36.5 is silence. The high end stays the fader's own top (0 dB
+  for a track, +4.7 dB for the master, shown +4.5): the gain is still the synthesizer's
+  channel-volume curve, so it has no +10 dB headroom. Tests: the mixer's dB unit tests and
+  the regenerated grid/bus snapshots (their pixel diffs are only the readout glyphs).

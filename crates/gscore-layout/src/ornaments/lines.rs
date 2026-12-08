@@ -168,6 +168,31 @@ pub(crate) fn draw_pick_slide(
     draw_slanted_wiggle(from, to, 0.16, 0.45, ops);
 }
 
+/// Draws a short piece of a shift slide that stops at a system break, in the direction the
+/// pitch goes. It is slanted, not flat: flat on the string line it would be invisible.
+pub(crate) fn draw_slide_fragment(
+    from_x: f32,
+    to_x: f32,
+    y: f32,
+    descending: bool,
+    ops: &mut Vec<DrawOp>,
+) {
+    if to_x <= from_x {
+        return;
+    }
+    let rise = if descending {
+        SLIDE_SLANT
+    } else {
+        -SLIDE_SLANT
+    };
+    ops.push(DrawOp::Line {
+        from: Point::new(from_x, y - rise),
+        to: Point::new(to_x, y + rise),
+        thickness: LINE_THICKNESS,
+        color: ColorToken::Notation,
+    });
+}
+
 /// Draws the slur of a tie from its origin to the hidden continuation.
 pub(crate) fn draw_tie(
     origin_x: f32,

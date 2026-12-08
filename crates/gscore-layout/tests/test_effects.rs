@@ -389,8 +389,8 @@ fn a_shift_slide_across_a_system_break_is_split_into_fragments() {
         .unwrap();
     let layout = layout_with(&song, TrackStaves::TAB_ONLY);
     assert_eq!(layout.places.systems.len(), 2);
-    // Two short ticks beside the notes, one at each side of the break; no line runs
-    // between the two systems.
+    // Two short slanted ticks beside the notes, one at each side of the break (slanted, so
+    // they are seen against the string line); no line runs between the two systems.
     let fragments = |from: f32, to: f32| {
         layout
             .ops
@@ -399,7 +399,7 @@ fn a_shift_slide_across_a_system_break_is_split_into_fragments() {
                 matches!(op, DrawOp::Line { from: start, to: end, .. }
                     if (end.x - start.x).abs() > 0.1
                         && (end.x - start.x).abs() < 1.3
-                        && (end.y - start.y).abs() < 0.01
+                        && (end.y - start.y).abs() > 0.05
                         && start.x >= from
                         && end.x <= to)
             })

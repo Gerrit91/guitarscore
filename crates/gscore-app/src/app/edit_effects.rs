@@ -9,9 +9,10 @@ mod editors;
 use egui::vec2;
 use gscore_edit::{ActionId, Command};
 use gscore_model::{
-    AccentKind, BeatEffect, BeatView, BendKind, BendPoint, BendShape, Fade, Finger, Grace, Hand,
-    Harmonic, HarmonicKind, Legato, NoteEffect, NoteView, OctaveSign, SlapKind, SlideKind, Stroke,
-    StrokeDirection, StrokeKind, TremoloSpeed, Trill, TrillSpeed, Vibrato, WhammyShape,
+    AccentKind, BeatEffect, BeatPosition, BeatView, BendKind, BendPoint, BendShape, Fade, Finger,
+    Grace, Hand, Harmonic, HarmonicKind, Legato, NoteEffect, NoteView, OctaveSign, SlapKind,
+    SlideKind, StringNumber, Stroke, StrokeDirection, StrokeKind, TremoloSpeed, Trill, TrillSpeed,
+    Vibrato, WhammyShape,
 };
 
 use super::beat_text_editor::BeatTextEditor;
@@ -186,6 +187,22 @@ pub(super) enum Fx {
 }
 
 impl Fx {
+    /// Whether the effect joins a note to the next note on its string (a slide, hammer-on
+    /// or pick slide). Over a selection, a run of notes makes one link between each pair,
+    /// not one more after the last.
+    fn links_to_next(self) -> bool {
+        matches!(
+            self,
+            Fx::Hammer
+                | Fx::Slide(
+                    SlideKind::ShiftSlideTo
+                        | SlideKind::LegatoSlideTo
+                        | SlideKind::PickSlideDown
+                        | SlideKind::PickSlideUp
+                )
+        )
+    }
+
     /// Whether the effect belongs to a note (else to a beat).
     fn on_note(self) -> bool {
         matches!(
@@ -687,14 +704,53 @@ fn is_on(fx: Fx, note: Option<&NoteState>, beat: &BeatState) -> bool {
     }
 }
 
+/// Whether two note targets are notes of the same line: the same string in the same voice
+/// of the same staff of the same track. A link joins such neighbours.
+fn same_line(a: &(BeatPosition, StringNumber), b: &(BeatPosition, StringNumber)) -> bool {
+    a.0.track == b.0.track && a.0.staff == b.0.staff && a.0.voice == b.0.voice && a.1 == b.1
+}
+
+/// The indices of `targets` that a link effect applies to (see [`Fx::links_to_next`]): every
+/// selected note except the last on its line, unless it is the only note on that line, which
+/// then links on to the next note after the selection.
+fn link_origins(targets: &[(BeatPosition, StringNumber)]) -> Vec<usize> {
+    (0..targets.len())
+        .filter(|&index| {
+            let Some(target) = targets.get(index) else {
+                return false;
+            };
+            let earlier = targets
+                .iter()
+                .take(index)
+                .any(|other| same_line(other, target));
+            let later = targets
+                .iter()
+                .skip(index.saturating_add(1))
+                .any(|other| same_line(other, target));
+            later || !earlier
+        })
+        .collect()
+}
+
 /// Whether `fx` is on for the selection: every note it applies to (note effects) or every
 /// selected beat (beat effects) has it. Then a click takes it off them all; otherwise a
-/// click puts it on them all. Without targets it is off.
+/// click puts it on them all. Without targets it is off. A link effect is on for the notes
+/// that can start one, so the target note at the end of a run does not count.
 fn is_on_for_targets(fx: Fx, snapshot: &PaletteSnapshot) -> bool {
     if fx == Fx::ChordDiagram {
         return snapshot.chord.is_some();
     }
     let none = no_beat();
+    if fx.links_to_next() {
+        let origins = link_origins(&snapshot.note_targets);
+        return !origins.is_empty()
+            && origins.iter().all(|&index| {
+                snapshot
+                    .target_states
+                    .get(index)
+                    .is_some_and(|state| is_on(fx, Some(state), &none))
+            });
+    }
     if fx.on_note() {
         !snapshot.target_states.is_empty()
             && snapshot
@@ -761,7 +817,17 @@ pub(super) fn fx_commands(fx: Fx, snapshot: &PaletteSnapshot) -> Vec<Command> {
         _ => None,
     };
     if let Some(effect) = note_effect {
-        apply_note(&mut commands, targets, effect);
+        if fx.links_to_next() && !on {
+            // A run of selected notes makes a link between each pair; the last note on a
+            // line is the target of the one before it, not another slide's start.
+            let linked: Vec<(BeatPosition, StringNumber)> = link_origins(targets)
+                .into_iter()
+                .filter_map(|index| targets.get(index).copied())
+                .collect();
+            apply_note(&mut commands, &linked, effect);
+        } else {
+            apply_note(&mut commands, targets, effect);
+        }
         return commands;
     }
     match fx {
@@ -956,7 +1022,7 @@ impl EffectsState {
 /// Adds one effect to every note.
 fn apply_note(
     commands: &mut Vec<Command>,
-    targets: &[(gscore_model::BeatPosition, gscore_model::StringNumber)],
+    targets: &[(BeatPosition, StringNumber)],
     effect: NoteEffect,
 ) {
     for (at, string) in targets {
@@ -969,11 +1035,7 @@ fn apply_note(
 }
 
 /// Adds one effect to every beat.
-fn apply_beat(
-    commands: &mut Vec<Command>,
-    beats: &[gscore_model::BeatPosition],
-    effect: BeatEffect,
-) {
+fn apply_beat(commands: &mut Vec<Command>, beats: &[BeatPosition], effect: BeatEffect) {
     for at in beats {
         commands.push(Command::SetBeatEffect {
             at: *at,

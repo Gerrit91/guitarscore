@@ -43,6 +43,9 @@ const UPPER_LANE: f32 = 2.2;
 const SLIDE_REACH: f32 = 0.9;
 const SLIDE_DROP: f32 = 0.5;
 const SLIDE_GAP: f32 = 0.2;
+/// How far a slide fragment at a system break rises or falls on each side, so it is seen
+/// against a staff line.
+const SLIDE_FRAGMENT_RISE: f32 = 0.25;
 /// Room a slide into or out of a note takes beside the head.
 pub(super) const SLIDE_ROOM: f32 = SLIDE_REACH + SLIDE_GAP;
 /// A beat-level legato slur: distance from the outer heads and extra arch over the run.
@@ -400,13 +403,18 @@ pub(crate) fn draw_barline_link(
         draw_tie_curve(into, to_y, target.x - 0.15, to_y, up, thickness, ops);
     }
     if slide.is_some() {
+        let rise = if to_y >= from_y {
+            SLIDE_FRAGMENT_RISE
+        } else {
+            -SLIDE_FRAGMENT_RISE
+        };
         let from_x = origin.x + half + SLIDE_GAP;
         if out > from_x {
-            line(from_x, from_y, out, from_y, ops);
+            line(from_x, from_y - rise, out, from_y + rise, ops);
         }
         let to_x = target.x - target_half - SLIDE_GAP;
         if to_x > into {
-            line(into, to_y, to_x, to_y, ops);
+            line(into, to_y - rise, to_x, to_y + rise, ops);
         }
     }
 }

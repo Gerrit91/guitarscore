@@ -4227,12 +4227,12 @@ fn the_grid_switches_to_a_mixer_view() {
     assert!(!score_muted(&harness));
     harness.get_by_label("Solo score");
 
-    // Clicking the level lets one type a value in decibels.
+    // Clicking the level lets one type a value in decibels; the click selects the old
+    // text, so typing replaces it without Ctrl+A.
     harness
         .get_by_label("Level Steel Guitar in decibels")
         .click();
     harness.run();
-    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
     harness
         .get_by_label("Level Steel Guitar in decibels")
         .type_text("-12");
