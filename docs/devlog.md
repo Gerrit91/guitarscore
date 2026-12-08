@@ -10181,3 +10181,303 @@ still finds it; `test_media_strip` 14 passed with the changed snapshot awaiting 
   window, drags its bottom-right corner inward, and checks the picture shrank, ends above
   the control row and stays inside the window (it fails against the previous layout).
   `test_media_strip` 24 passed.
+
+## 2026-12-07 — Next-work plan refined
+
+- Rewrote `docs/some-more-tasks.md` from the scratch list into a priced work plan: the
+  decisions for the maintainer (add-marker dialogue, automatic-point push rule, media rows
+  and mixing, alternative videos, tab "New", video controls), workstreams A (media sync and
+  video), B (recovery/save first, then app fixes), C (self-updating releases, design note),
+  D (M28 audio-input planning document), an order of work, and a GP8 shortcut proposal
+  (nothing bound). Every original note is mapped in the appendix.
+- Recorded what is already in `main` so the plan verifies instead of rebuilding: hand-point
+  dragging (`move_point`), the first-sync-only notice (`auto_synced`), the mixer's dB
+  editing, and the SoundFont loading bar.
+- Decisions settled the same day: a new pin that would cross a hand marker is refused (hand
+  markers never move); the recording and the video may sound together; the marker dialogue
+  defaults to the cursor's bar; the empty tab strip's "New" is New Song…; "Link YouTube
+  video" stays in the sync strip while only show/hide moves to the grid header; the
+  waveform entry is "Sync Video Here".
+
+## 2026-12-07 — First plan batch: recovery, media markers, tabs, updates, browser
+
+- **Recovery and saving.** Closing with the window's X asks about every changed tab; an exit
+  that bypassed the questions keeps the journals and writes a snapshot, so the next start
+  offers the work, and a recovered session is never opened twice (the startup reopen is
+  dropped for its path, or the recovery replaces the already-open tab). The GP7 save
+  message "pan 64 became 105" was a real bug: an inserted/duplicated track kept its
+  neighbour's MIDI port while taking the next channel slot, and a 10th non-drum track could
+  land on channel 9. `place_on_channel` sets both, appended channels skip 9, and
+  `test_track_sound` saves and rereads every field plus 20-track multi-port songs. The save
+  dialogs now separate "Guitar Pro 7 cannot keep these details" from "The saved file would
+  differ" (a defect), and show plain values. `test_recovery` 10, `test_save` 8,
+  `gscore-io` all, `gscore-model` 230, screenshot of both dialogs.
+- **Media sync (A1–A3, A5–A8).** A hand-set marker now drags like an automatic one (a
+  shared place prefers the hand point; autos it crosses move, hand points stop it). Add sync
+  point is a dialogue in both modes: bar (cursor's, editable), beat, time (playhead or audio
+  cursor), summary and push preview; the waveform menu opens it at the click. A new pin
+  walks played order: crossed automatic points move to one gap past it and keep their
+  spacing, hand points never move, and a crossing pin is refused naming the marker. A
+  recording's path can be stored relative to the song (song folder first, absolute
+  fallback). Only the first automatic sync after linking notifies; a manual one is quiet.
+  The video's show/hide eye moved to the grid header; "Sync Video Here" joined the waveform
+  menu. With audio off the waveform, bars, markers and playhead stay, dimmed and inert.
+  `test_media_strip` 39; snapshots `media_strip`, `media_strip_off`, `video_dock` looked at.
+- **Page, selection and sections.** A Shift press on the score grows the selection from the
+  press origin and never starts a free drag (`test_editing` shift test; GTK mouse delivery
+  still manual). The vertical screen view ignores a track's bars-per-line limit and fills the
+  width (`test_layout`, A4 vs wide). The bar menu has New/Edit/Remove section, using the
+  existing section dialog; no key was bound. `test_editing` 57, `gscore-layout` all.
+- **Tabs.** Right-click a tab for Save, Save As, Save All, Close, Close Others, Close to the
+  Right, Close All; the empty strip offers New song, Open, Save All, Close All; tabs drag
+  into another order and the active tab follows its id. Save All walks the dirty tabs one at
+  a time and stops at the first question. `test_app` 125, tab unit tests for moves, slots and
+  close sets.
+- **Updates, web, transpose.** A manual update check answers in the inbox for both "latest"
+  and "newer"; the menu says it is checking. The web build fetches `sw.js` past the HTTP
+  cache, calls `registration.update()` on load/visibility, offers a waiting worker's bar at
+  once, adds Help/About "Clear cached app files" and a build stamp; the smoke test serves
+  `sw.js` with Pages' 10-minute cache and proves an old worker updates. `+` is above `−` in
+  the step pairs. `updates` 10, `xtask` 22, `cargo xtask web --smoke` passed.
+- **Startup and the browser.** Play pressed while the SoundFont loads is queued and starts
+  when ready (real keep-up messages at most every 5 s); the loading bar moved to the left of
+  the file name. The browser tuner is an `OscillatorNode` reference tone (no microphone); the
+  Settings page preview got a wasm-safe guard and a smoke check (1 page, 71 draw ops). Smoke
+  also checks A4 at 440 Hz and stops it; `gscore-audio` all, wasm check passed.
+- **Snapshots** were regenerated for the combined UI (toolbar, grid eye, +/−, dialogs) and
+  looked at.
+- **Audio and video rows (A4/A9).** `MediaState` gained per-source `Level` (volume,
+  muted, soloed) for the recording and the video, reading the old top-level `volume`/`mute`
+  into the recording; `heard()` is now a set, and `Auto` still prefers the video. Audio and
+  Video rows sit between the last track and Master, each with mute, solo, volume, dB field
+  and a mixer strip; the recording's waveform moved out of Master, which controls only the
+  song. Actions are undoable `SetSongMedia` commands. A song can list several YouTube links,
+  each with its own offset, one active; the link dialogue chooses/removes them and a share
+  link carries all. `test_media_strip` 46, `test_app` 125, `test_song_grid` 9; the six new
+  `media_rows_*` snapshots and the media/video snapshots were looked at.
+- **Video under a window (B6).** A native WebKit/web view is parked off the window instead
+  of being unmapped, so the page keeps playing while a dialog covers the picture; it returns
+  without a reload and is seeked only if the score moved more than a frame. The
+  notifications list does not cover a docked video. A fake-player test asserts no seek,
+  pause or remove while covered; `test_media_strip` 46, `gscore-gtk` 9.
+- **Still open** (manual): Windows/Edge web update; iOS tuner; the parked-view visibility on a
+  real GTK display; the full `cargo xtask corpus` run. (The GTK Shift check for B3 was
+  confirmed on a real window 2026-12-08; the app's close button and Quit ask as well.)
+
+## 2026-12-07 — Media rows feedback: the rows drive playback
+
+- The Audio and Video rows are now the playback controls; the strip's disc/camera/notes
+  toggles mirror them (a click adds or removes that source and ends a media solo). A soloed
+  media row is heard alone and silences the score; the score's own notes toggle mutes it;
+  while the score is silent its track mute/solo/volume/pan are greyed and inert. Linking a
+  video (or a recording) hears only the new source, so the same take never doubles.
+- The grid panel's opening height and maximum include the media rows; a height the user
+  dragged is still kept per track count (media rows may scroll). The volume slider moved
+  left and the dB text right so 0 dB never sits under the handle.
+- The grid track column names the video row only "Video"; its matrix row shows the YouTube
+  title (once the player reports it) and the offset. Double-clicking the row opens the link
+  dialogue. The grid header uses the camera icon for show/hide, and the strip's link is a
+  **Link a video…** text button.
+- Tests: `test_media_strip` 49 (source-toggle mirror, both-media mixing, video title state,
+  media-row snapshots looked at); `test_app` 125; app clippy clean.
+
+## 2026-12-07 — Master row is the score's source; silent tracks look muted
+
+- The Master row is now the score's own source row, beside Audio and Video: its mute sets the
+  global score mute (no more batch track mutes, so each track keeps its own state), and its
+  solo silences both media rows. The mixer's master strip does the same. The strip's notes
+  toggle still mirrors the mute.
+- While the score is silent (Master muted, or Audio/Video soloed) its track rows look exactly
+  like muted tracks and stay fully editable instead of taking a dark overlay. Hovering a row
+  gives the reason: "Master is muted", "Audio is soloed", "Video is soloed" or both. The mixer
+  strips dim their names the same way and give the same hover reason.
+- A muted source no longer keeps a stale solo: muting a row ends its solo, soloing a row
+  unmutes it, and `heard()` ignores a solo on a muted source. Muting both media rows now
+  brings the score back instead of leaving everything silent. The new `song_soloed` field is
+  saved with the media state (skipped when false, so old payloads read unchanged).
+- A Master-muted score is left out of the built sequence itself, not only the synthesizer's
+  mix, so the mute reaches MIDI output too; a change rebuilds at the same position.
+- Tests: `test_media_strip` 51 (both-media mute brings the score back; Master mute/solo),
+  `test_app` 125, `test_track_panel` 52, media unit tests 26; media snapshots regenerated and
+  looked at (track rows now dim like muted rows).
+
+## 2026-12-07 — Hand-set sync markers drag past automatic points
+
+- A hand-set marker could be refused entirely by `move_point` when the automatic point it
+  pushed would overtake the next automatic point: with an automatic sync at every bar the
+  marker looked stuck. It now drags the whole automatic tail after it (or before it, to the
+  left) along, keeping their spacing, and stops only at the next hand-set point.
+- Grabbing a marker by its flag label no longer jumps the line to the pointer: the drag keeps
+  the grab offset, so the flag's number can be dragged directly.
+- Tests: `test_media_strip` 53 (a hand marker past two automatic points; a flag-label drag),
+  `move_point`'s unit test covers the dense tail and its stop at the next hand point; app
+  clippy clean.
+
+## 2026-12-07 — Sync flags in repeats: points stay in the order they are heard
+
+- A song with a repeat lost the first pass's flags between the repeat and the bars before
+  it: the media state sorted its points by score position (measure, pass), which puts the
+  repeat's second pass of an early bar before the first pass of the next bar, and the flag
+  labels are placed left to right. Points are now sorted by recording time, and the flags are
+  drawn in recording order too; a repeated section shows its first-pass bar numbers and then
+  the same bars with `(2×)`, `(3×)`.
+- Tests: media unit test for the repeat order; `test_media_strip` 53; app clippy clean.
+
+## 2026-12-07 — The app's own close button and Quit ask about unsaved changes
+
+- Closing with the title bar's X (the only one visible on Linux: the GTK window is
+  undecorated) or with Quit ended the app without the unsaved-changes question. Both sent
+  `ViewportCommand::Close`, and the GTK host takes that as the app's answer after the
+  question (`allow_close`) and destroys the window at once; only the window manager's own
+  close request went through the guard. The guard is now `request_close`, reached by the
+  window manager's request (`handle_close_request`) and by the close button, the File menu
+  and Ctrl+Q alike; `ViewportCommand::Close` is sent only by `close_window`, after the
+  questions. The work was in the journal, but the question the user expects was missing.
+- Tests: `the_apps_own_quit_and_close_ask_before_closing` (a dirty tab asks and the window
+  stays; a clean app closes at once); `a_close_with_unsaved_changes_is_held_and_shows_the_window`;
+  app lib tests 461, clippy clean.
+
+## 2026-12-07 — GTK delivers the pointer's own modifiers (Shift+click on the score)
+
+- Shift+click on the score selected the beat and then dragged a free selection on the GTK
+  build: the page checks `input.modifiers.shift`, and the GTK host filled the pointer events
+  from the *last key event's* state. On X11 a Shift press carries the state from before the
+  Shift (its release carries it afterwards), and a Wayland key can arrive before the
+  `wl_keyboard.modifiers` update, so the stored state was still empty when the click came;
+  only the next key event fixed it. Pointer events carry the state as it is now.
+- The press and release now take their modifiers from the GDK event the gesture handles
+  (`gtk_gesture_get_last_event` → `gdk_event_get_modifier_state`) and push a
+  `ModifiersChanged` before the button, and a capture-phase legacy controller keeps the
+  tracked state current from every key, pointer, scroll and touch event — so a released
+  Shift no longer stays held until the next key either. The pointer debug log
+  (`GSCORE_DEBUG_POINTER`) now names the modifiers the press carried.
+- Tests: `gscore-gtk` 9, `test_editing`'s shift tests, app clippy clean. The manual GTK
+  check (Shift+click on the score and on the grid at a real window) is still open.
+
+## 2026-12-08 — The GTK Shift fix confirmed
+
+- Shift+click on the score grows the selection on the GTK build at a real window, as the
+  other backends do; the modifiers now come from the pointer event (`c8a07d3c`). B3 is done.
+
+## 2026-12-08 — The vertical screen view uses every visible point
+
+- The screen view already took its line width from the window (and ignored the file's
+  bars-per-line limit), but it kept the page view's 32-point desk margin on each side, so
+  about 64 points of every window were unused. The vertical screen view now has no canvas
+  margin: the layout's line is exactly the visible width, with the same note size and
+  justification as a page (the layout keeps its own two-space side margins).
+- Measured on `basic/staff.gp5` at 100 % (the page's 6 bars a line): 1100-wide window 6 vs 4,
+  1366 6 vs 7, 1536 6 vs 8, 1920 6 vs 12, 2560 6 vs 16. A small window shows fewer bars than
+  the page (its score area is narrower than A4), which is what the practice view wants; a
+  laptop is about A4-wide, so it gains one or two bars; a desktop gains about twice.
+- Tests: `the_screen_view_uses_the_whole_window_and_shows_more_bars_when_it_is_wide` (1920:
+  more bars than the page and the line fills the visible width; 1366: nothing scrolls
+  sideways); `test_editing` 58, `test_app` 125, `test_practice` 14, `gscore-layout` all,
+  clippy clean. Looked at both views rendered at 1600×900.
+
+## 2026-12-08 — Shift+Insert opens the section editor; the GP8 shortcut list is complete
+
+- `Shift+Insert` (Guitar Pro's Edit Section) was the one B13 piece left unbound. It is a new
+  palette action, `edit_section`: the section dialog opens on the cursor's bar, prefilled with
+  the bar's own title and colour or blank when the bar starts none, so one key both creates
+  and edits a section (one undo step, as from the bar menu). The shortcut sheet picks it up
+  from `ACTIONS`; `docs/usage.md` lists it.
+- `docs/some-more-tasks.md` section 7 is now the full carry-over list from Guitar Pro's
+  official shortcut page (read 2026-12-08): 14 proposals with free keys (signatures, fermata,
+  section/track/tab navigation, play from the beginning, fade out, semitones, arpeggios,
+  design mode, add track, Save All, close all), then what has no feature to bind yet and why,
+  then what we deliberately keep different. Nothing beyond Shift+Insert is bound until the
+  maintainer picks.
+- Tests: `shift_insert_opens_the_section_editor_on_the_cursors_bar` (bar 2, not the first;
+  creates, then edits the same section), the keymap's `Shift+Insert` binding, `test_editing`
+  59, `test_app` 125, `gscore-edit` all, clippy clean.
+
+## 2026-12-08 — Guitar Pro's shortcut list carried over
+
+- The maintainer approved thirteen shortcuts from GP8's official list. Bound: `Shift+Insert`
+  (Edit Section, already), `Ctrl+K` / `Ctrl+T` (the bar's key and time signature dialogs),
+  `F` (fermata, outside step entry), `Ctrl+Alt+Left` / `Ctrl+Alt+Right` (previous/next
+  section), `Ctrl+Up` / `Ctrl+Down` (previous/next track), `Ctrl+Tab` / `Ctrl+Shift+Tab`
+  (tabs, wrapping), `Shift+Space` (play from the beginning), `Alt+Shift+Up` / `Alt+Shift+Down`
+  (a semitone), `Ctrl+Alt+D` (design mode), `Ctrl+Alt+N` (add track), `Ctrl+Alt+S` (Save All),
+  `Ctrl+Shift+W` (close all tabs). Add Track uses GP's other chord: GP's `Ctrl+Shift+Insert`
+  is our Paste Around (AGENTS.md section 7).
+- New actions: `KeySignature`, `TimeSignature`, `Fermata` (palette staff dialogs, like
+  `EditSection`), `PreviousSection` / `NextSection` (`Cursor::to_section`: from inside a
+  section back to its own first bar first), `PreviousTrack` / `NextTrack` (the tracks on
+  screen, else the song's order, at the same bar), `NextTab` / `PreviousTab`, `PlayFromStart`
+  (stops, cursor to the start, then starts there whatever a loop or selection says),
+  `ToggleDesignMode`, `AddTrack` (the new-track dialog below the cursor's track), `SaveAll`,
+  `CloseAll`.
+- Tests: the keymap's new chords; `previous_and_next_section_stop_at_section_starts`; app
+  tests for the four dialogs/design/track navigation and for tabs, play from the start, add
+  track, Save All and Close All. The shortcut-editor test now changes Copy to `Cmd+Alt+K`,
+  since `Cmd+K` is taken. `gscore-edit` all, `test_editing` 61, `test_app` 125, clippy clean.
+- Known platform caveat: many Linux desktops keep `Ctrl+Alt+arrows` for workspaces and
+  `Ctrl+Alt+D` for the desktop; the same commands are in the menus. `docs/usage.md` lists the
+  keys; the plan's section 7 marks them bound.
+
+## 2026-12-08 — Every shortcut shown in the app comes from the keymap
+
+- The File menu's Save All had no key (it was a plain button), and the new Close All was only
+  in the tab menus. Both are menu entries now, with their keys. The tab strip's context menu
+  and the empty strip's menu show Save, Save As, Save All, Close and Close All; the empty
+  workspace's "New song…"/"Open song…" show Ctrl+N/Ctrl+O; the bar menu's New/Edit section
+  show Shift+Insert; Tools › Step entry shows Shift+N (a selectable entry now, not a
+  checkbox); the grid's New track button, its "Add track below" menu and the mixer switch's
+  tooltip show their keys.
+- All of them read one helper, `toolbar::menu_shortcut` (the first key a keymap binds) or
+  `key_hint` for tooltips, from the live keymap: a custom binding shows at once. Tested by
+  rebinding Save All in the shortcut editor and reading the File menu again (Ctrl+Alt+J).
+- The grid takes the keymap as a parameter now (`grid::draw`, `body`, `bar::header`,
+  `rows::body`/`track_header`) instead of hard-coded text; `tab_widget` does too.
+- Tests: `menus_show_every_key_from_the_keymap_and_follow_a_rebind`; the empty-workspace and
+  update-question snapshots regenerated and looked at (two buttons gained their keys);
+  `test_app` 126, `test_editing` 61, `test_track_panel` 52, `test_song_grid` 9,
+  `test_media_strip` 53, `gscore-edit` all, clippy clean.
+
+## 2026-12-08 — Rule: shortcuts shown in the UI come from the keymap
+
+- Added to `AGENTS.md` (section 5, decision 7, and the definition of done) and `CLAUDE.md`:
+  every place that shows a key — menus, tab and empty-strip menus, tooltips, dialogs, the
+  empty workspace, in-app help — looks it up from the keymap when it is drawn, never as typed
+  text, so a user's override shows at once. Menus use `action_button`/`menu_shortcut`,
+  tooltips `key_hint`; only the interface zoom (read by the app itself) is fixed text, with a
+  comment. `docs/usage.md` lists the defaults and is documentation.
+
+## 2026-12-08 — The grid faders' double click reset, and the fader beside the solo button
+
+- Double-clicking a track's (or the master's) volume fader did nothing: egui 0.37's `Slider`
+  senses only dragging, so `Response::double_clicked()` never fires — the master row's reset
+  had never worked either, and the track rows' own press counter reset on the frame after
+  the press, where the slider's release put the clicked value back.
+- `mixer::volume_fader` (used by the track rows, the media rows' neighbours and the master
+  row) now counts presses on the fader's slot and applies the reset to 0 dB on the release,
+  after the slider's own value for it. The whole double click is one undo step:
+  `GridAction::JoinPrevious` / `Editor::join_previous` let the reset continue the undo entry
+  of the click's first press (a press otherwise breaks the merge).
+- The fader's slot starts 2 points right of the solo button (`volume_rect` is built from
+  `solo_rect`); it had overlapped the solo button by 4 points.
+- Tests: `double_clicking_a_tracks_volume_handle_resets_it_to_0_db` and
+  `double_clicking_the_master_volume_handle_resets_it_to_0_db` (short frames, the reset, one
+  undo step back, and a single click still setting the value), plus the mixer geometry test
+  `the_fader_starts_after_the_solo_button`; app snapshots regenerated and looked at
+  (the faders moved 6 points right).
+
+## 2026-12-08 — The double click reset on the mixer strips' faders
+
+- Every strip fader in the mixer (tracks, the audio and video rows, the master, the drum
+  parts and the reverb, compressor and chorus buses, the metronome) now resets to its 0 dB
+  on a double click, as the grid's rows already did; the strip's tooltip says so. A third
+  click counts too: egui calls a fast click before the pair a triple click, and the reset is
+  the right answer for that gesture as well.
+- One undo step for the whole double click. The strip faders' changes arrive with no merge
+  flag (`sound_merge` needs the pointer down, so the release frame's reset would have
+  started its own entry), so `GridAction::JoinPrevious` lets a reset continue the entry the
+  click began: `Editor::last_undo_id`, the app's `press_entry_before`/`press_time` and
+  `join_next` (a sound change counts as continuing for that action). It joins only when the
+  double click's own first press changed something, so it never swallows an older edit.
+- Tests: `a_double_click_on_a_mixer_fader_resets_it_to_0_db` (track and master strips, one
+  undo step), `double_clicking_a_media_strips_fader_resets_it_to_0_db` (the Audio strip) and
+  `a_double_click_on_a_drum_parts_fader_resets_it_to_0_db` (the Kick, which has no level of
+  its own until it is edited).

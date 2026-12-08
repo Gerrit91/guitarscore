@@ -475,10 +475,10 @@ impl GuitarScoreApp {
             if !compact
                 && ui
                     .add_enabled_ui(has_song, |ui| {
-                        icons::toolbar_button(ui, Icon::ToStart, "Go to start", "Top of the score")
+                        icons::toolbar_button(ui, Icon::ToStart, "Go to start", "First bar")
                     })
                     .inner
-                    .on_disabled_hover_text("Top of the score")
+                    .on_disabled_hover_text("First bar")
                     .clicked()
             {
                 to_start = true;
@@ -529,10 +529,10 @@ impl GuitarScoreApp {
             if !compact
                 && ui
                     .add_enabled_ui(has_song, |ui| {
-                        icons::toolbar_button(ui, Icon::ToEnd, "Go to end", "End of the score")
+                        icons::toolbar_button(ui, Icon::ToEnd, "Go to end", "Last bar")
                     })
                     .inner
-                    .on_disabled_hover_text("End of the score")
+                    .on_disabled_hover_text("Last bar")
                     .clicked()
             {
                 to_end = true;
@@ -958,6 +958,16 @@ pub(super) fn key_hint(keymap: &gscore_edit::Keymap, action: ActionId) -> String
     } else {
         format!(" ({})", keys.join(", "))
     }
+}
+
+/// The first key `keymap` binds to `action`, as a menu shows it ("" when none). A menu shows
+/// one key, as menus do; the tooltips and the shortcut list show them all.
+pub(super) fn menu_shortcut(keymap: &gscore_edit::Keymap, action: ActionId) -> String {
+    keymap
+        .keys_for(action)
+        .first()
+        .map(|chord| keymap.label(chord))
+        .unwrap_or_default()
 }
 
 /// How full a bar is, against its time signature.

@@ -99,6 +99,14 @@ impl GuitarScoreApp {
 fn about_text(ui: &mut egui::Ui, soundfont: Option<&str>) {
     ui.heading("GuitarScore");
     ui.label(RichText::new(format!("Version {}", gscore_version::VERSION)).weak());
+    #[cfg(target_arch = "wasm32")]
+    {
+        match build_stamp_text() {
+            Some(stamp) => ui.label(RichText::new(format!("Build {stamp}")).weak()),
+            None => ui.label(RichText::new(format!("Build {}", gscore_version::SHA)).weak()),
+        };
+    }
+    #[cfg(not(target_arch = "wasm32"))]
     ui.label(RichText::new(format!("Build {}", gscore_version::SHA)).weak());
     ui.add_space(8.0);
     ui.label("A fast, keyboard-first guitar tablature editor.");
@@ -125,4 +133,41 @@ fn about_text(ui: &mut egui::Ui, soundfont: Option<&str>) {
         "Third-party licenses",
         "https://github.com/Gerrit91/guitarscore/blob/main/THIRD_PARTY.md",
     );
+    // The way out when the browser keeps serving an old build to this site.
+    #[cfg(target_arch = "wasm32")]
+    {
+        ui.add_space(10.0);
+        if ui
+            .button("Clear cached app files")
+            .on_hover_text(
+                "Removes this site's cached copy of the app and its service worker, then \
+                 reloads from the network. Songs and settings are kept.",
+            )
+            .clicked()
+        {
+            clear_cached_app_files();
+        }
+    }
+}
+
+/// The build stamp the page carries (`web/index.html`, stamped by `cargo xtask web`), as
+/// "version · built time"; `None` on a page served without one.
+#[cfg(target_arch = "wasm32")]
+fn build_stamp_text() -> Option<String> {
+    let stamp = js_sys::Reflect::get(&js_sys::global(), &"guitarscoreBuildStamp".into()).ok()?;
+    let text = js_sys::Reflect::get(&stamp, &"text".into()).ok()?;
+    text.as_string().filter(|text| !text.is_empty())
+}
+
+/// Help › Clear cached app files: drops the service worker and every cache for this site,
+/// then reloads (the page's `guitarscoreClearCaches`). The last resort when a browser is
+/// stuck on an old build.
+#[cfg(target_arch = "wasm32")]
+pub(super) fn clear_cached_app_files() {
+    use wasm_bindgen::JsCast as _;
+
+    let clear = js_sys::Reflect::get(&js_sys::global(), &"guitarscoreClearCaches".into());
+    if let Ok(function) = clear.and_then(|value| value.dyn_into::<js_sys::Function>()) {
+        let _ = function.call0(&wasm_bindgen::JsValue::NULL);
+    }
 }

@@ -44,7 +44,9 @@ pub struct SaveReport {
     pub path: PathBuf,
     /// The backup created by this save, if it was the first time `path` was overwritten.
     pub backup: Option<PathBuf>,
-    /// What the format could not keep (only with [`SaveOptions::allow_losses`]).
+    /// What was knowingly accepted: the format's own limits, and (only with
+    /// [`SaveOptions::allow_losses`]) any read-back differences the user chose to write
+    /// anyway.
     pub losses: Vec<Difference>,
 }
 
@@ -57,8 +59,13 @@ pub enum SaveError {
     Export(IoError),
     /// The written bytes could not be read back.
     Reread(IoError),
-    /// The format would lose content; nothing was written.
+    /// The format has no place for these details (a known limit of the format); nothing
+    /// was written. What was written would read back differently is
+    /// [`SaveError::ReadBackDifferences`].
     Losses(Vec<Difference>),
+    /// The file written from the song would read back differently: a defect in the writer
+    /// or the reader, not a limit of the format. Nothing was written.
+    ReadBackDifferences(Vec<Difference>),
     /// A file system operation failed.
     Io {
         /// What was being done, with the path.
@@ -93,6 +100,12 @@ impl fmt::Display for SaveError {
             SaveError::Losses(diffs) => write!(
                 f,
                 "the format cannot keep everything ({} difference(s)); nothing was written",
+                diffs.len()
+            ),
+            SaveError::ReadBackDifferences(diffs) => write!(
+                f,
+                "the saved file would differ from the song ({} difference(s)); nothing was \
+                 written",
                 diffs.len()
             ),
             SaveError::Io { what, source } => write!(f, "{what}: {source}"),
@@ -229,19 +242,37 @@ pub fn save_bytes(
         );
         SaveError::Reread(error)
     })?;
-    let mut losses = differences(song, &reread.song);
+    let mut differing = differences(song, &reread.song);
     // Color, mute, solo, volume, pan and the program are not part of the musical
     // comparison; the format must keep them too, or the user is told before writing.
-    losses.extend(settings_differences(song, &reread.song));
-    if !losses.is_empty() && !options.allow_losses {
+    differing.extend(settings_differences(song, &reread.song));
+    // A format's own limits are not the writer's fault; everything else is a defect in
+    // the write/read round trip. Guitar Pro 7 keeps every field we write, so a difference
+    // here is a defect (and the dialogs must not call it a format limit).
+    let known = known_losses(options.format);
+    let read_back: Vec<Difference> = differing
+        .into_iter()
+        .filter(|difference| !known.contains(difference))
+        .collect();
+    if !read_back.is_empty() && !options.allow_losses {
         log::warn!(
             target: "gscore_session::save",
-            "{} cannot keep {} difference(s); nothing was written",
+            "{} would read back {} difference(s); nothing was written",
             options.format,
-            losses.len()
+            read_back.len()
         );
-        return Err(SaveError::Losses(losses));
+        return Err(SaveError::ReadBackDifferences(read_back));
     }
+    if !known.is_empty() && !options.allow_losses {
+        log::warn!(
+            target: "gscore_session::save",
+            "{} cannot keep {} known difference(s); nothing was written",
+            options.format,
+            known.len()
+        );
+        return Err(SaveError::Losses(known));
+    }
+    let losses: Vec<Difference> = known.into_iter().chain(read_back).collect();
     if !losses.is_empty() {
         log::warn!(
             target: "gscore_session::save",
@@ -257,6 +288,14 @@ pub fn save_bytes(
         bytes.len()
     );
     Ok((bytes, losses))
+}
+
+/// Details `format` has no place for, whatever the writer does. Guitar Pro 7 keeps every
+/// field GuitarScore writes (its own state travels in the song's notes), so this is empty:
+/// a difference after a save is a defect in the write/read round trip, not a format limit.
+/// An older format would list its own limits here.
+fn known_losses(_format: FileFormat) -> Vec<Difference> {
+    Vec::new()
 }
 
 /// The backup path of `path`: the file name with `.bak` appended (`song.gp.bak`).

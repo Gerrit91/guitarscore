@@ -4,6 +4,8 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+#[cfg(test)]
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use crate::Instant;
@@ -187,6 +189,9 @@ enum Active {
     /// The browser's AudioWorklet synthesizer.
     #[cfg(target_arch = "wasm32")]
     Web(WebPlayer),
+    /// A player for playback tests: no device, its loading and calls counted.
+    #[cfg(test)]
+    Test(TestPlayer),
 }
 
 impl Active {
@@ -198,6 +203,8 @@ impl Active {
             Active::Synth(p) => p,
             #[cfg(target_arch = "wasm32")]
             Active::Web(p) => p,
+            #[cfg(test)]
+            Active::Test(p) => p,
         }
     }
 
@@ -209,6 +216,8 @@ impl Active {
             Active::Synth(p) => p,
             #[cfg(target_arch = "wasm32")]
             Active::Web(p) => p,
+            #[cfg(test)]
+            Active::Test(p) => p,
         }
     }
 
@@ -220,8 +229,23 @@ impl Active {
             Active::Synth(p) => p.error(),
             #[cfg(target_arch = "wasm32")]
             Active::Web(p) => p.error(),
+            #[cfg(test)]
+            Active::Test(p) => p.error.clone(),
         }
     }
+}
+
+/// How long the "the synthesizer is not keeping up" notice waits before it may be shown
+/// again: a real dropout must not fill the screen, but the first one is told.
+const KEEP_UP_NOTICE_GAP: Duration = Duration::from_secs(5);
+
+/// A Play pressed while the SoundFont was loading, started once it is ready.
+#[derive(Debug, Clone, Copy)]
+struct PendingPlay {
+    /// Where it starts (the cursor or the selection), `None` for the beginning.
+    from: Option<BeatPosition>,
+    /// The exact tick a fresh start plays from, if one was asked for.
+    exact: Option<u64>,
 }
 
 /// A count-in bar played as one sequence with the song after it ([`gscore_play::lead_in`]),
@@ -298,6 +322,9 @@ pub struct Playback {
     soundfont: Option<PathBuf>,
     /// Connected on the first play, dropped when the output changes.
     player: Option<Active>,
+    /// Whether the score's tracks were left out of the built sequence because the Master
+    /// row is muted.
+    score_silent: bool,
     /// The open song's sequence, built on the first play.
     sequence: Option<Arc<Sequence>>,
     /// The output error last reported to the user, so it is reported once.
@@ -424,6 +451,11 @@ pub struct Playback {
     /// A beat to play once the synthesizer has loaded its SoundFont (it was chosen while
     /// it loaded).
     pending_preview: Option<Arc<Sequence>>,
+    /// A play pressed while the synthesizer loaded its SoundFont: started once it is ready,
+    /// never a queue of them.
+    pending_play: Option<PendingPlay>,
+    /// When the "not keeping up" notice was last shown, so a repeat waits a moment.
+    keep_up_shown_at: Option<Instant>,
     /// Plugins in the chains (M24, experimental).
     plugins: crate::plugins::Plugins,
     /// The open song's loudness gain (dB) before the master's chain, for playback and
@@ -438,6 +470,7 @@ impl Default for Playback {
             output: Output::default(),
             soundfont: None,
             player: None,
+            score_silent: false,
             sequence: None,
             reported: None,
             paused_at: None,
@@ -496,6 +529,8 @@ impl Default for Playback {
             preview_sequence: None,
             monitor: None,
             pending_preview: None,
+            pending_play: None,
+            keep_up_shown_at: None,
             plugins: crate::plugins::Plugins::default(),
             loudness_db: 0.0,
         }
@@ -1231,7 +1266,7 @@ impl Playback {
                 // The song ended at the loop's end: play the loop again.
                 let _ = self.trainer_pass()?;
                 self.seek_song(start)?;
-                self.transport_all(|player| player.play())
+                self.play_rate_limited()
             }
             _ => Ok(()),
         }
@@ -1260,7 +1295,7 @@ impl Playback {
         self.drop_lead()?;
         self.transport_all(|player| player.seek(tick))?;
         if playing {
-            self.transport_all(|player| player.play())?;
+            self.play_rate_limited()?;
         }
         Ok(())
     }
@@ -1326,6 +1361,8 @@ impl Playback {
             Some(Active::Synth(p)) => p.is_loading(),
             #[cfg(target_arch = "wasm32")]
             Some(Active::Web(p)) => p.is_loading(),
+            #[cfg(test)]
+            Some(Active::Test(p)) => p.loading.load(std::sync::atomic::Ordering::Acquire),
             _ => false,
         }
     }
@@ -1341,6 +1378,7 @@ impl Playback {
             self.midi_sequences.clear();
             self.reported = None;
             self.lead = None;
+            self.pending_play = None;
         }
     }
 
@@ -1374,7 +1412,28 @@ impl Playback {
         self.midi_sequences.clear();
         self.paused_at = None;
         self.lead = None;
+        self.pending_play = None;
         self.reset_trainer();
+    }
+
+    /// Whether the open song's Master row mutes the score: its sequence then leaves the
+    /// tracks out, so the mute reaches every output (MIDI too), not just the synthesizer.
+    fn score_silent(song: &Song) -> bool {
+        crate::app::MediaState::of_song(song).is_some_and(|state| state.song_muted)
+    }
+
+    /// The Master row's mute changed: while a sequence is loaded, rebuild it so its notes
+    /// take effect (or stop) at the same position.
+    pub fn score_mute_changed(&mut self, song: &Song) -> Result<(), String> {
+        let silent = Self::score_silent(song);
+        if silent == self.score_silent {
+            return Ok(());
+        }
+        self.score_silent = silent;
+        if self.sequence.is_none() {
+            return Ok(());
+        }
+        self.mix_changed(song)
     }
 
     /// The song's mix (volume, pan, mute, solo) changed: rebuild the sequence. While it is
@@ -1405,7 +1464,7 @@ impl Playback {
             self.transport_all(|player| player.seek(position))?;
         }
         if state == PlayState::Playing {
-            self.transport_all(|player| player.play())?;
+            self.play_rate_limited()?;
         }
         Ok(())
     }
@@ -1442,6 +1501,17 @@ impl Playback {
         self.connect()?;
         self.connect_midi_outs();
         self.sync_midi_delay();
+        // Starting a sequence before the SoundFont is ready would report "the synthesizer
+        // is not keeping up": wait for it instead, and start once (a later press replaces
+        // this one). The loading indicator in the status bar says why nothing happens yet.
+        if self.is_loading() {
+            self.pending_play = Some(PendingPlay {
+                from,
+                exact: self.exact_start.take(),
+            });
+            return Ok(());
+        }
+        self.pending_play = None;
         self.stopped = false;
         // An interrupted count-in starts again from its first click, at the place asked for
         // now (the cursor may have moved): half a bar of clicks is no count-in.
@@ -1479,7 +1549,7 @@ impl Playback {
         }
         let speed = self.speed;
         self.transport_all(|player| player.set_tempo_scale(speed))?;
-        self.transport_all(|player| player.play())
+        self.play_rate_limited()
     }
 
     /// Gives the synthesizer the song's chains now, without playing, so the plugins in
@@ -1531,7 +1601,7 @@ impl Playback {
         self.transport_all(|player| player.stop())?;
         self.load_sequences(primary, &midi)?;
         self.transport_all(|player| player.set_tempo_scale(speed))?;
-        self.transport_all(|player| player.play())
+        self.play_rate_limited()
     }
 
     /// Notes when the count-in has given way to the song (the readout then follows the
@@ -1555,16 +1625,55 @@ impl Playback {
         Ok(())
     }
 
+    /// Starts a play that was pressed while the SoundFont loaded, once it is ready. Call it
+    /// every frame; returns whether one is still waiting. A font that failed is not
+    /// started: the error is reported as usual, and the next press tries again.
+    pub fn poll_pending_play(&mut self, song: &Song) -> Result<bool, String> {
+        if self.pending_play.is_none() {
+            return Ok(false);
+        }
+        if self.is_loading() {
+            return Ok(true);
+        }
+        let Some(pending) = self.pending_play.take() else {
+            return Ok(false);
+        };
+        if self.error().is_some() {
+            return Ok(false);
+        }
+        self.set_exact_start(pending.exact);
+        let started = self.play_pause(song, pending.from);
+        self.set_exact_start(None);
+        started?;
+        Ok(false)
+    }
+
+    /// Starts the players, holding back a repeated "not keeping up" notice (the first one
+    /// still fails so it is shown; see [`Playback::repeating_keep_up`]).
+    fn play_rate_limited(&mut self) -> Result<(), String> {
+        match self.transport_all(|player| player.play()) {
+            Err(message) if self.repeating_keep_up(&message) => Ok(()),
+            other => other,
+        }
+    }
+
     /// Builds the song's sequence with the current metronome setting and volume (and
     /// makes sure the synthesizer's chains are made for as many tracks as it has). The
     /// MIDI-out tracks are split off: the main output gets the others, each MIDI port its
     /// own tracks.
     fn build_sequence(&mut self, song: &Song) -> Result<Arc<Sequence>, String> {
-        let sequence = Sequence::with_click(song, None, self.metronome.then(|| self.click()))
-            .map(|sequence| self.engines(sequence))
-            .map(|sequence| self.synchronized(song, sequence))
-            .map(Arc::new)
-            .map_err(|e| e.to_string())?;
+        let silent = Self::score_silent(song);
+        self.score_silent = silent;
+        let tracks = silent.then(Vec::new);
+        let sequence = Sequence::with_click(
+            song,
+            tracks.as_deref(),
+            self.metronome.then(|| self.click()),
+        )
+        .map(|sequence| self.engines(sequence))
+        .map(|sequence| self.synchronized(song, sequence))
+        .map(Arc::new)
+        .map_err(|e| e.to_string())?;
         #[cfg(not(target_arch = "wasm32"))]
         if gscore_plugin::log::enabled() {
             for (position, track) in sequence.performance.tracks.iter().enumerate() {
@@ -1943,6 +2052,7 @@ impl Playback {
         self.stopped = true;
         self.paused_at = None;
         self.lead = None;
+        self.pending_play = None;
         self.reset_trainer();
         self.transport_all(|player| player.stop())
     }
@@ -2202,8 +2312,32 @@ impl Playback {
         if error == self.reported {
             return None;
         }
+        if error
+            .as_deref()
+            .is_some_and(|message| self.repeating_keep_up(message))
+        {
+            self.reported.clone_from(&error);
+            return None;
+        }
         self.reported.clone_from(&error);
         error
+    }
+
+    /// Whether `message` is a "not keeping up" notice that was shown too recently to say
+    /// again (a real dropout may repeat); the first one is recorded and returns `false`.
+    fn repeating_keep_up(&mut self, message: &str) -> bool {
+        if !message.contains("not keeping up") {
+            return false;
+        }
+        let now = Instant::now();
+        if self.keep_up_shown_at.is_some_and(|shown| {
+            now.checked_duration_since(shown)
+                .is_some_and(|elapsed| elapsed < KEEP_UP_NOTICE_GAP)
+        }) {
+            return true;
+        }
+        self.keep_up_shown_at = Some(now);
+        false
     }
 
     fn player_mut(&mut self) -> Result<&mut dyn Player, String> {
@@ -2325,11 +2459,175 @@ pub(crate) fn with_engines(
     sequence
 }
 
+/// A player with no device, for playback tests: it reports whether it is loading and
+/// counts what it is asked to do, so the Play queue can be tested without audio.
+#[cfg(test)]
+#[derive(Debug)]
+struct TestPlayer {
+    loading: Arc<AtomicBool>,
+    state: PlayState,
+    loads: usize,
+    plays: usize,
+    error: Option<String>,
+}
+
+#[cfg(test)]
+impl TestPlayer {
+    fn new(loading: Arc<AtomicBool>) -> Self {
+        TestPlayer {
+            loading,
+            state: PlayState::Stopped,
+            loads: 0,
+            plays: 0,
+            error: None,
+        }
+    }
+}
+
+#[cfg(test)]
+impl Player for TestPlayer {
+    fn load(&mut self, _sequence: Arc<Sequence>) -> Result<(), gscore_play::PlayError> {
+        self.loads = self.loads.saturating_add(1);
+        self.state = PlayState::Stopped;
+        Ok(())
+    }
+
+    fn play(&mut self) -> Result<(), gscore_play::PlayError> {
+        self.plays = self.plays.saturating_add(1);
+        self.state = PlayState::Playing;
+        Ok(())
+    }
+
+    fn pause(&mut self) -> Result<(), gscore_play::PlayError> {
+        self.state = PlayState::Paused;
+        Ok(())
+    }
+
+    fn stop(&mut self) -> Result<(), gscore_play::PlayError> {
+        self.state = PlayState::Stopped;
+        Ok(())
+    }
+
+    fn seek(&mut self, _tick: u64) -> Result<(), gscore_play::PlayError> {
+        Ok(())
+    }
+
+    fn set_tempo_scale(&mut self, _scale: f32) -> Result<(), gscore_play::PlayError> {
+        Ok(())
+    }
+
+    fn send_event(&mut self, _event: MidiEvent) -> Result<(), gscore_play::PlayError> {
+        Ok(())
+    }
+
+    fn replace(&mut self, _sequence: Arc<Sequence>) -> Result<(), gscore_play::PlayError> {
+        self.loads = self.loads.saturating_add(1);
+        Ok(())
+    }
+
+    fn position(&self) -> u64 {
+        0
+    }
+
+    fn state(&self) -> PlayState {
+        self.state
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
 
+    use std::sync::atomic::Ordering;
+
     use super::*;
+
+    /// A playback with `player` connected, as if the synchronizer had started it.
+    fn playback_with(player: TestPlayer) -> Playback {
+        Playback {
+            output: Output::Synth(PathBuf::from("test.sf2")),
+            player: Some(Active::Test(player)),
+            ..Playback::default()
+        }
+    }
+
+    #[test]
+    fn play_pressed_while_loading_starts_once_when_ready() {
+        let song = gscore_model::testing::song_with_notes(&[(
+            1,
+            &[gscore_model::testing::TestNote::new(3, 2)],
+        )])
+        .unwrap();
+        let loading = Arc::new(AtomicBool::new(true));
+        let mut playback = playback_with(TestPlayer::new(Arc::clone(&loading)));
+        playback.play_pause(&song, None).unwrap();
+        // Queued, not started: nothing tried to play the SoundFont's sequence yet.
+        assert!(
+            playback.pending_play.is_some(),
+            "the play waits for the font"
+        );
+        assert_eq!(playback.state(), PlayState::Stopped, "nothing is playing");
+        assert!(
+            playback.new_error().is_none(),
+            "loading must not be reported as a playback error"
+        );
+        assert!(playback.poll_pending_play(&song).unwrap(), "still loading");
+        // The font is ready: the queued play starts, once.
+        loading.store(false, Ordering::Release);
+        assert!(!playback.poll_pending_play(&song).unwrap());
+        assert_eq!(playback.state(), PlayState::Playing);
+        if let Some(Active::Test(player)) = &playback.player {
+            assert_eq!(player.loads, 1, "the sequence loaded once");
+            assert_eq!(player.plays, 1, "play started once");
+        }
+        playback.poll_pending_play(&song).unwrap();
+        if let Some(Active::Test(player)) = &playback.player {
+            assert_eq!(player.plays, 1, "polling again starts nothing");
+        }
+    }
+
+    #[test]
+    fn the_loading_indicator_follows_the_synthesizer() {
+        let loading = Arc::new(AtomicBool::new(true));
+        let playback = playback_with(TestPlayer::new(Arc::clone(&loading)));
+        assert!(playback.is_loading(), "the indicator is shown");
+        loading.store(false, Ordering::Release);
+        assert!(!playback.is_loading(), "the indicator goes away");
+    }
+
+    #[test]
+    fn a_queued_play_is_forgotten_when_the_song_changes_or_the_load_is_cancelled() {
+        let song = gscore_model::testing::song_with_notes(&[(
+            1,
+            &[gscore_model::testing::TestNote::new(3, 2)],
+        )])
+        .unwrap();
+        let loading = Arc::new(AtomicBool::new(true));
+        let mut playback = playback_with(TestPlayer::new(Arc::clone(&loading)));
+        playback.play_pause(&song, None).unwrap();
+        playback.song_changed();
+        assert!(playback.pending_play.is_none());
+        playback.player = Some(Active::Test(TestPlayer::new(Arc::clone(&loading))));
+        playback.play_pause(&song, None).unwrap();
+        assert!(playback.pending_play.is_some());
+        playback.cancel_loading();
+        assert!(playback.pending_play.is_none(), "Cancel drops the play too");
+    }
+
+    #[test]
+    fn a_real_not_keeping_up_message_waits_before_it_repeats() {
+        let loading = Arc::new(AtomicBool::new(false));
+        let mut player = TestPlayer::new(loading);
+        player.error = Some("the synthesizer is not keeping up".to_owned());
+        let mut playback = playback_with(player);
+        assert!(playback.new_error().is_some(), "the first dropout is told");
+        // A reconnected player forgets what was reported: the same message at once is held.
+        playback.reported = None;
+        assert!(
+            playback.new_error().is_none(),
+            "the same message is rate-limited"
+        );
+    }
 
     #[test]
     fn plugins_off_nothing_is_started_for_an_editor() {
@@ -2380,6 +2678,45 @@ mod tests {
         assert_eq!(
             engine(&mut playback),
             TrackEngine::Modelled(StringKind::Steel)
+        );
+    }
+
+    #[test]
+    fn a_muted_master_leaves_the_scores_notes_out_of_the_sequence() {
+        let mut song = gscore_model::testing::song_with_notes(&[(
+            1,
+            &[gscore_model::testing::TestNote::new(3, 2)],
+        )])
+        .unwrap();
+        let mut playback = Playback::default();
+        assert_eq!(
+            playback
+                .build_sequence(&song)
+                .unwrap()
+                .performance
+                .tracks
+                .len(),
+            1
+        );
+        // The Master row's mute is a media-state flag; the sequence leaves the tracks out,
+        // so it silences MIDI output as much as the synthesizer.
+        let _ = song
+            .set_media_state(Some(r#"{"song_muted":true,"rows":true}"#.to_owned()))
+            .unwrap();
+        let silent = playback.build_sequence(&song).unwrap();
+        assert!(silent.performance.tracks.is_empty());
+        // Unmuted, the tracks return.
+        let _ = song
+            .set_media_state(Some(r#"{"song_muted":false,"rows":true}"#.to_owned()))
+            .unwrap();
+        assert_eq!(
+            playback
+                .build_sequence(&song)
+                .unwrap()
+                .performance
+                .tracks
+                .len(),
+            1
         );
     }
 

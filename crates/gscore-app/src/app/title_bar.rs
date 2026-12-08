@@ -89,7 +89,9 @@ impl GuitarScoreApp {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 0.0;
                 if window_button(ui, Icon::WindowClose, "Close window", true, GLYPH).clicked() {
-                    ctx.send_viewport_cmd(ViewportCommand::Close);
+                    // Asked about like the window manager's own close request: a
+                    // `ViewportCommand::Close` closes at once, without the question.
+                    self.request_close(&ctx);
                 }
                 let (icon, label) = if maximized {
                     (Icon::WindowRestore, "Restore window")

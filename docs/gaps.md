@@ -50,7 +50,10 @@ in AGENTS.md section 9.
    synth. The output device can be chosen since 2026-11-26 (on Linux from PulseAudio's
    list, or a filtered ALSA list without a PulseAudio or PipeWire server); switching it
    while playing stops playback until the next play; `.sf3` SoundFonts are not
-   supported; a source build has no SoundFont of its own. External MIDI synths play their
+   supported; a source build has no SoundFont of its own. A Play pressed while the
+   SoundFont is still loading is queued and starts once it is ready, instead of reporting
+   "the synthesizer is not keeping up" (2026-12-07); a real keep-up message is repeated at
+   most every 5 seconds. External MIDI synths play their
    own sound for the metronome (GM keys 33/34), which a GM1-only synth may not have.
    A per-track MIDI-out route lives in the open tab, not in the song, and the hardware's
    audio never returns: its strip shows note activity, and its chain and bus sends do not
@@ -66,14 +69,38 @@ in AGENTS.md section 9.
   through the pitch wheel, which moves every note sounding on the track and assumes the
   plugin's range is MIDI's ±2 semitones. Notes start on 64-frame blocks. Drum-part plugin
   latency is made up for up to four kits.
-- **Play along with media (M27, 2026-12-05).** Recording playback, the sync strip, GP8
-  backing-track sync, automatic sync and the browser's YouTube player are built
-  (`docs/play-along.md`). A video is an optional layer over a recording: its time is the
-  recording's plus one offset, set by pinning; the video never drives the score. The video
-  is free whenever the score is not playing (stopped or paused), so it can be searched on
-  its own, and **Sync Video Here** pins that frame at the score's bar without moving it.
-  The pane docks at the right of the grid panel; the strip is audio-only. Desktop video on
-  Linux is built: the GTK 4 +
+- **Play along with media (M27, 2026-12-05; updated 2026-12-07).** Recording playback,
+  the sync strip, GP8 backing-track sync, automatic sync and the browser's YouTube player
+  are built (`docs/play-along.md`). A video is an optional layer over a recording: its time
+  is the recording's plus one offset, set by pinning; the video never drives the score. The
+  video is free whenever the score is not playing (stopped or paused), so it can be searched
+  on its own, and **Sync Video Here** pins that frame at the score's bar without moving it
+  (in the pane, and in the waveform's right-click menu). The pane docks at the right of the
+  grid panel; the strip is audio-only and its show/hide eye is in the grid header. Since
+  2026-12-07 a hand-set marker drags like an automatic one (the automatic points after it
+  follow, keeping their spacing, so a dense automatic sync no longer blocks the drag); the
+  Add sync point icon opens a
+  dialogue (bar, beat, time) in both modes; a pin moves only the automatic points it would
+  cross (hand points are never moved, and a crossing pin is refused); a recording's path
+  can be stored relative to the song; a manual Sync Automatically is quiet (only the first
+  automatic sync after linking tells); and disabling the audio dims the waveform and leaves
+  it visible instead of hiding it. The Audio and Video rows sit between the song's tracks
+  and Master and are the playback controls: mute, solo (only that source; the score is
+  silent), volume and a mixer strip. The Master row is the score's own source: its mute
+  silences its notes (each track keeps its own mute and solo) and its solo silences both
+  media rows; the strip's disc/camera/notes toggles mirror the three. While the score is
+  silent its tracks look like muted tracks, stay editable, and their hover text says why.
+  A muted row cannot stay soloed, so muting both media rows brings the score back. The
+  recording's waveform moved to the Audio row; a newly
+  linked recording or video is heard alone so the same take does not double, and the others
+  are one click away. The panel's opening height and maximum include the media rows, while a
+  dragged height stays with its track count. A song can list
+  several YouTube links, each with its own offset and (once the player reports it) title, and
+  a share link carries them all. The Video row's matrix row shows the title and offset; a
+  double click opens the link dialogue. A window
+  over the video parks its picture instead of unloading it, so the video keeps playing and
+  resumes without a stutter (2026-12-07). Desktop video
+  on Linux is built: the GTK 4 +
   WebKitGTK 6.0 window lays YouTube's own player over the egui Video window
   (`docs/handoff-gtk-video.md`). The Linux release ships `libgscore_gtk.so` beside the
   binary (tarball and AppImage) and uses the host's GTK/WebKitGTK stack, never a bundled
@@ -115,6 +142,11 @@ in AGENTS.md section 9.
     rest stored as a note is read as a rest (it would otherwise sound). GP8's backing-track
     audio file is written back (the first asset; a song with several audio assets keeps
     only its XML for the others), and the audio itself cannot be edited.
+    **2026-12-07:** a track inserted or duplicated after another kept its neighbour's MIDI
+    port while taking the next channel slot, so on read-back its pan, reverb, volume and
+    chorus came from another channel (the "pan 64 became 105" save message); a 10th
+    non-drum track could land on channel 9 and read back as a kit. Both are fixed, with
+    tests saving and rereading every `TrackSound` field and 20-track multi-port songs.
 8. **GP6 instruments.** GP6 stores only an instrument id, so its tracks count as string
    instruments unless they are percussion. GP6 drum notes (kit element and variation)
    are read since 2026-11-13 and play as the GP7 file does; exporting to GP6 writes drum
@@ -172,7 +204,13 @@ so its ids can go stale when tracks are deleted.
     goes through `webbrowser` (xdg-open, open, ShellExecute): a Linux box with no
     xdg-utils and no desktop handler opens nothing, and the app cannot tell.
 14. **Recovery.** Edits reach the journal within milliseconds; a crash in that window loses
-    the last edit. The cursor, shown track and selection are journaled (2026-11-26, at most
+    the last edit. Closing with the window's X, the app's own close button or Quit asks about
+    every changed tab, and only an exit
+    where those questions were answered deletes the journals; an exit that bypassed them
+    (a missed backend close, a signal, a destroyed window) keeps them and writes a snapshot,
+    so the next start offers the work. A restored session is never opened twice: its path is
+    dropped from the startup list, and a recovery for an already-open file replaces its tab
+    (2026-12-07). The cursor, shown track and selection are journaled (2026-11-26, at most
     once a second, so a crash can lose the last second of moving); a playing or paused
     position is not, since a restarted app plays from the cursor anyway. SIGTERM and
     shutdown rely on the journal, not a final snapshot. Commands, layout and drawing are
@@ -278,14 +316,23 @@ testing the built site in headless Chromium; what could only be judged by ear is
     cache, and the page reloads into a new build when its worker takes over, so the visit
     after a deploy runs it (`docs/web.md`, "Updates"; the smoke test plays a deploy). The
     reload happens a moment after the page opened, before most edits; with unsaved edits
-    the browser asks first.
+    the browser asks first. **2026-12-07:** the page now fetches `sw.js` past the HTTP cache
+    and calls `registration.update()` on load and on visibility, a waiting worker shows its
+    "new version ready" bar immediately even on a used page, Help/About has **Clear cached
+    app files** as a last resort, and About shows the build stamp. The smoke test serves
+    `sw.js` with GitHub Pages' 10-minute lifetime and proves that an old worker updates
+    without a manual cache clear. The real Windows/Edge check is still open.
 32. **Little automated browser testing of editing and the mixer.** The smoke test
     (`docs/web.md`) drops a song, types one fret, and plays it with Space (2026-11-25): a
     probe injected before the page's scripts records what is posted to the worklet and
-    its status replies, and an analyser beside the speakers must hear sound. Not tested:
-    choosing a tone, the mixer, menus (egui draws them on the canvas, with no keyboard
-    route the test could use reliably), several tracks and drum parts.
+    its status replies, and an analyser beside the speakers must hear sound. Since
+    2026-12-07 it also opens Settings › Page layout and checks that the preview laid out
+    pages and draw operations (a screenshot), and plays the tuner's A4 reference tone and
+    checks its frequency before stopping it. Not tested: choosing a tone, the mixer, menus
+    (egui draws them on the canvas, with no keyboard route the test could use reliably),
+    several tracks and drum parts.
 33. **Not looked at in the browser:** the Sound chain window, the string sound tabs, the
-    mixer's bus windows, the tuner (`tuner_web.rs` exists), drag and drop of a file,
-    keyboard shortcuts the browser takes for itself (Ctrl+S, Ctrl+O, Ctrl+N, F11), touch
-    input and small screens.
+    mixer's bus windows, drag and drop of a file, keyboard shortcuts the browser takes for
+    itself (Ctrl+S, Ctrl+O, Ctrl+N, F11), touch input and small screens. The tuner now plays
+    a reference tone (an `OscillatorNode`; no microphone) and is smoke-tested; whether it
+    starts on a real phone (iOS Safari's autoplay rules) is not checked.

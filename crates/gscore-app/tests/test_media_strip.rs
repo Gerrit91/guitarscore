@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT as _, Queryable};
 use gscore_app::{GuitarScoreApp, VideoPlayer, VideoStatus};
 use gscore_edit::Command;
 use gscore_model::{BeatIndex, MeasureIndex};
@@ -146,6 +146,74 @@ fn linked_with(gpu: bool, step_dt: Option<f32>) -> (Harness<'static, GuitarScore
     (harness, dir)
 }
 
+/// A double click resets a media strip's fader to 0 dB as well, as one undo step.
+#[test]
+fn double_clicking_a_media_strips_fader_resets_it_to_0_db() {
+    let (mut harness, dir) = linked_with(false, Some(1.0 / 120.0));
+    harness.get_by_label("Mixer view").click();
+    harness.run_steps(3);
+    let recording = |harness: &Harness<'static, GuitarScoreApp>| -> f64 {
+        let media = harness
+            .state()
+            .document()
+            .unwrap()
+            .song()
+            .media_state()
+            .unwrap()
+            .to_owned();
+        let media: serde_json::Value = serde_json::from_str(&media).unwrap();
+        // The level at unity is left out of the stored state.
+        media["recording"]["volume"].as_f64().unwrap_or(1.0)
+    };
+    // Away from unity first, so the reset has something to do.
+    let mut state: serde_json::Value = serde_json::from_str(
+        harness
+            .state()
+            .document()
+            .unwrap()
+            .song()
+            .media_state()
+            .unwrap(),
+    )
+    .unwrap();
+    state["recording"]["volume"] = serde_json::json!(0.5);
+    harness
+        .state_mut()
+        .document_mut()
+        .unwrap()
+        .editor_mut()
+        .execute_command(Command::SetSongMedia {
+            state: Some(state.to_string()),
+        })
+        .unwrap();
+    harness.run_steps(3);
+    assert!((recording(&harness) - 0.5).abs() < 0.01);
+
+    let fader = harness.get_by_label("Audio volume").rect();
+    click(&mut harness, fader.center(), 2);
+    assert!(
+        (recording(&harness) - 1.0).abs() < 0.01,
+        "the media strip's fader did not reset (at {})",
+        recording(&harness)
+    );
+
+    // One undo step for the double click, back to where it started.
+    harness
+        .state_mut()
+        .document_mut()
+        .unwrap()
+        .editor_mut()
+        .execute_command(Command::Undo)
+        .unwrap();
+    harness.run_steps(3);
+    assert!(
+        (recording(&harness) - 0.5).abs() < 0.01,
+        "one undo step for the double click (at {})",
+        recording(&harness)
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 #[test]
 fn the_recording_path_hides_while_the_pointer_is_on_the_waveform() {
     let (mut harness, dir) = linked(false);
@@ -164,7 +232,7 @@ fn the_recording_path_hides_while_the_pointer_is_on_the_waveform() {
         "the path is shown at rest"
     );
     // Into the waveform, between two markers and below their flags.
-    harness.hover_at(egui::pos2(390.0, 570.0));
+    harness.hover_at(egui::pos2(390.0, wave_y(&harness)));
     harness.run();
     assert!(
         harness.query_by_label(&path).is_none(),
@@ -519,11 +587,16 @@ fn x_at(seconds: f32, scale: f32) -> f32 {
     8.0 + (seconds + 2.0) * scale
 }
 
+/// The y of the waveform's middle, wherever the rest of the window places the strip.
+fn wave_y(harness: &Harness<'static, GuitarScoreApp>) -> f32 {
+    harness.get_by_label("Sync waveform").rect().center().y
+}
+
 #[test]
 fn the_first_marker_drags_before_the_recordings_start() {
     let (mut harness, dir) = linked(false);
     // Bar 1 at 0.5 s of the take goes to a second before it starts (a pickup's rests).
-    let y = 560.0;
+    let y = wave_y(&harness);
     drag(
         &mut harness,
         egui::pos2(x_at(0.5, FIT) + 1.0, y),
@@ -554,11 +627,63 @@ fn an_automatic_marker_can_be_dragged_too() {
         })
         .unwrap();
     harness.run_steps(3);
-    let y = 560.0;
+    let y = wave_y(&harness);
     drag(
         &mut harness,
         egui::pos2(x_at(0.5, FIT) + 1.0, y),
         egui::pos2(x_at(1.5, FIT), y),
+    );
+    let micros = point_micros(&harness, 0);
+    assert!((micros - 1_500_000).abs() < 60_000, "bar 1 at {micros} µs");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_hand_marker_drags_past_nearby_automatic_points() {
+    let (mut harness, dir) = linked(false);
+    // A hand-set bar 1 and an automatic point at each of the next two bars.
+    let state = serde_json::json!({
+        "source": {"kind": "local", "path": dir.join("take.wav").to_string_lossy(), "name": "take.wav"},
+        "points": [
+            {"measure": 0, "media_micros": 500_000},
+            {"measure": 1, "media_micros": 1_500_000, "auto": true},
+            {"measure": 2, "media_micros": 2_500_000, "auto": true},
+        ],
+    });
+    harness
+        .state_mut()
+        .document_mut()
+        .unwrap()
+        .editor_mut()
+        .execute_command(Command::SetSongMedia {
+            state: Some(state.to_string()),
+        })
+        .unwrap();
+    harness.run_steps(3);
+    let y = wave_y(&harness);
+    drag(
+        &mut harness,
+        egui::pos2(x_at(0.5, FIT) + 1.0, y),
+        egui::pos2(x_at(2.0, FIT), y),
+    );
+    let micros = point_micros(&harness, 0);
+    assert!((micros - 2_000_000).abs() < 60_000, "bar 1 at {micros} µs");
+    // The automatic points after it followed, keeping their spacing.
+    let second = point_micros(&harness, 1);
+    let third = point_micros(&harness, 2);
+    assert!((second - 3_000_000).abs() < 60_000, "bar 2 at {second} µs");
+    assert!((third - 4_000_000).abs() < 60_000, "bar 3 at {third} µs");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_hand_markers_flag_drags_like_its_line() {
+    let (mut harness, dir) = linked(false);
+    let top = harness.get_by_label("Sync waveform").rect().top() + 4.0;
+    drag(
+        &mut harness,
+        egui::pos2(x_at(0.5, FIT) + 10.0, top),
+        egui::pos2(x_at(1.5, FIT) + 10.0, top),
     );
     let micros = point_micros(&harness, 0);
     assert!((micros - 1_500_000).abs() < 60_000, "bar 1 at {micros} µs");
@@ -573,7 +698,7 @@ fn a_marker_held_at_the_edge_scrolls_the_zoomed_waveform() {
         harness.get_by_label("Zoom the waveform in").click();
         harness.run_steps(2);
     }
-    let y = 560.0;
+    let y = wave_y(&harness);
     let scale = FIT * 1.6_f32.powi(3);
     let from = egui::pos2(x_at(0.5, scale), y);
     let edge = egui::pos2(1085.0, y);
@@ -633,7 +758,7 @@ fn a_click_on_the_waveform_while_playing_is_where_stop_goes_back_to() {
         std::thread::sleep(Duration::from_millis(10));
     }
     // Bar 1 is at 0.5 s and bar 5 at 8.5 s of the take: 6.6 s is in bar 4.
-    let at = egui::pos2(x_at(6.6, FIT), 560.0);
+    let at = egui::pos2(x_at(6.6, FIT), wave_y(&harness));
     harness.event(egui::Event::PointerMoved(at));
     harness.step();
     for pressed in [true, false] {
@@ -669,7 +794,7 @@ fn a_click_on_the_stopped_waveform_plays_from_exactly_there() {
     harness.state_mut().playback_mut().use_soundfont(soundfont);
     // 6.83 s of the take: in bar 4 (6.5 s to 8.5 s), between its beats.
     let spot = 6.83_f32;
-    let at = egui::pos2(x_at(spot, FIT), 560.0);
+    let at = egui::pos2(x_at(spot, FIT), wave_y(&harness));
     harness.event(egui::Event::PointerMoved(at));
     harness.step();
     for pressed in [true, false] {
@@ -778,7 +903,7 @@ fn pinned_bars(harness: &Harness<'static, GuitarScoreApp>) -> Vec<u64> {
 fn markers_are_chosen_moved_and_pinned_with_the_keyboard() {
     // Short frames: a double-click must land within egui's 0.3 s window.
     let (mut harness, dir) = linked_with(false, Some(1.0 / 120.0));
-    let y = 560.0;
+    let y = wave_y(&harness);
     let cursor = |harness: &Harness<'static, GuitarScoreApp>| {
         harness.state().document().unwrap().editor().cursor()
     };
@@ -1153,6 +1278,8 @@ struct FakeState {
     picture: Option<egui::Rect>,
     /// Whether the last call was `show` (true) or `hide` (false).
     shown: bool,
+    /// How often the app took the video away entirely.
+    removed: usize,
 }
 
 impl FakeVideo {
@@ -1168,6 +1295,7 @@ impl FakeVideo {
                 calls: Vec::new(),
                 picture: None,
                 shown: false,
+                removed: 0,
             })),
         }
     }
@@ -1188,7 +1316,12 @@ impl VideoPlayer for FakeVideo {
         self.state.lock().unwrap().shown = false;
     }
 
-    fn remove(&mut self) {}
+    fn remove(&mut self) {
+        let mut state = self.state.lock().unwrap();
+        state.removed += 1;
+        state.shown = false;
+        state.picture = None;
+    }
 
     fn seek(&mut self, micros: i64) {
         let mut state = self.state.lock().unwrap();
@@ -1222,7 +1355,18 @@ fn link_video(harness: &mut Harness<'static, GuitarScoreApp>) {
         .unwrap()
         .to_owned();
     let mut state: serde_json::Value = serde_json::from_str(&current).unwrap();
-    state["video"] = serde_json::json!({"video": "dQw4w9WgXcQ", "offset_micros": 0});
+    if let Some(object) = state.as_object_mut() {
+        object.remove("recording");
+        object.remove("hear");
+        object.remove("video");
+        object.remove("mute");
+    }
+    state["videos"] = serde_json::json!([{"video": "dQw4w9WgXcQ", "offset_micros": 0}]);
+    // Linking a video hears only it: the recording's row is muted, the video is soloed.
+    state["mute"] = serde_json::json!(true);
+    state["video_level"] = serde_json::json!({"muted": false, "soloed": true});
+    state["song_muted"] = serde_json::json!(false);
+    state["rows"] = serde_json::json!(true);
     harness
         .state_mut()
         .document_mut()
@@ -1304,14 +1448,14 @@ fn the_video_docks_beside_the_grid_and_can_be_hidden() {
         "the video controls are drawn twice"
     );
 
-    harness.get_by_label("Show the video").click();
+    harness.get_by_label("Video").click();
     harness.run();
     harness.run();
     assert!(
         harness.query_by_label("Sync Video Here").is_none(),
         "the strip's eye did not hide the dock"
     );
-    harness.get_by_label("Show the video").click();
+    harness.get_by_label("Video").click();
     harness.run();
     harness.run();
     assert!(
@@ -1335,13 +1479,33 @@ fn the_video_docks_beside_the_grid_and_can_be_hidden() {
         "the video did not dock again"
     );
 
-    // The split drags the pane wider (its left edge, and the controls, move left).
-    let before = harness.get_by_label("Sync Video Here").rect().center().x;
+    // The split drags the pane wider: its left edge, and the picture in it, move left.
+    let before = harness
+        .state()
+        .video_picture()
+        .expect("the docked picture")
+        .center()
+        .x;
     let split = harness.get_by_label("Video pane width").rect().center();
-    drag(&mut harness, split, split - egui::vec2(40.0, 0.0));
-    let after = harness.get_by_label("Sync Video Here").rect().center().x;
+    let to = split - egui::vec2(40.0, 0.0);
+    harness.hover_at(split);
+    harness.run();
+    harness.drag_at(split);
+    harness.step();
+    harness.hover_at(split + (to - split) * 0.5);
+    harness.step();
+    harness.hover_at(to);
+    harness.step();
+    harness.drop_at(to);
+    harness.run();
+    let after = harness
+        .state()
+        .video_picture()
+        .expect("the docked picture")
+        .center()
+        .x;
     assert!(
-        after < before - 20.0,
+        after < before - 10.0,
         "the splitter did not widen the pane: {before} -> {after}"
     );
     let _ = std::fs::remove_dir_all(dir);
@@ -1720,7 +1884,7 @@ fn syncing_the_video_from_a_bar_uses_the_score_place() {
         .media_state()
         .unwrap();
     let state: serde_json::Value = serde_json::from_str(json).unwrap();
-    let offset = state["video"]["offset_micros"].as_i64().unwrap();
+    let offset = state["videos"][0]["offset_micros"].as_i64().unwrap();
     assert_eq!(offset, expected, "the video offset");
     // Pinning sets the offset and leaves the video exactly where the user put it: the
     // score may not pause it or seek it back to the old offset's place.
@@ -1881,5 +2045,1069 @@ fn the_native_picture_never_leaves_the_window_or_the_app() {
         harness.step();
         check(&harness, "docking", frame);
     }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A song that links only a video (the browser has no recordings) keeps the whole strip:
+/// its volume and mute stay reachable, and the waveform's place offers to link audio.
+#[test]
+fn a_song_with_only_a_video_keeps_the_whole_strip() {
+    let (mut harness, dir) = linked(false);
+    harness
+        .state_mut()
+        .set_video_player(Some(Box::new(FakeVideo::new(5_000_000))));
+    let state = serde_json::json!({
+        "video": {"video": "dQw4w9WgXcQ", "offset_micros": 0},
+    });
+    harness
+        .state_mut()
+        .document_mut()
+        .unwrap()
+        .editor_mut()
+        .execute_command(Command::SetSongMedia {
+            state: Some(state.to_string()),
+        })
+        .unwrap();
+    harness.run_steps(4);
+    for label in ["Volume", "Video source", "Enable"] {
+        assert!(
+            harness.query_all_by_label(label).count() > 0,
+            "the strip lost its {label} button without a recording"
+        );
+    }
+    assert!(
+        harness.query_by_label("No audio linked").is_some(),
+        "the waveform's place does not say there is no audio"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The sync points as they are saved: measure, media time, and whether automatic.
+fn points_now(harness: &Harness<'static, GuitarScoreApp>) -> Vec<serde_json::Value> {
+    let media = harness
+        .state()
+        .document()
+        .unwrap()
+        .song()
+        .media_state()
+        .unwrap()
+        .to_owned();
+    let parsed: serde_json::Value = serde_json::from_str(&media).unwrap();
+    parsed["points"].as_array().cloned().unwrap_or_default()
+}
+
+/// Replaces the song's sync points with `points` (keeping its recording and video).
+fn set_points(harness: &mut Harness<'static, GuitarScoreApp>, points: serde_json::Value) {
+    let current = harness
+        .state()
+        .document()
+        .unwrap()
+        .song()
+        .media_state()
+        .unwrap()
+        .to_owned();
+    let mut state: serde_json::Value = serde_json::from_str(&current).unwrap();
+    state["points"] = points;
+    harness
+        .state_mut()
+        .document_mut()
+        .unwrap()
+        .editor_mut()
+        .execute_command(Command::SetSongMedia {
+            state: Some(state.to_string()),
+        })
+        .unwrap();
+    harness.run_steps(3);
+}
+
+/// The point on `measure` that is placed by hand (or `None`).
+fn hand_point(harness: &Harness<'static, GuitarScoreApp>, measure: u64) -> Option<i64> {
+    points_now(harness)
+        .iter()
+        .find(|point| {
+            point["measure"] == measure
+                && point.get("auto").and_then(serde_json::Value::as_bool) != Some(true)
+        })
+        .and_then(|point| point["media_micros"].as_i64())
+}
+
+/// The point on `measure` found by the automatic sync (or `None`).
+fn auto_point(harness: &Harness<'static, GuitarScoreApp>, measure: u64) -> Option<i64> {
+    points_now(harness)
+        .iter()
+        .find(|point| point["measure"] == measure && point["auto"] == true)
+        .and_then(|point| point["media_micros"].as_i64())
+}
+
+/// Right-clicks at `pos`.
+fn right_click(harness: &mut Harness<'static, GuitarScoreApp>, pos: egui::Pos2) {
+    harness.hover_at(pos);
+    for pressed in [true, false] {
+        harness.input_mut().events.push(egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Secondary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+    }
+    harness.run();
+}
+
+#[test]
+fn a_hand_point_drags_even_when_an_auto_point_shares_its_time() {
+    let (mut harness, dir) = linked(false);
+    set_points(
+        &mut harness,
+        serde_json::json!([
+            {"measure": 0, "media_micros": 500_000, "auto": true},
+            {"measure": 0, "media_micros": 500_000},
+        ]),
+    );
+    let y = wave_y(&harness);
+    drag(
+        &mut harness,
+        egui::pos2(x_at(0.5, FIT) + 1.0, y),
+        egui::pos2(x_at(1.5, FIT), y),
+    );
+    let hand = hand_point(&harness, 0).expect("the hand point");
+    assert!(
+        (hand - 1_500_000).abs() < 60_000,
+        "the hand marker stayed: it is at {hand} µs, the automatic one at {:?}",
+        auto_point(&harness, 0)
+    );
+    assert_eq!(
+        auto_point(&harness, 0),
+        Some(500_000),
+        "the automatic point moved instead of the hand one"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn dragging_a_hand_point_pushes_automatic_points_both_ways() {
+    let (mut harness, dir) = linked(false);
+    let original = serde_json::json!([
+        {"measure": 1, "media_micros": 2_000_000, "auto": true},
+        {"measure": 2, "media_micros": 3_000_000},
+        {"measure": 3, "media_micros": 4_000_000, "auto": true},
+    ]);
+    set_points(&mut harness, original.clone());
+    let y = wave_y(&harness);
+    // Right: bar 3's hand marker crosses bar 4's automatic point.
+    drag(
+        &mut harness,
+        egui::pos2(x_at(3.0, FIT), y),
+        egui::pos2(x_at(5.0, FIT), y),
+    );
+    let hand = hand_point(&harness, 2).expect("the hand point");
+    assert!((hand - 5_000_000).abs() < 60_000, "bar 3 at {hand} µs");
+    assert_eq!(
+        auto_point(&harness, 3),
+        Some(4_000_000 + (hand - 3_000_000)),
+        "pushed later by the same amount"
+    );
+    assert_eq!(auto_point(&harness, 1), Some(2_000_000), "not crossed");
+    // One undo step: the drag (and its push) is one change.
+    harness
+        .state_mut()
+        .document_mut()
+        .unwrap()
+        .editor_mut()
+        .execute_command(Command::Undo)
+        .unwrap();
+    harness.run_steps(3);
+    let back: Vec<i64> = points_now(&harness)
+        .iter()
+        .map(|point| point["media_micros"].as_i64().unwrap())
+        .collect();
+    assert_eq!(back, vec![2_000_000, 3_000_000, 4_000_000]);
+    // Left: the same marker crosses bar 2's automatic point.
+    drag(
+        &mut harness,
+        egui::pos2(x_at(3.0, FIT), y),
+        egui::pos2(x_at(1.0, FIT), y),
+    );
+    let hand = hand_point(&harness, 2).expect("the hand point");
+    assert!((hand - 1_000_000).abs() < 60_000, "bar 3 at {hand} µs");
+    assert_eq!(
+        auto_point(&harness, 1),
+        Some(2_000_000 + (hand - 3_000_000)),
+        "pushed earlier by the same amount"
+    );
+    assert_eq!(auto_point(&harness, 3), Some(4_000_000), "not crossed");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_hand_point_stops_at_another_hand_point() {
+    let (mut harness, dir) = linked(false);
+    set_points(
+        &mut harness,
+        serde_json::json!([
+            {"measure": 0, "media_micros": 1_000_000},
+            {"measure": 4, "media_micros": 5_000_000},
+        ]),
+    );
+    let y = wave_y(&harness);
+    drag(
+        &mut harness,
+        egui::pos2(x_at(1.0, FIT), y),
+        egui::pos2(x_at(8.0, FIT), y),
+    );
+    let moved = hand_point(&harness, 0).expect("the first hand point");
+    assert!(
+        moved > 4_000_000 && moved <= 5_000_000 - 9_000,
+        "the first hand point went to {moved} µs, past the one on bar 5"
+    );
+    assert_eq!(hand_point(&harness, 4), Some(5_000_000));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn the_sync_marker_dialogue_defaults_to_the_cursor_bar_and_the_playhead() {
+    let (mut harness, dir) = linked(false);
+    if let Some(tab) = harness.state_mut().document_mut() {
+        let mut cursor = tab.editor().cursor();
+        cursor.measure = MeasureIndex::new(1);
+        cursor.beat = BeatIndex::new(0);
+        tab.editor_mut().set_cursor(cursor);
+    }
+    harness.run_steps(3);
+    harness.get_by_label("Add sync point").click();
+    harness.run_steps(3);
+    let bar = harness.get_by_label("Bar to pin").accesskit_node().value();
+    assert_eq!(bar.as_deref(), Some("2"), "the cursor's bar");
+    let time = harness
+        .get_by_label("Time in the recording: M:SS.mmm, or seconds")
+        .accesskit_node()
+        .value();
+    assert!(
+        time.as_deref().is_some_and(|time| time.contains(':')),
+        "the playhead's time: {time:?}"
+    );
+    harness.get_by_label("Pin the bar here").click();
+    harness.run_steps(4);
+    let micros = hand_point(&harness, 1).expect("bar 2 is pinned");
+    // Bar 1 at 0.5 s and bar 5 at 8.5 s: bar 2 plays at 2.5 s.
+    assert!((micros - 2_500_000).abs() < 80_000, "bar 2 at {micros} µs");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn pinning_from_the_dialogue_is_one_undo_step() {
+    let (mut harness, dir) = linked(false);
+    let before = points_now(&harness);
+    if let Some(tab) = harness.state_mut().document_mut() {
+        let mut cursor = tab.editor().cursor();
+        cursor.measure = MeasureIndex::new(2);
+        cursor.beat = BeatIndex::new(0);
+        tab.editor_mut().set_cursor(cursor);
+    }
+    harness.run_steps(3);
+    harness.get_by_label("Add sync point").click();
+    harness.run_steps(3);
+    harness.get_by_label("Pin the bar here").click();
+    harness.run_steps(4);
+    assert!(hand_point(&harness, 2).is_some(), "bar 3 is pinned");
+    harness
+        .state_mut()
+        .document_mut()
+        .unwrap()
+        .editor_mut()
+        .execute_command(Command::Undo)
+        .unwrap();
+    harness.run_steps(3);
+    assert_eq!(points_now(&harness), before);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn the_context_menu_opens_the_dialogue_at_the_clicked_time() {
+    let (mut harness, dir) = linked(false);
+    let y = wave_y(&harness);
+    right_click(&mut harness, egui::pos2(x_at(6.0, FIT), y));
+    harness.get_by_label_contains("Pin Bar 1 Here").click();
+    harness.run_steps(3);
+    let time = harness
+        .get_by_label("Time in the recording: M:SS.mmm, or seconds")
+        .accesskit_node()
+        .value();
+    assert!(
+        time.as_deref().is_some_and(|time| time.starts_with("0:06")),
+        "the clicked time: {time:?}"
+    );
+    harness.get_by_label("Pin the bar here").click();
+    harness.run_steps(4);
+    let micros = hand_point(&harness, 0).expect("bar 1 is pinned");
+    assert!((micros - 6_000_000).abs() < 40_000, "bar 1 at {micros} µs");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn the_sync_marker_dialogue_defaults_to_the_audio_cursor_when_decoupled() {
+    let (mut harness, dir) = linked(false);
+    harness.get_by_label("Coupled").click();
+    harness.run_steps(3);
+    // In Sync mode a click moves the audio cursor only.
+    let y = wave_y(&harness);
+    click(&mut harness, egui::pos2(x_at(3.2, FIT), y), 1);
+    harness.run_steps(3);
+    harness.get_by_label("Add sync point").click();
+    harness.run_steps(3);
+    let time = harness
+        .get_by_label("Time in the recording: M:SS.mmm, or seconds")
+        .accesskit_node()
+        .value();
+    assert!(
+        time.as_deref()
+            .is_some_and(|time| time.starts_with("0:03.2") || time.starts_with("0:03.1")),
+        "the audio cursor's time: {time:?}"
+    );
+    // The de-coupled dialogue offers the audio cursor's place as well.
+    assert!(harness.query_by_label("Use the audio cursor").is_some());
+    harness.get_by_label("Pin the bar here").click();
+    harness.run_steps(4);
+    let micros = hand_point(&harness, 0).expect("bar 1 is pinned");
+    assert!((micros - 3_200_000).abs() < 80_000, "bar 1 at {micros} µs");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Opening a window over the video must not interrupt it (B6): a window that does not
+/// cover the picture leaves it alone, and one that does makes only the picture step aside.
+/// The page stays loaded and playing (no `remove`, no `seek`), so its sound has no gap.
+#[test]
+fn a_window_over_the_video_does_not_interrupt_it() {
+    let (mut harness, dir) = linked(false);
+    let fake = FakeVideo::new(5_000_000);
+    let fake_state = fake.state.clone();
+    harness.state_mut().set_video_player(Some(Box::new(fake)));
+    link_video(&mut harness);
+    if harness.query_by_label("Close Notifications").is_some() {
+        harness.get_by_label("Close Notifications").click();
+        harness.run_steps(2);
+    }
+    {
+        let mut state = fake_state.lock().unwrap();
+        state.status.state = "playing".to_owned();
+        state.calls.clear();
+    }
+    let removed_before = fake_state.lock().unwrap().removed;
+    let position = harness.state().playback().position();
+
+    // The notifications hang at the window's top right; the video is docked at its bottom
+    // right, so the list does not cover the picture and nothing steps aside.
+    harness.state_mut().set_notice("A message");
+    harness.run_steps(4);
+    assert!(harness.state().messages_open());
+    assert!(
+        fake_state.lock().unwrap().shown,
+        "the notifications hid a docked video they do not cover"
+    );
+    harness.get_by_label("Close Notifications").click();
+    harness.run_steps(3);
+
+    // Floated and moved under the list, the picture is covered: it steps aside while the
+    // page keeps playing and is neither seeked nor removed.
+    harness.get_by_label("Float the video").click();
+    harness.run_steps(3);
+    let window = harness
+        .get_by_role_and_label(egui::accesskit::Role::Window, "Video")
+        .rect();
+    drag(
+        &mut harness,
+        egui::pos2(window.center().x, window.top() + 12.0),
+        egui::pos2(window.center().x, 140.0),
+    );
+    harness.run_steps(3);
+    harness.state_mut().set_notice("Another message");
+    harness.run_steps(4);
+    assert!(harness.state().messages_open());
+    assert!(
+        !fake_state.lock().unwrap().shown,
+        "the picture did not step aside under the notifications: {:?}",
+        harness.state().video_picture()
+    );
+    // Closing the list brings the picture back, still without a seek: it never stopped.
+    harness.get_by_label("Close Notifications").click();
+    harness.run_steps(4);
+    assert!(
+        fake_state.lock().unwrap().shown,
+        "the picture did not come back after the notifications closed"
+    );
+    let state = fake_state.lock().unwrap();
+    assert!(
+        !state.calls.iter().any(|call| call.starts_with("seek:")),
+        "a dialog seeked the video: {:?}",
+        state.calls
+    );
+    assert!(
+        !state.calls.iter().any(|call| call.starts_with("pause")),
+        "a dialog paused the video: {:?}",
+        state.calls
+    );
+    assert_eq!(state.status.state, "playing", "the video stopped playing");
+    assert_eq!(state.removed, removed_before, "the page was unloaded");
+    drop(state);
+    assert_eq!(
+        harness.state().playback().position(),
+        position,
+        "the score moved"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn the_grid_header_hides_and_shows_the_video() {
+    let (mut harness, dir) = linked(false);
+    let fake = FakeVideo::new(5_000_000);
+    harness.state_mut().set_video_player(Some(Box::new(fake)));
+    link_video(&mut harness);
+    let strip = harness.state().sync_strip_rect().expect("the strip");
+    let eye = harness.get_by_label("Video").rect();
+    assert!(
+        eye.center().y > strip.bottom(),
+        "the eye is not in the grid header: {eye:?} vs {strip:?}"
+    );
+    assert!(!harness.state().video_hidden());
+    harness.get_by_label("Video").click();
+    harness.run_steps(3);
+    assert!(harness.state().video_hidden(), "the header's eye hid it");
+    harness.get_by_label("Video").click();
+    harness.run_steps(3);
+    assert!(!harness.state().video_hidden(), "and showed it again");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn the_waveform_menu_syncs_the_video_only_with_one_linked() {
+    let (mut harness, dir) = linked(false);
+    let y = wave_y(&harness);
+    right_click(&mut harness, egui::pos2(x_at(3.0, FIT), y));
+    let item = harness
+        .query_all_by_label("Sync Video Here")
+        .next()
+        .expect("the menu entry");
+    assert!(
+        item.accesskit_node().is_disabled(),
+        "it can be used without a video"
+    );
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+
+    // With a video (its frame at 5 s), a right-click at 2 s makes the offset 3 s.
+    let fake = FakeVideo::new(5_000_000);
+    harness.state_mut().set_video_player(Some(Box::new(fake)));
+    link_video(&mut harness);
+    let at = egui::pos2(x_at(2.0, FIT), wave_y(&harness));
+    right_click(&mut harness, at);
+    // The dock has its own button; the menu's entry is the one at the click.
+    let entry = harness
+        .query_all_by_label("Sync Video Here")
+        .min_by(|a, b| {
+            (a.rect().center().y - at.y)
+                .abs()
+                .total_cmp(&(b.rect().center().y - at.y).abs())
+        })
+        .expect("the menu entry");
+    entry.click();
+    harness.run_steps(3);
+    let media = harness
+        .state()
+        .document()
+        .unwrap()
+        .song()
+        .media_state()
+        .unwrap()
+        .to_owned();
+    let parsed: serde_json::Value = serde_json::from_str(&media).unwrap();
+    let offset = parsed["videos"][0]["offset_micros"].as_i64();
+    assert!(
+        offset.is_some_and(|offset| (offset - 3_000_000).abs() < 40_000),
+        "the video's offset: {offset:?} ({media})"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_disabled_waveform_is_drawn_but_writes_nothing() {
+    let (mut harness, dir) = linked(false);
+    harness.get_by_label("Enable").click();
+    harness.run_steps(4);
+    let media = |harness: &Harness<'static, GuitarScoreApp>| {
+        harness
+            .state()
+            .document()
+            .unwrap()
+            .song()
+            .media_state()
+            .unwrap()
+            .to_owned()
+    };
+    let disabled = media(&harness);
+    assert!(disabled.contains("\"enabled\":false"), "{disabled}");
+    // The waveform's place is not the "no audio" placeholder, and hovering says why.
+    assert!(harness.query_by_label("No audio linked").is_none());
+    harness.hover_at(egui::pos2(x_at(3.0, FIT), wave_y(&harness)));
+    harness.run_steps(40);
+    assert!(
+        harness.query_all_by_label_contains("Audio is off").count() > 0,
+        "the disabled waveform does not say the audio is off"
+    );
+    // Every waveform interaction is inert.
+    let y = wave_y(&harness);
+    click(&mut harness, egui::pos2(x_at(6.6, FIT), y), 1);
+    drag(
+        &mut harness,
+        egui::pos2(x_at(0.5, FIT), y),
+        egui::pos2(x_at(2.0, FIT), y),
+    );
+    right_click(&mut harness, egui::pos2(x_at(3.0, FIT), y));
+    assert!(
+        harness.query_by_label_contains("Pin Bar").is_none(),
+        "the disabled waveform opened its menu"
+    );
+    press(&mut harness, egui::Key::ArrowRight, egui::Modifiers::ALT);
+    press(&mut harness, egui::Key::T, egui::Modifiers::NONE);
+    assert_eq!(
+        media(&harness),
+        disabled,
+        "the disabled waveform wrote a change"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn the_strip_matches_its_snapshot_when_audio_is_off() {
+    let _gpu = common::lock_gpu();
+    let (mut harness, dir) = linked(true);
+    let stable = std::env::temp_dir().join("gscore-media-strip-off-snapshot");
+    std::fs::create_dir_all(&stable).unwrap();
+    let wav = stable.join("take.wav");
+    std::fs::copy(dir.join("take.wav"), &wav).unwrap();
+    let current = harness
+        .state()
+        .document()
+        .unwrap()
+        .song()
+        .media_state()
+        .unwrap()
+        .to_owned();
+    let mut state: serde_json::Value = serde_json::from_str(&current).unwrap();
+    state["source"] = serde_json::json!({
+        "kind": "local",
+        "path": wav.to_string_lossy(),
+        "name": "take.wav",
+    });
+    harness
+        .state_mut()
+        .document_mut()
+        .unwrap()
+        .editor_mut()
+        .execute_command(Command::SetSongMedia {
+            state: Some(state.to_string()),
+        })
+        .unwrap();
+    harness.run_steps(4);
+    if harness.query_by_label("Close Notifications").is_some() {
+        harness.get_by_label("Close Notifications").click();
+        harness.run();
+    }
+    harness.get_by_label("Enable").click();
+    harness.run_steps(4);
+    harness.snapshot("media_strip_off");
+    let _ = std::fs::remove_dir_all(dir);
+    let _ = std::fs::remove_dir_all(stable);
+}
+
+/// The song's media state as the app saved it.
+fn media_json(harness: &Harness<'static, GuitarScoreApp>) -> serde_json::Value {
+    let media = harness
+        .state()
+        .document()
+        .unwrap()
+        .song()
+        .media_state()
+        .unwrap()
+        .to_owned();
+    serde_json::from_str(&media).unwrap()
+}
+
+/// A click on a media row (the Audio or Video row) is not a click on a song track: the
+/// shown track and the cursor stay where they were.
+#[test]
+fn a_click_on_a_media_row_never_shows_a_track() {
+    let (mut harness, dir) = linked(false);
+    {
+        let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+        editor
+            .execute_command(Command::DuplicateTrack {
+                track: gscore_model::TrackIndex::new(0),
+            })
+            .unwrap();
+    }
+    let fake = FakeVideo::new(5_000_000);
+    harness.state_mut().set_video_player(Some(Box::new(fake)));
+    link_video(&mut harness);
+    harness.state_mut().set_shown_track(0);
+    harness.run();
+    let before = harness.state().shown_track();
+    let cursor = harness
+        .state()
+        .document()
+        .unwrap()
+        .editor()
+        .cursor()
+        .track
+        .get();
+    for label in ["Mute Audio", "Mute Video"] {
+        let mute = harness.get_by_label(label).rect();
+        click(
+            &mut harness,
+            egui::pos2((mute.left() - 120.0).max(5.0), mute.center().y),
+            1,
+        );
+        assert_eq!(
+            harness.state().shown_track(),
+            before,
+            "clicking {label} showed another track"
+        );
+        assert_eq!(
+            harness
+                .state()
+                .document()
+                .unwrap()
+                .editor()
+                .cursor()
+                .track
+                .get(),
+            cursor,
+            "clicking {label} moved the cursor to another track"
+        );
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The media rows' mute and level are one `SetSongMedia` command each, so Undo puts the
+/// level back.
+#[test]
+fn the_media_rows_levels_are_undoable() {
+    let (mut harness, dir) = linked(false);
+    // Mute the recording from its grid row.
+    harness.get_by_label("Mute Audio").click();
+    harness.run();
+    assert_eq!(media_json(&harness)["mute"], true);
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    harness.run();
+    assert!(
+        media_json(&harness).get("mute").is_none(),
+        "the undo kept the recording muted: {}",
+        media_json(&harness)
+    );
+    // Type a level into the Audio row's decibel field, then undo it.
+    harness.get_by_label("Audio volume in decibels").click();
+    harness.run();
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    harness
+        .get_by_label("Audio volume in decibels")
+        .type_text("-6.0");
+    harness.key_press(egui::Key::Enter);
+    harness.run();
+    let lowered = media_json(&harness)["volume"].as_f64().unwrap();
+    assert!(lowered < 1.0, "the typed level did not apply: {lowered}");
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    harness.run();
+    let restored = media_json(&harness);
+    let volume = restored["volume"].as_f64().unwrap_or(1.0);
+    assert_eq!(
+        volume, 1.0,
+        "the undo did not restore the recording's level"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The recording and the video can both be heard, and each row's mute and level act on
+/// its own source.
+#[test]
+fn the_video_row_names_the_linked_video() {
+    let (mut harness, dir) = linked(false);
+    link_video(&mut harness);
+    let current = harness
+        .state()
+        .document()
+        .unwrap()
+        .song()
+        .media_state()
+        .unwrap()
+        .to_owned();
+    let mut state: serde_json::Value = serde_json::from_str(&current).unwrap();
+    state["videos"][0]["title"] = serde_json::json!("Backing Track");
+    harness
+        .state_mut()
+        .document_mut()
+        .unwrap()
+        .editor_mut()
+        .execute_command(Command::SetSongMedia {
+            state: Some(state.to_string()),
+        })
+        .unwrap();
+    harness.run();
+    let json = media_json(&harness);
+    assert_eq!(
+        json["videos"][0]["title"].as_str(),
+        Some("Backing Track"),
+        "the title did not stay on the link"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn the_strip_source_toggles_mirror_the_rows() {
+    let (mut harness, dir) = linked(false);
+    link_video(&mut harness);
+    // Linking a video hears only it; the disc toggle adds the recording and ends the solo.
+    harness.get_by_label("Recording").click();
+    harness.run();
+    let both = media_json(&harness);
+    assert!(both.get("mute").is_none(), "{both}");
+    assert_ne!(
+        both["video_level"]["soloed"].as_bool(),
+        Some(true),
+        "{both}"
+    );
+    assert_ne!(both["song_muted"].as_bool(), Some(true), "{both}");
+    // The score toggle mutes and unmutes the score alone.
+    harness.get_by_label("Score").click();
+    harness.run();
+    assert_eq!(media_json(&harness)["song_muted"].as_bool(), Some(true));
+    harness.get_by_label("Score").click();
+    harness.run();
+    assert_ne!(media_json(&harness)["song_muted"].as_bool(), Some(true));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn both_media_sources_can_sound_and_be_mixed_apart() {
+    let (mut harness, dir) = linked(false);
+    let fake = FakeVideo::new(5_000_000);
+    harness.state_mut().set_video_player(Some(Box::new(fake)));
+    link_video(&mut harness);
+    // Linking a video hears only it: the recording's row is muted and the video is soloed.
+    let linked = media_json(&harness);
+    assert_eq!(linked["mute"].as_bool(), Some(true), "{linked}");
+    assert_eq!(
+        linked["video_level"]["soloed"].as_bool(),
+        Some(true),
+        "{linked}"
+    );
+    // The disc toggle adds the recording and ends the solo: both media and the score.
+    harness.get_by_label("Mute Audio").click();
+    harness.run();
+    harness.get_by_label("Solo Video").click();
+    harness.run();
+    let both = media_json(&harness);
+    assert!(
+        both.get("mute").is_none(),
+        "the recording's row stayed muted: {both}"
+    );
+    assert_ne!(both["video_level"]["muted"].as_bool(), Some(true), "{both}");
+    assert_ne!(
+        both["video_level"]["soloed"].as_bool(),
+        Some(true),
+        "{both}"
+    );
+    // Muting one leaves the other's level alone; unmuting brings it back.
+    harness.get_by_label("Mute Video").click();
+    harness.run();
+    let muted = media_json(&harness);
+    assert!(
+        muted["video_level"]["muted"].as_bool() == Some(true),
+        "{muted}"
+    );
+    assert!(muted.get("mute").is_none(), "the recording is not muted");
+    // The video's own volume field changes only the video.
+    harness.get_by_label("Video volume in decibels").click();
+    harness.run();
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    harness
+        .get_by_label("Video volume in decibels")
+        .type_text("-12.0");
+    harness.key_press(egui::Key::Enter);
+    harness.run();
+    let mixed = media_json(&harness);
+    assert_eq!(mixed["volume"].as_f64(), Some(1.0), "{mixed}");
+    let video = mixed["video_level"]["volume"].as_f64().unwrap();
+    assert!(video < 0.6, "the video's level did not lower: {video}");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Muting both media rows brings the score back, and its controls stay live: a muted solo
+/// must not keep the score silent.
+#[test]
+fn muting_both_media_rows_brings_the_score_back() {
+    let (mut harness, dir) = linked(false);
+    let fake = FakeVideo::new(5_000_000);
+    harness.state_mut().set_video_player(Some(Box::new(fake)));
+    link_video(&mut harness);
+    // Linking a video soloed it and muted the recording: the score is silent.
+    harness.get_by_label("Mute Video").click();
+    harness.run();
+    let state = media_json(&harness);
+    assert_eq!(
+        state["video_level"]["muted"].as_bool(),
+        Some(true),
+        "{state}"
+    );
+    assert_ne!(
+        state["video_level"]["soloed"].as_bool(),
+        Some(true),
+        "muting a row ended its solo: {state}"
+    );
+    assert_eq!(state["mute"].as_bool(), Some(true), "{state}");
+    // Both media are silent, so the score is heard and its track controls work.
+    harness.get_by_label("M").click();
+    harness.run();
+    assert!(
+        harness
+            .state()
+            .document()
+            .unwrap()
+            .song()
+            .track(gscore_model::TrackIndex::new(0))
+            .unwrap()
+            .is_muted(),
+        "the track's mute stayed disabled with both media muted"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The Master row is the score's own source: its solo silences both media rows, and its
+/// mute silences the score (ending a solo) without touching the tracks' own mute.
+#[test]
+fn the_master_row_mutes_and_solos_the_score() {
+    let (mut harness, dir) = linked(false);
+    let fake = FakeVideo::new(5_000_000);
+    harness.state_mut().set_video_player(Some(Box::new(fake)));
+    link_video(&mut harness);
+    // Solo the score: the Audio and Video rows go silent.
+    harness.get_by_label("Solo score").click();
+    harness.run();
+    let soloed = media_json(&harness);
+    assert_eq!(soloed["song_soloed"].as_bool(), Some(true), "{soloed}");
+    // Mute the score: the stale solo ends and the media come back.
+    harness.get_by_label("Mute score").click();
+    harness.run();
+    let muted = media_json(&harness);
+    assert_eq!(muted["song_muted"].as_bool(), Some(true), "{muted}");
+    assert_ne!(muted["song_soloed"].as_bool(), Some(true), "{muted}");
+    // The tracks keep their own mute state.
+    assert!(
+        !harness
+            .state()
+            .document()
+            .unwrap()
+            .song()
+            .track(gscore_model::TrackIndex::new(0))
+            .unwrap()
+            .is_muted(),
+        "the Master mute changed a track's own mute"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// An app showing `file` with a linked recording and video, `tracks` tracks, at the given
+/// size, ready for a snapshot. The recording is a generated take, decoded.
+fn app_with_media(
+    file: PathBuf,
+    tracks: usize,
+    width: f32,
+    grid_height: Option<f32>,
+) -> (Harness<'static, GuitarScoreApp>, PathBuf) {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let dir = std::env::temp_dir().join(format!(
+        "gscore-media-rows-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let wav = dir.join("take.wav");
+    beats_wav(&wav);
+    let settings = gscore_app::Settings {
+        grid_height_chosen: grid_height,
+        grid_height_tracks: grid_height.map(|_| tracks),
+        ..gscore_app::Settings::default()
+    };
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(width, 900.0))
+        .with_max_steps(64)
+        .wgpu()
+        .build_eframe(move |cc| {
+            GuitarScoreApp::with_settings(
+                &cc.egui_ctx,
+                Some(file),
+                gscore_app::Keymap::default(),
+                None,
+                settings.clone(),
+                None,
+            )
+        });
+    let settle = |harness: &mut Harness<'static, GuitarScoreApp>| {
+        let started = Instant::now();
+        harness.run();
+        while harness.state().is_busy() {
+            assert!(started.elapsed() < Duration::from_secs(30), "timed out");
+            harness.step();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        harness.run();
+    };
+    settle(&mut harness);
+    if tracks > 1 {
+        let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+        while editor.song().track_count() < tracks {
+            editor
+                .execute_command(Command::DuplicateTrack {
+                    track: gscore_model::TrackIndex::new(0),
+                })
+                .unwrap();
+        }
+    }
+    let state = serde_json::json!({
+        "source": {"kind": "local", "path": wav.to_string_lossy(), "name": "take.wav"},
+        "video": {"video": "dQw4w9WgXcQ", "title": "Backing Track", "offset_micros": 1_500_000},
+        "points": [
+            {"measure": 0, "media_micros": 500_000},
+            {"measure": 4, "media_micros": 8_500_000},
+        ],
+    });
+    harness
+        .state_mut()
+        .document_mut()
+        .unwrap()
+        .editor_mut()
+        .execute_command(Command::SetSongMedia {
+            state: Some(state.to_string()),
+        })
+        .unwrap();
+    settle(&mut harness);
+    settle(&mut harness);
+    if harness.query_by_label("Close Notifications").is_some() {
+        harness.get_by_label("Close Notifications").click();
+        harness.run();
+    }
+    (harness, dir)
+}
+
+/// The media rows and strips with one track.
+#[test]
+fn the_media_rows_match_their_snapshot_with_one_track() {
+    let _gpu = common::lock_gpu();
+    let file =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../testdata/basic/note_lengths.gp");
+    let (mut harness, dir) = app_with_media(file, 1, 1900.0, Some(420.0));
+    harness.snapshot("media_rows_grid_one");
+    harness.get_by_label("Mixer view").click();
+    harness.run_steps(3);
+    harness.snapshot("media_rows_mixer_one");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The media rows and strips with many tracks.
+#[test]
+fn the_media_rows_match_their_snapshot_with_many_tracks() {
+    let _gpu = common::lock_gpu();
+    let file =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../testdata/basic/note_lengths.gp");
+    let (mut harness, dir) = app_with_media(file, 6, 2400.0, Some(420.0));
+    harness.snapshot("media_rows_grid_many");
+    harness.get_by_label("Mixer view").click();
+    harness.run_steps(3);
+    harness.snapshot("media_rows_mixer_many");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The media rows and strips with a drum kit.
+#[test]
+fn the_media_rows_match_their_snapshot_with_drums() {
+    let _gpu = common::lock_gpu();
+    let file =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../testdata/basic/multi_staff.gp");
+    let (mut harness, dir) = app_with_media(file, 6, 2400.0, Some(420.0));
+    harness.snapshot("media_rows_grid_drums");
+    harness.get_by_label("Mixer view").click();
+    harness.run_steps(3);
+    harness.snapshot("media_rows_mixer_drums");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The link dialogue lists the song's videos: one can be chosen (the score's sync stays) and
+/// another removed.
+#[test]
+fn the_link_dialogue_lists_chooses_and_removes_the_songs_videos() {
+    let (mut harness, dir) = linked(false);
+    let mut state = media_json(&harness);
+    let points = state["points"].clone();
+    if let Some(object) = state.as_object_mut() {
+        object.remove("video");
+    }
+    state["videos"] = serde_json::json!([
+        {"video": "dQw4w9WgXcQ", "offset_micros": 0},
+        {"video": "aB3_dE5-gH7", "offset_micros": 1_500_000},
+    ]);
+    state["active_video"] = serde_json::json!(0);
+    harness
+        .state_mut()
+        .document_mut()
+        .unwrap()
+        .editor_mut()
+        .execute_command(Command::SetSongMedia {
+            state: Some(state.to_string()),
+        })
+        .unwrap();
+    harness.run_steps(3);
+
+    let fake = FakeVideo::new(5_000_000);
+    harness.state_mut().set_video_player(Some(Box::new(fake)));
+    harness.run();
+    harness.get_by_label("Link a video…").click();
+    harness.run_steps(2);
+    harness.get_by_label("Use video 2").click();
+    harness.run_steps(3);
+    let chosen = media_json(&harness);
+    assert_eq!(chosen["active_video"], 1, "{chosen}");
+    assert_eq!(chosen["videos"].as_array().unwrap().len(), 2, "{chosen}");
+    let chosen_points: Vec<(u64, i64)> = chosen["points"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|point| {
+            (
+                point["measure"].as_u64().unwrap(),
+                point["media_micros"].as_i64().unwrap(),
+            )
+        })
+        .collect();
+    let before: Vec<(u64, i64)> = points
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|point| {
+            (
+                point["measure"].as_u64().unwrap(),
+                point["media_micros"].as_i64().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(chosen_points, before, "choosing moved the score's sync");
+
+    harness.get_by_label("Remove video 2").click();
+    harness.run_steps(3);
+    let removed = media_json(&harness);
+    assert_eq!(removed["videos"].as_array().unwrap().len(), 1, "{removed}");
+    assert_eq!(
+        removed["active_video"].as_u64().unwrap_or(0),
+        0,
+        "{removed}"
+    );
+    assert_eq!(removed["videos"][0]["video"], "dQw4w9WgXcQ", "{removed}");
     let _ = std::fs::remove_dir_all(dir);
 }

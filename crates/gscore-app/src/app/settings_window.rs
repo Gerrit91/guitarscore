@@ -186,6 +186,16 @@ impl<T: Send + 'static> Scan<T> {
 impl GuitarScoreApp {
     /// Opens the settings window (or focuses it), reading the song's current fields.
     pub(super) fn open_settings_window(&mut self) {
+        // The browser's smoke test reads the preview from this global; it is only fresh
+        // while the Page layout tab has drawn it.
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = js_sys::Reflect::set(
+                &js_sys::global(),
+                &"guitarscorePagePreview".into(),
+                &wasm_bindgen::JsValue::NULL,
+            );
+        }
         let info = self
             .document()
             .map_or_else(SongInfo::default, |document| document.song().info());

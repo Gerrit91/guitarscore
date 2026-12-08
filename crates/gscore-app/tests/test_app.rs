@@ -155,9 +155,9 @@ fn the_empty_workspace_offers_new_song_open_song_and_a_searchable_recent_list() 
             )
         });
     harness.run();
-    // The two ways to start, and both recent songs.
-    harness.get_by_label("New song…");
-    harness.get_by_label("Open song…");
+    // The two ways to start, with their keys, and both recent songs.
+    harness.get_by_label("New song… Ctrl+N");
+    harness.get_by_label("Open song… Ctrl+O");
     harness.get_by_label("note_lengths.gp");
     harness.get_by_label("steel_guitar_dadgad.gp");
     // The search narrows the table to what it matches.
@@ -1857,6 +1857,26 @@ fn the_track_grid_mixes_and_undoes_tracks() {
         "volume did not go down: {before} -> {after}"
     );
 
+    // The dB readout is a click-to-type field here too, as in the mixer.
+    harness.get_by_label("Volume in decibels").click();
+    harness.run();
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    harness.get_by_label("Volume in decibels").type_text("-6.0");
+    harness.key_press(egui::Key::Enter);
+    harness.run();
+    let typed = harness
+        .state()
+        .document()
+        .unwrap()
+        .song()
+        .track_sound(gscore_model::TrackIndex::new(0))
+        .unwrap()
+        .volume;
+    assert!(
+        typed < after,
+        "the typed level did not apply: {after} -> {typed}"
+    );
+
     // A pan knob is exposed too (dragging it is covered by the model tests).
     harness.get_by_label("Pan");
 
@@ -1871,6 +1891,146 @@ fn the_track_grid_mixes_and_undoes_tracks() {
     harness.get_by_label("Track grid").click();
     harness.run();
     harness.get_by_label("Song grid");
+}
+
+/// A double click on a track's fader resets it to 0 dB (its own short frame time: the
+/// default 250 ms per step would put the two clicks beyond egui's double-click window).
+#[test]
+fn a_double_click_on_a_track_fader_resets_it_to_0_db() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1000.0, 700.0))
+        .with_step_dt(0.01)
+        .build_eframe(|cc| {
+            GuitarScoreApp::new(&cc.egui_ctx, Some(testdata("basic/steel_guitar_dadgad.gp")))
+        });
+    let started = Instant::now();
+    while harness.state().is_busy() {
+        assert!(
+            started.elapsed() < Duration::from_secs(30),
+            "opening timed out"
+        );
+        harness.step();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    harness.run();
+    let volume = |harness: &Harness<'static, GuitarScoreApp>| {
+        harness
+            .state()
+            .document()
+            .unwrap()
+            .song()
+            .track_sound(gscore_model::TrackIndex::new(0))
+            .unwrap()
+            .volume
+    };
+    // Away from unity first, so the reset has something to do.
+    harness.get_by_label("Volume").decrement_accesskit();
+    harness.run();
+    assert!(volume(&harness) < 127);
+    for _ in 0..2 {
+        harness.get_by_label("Volume").click();
+        harness.step();
+    }
+    assert_eq!(volume(&harness), 127, "the fader did not go back to 0 dB");
+}
+
+/// A double click resets a mixer strip's fader to 0 dB too, the track's and the master's,
+/// each as one undo step.
+#[test]
+fn a_double_click_on_a_mixer_fader_resets_it_to_0_db() {
+    // Short frames: the two clicks of a double click must land inside egui's window.
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1000.0, 700.0))
+        .with_step_dt(1.0 / 120.0)
+        .build_eframe(|cc| {
+            GuitarScoreApp::new(&cc.egui_ctx, Some(testdata("basic/steel_guitar_dadgad.gp")))
+        });
+    let started = Instant::now();
+    while harness.state().is_busy() {
+        assert!(
+            started.elapsed() < Duration::from_secs(30),
+            "opening timed out"
+        );
+        harness.step();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    harness.run();
+    harness.get_by_label("Mixer view").click();
+    harness.run();
+    let track_volume = |harness: &Harness<'static, GuitarScoreApp>| {
+        harness
+            .state()
+            .document()
+            .unwrap()
+            .song()
+            .track_sound(gscore_model::TrackIndex::new(0))
+            .unwrap()
+            .volume
+    };
+    let master_volume = |harness: &Harness<'static, GuitarScoreApp>| {
+        harness
+            .state()
+            .document()
+            .unwrap()
+            .song()
+            .master_mix()
+            .volume
+    };
+    // Away from unity first, so the reset has something to do.
+    {
+        let editor = harness.state_mut().document_mut().unwrap().editor_mut();
+        editor
+            .execute_command(gscore_edit::Command::SetTrackVolume {
+                track: gscore_model::TrackIndex::new(0),
+                volume: 64,
+            })
+            .unwrap();
+        editor
+            .execute_command(gscore_edit::Command::SetMasterVolume { volume: 64 })
+            .unwrap();
+    }
+    harness.run();
+    assert_eq!(track_volume(&harness), 64);
+
+    let track = harness.get_by_label("Volume Steel Guitar").rect();
+    click_frames(&mut harness, track.center(), 2);
+    assert_eq!(track_volume(&harness), 127, "the strip fader did not reset");
+
+    // One undo step for the double click, back to where it started.
+    harness
+        .state_mut()
+        .document_mut()
+        .unwrap()
+        .editor_mut()
+        .execute_command(gscore_edit::Command::Undo)
+        .unwrap();
+    harness.run();
+    assert_eq!(
+        track_volume(&harness),
+        64,
+        "one undo step for the double click"
+    );
+
+    let master = harness.get_by_label("Master volume").rect();
+    click_frames(&mut harness, master.center(), 2);
+    assert_eq!(
+        master_volume(&harness),
+        gscore_model::MASTER_UNITY,
+        "the master strip's fader did not reset"
+    );
+    harness
+        .state_mut()
+        .document_mut()
+        .unwrap()
+        .editor_mut()
+        .execute_command(gscore_edit::Command::Undo)
+        .unwrap();
+    harness.run();
+    assert_eq!(
+        master_volume(&harness),
+        64,
+        "one undo step for the double click"
+    );
 }
 
 /// The sound of the first track.
@@ -2863,6 +3023,24 @@ fn left_click_at(harness: &mut Harness<'static, GuitarScoreApp>, pos: egui::Pos2
     click_with(harness, pos, egui::Modifiers::NONE);
 }
 
+/// Clicks `times` times at `pos` with the primary button, a frame per press and release
+/// (short frames put the two clicks of a double click inside egui's window).
+fn click_frames(harness: &mut Harness<'static, GuitarScoreApp>, pos: egui::Pos2, times: usize) {
+    harness.hover_at(pos);
+    for _ in 0..times {
+        for pressed in [true, false] {
+            harness.input_mut().events.push(egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            });
+            harness.step();
+        }
+    }
+    harness.run();
+}
+
 /// Double-clicks at `pos` with the primary button, both clicks in one frame (as a quick
 /// double click arrives).
 fn double_click_at(harness: &mut Harness<'static, GuitarScoreApp>, pos: egui::Pos2) {
@@ -3755,14 +3933,22 @@ fn shortcuts_can_be_changed_and_reverted_from_the_editor() {
     harness.get_by_label("Filter shortcuts").type_text("Copy");
     harness.run();
     click_change_for_copy(&mut harness);
-    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::K);
+    // A free chord: Cmd+K is Key signature since the GP8 carry-over (2026-12-08).
+    harness.key_press_modifiers(
+        egui::Modifiers {
+            alt: true,
+            ctrl: true,
+            ..egui::Modifiers::NONE
+        },
+        egui::Key::K,
+    );
     harness.run();
     assert_eq!(
         harness
             .state()
             .keymap()
             .keys_for(gscore_edit::ActionId::Copy),
-        [gscore_edit::Chord::parse("Cmd+K").unwrap()]
+        [gscore_edit::Chord::parse("Cmd+Alt+K").unwrap()]
     );
 
     harness.get_by_label("Revert shortcut").click();
@@ -4023,14 +4209,23 @@ fn the_grid_switches_to_a_mixer_view() {
     harness.run();
     assert!(!muted(&harness));
 
-    // All-tracks mute/solo live in the master strip.
-    harness.get_by_label("Mute all").click();
+    // The score's own mute/solo live in the master strip.
+    let score_muted = |harness: &Harness<'static, GuitarScoreApp>| {
+        harness
+            .state()
+            .document()
+            .unwrap()
+            .song()
+            .media_state()
+            .is_some_and(|json| json.contains("\"song_muted\":true"))
+    };
+    harness.get_by_label("Mute score").click();
     harness.run();
-    assert!(muted(&harness));
-    harness.get_by_label("Mute all").click();
+    assert!(score_muted(&harness));
+    harness.get_by_label("Mute score").click();
     harness.run();
-    assert!(!muted(&harness));
-    harness.get_by_label("Solo all");
+    assert!(!score_muted(&harness));
+    harness.get_by_label("Solo score");
 
     // Clicking the level lets one type a value in decibels.
     harness
@@ -4535,8 +4730,8 @@ fn the_master_rows_mute_and_solo_line_up_with_the_tracks() {
     harness.run();
     let track_mute = harness.get_by_label("M").rect();
     let track_solo = harness.get_by_label("S").rect();
-    let all_mute = harness.get_by_label("Mute all").rect();
-    let all_solo = harness.get_by_label("Solo all").rect();
+    let all_mute = harness.get_by_label("Mute score").rect();
+    let all_solo = harness.get_by_label("Solo score").rect();
     assert!(
         (track_mute.center().x - all_mute.center().x).abs() < 0.5,
         "{track_mute:?} {all_mute:?}"
@@ -4757,6 +4952,64 @@ fn the_view_menu_shows_one_key_per_entry() {
     harness.get_by_label("File").click();
     harness.run();
     harness.get_by_label("Quit Ctrl+Q");
+}
+
+#[test]
+fn menus_show_every_key_from_the_keymap_and_follow_a_rebind() {
+    let mut harness = app_with(Some(testdata("basic/note_lengths.gp")));
+    // The File menu: entries that only had a label carry their keys now.
+    harness.get_by_label("File").click();
+    harness.run();
+    harness.get_by_label("Save All Ctrl+Alt+S");
+    harness.get_by_label("Close all tabs Ctrl+Shift+W");
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+
+    // Rebind Save All in the shortcut editor: the menu follows the keymap, it is not text.
+    harness.get_by_label("File").click();
+    harness.run();
+    harness.get_by_label("Settings… Ctrl+,").click();
+    harness.run();
+    harness.get_by_label("Editor").click();
+    harness.run();
+    harness.get_by_label("Edit shortcuts…").scroll_to_me();
+    harness.run();
+    harness.get_by_label("Edit shortcuts…").click();
+    harness.run();
+    harness.get_by_label("Filter shortcuts").click();
+    harness
+        .get_by_label("Filter shortcuts")
+        .type_text("Save All");
+    harness.run();
+    harness
+        .query_all_by_label("Change")
+        .next()
+        .expect("the Save All row")
+        .click();
+    harness.run();
+    harness.key_press_modifiers(
+        egui::Modifiers {
+            alt: true,
+            ctrl: true,
+            ..egui::Modifiers::NONE
+        },
+        egui::Key::J,
+    );
+    harness.run();
+    assert_eq!(
+        harness
+            .state()
+            .keymap()
+            .keys_for(gscore_edit::ActionId::SaveAll),
+        [gscore_edit::Chord::parse("Cmd+Alt+J").unwrap()]
+    );
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    harness.get_by_label("File").click();
+    harness.run();
+    harness.get_by_label("Save All Ctrl+Alt+J");
 }
 
 #[test]

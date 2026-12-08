@@ -26,6 +26,8 @@ pub struct VideoStatus {
     pub duration_micros: i64,
     /// Why the video does not play (removed, embedding refused, no network), or empty.
     pub error: String,
+    /// The video's title, once YouTube reports it (empty until then).
+    pub title: String,
     /// The rate the player actually plays at (YouTube rounds one it does not offer).
     pub rate: f64,
 }
@@ -38,6 +40,7 @@ impl Default for VideoStatus {
             micros: 0,
             duration_micros: 0,
             error: String::new(),
+            title: String::new(),
             rate: 1.0,
         }
     }
@@ -76,8 +79,9 @@ pub trait VideoPlayer: std::fmt::Debug {
     /// new id loads a new page; the same id only moves the picture.
     fn show(&mut self, id: &str, rect: Rect, zoom: f32);
 
-    /// Hides the picture (the window was closed, or another song is active). The video may
-    /// keep playing for its sound: the app still hears it when it is the chosen source.
+    /// Hides the picture (the window was closed, or another song is active). The page is
+    /// kept loaded and playing: the video may keep playing for its sound, and the app still
+    /// hears it when it is the chosen source. A host must not pause or unload the page here.
     fn hide(&mut self);
 
     /// Takes the video away entirely (the song no longer links one): stop and unload it.

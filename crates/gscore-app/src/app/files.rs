@@ -35,6 +35,8 @@ const SHOWN_LOSSES: usize = 8;
 pub(crate) enum Then {
     /// Close this tab (after its changes were saved or discarded).
     CloseTab(TabId),
+    /// Go on with the next tab of Save All.
+    SaveNext,
 }
 
 /// A question for the user.
@@ -42,8 +44,11 @@ pub(crate) enum Then {
 pub(super) enum Dialog {
     /// The tab has unsaved changes; save them before going on?
     Unsaved(Then),
-    /// Saving to `path` would lose `details`; save anyway?
+    /// Guitar Pro 7 has no place for `details`; save without them?
     Losses { path: PathBuf, details: Vec<String> },
+    /// The file `path` would be written to reads back differently from the song: a defect
+    /// in the writer or reader, not a format limit. Save anyway?
+    ReadBack { path: PathBuf, details: Vec<String> },
     /// Another program changed `path` since it was opened or saved here; replace it?
     #[cfg(not(target_arch = "wasm32"))]
     ChangedOnDisk { path: PathBuf },
@@ -618,6 +623,7 @@ impl GuitarScoreApp {
         self.after_save = None;
         self.saving_tab = None;
         self.closing_window = false;
+        self.pending_saves.clear();
     }
 
     /// Offers a video link the just-opened song carries in the notifications. The song is
@@ -626,7 +632,7 @@ impl GuitarScoreApp {
     fn offer_linked_video(&mut self, path: &Path) {
         let video = self.tabs.last().and_then(|tab| {
             super::media::MediaState::of_song(tab.document.song())
-                .and_then(|state| state.video)
+                .and_then(|state| state.active_video().cloned())
                 .map(|video| (tab.id, video))
         });
         let Some((tab, video)) = video else {
@@ -664,32 +670,46 @@ impl GuitarScoreApp {
                 Event::Opened { path, result } => match result {
                     Ok(opened) => {
                         let recent = path.clone();
-                        let song = with_song_state(*opened.song);
-                        let (document, problem) = match opened.journal {
-                            Ok(Some(journal)) => (
-                                Document::with_journal(path, song, opened.format, journal),
-                                None,
-                            ),
-                            Ok(None) => (Document::new(path, song, opened.format), None),
-                            Err(error) => (
-                                Document::new(path, song, opened.format),
-                                Some(format!(
-                                    "{error}. Edits are not protected against a crash; save often."
-                                )),
-                            ),
-                        };
-                        self.push_tab(document);
-                        if let Some(tab) = self.tabs.last_mut() {
-                            tab.disk = opened.disk;
+                        // A crash recovery may have restored this path into a tab while
+                        // this open ran (the last session reopens the same file): never
+                        // two tabs for one path.
+                        if self.find_open_tab(&recent).is_some() {
+                            // The open made a journal of its own: close it, or its folder
+                            // would be offered as a crashed document at the next start.
+                            if let Ok(Some(journal)) = opened.journal {
+                                journal.close();
+                            }
+                            self.settings.add_recent(recent);
+                            self.save_settings();
+                        } else {
+                            let song = with_song_state(*opened.song);
+                            let (document, problem) = match opened.journal {
+                                Ok(Some(journal)) => (
+                                    Document::with_journal(path, song, opened.format, journal),
+                                    None,
+                                ),
+                                Ok(None) => (Document::new(path, song, opened.format), None),
+                                Err(error) => (
+                                    Document::new(path, song, opened.format),
+                                    Some(format!(
+                                        "{error}. Edits are not protected against a crash; save \
+                                         often."
+                                    )),
+                                ),
+                            };
+                            self.push_tab(document);
+                            if let Some(tab) = self.tabs.last_mut() {
+                                tab.disk = opened.disk;
+                            }
+                            self.offer_linked_video(&recent);
+                            // Back to where the file was left last time (its cursor and
+                            // selection), if the settings remember it.
+                            self.restore_position(&recent);
+                            self.notice = problem;
+                            self.status = None;
+                            self.settings.add_recent(recent);
+                            self.save_settings();
                         }
-                        self.offer_linked_video(&recent);
-                        // Back to where the file was left last time (its cursor and
-                        // selection), if the settings remember it.
-                        self.restore_position(&recent);
-                        self.notice = problem;
-                        self.status = None;
-                        self.settings.add_recent(recent);
-                        self.save_settings();
                     }
                     Err(error) => self.notice = Some(error),
                 },
@@ -779,6 +799,17 @@ impl GuitarScoreApp {
                     Err(SaveFailure::Losses(details)) => {
                         self.dialog = Some(Dialog::Losses { path, details });
                     }
+                    Err(SaveFailure::ReadBackDifferences(details)) => {
+                        // A defect: the file we write does not read back as the song. It is
+                        // logged here (not only shown) so it is found in a report.
+                        log::error!(
+                            target: "gscore_app::save",
+                            "{} would read back differently from the song: {}",
+                            path.display(),
+                            details.join("; ")
+                        );
+                        self.dialog = Some(Dialog::ReadBack { path, details });
+                    }
                     Err(SaveFailure::Other(error)) => {
                         self.notice = Some(format!("Not saved: {error}"));
                         self.abandon_save();
@@ -799,19 +830,40 @@ impl GuitarScoreApp {
         }
     }
 
-    /// Keeps the window open when it is closed with unsaved changes, and asks about each
-    /// changed tab in turn before letting it close.
+    /// Keeps the window open when the window manager asks to close it with unsaved changes,
+    /// and asks about each changed tab in turn before letting it close.
     pub(super) fn handle_close_request(&mut self, ctx: &egui::Context) {
-        let requested = ctx.input(|i| i.viewport().close_requested());
-        if !requested || self.may_close {
+        if ctx.input(|i| i.viewport().close_requested()) {
+            self.request_close(ctx);
+        }
+    }
+
+    /// Asks about every changed tab in turn, then closes the window. The window manager's
+    /// close request, the app's own close button and Quit all come through here: a
+    /// `ViewportCommand::Close` closes the window at once, so it must never come before
+    /// these questions.
+    pub(super) fn request_close(&mut self, ctx: &egui::Context) {
+        if self.may_close {
             return;
         }
+        let requested = ctx.input(|i| i.viewport().close_requested());
+        log::info!(
+            target: "gscore_app::close",
+            "asked to close ({}): {} dirty tab(s), {} already handled",
+            if requested { "the window manager" } else { "the app" },
+            self.tabs.iter().filter(|tab| tab.document.is_dirty()).count(),
+            self.close_handled.len()
+        );
         // A fresh close asks about every dirty tab again.
         if !self.closing_window {
             self.close_handled.clear();
         }
         if let Some(id) = self.first_dirty_tab() {
-            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            // The window's own request has to be called off first; the app's buttons have
+            // none to cancel.
+            if requested {
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            }
             // Already asking (or saving for it, or another question is up): just stay open.
             if self.closing_window || self.dialog.is_some() || self.saving_tab.is_some() {
                 return;
@@ -826,6 +878,10 @@ impl GuitarScoreApp {
             ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
             ctx.request_repaint();
         } else {
+            log::info!(
+                target: "gscore_app::close",
+                "no dirty tab is left unasked: the window may close"
+            );
             self.close_window(ctx);
         }
     }
@@ -920,7 +976,15 @@ impl GuitarScoreApp {
 
     /// Goes on with what waited for unsaved changes to be dealt with.
     pub(super) fn go_on(&mut self, then: Then, ctx: &egui::Context) {
-        let Then::CloseTab(id) = then;
+        match then {
+            Then::SaveNext => self.save_next(ctx),
+            Then::CloseTab(id) => self.close_after_question(id, ctx),
+        }
+    }
+
+    /// Closes tab `id` after its unsaved question was answered (or the window's sequence
+    /// goes on to the next dirty tab).
+    fn close_after_question(&mut self, id: TabId, ctx: &egui::Context) {
         // Closing the window asks about each dirty tab in turn, then lets it close. The tabs
         // stay open until then: the open files are remembered at exit, and one removed
         // here would not be reopened at the next start.
@@ -934,6 +998,94 @@ impl GuitarScoreApp {
             }
         } else if let Some(index) = self.tab_index(id) {
             self.remove_tab(index);
+            self.close_next();
+        }
+    }
+
+    /// The ids of the tabs with unsaved changes, in tab order.
+    fn dirty_tab_ids(&self) -> Vec<TabId> {
+        self.tabs
+            .iter()
+            .filter(|tab| tab.document.is_dirty())
+            .map(|tab| tab.id)
+            .collect()
+    }
+
+    /// Saves every tab with unsaved changes, one at a time (asking for a file for a new
+    /// song); stops at the first question or failure.
+    pub(super) fn save_all(&mut self, ctx: &egui::Context) {
+        if self.saving_tab.is_some() {
+            self.status =
+                Some("Another save is still running; try again when it is done".to_owned());
+            return;
+        }
+        self.pending_saves = self.dirty_tab_ids();
+        self.save_next(ctx);
+    }
+
+    /// Saves the next dirty tab of Save All, if any.
+    fn save_next(&mut self, ctx: &egui::Context) {
+        while let Some(id) = self.pending_saves.first().copied() {
+            self.pending_saves.remove(0);
+            let Some(tab) = self.tab_index(id).and_then(|index| self.tabs.get(index)) else {
+                continue;
+            };
+            if !tab.document.is_dirty() {
+                continue;
+            }
+            self.save_tab(id, Some(Then::SaveNext), ctx);
+            return;
+        }
+    }
+
+    /// Closes every tab except `id`, asking about each dirty one in turn.
+    pub(super) fn close_others(&mut self, id: TabId, _ctx: &egui::Context) {
+        self.pending_close = self
+            .tabs
+            .iter()
+            .filter(|tab| tab.id != id)
+            .map(|tab| tab.id)
+            .collect();
+        self.close_next();
+    }
+
+    /// Closes the tabs after `id`, asking about each dirty one in turn.
+    pub(super) fn close_right(&mut self, id: TabId, _ctx: &egui::Context) {
+        let Some(index) = self.tab_index(id) else {
+            return;
+        };
+        self.pending_close = self
+            .tabs
+            .iter()
+            .skip(index.saturating_add(1))
+            .map(|tab| tab.id)
+            .collect();
+        self.close_next();
+    }
+
+    /// Closes every tab, asking about each dirty one in turn.
+    pub(super) fn close_all(&mut self, _ctx: &egui::Context) {
+        self.pending_close = self.tabs.iter().map(|tab| tab.id).collect();
+        self.close_next();
+    }
+
+    /// Closes the next tab of a multi-tab close, asking first when it is dirty.
+    fn close_next(&mut self) {
+        while let Some(id) = self.pending_close.first().copied() {
+            self.pending_close.remove(0);
+            let Some(index) = self.tab_index(id) else {
+                continue;
+            };
+            let Some(tab) = self.tabs.get(index) else {
+                continue;
+            };
+            if tab.document.is_dirty() {
+                if self.dialog.is_none() && self.saving_tab.is_none() {
+                    self.dialog = Some(Dialog::Unsaved(Then::CloseTab(id)));
+                }
+                return;
+            }
+            self.remove_tab(index);
         }
     }
 
@@ -945,6 +1097,7 @@ impl GuitarScoreApp {
         match dialog {
             Dialog::Unsaved(then) => self.unsaved_dialog(ctx, then),
             Dialog::Losses { path, details } => self.losses_dialog(ctx, path, &details),
+            Dialog::ReadBack { path, details } => self.read_back_dialog(ctx, path, &details),
             #[cfg(not(target_arch = "wasm32"))]
             Dialog::ChangedOnDisk { path } => self.changed_on_disk_dialog(ctx, path),
             Dialog::UnlinkAudio => self.unlink_recording_dialog(ctx),
@@ -955,7 +1108,9 @@ impl GuitarScoreApp {
     }
 
     fn unsaved_dialog(&mut self, ctx: &egui::Context, then: Then) {
-        let Then::CloseTab(id) = then;
+        let Then::CloseTab(id) = then else {
+            return;
+        };
         let title = self
             .tab_index(id)
             .and_then(|index| self.tabs.get(index))
@@ -996,6 +1151,7 @@ impl GuitarScoreApp {
                 self.dialog = None;
                 // A cancelled or dismissed question about closing the window leaves it open;
                 // a fresh close asks again.
+                self.pending_close.clear();
                 self.closing_window = false;
             }
             Reply::Open => {}
@@ -1053,14 +1209,15 @@ impl GuitarScoreApp {
         }
     }
 
+    /// Guitar Pro 7 has no place for some details: a limit of the format, stated plainly.
     fn losses_dialog(&mut self, ctx: &egui::Context, path: PathBuf, details: &[String]) {
         let reply = alert(
             ctx,
             "Save as Guitar Pro 7",
             AlertIcon::Warning,
-            "Some of the song cannot be kept",
+            "Guitar Pro 7 cannot keep these details",
             |ui| {
-                ui.label("Guitar Pro 7 (.gp) has no place for:");
+                ui.label("The file will still be saved, without:");
                 for detail in details.iter().take(SHOWN_LOSSES) {
                     ui.label(format!("• {detail}"));
                 }
@@ -1080,13 +1237,73 @@ impl GuitarScoreApp {
                     main: false,
                 },
                 Answer {
-                    text: "Save anyway",
+                    text: "Save without them",
                     main: true,
                 },
             ],
         );
         match reply {
             Reply::Answer(1) => {
+                self.dialog = None;
+                self.start_save(path, true, ctx);
+            }
+            Reply::Answer(_) | Reply::Closed => {
+                self.dialog = None;
+                self.abandon_save();
+            }
+            Reply::Open => {}
+        }
+    }
+
+    /// The file would read back differently from the song: a defect in GuitarScore, not a
+    /// format limit. The user may still write it.
+    fn read_back_dialog(&mut self, ctx: &egui::Context, path: PathBuf, details: &[String]) {
+        let reply = alert(
+            ctx,
+            "Save as Guitar Pro 7",
+            AlertIcon::Warning,
+            "The saved file would differ from the song",
+            |ui| {
+                ui.label(
+                    "This is a problem in GuitarScore, not a limit of Guitar Pro 7: the \
+                     file written now would read back differently.",
+                );
+                ui.add_space(2.0);
+                for detail in details.iter().take(SHOWN_LOSSES) {
+                    ui.label(format!("• {detail}"));
+                }
+                if details.len() > SHOWN_LOSSES {
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "and {} more",
+                            details.len().saturating_sub(SHOWN_LOSSES)
+                        ))
+                        .weak(),
+                    );
+                }
+                ui.add_space(2.0);
+                ui.label(
+                    egui::RichText::new(
+                        "Saving anyway keeps the file as GuitarScore reads it back. Please \
+                         report this with Help › Report a Problem.",
+                    )
+                    .small()
+                    .weak(),
+                );
+            },
+            &[
+                Answer {
+                    text: "Save anyway",
+                    main: false,
+                },
+                Answer {
+                    text: "Cancel",
+                    main: true,
+                },
+            ],
+        );
+        match reply {
+            Reply::Answer(0) => {
                 self.dialog = None;
                 self.start_save(path, true, ctx);
             }
@@ -1107,6 +1324,26 @@ mod tests {
     use crate::Keymap;
     use crate::Settings;
     use crate::settings::{FilePosition, FileSelection};
+
+    /// Save All takes exactly the tabs with unsaved changes, in tab order.
+    #[test]
+    fn save_all_takes_only_the_tabs_with_changes() {
+        let mut app = app_with_tabs(3);
+        assert!(app.dirty_tab_ids().is_empty());
+        app.tabs[1]
+            .document
+            .editor_mut()
+            .execute_command_merged(
+                gscore_edit::Command::SetTrackVolume {
+                    track: gscore_model::TrackIndex::new(0),
+                    volume: 40,
+                },
+                false,
+            )
+            .expect("a volume change");
+        assert!(app.tabs[1].document.is_dirty());
+        assert_eq!(app.dirty_tab_ids(), vec![app.tabs[1].id]);
+    }
 
     fn app_with_tabs(count: usize) -> GuitarScoreApp {
         let ctx = egui::Context::default();
@@ -1222,6 +1459,80 @@ mod tests {
     }
 
     #[test]
+    fn the_apps_own_quit_and_close_ask_before_closing() {
+        // The bug this guards against: the app's close button and Quit sent
+        // `ViewportCommand::Close` at once, and a window backend (GTK) closed on it without
+        // the questions; only the window manager's own close request was held.
+        let ctx = egui::Context::default();
+        let mut app = app_with_tabs(1);
+        app.tabs[0]
+            .document
+            .editor_mut()
+            .perform(gscore_edit::Action::Digit(5), 0)
+            .unwrap();
+        assert!(app.tabs[0].document.is_dirty());
+        app.request_close(&ctx);
+        assert!(matches!(app.dialog, Some(Dialog::Unsaved(_))));
+        assert!(!app.may_close);
+        assert!(app.closing_window);
+
+        // Without changes it closes at once (not on macOS, where closing goes through
+        // `NSApplication terminate:` and would end the test process).
+        #[cfg(not(target_os = "macos"))]
+        {
+            let mut app = app_with_tabs(1);
+            let mut output =
+                ctx.run_ui(egui::RawInput::default(), |ui| app.request_close(ui.ctx()));
+            output.textures_delta.clear();
+            assert!(app.may_close);
+            let commands = &output.viewport_output[&egui::ViewportId::ROOT].commands;
+            assert!(
+                commands.contains(&egui::ViewportCommand::Close),
+                "closing at once: {commands:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_format_loss_and_read_back_dialogs_are_told_apart_and_readable() {
+        use egui_kittest::kittest::Queryable as _;
+
+        let _gpu = crate::test_support::lock_gpu();
+        let mut harness = egui_kittest::Harness::builder()
+            .with_size(egui::vec2(1000.0, 700.0))
+            .wgpu()
+            .build_eframe(|cc| {
+                let mut app = GuitarScoreApp::new(&cc.egui_ctx, None);
+                app.dialog = Some(Dialog::Losses {
+                    path: PathBuf::from("Band Song.gp"),
+                    details: vec![
+                        "Track 3 — stereo position".to_owned(),
+                        "Track 3 — reverb send".to_owned(),
+                    ],
+                });
+                app
+            });
+        harness.run();
+        harness.get_by_label("Guitar Pro 7 cannot keep these details");
+        harness.snapshot("save_format_losses");
+
+        // The same details, but as a read-back defect: different words, and the dialog
+        // makes clear it is not a limit of Guitar Pro.
+        harness.state_mut().dialog = Some(Dialog::ReadBack {
+            path: PathBuf::from("Band Song.gp"),
+            details: vec![
+                "Track 3 — stereo position: 64 became 105".to_owned(),
+                "Track 3 — reverb send: 43 became 11".to_owned(),
+            ],
+        });
+        harness.run();
+        harness.get_by_label("The saved file would differ from the song");
+        harness.get_by_label("Cancel");
+        harness.get_by_label("Save anyway");
+        harness.snapshot("save_read_back_differences");
+    }
+
+    #[test]
     fn the_exit_work_runs_once_and_keeps_the_open_files() {
         let mut app = app_with_tabs(2);
         app.shutdown();
@@ -1273,10 +1584,11 @@ mod tests {
 
         let mut app = app_with_song("song.gp", 2);
         let state = MediaState {
-            video: Some(VideoLink {
+            videos: vec![VideoLink {
                 video: "aB3_dE5-gH7".to_owned(),
+                title: String::new(),
                 offset_micros: 0,
-            }),
+            }],
             ..MediaState::default()
         };
         app.apply_command(
@@ -1307,10 +1619,11 @@ mod tests {
                 path: "/music/take.wav".to_owned(),
                 name: "take.wav".to_owned(),
             }),
-            video: Some(VideoLink {
+            videos: vec![VideoLink {
                 video: "aB3_dE5-gH7".to_owned(),
+                title: String::new(),
                 offset_micros: -1_500_000,
-            }),
+            }],
             points: vec![MediaPoint {
                 measure: 0,
                 beat: 0,
@@ -1344,10 +1657,11 @@ mod tests {
                 path: "/x/take.wav".to_owned(),
                 name: "take.wav".to_owned(),
             }),
-            video: Some(VideoLink {
+            videos: vec![VideoLink {
                 video: "aB3_dE5-gH7".to_owned(),
+                title: String::new(),
                 offset_micros: 1_500_000,
-            }),
+            }],
             points: vec![
                 MediaPoint {
                     measure: 0,
@@ -1389,7 +1703,7 @@ mod tests {
         let opened = as_written(read.clone());
         let media = MediaState::of_song(&opened).expect("media");
         assert_eq!(media.source, None);
-        assert_eq!(media.video, state.video);
+        assert_eq!(media.videos, state.videos);
         assert_eq!(media.points, state.points);
         assert_eq!(read.embedded_sync_points().count(), 2);
     }

@@ -50,7 +50,7 @@ pub(crate) fn run(root: &Path, options: Options) -> TaskResult {
     bindgen(&worklet, &out, "worklet_synth")?;
     copy_shell(root, &out)?;
     soundfont::install(root, &out, &options.soundfont_source())?;
-    stamp_service_worker(&out)?;
+    stamp_build(&out)?;
     if !options.no_wasm_opt {
         optimise(&out.join("guitarscore_bg.wasm"))?;
     }
@@ -251,17 +251,15 @@ fn copy_tree(from: &Path, to: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Gives the service worker a cache name unique to this build, so returning visitors get
-/// the new files instead of the previous cache.
+/// Gives the service worker a cache name unique to this build and stamps the page with the
+/// build's version and time (About shows it), so returning visitors get the new files
+/// instead of the previous cache and a user can tell which build a page runs.
 ///
 /// With `SOURCE_DATE_EPOCH` set (the reproducible-builds convention; the release and
-/// preview workflows set it to the commit's time) the name comes from that instead of the
+/// preview workflows set it to the commit's time) both come from that instead of the
 /// clock: the release, rebuilt for the site's root on every preview deploy, then keeps its
 /// name and its visitors are not offered the same version again.
-fn stamp_service_worker(out: &Path) -> Result<(), String> {
-    let path = out.join("sw.js");
-    let text = std::fs::read_to_string(&path)
-        .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+fn stamp_build(out: &Path) -> Result<(), String> {
     let seconds = std::env::var("SOURCE_DATE_EPOCH")
         .ok()
         .and_then(|value| value.trim().parse::<u64>().ok())
@@ -271,8 +269,22 @@ fn stamp_service_worker(out: &Path) -> Result<(), String> {
                 .map_or(0, |d| d.as_secs())
         });
     let version = format!("{}-{seconds}", env!("CARGO_PKG_VERSION"));
-    let text = text.replace("__VERSION__", &version);
-    std::fs::write(&path, text).map_err(|e| format!("cannot write {}: {e}", path.display()))
+    let stamp = format!("{}|{seconds}", env!("CARGO_PKG_VERSION"));
+    replace_placeholders(&out.join("sw.js"), &[("__VERSION__", version.as_str())])?;
+    replace_placeholders(
+        &out.join("index.html"),
+        &[("__BUILD_STAMP__", stamp.as_str())],
+    )
+}
+
+/// Replaces each placeholder in `path` once, failing if the file cannot be read or written.
+fn replace_placeholders(path: &Path, replacements: &[(&str, &str)]) -> Result<(), String> {
+    let mut text = std::fs::read_to_string(path)
+        .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    for (placeholder, value) in replacements {
+        text = text.replace(placeholder, value);
+    }
+    std::fs::write(path, text).map_err(|e| format!("cannot write {}: {e}", path.display()))
 }
 
 /// Runs `wasm-opt -Oz` when it is installed; without it the build still works, just larger.
@@ -360,15 +372,7 @@ fn smoke(out: &Path) -> TaskResult {
     let port = free_port()?;
     let out_text = out.to_string_lossy().into_owned();
     let mut server = Command::new("python3")
-        .args([
-            "-m",
-            "http.server",
-            &port.to_string(),
-            "--bind",
-            "127.0.0.1",
-            "--directory",
-            &out_text,
-        ])
+        .args(["-c", SMOKE_SERVER, &port.to_string(), &out_text])
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
@@ -378,6 +382,30 @@ fn smoke(out: &Path) -> TaskResult {
     let _ = server.wait();
     result
 }
+
+/// A static server for the smoke test shaped like GitHub Pages: `sw.js` is kept in the
+/// browser's HTTP cache for ten minutes, everything else is revalidated. Without this the
+/// deploy check would pass even though a real host hands the browser the old worker script
+/// from its cache; with it, `index.html`'s cache-busting `fetch` must do the work.
+const SMOKE_SERVER: &str = r#"
+import http.server, socketserver, sys
+port, directory = int(sys.argv[1]), sys.argv[2]
+class Handler(http.server.SimpleHTTPRequestHandler):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, directory=directory, **kwargs)
+    def end_headers(self):
+        if self.path.rstrip('/').endswith('sw.js'):
+            self.send_header('Cache-Control', 'public, max-age=600')
+        else:
+            self.send_header('Cache-Control', 'no-cache')
+        super().end_headers()
+    def log_message(self, *args):
+        pass
+class Server(socketserver.ThreadingTCPServer):
+    allow_reuse_address = True
+with Server(('127.0.0.1', port), Handler) as httpd:
+    httpd.serve_forever()
+"#;
 
 fn run_headless(browser: &std::ffi::OsString, out: &Path, port: u16) -> TaskResult {
     wait_for_server(port, Duration::from_secs(10))?;
@@ -403,6 +431,23 @@ fn run_headless(browser: &std::ffi::OsString, out: &Path, port: u16) -> TaskResu
             console_log(browser.events())
         ));
     }
+    // The stamp About shows and the last-resort cache clear must be on the page `cargo
+    // xtask web` built (the smoke test would catch a stamp that is not substituted).
+    let stamp = browser.eval(
+        "(() => { const text = globalThis.guitarscoreBuildStamp?.text ?? ''; \
+           return text + ' clear:' + (typeof globalThis.guitarscoreClearCaches); })()",
+    )?;
+    if !stamp.contains("built") {
+        return Err(format!(
+            "the page carries no build stamp ({stamp}); About cannot say which build runs"
+        ));
+    }
+    if !stamp.contains("clear:function") {
+        return Err(format!(
+            "the page has no \"Clear cached app files\" action ({stamp})"
+        ));
+    }
+    println!("web: the page carries its build stamp and the cache clear");
     // The screenshot waits for the SoundFont: until then the page's loading screen
     // covers the editor.
 
@@ -452,6 +497,18 @@ fn run_headless(browser: &std::ffi::OsString, out: &Path, port: u16) -> TaskResu
         )
     })?;
     println!("web: Space played the song and stopped it ({played})");
+    let ink = page_checks::settings_page_preview_shows_ink(&mut browser).map_err(|e| {
+        format!(
+            "the settings page preview: {e}{}",
+            console_log(browser.events())
+        )
+    })?;
+    browser.screenshot(&out.join("smoke-settings-page.png"))?;
+    page_checks::close_settings(&mut browser)?;
+    println!("web: the settings page preview has ink ({ink})");
+    let tone = page_checks::tuner_plays_a_reference_tone(&mut browser)
+        .map_err(|e| format!("the browser's tuner: {e}{}", console_log(browser.events())))?;
+    println!("web: the tuner played a reference tone ({tone})");
     page_checks::crash_screen_offers_the_copies(&mut browser).map_err(|e| {
         format!(
             "the browser's crash screen: {e}{}",
@@ -509,9 +566,10 @@ fn run_headless(browser: &std::ffi::OsString, out: &Path, port: u16) -> TaskResu
     println!("web: worklet sound OK ({result})");
     browser.screenshot(&out.join("smoke-worklet.png"))?;
     println!(
-        "web: smoke tests OK; screenshots at {}, {} and {}",
+        "web: smoke tests OK; screenshots at {}, {}, {} and {}",
         out.join("smoke.png").display(),
-        out.join("smoke-crashed.png").display(),
+        out.join("smoke-edited.png").display(),
+        out.join("smoke-settings-page.png").display(),
         out.join("smoke-worklet.png").display()
     );
     Ok(())

@@ -555,6 +555,20 @@ impl GuitarScoreApp {
             commands = tie_beat_commands(&snapshot);
         } else if action == ActionId::EditBeatText {
             state.effects.open_beat_text(&snapshot);
+        } else if action == ActionId::EditSection {
+            // Guitar Pro's Edit Section: the dialog starts with the bar's own title and
+            // colour, or blank when the bar starts none.
+            state
+                .staff
+                .open_dialog(edit_staff::Dialog::Section, &snapshot);
+        } else if action == ActionId::KeySignature {
+            state.staff.open_dialog(edit_staff::Dialog::Key, &snapshot);
+        } else if action == ActionId::TimeSignature {
+            state.staff.open_dialog(edit_staff::Dialog::Time, &snapshot);
+        } else if action == ActionId::Fermata {
+            state
+                .staff
+                .open_dialog(edit_staff::Dialog::Fermata, &snapshot);
         } else if action == ActionId::EditLyrics {
             state.effects.open_lyrics(&snapshot);
         } else if action == ActionId::EditChordDiagram {

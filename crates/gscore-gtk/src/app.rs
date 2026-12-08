@@ -340,9 +340,17 @@ fn build(
         let area = area.clone();
         move |window| {
             if input.borrow().allow_close {
+                log::info!(
+                    target: "gscore_gtk::close",
+                    "the window closes: the app allowed it after asking about unsaved changes"
+                );
                 return glib::Propagation::Proceed;
             }
             input.borrow_mut().close_requested = true;
+            log::info!(
+                target: "gscore_gtk::close",
+                "the window asks to close: asking the app about unsaved changes first"
+            );
             // The app answers at once, also while the window is minimized or hidden.
             run_logic_only(&state, window, &input);
             area.queue_render();
@@ -605,6 +613,10 @@ fn apply_viewport_commands(
     for command in commands {
         match command {
             egui::ViewportCommand::Close => {
+                log::info!(
+                    target: "gscore_gtk::close",
+                    "the app answered Close: destroying the window"
+                );
                 {
                     let mut input = input.borrow_mut();
                     input.close_requested = false;
@@ -614,7 +626,13 @@ fn apply_viewport_commands(
                 let window = window.clone();
                 glib::source::idle_add_local_once(move || window.close());
             }
-            egui::ViewportCommand::CancelClose => input.borrow_mut().close_requested = false,
+            egui::ViewportCommand::CancelClose => {
+                log::info!(
+                    target: "gscore_gtk::close",
+                    "the app answered CancelClose: keeping the window open"
+                );
+                input.borrow_mut().close_requested = false;
+            }
             egui::ViewportCommand::Title(title) => window.set_title(Some(title)),
             egui::ViewportCommand::Fullscreen(on) => {
                 if *on {

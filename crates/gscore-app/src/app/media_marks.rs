@@ -256,6 +256,17 @@ impl GuitarScoreApp {
     /// While the strip has the keyboard, takes its keys before the score sees them (they
     /// are carried out when the strip is drawn next).
     pub(super) fn take_media_strip_keys(&mut self, ctx: &egui::Context) {
+        let enabled = self
+            .tabs
+            .get(self.active)
+            .and_then(|tab| MediaState::of_song(tab.document.song()))
+            .is_some_and(|state| state.enabled);
+        if !enabled {
+            // Audio is off: the waveform is inert, so its keys go back to the score.
+            self.recording.view.keys = false;
+            self.recording.view.chosen = None;
+            return;
+        }
         if !self.recording.view.keys {
             return;
         }
@@ -333,6 +344,10 @@ impl GuitarScoreApp {
         sequence: &Sequence,
         (now, lead, length): (u64, i64, i64),
     ) -> Option<Action> {
+        if !state.enabled {
+            self.recording.view.keys_taken.clear();
+            return None;
+        }
         let sync_mode = self.sync_mode_active();
         while !self.recording.view.keys_taken.is_empty() {
             let view = &mut self.recording.view;

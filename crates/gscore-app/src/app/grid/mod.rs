@@ -11,6 +11,7 @@ use gscore_edit::Command;
 use gscore_model::TrackIndex;
 
 use super::GuitarScoreApp;
+use super::media::MediaState;
 use super::shape_editor::Outcome;
 use super::style;
 use crate::chain_settings::{BlockSetting, DrumPart};
@@ -39,9 +40,22 @@ pub(crate) const OPEN_ROWS: usize = 8;
 /// The panel's margins and the horizontal scroll bar, around the rows.
 const PANEL_EXTRA: f32 = 22.0;
 
-/// The panel's height for `tracks` rows plus the master row.
-pub(crate) fn height_for(tracks: usize) -> f32 {
-    RULER_HEIGHT + (tracks as f32 + 1.0) * ROW_HEIGHT + PANEL_EXTRA
+/// The panel's height for `rows` rows plus the master row.
+pub(crate) fn height_for(rows: usize) -> f32 {
+    RULER_HEIGHT + (rows as f32 + 1.0) * ROW_HEIGHT + PANEL_EXTRA
+}
+
+/// How many media rows the grid shows: one for the recording and one for a linked video,
+/// between the last track and the master.
+pub(crate) fn media_row_count(media: Option<&MediaState>) -> usize {
+    media.map_or(0, |media| {
+        usize::from(media.source.is_some()) + usize::from(media.has_video())
+    })
+}
+
+/// The rows above the master: the song's tracks and the media rows.
+fn row_count(rows: &[TrackRow], media: Option<&MediaState>) -> usize {
+    rows.len().saturating_add(media_row_count(media))
 }
 
 /// Default height of the mixer view, and the range it may be dragged to.
@@ -49,9 +63,10 @@ pub(crate) const MIXER_HEIGHT: f32 = 390.0;
 pub(crate) const MIXER_MIN_HEIGHT: f32 = 240.0;
 pub(crate) const MIXER_MAX_HEIGHT: f32 = 620.0;
 
-/// The height the panel opens at: all tracks (up to eight) and the master row.
-pub(crate) fn opening_height(tracks: usize) -> f32 {
-    height_for(tracks.min(OPEN_ROWS))
+/// The height the panel opens at: up to eight track rows plus every media row, and the
+/// master row.
+pub(crate) fn opening_height(tracks: usize, media_rows: usize) -> f32 {
+    height_for(tracks.min(OPEN_ROWS).saturating_add(media_rows))
 }
 
 /// Width of one measure column: the same as a row, so every cell is a square.
@@ -64,16 +79,27 @@ pub(super) const CELL_PADDING: f32 = 0.0;
 pub(super) enum GridAction {
     /// Run a track command; `merge` continues the previous undo step (one slider drag).
     Command { command: Command, merge: bool },
+    /// Write the song's media state (an audio or video row's level); one undo step per
+    /// drag.
+    SetMedia { state: String, merge: bool },
     /// Open the new-track popup, inserting before this track.
     NewTrack { at: usize },
     /// Switch between the measure grid and the mixer.
     ToggleMixer,
     /// Show or hide the sync strip above the grid (only while a recording is linked).
     ToggleSyncStrip,
+    /// Show or hide the video pane (or window, when the grid is hidden).
+    ToggleVideo,
+    /// Open the Link a video dialogue for the Video row.
+    EditVideoLink,
     /// Run a command, then show `track` (a track that was added or moved).
     CommandShowing { command: Command, track: usize },
     /// A slider drag started or ended: the next command starts a new undo step.
     BreakMerge,
+    /// An action that completes the undo step before it, even though a press began it: a
+    /// double click's reset is one step with the click that starts it. The inner action asks
+    /// to merge (its `merge` is true), which the join lets it do.
+    JoinPrevious(Box<GridAction>),
     /// Move the cursor to the first beat of a track and measure.
     MoveCursor { track: usize, measure: usize },
     /// A plain click on a bar: drop the selection (and the loop it turned on), put the
@@ -184,6 +210,9 @@ impl GuitarScoreApp {
         };
         let sync_strip_available = self.document().is_some();
         let sync_mode = self.sync_mode_active();
+        let video_linked = self.links_video();
+        let video_available = self.video.available();
+        let video_shown = !self.video.hidden;
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
         };
@@ -203,6 +232,9 @@ impl GuitarScoreApp {
             tab.grid_followed = Some(cursor_measure);
         }
         let rows = rows::track_rows(document, &shown);
+        let media = MediaState::of_song(document.song());
+        let song_heard = media.as_ref().is_none_or(|media| media.heard().song);
+        let song_silence = media.as_ref().and_then(MediaState::song_silence);
         let master = document.song().master_mix();
         let measure_count = document.song().measure_count();
         let playing = if sync_mode {
@@ -378,7 +410,9 @@ impl GuitarScoreApp {
         let mut actions = Vec::new();
         draw(
             ui,
+            &self.keymap,
             wave.as_ref(),
+            media.as_ref(),
             &rows,
             master,
             &grid,
@@ -413,6 +447,11 @@ impl GuitarScoreApp {
                 mixer: self.view.grid_mixer,
                 sync_strip: self.view.show_sync_strip,
                 sync_strip_available,
+                video_linked,
+                video_available,
+                video_shown,
+                song_heard,
+                song_silence,
                 zoom: self.view.grid_zoom,
                 metronome: (
                     self.playback.metronome_volume(),
@@ -457,6 +496,9 @@ impl GuitarScoreApp {
     pub(super) fn apply_grid_action(&mut self, action: GridAction) {
         match action {
             GridAction::Command { command, merge } => self.apply_command(command, merge),
+            GridAction::SetMedia { state, merge } => {
+                self.apply_command(Command::SetSongMedia { state: Some(state) }, merge)
+            }
             GridAction::CommandShowing { command, track } => {
                 let revision = self
                     .tabs
@@ -480,10 +522,30 @@ impl GuitarScoreApp {
                 // The strip's state is remembered across restarts, like the mixer's.
                 self.save_settings();
             }
+            GridAction::ToggleVideo => self.video.hidden = !self.video.hidden,
+            GridAction::EditVideoLink => self.ask_for_video(),
             GridAction::BreakMerge => {
                 if let Some(tab) = self.tabs.get_mut(self.active) {
                     tab.document.editor_mut().break_merge();
                 }
+            }
+            GridAction::JoinPrevious(action) => {
+                let target = self.join_target;
+                if let Some(tab) = self.tabs.get_mut(self.active) {
+                    let editor = tab.document.editor_mut();
+                    // Join the entry the click before this press began, but only while
+                    // nothing was added since (a press that moved the value starts its own).
+                    if target.is_some() && editor.last_undo_id() == target {
+                        editor.join_previous();
+                    } else {
+                        editor.break_merge();
+                    }
+                }
+                // The sound changes a strip's fader makes count as continuing too (they
+                // otherwise need the pointer down), for this action only.
+                self.join_next = true;
+                self.apply_grid_action(*action);
+                self.join_next = false;
             }
             GridAction::MoveCursor { track, measure } => {
                 self.move_cursor_to(track, measure);
@@ -949,6 +1011,16 @@ pub(super) struct GridView {
     /// Whether the sync strip above the grid is shown, and whether a recording can show it.
     sync_strip: bool,
     sync_strip_available: bool,
+    /// Whether a YouTube video is linked, whether this build can play it, and whether its
+    /// pane is shown (the grid header's eye).
+    video_linked: bool,
+    video_available: bool,
+    video_shown: bool,
+    /// Whether the score's own tracks are heard; a soloed media row (or the score's own
+    /// mute) leaves them silent, and they look muted.
+    song_heard: bool,
+    /// Why the score's tracks are silent, for the hover text of a greyed track.
+    song_silence: Option<&'static str>,
     /// The width of one measure column, relative to a square cell (0.2 to 3).
     zoom: f32,
     /// The metronome's volume and how loud it sounds right now (both 0 to 1).
@@ -971,7 +1043,9 @@ impl GridView {
 #[allow(clippy::too_many_arguments)]
 fn draw(
     ui: &mut egui::Ui,
+    keymap: &gscore_edit::Keymap,
     wave: Option<&MasterWave>,
+    media: Option<&MediaState>,
     rows: &[TrackRow],
     master: gscore_model::MasterMix,
     grid: &GridData,
@@ -987,9 +1061,10 @@ fn draw(
     actions: &mut Vec<GridAction>,
 ) {
     if view.mixer {
-        bar::header(ui, rows, view, actions);
+        bar::header(ui, rows, view, keymap, actions);
         strips::strips(
             ui,
+            media,
             rows,
             master,
             buses,
@@ -1015,12 +1090,26 @@ fn draw(
         .data(|data| data.get_temp::<(egui::Vec2, f32)>(scroll_id));
     let offset = last.map(|(offset, _)| offset).unwrap_or_default();
     ui.horizontal_top(|ui| {
-        rows::header(ui, rows, view, actions);
+        rows::header(ui, rows, view, keymap, actions);
         let width = last.map(|(_, width)| width);
         matrix::ruler(ui, grid, view, offset.x, width, actions);
     });
-    let scrolled =
-        ui.horizontal_top(|ui| body(ui, wave, rows, master, grid, view, levels, offset, actions));
+    let scrolled = ui.horizontal_top(|ui| {
+        body(
+            ui,
+            keymap,
+            wave,
+            media,
+            rows,
+            master,
+            grid,
+            view,
+            levels,
+            offset,
+            mixer_state,
+            actions,
+        )
+    });
     if Some(scrolled.inner) != last {
         // The ruler and the track column follow the matrix on the next frame.
         ui.ctx()
@@ -1040,13 +1129,16 @@ fn draw(
 #[allow(clippy::too_many_arguments)]
 fn body(
     ui: &mut egui::Ui,
+    keymap: &gscore_edit::Keymap,
     wave: Option<&MasterWave>,
+    media: Option<&MediaState>,
     rows: &[TrackRow],
     master: gscore_model::MasterMix,
     grid: &GridData,
     view: GridView,
     levels: &[f32],
     offset: egui::Vec2,
+    mixer_state: &mut MixerState,
     actions: &mut Vec<GridAction>,
 ) -> (egui::Vec2, f32) {
     ui.style_mut().spacing.scroll = egui::style::ScrollStyle::solid();
@@ -1064,7 +1156,17 @@ fn body(
             // The area takes the panel's sideways layout; the rows and the room below go down.
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
-                rows::body(ui, rows, master, view, levels, actions);
+                rows::body(
+                    ui,
+                    rows,
+                    media,
+                    master,
+                    view,
+                    keymap,
+                    levels,
+                    mixer_state,
+                    actions,
+                );
                 // Room for the matrix's horizontal bar, so both scroll down equally far.
                 if wide {
                     ui.add_space(bar);
@@ -1088,7 +1190,9 @@ fn body(
         .max_width(ui.available_width())
         .max_height(height)
         .auto_shrink([false, false])
-        .show(ui, |ui| matrix::matrix(ui, wave, rows, grid, view, actions));
+        .show(ui, |ui| {
+            matrix::matrix(ui, wave, media, rows, grid, view, actions)
+        });
     (scrolled.state.clamped_offset(), scrolled.inner_rect.width())
 }
 

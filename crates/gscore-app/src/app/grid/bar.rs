@@ -1,15 +1,15 @@
 //! The song grid's header above the track column (add a track, delete the shown one, move
-//! it up or down, mute all, solo all) and its master row below the tracks (the volume and
-//! pan of all tracks together). The mute/solo buttons and the master controls line up with
-//! the track rows' own.
+//! it up or down) and its master row below the tracks: the score's own mute, solo, volume
+//! and pan, which line up with the track rows' own controls.
 
 use egui::{Align2, FontId, Rect, RichText, Sense, pos2, vec2};
-use gscore_edit::Command;
+use gscore_edit::{ActionId, Command, Keymap};
 use gscore_model::{MASTER_UNITY, MasterMix, TrackIndex};
 
 use super::rows::TrackRow;
 use super::{GridAction, GridView, ROW_HEIGHT, RULER_HEIGHT, mixer};
 use crate::app::icons::{self, Icon};
+use crate::app::media::MediaState;
 use crate::app::style;
 
 /// The header cell: the "Tracks" title, track actions, and mute/solo for all tracks.
@@ -17,6 +17,7 @@ pub(super) fn header(
     ui: &mut egui::Ui,
     rows: &[TrackRow],
     view: GridView,
+    keymap: &Keymap,
     actions: &mut Vec<GridAction>,
 ) {
     let (rect, _) = ui.allocate_exact_size(vec2(view.track_column, RULER_HEIGHT), Sense::hover());
@@ -40,7 +41,11 @@ pub(super) fn header(
             } else {
                 (Icon::Mixer, "Mixer view", "Show the mixer")
             };
-            if icons::toolbar_button(ui, icon, label, tip).clicked() {
+            let tip = format!(
+                "{tip}{}",
+                crate::app::toolbar::key_hint(keymap, ActionId::ToggleMixer)
+            );
+            if icons::toolbar_button(ui, icon, label, &tip).clicked() {
                 actions.push(GridAction::ToggleMixer);
             }
         },
@@ -50,14 +55,11 @@ pub(super) fn header(
             .max_rect(button_at(1.0))
             .layout(egui::Layout::left_to_right(egui::Align::Center)),
         |ui| {
-            if icons::toolbar_button(
-                ui,
-                Icon::Add,
-                "New track",
-                "Add a track after the shown one",
-            )
-            .clicked()
-            {
+            let tip = format!(
+                "Add a track after the shown one{}",
+                crate::app::toolbar::key_hint(keymap, ActionId::AddTrack)
+            );
+            if icons::toolbar_button(ui, Icon::Add, "New track", &tip).clicked() {
                 actions.push(GridAction::NewTrack { at: after });
             }
         },
@@ -137,13 +139,14 @@ pub(super) fn header(
             });
         },
     );
-    // The right end of the header in the grid view: the sync strip's toggle and the grid's
-    // zoom (the score's magnifier buttons and its 100 % reset). The mixer view's columns
-    // are the faders instead.
+    // The right end of the header in the grid view: the sync strip's toggle, the video's
+    // show/hide eye, and the grid's zoom (the score's magnifier buttons and its 100 %
+    // reset). The mixer view's columns are the faders instead.
     if !view.mixer {
         let zoom_width = 106.0;
         let zoom_left = rect.right() - 8.0 - zoom_width;
-        let strip_left = zoom_left - 8.0 - 26.0;
+        let video_left = zoom_left - 8.0 - 26.0;
+        let strip_left = video_left - 6.0 - 26.0;
         bar.scope_builder(
             egui::UiBuilder::new()
                 .max_rect(Rect::from_min_size(
@@ -165,6 +168,37 @@ pub(super) fn header(
                     {
                         actions.push(GridAction::ToggleSyncStrip);
                     }
+                });
+            },
+        );
+        // Right of the strip: the video's eye, present only while a video is linked (the
+        // strip keeps the control that links one).
+        bar.scope_builder(
+            egui::UiBuilder::new()
+                .max_rect(Rect::from_min_size(
+                    pos2(video_left, rect.top()),
+                    vec2(26.0, rect.height()),
+                ))
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+            |ui| {
+                let eye = ui
+                    .add_enabled_ui(view.video_linked, |ui| {
+                        icons::toggle_button(
+                            ui,
+                            Icon::Video,
+                            "Video",
+                            "Show or hide the video window",
+                            view.video_shown,
+                        )
+                    })
+                    .inner;
+                if eye.clicked() {
+                    actions.push(GridAction::ToggleVideo);
+                }
+                eye.on_disabled_hover_text(if view.video_available {
+                    "Show or hide the video window\nLink a YouTube video first"
+                } else {
+                    "Show or hide the video window\nThis build has no video player"
                 });
             },
         );
@@ -241,16 +275,16 @@ enum Toggle {
     Solo,
 }
 
-/// The master row: mute/solo-all, and the volume and pan of all tracks together.
+/// The master row: the score's own mute and solo, and the volume and pan of all tracks
+/// together. It is the score's source row, beside the Audio and Video rows.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn master_row(
     ui: &mut egui::Ui,
     width: f32,
     master: MasterMix,
     level: f32,
-    track_count: usize,
-    all_muted: bool,
-    all_soloed: bool,
+    media: Option<&MediaState>,
+    mixer_state: &mut super::MixerState,
     actions: &mut Vec<GridAction>,
 ) {
     let (rect, _) = ui.allocate_exact_size(vec2(width, ROW_HEIGHT), Sense::hover());
@@ -264,84 +298,80 @@ pub(super) fn master_row(
         FontId::proportional(12.0),
         visuals.strong_text_color(),
     );
-    // Mute and solo all tracks live here, in the same column as the tracks' own buttons.
-    let mute = !all_muted;
+    // The score is a source of its own, as the Audio and Video rows are: its mute silences
+    // its notes (the tracks keep their own mute and solo), and its solo silences the media.
+    let state = media.cloned().unwrap_or_default();
+    let mute = !state.song_muted;
     if toggle(
         ui,
         mixer::mute_rect(rect),
         Toggle::Mute,
-        "Mute all",
-        all_muted,
+        "Mute score",
+        state.song_muted,
         if mute {
-            "Mute all tracks"
+            "Silence the score's notes (its tracks keep their own mute and solo)"
         } else {
-            "Unmute all tracks"
+            "Hear the score's notes again"
         },
     ) {
-        actions.push(GridAction::Command {
-            command: Command::Batch {
-                commands: (0..track_count)
-                    .map(|index| Command::SetTrackMute {
-                        track: TrackIndex::new(index),
-                        mute,
-                    })
-                    .collect(),
-            },
+        actions.push(GridAction::SetMedia {
+            state: state.song_mute_toggled().to_json(),
             merge: false,
         });
     }
-    let solo = !all_soloed;
+    let solo = !state.song_soloed;
     if toggle(
         ui,
         mixer::solo_rect(rect),
         Toggle::Solo,
-        "Solo all",
-        all_soloed,
+        "Solo score",
+        state.song_soloed,
         if solo {
-            "Solo all tracks"
+            "Hear only the score (the Audio and Video rows go silent)"
         } else {
-            "Unsolo all tracks"
+            "Unsolo the score"
         },
     ) {
-        actions.push(GridAction::Command {
-            command: Command::Batch {
-                commands: (0..track_count)
-                    .map(|index| Command::SetTrackSolo {
-                        track: TrackIndex::new(index),
-                        solo,
-                    })
-                    .collect(),
-            },
+        actions.push(GridAction::SetMedia {
+            state: state.song_solo_toggled().to_json(),
             merge: false,
         });
     }
     let volume_rect = mixer::volume_rect(rect);
     let mut volume = master.volume;
-    let slider = ui.put(
+    let fader = mixer::volume_fader(
+        ui,
         volume_rect,
-        egui::Slider::new(&mut volume, 0..=127)
-            .show_value(false)
-            .trailing_fill(true)
-            .handle_shape(egui::style::HandleShape::Rect { aspect_ratio: 0.5 }),
+        &mut volume,
+        mixer_state,
+        usize::MAX,
+        MASTER_UNITY,
     );
+    let slider = fader.response.clone();
+    let reset = fader.reset;
     ui.ctx()
         .accesskit_node_builder(slider.id, |node| node.set_label("Master volume"));
     let slider = slider.on_hover_text(format!(
         "Volume of all tracks: {} (double-click: 0 dB)",
         mixer::db_text(volume, MASTER_UNITY)
     ));
-    if slider.double_clicked() {
-        volume = MASTER_UNITY;
-    }
-    if slider.drag_started() || slider.drag_stopped() {
+    // A press starts a new undo step; the release needs no boundary of its own, so a double
+    // click's reset can continue its first press as one step.
+    if slider.drag_started() && !(fader.double || reset) {
         actions.push(GridAction::BreakMerge);
     }
-    if (slider.changed() || slider.double_clicked()) && volume != master.volume {
-        let merge = slider.dragged() && !slider.drag_started() && !slider.clicked();
-        actions.push(GridAction::Command {
-            command: Command::SetMasterVolume { volume },
-            merge,
-        });
+    if (slider.changed() || reset) && volume != master.volume {
+        let command = Command::SetMasterVolume { volume };
+        if reset {
+            // The whole double click is one undo step: the reset completes its first press.
+            actions.push(GridAction::JoinPrevious(Box::new(GridAction::Command {
+                command,
+                merge: true,
+            })));
+        } else {
+            let merge = slider.dragged() && !slider.drag_started() && !slider.clicked();
+            actions.push(GridAction::Command { command, merge });
+        }
     }
     mixer::paint_db(ui, rect, volume, MASTER_UNITY, slider.dragged());
     let pan_rect = mixer::pan_rect(rect);

@@ -56,10 +56,19 @@ self.addEventListener("install", (event) => {
   );
 });
 
-// The page decides when a waiting new build takes over (see the top of this file).
+// The page decides when a waiting new build takes over (see the top of this file). Its
+// Reload takes the new build at once: activate claims the open pages (below), so the page
+// reloads into this build.
 self.addEventListener("message", (event) => {
   if (event.data && event.data.type === "skipWaiting") {
-    self.skipWaiting();
+    event.waitUntil(
+      (async () => {
+        await self.skipWaiting();
+        try {
+          await self.clients.claim();
+        } catch {}
+      })(),
+    );
   }
 });
 
@@ -124,6 +133,10 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET") return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
+  // The worker script itself is never served from a cache: the page looks for a deploy by
+  // fetching it with `cache: "reload"`, and a cached copy would hide the new build (a site
+  // stuck on an old version, 2026-12-07).
+  if (url.pathname.endsWith("/sw.js")) return;
   // A preview under this scope has a worker of its own.
   if (url.pathname.startsWith(PREVIEW)) return;
 

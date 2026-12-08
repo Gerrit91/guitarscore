@@ -94,8 +94,12 @@ globalThis.guitarscoreVideo = {
   show(id, x, y, w, h) {
     const element = hostElement();
     if (id !== video) create(id);
+    // The page's loading screen is below this element (it is added later and has a
+    // z-index): keep the video away until the screen is gone, the app shows it every frame.
+    const loading = document.getElementById("loading");
+    const covered = Boolean(loading) && !loading.classList.contains("hidden");
     Object.assign(element.style, {
-      display: "block",
+      display: covered ? "none" : "block",
       left: `${x}px`,
       top: `${y}px`,
       width: `${Math.max(1, w)}px`,
@@ -118,10 +122,12 @@ globalThis.guitarscoreVideo = {
       host.innerHTML = '<div id="guitarscore-video-player"></div>';
     }
   },
-  // What the player does: [ready, state, time (s), duration (s), error or "", speed]. The
-  // speed is the one it plays at: YouTube rounds one it does not offer.
+  // What the player does: [ready, state, time (s), duration (s), error or "", speed,
+  // title]. The speed is the one it plays at: YouTube rounds one it does not offer.
   status() {
-    if (!ready || !player?.getPlayerState) return [false, "loading", 0, 0, error ?? "", 1];
+    if (!ready || !player?.getPlayerState) return [false, "loading", 0, 0, error ?? "", 1, ""];
+    let title = "";
+    try { title = player.getVideoData()?.title ?? ""; } catch (e) {}
     return [
       true,
       STATE[player.getPlayerState()] ?? "unknown",
@@ -129,6 +135,7 @@ globalThis.guitarscoreVideo = {
       player.getDuration() || 0,
       error ?? "",
       player.getPlaybackRate() || 1,
+      title,
     ];
   },
   play() {

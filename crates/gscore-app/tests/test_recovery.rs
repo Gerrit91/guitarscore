@@ -210,6 +210,28 @@ fn a_crashed_document_is_restored_with_its_edits_and_undo() {
 }
 
 #[test]
+fn restoring_a_crashed_file_that_is_reopened_gives_one_tab() {
+    let (file, recovery) = scratch("one-tab");
+    let edited = edit_and_crash(&file, &recovery);
+
+    // The next start reopens the file (from the command line or the last session) while
+    // the crash recovery asks about the same path. Restoring must not add a second tab.
+    let mut harness = app(Some(&file), &recovery);
+    harness.get_by_label("Restore").click();
+    settle(&mut harness);
+
+    assert_eq!(
+        harness.state().tab_count(),
+        1,
+        "one tab for one path, however it was opened"
+    );
+    let document = harness.state().document().expect("the recovered document");
+    assert_eq!(document.path(), file.as_path());
+    assert!(document.is_dirty());
+    assert!(differences(&edited, document.song()).is_empty());
+}
+
+#[test]
 fn later_keeps_a_crashed_document_and_discard_removes_it() {
     let (file, recovery) = scratch("later");
     let _ = edit_and_crash(&file, &recovery);
@@ -228,14 +250,53 @@ fn later_keeps_a_crashed_document_and_discard_removes_it() {
     assert!(harness.state().document().is_none());
 }
 
+/// Asks the window to close, as the window manager's close button does.
+fn request_close(harness: &mut Harness<'static, GuitarScoreApp>) {
+    harness
+        .input_mut()
+        .viewports
+        .entry(egui::ViewportId::ROOT)
+        .or_default()
+        .events
+        .push(egui::ViewportEvent::Close);
+    harness.run();
+}
+
 #[test]
-fn a_normal_exit_leaves_nothing_to_recover() {
+fn closing_with_the_window_button_asks_and_discarding_removes_the_folder() {
+    let (file, recovery) = scratch("close");
+    let mut harness = app(Some(&file), &recovery);
+    type_digit(&mut harness, "7");
+    assert_eq!(folders(&recovery).len(), 1);
+
+    request_close(&mut harness);
+    assert!(
+        harness.state().has_dialog(),
+        "a close with unsaved changes asks first"
+    );
+    harness.get_by_label("Discard changes").click();
+    harness.run();
+    assert!(!harness.state().has_dialog());
+    // The window is allowed to close now; eframe's exit work follows.
+    eframe::App::on_exit(harness.state_mut());
+    assert!(folders(&recovery).is_empty(), "discarded: the folder goes");
+}
+
+#[test]
+fn an_exit_that_skipped_the_close_questions_keeps_the_work_recoverable() {
     let (file, recovery) = scratch("exit");
     let mut harness = app(Some(&file), &recovery);
     type_digit(&mut harness, "5");
     assert_eq!(folders(&recovery).len(), 1);
+    // The window went away without asking (a window backend's close was missed, a
+    // signal): the edits must still be recoverable instead of silently deleted.
     eframe::App::on_exit(harness.state_mut());
-    assert!(folders(&recovery).is_empty());
+    assert_eq!(find_sessions(&recovery).len(), 1);
+
+    let mut harness = app(None, &recovery);
+    harness.get_by_label("Restore").click();
+    settle(&mut harness);
+    assert_eq!(fret_at_cursor(harness.state()), Some(5));
 }
 
 #[test]

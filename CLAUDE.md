@@ -43,6 +43,9 @@ crates/
 3. Prioritize stability over feature completeness
 4. All new features must be covered by tests
 5. Implement recovery mechanisms before implementing new features
+6. A shortcut shown anywhere in the UI (menu, tooltip, button, help) comes from the keymap
+   when it is drawn, never from typed text, so a custom binding shows at once (AGENTS.md
+   section 5, decision 7)
 
 ## Branching Strategy
 

@@ -16,6 +16,8 @@
 // state as the opaque string it is saved as, so the helpers below are never called there.
 #![cfg_attr(target_arch = "wasm32", allow(dead_code))]
 
+use std::path::{Component, Path, PathBuf};
+
 use gscore_model::{BeatIndex, MeasureIndex, Song};
 use gscore_play::{MAX_MEDIA_MICROS, MAX_SYNC_POINTS, SyncPoint};
 
@@ -27,6 +29,32 @@ use serde::{Deserialize, Serialize};
 const MAX_PATH_BYTES: usize = 4096;
 /// A YouTube video id's length.
 const YOUTUBE_ID_LENGTH: usize = 11;
+/// Most components a stored song-relative path may have (a bound on hostile input).
+const MAX_PATH_COMPONENTS: usize = 64;
+/// Most `..` steps a song-relative path may take: the audio lies under the song's folder
+/// or in a folder beside it.
+const MAX_PATH_UPS: usize = 1;
+
+/// What a linked recording's path is relative to.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum PathBase {
+    /// The path is absolute, as picked (old songs: the serde default).
+    #[default]
+    Absolute,
+    /// The path is relative to the song's folder, so the two can move together.
+    Song,
+}
+
+impl PathBase {
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde's skip_serializing_if"
+    )]
+    fn is_absolute(&self) -> bool {
+        *self == PathBase::Absolute
+    }
+}
 
 /// Where the recording comes from. A local source keeps its path and name, never the
 /// recording's bytes.
@@ -68,12 +96,77 @@ impl MediaSource {
     }
 }
 
+/// One media source's level in the mixer: its volume, mute and solo.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Level {
+    /// The level, 0 to 1.
+    #[serde(default = "unity_volume")]
+    pub volume: f32,
+    /// Silent, the level kept for unmuting.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub muted: bool,
+    /// Heard alone (among the sources), whatever else is chosen.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub soloed: bool,
+}
+
+fn unity_volume() -> f32 {
+    1.0
+}
+
+impl Default for Level {
+    fn default() -> Self {
+        Level {
+            volume: 1.0,
+            muted: false,
+            soloed: false,
+        }
+    }
+}
+
+impl Level {
+    /// Mutes or unmutes the source. A muted source cannot stay soloed: that would keep the
+    /// other sources silent for nothing.
+    pub(crate) fn toggle_mute(&mut self) {
+        self.muted = !self.muted;
+        if self.muted {
+            self.soloed = false;
+        }
+    }
+
+    /// Solos or unsolos the source. A soloed source cannot stay muted.
+    pub(crate) fn toggle_solo(&mut self) {
+        self.soloed = !self.soloed;
+        if self.soloed {
+            self.muted = false;
+        }
+    }
+
+    /// The level with its volume inside 0..=1.
+    fn sanitized(mut self) -> Self {
+        self.volume = if self.volume.is_finite() {
+            self.volume.clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        self
+    }
+
+    /// Whether this is the default level (nothing to write for it).
+    fn is_default(&self) -> bool {
+        *self == Level::default()
+    }
+}
+
 /// A YouTube video played beside the recording, with the one offset that puts it in time:
 /// the video's time is the recording's time plus this.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct VideoLink {
     /// The video's id (11 characters of `A-Z a-z 0-9 - _`).
     pub video: String,
+    /// The video's title, once the player reported it (empty until then).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub title: String,
     /// Where the video's time is relative to the recording's, in microseconds: positive
     /// when the video starts after the recording does, negative when it starts before.
     #[serde(default, skip_serializing_if = "is_zero_i64")]
@@ -88,12 +181,18 @@ impl VideoLink {
         let offset_micros = self.offset_micros.clamp(-limit, limit);
         youtube_id(&self.video).then_some(VideoLink {
             video: self.video,
+            title: truncated(self.title, 200),
             offset_micros,
         })
     }
 }
 
 /// What is heard while media is linked: the recording, the video, or the song's own tracks.
+///
+/// The three source toggles of older payloads (`hear`) only choose what their builds played;
+/// since the Audio and Video rows, the rows' mute and solo decide, together with the song's
+/// own track mute and solo. `hear` is still written for older builds and read to migrate
+/// their choice into the rows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum AudioSource {
@@ -104,6 +203,10 @@ pub(crate) enum AudioSource {
     Recording,
     /// The recording and the song's own tracks together (the video is silent).
     Both,
+    /// The recording and the video together (the song is silent).
+    RecordingVideo,
+    /// The recording, the video and the song's own tracks together.
+    RecordingVideoSong,
     /// The YouTube video (the recording and the song are silent).
     Video,
     /// The video and the song's own tracks together (the recording is silent).
@@ -120,7 +223,8 @@ impl AudioSource {
     }
 }
 
-/// The three source toggles in the strip: the recording, the video, and the song.
+/// The three source toggles in the strip: the recording, the video, and the score. They
+/// mirror the rows and the score's global mute.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SourceToggle {
     Recording,
@@ -128,18 +232,70 @@ pub(crate) enum SourceToggle {
     Song,
 }
 
-/// What [`MediaState::heard`] actually resolves to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Heard {
-    Recording,
-    /// The recording and the song's own tracks together.
-    Both,
-    Video,
-    /// The video and the song's own tracks together.
-    VideoSong,
-    Song,
+/// What [`MediaState::heard`] actually resolves to: the media sources and/or the song.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Heard {
+    pub(crate) recording: bool,
+    pub(crate) video: bool,
+    pub(crate) song: bool,
+}
+
+impl Heard {
     /// Nothing is heard.
-    Silent,
+    pub(crate) fn silent() -> Self {
+        Heard::default()
+    }
+
+    /// Only the recording.
+    pub(crate) fn recording() -> Self {
+        Heard {
+            recording: true,
+            ..Heard::default()
+        }
+    }
+
+    /// Only the video.
+    pub(crate) fn video() -> Self {
+        Heard {
+            video: true,
+            ..Heard::default()
+        }
+    }
+
+    /// Only the song's own tracks.
+    pub(crate) fn song() -> Self {
+        Heard {
+            song: true,
+            ..Heard::default()
+        }
+    }
+
+    /// The recording and the song together.
+    pub(crate) fn recording_and_song() -> Self {
+        Heard {
+            recording: true,
+            song: true,
+            ..Heard::default()
+        }
+    }
+
+    /// The video and the song together.
+    pub(crate) fn video_and_song() -> Self {
+        Heard {
+            video: true,
+            song: true,
+            ..Heard::default()
+        }
+    }
+
+    /// The recording and the video together.
+    pub(crate) fn recording_and_video() -> Self {
+        Heard {
+            recording: true,
+            video: true,
+            ..Heard::default()
+        }
+    }
 }
 
 /// One sync point: a beat of the score pinned to a time in the recording.
@@ -178,47 +334,78 @@ impl MediaPoint {
 
 /// The song's linked media: the recording it is synced to, an optional video layer, what is
 /// heard, and how the score follows.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(from = "RawMediaState")]
 pub(crate) struct MediaState {
     /// The recording, if one is linked.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source: Option<MediaSource>,
-    /// The YouTube video played beside the recording, if one is linked.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub video: Option<VideoLink>,
+    /// Whether [`MediaState::source`]'s path is the song's-relative or absolute.
+    #[serde(default, skip_serializing_if = "PathBase::is_absolute")]
+    pub source_base: PathBase,
+    /// The absolute path kept beside a song-relative one, to find the file when the song's
+    /// folder did not move with it. Empty for an absolute source.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub source_absolute: String,
+    /// The YouTube videos played beside the recording; one is active at a time.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub videos: Vec<VideoLink>,
+    /// Which of [`MediaState::videos`] is shown and heard (its offset applies).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub active_video: usize,
+    /// Whether the score's own tracks are muted as a whole (the Master row's mute).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub song_muted: bool,
+    /// Whether only the score is heard (the Master row's solo): both media rows go silent.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub song_soloed: bool,
     /// What is heard while the media is linked.
     #[serde(skip_serializing_if = "AudioSource::is_auto")]
     pub hear: AudioSource,
     /// Playback follows the media; off, the score plays at its own tempo.
     pub enabled: bool,
-    /// The recording's (or video's) level, 0 to 1.
-    pub volume: f32,
-    /// The recording and the video are silent (the song's own tracks are unaffected); the
-    /// level stays where it is, so unmuting restores it.
-    #[serde(rename = "mute", default, skip_serializing_if = "is_false")]
-    pub muted: bool,
+    /// The recording's level (the Audio row), and its old top-level `volume`/`mute`.
+    pub recording: Level,
+    /// The video's level (the Video row).
+    #[serde(default, skip_serializing_if = "Level::is_default")]
+    pub video_level: Level,
     /// The band kept to a click: Sync Automatically spaces the bars between those placed
     /// by hand by the written tempo, instead of where the music puts them.
     #[serde(skip_serializing_if = "is_false")]
     pub steady: bool,
-    /// The sync points, in score order.
+    /// The sync points, in the order they are heard (recording time).
     pub points: Vec<MediaPoint>,
 }
 
-/// The payload as it is read, including the old `muted` flag; [`MediaState`] is built from
-/// it so both forms are understood.
+/// The payload as it is read, including the old `volume`/`mute` and `muted` forms;
+/// [`MediaState`] is built from it so both forms are understood.
 #[derive(Debug, Deserialize)]
 #[serde(default)]
 struct RawMediaState {
     source: Option<MediaSource>,
+    source_base: PathBase,
+    source_absolute: String,
     video: Option<VideoLink>,
+    videos: Vec<VideoLink>,
+    active_video: usize,
+    /// The score's global mute, and whether a newer build wrote the rows (then their
+    /// levels are authoritative; older payloads are migrated from `hear`).
+    #[serde(default)]
+    song_muted: bool,
+    #[serde(default)]
+    song_soloed: bool,
+    #[serde(default)]
+    rows: bool,
     hear: Option<AudioSource>,
     /// The old "hear the song" switch (`muted` in old payloads).
     muted: Option<bool>,
-    /// The recording and video are silent, the level kept for unmuting.
+    /// The recording's and video's old shared mute.
     #[serde(default)]
     mute: bool,
+    /// The recording's level in the new shape (it overrides the top-level fields).
+    recording: Option<Level>,
+    /// The video's level.
+    video_level: Option<Level>,
     enabled: bool,
     volume: f32,
     steady: bool,
@@ -229,10 +416,19 @@ impl Default for RawMediaState {
     fn default() -> Self {
         RawMediaState {
             source: None,
+            source_base: PathBase::Absolute,
+            source_absolute: String::new(),
             video: None,
+            videos: Vec::new(),
+            active_video: 0,
+            song_muted: false,
+            song_soloed: false,
             hear: None,
             muted: None,
             mute: false,
+            rows: false,
+            recording: None,
+            video_level: None,
             enabled: true,
             volume: 1.0,
             steady: false,
@@ -249,13 +445,54 @@ impl From<RawMediaState> for MediaState {
         } else {
             AudioSource::Auto
         });
-        MediaState {
-            source: raw.source,
-            video: raw.video,
-            hear,
-            enabled: raw.enabled,
+        let videos = if raw.videos.is_empty() {
+            raw.video.into_iter().collect()
+        } else {
+            raw.videos
+        };
+        let active_video = raw.active_video.min(videos.len().saturating_sub(1));
+        let has_source = raw.source.is_some();
+        let has_video = !videos.is_empty();
+        let mut recording = raw.recording.unwrap_or(Level {
             volume: raw.volume,
             muted: raw.mute,
+            soloed: false,
+        });
+        let mut video_level = raw.video_level.unwrap_or_default();
+        let mut song_muted = raw.song_muted;
+        if !raw.rows {
+            // An older payload chose with `hear` (its source toggles). Turn that choice into
+            // the rows' mute states, so the rows control playback from now on. A score the
+            // old choice left out starts globally muted; the notes toggle re-enables it.
+            let chosen = MediaState {
+                source: raw.source.clone(),
+                videos: videos.clone(),
+                hear,
+                ..MediaState::default()
+            }
+            .chosen();
+            if has_source && !chosen.recording {
+                recording.muted = true;
+            }
+            if has_video && (!chosen.video || raw.mute) {
+                video_level.muted = true;
+            }
+            song_muted |= !chosen.song;
+        }
+        MediaState {
+            source: raw.source,
+            source_base: raw.source_base,
+            source_absolute: raw.source_absolute,
+            videos,
+            active_video,
+            song_muted,
+            song_soloed: raw.song_soloed,
+            hear,
+            enabled: raw.enabled,
+            // The old top-level volume/mute were the recording's and the video's shared
+            // level; they now belong to the recording's row.
+            recording,
+            video_level,
             steady: raw.steady,
             points: raw.points,
         }
@@ -266,14 +503,81 @@ impl Default for MediaState {
     fn default() -> Self {
         MediaState {
             source: None,
-            video: None,
+            source_base: PathBase::Absolute,
+            source_absolute: String::new(),
+            videos: Vec::new(),
+            active_video: 0,
+            song_muted: false,
+            song_soloed: false,
             hear: AudioSource::Auto,
             enabled: true,
-            volume: 1.0,
-            muted: false,
+            recording: Level::default(),
+            video_level: Level::default(),
             steady: false,
             points: Vec::new(),
         }
+    }
+}
+
+/// The payload as it is written: the recording's level stays in the old top-level
+/// `volume`/`mute` while they can express it, and the new per-source shape is written only
+/// when it differs (the recording is soloed, or the video's level is not the default), so a
+/// song that never used the new rows keeps the payload it had.
+#[derive(Serialize)]
+struct WrittenMediaState<'a> {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    source: &'a Option<MediaSource>,
+    #[serde(skip_serializing_if = "PathBase::is_absolute")]
+    source_base: PathBase,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    source_absolute: &'a String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    videos: &'a Vec<VideoLink>,
+    #[serde(skip_serializing_if = "is_zero")]
+    active_video: usize,
+    #[serde(skip_serializing_if = "is_false")]
+    song_muted: bool,
+    #[serde(skip_serializing_if = "is_false")]
+    song_soloed: bool,
+    #[serde(skip_serializing_if = "AudioSource::is_auto")]
+    hear: AudioSource,
+    /// Always true: this build wrote the Audio and Video rows.
+    rows: bool,
+    enabled: bool,
+    volume: f32,
+    #[serde(skip_serializing_if = "is_false")]
+    mute: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    recording: Option<&'a Level>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    video_level: Option<&'a Level>,
+    #[serde(skip_serializing_if = "is_false")]
+    steady: bool,
+    points: &'a Vec<MediaPoint>,
+}
+
+impl Serialize for MediaState {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        WrittenMediaState {
+            source: &self.source,
+            source_base: self.source_base,
+            source_absolute: &self.source_absolute,
+            videos: &self.videos,
+            active_video: self.active_video,
+            song_muted: self.song_muted,
+            song_soloed: self.song_soloed,
+            hear: self.hear,
+            rows: true,
+            enabled: self.enabled,
+            volume: self.recording.volume,
+            mute: self.recording.muted,
+            // The old fields express the recording while it is not soloed.
+            recording: self.recording.soloed.then_some(&self.recording),
+            video_level: (!self.video_level.is_default()).then_some(&self.video_level),
+            steady: self.steady,
+            points: &self.points,
+        }
+        .serialize(serializer)
     }
 }
 
@@ -284,25 +588,24 @@ impl Default for MediaState {
 /// video without owning the recording the points were made against.
 pub(crate) fn shareable(json: Option<String>) -> Option<String> {
     let state = MediaState::from_json(json.as_deref()?)?;
-    if state.video.is_none() && state.points.is_empty() {
+    if state.videos.is_empty() && state.points.is_empty() {
         return None;
     }
-    let hear = if state.source.is_some()
-        && matches!(state.hear, AudioSource::Recording | AudioSource::Both)
-    {
-        // The recording does not travel; let the video be heard instead.
-        AudioSource::Auto
-    } else {
-        state.hear
+    let mut state = MediaState {
+        source: None,
+        source_base: PathBase::Absolute,
+        source_absolute: String::new(),
+        // Older builds read `hear`; the video is what a share link can carry now.
+        hear: AudioSource::Auto,
+        ..state
     };
-    Some(
-        MediaState {
-            source: None,
-            hear,
-            ..state
-        }
-        .to_json(),
-    )
+    // The recording does not travel: its row is silent and the video's is heard.
+    state.recording.muted = true;
+    state.recording.soloed = false;
+    state.video_level.muted = false;
+    // A score solo would silence the video the link carries.
+    state.song_soloed = false;
+    Some(state.to_json())
 }
 
 /// Where in the video the recording's `recording_micros` lies, if it has reached the video;
@@ -323,6 +626,22 @@ pub(crate) fn offset_for_pin(video_micros: i64, recording_micros: i64) -> i64 {
 }
 
 impl MediaState {
+    /// The active video, if the song links any.
+    pub(crate) fn active_video(&self) -> Option<&VideoLink> {
+        self.videos.get(self.active_video)
+    }
+
+    /// The active video, to change its offset or make another link active.
+    pub(crate) fn active_video_mut(&mut self) -> Option<&mut VideoLink> {
+        let index = self.active_video;
+        self.videos.get_mut(index)
+    }
+
+    /// Whether the song links any video.
+    pub(crate) fn has_video(&self) -> bool {
+        !self.videos.is_empty()
+    }
+
     /// The media state `song` carries, or `None` when it has none (or one that does not
     /// read).
     pub(crate) fn of_song(song: &Song) -> Option<Self> {
@@ -347,120 +666,156 @@ impl MediaState {
     /// [`MAX_SYNC_POINTS`] of them.
     fn sanitized(mut self) -> Self {
         self.source = self.source.and_then(MediaSource::sanitized);
-        self.video = self.video.and_then(VideoLink::sanitized);
-        self.volume = if self.volume.is_finite() {
-            self.volume.clamp(0.0, 1.0)
-        } else {
-            1.0
-        };
+        self.source_absolute = truncated(std::mem::take(&mut self.source_absolute), MAX_PATH_BYTES);
+        // Only a local recording can be song-relative; nothing else keeps a fallback.
+        if !matches!(self.source, Some(MediaSource::Local { .. })) {
+            self.source_base = PathBase::Absolute;
+            self.source_absolute.clear();
+        } else if self.source_base == PathBase::Absolute {
+            self.source_absolute.clear();
+        }
+        self.videos = self
+            .videos
+            .into_iter()
+            .filter_map(VideoLink::sanitized)
+            .collect();
+        self.active_video = self.active_video.min(self.videos.len().saturating_sub(1));
+        self.recording = self.recording.sanitized();
+        self.video_level = self.video_level.sanitized();
         self.points.retain(|point| {
             (-MAX_LEAD_MICROS..=MAX_MEDIA_MICROS as i64).contains(&point.media_micros)
         });
         self.points.truncate(MAX_SYNC_POINTS);
-        self.points
-            .sort_by_key(|point| (point.measure, point.occurrence, point.beat));
+        self.points.sort_by_key(|point| {
+            (
+                point.media_micros,
+                point.measure,
+                point.occurrence,
+                point.beat,
+            )
+        });
         self
     }
 
-    /// What is heard: the explicit choice when its source exists, else the automatic one.
+    /// What is heard: the Audio and Video rows' mute and solo, and the score's own tracks
+    /// and Master row. A soloed source is heard alone. A solo only counts while its source
+    /// is unmuted, so muting every source if nothing else is soloed brings the score back.
+    /// With the audio switched off, only the score plays.
     pub(crate) fn heard(&self) -> Heard {
+        if !self.enabled {
+            return Heard {
+                song: !self.song_muted,
+                ..Heard::default()
+            };
+        }
         let recording = self.source.is_some();
-        let video = self.video.is_some();
-        let automatic = if video {
-            Heard::Video
-        } else if recording {
-            Heard::Recording
-        } else {
-            Heard::Song
-        };
+        let video = !self.videos.is_empty();
+        // A mute wins over a solo: a muted source with its solo still set (an old payload)
+        // does not keep the others silent.
+        let recording_solo = recording && self.recording.soloed && !self.recording.muted;
+        let video_solo = video && self.video_level.soloed && !self.video_level.muted;
+        let song_solo = self.song_soloed && !self.song_muted;
+        let soloed = recording_solo || video_solo || song_solo;
+        Heard {
+            recording: recording && !self.recording.muted && (!soloed || recording_solo),
+            video: video && !self.video_level.muted && (!soloed || video_solo),
+            song: !self.song_muted && (!soloed || song_solo),
+        }
+    }
+
+    /// Why the score's tracks are silent, when they are: what to tell the user hovering a
+    /// track that is greyed as if muted. `None` while the score is heard.
+    pub(crate) fn song_silence(&self) -> Option<&'static str> {
+        if self.song_muted {
+            return Some("Master is muted");
+        }
+        if !self.enabled {
+            return None;
+        }
+        let recording = self.source.is_some() && self.recording.soloed && !self.recording.muted;
+        let video = !self.videos.is_empty() && self.video_level.soloed && !self.video_level.muted;
+        match (recording, video) {
+            (true, true) => Some("Audio and Video are soloed"),
+            (true, false) => Some("Audio is soloed"),
+            (false, true) => Some("Video is soloed"),
+            (false, false) => None,
+        }
+    }
+
+    /// The state after the Master row's mute: the score's notes go silent (their own mute
+    /// and solo are kept), or come back. A muted score cannot stay soloed.
+    pub(crate) fn song_mute_toggled(&self) -> Self {
+        let mut next = self.clone();
+        next.song_muted = !next.song_muted;
+        if next.song_muted {
+            next.song_soloed = false;
+        }
+        next
+    }
+
+    /// The state after the Master row's solo: only the score is heard (both media rows go
+    /// silent without losing their levels), or the other sources come back.
+    pub(crate) fn song_solo_toggled(&self) -> Self {
+        let mut next = self.clone();
+        next.song_soloed = !next.song_soloed;
+        if next.song_soloed {
+            next.song_muted = false;
+        }
+        next
+    }
+
+    /// The choice an older payload's `hear` made, before the rows existed: what its source
+    /// toggles were on for. Read to migrate `hear` into the rows.
+    fn chosen(&self) -> Heard {
+        let recording = self.source.is_some();
+        let video = !self.videos.is_empty();
+        let auto = automatic(recording, video);
         match self.hear {
-            AudioSource::Auto => automatic,
-            AudioSource::Recording if recording => Heard::Recording,
-            AudioSource::Both if recording => Heard::Both,
-            AudioSource::Video if video => Heard::Video,
-            AudioSource::VideoSong if video => Heard::VideoSong,
-            AudioSource::Song => Heard::Song,
-            AudioSource::Silent => Heard::Silent,
-            // The chosen source is not there: hear what is.
+            AudioSource::Auto => auto,
+            AudioSource::Recording if recording => Heard::recording(),
+            AudioSource::Both if recording => Heard::recording_and_song(),
+            AudioSource::RecordingVideo => match (recording, video) {
+                (true, true) => Heard::recording_and_video(),
+                (true, false) => Heard::recording(),
+                (false, true) => Heard::video(),
+                (false, false) => auto,
+            },
+            AudioSource::RecordingVideoSong => match (recording, video) {
+                (true, true) => Heard {
+                    recording: true,
+                    video: true,
+                    song: true,
+                },
+                (true, false) => Heard::recording_and_song(),
+                (false, true) => Heard::video_and_song(),
+                (false, false) => Heard::song(),
+            },
+            AudioSource::Video if video => Heard::video(),
+            AudioSource::VideoSong if video => Heard::video_and_song(),
+            AudioSource::Song => Heard::song(),
+            AudioSource::Silent => Heard::silent(),
+            // A choice whose source is not there falls back to what is.
             AudioSource::Recording
             | AudioSource::Both
             | AudioSource::Video
-            | AudioSource::VideoSong => automatic,
+            | AudioSource::VideoSong => auto,
         }
     }
 
-    /// Whether the recording is heard (alone or with the song).
-    pub(crate) fn hears_recording(&self) -> bool {
-        matches!(self.heard(), Heard::Recording | Heard::Both)
-    }
-
-    /// Whether the video is heard (alone or with the song).
-    pub(crate) fn hears_video(&self) -> bool {
-        matches!(self.heard(), Heard::Video | Heard::VideoSong)
-    }
-
-    /// Whether the song's own tracks are heard (alone or with the media).
-    pub(crate) fn hears_song(&self) -> bool {
-        matches!(self.heard(), Heard::Song | Heard::Both | Heard::VideoSong)
-    }
-
-    /// The state after clicking one of the three source toggles: recording and video
-    /// replace each other, the song is heard with either (or alone), and clicking the only
-    /// source that is heard leaves nothing heard.
-    pub(crate) fn toggling(&self, toggle: SourceToggle) -> Self {
-        let recording = self.hears_recording();
-        let video = self.hears_video();
-        let song = self.hears_song();
-        let hear = match toggle {
-            SourceToggle::Recording if recording => {
-                if song {
-                    AudioSource::Song
-                } else {
-                    AudioSource::Silent
-                }
-            }
-            SourceToggle::Recording if video => {
-                if song {
-                    AudioSource::Both
-                } else {
-                    AudioSource::Recording
-                }
-            }
-            SourceToggle::Recording if song => AudioSource::Both,
-            SourceToggle::Recording => AudioSource::Recording,
-            SourceToggle::Video if video => {
-                if song {
-                    AudioSource::Song
-                } else {
-                    AudioSource::Silent
-                }
-            }
-            SourceToggle::Video if recording => {
-                if song {
-                    AudioSource::VideoSong
-                } else {
-                    AudioSource::Video
-                }
-            }
-            SourceToggle::Video if song => AudioSource::VideoSong,
-            SourceToggle::Video => AudioSource::Video,
-            SourceToggle::Song if song => {
-                if video {
-                    AudioSource::Video
-                } else if recording {
-                    AudioSource::Recording
-                } else {
-                    AudioSource::Silent
-                }
-            }
-            SourceToggle::Song if video => AudioSource::VideoSong,
-            SourceToggle::Song if recording => AudioSource::Both,
-            SourceToggle::Song => AudioSource::Song,
-        };
-        MediaState {
-            hear,
-            ..self.clone()
+    /// The state after clicking one of the three source toggles. They mirror the rows: a
+    /// source that is heard turns off, one that is not turns on, and a solo ends.
+    pub(crate) fn source_toggle(&self, toggle: SourceToggle) -> Self {
+        let heard = self.heard();
+        let mut next = self.clone();
+        next.recording.soloed = false;
+        next.video_level.soloed = false;
+        next.song_soloed = false;
+        match toggle {
+            SourceToggle::Recording => next.recording.muted = heard.recording,
+            SourceToggle::Video => next.video_level.muted = heard.video,
+            SourceToggle::Song => next.song_muted = heard.song,
         }
+        next
     }
 
     /// The sync points playback follows, on the piece's clock (see [`MediaState::lead`]):
@@ -487,6 +842,144 @@ impl MediaState {
             .filter(|earliest| *earliest < 0)
             .map_or(0, i64::unsigned_abs)
     }
+
+    /// The local recording's paths: the song-relative candidate (with `song_dir`) and the
+    /// absolute fallback. Only one of the two may be there. `None` when no local recording
+    /// is linked.
+    pub(crate) fn local_paths(
+        &self,
+        song_dir: Option<&Path>,
+    ) -> Option<(Option<PathBuf>, Option<PathBuf>)> {
+        let Some(MediaSource::Local { path, .. }) = &self.source else {
+            return None;
+        };
+        let absolute = PathBuf::from(&self.source_absolute);
+        let absolute = (!absolute.as_os_str().is_empty()).then_some(absolute);
+        match self.source_base {
+            PathBase::Absolute => {
+                let path = PathBuf::from(path);
+                (!path.as_os_str().is_empty()).then_some((None, Some(path)))
+            }
+            PathBase::Song => {
+                let relative = song_dir.and_then(|dir| resolve_song_path(dir, path));
+                (relative.is_some() || absolute.is_some()).then_some((relative, absolute))
+            }
+        }
+    }
+}
+
+/// The automatic choice: the video if one is linked, else the recording, else the song.
+fn automatic(recording: bool, video: bool) -> Heard {
+    if video {
+        Heard::video()
+    } else if recording {
+        Heard::recording()
+    } else {
+        Heard::song()
+    }
+}
+
+/// `stored`, a path written relative to a song's folder, joined onto `song_dir`; `None`
+/// for an empty, over-long or absolute path, a network path, or a drive. Both separators
+/// are accepted, so a song written on Windows resolves on Linux and the other way round.
+pub(crate) fn resolve_song_path(song_dir: &Path, stored: &str) -> Option<PathBuf> {
+    let components = stored_components(stored)?;
+    if components.is_empty() || components.len() > MAX_PATH_COMPONENTS {
+        return None;
+    }
+    // A drive (`C:`) is absolute, never relative to the song.
+    if components
+        .first()
+        .is_some_and(|part| part.len() == 2 && part.ends_with(':'))
+    {
+        return None;
+    }
+    let mut path = song_dir.to_path_buf();
+    let mut ups = 0_usize;
+    for part in components {
+        if part == ".." {
+            ups = ups.saturating_add(1);
+            if ups > MAX_PATH_UPS || !path.pop() {
+                return None;
+            }
+        } else if part.is_empty() {
+            return None;
+        } else {
+            path.push(part);
+        }
+    }
+    Some(path)
+}
+
+/// `audio` written relative to `song_dir` (an absolute folder), with `/` separators, when
+/// it lies under that folder or in one beside it; `None` otherwise (another drive, a
+/// network path, a folder further away, or a path that is not absolute).
+pub(crate) fn relative_between(song_dir: &Path, audio: &Path) -> Option<String> {
+    let song = components_of(song_dir)?;
+    let sound = components_of(audio)?;
+    if song.is_empty()
+        || sound.is_empty()
+        || song.len() > MAX_PATH_COMPONENTS
+        || sound.len() > MAX_PATH_COMPONENTS
+        || sound.iter().any(|part| part == "..")
+    {
+        return None;
+    }
+    // The roots (a Unix `/`, a Windows drive) must be the same.
+    if song.first() != sound.first() {
+        return None;
+    }
+    let common = song
+        .iter()
+        .zip(&sound)
+        .take_while(|(mine, theirs)| mine == theirs)
+        .count();
+    let ups = song.len().checked_sub(common)?;
+    if ups > MAX_PATH_UPS {
+        return None;
+    }
+    let mut parts: Vec<&str> = std::iter::repeat_n("..", ups).collect();
+    parts.extend(sound.get(common..)?.iter().map(String::as_str));
+    (!parts.is_empty()).then(|| parts.join("/"))
+}
+
+/// The components of a stored relative path, split on both `/` and `\`. `None` for a
+/// network path (`\\server\share`, never resolved on Linux).
+fn stored_components(stored: &str) -> Option<Vec<String>> {
+    let stored = stored.replace('\\', "/");
+    if stored.starts_with("//") || stored.starts_with('/') {
+        return None;
+    }
+    let mut components = Vec::new();
+    for part in stored.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => components.push("..".to_owned()),
+            _ if components.len() >= MAX_PATH_COMPONENTS => return None,
+            _ => components.push(part.to_owned()),
+        }
+    }
+    Some(components)
+}
+
+/// The string form of every component of an absolute path, its root or drive first.
+fn components_of(path: &Path) -> Option<Vec<String>> {
+    if !path.is_absolute() {
+        return None;
+    }
+    Some(
+        path.components()
+            .filter_map(|component| match component {
+                Component::Prefix(prefix) => {
+                    Some(format!("prefix:{}", prefix.as_os_str().to_string_lossy()))
+                }
+                Component::RootDir => Some("root".to_owned()),
+                Component::CurDir => None,
+                Component::ParentDir => Some("..".to_owned()),
+                Component::Normal(name) => name.to_str().map(str::to_owned),
+            })
+            .collect::<Vec<String>>(),
+    )
 }
 
 /// `text` cut to at most `max` bytes, at a character boundary.
@@ -531,7 +1024,7 @@ mod tests {
 
     /// A song as Save and Share Link write it: `media` in the app's state block of its
     /// notes.
-    fn shared_song(media: Option<String>) -> Song {
+    pub(super) fn shared_song(media: Option<String>) -> Song {
         use super::super::song_state::{SongState, encode};
         let song =
             gscore_model::testing::song(&[gscore_model::testing::GUITAR_6], 4).expect("a song");
@@ -540,13 +1033,13 @@ mod tests {
     }
 
     /// The song a share link opens as (decoded and its state block applied, as Open does).
-    fn through_a_link(song: &Song) -> Song {
+    pub(super) fn through_a_link(song: &Song) -> Song {
         let payload = gscore_io::share_bytes(song).expect("shared");
         let read = gscore_io::import_shared_bytes(&payload).expect("read").song;
         super::super::files::as_written(read)
     }
 
-    fn point(measure: usize, beat: usize, media_micros: i64) -> MediaPoint {
+    pub(super) fn point(measure: usize, beat: usize, media_micros: i64) -> MediaPoint {
         MediaPoint {
             measure,
             beat,
@@ -556,9 +1049,10 @@ mod tests {
         }
     }
 
-    fn video(offset_micros: i64) -> VideoLink {
+    pub(super) fn video(offset_micros: i64) -> VideoLink {
         VideoLink {
             video: "aB3_dE5-gH7".to_owned(),
+            title: String::new(),
             offset_micros,
         }
     }
@@ -570,20 +1064,20 @@ mod tests {
                 path: "/home/someone/Music/take.wav".to_owned(),
                 name: "take.wav".to_owned(),
             }),
-            video: Some(video(-1_500_000)),
+            videos: vec![video(-1_500_000)],
             hear: AudioSource::Recording,
             points: vec![point(0, 0, 1_500_000), point(2, 0, 5_000_000)],
             ..MediaState::default()
         };
         let opened = through_a_link(&shared_song(Some(state.to_json())));
         let shared = MediaState::of_song(&opened).expect("media travels");
-        // The recording does not travel; the video, its offset and the points do, and a
-        // recording-only choice falls back to the automatic one so the video is heard.
+        // The recording does not travel; the video, its offset and the points do, and the
+        // video's row stays audible while the recording's has no source.
         assert_eq!(shared.source, None);
-        assert_eq!(shared.video, Some(video(-1_500_000)));
+        assert_eq!(shared.videos, vec![video(-1_500_000)]);
         assert_eq!(shared.points, state.points);
         assert_eq!(shared.hear, AudioSource::Auto);
-        assert_eq!(shared.heard(), Heard::Video);
+        assert_eq!(shared.heard(), Heard::video_and_song());
         assert!(
             !shared_song(Some(state.to_json()))
                 .notes()
@@ -601,9 +1095,9 @@ mod tests {
         let opened = through_a_link(&shared_song(Some(points.to_json())));
         let shared = MediaState::of_song(&opened).expect("the points travel");
         assert_eq!(shared.source, None);
-        assert_eq!(shared.video, None);
+        assert!(shared.videos.is_empty());
         assert_eq!(shared.points, points.points);
-        assert_eq!(shared.heard(), Heard::Song);
+        assert_eq!(shared.heard(), Heard::song());
 
         // A recording without points or video has nothing to share.
         let only_recording = MediaState {
@@ -621,17 +1115,96 @@ mod tests {
         let song = MediaState::from_json(r#"{"muted":true,"source":{"kind":"local","path":"/x"}}"#)
             .expect("a state");
         assert_eq!(song.hear, AudioSource::Song);
-        assert_eq!(song.heard(), Heard::Song);
-        // The old key is not the new mute (which serializes as `mute`).
-        assert!(!song.muted);
+        assert_eq!(song.heard(), Heard::song());
+        // The old "hear the song" switch becomes a muted recording row.
+        assert!(song.recording.muted);
         let state = MediaState::from_json(r#"{"muted":false}"#).expect("a state");
         assert_eq!(state.hear, AudioSource::Auto);
-        assert_eq!(state.heard(), Heard::Song);
+        assert_eq!(state.heard(), Heard::song());
+    }
+
+    #[test]
+    fn the_old_volume_and_mute_are_read_into_the_recording() {
+        let state = MediaState::from_json(
+            r#"{"source":{"kind":"local","path":"/x"},"volume":0.5,"mute":true}"#,
+        )
+        .expect("a state");
+        assert_eq!(state.recording.volume, 0.5);
+        assert!(state.recording.muted);
+        assert!(!state.recording.soloed);
+        assert_eq!(state.video_level, Level::default());
+        // A song that never used the new rows keeps the payload it had: no new keys.
+        let json = state.to_json();
+        assert!(!json.contains("\"recording\""), "{json}");
+        assert!(!json.contains("\"video_level\""), "{json}");
+        assert!(json.contains("\"volume\":0.5"), "{json}");
+        assert!(json.contains("\"mute\":true"), "{json}");
+    }
+
+    #[test]
+    fn per_source_levels_round_trip_in_the_new_shape() {
+        let state = MediaState {
+            source: Some(MediaSource::Local {
+                path: "/x/take.wav".to_owned(),
+                name: "take.wav".to_owned(),
+            }),
+            videos: vec![video(0)],
+            recording: Level {
+                volume: 0.25,
+                muted: true,
+                soloed: true,
+            },
+            video_level: Level {
+                volume: 0.75,
+                muted: false,
+                soloed: true,
+            },
+            ..MediaState::default()
+        };
+        let json = state.to_json();
+        // The recording is soloed, so the new shape carries it; the video's level differs
+        // from the default.
+        assert!(json.contains("\"recording\""), "{json}");
+        assert!(json.contains("\"video_level\""), "{json}");
+        let back = MediaState::from_json(&json).expect("a state");
+        assert_eq!(back.recording, state.recording);
+        assert_eq!(back.video_level, state.video_level);
+        // The new shape wins over the old top-level fields it is written beside.
+        let mixed = MediaState::from_json(
+            r#"{"volume":1.0,"mute":false,
+                "recording":{"volume":0.2,"muted":true,"soloed":true},
+                "video_level":{"volume":0.4,"soloed":true}}"#,
+        )
+        .expect("a state");
+        assert_eq!(
+            mixed.recording,
+            Level {
+                volume: 0.2,
+                muted: true,
+                soloed: true
+            }
+        );
+        assert_eq!(
+            mixed.video_level,
+            Level {
+                volume: 0.4,
+                muted: false,
+                soloed: true
+            }
+        );
+        // A video level without its own volume takes unity; out-of-range volumes clamp.
+        let clamped =
+            MediaState::from_json(r#"{"recording":{"volume":7.5},"video_level":{"volume":-2.0}}"#)
+                .expect("a state");
+        assert_eq!(clamped.recording.volume, 1.0);
+        assert_eq!(clamped.video_level.volume, 0.0);
     }
 
     #[test]
     fn video_offsets_and_ids_are_kept_only_when_they_make_sense() {
-        let read = |json: &str| MediaState::from_json(json).and_then(|state| state.video);
+        let read = |json: &str| {
+            MediaState::from_json(json).and_then(|state| state.active_video().cloned())
+        };
         assert_eq!(
             read(
                 r#"{"source":{"kind":"local","path":"/x"},"video":{"video":"aB3_dE5-gH7","offset_micros":-1500000}}"#
@@ -651,93 +1224,206 @@ mod tests {
         assert_eq!(far.offset_micros, MAX_MEDIA_MICROS as i64);
     }
 
-    #[test]
-    fn the_audio_source_resolves_the_video_recording_or_song() {
-        let recording = |hear, video| MediaState {
+    /// A state linking a recording, and optionally a video.
+    fn recording(hear: AudioSource, video: Option<VideoLink>) -> MediaState {
+        MediaState {
             source: Some(MediaSource::Local {
                 path: "/x/take.wav".to_owned(),
                 name: "take.wav".to_owned(),
             }),
-            video,
+            videos: video.into_iter().collect(),
             hear,
             ..MediaState::default()
-        };
-        // Auto prefers the video, then the recording, then the song.
-        assert_eq!(
-            recording(AudioSource::Auto, Some(video(0))).heard(),
-            Heard::Video
-        );
-        assert_eq!(recording(AudioSource::Auto, None).heard(), Heard::Recording);
-        assert_eq!(MediaState::default().heard(), Heard::Song);
-        // Explicit choices are respected while their source exists.
-        assert_eq!(
-            recording(AudioSource::Recording, Some(video(0))).heard(),
-            Heard::Recording
-        );
-        assert_eq!(
-            recording(AudioSource::Both, Some(video(0))).heard(),
-            Heard::Both
-        );
-        assert_eq!(
-            recording(AudioSource::Video, Some(video(0))).heard(),
-            Heard::Video
-        );
-        assert_eq!(
-            recording(AudioSource::Song, Some(video(0))).heard(),
-            Heard::Song
-        );
-        // A missing choice falls back to what is there.
-        assert_eq!(
-            recording(AudioSource::Video, None).heard(),
-            Heard::Recording
-        );
-        assert_eq!(
-            recording(AudioSource::Recording, Some(video(0)))
-                .with_no_source()
-                .heard(),
-            Heard::Video
-        );
-        assert_eq!(
-            recording(AudioSource::Both, Some(video(0)))
-                .with_no_source()
-                .heard(),
-            Heard::Video
-        );
+        }
     }
 
     #[test]
-    fn the_three_source_toggles_alternate_and_add_the_song() {
-        let linked = MediaState {
-            source: Some(MediaSource::Local {
-                path: "/x/take.wav".to_owned(),
-                name: "take.wav".to_owned(),
-            }),
-            video: Some(video(0)),
-            ..MediaState::default()
+    fn the_rows_decide_what_is_heard_and_the_score_plays_along() {
+        let video = Some(video(0));
+        let all = Heard {
+            recording: true,
+            video: true,
+            song: true,
         };
-        // Auto hears the video (it is preferred over the recording).
-        assert_eq!(linked.heard(), Heard::Video);
-        // The recording replaces the video, and the other way round.
-        let recording = linked.toggling(SourceToggle::Recording);
-        assert_eq!(recording.heard(), Heard::Recording);
-        let video_only = recording.toggling(SourceToggle::Video);
-        assert_eq!(video_only.heard(), Heard::Video);
-        // The song adds to either; clicking that source off again leaves the song.
-        let with_song = video_only.toggling(SourceToggle::Song);
-        assert_eq!(with_song.heard(), Heard::VideoSong);
-        assert_eq!(with_song.toggling(SourceToggle::Video).heard(), Heard::Song);
-        // Recording and song together, from the video-and-song state.
-        let both = with_song.toggling(SourceToggle::Recording);
-        assert_eq!(both.heard(), Heard::Both);
-        assert_eq!(both.toggling(SourceToggle::Song).heard(), Heard::Recording);
-        // Clicking the only heard source off leaves nothing heard.
-        let off = recording.toggling(SourceToggle::Recording);
-        assert_eq!(off.hear, AudioSource::Silent);
-        assert_eq!(off.heard(), Heard::Silent);
-        // Both new choices read back from the song.
+        // Every linked source is heard by default, and the score always joins them; the
+        // old `hear` choice no longer silences anything.
+        assert_eq!(recording(AudioSource::Auto, video.clone()).heard(), all);
+        assert_eq!(recording(AudioSource::Video, video.clone()).heard(), all);
         assert_eq!(
-            MediaState::from_json(r#"{"hear":"video_song"}"#).map(|state| state.hear),
-            Some(AudioSource::VideoSong)
+            recording(AudioSource::RecordingVideo, video.clone()).heard(),
+            all
+        );
+        assert_eq!(MediaState::default().heard(), Heard::song());
+        // Muting a row silences only that source.
+        let mut muted = recording(AudioSource::Auto, video.clone());
+        muted.recording.muted = true;
+        assert_eq!(muted.heard(), Heard::video_and_song());
+        let mut muted = recording(AudioSource::Auto, video.clone());
+        muted.video_level.muted = true;
+        assert_eq!(muted.heard(), Heard::recording_and_song());
+        let mut both_muted = recording(AudioSource::Auto, video.clone());
+        both_muted.recording.muted = true;
+        both_muted.video_level.muted = true;
+        assert_eq!(both_muted.heard(), Heard::song());
+        // Soloing a media row is "only that source": the score is silent.
+        let mut solo = recording(AudioSource::Auto, video.clone());
+        solo.recording.soloed = true;
+        assert_eq!(solo.heard(), Heard::recording());
+        let mut solo = recording(AudioSource::Auto, video.clone());
+        solo.video_level.soloed = true;
+        assert_eq!(solo.heard(), Heard::video());
+        let mut both_soloed = recording(AudioSource::Auto, video.clone());
+        both_soloed.recording.soloed = true;
+        both_soloed.video_level.soloed = true;
+        assert_eq!(
+            both_soloed.heard(),
+            Heard {
+                recording: true,
+                video: true,
+                song: false
+            }
+        );
+        // A mute wins over a solo: the source is silent, and its stale solo does not keep
+        // the others silent. Muting both media rows therefore brings the score back.
+        let mut muted_solo = recording(AudioSource::Auto, video.clone());
+        muted_solo.recording.soloed = true;
+        muted_solo.recording.muted = true;
+        assert_eq!(muted_solo.heard(), Heard::video_and_song());
+        let mut both_muted_soloed = recording(AudioSource::Auto, video.clone());
+        both_muted_soloed.recording.soloed = true;
+        both_muted_soloed.recording.muted = true;
+        both_muted_soloed.video_level.soloed = true;
+        both_muted_soloed.video_level.muted = true;
+        assert_eq!(both_muted_soloed.heard(), Heard::song());
+        // The Master row mutes or solos the score as a source.
+        let mut score_muted = recording(AudioSource::Auto, video.clone());
+        score_muted.song_muted = true;
+        assert_eq!(score_muted.heard(), Heard::recording_and_video());
+        let mut score_soloed = recording(AudioSource::Auto, video.clone());
+        score_soloed.song_soloed = true;
+        assert_eq!(score_soloed.heard(), Heard::song());
+        // The Master mute toggles its state and ends a solo; the solo ends a mute.
+        let muted = score_soloed.song_mute_toggled();
+        assert!(muted.song_muted);
+        assert!(!muted.song_soloed);
+        let soloed = muted.song_solo_toggled();
+        assert!(soloed.song_soloed);
+        assert!(!soloed.song_muted);
+        // A stale muted solo on the score does not keep the media silent.
+        let mut silent_score = recording(AudioSource::Auto, video.clone());
+        silent_score.song_soloed = true;
+        silent_score.song_muted = true;
+        assert_eq!(silent_score.heard(), Heard::recording_and_video());
+        // The audio power switch leaves the score alone.
+        let mut off = recording(AudioSource::Auto, video.clone());
+        off.enabled = false;
+        assert_eq!(off.heard(), Heard::song());
+        // A source that is not there is not heard, and its row has nothing to mute.
+        let only_video = recording(AudioSource::Auto, video).with_no_source();
+        assert_eq!(only_video.heard(), Heard::video_and_song());
+    }
+
+    #[test]
+    fn the_reason_the_score_is_silent_names_the_source() {
+        let video = Some(video(0));
+        let heard = recording(AudioSource::Auto, video.clone());
+        assert_eq!(heard.song_silence(), None);
+        let mut muted = heard.clone();
+        muted.song_muted = true;
+        assert_eq!(muted.song_silence(), Some("Master is muted"));
+        let mut recording_soloed = heard.clone();
+        recording_soloed.recording.soloed = true;
+        assert_eq!(recording_soloed.song_silence(), Some("Audio is soloed"));
+        let mut video_soloed = heard.clone();
+        video_soloed.video_level.soloed = true;
+        assert_eq!(video_soloed.song_silence(), Some("Video is soloed"));
+        let mut both_soloed = heard;
+        both_soloed.recording.soloed = true;
+        both_soloed.video_level.soloed = true;
+        assert_eq!(
+            both_soloed.song_silence(),
+            Some("Audio and Video are soloed")
+        );
+        // A muted solo does not silence the score, so there is no reason to give.
+        let mut muted_solo = both_soloed;
+        muted_solo.video_level.muted = true;
+        assert_eq!(muted_solo.song_silence(), Some("Audio is soloed"));
+        muted_solo.recording.muted = true;
+        assert_eq!(muted_solo.song_silence(), None);
+    }
+
+    #[test]
+    fn the_source_toggles_mirror_the_rows_and_clear_a_solo() {
+        let state = recording(AudioSource::Auto, Some(video(0)));
+        assert_eq!(
+            state.heard(),
+            Heard {
+                recording: true,
+                video: true,
+                song: true
+            }
+        );
+        // The video toggle mutes it; clicking it again unmutes it.
+        let no_video = state.source_toggle(SourceToggle::Video);
+        assert!(no_video.video_level.muted);
+        assert_eq!(no_video.heard(), Heard::recording_and_song());
+        let video_back = no_video.source_toggle(SourceToggle::Video);
+        assert_eq!(video_back.heard(), state.heard());
+        // Soloing the recording and then clicking the score toggle ends the solo and brings
+        // the score back.
+        let mut solo = state.clone();
+        solo.recording.soloed = true;
+        assert_eq!(solo.heard(), Heard::recording());
+        let with_score = solo.source_toggle(SourceToggle::Song);
+        assert!(!with_score.recording.soloed);
+        assert!(!with_score.song_muted);
+        assert_eq!(with_score.heard(), state.heard());
+        // The score toggle off mutes the score alone.
+        let no_score = state.source_toggle(SourceToggle::Song);
+        assert!(no_score.song_muted);
+        assert_eq!(no_score.heard(), Heard::recording_and_video());
+    }
+
+    #[test]
+    fn an_old_hear_choice_becomes_the_rows_mute_state() {
+        let read = |json: &str| MediaState::from_json(json).expect("a state");
+        // The video was chosen: the recording's row starts muted, the video's does not.
+        let video = read(
+            r#"{"source":{"kind":"local","path":"/x"},"videos":[{"video":"aB3_dE5-gH7"}],
+                "hear":"video"}"#,
+        );
+        assert!(video.recording.muted);
+        assert!(!video.video_level.muted);
+        assert_eq!(video.heard(), Heard::video());
+        // The recording was chosen: the video's row starts muted, and the score was off.
+        let recording = read(
+            r#"{"source":{"kind":"local","path":"/x"},"videos":[{"video":"aB3_dE5-gH7"}],
+                "hear":"recording"}"#,
+        );
+        assert!(!recording.recording.muted);
+        assert!(recording.video_level.muted);
+        assert_eq!(recording.heard(), Heard::recording());
+        // Silent muted both media rows and the score.
+        let silent = read(
+            r#"{"source":{"kind":"local","path":"/x"},"videos":[{"video":"aB3_dE5-gH7"}],
+                "hear":"silent"}"#,
+        );
+        assert!(silent.recording.muted);
+        assert!(silent.video_level.muted);
+        assert_eq!(silent.heard(), Heard::silent());
+        // A payload written with the rows keeps their levels as they are, whatever `hear`
+        // says (the rows are authoritative now).
+        let rows = read(
+            r#"{"source":{"kind":"local","path":"/x"},"videos":[{"video":"aB3_dE5-gH7"}],
+                "hear":"video","rows":true,
+                "recording":{"volume":1.0,"muted":false,"soloed":true}}"#,
+        );
+        assert!(!rows.recording.muted);
+        assert_eq!(rows.heard(), Heard::recording());
+        // The new choices still read back from an old payload.
+        assert_eq!(
+            MediaState::from_json(r#"{"hear":"recording_video"}"#).map(|state| state.hear),
+            Some(AudioSource::RecordingVideo)
         );
         assert_eq!(
             MediaState::from_json(r#"{"hear":"silent"}"#).map(|state| state.hear),
@@ -783,11 +1469,24 @@ mod tests {
                 path: "/music/take 1.ogg".to_owned(),
                 name: "take 1.ogg".to_owned(),
             }),
-            video: Some(video(2_500_000)),
+            source_base: PathBase::Absolute,
+            source_absolute: String::new(),
+            videos: vec![video(2_500_000)],
+            active_video: 0,
+            song_muted: false,
+            song_soloed: false,
             hear: AudioSource::Video,
             enabled: true,
-            volume: 0.5,
-            muted: true,
+            recording: Level {
+                volume: 0.5,
+                muted: true,
+                soloed: false,
+            },
+            video_level: Level {
+                volume: 0.8,
+                muted: false,
+                soloed: true,
+            },
             steady: true,
             points: vec![
                 point(0, 0, 1_500_000),
@@ -802,12 +1501,31 @@ mod tests {
     }
 
     #[test]
+    fn points_keep_their_played_order_across_repeats() {
+        // A repeat: bar 7's first pass (measure 6, occurrence 0) plays at 9 s, then bar 6's
+        // second pass (measure 5, occurrence 1) at 20 s. Sorting by score position would put
+        // the second pass first and the strip would lose the first pass's flags; the points
+        // stay in the order they are heard.
+        let state = MediaState::from_json(
+            r#"{"points":[
+                {"measure":5,"occurrence":1,"media_micros":20000000},
+                {"measure":6,"occurrence":0,"media_micros":9000000}
+            ],"rows":true}"#,
+        )
+        .expect("a state");
+        assert_eq!(state.points[0].measure, 6);
+        assert_eq!(state.points[0].occurrence, 0);
+        assert_eq!(state.points[1].measure, 5);
+        assert_eq!(state.points[1].occurrence, 1);
+    }
+
+    #[test]
     fn missing_and_unknown_fields_are_tolerated() {
         let state =
             MediaState::from_json(r#"{"future":[1,2],"points":[{"measure":2,"media_micros":5}]}"#)
                 .expect("a state");
         assert!(state.enabled);
-        assert_eq!(state.volume, 1.0);
+        assert_eq!(state.recording.volume, 1.0);
         assert_eq!(state.hear, AudioSource::Auto);
         assert_eq!(state.points, vec![point(2, 0, 5)]);
         assert_eq!(MediaState::from_json("not json"), None);
@@ -823,8 +1541,8 @@ mod tests {
             MAX_MEDIA_MICROS + 1
         );
         let state = MediaState::from_json(&json).expect("a state");
-        assert_eq!(state.video, None);
-        assert_eq!(state.volume, 1.0);
+        assert!(state.videos.is_empty());
+        assert_eq!(state.recording.volume, 1.0);
         assert_eq!(state.points, vec![point(0, 3, 1), point(4, 0, 2)]);
 
         let long = "é".repeat(MAX_PATH_BYTES);
@@ -859,6 +1577,124 @@ mod tests {
         );
         state.enabled = false;
         assert!(state.sync_points().is_empty());
+    }
+
+    #[test]
+    fn old_songs_keep_their_absolute_recording_path() {
+        // A song saved before paths could be relative: no base, no fallback.
+        let state = MediaState::from_json(
+            r#"{"source":{"kind":"local","path":"/music/take.wav","name":"take.wav"}}"#,
+        )
+        .expect("a state");
+        assert_eq!(state.source_base, PathBase::Absolute);
+        assert!(state.source_absolute.is_empty());
+        assert_eq!(
+            state.local_paths(None),
+            Some((None, Some(PathBuf::from("/music/take.wav"))))
+        );
+        // It reads back unchanged (no new keys for an absolute path).
+        assert!(
+            !state.to_json().contains("source_base"),
+            "{}",
+            state.to_json()
+        );
+    }
+
+    #[test]
+    fn a_song_relative_path_resolves_from_the_song_and_falls_back() {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let root = std::env::temp_dir().join(format!(
+            "gscore-relative-audio-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        let song_dir = root.join("Song Folder");
+        let audio_dir = song_dir.join("Audio");
+        std::fs::create_dir_all(&audio_dir).expect("a folder");
+        let audio = audio_dir.join("take.wav");
+        std::fs::write(&audio, b"not audio").expect("written");
+        let state = MediaState {
+            source: Some(MediaSource::Local {
+                path: "Audio/take.wav".to_owned(),
+                name: "take.wav".to_owned(),
+            }),
+            source_base: PathBase::Song,
+            source_absolute: audio.to_string_lossy().into_owned(),
+            ..MediaState::default()
+        };
+        let (relative, absolute) = state
+            .local_paths(Some(&song_dir))
+            .expect("a local recording");
+        assert_eq!(relative, Some(audio.clone()));
+        assert_eq!(absolute, Some(audio.clone()));
+        // The whole folder moves: the relative path finds the file there.
+        let moved = root.join("Moved Song");
+        std::fs::rename(&song_dir, &moved).expect("moved");
+        let (relative, _) = state.local_paths(Some(&moved)).expect("a local recording");
+        assert_eq!(relative, Some(moved.join("Audio/take.wav")));
+        // The relative path reads back from the payload.
+        assert_eq!(MediaState::from_json(&state.to_json()), Some(state));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_relative_path_is_bounded_and_handles_windows_separators() {
+        let dir = Path::new("/music/band");
+        assert_eq!(
+            resolve_song_path(dir, "audio/take.wav"),
+            Some(PathBuf::from("/music/band/audio/take.wav"))
+        );
+        // A path written on Windows (separators and a `.`).
+        assert_eq!(
+            resolve_song_path(dir, "audio\\take.wav"),
+            Some(PathBuf::from("/music/band/audio/take.wav"))
+        );
+        assert_eq!(
+            resolve_song_path(dir, ".\\audio\\..\\take.wav"),
+            Some(PathBuf::from("/music/band/take.wav"))
+        );
+        // A sibling folder is allowed, a folder further away is not.
+        assert_eq!(
+            resolve_song_path(dir, "../takes/take.wav"),
+            Some(PathBuf::from("/music/takes/take.wav"))
+        );
+        assert_eq!(resolve_song_path(dir, "../../takes/take.wav"), None);
+        // Absolute, network and drive paths are never song-relative.
+        assert_eq!(resolve_song_path(dir, "/music/take.wav"), None);
+        assert_eq!(resolve_song_path(dir, "\\\\server\\share\\take.wav"), None);
+        assert_eq!(resolve_song_path(dir, "C:/music/take.wav"), None);
+        assert_eq!(resolve_song_path(dir, ""), None);
+        let long = vec!["a"; MAX_PATH_COMPONENTS + 1].join("/");
+        assert_eq!(resolve_song_path(dir, &long), None);
+    }
+
+    #[test]
+    fn a_recording_beside_the_song_is_stored_relative_to_it() {
+        let folder = Path::new("/music/band");
+        assert_eq!(
+            relative_between(folder, Path::new("/music/band/audio/take.wav")),
+            Some("audio/take.wav".to_owned())
+        );
+        // A folder beside the song's own.
+        assert_eq!(
+            relative_between(folder, Path::new("/music/takes/take.wav")),
+            Some("../takes/take.wav".to_owned())
+        );
+        // Further away, another root, or not absolute: kept absolute.
+        assert_eq!(
+            relative_between(folder, Path::new("/music/other/band/take.wav")),
+            Some("../other/band/take.wav".to_owned())
+        );
+        assert_eq!(
+            relative_between(folder, Path::new("/other/take.wav")),
+            None,
+            "two folders up is not a sibling"
+        );
+        assert_eq!(
+            relative_between(folder, Path::new("music/band/take.wav")),
+            None,
+            "a relative audio path cannot be made song-relative"
+        );
     }
 
     #[test]
@@ -904,7 +1740,7 @@ mod tests {
                 path: "/music/take.wav".to_owned(),
                 name: "take.wav".to_owned(),
             }),
-            video: Some(video(0)),
+            videos: vec![video(0)],
             points: vec![point(0, 0, 500_000), point(1, 0, 2_500_000)],
             ..MediaState::default()
         };
@@ -924,5 +1760,140 @@ mod tests {
         assert!(!app.playback.media_linked());
         app.apply_command(gscore_edit::Command::Redo, false);
         assert!(app.playback.media_linked());
+    }
+}
+
+#[cfg(test)]
+mod alternative_video_tests {
+    use super::tests::{point, shared_song, through_a_link, video};
+    use super::*;
+
+    #[test]
+    fn an_old_single_video_reads_as_a_one_item_list() {
+        let state =
+            MediaState::from_json(r#"{"video":{"video":"aB3_dE5-gH7","offset_micros":-1500000}}"#)
+                .expect("a state");
+        assert_eq!(state.videos, vec![video(-1_500_000)]);
+        assert_eq!(state.active_video, 0);
+        // The list is what is written now.
+        let json = state.to_json();
+        assert!(json.contains("\"videos\""), "{json}");
+        assert!(!json.contains("\"video\":{"), "{json}");
+        let back = MediaState::from_json(&json).expect("a state");
+        assert_eq!(back.videos, state.videos);
+    }
+
+    #[test]
+    fn a_list_of_videos_keeps_the_active_one_and_drops_broken_links() {
+        let read = MediaState::from_json(
+            r#"{"videos":[
+                    {"video":"aB3_dE5-gH7","offset_micros":1000000},
+                    {"video":"zY9_xW8-vU6","offset_micros":2000000}],
+                "active_video":1}"#,
+        )
+        .expect("a state");
+        assert_eq!(read.videos.len(), 2);
+        assert_eq!(read.active_video, 1);
+        assert_eq!(
+            read.active_video().map(|video| video.offset_micros),
+            Some(2_000_000)
+        );
+        // A malformed id is dropped; an active index past the list falls back to the first.
+        let broken = MediaState::from_json(
+            r#"{"videos":[{"video":"bad"},{"video":"aB3_dE5-gH7"}],"active_video":9}"#,
+        )
+        .expect("a state");
+        assert_eq!(broken.videos.len(), 1);
+        assert_eq!(broken.active_video, 0);
+        assert_eq!(
+            broken.videos.first().map(|video| video.video.as_str()),
+            Some("aB3_dE5-gH7")
+        );
+    }
+
+    #[test]
+    fn switching_the_active_video_keeps_the_sync_and_applies_its_own_offset() {
+        let mut state = MediaState {
+            videos: vec![
+                video(0),
+                VideoLink {
+                    video: "zY9_xW8-vU6".to_owned(),
+                    title: String::new(),
+                    offset_micros: 2_000_000,
+                },
+            ],
+            active_video: 0,
+            points: vec![point(0, 0, 1_000_000), point(4, 0, 8_000_000)],
+            ..MediaState::default()
+        };
+        let points = state.points.clone();
+        state.active_video = 1;
+        assert_eq!(state.points, points, "the score's sync did not move");
+        assert_eq!(
+            state.active_video().map(|video| video.offset_micros),
+            Some(2_000_000)
+        );
+        assert_eq!(
+            video_micros_at(
+                1_000_000,
+                state.active_video().map_or(0, |v| v.offset_micros)
+            ),
+            Some(3_000_000)
+        );
+        // It reads back with the same active link.
+        let back = MediaState::from_json(&state.to_json()).expect("a state");
+        assert_eq!(back.active_video, 1);
+        assert_eq!(back.videos, state.videos);
+    }
+
+    #[test]
+    fn a_video_only_share_carries_every_alternative_and_keeps_the_active_one() {
+        let state = MediaState {
+            videos: vec![
+                video(0),
+                VideoLink {
+                    video: "zY9_xW8-vU6".to_owned(),
+                    title: String::new(),
+                    offset_micros: 2_000_000,
+                },
+            ],
+            active_video: 1,
+            points: vec![point(0, 0, 1_000_000)],
+            ..MediaState::default()
+        };
+        let shared = shareable(Some(state.to_json())).expect("a video-only song shares");
+        let read = MediaState::from_json(&shared).expect("a state");
+        assert_eq!(read.videos, state.videos);
+        assert_eq!(read.active_video, 1);
+        assert_eq!(read.points, state.points);
+        assert_eq!(read.heard(), Heard::video_and_song());
+    }
+
+    #[test]
+    fn a_share_link_carries_every_video_and_the_active_one() {
+        let state = MediaState {
+            source: Some(MediaSource::Local {
+                path: "/x/take.wav".to_owned(),
+                name: "take.wav".to_owned(),
+            }),
+            videos: vec![
+                video(0),
+                VideoLink {
+                    video: "zY9_xW8-vU6".to_owned(),
+                    title: String::new(),
+                    offset_micros: 2_000_000,
+                },
+            ],
+            active_video: 1,
+            points: vec![point(0, 0, 1_000_000)],
+            ..MediaState::default()
+        };
+        let opened = through_a_link(&shared_song(Some(state.to_json())));
+        let shared = MediaState::of_song(&opened).expect("the videos travel");
+        assert!(shared.source.is_none(), "the recording stays home");
+        assert_eq!(shared.videos, state.videos);
+        assert_eq!(shared.active_video, 1);
+        assert_eq!(shared.points, state.points);
+        assert_eq!(shared.heard(), Heard::video_and_song());
     }
 }

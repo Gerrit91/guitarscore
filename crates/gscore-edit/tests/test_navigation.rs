@@ -198,3 +198,58 @@ fn shift_arrows_extend_the_selection_through_empty_measures() {
     );
     assert_eq!((e.cursor().measure.get(), e.cursor().beat.get()), (0, 1));
 }
+
+/// Guitar Pro's Previous/Next Section: from anywhere in the song to the start of the
+/// neighbouring section, and from inside a section back to its own first bar.
+#[test]
+fn previous_and_next_section_stop_at_section_starts() {
+    let mut editor = editor(12);
+    for (measure, title) in [(2, "Intro"), (5, "Verse"), (9, "Chorus")] {
+        editor
+            .execute_command(Command::SetSection {
+                measure: MeasureIndex::new(measure),
+                title: title.to_owned(),
+                color: gscore_model::TrackColor::DEFAULT,
+            })
+            .unwrap();
+    }
+    let place = |editor: &mut TabEditor, measure: usize, beat: usize| {
+        go(editor, measure, beat);
+        editor.cursor()
+    };
+
+    // Forwards: the next section's first bar, also when already between two.
+    place(&mut editor, 0, 0);
+    assert_eq!(plain(&mut editor, ActionId::NextSection), Outcome::Moved);
+    assert_eq!(editor.cursor().measure, MeasureIndex::new(2));
+    assert_eq!(editor.cursor().beat, BeatIndex::new(0));
+    assert_eq!(plain(&mut editor, ActionId::NextSection), Outcome::Moved);
+    assert_eq!(editor.cursor().measure, MeasureIndex::new(5));
+    // The last section has no next one: the cursor stays.
+    place(&mut editor, 9, 0);
+    assert_eq!(plain(&mut editor, ActionId::NextSection), Outcome::Nothing);
+    assert_eq!(editor.cursor().measure, MeasureIndex::new(9));
+
+    // Backwards from inside a section: its own first bar, then the previous section.
+    place(&mut editor, 7, 1);
+    assert_eq!(
+        plain(&mut editor, ActionId::PreviousSection),
+        Outcome::Moved
+    );
+    assert_eq!(editor.cursor().measure, MeasureIndex::new(5));
+    assert_eq!(
+        plain(&mut editor, ActionId::PreviousSection),
+        Outcome::Moved
+    );
+    assert_eq!(editor.cursor().measure, MeasureIndex::new(2));
+    // On the first section's start and before any section: nothing to go back to.
+    assert_eq!(
+        plain(&mut editor, ActionId::PreviousSection),
+        Outcome::Nothing
+    );
+    place(&mut editor, 0, 0);
+    assert_eq!(
+        plain(&mut editor, ActionId::PreviousSection),
+        Outcome::Nothing
+    );
+}

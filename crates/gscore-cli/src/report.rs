@@ -35,6 +35,18 @@ pub(crate) fn save_error(output: &Path, format: FileFormat, error: SaveError) ->
             push_differences(&mut text, &diffs);
             CliError::Failed(text)
         }
+        SaveError::ReadBackDifferences(diffs) => {
+            // Not a limit of the format: the file we write does not read back as the song.
+            let mut text = format!(
+                "{} as {format} would read back differently from the song ({} \
+                 difference(s), a defect in GuitarScore); nothing was written. Use \
+                 --allow-losses to save anyway:\n",
+                output.display(),
+                diffs.len()
+            );
+            push_differences(&mut text, &diffs);
+            CliError::Failed(text)
+        }
         other => CliError::Failed(format!("cannot save {}: {other}", output.display())),
     }
 }

@@ -260,6 +260,16 @@ impl TabEditor {
         self.editor.break_merge();
     }
 
+    /// Lets the next command continue the undo entry before it (see [`Editor::join_previous`]).
+    pub fn join_previous(&mut self) {
+        self.editor.join_previous();
+    }
+
+    /// The id of the last undo entry (see [`Editor::last_undo_id`]).
+    pub fn last_undo_id(&self) -> Option<u64> {
+        self.editor.last_undo_id()
+    }
+
     /// Runs `command` at the cursor (for example from a panel or menu), keeping undo and
     /// the cursor. An error leaves the song unchanged.
     pub fn execute_command(&mut self, command: Command) -> Result<Outcome, EditError> {
@@ -339,6 +349,8 @@ impl TabEditor {
             ActionId::CursorDownString => Ok(moved(self.cursor.down(song))),
             ActionId::PreviousMeasure => Ok(moved(self.cursor.to_measure(song, false))),
             ActionId::NextMeasure => Ok(moved(self.cursor.to_measure(song, true))),
+            ActionId::PreviousSection => Ok(moved(self.cursor.to_section(song, false))),
+            ActionId::NextSection => Ok(moved(self.cursor.to_section(song, true))),
             ActionId::CursorHome => Ok(moved(self.cursor.start_of_track(song))),
             ActionId::CursorEnd => Ok(moved(self.cursor.end_of_track(song))),
             ActionId::CursorMeasureStart => Ok(moved(self.cursor.start_of_measure(song))),
@@ -431,14 +443,23 @@ impl TabEditor {
             | ActionId::ScrollPageDown
             | ActionId::ToggleFullscreen
             | ActionId::ToggleMixer
+            | ActionId::ToggleDesignMode
+            | ActionId::AddTrack
             | ActionId::TogglePracticeView
             | ActionId::ToggleMultitrack
             | ActionId::ShowHistory
             | ActionId::NewSong
             | ActionId::OpenFile
             | ActionId::SaveAs
+            | ActionId::SaveAll
             | ActionId::OpenSettings
             | ActionId::CloseTab
+            | ActionId::CloseAll
+            | ActionId::NextTab
+            | ActionId::PreviousTab
+            | ActionId::PreviousTrack
+            | ActionId::NextTrack
+            | ActionId::PlayFromStart
             | ActionId::Quit => Ok(Outcome::Nothing),
             ActionId::ToggleStepEntry => Ok(self.set_step_entry(!self.step_entry)),
             // Step entry's own actions, outside step entry.
@@ -472,6 +493,10 @@ impl TabEditor {
             | ActionId::ToggleTie
             | ActionId::TieBeat
             | ActionId::EditBeatText
+            | ActionId::EditSection
+            | ActionId::KeySignature
+            | ActionId::TimeSignature
+            | ActionId::Fermata
             | ActionId::EditLyrics
             | ActionId::EditChordDiagram
             | ActionId::EditLeftFinger

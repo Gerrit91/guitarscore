@@ -1481,6 +1481,272 @@ fn the_score_and_the_menu_bar_edit_bars_and_tracks() {
     );
 }
 
+/// B13: the bar menu's "New section…", "Edit section…" and "Remove section" drive the
+/// existing section editor, each as one undoable command.
+#[test]
+fn the_bar_menu_sets_and_removes_a_section_through_the_editor() {
+    let mut harness = app_with(&testdata("basic/note_lengths.gp"));
+    {
+        let document = harness.state_mut().document_mut().unwrap();
+        let mut cursor = document.editor().cursor();
+        cursor.measure = MeasureIndex::new(0);
+        cursor.beat = BeatIndex::new(0);
+        document.editor_mut().set_cursor(cursor);
+    }
+    harness.run();
+    let title = |harness: &Harness<'static, GuitarScoreApp>| {
+        harness
+            .state()
+            .document()
+            .unwrap()
+            .song()
+            .section(MeasureIndex::new(0))
+            .map(|section| section.title)
+    };
+    assert_eq!(title(&harness), None, "the bar starts without a section");
+    let open_bar_menu = |harness: &mut Harness<'static, GuitarScoreApp>| {
+        harness.get_all_by_label("Bar").next().unwrap().click();
+        harness.run();
+    };
+
+    // New section… opens the editor; OK is one command.
+    open_bar_menu(&mut harness);
+    harness
+        .get_by_label("New section… Shift+Insert")
+        .click_accesskit();
+    harness.run();
+    harness.get_by_label("Section title").click();
+    harness.get_by_label("Section title").type_text("Chorus");
+    harness.run();
+    harness.get_by_label("OK").click();
+    harness.run();
+    assert_eq!(title(&harness).as_deref(), Some("Chorus"));
+
+    // Undo takes the whole marker back.
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    harness.run();
+    assert_eq!(title(&harness), None, "the marker is one undo step");
+
+    // Set it again from the editor, then remove it from the menu.
+    open_bar_menu(&mut harness);
+    harness
+        .get_by_label("New section… Shift+Insert")
+        .click_accesskit();
+    harness.run();
+    harness.get_by_label("Section title").click();
+    harness.get_by_label("Section title").type_text("Verse");
+    harness.run();
+    harness.get_by_label("OK").click();
+    harness.run();
+    assert_eq!(title(&harness).as_deref(), Some("Verse"));
+    open_bar_menu(&mut harness);
+    harness.get_by_label("Remove section").click_accesskit();
+    harness.run();
+    assert_eq!(title(&harness), None, "removed");
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    harness.run();
+    assert_eq!(
+        title(&harness).as_deref(),
+        Some("Verse"),
+        "undo brings the marker back"
+    );
+}
+
+#[test]
+fn shift_insert_opens_the_section_editor_on_the_cursors_bar() {
+    let mut harness = app_with(&testdata("basic/note_lengths.gp"));
+    let title = |harness: &Harness<'static, GuitarScoreApp>, measure: MeasureIndex| {
+        harness
+            .state()
+            .document()
+            .unwrap()
+            .song()
+            .section(measure)
+            .map(|section| section.title)
+    };
+    // The second bar, so a first-bar fallback would show.
+    {
+        let document = harness.state_mut().document_mut().unwrap();
+        let mut cursor = document.editor().cursor();
+        cursor.measure = MeasureIndex::new(1);
+        cursor.beat = BeatIndex::new(0);
+        document.editor_mut().set_cursor(cursor);
+    }
+    harness.run();
+    assert!(
+        harness
+            .state()
+            .document()
+            .unwrap()
+            .song()
+            .section(MeasureIndex::new(1))
+            .is_none()
+    );
+
+    // Guitar Pro's Edit Section: the editor opens blank on the cursor's bar.
+    harness.key_press_modifiers(Modifiers::SHIFT, Key::Insert);
+    harness.run();
+    harness.get_by_label("Section title").click();
+    harness.get_by_label("Section title").type_text("Chorus");
+    harness.run();
+    harness.get_by_label("OK").click();
+    harness.run();
+    assert_eq!(
+        title(&harness, MeasureIndex::new(1)).as_deref(),
+        Some("Chorus")
+    );
+    assert_eq!(
+        title(&harness, MeasureIndex::new(0)),
+        None,
+        "not the first bar"
+    );
+
+    // Again it edits that section in place: the field starts with its title.
+    harness.key_press_modifiers(Modifiers::SHIFT, Key::Insert);
+    harness.run();
+    harness.get_by_label("Section title").click();
+    harness.get_by_label("Section title").type_text(" 2");
+    harness.run();
+    harness.get_by_label("OK").click();
+    harness.run();
+    assert_eq!(
+        title(&harness, MeasureIndex::new(1)).as_deref(),
+        Some("Chorus 2")
+    );
+}
+
+#[test]
+fn guitar_pros_staff_keys_open_their_dialogs_and_switch_tracks() {
+    let mut harness = app_with(&testdata("basic/multi_staff.gp"));
+    // Ctrl+K and Ctrl+T open the cursor bar's signature dialogs; F the fermata (free
+    // outside step entry, where it is a note name).
+    for (modifiers, key, close) in [
+        (Modifiers::COMMAND, Key::K, "Close Key signature"),
+        (Modifiers::COMMAND, Key::T, "Close Time signature"),
+        (Modifiers::NONE, Key::F, "Close Fermata"),
+    ] {
+        harness.key_press_modifiers(modifiers, key);
+        harness.run();
+        // The dialog is open (its title bar has the close button); closing it is quick.
+        harness.get_by_label(close).click();
+        harness.run();
+    }
+
+    // Ctrl+Alt+D toggles design mode.
+    let design = |harness: &Harness<'static, GuitarScoreApp>| harness.state().view().design_mode;
+    assert!(!design(&harness), "off to start with");
+    let design_keys = Modifiers {
+        alt: true,
+        ctrl: true,
+        ..Modifiers::NONE
+    };
+    harness.key_press_modifiers(design_keys, Key::D);
+    harness.run();
+    assert!(design(&harness));
+    harness.key_press_modifiers(design_keys, Key::D);
+    harness.run();
+    assert!(!design(&harness));
+
+    // Ctrl+Down and Ctrl+Up show the next and previous track at the same bar.
+    let track = |harness: &Harness<'static, GuitarScoreApp>| {
+        harness
+            .state()
+            .document()
+            .unwrap()
+            .editor()
+            .cursor()
+            .track
+            .get()
+    };
+    let start = track(&harness);
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::ArrowDown);
+    harness.run();
+    assert_eq!(track(&harness), start + 1);
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::ArrowUp);
+    harness.run();
+    assert_eq!(track(&harness), start);
+}
+
+#[test]
+fn guitar_pros_keys_save_and_close_every_tab() {
+    let (dir, file) = scratch_copy("note_lengths.gp", "gp-tab-keys");
+    let other = dir.join("steel_guitar_dadgad.gp");
+    std::fs::copy(testdata("basic/steel_guitar_dadgad.gp"), &other).unwrap();
+    let mut harness = app_with(&file);
+    let ctx = harness.ctx.clone();
+    harness.state_mut().open(other.clone(), &ctx);
+    settle(&mut harness);
+    assert_eq!(harness.state().tab_count(), 2);
+    assert_eq!(harness.state().active_tab(), Some(1));
+
+    // Ctrl+Tab wraps to the other tab; Ctrl+Shift+Tab comes back.
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::Tab);
+    harness.run();
+    assert_eq!(harness.state().active_tab(), Some(0));
+    harness.key_press_modifiers(
+        Modifiers {
+            ctrl: true,
+            shift: true,
+            ..Modifiers::NONE
+        },
+        Key::Tab,
+    );
+    harness.run();
+    assert_eq!(harness.state().active_tab(), Some(1));
+
+    // Shift+Space puts the cursor at the song's beginning (then plays, or tells why not).
+    {
+        let document = harness.state_mut().document_mut().unwrap();
+        let mut cursor = document.editor().cursor();
+        cursor.measure = MeasureIndex::new(3);
+        cursor.beat = BeatIndex::new(0);
+        document.editor_mut().set_cursor(cursor);
+    }
+    harness.key_press_modifiers(Modifiers::SHIFT, Key::Space);
+    harness.run();
+    assert_eq!(
+        harness
+            .state()
+            .document()
+            .unwrap()
+            .editor()
+            .cursor()
+            .measure,
+        MeasureIndex::new(0)
+    );
+
+    // Ctrl+Alt+N opens the new-track dialog.
+    let alt_ctrl = Modifiers {
+        alt: true,
+        ctrl: true,
+        ..Modifiers::NONE
+    };
+    harness.key_press_modifiers(alt_ctrl, Key::N);
+    harness.run();
+    harness.get_by_label("Close New track").click();
+    harness.run();
+
+    // Ctrl+Alt+S saves both tabs; Ctrl+Shift+W then closes them all.
+    type_char(&mut harness, "3", Modifiers::NONE);
+    harness.key_press_modifiers(alt_ctrl, Key::S);
+    settle(&mut harness);
+    assert!(
+        !harness.state().tab_document(1).unwrap().is_dirty(),
+        "saved"
+    );
+    harness.key_press_modifiers(
+        Modifiers {
+            ctrl: true,
+            shift: true,
+            ..Modifiers::NONE
+        },
+        Key::W,
+    );
+    settle(&mut harness);
+    assert_eq!(harness.state().tab_count(), 0, "an empty workspace");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn f3_and_the_view_menu_switch_between_the_song_grid_and_the_mixer() {
     let mut harness = app_with(&testdata("basic/steel_guitar_dadgad.gp"));
@@ -1566,6 +1832,69 @@ fn the_view_menu_switches_between_the_five_score_views() {
     assert_eq!(
         harness.state().view().score_view,
         gscore_app::ScoreView::PageVertical
+    );
+}
+
+#[test]
+fn the_screen_view_uses_the_whole_window_and_shows_more_bars_when_it_is_wide() {
+    // One staff space is six points on screen at zoom 100 %.
+    const POINTS_PER_SPACE: f32 = 6.0;
+    let measures_per_line = |harness: &Harness<'static, GuitarScoreApp>| {
+        let document = harness.state().document().expect("a document");
+        let layout = document.shown_layout().expect("a layout");
+        let mut per = std::collections::BTreeMap::new();
+        for place in &layout.places.measures {
+            *per.entry(place.system).or_insert(0_usize) += 1;
+        }
+        per.into_values().collect::<Vec<_>>()
+    };
+    let line_points = |harness: &Harness<'static, GuitarScoreApp>| {
+        let document = harness.state().document().expect("a document");
+        let layout = document.shown_layout().expect("a layout");
+        layout.pages.first().map_or(0.0, |page| page.width) * POINTS_PER_SPACE
+    };
+    // A window wide enough for a real desktop: the score area is wider than A4.
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1920.0, 1080.0))
+        .with_max_steps(64)
+        .build_eframe(|cc| GuitarScoreApp::new(&cc.egui_ctx, Some(testdata("basic/staff.gp5"))));
+    settle(&mut harness);
+    let page = measures_per_line(&harness);
+    let page_bars = page.iter().copied().max().unwrap_or(0);
+    assert_eq!(page_bars, 6, "the file's A4 line");
+
+    harness.state_mut().view_mut().score_view = gscore_app::ScoreView::ScreenVertical;
+    harness.run_steps(3);
+    let screen = measures_per_line(&harness);
+    let screen_bars = screen.iter().copied().max().unwrap_or(0);
+    assert!(
+        screen_bars > page_bars,
+        "a wide screen fits more bars: {screen:?} against the page's {page:?}"
+    );
+    // No desk around it: the line is as wide as the visible score, so no point of the
+    // window is left unused (the page view keeps its paper margins).
+    let surface = harness.get_by_label("Score page").rect();
+    let line = line_points(&harness);
+    assert!(
+        (line - surface.width()).abs() < 2.0,
+        "the line ({line}) fills the visible width ({})",
+        surface.width()
+    );
+
+    // A laptop-sized window is about as wide as A4 at this scale, so the count stays the
+    // same or lower (and the view never scrolls sideways).
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1366.0, 768.0))
+        .with_max_steps(64)
+        .build_eframe(|cc| GuitarScoreApp::new(&cc.egui_ctx, Some(testdata("basic/staff.gp5"))));
+    settle(&mut harness);
+    harness.state_mut().view_mut().score_view = gscore_app::ScoreView::ScreenVertical;
+    harness.run_steps(3);
+    let surface = harness.get_by_label("Score page").rect();
+    let line = line_points(&harness);
+    assert!(
+        line <= surface.width() + 2.0,
+        "nothing to scroll sideways: the line ({line}) fits {surface:?}"
     );
 }
 
@@ -2529,6 +2858,77 @@ fn click_page(
     harness.run();
     harness.event(Event::ModifiersChanged(Modifiers::NONE));
     harness.run();
+}
+
+/// Presses at `from`, moves to `to` with the button still down, then releases, each in its
+/// own frame so egui sees a drag (a press and release in one frame is a click, not a drag).
+fn drag_page(
+    harness: &mut Harness<'static, GuitarScoreApp>,
+    from: egui::Pos2,
+    to: egui::Pos2,
+    modifiers: Modifiers,
+) {
+    harness.event(Event::ModifiersChanged(modifiers));
+    harness.event(Event::PointerMoved(from));
+    harness.event(Event::PointerButton {
+        pos: from,
+        button: egui::PointerButton::Primary,
+        pressed: true,
+        modifiers,
+    });
+    harness.run();
+    harness.event(Event::PointerMoved(to));
+    harness.run();
+    harness.event(Event::PointerButton {
+        pos: to,
+        button: egui::PointerButton::Primary,
+        pressed: false,
+        modifiers,
+    });
+    harness.run();
+    harness.event(Event::ModifiersChanged(Modifiers::NONE));
+    harness.run();
+}
+
+/// B3: a shift-press that moves a few points — enough that egui (and the GTK window) call it
+/// a drag — must grow the selection from the cursor, not start a free drag selection at the
+/// beat pressed (which dropped everything selected before).
+#[test]
+fn a_shift_press_that_moves_a_little_grows_the_selection() {
+    let mut harness = app_with(&testdata("basic/note_lengths.gp"));
+    let spot = |harness: &Harness<'static, GuitarScoreApp>| {
+        let cursor = harness.state().document().unwrap().editor().cursor();
+        (cursor.measure, cursor.beat)
+    };
+    let selection = |harness: &Harness<'static, GuitarScoreApp>| {
+        harness.state().document().unwrap().editor().selection()
+    };
+    let page = harness.get_by_label("Score page").rect();
+    let at = |dx: f32| egui::pos2(page.left() + dx, page.top() + 300.0);
+    click_page(&mut harness, at(250.0), Modifiers::NONE);
+    let from = spot(&harness);
+    assert!(selection(&harness).is_none());
+    // Where a click at 350 puts the cursor: the beat the shift-press must select.
+    click_page(&mut harness, at(350.0), Modifiers::NONE);
+    let pressed = spot(&harness);
+    assert!(pressed > from, "the pressed beat is after the cursor's");
+    click_page(&mut harness, at(250.0), Modifiers::NONE);
+    assert!(selection(&harness).is_none());
+
+    drag_page(&mut harness, at(350.0), at(450.0), Modifiers::SHIFT);
+    let Some(gscore_edit::Selection::Beats { anchor, focus, .. }) = selection(&harness) else {
+        panic!("a shift-press makes a beat selection");
+    };
+    assert_eq!(
+        (anchor.measure, anchor.beat),
+        from,
+        "the cursor's beat stays the anchor"
+    );
+    assert_eq!(
+        (focus.measure, focus.beat),
+        pressed,
+        "the pressed beat is the focus, not the beat the pointer was released on"
+    );
 }
 
 #[test]

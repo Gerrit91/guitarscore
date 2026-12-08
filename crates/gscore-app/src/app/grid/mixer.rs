@@ -1,7 +1,7 @@
 //! Mixer widgets for a track row: a pan knob and the geometry the volume slider, mute and
 //! solo buttons share. (The volume slider itself is egui's slider, placed by the row.)
 
-use egui::{Align2, Color32, FontId, Rect, Sense, Stroke, Vec2, pos2};
+use egui::{Align2, Color32, FontId, Rect, RichText, Sense, Stroke, Vec2, pos2};
 
 /// The x range the mixer controls get in a track row.
 pub(super) fn controls_rect(row: Rect) -> Rect {
@@ -48,21 +48,21 @@ pub(super) fn solo_rect(row: Rect) -> Rect {
     mute_rect(row).translate(Vec2::new(TOGGLE_SIZE.x + 2.0, 0.0))
 }
 
-/// The volume slider's slot in a row.
+/// The volume slider's slot in a row: right of the solo button, with a small gap, so the
+/// fader's rail (which starts at the slot's left edge) never lies over it.
 pub(super) fn volume_rect(row: Rect) -> Rect {
-    let controls = controls_rect(row);
     Rect::from_min_size(
-        pos2(controls.left() + STOMP_ROOM + 54.0, row.center().y - 8.0),
-        Vec2::new(80.0, 16.0),
+        pos2(solo_rect(row).right() + 2.0, row.center().y - 8.0),
+        Vec2::new(66.0, 16.0),
     )
 }
 
 /// The decibel readout between the volume slider and the pan knob.
-fn db_rect(row: Rect) -> Rect {
+pub(super) fn db_rect(row: Rect) -> Rect {
     let controls = controls_rect(row);
     Rect::from_min_size(
-        pos2(controls.left() + STOMP_ROOM + 140.0, row.center().y - 8.0),
-        Vec2::new(48.0, 16.0),
+        pos2(controls.left() + STOMP_ROOM + 154.0, row.center().y - 8.0),
+        Vec2::new(38.0, 16.0),
     )
 }
 
@@ -157,6 +157,65 @@ pub(crate) fn volume_slider<Num: egui::emath::Numeric>(
         .handle_shape(egui::style::HandleShape::Rect { aspect_ratio: 0.5 })
 }
 
+/// How long after a fader's press a second press still counts as a double click (seconds):
+/// egui's own window.
+const DOUBLE_CLICK: f64 = 0.3;
+
+/// What a row's volume fader did this frame.
+pub(super) struct FaderReply {
+    /// The slider's response.
+    pub(super) response: egui::Response,
+    /// This frame's press is the second of a double click (its reset waits for the release).
+    pub(super) double: bool,
+    /// The double click's reset to `unity` happened: this frame's release.
+    pub(super) reset: bool,
+}
+
+/// A row's horizontal volume fader, with a double click resetting it to `unity` (0 dB).
+///
+/// egui's slider senses dragging only, so it reports neither `clicked` nor `double_clicked`:
+/// the presses on its slot are counted here instead. The reset is applied on the release of
+/// the second click, after the slider itself has drawn that release's value, so it sticks
+/// (the slider would otherwise put the clicked value back).
+pub(super) fn volume_fader(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    value: &mut u8,
+    state: &mut super::strips::MixerState,
+    target: usize,
+    unity: u8,
+) -> FaderReply {
+    let response = ui.put(rect, volume_slider(value, 0..=127));
+    let pressed = ui.input(|input| {
+        input.pointer.button_pressed(egui::PointerButton::Primary)
+            && input
+                .pointer
+                .interact_pos()
+                .is_some_and(|at| rect.contains(at))
+    });
+    let now = ui.input(|input| input.time);
+    let double = pressed
+        && state
+            .last_fader_press
+            .is_some_and(|(other, at)| other == target && now - at <= DOUBLE_CLICK);
+    if pressed {
+        state.last_fader_press = if double { None } else { Some((target, now)) };
+    }
+    if double {
+        state.reset_fader = Some(target);
+    }
+    let reset = response.drag_stopped() && state.reset_fader == Some(target);
+    if reset {
+        state.reset_fader = None;
+        *value = unity;
+    }
+    FaderReply {
+        response,
+        double,
+        reset,
+    }
+}
+
 /// The gain as text: "0.0 dB", "−12.0 dB", "+4.7 dB", "−∞ dB".
 pub(crate) fn db_text(volume: u8, unity: u8) -> String {
     let db = db_value(volume, unity);
@@ -192,6 +251,105 @@ pub(super) fn paint_db(ui: &egui::Ui, row: Rect, volume: u8, unity: u8, active: 
         FontId::proportional(10.0),
         color,
     );
+}
+
+/// The decibel field being typed into; shared by the grid rows and the mixer strips.
+#[derive(Debug)]
+pub(super) struct DbEdit {
+    /// Track index, or `usize::MAX` for the master (the strips use other ids too).
+    pub(super) target: usize,
+    pub(super) text: String,
+    pub(super) focused: bool,
+}
+
+/// The editable decibel readout; click it to type a level. `editing` is the shared state of
+/// the grid's rows and the mixer's strips; `active` highlights it while its slider is
+/// dragged. Calls `on_change` once when a typed level is committed.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn db_field(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    editing: &mut Option<DbEdit>,
+    target: usize,
+    volume: u8,
+    unity: u8,
+    active: bool,
+    label: &str,
+    mut on_change: impl FnMut(u8),
+) {
+    if editing.as_ref().is_some_and(|edit| edit.target == target) {
+        let Some(edit) = editing.as_mut() else {
+            return;
+        };
+        let response = ui.put(
+            rect,
+            egui::TextEdit::singleline(&mut edit.text)
+                .font(FontId::monospace(9.0))
+                .desired_width(rect.width()),
+        );
+        let accessible = format!("{label} in decibels");
+        ui.ctx().accesskit_node_builder(response.id, |node| {
+            node.set_label(&accessible);
+        });
+        if !edit.focused {
+            response.request_focus();
+            edit.focused = true;
+        }
+        let escape = ui.input(|input| input.key_pressed(egui::Key::Escape));
+        let enter = ui.input(|input| input.key_pressed(egui::Key::Enter));
+        if escape {
+            *editing = None;
+        } else if enter || response.lost_focus() {
+            let text = edit.text.trim().replace(',', ".");
+            // A typed minus sign may be the Unicode one the readout shows; "dB" is optional.
+            let text = text
+                .replace('−', "-")
+                .trim_end_matches(|c: char| c.is_ascii_alphabetic() || c.is_whitespace())
+                .to_owned();
+            let db = if text.is_empty() || text.contains("inf") || text.contains('∞') {
+                Some(f32::NEG_INFINITY)
+            } else {
+                text.parse::<f32>().ok().filter(|db| db.is_finite())
+            };
+            if let Some(db) = db {
+                // Above the fader's top is the top; very quiet is silence.
+                let new = volume_from_db(db, unity);
+                if new != volume {
+                    on_change(new);
+                }
+            }
+            *editing = None;
+        }
+        return;
+    }
+    if active {
+        ui.painter().rect_filled(
+            rect,
+            3.0,
+            ui.visuals().selection.bg_fill.gamma_multiply(0.25),
+        );
+    }
+    let text = db_text(volume, unity);
+    let response = ui.put(
+        rect,
+        egui::Button::new(RichText::new(text).size(9.0)).frame(false),
+    );
+    let accessible = format!("{label} in decibels");
+    ui.ctx().accesskit_node_builder(response.id, |node| {
+        node.set_label(&accessible);
+    });
+    let response = response.on_hover_text("Click to type a level in dB");
+    if response.clicked() {
+        *editing = Some(DbEdit {
+            target,
+            text: if volume == 0 {
+                "-inf".to_owned()
+            } else {
+                format!("{:.1}", db_value(volume, unity))
+            },
+            focused: false,
+        });
+    }
 }
 
 /// What a pan knob asks for: a new value (and whether it continues the current drag), and
@@ -321,7 +479,33 @@ fn pan_label(pan: u8) -> String {
 mod tests {
     use gscore_model::MASTER_UNITY;
 
-    use super::{TRACK_UNITY, db_text, db_value, volume_from_db};
+    use super::{
+        TRACK_UNITY, db_rect, db_text, db_value, pan_rect, solo_rect, volume_from_db, volume_rect,
+    };
+    use egui::{Rect, Vec2, pos2};
+
+    #[test]
+    fn the_fader_starts_after_the_solo_button() {
+        let row = Rect::from_min_size(pos2(0.0, 0.0), Vec2::new(452.0, 24.0));
+        let gap = volume_rect(row).left() - solo_rect(row).right();
+        assert!(
+            gap >= 1.0,
+            "the fader starts {gap} points from the solo button: they collide"
+        );
+    }
+
+    #[test]
+    fn the_level_text_clears_the_volume_handle() {
+        // The handle at 0 dB sits at the slider's right end; the text must not start under
+        // it (it is wider than the visible handle's inset).
+        let row = Rect::from_min_size(pos2(0.0, 0.0), Vec2::new(452.0, 24.0));
+        let gap = db_rect(row).left() - volume_rect(row).right();
+        assert!(
+            gap >= 6.0,
+            "the level text starts {gap} points after the slider"
+        );
+        assert!(db_rect(row).right() <= pan_rect(row).left() + 8.0);
+    }
 
     #[test]
     fn track_volumes_are_shown_as_the_synthesizer_plays_them() {

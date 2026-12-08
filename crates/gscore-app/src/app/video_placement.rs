@@ -17,6 +17,24 @@ pub(crate) struct Placement {
     pub(crate) height: u32,
 }
 
+/// Where the child view goes while its picture is not wanted, in physical pixels: fully
+/// past the window's left edge, at its last size so the page is not laid out again (or
+/// 1×1 before it was ever placed). The view stays visible to WebView2/WKWebView: a hidden
+/// web view is a hidden page, and YouTube then pauses its sound.
+pub(crate) fn parked(placed: Option<Placement>) -> Placement {
+    let (width, height) = placed.map_or((1, 1), |place| (place.width.max(1), place.height.max(1)));
+    let x = i32::try_from(width)
+        .unwrap_or(i32::MAX)
+        .saturating_add(8)
+        .saturating_neg();
+    Placement {
+        x,
+        y: 0,
+        width,
+        height,
+    }
+}
+
 /// egui points to physical pixels: `pixels_per_point` is the window's native scale times
 /// the interface zoom.
 pub(crate) fn physical(rect: Rect, pixels_per_point: f32) -> Placement {
@@ -94,5 +112,27 @@ mod tests {
                 height: 60
             }
         );
+    }
+
+    #[test]
+    fn a_parked_view_is_off_the_window_and_keeps_its_size() {
+        let placed = Placement {
+            x: 10,
+            y: 20,
+            width: 480,
+            height: 270,
+        };
+        let parked_place = parked(Some(placed));
+        assert_eq!(parked_place.width, 480);
+        assert_eq!(parked_place.height, 270, "the page is not laid out again");
+        assert!(
+            parked_place.x.saturating_add(480_i32) <= 0,
+            "not fully left of the window: {parked_place:?}"
+        );
+        // Parking again does not move it further.
+        assert_eq!(parked(Some(parked_place)), parked_place);
+        // Before the picture was ever placed there is still somewhere to go.
+        let never = parked(None);
+        assert!(never.x < 0 && never.width >= 1 && never.height >= 1);
     }
 }

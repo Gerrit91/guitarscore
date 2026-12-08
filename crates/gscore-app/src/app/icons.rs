@@ -150,7 +150,7 @@ pub(crate) enum Icon {
     Disc,
     /// A camera: the linked video.
     Camera,
-    /// Beamed notes: the song's own tracks.
+    /// Beamed notes: the score.
     Notes,
 }
 
@@ -265,9 +265,9 @@ pub(crate) fn tiny_button(
     response.on_hover_text(tip)
 }
 
-/// The small split pair for stepping a value: one button over the other (a step down over
-/// a step up). Each is `(accessibility label, tooltip, enabled)`; returns whether each was
-/// clicked.
+/// The small split pair for stepping a value: one button over the other (a step up over
+/// a step down). Each is `(accessibility label, tooltip, enabled)`; returns whether each
+/// was clicked, as `(down, up)` (the drawn order changed in 2026-12-07, the tuple did not).
 pub(crate) fn step_pair(
     ui: &mut egui::Ui,
     down: (&str, &str, bool),
@@ -278,8 +278,8 @@ pub(crate) fn step_pair(
         vec2(18.0, 18.0),
         egui::Layout::top_down(egui::Align::Center),
         |ui| {
-            clicked.0 = tiny_button(ui, "−", down.0, down.1, down.2).clicked();
             clicked.1 = tiny_button(ui, "+", up.0, up.1, up.2).clicked();
+            clicked.0 = tiny_button(ui, "−", down.0, down.1, down.2).clicked();
         },
     );
     clicked
@@ -483,24 +483,25 @@ pub(crate) fn paint(painter: &Painter, rect: Rect, color: Color32, icon: Icon) {
             ));
         }
         Icon::ReturnOnStop => {
-            // Where playback started, as a bar on the left; an arrow comes round from
-            // below and turns back towards it at the top.
-            let bar_x = center.x - size * 0.36;
+            // Where playback started, as a bar at the bottom; an arrow comes round from
+            // the left and turns back down towards it (the first design turned a quarter
+            // to the left).
+            let bar_y = center.y + size * 0.36;
             painter.line_segment(
                 [
-                    pos2(bar_x, center.y - size * 0.4),
-                    pos2(bar_x, center.y + size * 0.4),
+                    pos2(center.x - size * 0.4, bar_y),
+                    pos2(center.x + size * 0.4, bar_y),
                 ],
                 Stroke::new(stroke.width * 1.4, color),
             );
             let deg = |d: f32| d.to_radians();
-            let turn = center + vec2(size * 0.1, 0.0);
+            let turn = center - vec2(0.0, size * 0.1);
             paint_arc_arrow(
                 painter,
                 turn,
                 size * 0.3,
-                deg(120.0),
-                deg(-90.0),
+                deg(30.0),
+                deg(-180.0),
                 size,
                 color,
             );

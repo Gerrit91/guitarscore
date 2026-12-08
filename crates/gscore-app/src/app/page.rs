@@ -15,7 +15,7 @@ use super::edit_palette::PaletteSnapshot;
 use super::edit_staff::Dialog;
 use super::page_menu::{self, MenuChoice};
 use crate::canvas::{self, Arrangement, POINTS_PER_SPACE};
-use crate::state::ScoreView;
+use crate::state::{MeasureSelection, ScoreView};
 
 /// How strongly the selection color is laid over the page: the shade the cursor's band and
 /// the selection made together, used for the whole selection.
@@ -194,8 +194,14 @@ impl GuitarScoreApp {
         // The practice view fits the score to a phone's screen: less paper around it, and
         // fret numbers a little bigger and bold.
         let practice = self.practice.shown;
+        let score_view = self.view.score_view;
+        // Space around the score: the desk around the paper in the page views. The vertical
+        // screen view has no paper, so every visible point is score (the layout keeps a
+        // small margin of its own).
         let page_margin = if practice {
             PRACTICE_PAGE_MARGIN
+        } else if score_view == ScoreView::ScreenVertical {
+            0.0
         } else {
             PAGE_MARGIN
         };
@@ -228,7 +234,6 @@ impl GuitarScoreApp {
             .options
             .clone()
             .with_page_setup(&document.song().page_setup());
-        let score_view = self.view.score_view;
         let zoom = self.view.zoom();
         let options = if score_view.on_pages() {
             options.on_pages()
@@ -263,6 +268,9 @@ impl GuitarScoreApp {
                 } else {
                     options.margin_bottom
                 },
+                // The line fills the window: the file's bars-per-line limit is for its
+                // paper layout, not for the screen.
+                ignore_bars_per_system: true,
                 ..options
             }
         } else {
@@ -771,23 +779,38 @@ impl GuitarScoreApp {
                 }
                 // A drag selects beats of the voice it started in, across bar lines and system
                 // lines; the cursor follows the drag so the keyboard can go on from there. In
-                // the design mode the drag edits the layout instead.
+                // the design mode the drag edits the layout instead. With Shift held the press
+                // grows the selection like a shift-click and never starts that free drag: a
+                // click that moves a few points must behave as one that does not.
                 if !designing
                     && !practice
                     && response.drag_started()
                     && let Some((track, hit)) = hit
                 {
-                    tab.track = track.get();
-                    let anchor = Cursor {
-                        staff: hit.staff,
-                        track,
-                        measure: hit.measure,
-                        voice: hit.voice,
-                        beat: hit.beat,
-                        string: hit.string,
-                    };
-                    tab.drag_anchor = Some(anchor);
-                    drag_to = Some(anchor);
+                    if ui.input(|input| input.modifiers.shift) {
+                        // The beat that was pressed, not the few points dragged since: a
+                        // click that moved a little must select the beat clicked.
+                        let press = ui.input(|input| input.pointer.press_origin());
+                        if let Some(pos) = press.or_else(|| response.interact_pointer_pos())
+                            && let Some(selection) =
+                                grow_selection_at(document, &layout, to_layout(pos))
+                        {
+                            tab.selection = selection;
+                        }
+                        tab.drag_anchor = None;
+                    } else {
+                        tab.track = track.get();
+                        let anchor = Cursor {
+                            staff: hit.staff,
+                            track,
+                            measure: hit.measure,
+                            voice: hit.voice,
+                            beat: hit.beat,
+                            string: hit.string,
+                        };
+                        tab.drag_anchor = Some(anchor);
+                        drag_to = Some(anchor);
+                    }
                 }
                 if response.dragged()
                     && let Some(anchor) = tab.drag_anchor
@@ -897,37 +920,11 @@ impl GuitarScoreApp {
                         // (in the cursor's voice), as in the song grid: a bar selection by
                         // whole bars, a beat selection by beats; without one, it selects from
                         // the cursor to the beat clicked.
-                        let cursor = document.editor().cursor();
-                        if let Some(hit) = point.and_then(|point| {
-                            layout.hit_in_voice_on(point, cursor.track, cursor.staff, cursor.voice)
-                        }) {
-                            let clicked = Cursor {
-                                measure: hit.measure,
-                                beat: hit.beat,
-                                string: hit.string,
-                                ..cursor
-                            };
-                            let grown = shift_click_selection(
-                                document.editor().selection(),
-                                cursor,
-                                BeatSpot::of(clicked),
-                            );
-                            if let Some(selection) = grown {
-                                document.editor_mut().set_selection(Some(selection));
-                                document.editor_mut().set_cursor(clicked);
-                                tab.selection = match selection {
-                                    Selection::Measures {
-                                        anchor,
-                                        focus,
-                                        track,
-                                    } => Some(crate::state::MeasureSelection {
-                                        anchor: anchor.get(),
-                                        focus: focus.get(),
-                                        track: track.map(TrackIndex::get),
-                                    }),
-                                    Selection::Beats { .. } => None,
-                                };
-                            }
+                        if let Some(pos) = response.interact_pointer_pos()
+                            && let Some(selection) =
+                                grow_selection_at(document, &layout, to_layout(pos))
+                        {
+                            tab.selection = selection;
                         }
                     } else {
                         // A click clears a selection and moves the cursor.
@@ -1041,6 +1038,32 @@ impl GuitarScoreApp {
         tab.edit_palette.staff.open_dialog(dialog, &snapshot);
     }
 
+    /// Opens the section editor on `measure` (the bar menu's): a new section starts with an
+    /// empty title and the default colour, an edit with the bar's own. The cursor moves
+    /// there, since the dialog edits the cursor's bar.
+    pub(super) fn open_section_dialog(&mut self, measure: MeasureIndex, fresh: bool) {
+        let Some(tab) = self.tabs.get_mut(self.active) else {
+            return;
+        };
+        let mut cursor = tab.document.editor().cursor();
+        if cursor.measure != measure {
+            cursor.measure = measure;
+            cursor.beat = BeatIndex::new(0);
+            tab.document.editor_mut().set_cursor(cursor);
+            tab.document.editor_mut().set_selection(None);
+            tab.selection = None;
+            cursor = tab.document.editor().cursor();
+        }
+        let snapshot = PaletteSnapshot::of(tab.document.song(), cursor, None);
+        if fresh {
+            tab.edit_palette.staff.open_new_section(&snapshot);
+        } else {
+            tab.edit_palette
+                .staff
+                .open_dialog(Dialog::Section, &snapshot);
+        }
+    }
+
     /// What the page shows with no song open: the way to start a new score or open a file,
     /// the recent songs with a search field, and a preview of the chosen one's first page.
     fn empty_workspace(&mut self, ui: &mut egui::Ui) {
@@ -1054,7 +1077,7 @@ impl GuitarScoreApp {
         let ctx = ui.ctx().clone();
         let recent = self.settings.recent_files.clone();
         let music = self.view.music_font;
-        let actions = super::recent::show(ui, &mut self.recent, &recent, music);
+        let actions = super::recent::show(ui, &mut self.recent, &recent, &self.keymap, music);
         if actions.new_song {
             self.new_song(&ctx);
         }
@@ -1130,6 +1153,47 @@ fn shift_click_selection(
             focus: clicked,
         }),
     }
+}
+
+/// The song grid's (measure) form of `selection`; `None` for a beat selection, which the
+/// grid does not show.
+fn measure_selection(selection: Selection) -> Option<MeasureSelection> {
+    match selection {
+        Selection::Measures {
+            anchor,
+            focus,
+            track,
+        } => Some(MeasureSelection {
+            anchor: anchor.get(),
+            focus: focus.get(),
+            track: track.map(TrackIndex::get),
+        }),
+        Selection::Beats { .. } => None,
+    }
+}
+
+/// Grows the selection to the beat at the layout `point` (in the cursor's voice), as a
+/// shift-click does, and moves the cursor there. `None` when the point is not on a beat of
+/// that voice, or when it is inside the selection already (nothing to grow). The outer
+/// `Option` is whether the page changed; the inner one is the grid's view of the result.
+fn grow_selection_at(
+    document: &mut crate::document::Document,
+    layout: &gscore_layout::Layout,
+    point: Point,
+) -> Option<Option<MeasureSelection>> {
+    let cursor = document.editor().cursor();
+    let hit = layout.hit_in_voice_on(point, cursor.track, cursor.staff, cursor.voice)?;
+    let clicked = Cursor {
+        measure: hit.measure,
+        beat: hit.beat,
+        string: hit.string,
+        ..cursor
+    };
+    let selection =
+        shift_click_selection(document.editor().selection(), cursor, BeatSpot::of(clicked))?;
+    document.editor_mut().set_selection(Some(selection));
+    document.editor_mut().set_cursor(clicked);
+    Some(measure_selection(selection))
 }
 
 /// Whether `cursor` is inside `selection` (in the selected track, for a one-track bar
@@ -1430,6 +1494,66 @@ mod tests {
             span(shift_click_selection(None, cursor, spot(3, 1))),
             (0, 3)
         );
+    }
+
+    /// The three shapes a shift-press must grow (B3): nothing selected, a bar selection and
+    /// a beat selection, with the exact ends kept (not just the span).
+    #[test]
+    fn a_shift_press_grows_an_empty_a_bar_and_a_beat_selection() {
+        use gscore_edit::Cursor;
+        use gscore_model::{BeatIndex, MeasureIndex, TrackIndex};
+        let spot = |measure: usize, beat: usize| BeatSpot {
+            measure: MeasureIndex::new(measure),
+            beat: BeatIndex::new(beat),
+        };
+        let mut cursor = Cursor::start(TrackIndex::new(0));
+        cursor.measure = MeasureIndex::new(3);
+        cursor.beat = BeatIndex::new(0);
+
+        // Nothing selected: from the cursor's beat to the beat pressed.
+        let Some(Selection::Beats {
+            anchor,
+            focus,
+            track,
+            staff,
+            voice,
+        }) = shift_click_selection(None, cursor, spot(6, 2))
+        else {
+            panic!("an empty selection becomes a beat selection");
+        };
+        assert_eq!((anchor, focus), (BeatSpot::of(cursor), spot(6, 2)));
+        assert_eq!(
+            (track, staff, voice),
+            (cursor.track, cursor.staff, cursor.voice)
+        );
+
+        // A bar selection grows by whole bars and keeps the far end.
+        let bars = Selection::Measures {
+            anchor: MeasureIndex::new(4),
+            focus: MeasureIndex::new(7),
+            track: None,
+        };
+        let Some(Selection::Measures { anchor, focus, .. }) =
+            shift_click_selection(Some(bars), cursor, spot(2, 1))
+        else {
+            panic!("a bar selection stays whole bars");
+        };
+        assert_eq!((anchor.get(), focus.get()), (7, 2));
+
+        // A beat selection in the cursor's voice grows by beats, far end kept.
+        let beats = Selection::Beats {
+            track: cursor.track,
+            staff: cursor.staff,
+            voice: cursor.voice,
+            anchor: spot(4, 0),
+            focus: spot(9, 3),
+        };
+        let Some(Selection::Beats { anchor, focus, .. }) =
+            shift_click_selection(Some(beats), cursor, spot(1, 1))
+        else {
+            panic!("a beat selection stays beats");
+        };
+        assert_eq!((anchor, focus), (spot(9, 3), spot(1, 1)));
     }
 
     #[test]

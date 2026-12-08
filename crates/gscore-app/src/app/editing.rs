@@ -368,6 +368,54 @@ impl GuitarScoreApp {
                     ctx.request_repaint();
                     return;
                 }
+                // Guitar Pro's design mode (the palette's Design tile toggles it too).
+                ActionId::ToggleDesignMode => {
+                    self.view.design_mode = !self.view.design_mode;
+                    ctx.request_repaint();
+                    return;
+                }
+                // The previous/next track of the song (or of the tracks on screen).
+                ActionId::PreviousTrack => {
+                    self.previous_or_next_track(-1);
+                    ctx.request_repaint();
+                    return;
+                }
+                ActionId::NextTrack => {
+                    self.previous_or_next_track(1);
+                    ctx.request_repaint();
+                    return;
+                }
+                ActionId::NextTab => {
+                    self.step_tab(1);
+                    ctx.request_repaint();
+                    return;
+                }
+                ActionId::PreviousTab => {
+                    self.step_tab(-1);
+                    ctx.request_repaint();
+                    return;
+                }
+                ActionId::PlayFromStart => {
+                    self.play_from_start(ctx);
+                    ctx.request_repaint();
+                    return;
+                }
+                ActionId::AddTrack => {
+                    if let Some(tab) = self.tabs.get(self.active) {
+                        let at = tab.track.saturating_add(1);
+                        self.begin_new_track(at);
+                        ctx.request_repaint();
+                    }
+                    return;
+                }
+                ActionId::SaveAll => {
+                    self.save_all(ctx);
+                    return;
+                }
+                ActionId::CloseAll => {
+                    self.close_all(ctx);
+                    return;
+                }
                 // Windows and files: they work without an open document too.
                 ActionId::ShowHistory => {
                     self.open_history();
@@ -404,7 +452,7 @@ impl GuitarScoreApp {
                 // A browser tab is closed by the browser.
                 ActionId::Quit => {
                     if cfg!(not(target_arch = "wasm32")) {
-                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                        self.request_close(ctx);
                     }
                     return;
                 }
@@ -645,16 +693,74 @@ impl GuitarScoreApp {
     /// Moves the cursor to the track shown above (`step` -1, onto its bottom string) or
     /// below (`step` 1, onto its top string), at the same time in the measure.
     fn cursor_to_neighbour_track(&mut self, step: isize) {
-        let Some(tab) = self.tabs.get_mut(self.active) else {
+        let Some(tab) = self.tabs.get(self.active) else {
             return;
         };
         let Some(next) = tab.score.neighbour(tab.document.song(), tab.track, step) else {
             return;
         };
+        self.show_track(next, step);
+    }
+
+    /// Shows the previous (`step` -1) or next (`step` 1) track: among the tracks on screen
+    /// when several are shown, else in the song's own order (Guitar Pro's Previous/Next
+    /// Track), at the same time in the measure.
+    fn previous_or_next_track(&mut self, step: isize) {
+        let Some(tab) = self.tabs.get(self.active) else {
+            return;
+        };
+        let song = tab.document.song();
+        let next = tab.score.neighbour(song, tab.track, step).or_else(|| {
+            let want = tab.track.checked_add_signed(step)?;
+            (want < song.track_count()).then_some(want)
+        });
+        if let Some(next) = next {
+            self.show_track(next, step);
+        }
+    }
+
+    /// Makes `track` the shown one, moving the cursor onto its top (`step` 1) or bottom
+    /// (`step` -1) string at the same time in the measure.
+    fn show_track(&mut self, track: usize, step: isize) {
+        let Some(tab) = self.tabs.get_mut(self.active) else {
+            return;
+        };
         let from = tab.document.editor().cursor();
-        let to = super::score_view::cursor_in_track(tab.document.song(), from, next, step > 0);
-        tab.track = next;
+        let to = super::score_view::cursor_in_track(tab.document.song(), from, track, step > 0);
+        tab.track = track;
         tab.document.editor_mut().set_cursor(to);
+    }
+
+    /// Shows the next (`step` 1) or previous (`step` -1) tab; the tabs wrap around so the
+    /// key always does something.
+    fn step_tab(&mut self, step: isize) {
+        let count = self.tabs.len();
+        if count < 2 {
+            return;
+        }
+        let next = if step < 0 {
+            self.active.checked_sub(1).unwrap_or(count - 1)
+        } else {
+            (self.active + 1) % count
+        };
+        self.switch_tab(next);
+    }
+
+    /// Plays from the song's first beat, wherever the cursor, a loop or a selection is: the
+    /// transport stops first, then the cursor goes to the start of its track so the score
+    /// follows (Guitar Pro's Play from the Beginning).
+    fn play_from_start(&mut self, ctx: &egui::Context) {
+        if self.playback.state() != PlayState::Stopped {
+            self.stop_playback();
+        }
+        self.perform_action(Action::Plain(ActionId::CursorHome), ctx);
+        let from = self
+            .tabs
+            .get(self.active)
+            .map(|tab| tab.document.editor().cursor().position());
+        if let Some(from) = from {
+            self.play_pause_from(Some(from));
+        }
     }
 
     /// Plays a draft effect without applying it: `commands` run on a copy of the song (no
@@ -1386,6 +1492,12 @@ impl GuitarScoreApp {
     /// Starts playback of the open song at the cursor, or pauses it. Pausing leaves the
     /// cursor on the last played beat.
     pub fn play_pause(&mut self) {
+        self.play_pause_from(None);
+    }
+
+    /// [`Self::play_pause`], but a fresh start is at `forced` when given (Play from the
+    /// Beginning), whatever a loop or selection elsewhere says.
+    fn play_pause_from(&mut self, forced: Option<BeatPosition>) {
         // The score is the master: starting or pausing it re-couples the video, which then
         // follows (or stays still). A video searched on its own is paused here.
         self.recouple_video();
@@ -1415,11 +1527,13 @@ impl GuitarScoreApp {
         // Pausing then playing resumes at the cursor; a fresh start plays from the
         // selection's first note when there is a selection. In Sync mode the audio has
         // its own cursor: a loop or selection must not move where it starts.
-        let started = if self.sync_mode_active() || self.playback.state() == PlayState::Paused {
-            None
-        } else {
-            self.loop_start().or_else(|| self.selection_start())
-        };
+        let started = forced.or_else(|| {
+            if self.sync_mode_active() || self.playback.state() == PlayState::Paused {
+                None
+            } else {
+                self.loop_start().or_else(|| self.selection_start())
+            }
+        });
         let exact = self.exact_play_start(started.is_none());
         let Some(document) = self.tabs.get(self.active).map(|tab| &tab.document) else {
             return;

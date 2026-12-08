@@ -45,6 +45,7 @@ mod lyrics_editor;
 mod master_chain_window;
 mod media;
 pub(crate) use media::Heard;
+pub(crate) use media::MediaState;
 mod media_gp8;
 mod media_marks;
 mod media_recording;
@@ -200,6 +201,10 @@ pub struct GuitarScoreApp {
     /// A window close was deferred: each dirty tab is asked about in turn, then the window
     /// may close.
     closing_window: bool,
+    /// Tabs a "Close Others / to the Right / All" asked to close, one at a time.
+    pending_close: Vec<tab::TabId>,
+    /// Tabs "Save All" still has to save, in order.
+    pending_saves: Vec<tab::TabId>,
     /// The dirty tabs already asked about during this window close (saved, or their
     /// changes discarded). They stay open, so the window closes with every tab still
     /// remembered for the next start.
@@ -232,6 +237,8 @@ pub struct GuitarScoreApp {
     new_song_dialog: Option<new_song::NewSongDialog>,
     /// The Share Link window (a link made, or one to open).
     share_dialog: Option<share_dialog::ShareDialog>,
+    /// The add-sync-marker dialogue, while it is open.
+    sync_marker_dialog: Option<media_strip::SyncMarkerDialog>,
     /// The "paste before or after" dialog, while it is open.
     paste_around: Option<paste::PasteAround>,
     /// The empty workspace's recent songs, search and preview.
@@ -294,6 +301,18 @@ pub struct GuitarScoreApp {
     /// (a knob, a slider) continues the undo step before it only while it is, and a new
     /// press starts a new one.
     pointer_held: bool,
+    /// Set while an action that completes the undo step before it runs (a double click's
+    /// fader reset): a sound change then counts as continuing, even with no pointer down.
+    join_next: bool,
+    /// The undo entry the click before the last press began, when that click changed
+    /// something: a double click's reset completes it (see `GridAction::JoinPrevious`).
+    join_target: Option<u64>,
+    /// The last undo entry when the pointer was last pressed, to tell whether the click
+    /// before it began an entry of its own.
+    press_entry_before: Option<u64>,
+    /// When the pointer was last pressed, so the app knows a press is the second click of
+    /// a double click (as the faders do).
+    press_time: Option<f64>,
     /// The tab and editor revision whose sound state playback was last given, so an
     /// unchanged song is not handed over again every frame.
     sound_synced: Option<(tab::TabId, u64)>,
@@ -487,6 +506,8 @@ impl GuitarScoreApp {
             saving_tab: None,
             next_tab_id: 0,
             closing_window: false,
+            pending_close: Vec::new(),
+            pending_saves: Vec::new(),
             close_handled: Vec::new(),
             #[cfg(target_arch = "wasm32")]
             rescue: web_rescue::Rescue::default(),
@@ -502,6 +523,7 @@ impl GuitarScoreApp {
             score_views: None,
             new_song_dialog: None,
             share_dialog: None,
+            sync_marker_dialog: None,
             paste_around: None,
             recent: recent::RecentFiles::default(),
             pending_opens: VecDeque::new(),
@@ -528,6 +550,10 @@ impl GuitarScoreApp {
             panel_sizes,
             last_window,
             pointer_held: false,
+            join_next: false,
+            join_target: None,
+            press_entry_before: None,
+            press_time: None,
             sound_synced: None,
             recording: media_recording::RecordingLink::default(),
             #[cfg(target_arch = "wasm32")]
@@ -1037,9 +1063,29 @@ impl GuitarScoreApp {
         if let Err(error) = self.settings_store.flush() {
             eprintln!("guitarscore: the settings were not saved: {error}");
         }
-        // A normal exit (unsaved changes were asked about): the recovery folders go.
-        for tab in self.tabs.drain(..) {
-            tab.document.close(true);
+        // Only a normal exit, where every tab was asked about and the user chose Save or
+        // Discard (`close_window` set `may_close`), deletes the recovery folders. An exit
+        // that never got that far (the window was destroyed by the system, a signal, a
+        // window backend's close was missed) keeps them, so the next start offers the
+        // unsaved work instead of silently losing it.
+        if !self.may_close && self.tabs.iter().any(|tab| tab.document.is_dirty()) {
+            log::warn!(
+                target: "gscore_app::recovery",
+                "exiting without the close questions; keeping {} recovery folder(s)",
+                self.tabs.iter().filter(|tab| tab.document.is_dirty()).count()
+            );
+        }
+        for mut tab in self.tabs.drain(..) {
+            if self.may_close {
+                tab.document.close(true);
+            } else {
+                // Write what the last frame did not record yet, then drop the document,
+                // which keeps its journal folder for the next start.
+                if tab.document.is_dirty() {
+                    tab.document.snapshot();
+                }
+                drop(tab);
+            }
         }
     }
 
@@ -1080,6 +1126,13 @@ impl GuitarScoreApp {
             // fitting height makes egui take the new default. The mixer view has its own,
             // taller default and its own remembered height.
             let tracks = self.document().map_or(1, |d| d.song().track_count());
+            let media_rows = self
+                .document()
+                .and_then(|d| MediaState::of_song(d.song()))
+                .as_ref()
+                .map_or(0, |media| grid::media_row_count(Some(media)));
+            let rows_total = tracks.saturating_add(media_rows);
+            let fit_rows = tracks.min(grid::OPEN_ROWS).saturating_add(media_rows);
             let mixer = self.view.grid_mixer;
             let (fit, min, max, chosen, id) = if mixer {
                 let chosen = self.panel_sizes.mixer;
@@ -1095,21 +1148,40 @@ impl GuitarScoreApp {
                     id,
                 )
             } else {
-                let fit = grid::opening_height(tracks);
+                let fit = grid::opening_height(tracks, media_rows);
                 let chosen =
                     chosen_grid_height(self.panel_sizes.grid, self.panel_sizes.grid_tracks, tracks);
                 let id = match chosen {
                     Some(_) => "track_grid_chosen".to_owned(),
-                    None => format!("track_grid_fit_{}", tracks.min(grid::OPEN_ROWS)),
+                    None => format!("track_grid_fit_{fit_rows}"),
                 };
                 (
                     fit,
                     grid::height_for(0),
-                    grid::height_for(tracks),
+                    grid::height_for(rows_total),
                     chosen,
                     id,
                 )
             };
+            // A double-click on the border puts the grid back to its first height.
+            let fit_id = if mixer {
+                "mixer_fit".to_owned()
+            } else {
+                format!("track_grid_fit_{fit_rows}")
+            };
+            let reset = panel_border_double_clicked(ui, &id);
+            if reset {
+                forget_panel(ui, &id);
+                forget_panel(ui, &fit_id);
+                if mixer {
+                    self.panel_sizes.mixer = None;
+                } else {
+                    self.panel_sizes.grid = None;
+                    self.panel_sizes.grid_tracks = None;
+                }
+                self.save_settings();
+                ui.ctx().request_repaint();
+            }
             let panel = egui::Panel::bottom(id)
                 .resizable(true)
                 .min_size(min)
@@ -1157,8 +1229,12 @@ impl GuitarScoreApp {
                         let response = ui.interact(
                             handle,
                             ui.scope_id().with("video_dock_split"),
-                            egui::Sense::drag(),
+                            egui::Sense::click_and_drag(),
                         );
+                        // A double-click puts the pane back to its first width.
+                        if response.double_clicked() {
+                            self.video.dock_width = None;
+                        }
                         response.widget_info(|| {
                             egui::WidgetInfo::labeled(
                                 egui::Role::Splitter,
@@ -1172,8 +1248,11 @@ impl GuitarScoreApp {
                         }
                         // Always a border, so the split can be found; brighter while it
                         // is hovered or dragged.
-                        let stroke = if active {
-                            egui::Stroke::new(2.0, ui.visuals().selection.bg_fill)
+                        // The same lines as the panels' own borders.
+                        let stroke = if response.dragged() {
+                            ui.style().visuals.widgets.active.fg_stroke
+                        } else if active {
+                            ui.style().visuals.widgets.hovered.fg_stroke
                         } else {
                             ui.style().visuals.widgets.noninteractive.bg_stroke
                         };
@@ -1187,8 +1266,9 @@ impl GuitarScoreApp {
                     }
                 });
             let height = panel.response.rect.height();
-            // A height other than the fitting one means the user dragged the edge.
-            if chosen.is_some() || (height - fit).abs() > 1.0 {
+            // A height other than the fitting one means the user dragged the edge (not on
+            // the frame a double-click reset it: the panel still had its old height).
+            if !reset && (chosen.is_some() || (height - fit).abs() > 1.0) {
                 if mixer {
                     self.panel_sizes.mixer = Some(height);
                 } else {
@@ -1241,6 +1321,11 @@ impl GuitarScoreApp {
             // width (or a broken one) must not cover the window and put the edge out of
             // reach. The remembered width is where the panel starts; the room left is how
             // far it may be dragged, so shrinking it does not narrow what it can grow to.
+            if panel_border_double_clicked(ui, "track_panel") {
+                forget_panel(ui, "track_panel");
+                self.panel_sizes.track_panel = None;
+                self.save_settings();
+            }
             let room = (ui.available_width() - 500.0).max(200.0);
             let width = panel_width(self.panel_sizes.track_panel, 280.0, room);
             let panel = egui::Panel::right("track_panel")
@@ -1255,6 +1340,11 @@ impl GuitarScoreApp {
             self.panel_sizes.track_panel = Some(panel.response.rect.width());
         }
         if self.view.show_edit_panel && self.document().is_some() {
+            if panel_border_double_clicked(ui, "edit_palette") {
+                forget_panel(ui, "edit_palette");
+                self.panel_sizes.edit_panel = None;
+                self.save_settings();
+            }
             let room = (ui.available_width() - 300.0).max(200.0);
             let width = panel_width(self.panel_sizes.edit_panel, 250.0, room);
             let panel = egui::Panel::left("edit_palette")
@@ -1445,6 +1535,14 @@ impl GuitarScoreApp {
             Ok(false) => {}
             Err(error) => self.notice = Some(error),
         }
+        // A Play pressed while the SoundFont loaded starts once it is ready.
+        if let Some(tab) = self.tabs.get(self.active) {
+            match self.playback.poll_pending_play(tab.document.song()) {
+                Ok(true) => ctx.request_repaint_after(std::time::Duration::from_millis(50)),
+                Ok(false) => {}
+                Err(error) => self.notice = Some(error),
+            }
+        }
         // An entered note stops after a moment.
         if let Some(left) = self.playback.poll_audition() {
             ctx.request_repaint_after(left);
@@ -1507,6 +1605,7 @@ impl GuitarScoreApp {
         self.show_updates(&ctx);
         self.show_video_link_dialog(&ctx);
         self.show_share_dialog(&ctx);
+        self.show_sync_marker_dialog(&ctx);
         self.show_video(&ctx);
         // What was said this frame shows now, over the windows.
         self.collect_notice();
@@ -1597,6 +1696,26 @@ fn dialog_lock_sheet(ctx: &egui::Context) {
                 ui.label(DIALOG_LOCK_NOTE);
             });
         });
+}
+
+/// The id egui gives the panel `salt` shown in `ui`.
+fn panel_id(ui: &egui::Ui, salt: &str) -> egui::Id {
+    ui.scope_id().with_salt(egui::IdSalt::new(salt))
+}
+
+/// Whether the resize border of the panel `salt` (shown in `ui`) was double-clicked in the
+/// last frame: the panel goes back to its first size.
+fn panel_border_double_clicked(ui: &egui::Ui, salt: &str) -> bool {
+    ui.ctx()
+        .read_response(panel_id(ui, salt).with("__resize"))
+        .is_some_and(|response| response.double_clicked())
+}
+
+/// Forgets the size egui keeps for the panel `salt`, so its default size counts again.
+fn forget_panel(ui: &egui::Ui, salt: &str) {
+    let id = panel_id(ui, salt);
+    ui.ctx()
+        .data_mut(|data| data.remove::<egui::containers::panel::PanelState>(id));
 }
 
 #[cfg(test)]
@@ -1851,5 +1970,10 @@ mod tests {
         // A height without a count is an old setting: do not trust it.
         assert_eq!(chosen_grid_height(Some(420.0), None, 1), None);
         assert_eq!(chosen_grid_height(None, Some(6), 6), None);
+        // The Audio and Video rows add to the fitting height (and the draggable maximum)
+        // but do not change which track count a dragged height belongs to.
+        assert_eq!(grid::opening_height(1, 2), grid::height_for(3));
+        assert_eq!(grid::opening_height(8, 2), grid::height_for(10));
+        assert_eq!(chosen_grid_height(Some(420.0), Some(1), 1), Some(420.0));
     }
 }

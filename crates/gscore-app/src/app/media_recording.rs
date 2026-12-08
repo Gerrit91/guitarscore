@@ -7,7 +7,7 @@
 //! is dropped. A recording that cannot be read is reported once and the song plays without
 //! it: editing and the score's own playback are never held up by it.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -17,8 +17,16 @@ use gscore_edit::Command;
 use super::GuitarScoreApp;
 use super::alert::{AlertIcon, Answer, Reply, alert};
 use super::files::Dialog;
-use super::media::{Heard, MediaSource, MediaState};
+use super::media::{Heard, MediaSource, MediaState, PathBase, relative_between};
 use super::tab::TabId;
+
+/// Why an automatic sync runs: right after linking a recording (it then says it did it), or
+/// because the user pressed Sync Automatically (the strip shows its result, no notice).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum SyncOrigin {
+    Automatic,
+    Manual,
+}
 
 /// What playback was given of the open song's recording.
 #[derive(Debug, Default)]
@@ -30,8 +38,9 @@ pub(super) struct RecordingLink {
     loaded: Option<Arc<Recording>>,
     /// The running decode's cancel switch.
     decoding: Option<Arc<AtomicBool>>,
-    /// The running automatic sync's cancel switch.
+    /// The running automatic sync's cancel switch, and why it runs.
     pub(super) syncing: Option<Arc<AtomicBool>>,
+    sync_origin: Option<SyncOrigin>,
     /// Why the wanted file could not be read (shown in the sync strip).
     pub(super) error: Option<String>,
     /// The linked local file was not on disk when the song was last looked at (the song
@@ -39,6 +48,51 @@ pub(super) struct RecordingLink {
     pub(super) missing: bool,
     /// The sync strip's own state.
     pub(super) view: super::media_strip::StripView,
+}
+
+/// The folder a song's file lives in, when its path names one (an unsaved song has none).
+fn song_folder(path: &Path) -> Option<PathBuf> {
+    path.parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .map(Path::to_path_buf)
+}
+
+/// The local recording to read, and whether its file is missing: the song-relative path
+/// when it is there (the song and the audio moved together), else the absolute fallback.
+#[cfg(not(target_arch = "wasm32"))]
+fn local_wanted(media: Option<&MediaState>, song_dir: Option<&Path>) -> (Option<PathBuf>, bool) {
+    let Some((relative, absolute)) = media.and_then(|media| media.local_paths(song_dir)) else {
+        return (None, false);
+    };
+    if let Some(path) = relative {
+        if path.is_file() {
+            return (Some(path), false);
+        }
+        if let Some(absolute) = absolute.filter(|path| path.is_file()) {
+            return (Some(absolute), false);
+        }
+        return (Some(path), true);
+    }
+    match absolute {
+        Some(path) => {
+            let missing = !path.is_file();
+            (Some(path), missing)
+        }
+        None => (None, false),
+    }
+}
+
+/// The browser's recording is kept in the page's storage under its linked path, which is
+/// never a file on disk.
+#[cfg(target_arch = "wasm32")]
+fn local_wanted(media: Option<&MediaState>, _song_dir: Option<&Path>) -> (Option<PathBuf>, bool) {
+    let path = media
+        .and_then(|media| media.source.as_ref())
+        .and_then(|source| match source {
+            MediaSource::Local { path, .. } if !path.is_empty() => Some(PathBuf::from(path)),
+            _ => None,
+        });
+    (path, false)
 }
 
 impl GuitarScoreApp {
@@ -59,14 +113,37 @@ impl GuitarScoreApp {
             return;
         };
         let mut state = MediaState::of_song(tab.document.song()).unwrap_or_default();
+        let replacing = state.source.is_some();
         let name = path
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default();
-        state.source = Some(MediaSource::Local {
-            path: path.to_string_lossy().into_owned(),
-            name,
-        });
+        // A recording beside the song (or in a folder beside its own) is stored relative to
+        // it, so the two move together; its absolute path stays as the fallback. One
+        // elsewhere is stored absolutely, where it is.
+        let relative = song_folder(tab.document.path())
+            .as_deref()
+            .and_then(|folder| relative_between(folder, &path));
+        let (stored, base) = match relative {
+            Some(relative) => (relative, PathBase::Song),
+            None => (path.to_string_lossy().into_owned(), PathBase::Absolute),
+        };
+        state.source_base = base;
+        state.source_absolute = if base == PathBase::Song {
+            path.to_string_lossy().into_owned()
+        } else {
+            String::new()
+        };
+        state.source = Some(MediaSource::Local { path: stored, name });
+        // A newly linked recording is what the user wants to hear: only it, as its Audio
+        // row solo would. Replacing a recording's file leaves the rows as they were.
+        if !replacing {
+            state.recording.muted = false;
+            state.recording.soloed = true;
+            state.video_level.muted = true;
+            state.song_muted = false;
+            state.song_soloed = false;
+        }
         state.enabled = true;
         self.apply_command(
             Command::SetSongMedia {
@@ -131,13 +208,15 @@ impl GuitarScoreApp {
             return;
         }
         state.source = None;
+        state.source_base = PathBase::Absolute;
+        state.source_absolute.clear();
         state.points.clear();
         if self.recording.view.sync_mode == Some(tab.id) {
             self.recording.view.sync_mode = None;
             self.recording.view.sync_start_micros = None;
             self.recording.synced = None;
         }
-        let keep = state.video.is_some();
+        let keep = state.has_video();
         self.apply_command(
             Command::SetSongMedia {
                 state: keep.then(|| state.to_json()),
@@ -162,10 +241,11 @@ impl GuitarScoreApp {
         let Some(mut state) = MediaState::of_song(tab.document.song()) else {
             return;
         };
-        if state.video.is_none() {
+        if !state.has_video() {
             return;
         }
-        state.video = None;
+        state.videos.clear();
+        state.active_video = 0;
         let keep = state.source.is_some() || !state.points.is_empty();
         self.apply_command(
             Command::SetSongMedia {
@@ -197,12 +277,17 @@ impl GuitarScoreApp {
         // linked file is never copied into the song: one that is not there (the song on
         // another computer) is reported, and the strip offers to find it.
         let song = self.tabs.get(self.active).map(|tab| tab.document.song());
-        let from_song = state
+        let folder = self
+            .tabs
+            .get(self.active)
+            .and_then(|tab| song_folder(tab.document.path()));
+        // The source is read even while the audio is off, so the waveform stays drawn (dimmed)
+        // and turning it on needs no second decode.
+        let from_song = media
             .as_ref()
             .is_some_and(|state| matches!(state.source, Some(MediaSource::Embedded { .. })));
-        let wanted = state.as_ref().and_then(|state| match &state.source {
-            _ if from_song => {
-                let tab = self.tabs.get(self.active)?;
+        let (wanted, missing) = if from_song {
+            let key = self.tabs.get(self.active).map(|tab| {
                 let name = tab
                     .document
                     .song()
@@ -210,14 +295,12 @@ impl GuitarScoreApp {
                     .and_then(|audio| audio.asset_path)
                     .unwrap_or("backing track")
                     .to_owned();
-                Some(PathBuf::from(format!(
-                    "{}#{name}",
-                    tab.document.path().display()
-                )))
-            }
-            Some(MediaSource::Local { path, .. }) if !path.is_empty() => Some(PathBuf::from(path)),
-            _ => None,
-        });
+                PathBuf::from(format!("{}#{name}", tab.document.path().display()))
+            });
+            (key, false)
+        } else {
+            local_wanted(media.as_ref(), folder.as_deref())
+        };
         let embedded = song.filter(|_| from_song).and_then(|song| {
             let audio = song.embedded_audio()?;
             let extension = audio
@@ -226,38 +309,29 @@ impl GuitarScoreApp {
                 .map(|(_, extension)| extension.to_owned());
             Some((audio.bytes.to_vec(), extension))
         });
-        let gain = state
-            .as_ref()
-            .map_or(1.0, |state| if state.muted { 0.0 } else { state.volume });
+        let gain = state.as_ref().map_or(1.0, |state| state.recording.volume);
         self.playback.set_media_gain(gain);
-        // One source is heard at a time. A video that this build cannot play falls back to
-        // the recording (or the song), so a song with a kept video link is never silent.
-        let mut heard = state.as_ref().map_or(Heard::Song, MediaState::heard);
-        if matches!(heard, Heard::Video | Heard::VideoSong) && !self.video.available() {
-            let with_song = heard == Heard::VideoSong;
-            let has_recording = state.as_ref().is_some_and(|state| state.source.is_some());
-            heard = match (has_recording, with_song) {
-                (true, true) => Heard::Both,
-                (true, false) => Heard::Recording,
-                (false, _) => Heard::Song,
-            };
+        // What is heard, with the media rows' levels already applied. A video that this
+        // build cannot play falls back to the recording (or the song), so a song with a
+        // kept video link is never silent.
+        let mut heard = state.as_ref().map_or(Heard::song(), MediaState::heard);
+        if heard.video && !self.video.available() {
+            heard.video = false;
+            if !heard.recording && !heard.song {
+                if state.as_ref().is_some_and(|state| state.source.is_some()) {
+                    heard.recording = true;
+                } else {
+                    heard.song = true;
+                }
+            }
         }
         // The alternative sync mode always listens to the recording; the score is silent.
         if sync_mode && state.as_ref().is_some_and(|state| state.source.is_some()) {
-            heard = Heard::Recording;
+            heard = Heard::recording();
         }
         self.playback.set_heard(heard);
         // Checked once per revision, not per frame: the strip names the path until the
         // file is found again (Find the File… links it and starts a decode).
-        #[cfg(not(target_arch = "wasm32"))]
-        let missing = media.as_ref().is_some_and(|state| match &state.source {
-            Some(MediaSource::Local { path, .. }) if !path.is_empty() => {
-                !std::path::Path::new(path).exists()
-            }
-            _ => false,
-        });
-        #[cfg(target_arch = "wasm32")]
-        let missing = false;
         self.recording.missing = missing;
         if wanted == self.recording.path {
             return;
@@ -320,7 +394,7 @@ impl GuitarScoreApp {
                     .and_then(|tab| MediaState::of_song(tab.document.song()))
                     .is_some_and(|state| state.points.is_empty());
                 if unsynced {
-                    self.sync_automatically(ctx);
+                    self.sync_automatically(ctx, SyncOrigin::Automatic);
                 }
             }
             Err(error) => {
@@ -331,8 +405,9 @@ impl GuitarScoreApp {
     }
 
     /// Finds where the open song's bars lie in its recording, in the background (the
-    /// result is one undo step).
-    pub(super) fn sync_automatically(&mut self, ctx: &egui::Context) {
+    /// result is one undo step). Only a sync right after linking the recording says it
+    /// did it; a manual one shows its result on the strip.
+    pub(super) fn sync_automatically(&mut self, ctx: &egui::Context, origin: SyncOrigin) {
         let (Some(recording), Some(path)) =
             (self.recording.loaded.clone(), self.recording.path.clone())
         else {
@@ -346,6 +421,7 @@ impl GuitarScoreApp {
         }
         let cancel = Arc::new(AtomicBool::new(false));
         self.recording.syncing = Some(Arc::clone(&cancel));
+        self.recording.sync_origin = Some(origin);
         let song = tab.document.song().clone();
         // The bars placed by hand (on their first beat) guide the search and stay.
         let state = MediaState::of_song(&song);
@@ -373,6 +449,7 @@ impl GuitarScoreApp {
             ctx,
         ) {
             self.recording.syncing = None;
+            self.recording.sync_origin = None;
             self.notice = Some(error);
         }
     }
@@ -393,6 +470,7 @@ impl GuitarScoreApp {
             return;
         }
         self.recording.syncing = None;
+        let origin = self.recording.sync_origin.take();
         let points = match result {
             Ok(points) => points,
             Err(error) => {
@@ -409,6 +487,9 @@ impl GuitarScoreApp {
         };
         let count = points.len();
         let kept = points.iter().filter(|point| !point.3).count();
+        // Told only the first time (a recording just linked): syncing again while the
+        // markers are being corrected shows its result on the strip.
+        let first = state.points.is_empty();
         state.points = points
             .into_iter()
             .map(
@@ -427,6 +508,9 @@ impl GuitarScoreApp {
             },
             false,
         );
+        if origin != Some(SyncOrigin::Automatic) || !first {
+            return;
+        }
         self.inform(if kept == 0 {
             format!(
                 "The song follows the recording: {count} bars placed. Drag a marker to \
@@ -446,7 +530,7 @@ impl GuitarScoreApp {
     }
 }
 
-fn file_name(path: &std::path::Path) -> String {
+fn file_name(path: &Path) -> String {
     path.file_name().map_or_else(
         || path.display().to_string(),
         |name| name.to_string_lossy().into_owned(),
@@ -484,6 +568,92 @@ mod tests {
     }
 
     #[test]
+    fn a_recording_linked_beside_the_song_is_stored_relative_to_it() {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "gscore-relative-link-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let audio_dir = dir.join("Audio");
+        std::fs::create_dir_all(&audio_dir).expect("a folder");
+        let audio = audio_dir.join("take.wav");
+        std::fs::write(&audio, wav()).expect("written");
+        let ctx = egui::Context::default();
+        let mut app = GuitarScoreApp::with_settings(
+            &ctx,
+            None,
+            Keymap::default(),
+            None,
+            Settings::default(),
+            None,
+        );
+        let song =
+            gscore_model::testing::song(&[gscore_model::testing::GUITAR_6], 2).expect("a song");
+        app.push_tab(Document::new(
+            dir.join("song.gp"),
+            song,
+            gscore_session::FileFormat::Gp,
+        ));
+        app.use_picked_recording(audio.clone());
+        let state = MediaState::of_song(app.document().expect("a document").song())
+            .expect("the recording is linked");
+        assert_eq!(state.source_base, PathBase::Song);
+        assert_eq!(state.source_absolute, audio.to_string_lossy());
+        let Some(MediaSource::Local { path, .. }) = state.source else {
+            panic!("a local recording");
+        };
+        assert_eq!(path, "Audio/take.wav");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_manual_sync_does_not_inform_but_the_first_automatic_one_does() {
+        let (_ctx, mut app) = app();
+        let path = PathBuf::from("/x/take.wav");
+        let linked = MediaState {
+            source: Some(MediaSource::Local {
+                path: "/x/take.wav".to_owned(),
+                name: "take.wav".to_owned(),
+            }),
+            ..MediaState::default()
+        };
+        app.apply_command(
+            Command::SetSongMedia {
+                state: Some(linked.to_json()),
+            },
+            false,
+        );
+        app.recording.path = Some(path.clone());
+        let count = |app: &GuitarScoreApp| app.inbox.messages().count();
+        // The first sync, right after linking: it says what it did.
+        app.recording.sync_origin = Some(SyncOrigin::Automatic);
+        let before = count(&app);
+        app.auto_synced(path.clone(), Ok(vec![(0, 0, 1_000_000, true)]));
+        assert_eq!(count(&app), before + 1, "the first sync informs");
+        // Syncing again by hand: the strip shows the result, no notice.
+        app.recording.sync_origin = Some(SyncOrigin::Manual);
+        let before = count(&app);
+        app.auto_synced(path, Ok(vec![(0, 0, 1_100_000, true)]));
+        assert_eq!(count(&app), before, "a manual sync stays quiet");
+    }
+
+    #[test]
+    fn a_failed_sync_informs_whatever_started_it() {
+        let (_ctx, mut app) = app();
+        let path = PathBuf::from("/x/take.wav");
+        app.recording.path = Some(path.clone());
+        app.recording.sync_origin = Some(SyncOrigin::Manual);
+        app.auto_synced(path, Err("nothing matched".to_owned()));
+        assert!(
+            app.notice()
+                .is_some_and(|notice| notice.contains("nothing matched")),
+            "{:?}",
+            app.notice()
+        );
+    }
+
+    #[test]
     fn unlinking_audio_asks_first_and_keeps_the_video() {
         use super::super::media::{MediaPoint, VideoLink};
 
@@ -493,10 +663,12 @@ mod tests {
                 path: "/x/take.wav".to_owned(),
                 name: "take.wav".to_owned(),
             }),
-            video: Some(VideoLink {
+            videos: vec![VideoLink {
                 video: "aB3_dE5-gH7".to_owned(),
+                title: String::new(),
                 offset_micros: 0,
-            }),
+            }],
+            active_video: 0,
             points: vec![MediaPoint {
                 measure: 0,
                 beat: 0,
@@ -524,7 +696,7 @@ mod tests {
             .expect("the video keeps the media state");
         assert!(state.source.is_none());
         assert!(state.points.is_empty());
-        assert!(state.video.is_some());
+        assert!(state.has_video());
     }
 
     /// A short mono 16-bit WAV file.

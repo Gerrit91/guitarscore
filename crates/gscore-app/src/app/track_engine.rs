@@ -21,6 +21,10 @@ use crate::chain_settings::{BlockChoice, ChainSetting, DrumPart, Tone};
 use crate::playback::{Heard, MidiOutRoute, TrackDrumPart};
 use crate::settings::{ChainPreset, CompressorBus, ReverbBus};
 
+/// Egui's double-click window: two presses by then are one double click (the faders use
+/// the same window).
+const DOUBLE_CLICK_SECONDS: f64 = 0.3;
+
 /// The first Plugin block of `chain`, if any: its place and the plugin's name.
 pub(super) fn first_plugin_block(chain: &ChainSetting) -> Option<(usize, String)> {
     chain.blocks.iter().enumerate().find_map(|(place, block)| {
@@ -192,10 +196,31 @@ impl GuitarScoreApp {
     /// knobs and sliders do not mark their drags themselves). Called once per frame,
     /// before the windows run.
     pub(super) fn track_pointer(&mut self, ctx: &egui::Context) {
-        let (pressed, held) =
-            ctx.input(|input| (input.pointer.any_pressed(), input.pointer.primary_down()));
-        if pressed && let Some(tab) = self.tabs.get_mut(self.active) {
-            tab.document.editor_mut().break_merge();
+        let (pressed, held, now) = ctx.input(|input| {
+            (
+                input.pointer.any_pressed(),
+                input.pointer.primary_down(),
+                input.time,
+            )
+        });
+        if pressed {
+            let last = self
+                .tabs
+                .get(self.active)
+                .and_then(|tab| tab.document.editor().last_undo_id());
+            // A double click's reset completes the entry its first click began, but only
+            // when this press is that double click's second and the first changed something.
+            let double = self
+                .press_time
+                .is_some_and(|at| now - at <= DOUBLE_CLICK_SECONDS);
+            self.join_target = (double && last != self.press_entry_before)
+                .then_some(last)
+                .flatten();
+            self.press_entry_before = last;
+            self.press_time = Some(now);
+            if let Some(tab) = self.tabs.get_mut(self.active) {
+                tab.document.editor_mut().break_merge();
+            }
         }
         self.pointer_held = held;
     }
@@ -203,8 +228,9 @@ impl GuitarScoreApp {
     /// Whether a sound change asked to `merge` may continue the undo step before it: only
     /// within one drag, never across two drags or a typed value; and a plugin's settings
     /// report that follows its last one (see [`Self::take_plugin_states`]).
-    fn sound_merge(&self, merge: bool) -> bool {
-        (merge && self.pointer_held) || self.plugin_state_merge
+    fn sound_merge(&mut self, merge: bool) -> bool {
+        let join = std::mem::take(&mut self.join_next);
+        join || (merge && self.pointer_held) || self.plugin_state_merge
     }
 
     /// The sound state of `track` of the open document (`None` without one).
@@ -738,28 +764,31 @@ impl GuitarScoreApp {
     }
 
     /// Hands the open song's media sync points to playback (none when it links no media or
-    /// the link is off); a change retimes the sequence in place. The browser has no media
-    /// playback yet, so it has no sync points to hand over.
+    /// the link is off); a change retimes the sequence in place. The browser needs them as
+    /// much as the desktop: without them the score plays at its written tempo and drifts
+    /// from a video synced to it.
     pub(super) fn sync_song_media(&mut self) {
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            let Some(tab) = self.tabs.get(self.active) else {
-                return;
-            };
-            let song = tab.document.song();
-            let state = super::media::MediaState::of_song(song);
-            let points = state
-                .as_ref()
-                .map(super::media::MediaState::sync_points)
-                .unwrap_or_default();
-            let lead = state
-                .as_ref()
-                .filter(|state| state.enabled)
-                .map_or(0, super::media::MediaState::lead);
-            self.playback.set_recording_lead(lead);
-            if let Err(error) = self.playback.set_media_points(song, points) {
-                self.notice = Some(error);
-            }
+        let Some(tab) = self.tabs.get(self.active) else {
+            return;
+        };
+        let song = tab.document.song();
+        let state = super::media::MediaState::of_song(song);
+        let points = state
+            .as_ref()
+            .map(super::media::MediaState::sync_points)
+            .unwrap_or_default();
+        let lead = state
+            .as_ref()
+            .filter(|state| state.enabled)
+            .map_or(0, super::media::MediaState::lead);
+        self.playback.set_recording_lead(lead);
+        if let Err(error) = self.playback.set_media_points(song, points) {
+            self.notice = Some(error);
+        }
+        // The Master row's mute leaves the score out of the sequence itself, so it silences
+        // MIDI output too; a change rebuilds at the same position.
+        if let Err(error) = self.playback.score_mute_changed(song) {
+            self.notice = Some(error);
         }
     }
 

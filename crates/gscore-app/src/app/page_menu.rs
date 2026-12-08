@@ -20,6 +20,9 @@ pub(super) enum MenuChoice {
     /// A track or bar command, or a track window, like the track grid's menu (boxed: a
     /// grid action can carry a whole block).
     Grid(Box<GridAction>),
+    /// The section editor on a bar: `fresh` starts a new section (no title or colour taken
+    /// from the bar), otherwise it edits the one already there.
+    Section { measure: MeasureIndex, fresh: bool },
 }
 
 /// One of the menus.
@@ -159,6 +162,7 @@ impl GuitarScoreApp {
                     self.perform_action(gscore_edit::Action::Plain(action), ctx);
                 }
                 MenuChoice::Grid(action) => self.apply_grid_action(*action),
+                MenuChoice::Section { measure, fresh } => self.open_section_dialog(measure, fresh),
             }
         }
     }
@@ -237,6 +241,26 @@ impl Menu<'_> {
     fn grid(&mut self, ui: &mut egui::Ui, label: &str, enabled: bool, action: GridAction) {
         if ui.add_enabled(enabled, egui::Button::new(label)).clicked() {
             self.choices.push(MenuChoice::Grid(Box::new(action)));
+            ui.close();
+        }
+    }
+
+    /// An entry that opens the section editor on `measure` (`fresh`: a new section), with
+    /// the key that does the same on the cursor's bar.
+    fn section(
+        &mut self,
+        ui: &mut egui::Ui,
+        label: &str,
+        enabled: bool,
+        measure: MeasureIndex,
+        fresh: bool,
+    ) {
+        let key = super::toolbar::menu_shortcut(self.keymap, ActionId::EditSection);
+        if ui
+            .add_enabled(enabled, egui::Button::new(label).shortcut_text(key))
+            .clicked()
+        {
+            self.choices.push(MenuChoice::Section { measure, fresh });
             ui.close();
         }
     }
@@ -335,6 +359,35 @@ impl Menu<'_> {
                 },
             );
         }
+        ui.separator();
+        // The section marker of the bar: its title and colour are edited in the staff
+        // dialog, so a new or edited one is one undo step, as from the palette.
+        let measure = MeasureIndex::new(target.measure);
+        let bar_exists = target.measure < target.measures;
+        let has_section = target.snapshot.section.is_some();
+        self.section(
+            ui,
+            "New section…",
+            bar_exists && !has_section,
+            measure,
+            true,
+        );
+        self.section(
+            ui,
+            "Edit section…",
+            bar_exists && has_section,
+            measure,
+            false,
+        );
+        self.grid(
+            ui,
+            "Remove section",
+            bar_exists && has_section,
+            GridAction::Command {
+                command: Command::ClearSection { measure },
+                merge: false,
+            },
+        );
         ui.separator();
         self.grid(
             ui,

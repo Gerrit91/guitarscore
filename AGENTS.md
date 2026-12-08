@@ -149,6 +149,7 @@ Dependency restrictions enforced by the layers check: only `gscore-app` and `gsc
    - Dead keys and IME composition must never be interpreted as commands; in note-entry mode ignore composition events.
    - Do not bind keys with AltGr, and avoid browser-reserved combinations (new tab, close tab, and similar) in case a web build happens.
    - The keymap loader reports conflicts and unknown command ids as errors shown to the user, never as panics, and falls back to the default keymap.
+   - **Never write a shortcut as text.** Every place that shows a key — menus, tab and empty-strip menus, toolbar and palette tooltips, dialogs, the empty workspace, in-app help — looks it up from the keymap when it is drawn (in `gscore-app`: `toolbar::menu_shortcut` for the one key a menu shows, `toolbar::key_hint` for a tooltip), so a user's override shows at once. A menu entry for an action goes through `action_button`, never a plain button. The only fixed chord text is what the app reads itself and the keymap cannot own (the interface zoom, `Ctrl+Shift` with `+`, `-` and `0`), and the code says so in a comment. A test rebinds an action and reads its menu again (`menus_show_every_key_from_the_keymap_and_follow_a_rebind`); `docs/usage.md` lists the defaults and is documentation, not the app.
 8. **Playback behind a trait.** `gscore-play` defines the `Player` trait (load a sequence, play, pause, seek, stop, tempo scale, live events, replace); `gscore-audio` implements it for a MIDI port, the native synthesizer and the browser's worklet. See section 8.
 9. **Audio thread rules** (internal synth). The audio callback must not allocate, wait on locks, do I/O, or panic. Send events through a bounded lock-free queue or channel.
 10. **MIDI channel allocation.** `ChannelAllocator` in `gscore-play`, not in the model. Default: one channel per track; the first drum track on channel 10 (index 9, General MIDI), further drum tracks on channels of their own, played as drums by the built-in synthesizer (our RustySynth fork) so each has its own mixer strip, and moved to channel 10 for MIDI output and MIDI files (`Sequence::general_midi`). Notes needing independent pitch bend or slide borrow a free channel temporarily (copy program, volume, pan; reset bend afterward; release). If channels run out, degrade gracefully instead of failing. Verify the internal synth's channel support (expected 16) before designing around more.
@@ -199,7 +200,9 @@ branch is merged. `cargo xtask ci` warns when `target/` passes 40 GB.
 
 Also, when relevant:
 - commands added or changed: `cargo test -p gscore-edit --test panic_hunt` (part of the
-  workspace tests, worth running on its own while working)
+  workspace tests, worth running on its own while working), and every menu, tooltip or button
+  that offers the command shows its key from the keymap, never as typed text (AGENTS.md
+  section 5, decision 7)
 - importers, exporters, `gscore-gp`, or `gscore-model` touched: check the maintainer's files in
   `corpus/` by hand (`gscore-cli info`, `render`, `midi`), and run `cargo xtask corpus`:
   it saves every GP7 file in `testdata/` and `corpus/` again and fails if a save loses

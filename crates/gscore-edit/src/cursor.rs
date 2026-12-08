@@ -268,6 +268,39 @@ impl Cursor {
         true
     }
 
+    /// To the first bar of the next (`forward`) or previous section. Backwards from inside a
+    /// section, to its own first bar first; forwards, to the next section's first bar.
+    /// Returns whether it moved.
+    pub fn to_section(&mut self, song: &Song, forward: bool) -> bool {
+        let current = self.measure.get();
+        let count = song.measure_count();
+        let start = if forward {
+            (current.saturating_add(1)..count).find(|&measure| is_section(song, measure))
+        } else {
+            // The current section's own start unless the cursor already is on it.
+            let here = self.beat.get() == 0 && is_section(song, current);
+            let candidates = if here {
+                current
+            } else {
+                current.saturating_add(1)
+            };
+            (0..candidates)
+                .rev()
+                .find(|&measure| is_section(song, measure))
+        };
+        let Some(start) = start else {
+            return false;
+        };
+        let measure = MeasureIndex::new(start);
+        let beats = self.beats_in(song, measure);
+        let first = (0..beats)
+            .find(|&beat| !self.is_grace(song, measure, beat))
+            .unwrap_or(0);
+        self.measure = measure;
+        self.beat = BeatIndex::new(first);
+        true
+    }
+
     /// One string up (towards string 1); from a staff's top string to the lowest string of
     /// the staff above it (a piano's bass to its treble), else stays.
     pub fn up(&mut self, song: &Song) -> bool {
@@ -300,4 +333,9 @@ impl Cursor {
         self.string = 1;
         true
     }
+}
+
+/// Whether a section starts at `measure`.
+fn is_section(song: &Song, measure: usize) -> bool {
+    song.section(MeasureIndex::new(measure)).is_some()
 }

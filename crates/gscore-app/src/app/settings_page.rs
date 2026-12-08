@@ -2,8 +2,10 @@
 //! size, and what the header and footer show, with a preview of the first page as the
 //! draft would print it. Applied as one command (one undo step).
 
-use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
+
+#[cfg(not(target_arch = "wasm32"))]
+use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use egui::{RichText, Sense, Ui};
 use gscore_edit::Command;
@@ -142,6 +144,7 @@ fn preview_panel(ui: &mut Ui, layout: Option<&Layout>, valid: bool, music: Music
     ui.label(RichText::new("Preview").weak());
     let page = layout.and_then(|layout| layout.pages.first().map(|page| (layout, *page)));
     let Some((layout, page)) = page.filter(|_| valid) else {
+        report_preview(None);
         let (rect, _) = ui.allocate_exact_size(
             egui::vec2(PREVIEW_WIDTH, PREVIEW_WIDTH * 297.0 / 210.0),
             Sense::hover(),
@@ -168,6 +171,7 @@ fn preview_panel(ui: &mut Ui, layout: Option<&Layout>, valid: bool, music: Music
     ui.ctx().accesskit_node_builder(response.id, |node| {
         node.set_label("Page preview");
     });
+    report_preview(Some(layout));
     canvas::paint(
         &ui.painter_at(rect),
         rect.min,
@@ -184,6 +188,32 @@ fn preview_panel(ui: &mut Ui, layout: Option<&Layout>, valid: bool, music: Music
             .small()
             .weak(),
     );
+}
+
+/// Tells the browser's smoke test what the preview shows (its pages and the drawing
+/// operations that are its ink); a no-op on the desktop.
+fn report_preview(layout: Option<&Layout>) {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let pages = layout.map_or(0, |layout| layout.pages.len());
+        let operations = layout.map_or(0, |layout| layout.ops.len());
+        let info = js_sys::Object::new();
+        let _ = js_sys::Reflect::set(
+            &info,
+            &"pages".into(),
+            &wasm_bindgen::JsValue::from_f64(pages as f64),
+        );
+        let _ = js_sys::Reflect::set(
+            &info,
+            &"ops".into(),
+            &wasm_bindgen::JsValue::from_f64(operations as f64),
+        );
+        let _ = js_sys::Reflect::set(&js_sys::global(), &"guitarscorePagePreview".into(), &info);
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = layout;
+    }
 }
 
 /// The draft's pages as they would print: the same tracks and options as the PDF export
@@ -227,10 +257,15 @@ impl PagePreview {
             let indices: Vec<TrackIndex> = tracks.iter().copied().map(TrackIndex::new).collect();
             let first = *indices.first()?;
             let cache = &mut self.cache;
-            // A bug in layout must not take the settings window down.
+            // A bug in layout must not take the settings window down. A browser cannot
+            // unwind (a panic aborts the page), so `catch_unwind` would be a lie there:
+            // the layout has to be panic-free, and its tests keep it so.
+            #[cfg(not(target_arch = "wasm32"))]
             let laid_out = catch_unwind(AssertUnwindSafe(|| {
                 cache.layout_tracks(song, &indices, first, &options, fonts)
             }));
+            #[cfg(target_arch = "wasm32")]
+            let laid_out = Ok::<_, ()>(cache.layout_tracks(song, &indices, first, &options, fonts));
             let Ok(Ok(layout)) = laid_out else {
                 self.cache = LayoutCache::default();
                 self.shown = None;

@@ -18,14 +18,7 @@ impl GuitarScoreApp {
 
     /// A menu entry for `action`, with its keys from the keymap as the shortcut text.
     fn action_button(&self, ui: &mut egui::Ui, action: ActionId, enabled: bool) -> bool {
-        // A menu shows one key, as menus do (zoom in has Ctrl++ and Ctrl+=, one key with
-        // and without Shift); the tooltips and the shortcut list show them all.
-        let key = self
-            .keymap
-            .keys_for(action)
-            .first()
-            .map(|chord| self.keymap.label(chord))
-            .unwrap_or_default();
+        let key = super::toolbar::menu_shortcut(&self.keymap, action);
         let button = egui::Button::new(action.label()).shortcut_text(key);
         ui.add_enabled(enabled, button).clicked()
     }
@@ -96,6 +89,11 @@ impl GuitarScoreApp {
                 }
                 if self.action_button(ui, ActionId::SaveAs, has_document) {
                     self.save_as_active(ui.ctx());
+                }
+                let any_dirty = self.tabs.iter().any(|tab| tab.document.is_dirty());
+                if self.action_button(ui, ActionId::SaveAll, any_dirty) {
+                    self.save_all(ui.ctx());
+                    ui.close();
                 }
                 ui.menu_button("Import", |ui| {
                     if ui.button("MIDI…").clicked() {
@@ -268,10 +266,15 @@ impl GuitarScoreApp {
                     self.close_tab(self.active);
                     ui.close();
                 }
+                if self.action_button(ui, ActionId::CloseAll, !self.tabs.is_empty()) {
+                    self.close_all(ui.ctx());
+                    ui.close();
+                }
                 // A browser tab is closed by the browser, not from the page.
                 if cfg!(not(target_arch = "wasm32")) && self.action_button(ui, ActionId::Quit, true)
                 {
-                    ui.send_viewport_cmd(egui::ViewportCommand::Close);
+                    // Asks about unsaved changes first, like the window's close button.
+                    self.request_close(ui.ctx());
                 }
             });
             ui.menu_button("Edit", |ui| {
@@ -331,12 +334,7 @@ impl GuitarScoreApp {
                 {
                     self.save_settings();
                 }
-                let key = self
-                    .keymap
-                    .keys_for(ActionId::TogglePracticeView)
-                    .first()
-                    .map(|chord| self.keymap.label(chord))
-                    .unwrap_or_default();
+                let key = super::toolbar::menu_shortcut(&self.keymap, ActionId::TogglePracticeView);
                 if ui
                     .add(egui::Button::new("Practice view").shortcut_text(key))
                     .on_hover_text(
@@ -349,12 +347,7 @@ impl GuitarScoreApp {
                     ui.close();
                 }
                 // The bottom panel shows the measure grid or the mixer (F3 switches them).
-                let key = self
-                    .keymap
-                    .keys_for(ActionId::ToggleMixer)
-                    .first()
-                    .map(|chord| self.keymap.label(chord))
-                    .unwrap_or_default();
+                let key = super::toolbar::menu_shortcut(&self.keymap, ActionId::ToggleMixer);
                 if ui
                     .add(egui::Button::selectable(self.view.grid_mixer, "Mixer").shortcut_text(key))
                     .on_hover_text(
@@ -474,9 +467,11 @@ impl GuitarScoreApp {
                     ui.close();
                 }
                 ui.separator();
-                if let Some(mut on) = self.document().map(|d| d.editor().step_entry())
+                if let Some(on) = self.document().map(|d| d.editor().step_entry())
                     && ui
-                        .checkbox(&mut on, "Step entry")
+                        .add(egui::Button::selectable(on, "Step entry").shortcut_text(
+                            super::toolbar::menu_shortcut(&self.keymap, ActionId::ToggleStepEntry),
+                        ))
                         .on_hover_text("Each note, chord or rest entered moves the cursor on")
                         .clicked()
                 {
@@ -511,6 +506,19 @@ impl GuitarScoreApp {
                     .clicked()
                 {
                     self.check_for_updates(ui.ctx());
+                    ui.close();
+                }
+                // The last resort when the browser keeps serving an old build.
+                #[cfg(target_arch = "wasm32")]
+                if ui
+                    .button("Clear cached app files")
+                    .on_hover_text(
+                        "Removes this site's cached copy of the app and its service worker, \
+                         then reloads from the network. Songs and settings are kept.",
+                    )
+                    .clicked()
+                {
+                    super::about::clear_cached_app_files();
                     ui.close();
                 }
                 if ui.button("Show app logs…").clicked() {
@@ -560,6 +568,13 @@ impl GuitarScoreApp {
                         .request_repaint_after(std::time::Duration::from_millis(100));
                 }
                 None => {
+                    // Loading sounds first (left of the file name), so it is seen as the
+                    // app starts; Play waits for it rather than reporting keep-up errors.
+                    if self.playback.is_loading()
+                        && sounds_loading(ui, self.playback.load_progress())
+                    {
+                        self.playback.cancel_loading();
+                    }
                     if let Some(document) = self.document() {
                         // The file name only (screenshots stay the same wherever the file
                         // is); the full path on hover.
@@ -589,11 +604,6 @@ impl GuitarScoreApp {
                             ui.add(egui::Spinner::new().size(14.0))
                                 .on_hover_text("Working…");
                         }
-                    }
-                    if self.playback.is_loading()
-                        && sounds_loading(ui, self.playback.load_progress())
-                    {
-                        self.playback.cancel_loading();
                     }
                 }
             }
@@ -666,7 +676,6 @@ impl GuitarScoreApp {
 /// sounds…", a slim progress bar (a spinner until the size is known) and a Cancel link.
 /// Returns whether Cancel was clicked.
 fn sounds_loading(ui: &mut egui::Ui, progress: Option<(u64, u64)>) -> bool {
-    ui.separator();
     ui.label("Loading sounds…");
     let (fraction, text) = match progress {
         Some((done, total)) if total > 0 => {
@@ -686,7 +695,9 @@ fn sounds_loading(ui: &mut egui::Ui, progress: Option<(u64, u64)>) -> bool {
     );
     ui.ctx()
         .request_repaint_after(std::time::Duration::from_millis(100));
-    ui.link("Cancel").clicked()
+    let cancel = ui.link("Cancel").clicked();
+    ui.separator();
+    cancel
 }
 
 /// "1 track", "3 tracks".
