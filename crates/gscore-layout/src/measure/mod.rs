@@ -15,7 +15,7 @@ mod graces;
 mod rest_run;
 
 pub(crate) use align::align;
-pub(crate) use draw::{TIE_IN_ROOM, draw_barline_ties};
+pub(crate) use draw::{TIE_IN_ROOM, draw_barline_links};
 
 use gscore_model::{
     BeatIndex, BeatView, Duration, Dynamic, MeasureIndex, MeasureView, TimeSignature, VoiceIndex,

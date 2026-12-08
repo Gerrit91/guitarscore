@@ -162,7 +162,7 @@ pub(super) fn strips(
                 chorus_strip(ui, buses.chorus, readings.chorus, height, state, actions);
                 // The media's strips come before the master, as their rows do.
                 if let Some(media) = media {
-                    let heard = media.heard();
+                    let heard = view.media_heard;
                     if media.source.is_some() {
                         media_strip(
                             ui,
@@ -188,7 +188,16 @@ pub(super) fn strips(
                         );
                     }
                 }
-                master_strip(ui, master, readings.master, height, media, state, actions);
+                master_strip(
+                    ui,
+                    master,
+                    readings.master,
+                    height,
+                    media,
+                    view.song_heard,
+                    state,
+                    actions,
+                );
                 metronome_strip(ui, view.metronome, height, state, actions);
             });
         });
@@ -527,6 +536,7 @@ fn master_strip(
     level: Reading,
     height: f32,
     media: Option<&MediaState>,
+    song_heard: bool,
     state: &mut MixerState,
     actions: &mut Vec<GridAction>,
 ) {
@@ -611,7 +621,7 @@ fn master_strip(
         "All tracks",
         Symbol::Waveform,
         visuals.selection.bg_fill,
-        media.is_none_or(|media| media.heard().song),
+        song_heard,
         16.0,
     );
 }

@@ -385,6 +385,10 @@ fn build(info: &'static CommandInfo, args: &mut Args) -> Result<Command, ParseEr
             track: optional_position(args, "track")?.map(TrackIndex::new),
             semitones: semitones_arg(args)?,
         }),
+        "transpose_tunings" | "retune" => Ok(Command::TransposeTunings {
+            track: optional_position(args, "track")?.map(TrackIndex::new),
+            semitones: semitones_arg(args)?,
+        }),
         "set_transpose_active" => Ok(Command::SetTransposeActive {
             active: bool_arg(args, "on")?,
         }),

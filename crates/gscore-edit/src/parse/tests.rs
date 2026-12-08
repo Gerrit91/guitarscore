@@ -1001,6 +1001,14 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
         track: Some(track),
         semitones: -7,
     });
+    commands.push(Command::TransposeTunings {
+        track: None,
+        semitones: -1,
+    });
+    commands.push(Command::TransposeTunings {
+        track: Some(track),
+        semitones: 2,
+    });
     for active in [true, false] {
         commands.push(Command::SetTransposeActive { active });
     }

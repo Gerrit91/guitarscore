@@ -33,7 +33,7 @@ pub(crate) use draw::{
     draw_clef_change, draw_measure, draw_staff_start, draw_tab_staff_start, draw_tie_curve,
     key_start_width, ledger_positions, prefix_width, tab_prefix_width, y_of,
 };
-pub(crate) use marks::draw_arrow;
+pub(crate) use marks::{BarlineEnd, draw_arrow, draw_barline_link};
 pub(crate) use pitch::{Alter, Clef};
 pub(crate) use rhythm::{draw_tab_rhythm, rhythm_depth};
 pub(crate) use tuplets::{BRACKET_FLOOR, BRACKET_REACH, tuplet_groups, written_length};

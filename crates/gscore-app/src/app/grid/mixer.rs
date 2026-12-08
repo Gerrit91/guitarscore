@@ -120,6 +120,18 @@ pub(crate) const TRACK_UNITY: u8 = 127;
 /// The bottom of the meter scale, in dBFS.
 pub(super) const FLOOR_DB: f32 = -60.0;
 
+/// The quietest level a fader shows: below it the readout is −∞ (as Guitar Pro's fader,
+/// which runs in half-decibel steps down to −36 dB).
+pub(super) const VOLUME_FLOOR_DB: f32 = -36.0;
+
+/// The step the readout and the typed levels use, in dB.
+const DB_STEP: f32 = 0.5;
+
+/// `db` rounded to the fader's half-decibel step.
+fn stepped_db(db: f32) -> f32 {
+    (db / DB_STEP).round() * DB_STEP
+}
+
 /// The gain in dB of a volume, where `unity` plays at 0 dB: [`TRACK_UNITY`] for a track,
 /// [`gscore_model::MASTER_UNITY`] for the master.
 ///
@@ -135,9 +147,10 @@ pub(super) fn db_value(volume: u8, unity: u8) -> f32 {
     40.0 * (f32::from(volume) / f32::from(unity)).log10()
 }
 
-/// The volume for a gain in dB (see [`db_value`]), rounded and clamped to 0..=127.
+/// The volume for a gain in dB (see [`db_value`]), rounded and clamped to 0..=127. Below
+/// [`VOLUME_FLOOR_DB`] it is silence.
 pub(super) fn volume_from_db(db: f32, unity: u8) -> u8 {
-    if db.is_nan() || db == f32::NEG_INFINITY {
+    if db.is_nan() || db == f32::NEG_INFINITY || db < VOLUME_FLOOR_DB {
         return 0;
     }
     let volume = f32::from(unity) * 10.0_f32.powf(db.min(40.0) / 40.0);
@@ -216,12 +229,14 @@ pub(super) fn volume_fader(
     }
 }
 
-/// The gain as text: "0.0 dB", "−12.0 dB", "+4.7 dB", "−∞ dB".
+/// The gain as text: "0.0 dB", "−12.0 dB", "+4.5 dB", "−∞ dB". Half-decibel steps, as
+/// Guitar Pro's fader shows them; below [`VOLUME_FLOOR_DB`] it is silence.
 pub(crate) fn db_text(volume: u8, unity: u8) -> String {
     let db = db_value(volume, unity);
-    if !db.is_finite() {
+    if !db.is_finite() || db < VOLUME_FLOOR_DB {
         return "−∞ dB".to_owned();
     }
+    let db = stepped_db(db);
     if db > 0.05 {
         format!("+{db:.1} dB")
     } else if db > -0.05 {
@@ -293,6 +308,13 @@ pub(super) fn db_field(
         });
         if !edit.focused {
             response.request_focus();
+            // Select the whole level: typing then replaces it, as in any field.
+            if let Some(mut state) = egui::text_edit::TextEditState::load(ui.ctx(), response.id) {
+                state
+                    .cursor
+                    .set_char_range(Some(egui::text::CCursorRange::select_all_str(&edit.text)));
+                state.store(ui.ctx(), response.id);
+            }
             edit.focused = true;
         }
         let escape = ui.input(|input| input.key_pressed(egui::Key::Escape));
@@ -338,15 +360,19 @@ pub(super) fn db_field(
     ui.ctx().accesskit_node_builder(response.id, |node| {
         node.set_label(&accessible);
     });
-    let response = response.on_hover_text("Click to type a level in dB");
+    let response = response.on_hover_text(
+        "Click to type a level in dB: half-decibel steps down to −36 dB, then silence",
+    );
     if response.clicked() {
+        let db = db_value(volume, unity);
+        let text = if !db.is_finite() || db < VOLUME_FLOOR_DB {
+            "-inf".to_owned()
+        } else {
+            format!("{:.1}", stepped_db(db))
+        };
         *editing = Some(DbEdit {
             target,
-            text: if volume == 0 {
-                "-inf".to_owned()
-            } else {
-                format!("{:.1}", db_value(volume, unity))
-            },
+            text,
             focused: false,
         });
     }
@@ -511,15 +537,30 @@ mod tests {
     fn track_volumes_are_shown_as_the_synthesizer_plays_them() {
         assert_eq!(db_text(0, TRACK_UNITY), "−∞ dB");
         assert_eq!(db_text(127, TRACK_UNITY), "0.0 dB");
-        // (64/127)² of the amplitude: about −11.9 dB.
-        assert_eq!(db_text(64, TRACK_UNITY), "−11.9 dB");
-        assert_eq!(db_text(32, TRACK_UNITY), "−23.9 dB");
+        // (64/127)² of the amplitude, shown in half-decibel steps.
+        assert_eq!(db_text(64, TRACK_UNITY), "−12.0 dB");
+        assert_eq!(db_text(32, TRACK_UNITY), "−24.0 dB");
+        // Below -36 dB the readout is silence, as Guitar Pro's fader.
+        assert_eq!(db_text(15, TRACK_UNITY), "−∞ dB");
+        assert_eq!(db_text(16, TRACK_UNITY), "−36.0 dB");
+    }
+
+    #[test]
+    fn a_typed_level_rounds_to_the_half_decibel_readout() {
+        // -11 dB lies between steps; the nearest is shown, exactly -11.0.
+        let volume = volume_from_db(-11.0, TRACK_UNITY);
+        assert_eq!(volume, 67);
+        assert_eq!(db_text(volume, TRACK_UNITY), "−11.0 dB");
+        // Under the floor it is silence.
+        assert_eq!(volume_from_db(-36.0, TRACK_UNITY), 16);
+        assert_eq!(volume_from_db(-36.5, TRACK_UNITY), 0);
+        assert_eq!(volume_from_db(-40.0, TRACK_UNITY), 0);
     }
 
     #[test]
     fn the_master_is_unity_at_its_default_and_has_headroom() {
         assert_eq!(db_text(MASTER_UNITY, MASTER_UNITY), "0.0 dB");
-        assert_eq!(db_text(127, MASTER_UNITY), "+4.7 dB");
+        assert_eq!(db_text(127, MASTER_UNITY), "+4.5 dB");
         assert!(db_text(48, MASTER_UNITY).starts_with('−'));
     }
 
@@ -532,10 +573,18 @@ mod tests {
         assert_eq!(volume_from_db(f32::NEG_INFINITY, TRACK_UNITY), 0);
         assert_eq!(volume_from_db(-200.0, TRACK_UNITY), 0);
         assert_eq!(volume_from_db(0.0, MASTER_UNITY), MASTER_UNITY);
-        for volume in 1..=127_u8 {
+        // Every volume above the silence floor maps to itself; the ones below it are
+        // silence, so an edit there would make them truly silent.
+        for volume in 16..=127_u8 {
             assert_eq!(
                 volume_from_db(db_value(volume, TRACK_UNITY), TRACK_UNITY),
                 volume
+            );
+        }
+        for volume in 1..=15_u8 {
+            assert_eq!(
+                volume_from_db(db_value(volume, TRACK_UNITY), TRACK_UNITY),
+                0
             );
         }
     }

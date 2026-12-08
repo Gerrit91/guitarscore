@@ -33,9 +33,24 @@ use super::video_placement::{Placement, parked, physical};
 use super::video_player::{VideoPlayer, VideoStatus};
 
 /// The page's own address. It is served by the custom protocol below, which gives the page
-/// a real origin (`http://guitarscore.localhost` on Windows, `guitarscore://localhost` on
-/// macOS). `load_html` would leave it on `about:blank`, an opaque origin YouTube refuses.
+/// a real origin. `load_html` would leave it on `about:blank`, an opaque origin YouTube
+/// refuses.
+///
+/// wry's WebView2 backend serves a custom protocol from `http://<protocol>.localhost`, but
+/// only rewrites the scheme for a URL given to the builder; `WebView::load_url` passes the
+/// URL to WebView2 unchanged (a custom scheme it cannot navigate, which leaves the blank
+/// black page in place). So Windows asks for the workaround address itself, while macOS
+/// (WKWebView) uses the scheme directly.
+#[cfg(target_os = "windows")]
+const PAGE_URL: &str = "http://guitarscore.localhost/";
+#[cfg(target_os = "macos")]
 const PAGE_URL: &str = "guitarscore://localhost/";
+
+/// How long the page gets to answer after `show` loads it. The page posts its first report
+/// as soon as its script runs, with no network needed, so no report at all means its
+/// navigation failed; the app then says so and falls back to the recording or the song
+/// instead of leaving a silent black picture.
+const PAGE_LOAD_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// A black page while no video is linked; the view starts hidden.
 const BLANK: &str = "<!DOCTYPE html><html><body style=\"margin:0;background:#000\"></body></html>";
@@ -59,6 +74,11 @@ pub(crate) struct WebViewVideo {
     _context: wry::WebContext,
     /// The page's last pushed report (the page's IPC handler writes it).
     status: Rc<RefCell<VideoStatus>>,
+    /// Whether the page sent any report since the current video was loaded (a page that
+    /// never answers means its navigation failed).
+    reported: Rc<std::cell::Cell<bool>>,
+    /// When the current page was asked to load, for [`PAGE_LOAD_TIMEOUT`].
+    loading_since: Option<crate::Instant>,
     /// The HTML the custom protocol serves; `show` writes the new video's page here.
     page: Arc<Mutex<String>>,
     /// The video id the page has (a new one loads a new page).
@@ -75,6 +95,8 @@ impl WebViewVideo {
     fn new<W: HasWindowHandle>(parent: &W) -> Result<Self, String> {
         let status = Rc::new(RefCell::new(VideoStatus::default()));
         let handler_status = Rc::clone(&status);
+        let reported = Rc::new(std::cell::Cell::new(false));
+        let handler_reported = Rc::clone(&reported);
         let page = Arc::new(Mutex::new(BLANK.to_owned()));
         let handler_page = Arc::clone(&page);
         let mut context = wry::WebContext::new(data_directory());
@@ -85,6 +107,7 @@ impl WebViewVideo {
                 .with_visible(false)
                 .with_focused(false)
                 .with_custom_protocol("guitarscore".to_owned(), move |_id, _request| {
+                    log::debug!(target: "gscore_app::video", "serving the video page");
                     let html = handler_page
                         .lock()
                         .unwrap_or_else(PoisonError::into_inner)
@@ -98,8 +121,16 @@ impl WebViewVideo {
                     if let Some(report) = parse_report(request.body())
                         && let Ok(mut status) = handler_status.try_borrow_mut()
                     {
+                        handler_reported.set(true);
                         *status = report;
                     }
+                })
+                .with_on_page_load_handler(|event, url| {
+                    let event = match event {
+                        wry::PageLoadEvent::Started => "started",
+                        wry::PageLoadEvent::Finished => "finished",
+                    };
+                    log::info!(target: "gscore_app::video", "web view page {event}: {url}");
                 })
                 .build_as_child(parent)
         }));
@@ -112,10 +143,13 @@ impl WebViewVideo {
                 return Err("the system web view panicked while it was created".to_owned());
             }
         };
+        log::info!(target: "gscore_app::video", "system web view created");
         Ok(Self {
             web,
             _context: context,
             status,
+            reported,
+            loading_since: None,
             page,
             loaded: None,
             placed: None,
@@ -139,7 +173,7 @@ impl WebViewVideo {
             size: wry::dpi::PhysicalSize::new(placement.width, placement.height).into(),
         };
         if let Err(error) = self.web.set_bounds(bounds) {
-            log::debug!("video: cannot place the web view: {error}");
+            log::warn!(target: "gscore_app::video", "cannot place the web view: {error}");
         }
         self.placed = Some(placement);
     }
@@ -193,16 +227,29 @@ impl VideoPlayer for WebViewVideo {
             if let Ok(mut status) = self.status.try_borrow_mut() {
                 *status = VideoStatus::default();
             }
+            self.reported.set(false);
+            self.loading_since = Some(crate::Instant::now());
             self.placed = None;
             *self.page.lock().unwrap_or_else(PoisonError::into_inner) = youtube_page(id);
             // The query changes the URL (a same-URL navigation may be ignored); the custom
             // protocol serves the page for any path.
             let url = format!("{PAGE_URL}?video={id}");
+            log::info!(target: "gscore_app::video", "loading the video page: {url}");
             if let Err(error) = self.web.load_url(&url) {
                 self.error(format!("The video page could not load: {error}"));
             }
         }
-        self.place(rect);
+        // A page that reported an error is parked so the Video window's own message shows
+        // instead of a black native rectangle on top of it.
+        let failed = self
+            .status
+            .try_borrow()
+            .is_ok_and(|status| !status.error.is_empty());
+        if failed {
+            self.park();
+        } else {
+            self.place(rect);
+        }
         if !self.visible {
             self.visible = true;
             if let Err(error) = self.web.set_visible(true) {
@@ -226,6 +273,8 @@ impl VideoPlayer for WebViewVideo {
     fn remove(&mut self) {
         self.hide();
         if self.loaded.take().is_some() {
+            self.reported.set(false);
+            self.loading_since = None;
             if let Ok(mut status) = self.status.try_borrow_mut() {
                 *status = VideoStatus::default();
             }
@@ -271,10 +320,30 @@ impl VideoPlayer for WebViewVideo {
     fn status(&mut self) -> VideoStatus {
         // A re-entrant IPC callback could hold the mutable borrow for a moment; an
         // unreachable report is the loading state, never a panic.
-        self.status
+        let mut status = self
+            .status
             .try_borrow()
             .map(|status| status.clone())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        // The page posts at once once its script runs. No report after the timeout means
+        // its navigation failed (a scheme the host cannot serve, a broken web view): say so
+        // so the app falls back to the recording or the song instead of a silent black
+        // picture.
+        if !self.reported.get()
+            && status.error.is_empty()
+            && self
+                .loading_since
+                .is_some_and(|since| since.elapsed() >= PAGE_LOAD_TIMEOUT)
+        {
+            status.error = "The video page did not start: the web view never answered. \
+                 See Help › Show app logs…."
+                .to_owned();
+            log::warn!(target: "gscore_app::video", "{}", status.error);
+            if let Ok(mut stored) = self.status.try_borrow_mut() {
+                stored.error = status.error.clone();
+            }
+        }
+        status
     }
 }
 

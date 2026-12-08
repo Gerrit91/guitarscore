@@ -43,6 +43,9 @@ const UPPER_LANE: f32 = 2.2;
 const SLIDE_REACH: f32 = 0.9;
 const SLIDE_DROP: f32 = 0.5;
 const SLIDE_GAP: f32 = 0.2;
+/// How far a slide fragment at a system break rises or falls on each side, so it is seen
+/// against a staff line.
+const SLIDE_FRAGMENT_RISE: f32 = 0.25;
 /// Room a slide into or out of a note takes beside the head.
 pub(super) const SLIDE_ROOM: f32 = SLIDE_REACH + SLIDE_GAP;
 /// A beat-level legato slur: distance from the outer heads and extra arch over the run.
@@ -330,6 +333,90 @@ pub(super) fn draw_links(
         }
     }
     draw_legato_runs(&chords, stems, top, ops);
+}
+
+/// One end of a link that crosses a barline: a notehead in a measure.
+pub(crate) struct BarlineEnd<'a> {
+    /// The head's x (its chord's center).
+    pub(crate) x: f32,
+    /// The notation staff's top line.
+    pub(crate) top: f32,
+    pub(crate) chord: &'a Chord,
+    pub(crate) head: &'a Head,
+}
+
+/// Draws the slur or slide line of a note that reaches into the next measure, as
+/// [`draw_links`] does within one measure. On one system the link runs from head to head
+/// across the barline; across a system break each side gets a short fragment instead.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn draw_barline_link(
+    origin: BarlineEnd<'_>,
+    target: BarlineEnd<'_>,
+    same_system: bool,
+    origin_right: f32,
+    target_room: f32,
+    thickness: f32,
+    ctx: &Context<'_>,
+    ops: &mut Vec<DrawOp>,
+) {
+    let from_y = y_of(origin.top, origin.head.position);
+    let to_y = y_of(target.top, target.head.position);
+    let up = origin.chord.stem_up();
+    let slide = origin
+        .head
+        .slides
+        .iter()
+        .copied()
+        .find(|kind| matches!(kind, SlideKind::ShiftSlideTo | SlideKind::LegatoSlideTo));
+    let slur = origin.head.hammer || slide == Some(SlideKind::LegatoSlideTo);
+    let half = head_width(origin.chord, origin.head, ctx) / 2.0;
+    let target_half =
+        head_width(target.chord, target.head, ctx) / 2.0 + accidental_room(target.chord, ctx);
+    if same_system {
+        if slur {
+            draw_tie_curve(
+                origin.x + 0.15,
+                from_y,
+                target.x - 0.15,
+                to_y,
+                up,
+                thickness,
+                ops,
+            );
+        }
+        if slide.is_some() {
+            let from_x = origin.x + half + SLIDE_GAP;
+            let to_x = target.x - target_half - SLIDE_GAP;
+            if to_x > from_x {
+                let rise = (to_y - from_y).clamp(-0.4, 0.4);
+                line(from_x, from_y - rise / 2.0, to_x, to_y + rise / 2.0, ops);
+            }
+        }
+        return;
+    }
+    // At a system break, a fragment points out at the end of a line and in at the start of
+    // the next; nothing runs across the gap between them.
+    let out = (origin.x + half + 1.2).min(origin_right - 0.2);
+    let into = (target.x - target_half - 1.2).max(target_room);
+    if slur {
+        draw_tie_curve(origin.x + 0.15, from_y, out, from_y, up, thickness, ops);
+        draw_tie_curve(into, to_y, target.x - 0.15, to_y, up, thickness, ops);
+    }
+    if slide.is_some() {
+        let rise = if to_y >= from_y {
+            SLIDE_FRAGMENT_RISE
+        } else {
+            -SLIDE_FRAGMENT_RISE
+        };
+        let from_x = origin.x + half + SLIDE_GAP;
+        if out > from_x {
+            line(from_x, from_y - rise, out, from_y + rise, ops);
+        }
+        let to_x = target.x - target_half - SLIDE_GAP;
+        if to_x > into {
+            line(into, to_y - rise, to_x, to_y + rise, ops);
+        }
+    }
 }
 
 /// The short lines of slides into and out of a note.

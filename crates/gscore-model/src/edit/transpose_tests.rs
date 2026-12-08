@@ -464,3 +464,206 @@ fn tracks_transposed_differently_still_count_as_transposed() {
     );
     assert!(song.is_transposed());
 }
+
+/// A guitar in E standard with a note at fret 5 on string 1, the song in E major (or the
+/// keys given, one per measure; every other measure keeps the last key).
+fn tuning_song(keys: &[(i8, bool)]) -> Song {
+    let mut measures = Vec::new();
+    for index in 0..keys.len().max(1) {
+        let mut measure = measure((4, 4), vec![vec![beat(1, &[(1, 5)])]]);
+        if let Some(&(key, minor)) = keys.get(index) {
+            measure.key_signature = gscore_gp::KeySignature {
+                key,
+                is_minor: minor,
+            };
+        }
+        measures.push(measure);
+    }
+    from_gp(test_song(vec![track("Guitar", GUITAR_6, measures)])).unwrap()
+}
+
+/// The guitar's open strings, string 1 first.
+fn tuning_of(song: &Song, track: usize) -> Vec<u8> {
+    song.track(TrackIndex::new(track))
+        .unwrap()
+        .strings()
+        .unwrap()
+        .iter()
+        .map(|string| string.pitch.get())
+        .collect()
+}
+
+/// The key in effect at measure `measure`.
+fn key_of(song: &Song, measure: usize) -> (i8, bool) {
+    let key = song.key_signature(MeasureIndex::new(measure)).unwrap();
+    (key.key, key.minor)
+}
+
+#[test]
+fn retuning_keeps_the_frets_and_moves_what_sounds() {
+    let mut song = tuning_song(&[(4, false)]);
+    let before = song.clone();
+    let written = song
+        .track(TrackIndex::new(0))
+        .unwrap()
+        .written_pitch(&first_note(&song))
+        .unwrap();
+    let change = song.transpose_tunings(None, -1).unwrap();
+    assert_eq!(
+        tuning_of(&song, 0),
+        [63, 58, 54, 49, 44, 39],
+        "every string is a semitone lower"
+    );
+    let note = first_note(&song);
+    assert_eq!(note.fret().unwrap().get(), 5, "the fret number stays");
+    assert_eq!(
+        song.track(TrackIndex::new(0))
+            .unwrap()
+            .written_pitch(&note)
+            .unwrap()
+            .get(),
+        written.get().saturating_sub(1),
+        "the same fret sounds a semitone lower"
+    );
+    assert_eq!(key_of(&song, 0), (-3, false), "E major becomes Eb major");
+    song.revert(&change).unwrap();
+    assert!(differences(&before, &song).is_empty());
+}
+
+#[test]
+fn retuning_moves_a_voice_or_keyboards_notes_instead() {
+    let mut gp = test_song(vec![
+        track(
+            "Guitar",
+            GUITAR_6,
+            vec![measure((4, 4), vec![vec![beat(1, &[(1, 5)])]])],
+        ),
+        track(
+            "Voice",
+            GUITAR_6,
+            vec![measure((4, 4), vec![vec![beat(1, &[(2, 3)])]])],
+        ),
+    ]);
+    if let Some(voice) = gp.tracks.get_mut(1) {
+        voice.instrument_type = Some("voice".to_owned());
+    }
+    let mut song = from_gp(gp).unwrap();
+    let _ = song.transpose_tunings(None, -2).unwrap();
+    assert_eq!(tuning_of(&song, 0), [62, 57, 53, 48, 43, 38]);
+    assert_eq!(
+        first_note(&song).fret().unwrap().get(),
+        5,
+        "the guitar stays"
+    );
+    let voice = song
+        .track(TrackIndex::new(1))
+        .unwrap()
+        .measure(MeasureIndex::new(0))
+        .unwrap()
+        .voice(VoiceIndex::new(0))
+        .unwrap()
+        .beat(BeatIndex::new(0))
+        .unwrap()
+        .notes()
+        .next()
+        .unwrap();
+    assert_eq!(voice.fret().unwrap().get(), 1, "the voice's note moved");
+    assert_eq!(
+        tuning_of(&song, 1),
+        [64, 59, 55, 50, 45, 40],
+        "its stand-in strings stay"
+    );
+}
+
+#[test]
+fn one_track_can_be_retuned_without_the_key() {
+    let mut song = from_gp(test_song(vec![
+        track(
+            "Guitar",
+            GUITAR_6,
+            vec![measure((4, 4), vec![vec![beat(1, &[(1, 0)])]])],
+        ),
+        track(
+            "Bass",
+            GUITAR_6,
+            vec![measure((4, 4), vec![vec![beat(1, &[(1, 0)])]])],
+        ),
+    ]))
+    .unwrap();
+    let _ = song
+        .transpose_tunings(Some(TrackIndex::new(1)), -1)
+        .unwrap();
+    assert_eq!(tuning_of(&song, 0), [64, 59, 55, 50, 45, 40]);
+    assert_eq!(tuning_of(&song, 1), [63, 58, 54, 49, 44, 39]);
+}
+
+#[test]
+fn every_key_change_point_follows_the_tunings() {
+    // E major from the start, then A major from measure 2: down a semitone, Eb then Ab.
+    let mut song = tuning_song(&[(4, false), (4, false), (3, false)]);
+    let _ = song.transpose_tunings(None, -1).unwrap();
+    assert_eq!(key_of(&song, 0), (-3, false));
+    assert_eq!(key_of(&song, 1), (-3, false));
+    assert_eq!(key_of(&song, 2), (-4, false));
+}
+
+#[test]
+fn retuning_leaves_a_drum_kit_alone() {
+    let mut song = two_tracks();
+    assert!(!song.can_transpose_tunings(Some(TrackIndex::new(1)), -1));
+    assert!(
+        song.transpose_tunings(Some(TrackIndex::new(1)), -1)
+            .is_err()
+    );
+    let _ = song.transpose_tunings(None, -1).unwrap();
+    assert_eq!(tuning_of(&song, 1), [64, 59, 55, 50, 45, 40]);
+}
+
+#[test]
+fn a_retune_that_would_leave_midi_is_refused_whole() {
+    let song_with_high_string = || {
+        from_gp(test_song(vec![track(
+            "High",
+            &[127, 59, 55, 50, 45, 40],
+            vec![measure((4, 4), vec![vec![beat(1, &[(1, 0)])]])],
+        )]))
+        .unwrap()
+    };
+    let mut song = song_with_high_string();
+    let before = song.clone();
+    assert!(!song.can_transpose_tunings(None, 1));
+    assert!(song.transpose_tunings(None, 1).is_err());
+    assert!(differences(&before, &song).is_empty());
+}
+
+#[test]
+fn a_real_retune_folds_away_the_listening_transposition() {
+    let mut gp = test_song(vec![track(
+        "Guitar",
+        GUITAR_6,
+        vec![measure((4, 4), vec![vec![beat(1, &[(1, 0)])]])],
+    )]);
+    gp.tracks[0].transpose_sound = 2;
+    let mut song = from_gp(gp).unwrap();
+    assert!(song.transpose_active());
+    let change = song.transpose_tunings(None, -1).unwrap();
+    assert_eq!(song.track(TrackIndex::new(0)).unwrap().transposition(), 0);
+    assert!(!song.transpose_active(), "nothing is transposed any more");
+    song.revert(&change).unwrap();
+    assert_eq!(song.track(TrackIndex::new(0)).unwrap().transposition(), 2);
+    assert!(song.transpose_active());
+}
+
+#[test]
+fn an_empty_retune_is_refused() {
+    let mut song = from_gp(test_song(vec![track(
+        "Guitar",
+        GUITAR_6,
+        vec![measure((4, 4), vec![vec![beat(1, &[(1, 0)])]])],
+    )]))
+    .unwrap();
+    let before = song.clone();
+    assert!(!song.can_transpose_tunings(None, 0));
+    assert!(song.transpose_tunings(None, 0).is_err());
+    assert!(differences(&before, &song).is_empty());
+}

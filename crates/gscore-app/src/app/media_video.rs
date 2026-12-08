@@ -965,11 +965,14 @@ impl GuitarScoreApp {
         let mut volume = self.video.key_volume.unwrap_or(state.video_level.volume) * 100.0;
         let mut volume_done = false;
         let score_playing = self.playback.state() == gscore_play::PlayState::Playing;
-        let video_playing = self
-            .video
-            .player
-            .as_mut()
-            .is_some_and(|player| player.status().playing());
+        let (video_playing, video_error) =
+            self.video.player.as_mut().map_or((false, None), |player| {
+                let status = player.status();
+                (
+                    status.playing(),
+                    (!status.error.is_empty()).then_some(status.error),
+                )
+            });
         let video = &mut self.video;
         let shown = egui::Window::new(title)
             .title_bar(false)
@@ -1130,6 +1133,14 @@ impl GuitarScoreApp {
                             FontId::proportional(13.0),
                             Color32::LIGHT_GRAY,
                         );
+                    } else if let Some(error) = &video_error {
+                        ui.painter().text(
+                            rect.center(),
+                            Align2::CENTER_CENTER,
+                            error,
+                            FontId::proportional(13.0),
+                            Color32::LIGHT_GRAY,
+                        );
                     }
                     picture = Some(rect);
                 });
@@ -1202,11 +1213,14 @@ impl GuitarScoreApp {
         };
         let player_available = self.video.available();
         let score_playing = self.playback.state() == gscore_play::PlayState::Playing;
-        let video_playing = self
-            .video
-            .player
-            .as_mut()
-            .is_some_and(|player| player.status().playing());
+        let (video_playing, video_error) =
+            self.video.player.as_mut().map_or((false, None), |player| {
+                let status = player.status();
+                (
+                    status.playing(),
+                    (!status.error.is_empty()).then_some(status.error),
+                )
+            });
         let offset = state.active_video().map_or(0, |video| video.offset_micros);
         let mut seek_step: Option<i64> = None;
         let mut play_pause = false;
@@ -1235,6 +1249,14 @@ impl GuitarScoreApp {
                 rect.center(),
                 Align2::CENTER_CENTER,
                 missing_web_view_text(),
+                FontId::proportional(12.0),
+                Color32::LIGHT_GRAY,
+            );
+        } else if let Some(error) = &video_error {
+            ui.painter().text(
+                rect.center(),
+                Align2::CENTER_CENTER,
+                error,
                 FontId::proportional(12.0),
                 Color32::LIGHT_GRAY,
             );

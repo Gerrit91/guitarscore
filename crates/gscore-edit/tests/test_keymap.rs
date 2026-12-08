@@ -71,7 +71,11 @@ fn the_built_in_keymap_has_the_default_keys() {
     // Lower and upper case letters are two keys.
     assert_eq!(bound("G"), plain(ActionId::ToggleGhostNote));
     assert_eq!(bound("Shift+G"), plain(ActionId::GraceNote));
-    assert_eq!(keymap.keys_for(ActionId::Undo), [chord("Cmd+Z")]);
+    assert_eq!(bound("Ctrl+Shift+Z"), plain(ActionId::Undo));
+    assert_eq!(
+        keymap.keys_for(ActionId::Undo),
+        [chord("Cmd+Z"), chord("Ctrl+Shift+Z")]
+    );
     // Guitar Pro's shortcuts (2026-12-08): the staff dialogs, section and track
     // navigation, the transport, the tabs and the page.
     assert_eq!(bound("Cmd+K"), plain(ActionId::KeySignature));

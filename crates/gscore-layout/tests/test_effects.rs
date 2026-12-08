@@ -12,8 +12,8 @@ use gscore_layout::{DrawOp, Fonts, Glyph, Layout, LayoutOptions, layout_track};
 use gscore_model::testing::{TestNote, song_with_notes};
 use gscore_model::{
     AccentKind, BeatEffect, BeatIndex, BeatPosition, Harmonic, HarmonicKind, Legato, MeasureIndex,
-    NoteEffect, SlapKind, SlideKind, Song, StringNumber, Stroke, StrokeDirection, TrackIndex,
-    TrackStaves, VoiceIndex,
+    NoteEffect, SlapKind, SlideKind, Song, StringNumber, Stroke, StrokeDirection, SystemBreak,
+    TrackIndex, TrackStaves, VoiceIndex,
 };
 
 fn at(beat: usize) -> BeatPosition {
@@ -318,6 +318,100 @@ fn a_legato_beat_run_gets_a_slur_on_the_notation_staff() {
             .unwrap();
     }
     assert_eq!(curves(&song), before + 1, "one slur over the run");
+}
+
+/// Two bars: fret 5 on string 1 on the last beat of bar 1 (with `effect`), fret 7 on the
+/// first beat of bar 2.
+fn cross_bar_song(effect: NoteEffect) -> Song {
+    let mut song = gscore_model::testing::song(&[gscore_model::testing::GUITAR_6], 2).unwrap();
+    let at = |measure: usize, beat: usize| BeatPosition {
+        staff: gscore_model::StaffIndex::new(0),
+        track: TrackIndex::new(0),
+        measure: MeasureIndex::new(measure),
+        voice: VoiceIndex::new(0),
+        beat: BeatIndex::new(beat),
+    };
+    let _change = song
+        .set_note(at(0, 3), string(1), gscore_model::Fret::new(5).unwrap())
+        .unwrap();
+    let _change = song
+        .set_note(at(1, 0), string(1), gscore_model::Fret::new(7).unwrap())
+        .unwrap();
+    let _change = song.set_note_effect(at(0, 3), string(1), effect).unwrap();
+    song
+}
+
+/// A shift slide from the last note of a bar to the first note of the next: the line
+/// crosses the barline with it, as Guitar Pro draws it.
+#[test]
+fn a_shift_slide_crosses_the_barline() {
+    let song = cross_bar_song(NoteEffect::Slide(SlideKind::ShiftSlideTo, true));
+    for (staves, drawn) in [
+        (TrackStaves::TAB_ONLY, 1),
+        (TrackStaves::NOTATION_ONLY, 1),
+        (TrackStaves::NOTATION_AND_TAB, 2),
+    ] {
+        let layout = layout_with(&song, staves);
+        let boundary = layout.places.measures[1].left;
+        // The staff's own lines belong to one measure each; only the slide crosses.
+        let crossing = layout.ops.iter().filter(|op| {
+            matches!(op, DrawOp::Line { from, to, .. }
+                if from.x < boundary && to.x > boundary && from.y != to.y)
+        });
+        assert_eq!(
+            crossing.count(),
+            drawn,
+            "the slide is drawn across the barline on {staves:?}"
+        );
+    }
+}
+
+/// A hammer-on's slur crosses the barline as a slide's line does.
+#[test]
+fn a_hammer_on_crosses_the_barline() {
+    let song = cross_bar_song(NoteEffect::Hammer(true));
+    let layout = layout_with(&song, TrackStaves::TAB_ONLY);
+    let boundary = layout.places.measures[1].left;
+    let crossing = layout.ops.iter().any(|op| {
+        matches!(op, DrawOp::Curve { from, to, .. }
+            if from.x < boundary && to.x > boundary)
+    });
+    assert!(crossing, "the hammer's slur is drawn across the barline");
+}
+
+/// A slide that reaches across a system break stops at the barline and starts again after
+/// it, as a tie does: no line runs between the two systems.
+#[test]
+fn a_shift_slide_across_a_system_break_is_split_into_fragments() {
+    let mut song = cross_bar_song(NoteEffect::Slide(SlideKind::ShiftSlideTo, true));
+    let _change = song
+        .set_system_break(TrackIndex::new(0), MeasureIndex::new(1), SystemBreak::Line)
+        .unwrap();
+    let layout = layout_with(&song, TrackStaves::TAB_ONLY);
+    assert_eq!(layout.places.systems.len(), 2);
+    // Two short slanted ticks beside the notes, one at each side of the break (slanted, so
+    // they are seen against the string line); no line runs between the two systems.
+    let fragments = |from: f32, to: f32| {
+        layout
+            .ops
+            .iter()
+            .filter(|op| {
+                matches!(op, DrawOp::Line { from: start, to: end, .. }
+                    if (end.x - start.x).abs() > 0.1
+                        && (end.x - start.x).abs() < 1.3
+                        && (end.y - start.y).abs() > 0.05
+                        && start.x >= from
+                        && end.x <= to)
+            })
+            .count()
+    };
+    assert_eq!(fragments(0.0, layout.width), 2, "one fragment per side");
+    let second_top = layout.places.systems[1].top;
+    let crosses = layout.ops.iter().any(|op| {
+        matches!(op, DrawOp::Line { from, to, .. }
+            if from.y.min(to.y) < second_top - 2.0 && from.y.max(to.y) > second_top - 2.0)
+    });
+    assert!(!crosses, "nothing is drawn between the two systems");
 }
 
 /// A vibrato over a note bent up (and one right after it) stands above the bend's arrow

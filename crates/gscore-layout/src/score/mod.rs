@@ -21,7 +21,7 @@ use std::sync::Arc;
 
 use gscore_model::{Song, StaffIndex, SystemBreak, TrackIndex, TrackView};
 
-use self::draw::{Drawn, Group, GroupJoin, System, draw_barline_ties, draw_group, draw_part};
+use self::draw::{Drawn, Group, GroupJoin, System, draw_barline_links, draw_group, draw_part};
 use self::part::Part;
 use self::split::split_system;
 use crate::draw::{ColorToken, DrawOp, Point, Rect};
@@ -570,7 +570,7 @@ pub(crate) fn layout_with(
         rightmost = rightmost.max(x + line_width);
     }
     for (part, drawn) in parts.iter().zip(&drawn) {
-        draw_barline_ties(part, drawn, &mut ops);
+        draw_barline_links(part, drawn, &mut ops);
     }
 
     let width = if options.single_line {

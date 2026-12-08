@@ -10520,3 +10520,126 @@ still finds it; `test_media_strip` 14 passed with the changed snapshot awaiting 
   needs that first one).
 - The existing v0.5.1 release: "Run workflow" with tag `v0.5.1` (the workflow's existing
   `workflow_dispatch` input) builds its current commit and attaches the assets.
+
+## 2026-12-08 — Slides and hammer-ons across a barline are drawn
+
+- A shift or legato slide, hammer-on or pick slide whose target is the first note on the
+  same string in the next measure played correctly but was not drawn: the links pass looked
+  only inside one measure, and the barline pass handled ties alone. Maintainer report:
+  "Shift slide between a note over two bars does not seem to work".
+- `measure::draw_barline_ties` is now `draw_barline_links`: after the ties it draws the
+  tab's slide line / hammer slur / pick-slide wiggle and the notation staff's slur or slide
+  line from the last note on each string of one bar to the first on that string in the next
+  (`draw_tab_barline_links`, `draw_notation_barline_links`; the notation geometry lives in
+  `notation::marks::draw_barline_link`, reusing `draw_links`' spacing). At a system break
+  each side gets a fragment, as ties already do. A tie's destination is left to the tie.
+- Tests: `a_shift_slide_crosses_the_barline` (tab only, notation only, both: 1/1/2 lines
+  crossing), `a_hammer_on_crosses_the_barline`, and
+  `a_shift_slide_across_a_system_break_is_split_into_fragments` (two ticks, nothing drawn
+  between the systems). Checked the SVGs by eye. Existing tie tests and goldens unchanged.
+- Open: a slide whose next note on the string is two or more bars away is played but not
+  drawn (no barline link for it); the ASCII tab keeps its `S`/`s` fallback; notation pick
+  slides across a barline are not drawn yet (the tab's are). Playback already handled all
+  of these (`apply_slide_targets` spans the whole performance).
+
+## 2026-12-08 — Transpose: a real "Change the tunings" (retune the whole band)
+
+- Maintainer report: a band song that moves from E standard to Eb should have every
+  instrument's tuning changed by a semitone; the Transpose window could only move the
+  tuning fork's listening offset or change the fingerings. "I guess this should only be an
+  option to choose from, but by default this should really transpose something?"
+- `Song::transpose_tunings(scope, semitones)` (`gscore-model/edit/transpose.rs`,
+  `Command::TransposeTunings`, CLI `transpose_tunings`/`retune`): shifts every open string of
+  every string track by the semitones, keeping the fret numbers, the tablature and all note
+  effects, so the same fingerings sound lower or higher. Tracks without a real tuning
+  (voice, piano, synth) have their notes moved instead; drum kits stay. The whole-song
+  scope also moves each key change point by the same interval (E major to Eb major, E minor
+  to Eb minor; the spelling with the fewest accidentals), so the notation reads in the key
+  it sounds in; a single-track retune leaves the key alone. Any listening transposition on
+  the touched tracks is reset to 0 (the fork's A/B switch goes off when nothing is left), so
+  it does not add up. One undo step; a retune that would leave MIDI's range is refused with
+  the song unchanged.
+- The Transpose window now asks "What to transpose": **Change the tunings** (the default),
+  **Change the fingerings**, or **Only the sound (like the tuning fork)**; the scope radios
+  are unchanged. Status: "Changed the song's tunings down a semitone".
+- Fixed while here: `Song::transpose_notes` rebuilt the song and dropped the linked
+  recording/video state (`media_state`); it is carried over now (`notes_transposed_keep_the_views`).
+- Tests: model (`retuning_keeps_the_frets_and_moves_what_sounds`,
+  `retuning_moves_a_voice_or_keyboards_notes_instead`,
+  `every_key_change_point_follows_the_tunings`, `a_retune_that_would_leave_midi_is_refused_whole`,
+  `a_real_retune_folds_away_the_listening_transposition`, key spelling unit tests),
+  `panic_hunt` over the new command, and the app test
+  `the_transpose_window_changes_the_tunings_by_default` (the window's picture was checked
+  with the snapshot example).
+- Open: chord diagrams (their names) and the capo are not changed by a retune; a string
+  track whose file stored no tuning is left alone; `cargo xtask corpus`/`bench` not yet run
+  for this change.
+
+## 2026-12-08 — One slide per pair, visible line-break fragments, Ctrl+Shift+Z undo
+
+- A link effect (shift slide, legato slide, hammer-on, pick slide) toggled over a selection
+  now joins each pair of selected notes on a string once: the last note of a run is the
+  target and starts no second link (`link_origins` in `edit_effects.rs`). The palette tile
+  reads "on" from the origins, so a second press takes the link off again; a single note
+  still links on to the note after the selection. Tests:
+  `a_slide_over_a_run_of_selected_notes_links_each_pair_once` (two and three notes, on and
+  off, and the single-note case).
+- A slide across a system break is drawn as a short **slanted** tick on each side; before,
+  the tab's ticks were flat on the string line and so invisible. New
+  `ornaments::draw_slide_fragment` (tab) and `SLIDE_FRAGMENT_RISE` (notation); the layout
+  test now requires the ticks to be slanted.
+- `Ctrl+Shift+Z` is a second undo key (`Ctrl` is physically Control on macOS, so
+  Command+Shift+Z stays free; on Windows and Linux `Ctrl` is the primary modifier). The
+  keymap tests expect both keys for undo.
+- The Transpose window's third choice is labelled "Only the sound" (no tuning-fork
+  reference, which not every user knows); the prose in `docs/usage.md` still says what it
+  does.
+
+## 2026-12-08 — The dB field selects its text and shows half-decibel steps
+
+- Clicking a track's, bus's or the master's decibel readout now selects the whole number
+  (`TextEditState` + `CCursorRange::select_all_str`), so typing replaces it instead of
+  having to select it by hand first (`the_grid_switches_to_a_mixer_view` types without
+  Ctrl+A now).
+- The readout and a typed level use Guitar Pro 7's half-decibel steps, and below −36 dB the
+  readout is −∞ (typing below it sets silence). Entering −11 now shows −11.0 instead of
+  −11.1; −36.0 shows −36.0, −36.5 is silence. The high end stays the fader's own top (0 dB
+  for a track, +4.7 dB for the master, shown +4.5): the gain is still the synthesizer's
+  channel-volume curve, so it has no +10 dB headroom. Tests: the mixer's dB unit tests and
+  the regenerated grid/bus snapshots (their pixel diffs are only the readout glyphs).
+
+## 2026-12-08 — Missing media is a normal notification, and the score takes over
+
+- Opening a song whose linked recording is not on this machine (another computer, or the
+  file moved) no longer starts a doomed decode that raised an error *alert* and opened the
+  notifications window. The file is recognized as missing before decoding, the bell gets a
+  normal notification ("take.wav is not here: the song plays its own sound…"), and the sync
+  strip keeps saying File not found with Find the File… (`sync_recording`).
+- A chosen source that cannot play now falls back to the score, in the sound and in the
+  grid: a recording that is not read (missing, or still decoding) and a video this build
+  cannot show drop out of `Heard`, so the score's tracks are no longer greyed as if muted
+  while they actually play. `heard_playable` in `media.rs`; the grid and the mixer use it
+  through `GridView::media_heard`. A Master mute is the user's own choice and stays.
+  Tests: `a_source_that_cannot_play_gives_the_score_its_sound_back` and the updated
+  missing-recording test (the list stays closed); grid and mixer media snapshots regenerated
+  (their diffs are only the idle Audio/Video rows and strips).
+- The Audio and Video rows no longer paint a black `from_black_alpha(110)` box over their
+  controls while the audio is switched off; the widgets' own disabled dimming greys them as
+  ordinary controls (`media_strip_off` snapshot regenerated).
+
+## 2026-12-08 — Windows video: the WebView2 workaround URL, and a page that says it never started
+
+- Fixes the Windows desktop video showing a black pane with no sound. `webview_video` loaded
+  the page with `guitarscore://localhost/` through `wry::WebView::load_url`, but wry only
+  rewrites a custom scheme to its WebView2 workaround (`http://guitarscore.localhost`) for a
+  URL given to the builder; `load_url` hands the URL to WebView2 unchanged. WebView2 cannot
+  navigate that scheme, so the view stayed on the initial black blank page. Windows now
+  asks for the workaround address itself (`PAGE_URL` is per platform); macOS keeps
+  `guitarscore://localhost/`.
+- The system web view now logs when it is created, each page-load start/finish, and the page
+  URL (target `gscore_app::video`), and a page that sends no report within 10 s becomes an
+  error (`status`), so the Video window parks the native view and shows the message and the
+  app falls back to the recording or the score instead of a silent black picture. The lines
+  are in `Help › Show app logs…`.
+- Confirmed on Windows by the maintainer (2026-12-08): the video now shows and plays
+  with the WebView2 workaround URL. The test build was cross-compiled with cargo-xwin.

@@ -12,9 +12,11 @@ use gscore_gp::{Measure as GpMeasure, Note as GpNote, Song as GpSong};
 use super::{Change, ChangeKind};
 use crate::error::ModelError;
 use crate::instrument::InstrumentKind;
-use crate::position::{BeatIndex, BeatPosition, MeasureIndex, StaffIndex, TrackIndex, VoiceIndex};
+use crate::position::{
+    BeatIndex, BeatPosition, MeasureIndex, Pitch, StaffIndex, StringNumber, TrackIndex, VoiceIndex,
+};
 use crate::song::Song;
-use crate::views::TrackView;
+use crate::views::{NoteKind, TrackView};
 
 /// How far GuitarScore transposes a track: one octave either way. (A file may store more;
 /// playback follows what it stores.)
@@ -267,11 +269,211 @@ impl Song {
         let mut wrapped = Song::from_inner(candidate)?;
         wrapped.replace_sound_state(sound_state);
         wrapped.score_views = std::mem::take(&mut self.score_views);
+        wrapped.media_state = std::mem::take(&mut self.media_state);
         wrapped.transpose_active = transpose_active;
         *self = wrapped;
         Ok(Change {
             kind: ChangeKind::NotesTransposed { previous },
         })
+    }
+
+    /// Whether [`Self::transpose_tunings`] would transpose anything: a string instrument
+    /// whose tuning still has room in the direction of `semitones`, a track whose notes
+    /// would move, or a key signature that would change.
+    pub fn can_transpose_tunings(&self, scope: Option<TrackIndex>, semitones: i32) -> bool {
+        if check_step(semitones).is_err() {
+            return false;
+        }
+        if let Some(at) = scope
+            && at.get() >= self.track_count()
+        {
+            return false;
+        }
+        let mut candidate = self.clone();
+        candidate
+            .transpose_tunings_in_place(scope, semitones)
+            .is_ok_and(|changes| !changes.is_empty())
+    }
+
+    /// Changes every instrument's open strings by `semitones` (the whole song, or one
+    /// track): a guitar goes from E standard to Eb standard, say, and the same frets keep
+    /// sounding the same melody, an interval lower or higher. The fret numbers and the
+    /// tablature do not change. Tracks with no real tuning (voice, piano, synth) have their
+    /// notes moved instead, and drum kits are left alone. For the whole song the key
+    /// signatures move with it, so the notation is written in the new key.
+    ///
+    /// Any listening transposition (the toolbar's tuning fork) is switched off for the
+    /// tracks this touches: the real change replaces it. One undoable edit.
+    pub fn transpose_tunings(
+        &mut self,
+        scope: Option<TrackIndex>,
+        semitones: i32,
+    ) -> Result<Change, ModelError> {
+        check_step(semitones)?;
+        if let Some(at) = scope
+            && at.get() >= self.track_count()
+        {
+            return Err(ModelError::Invalid(format!(
+                "{at}: the song has no such track"
+            )));
+        }
+        // The whole edit runs on a copy, so a tuning that would leave MIDI's range leaves
+        // the song untouched.
+        let mut candidate = self.clone();
+        let changes = candidate.transpose_tunings_in_place(scope, semitones)?;
+        if changes.is_empty() {
+            return Err(ModelError::Invalid(
+                "there is nothing to transpose here".to_owned(),
+            ));
+        }
+        *self = candidate;
+        Ok(Change::batch(changes))
+    }
+
+    /// [`Self::transpose_tunings`] on this song, returning the changes for undo; a failed
+    /// edit may leave `self` partly changed, so callers work on a copy.
+    fn transpose_tunings_in_place(
+        &mut self,
+        scope: Option<TrackIndex>,
+        semitones: i32,
+    ) -> Result<Vec<Change>, ModelError> {
+        let indices: Vec<usize> = match scope {
+            Some(at) => vec![at.get()],
+            None => (0..self.track_count()).collect(),
+        };
+        // Decide first whether the edit can work, then apply it.
+        let mut retune: Vec<(TrackIndex, Vec<(StringNumber, Pitch)>)> = Vec::new();
+        let mut move_notes: Vec<TrackIndex> = Vec::new();
+        for index in indices {
+            let at = TrackIndex::new(index);
+            let Some(track) = self.track(at) else {
+                continue;
+            };
+            if track.is_percussion() {
+                continue;
+            }
+            if track.instrument_kind() == InstrumentKind::Strings
+                && let Some(strings) = track.tuning()?
+            {
+                let mut shifted = Vec::with_capacity(strings.len());
+                for tuning in strings {
+                    let new = i32::from(tuning.pitch.get()).saturating_add(semitones);
+                    let pitch = u8::try_from(new)
+                        .ok()
+                        .and_then(|new| Pitch::new(new).ok())
+                        .ok_or_else(|| {
+                            ModelError::Invalid(format!(
+                                "{at}: {} is at {new}, outside MIDI's range",
+                                tuning.string
+                            ))
+                        })?;
+                    shifted.push((tuning.string, pitch));
+                }
+                // Every written note must still sit within MIDI's range when it sounds.
+                for note in track
+                    .measures()
+                    .flat_map(|measure| measure.voices())
+                    .flat_map(|voice| voice.beats())
+                    .flat_map(|beat| beat.notes())
+                {
+                    if note.kind() == NoteKind::Dead {
+                        continue;
+                    }
+                    // A note on a string the staff does not have (a file issue) has no pitch
+                    // to check; the retune leaves it as it is.
+                    let Ok(written) = track.written_pitch(&note) else {
+                        continue;
+                    };
+                    let sounding = i32::from(written.get()).saturating_add(semitones);
+                    if !(0..=127).contains(&sounding) {
+                        return Err(ModelError::Invalid(format!(
+                            "{at}: a note would leave MIDI's range when transposed"
+                        )));
+                    }
+                }
+                retune.push((at, shifted));
+            } else if track.instrument_kind() != InstrumentKind::Strings
+                && self.can_transpose_notes(Some(at), semitones)
+            {
+                move_notes.push(at);
+            }
+        }
+        if retune.is_empty() && move_notes.is_empty() {
+            return Err(ModelError::Invalid(
+                "there is nothing to transpose here".to_owned(),
+            ));
+        }
+        let mut changes = Vec::new();
+        for (at, strings) in &retune {
+            for &(string, pitch) in strings {
+                changes.push(self.set_track_string_pitch(*at, string, pitch)?);
+            }
+        }
+        for at in &move_notes {
+            changes.push(self.transpose_notes(Some(*at), semitones)?);
+        }
+        // The whole song's key signatures move too, so the notation stays spelled in the
+        // key it sounds in. One track alone cannot move a song-wide signature.
+        if scope.is_none() {
+            // The change points first, from the keys as they are now: a signature this
+            // edit already moved must not be moved again when its measure is reached.
+            let mut points = Vec::new();
+            let mut previous: Option<(i8, bool)> = None;
+            for index in 0..self.measure_count() {
+                let Some(signature) = self.key_signature(MeasureIndex::new(index)) else {
+                    continue;
+                };
+                let current = (signature.key, signature.minor);
+                if previous == Some(current) {
+                    continue;
+                }
+                previous = Some(current);
+                points.push((index, signature.key, signature.minor));
+            }
+            for (index, key, minor) in points {
+                let transposed = transpose_key(key, minor, semitones);
+                if transposed != (key, minor) {
+                    let (key, minor) = transposed;
+                    changes.push(self.set_key_signature(MeasureIndex::new(index), key, minor)?);
+                }
+            }
+        }
+        // The fork's listening offset would be added to the real change: fold it away.
+        let mut previous = Vec::new();
+        for at in retune
+            .iter()
+            .map(|(at, _)| *at)
+            .chain(move_notes.iter().copied())
+        {
+            if let Some(track) = self.track(at) {
+                let offset = track.transposition();
+                if offset != 0 {
+                    previous.push((at, offset));
+                }
+            }
+        }
+        if !previous.is_empty() || self.transpose_active {
+            let previous_active = self.transpose_active;
+            let values = previous.clone();
+            changes.push(self.edit_track_settings(|inner| {
+                for &(at, _) in &values {
+                    if let Some(track) = inner.tracks.get_mut(at.get()) {
+                        track.transpose_sound = 0;
+                    }
+                }
+                Ok(Change {
+                    kind: ChangeKind::SongTranspose {
+                        previous: values.clone(),
+                        previous_active,
+                    },
+                })
+            })?);
+            // With nothing transposed any more the A/B switch has nothing to switch.
+            if self.tracks().all(|track| track.transposition() == 0) {
+                self.transpose_active = false;
+            }
+        }
+        Ok(changes)
     }
 }
 
@@ -290,7 +492,7 @@ impl TrackView<'_> {
                         let on_string = note
                             .string()
                             .is_ok_and(|string| usize::from(string.get()) <= strings);
-                        on_string && note.kind() != crate::views::NoteKind::Dead
+                        on_string && note.kind() != NoteKind::Dead
                     })
                 })
             })
@@ -331,6 +533,36 @@ fn clamp_step(written: i32, semitones: i32) -> i32 {
     written
         .saturating_add(semitones)
         .clamp(written.min(-MAX_TRANSPOSE), written.max(MAX_TRANSPOSE))
+}
+
+/// The tonic's pitch class of each key signature, from -7 to 7 accidentals.
+const MAJOR_TONIC: [u8; 15] = [11, 6, 1, 8, 3, 10, 5, 0, 7, 2, 9, 4, 11, 6, 1];
+const MINOR_TONIC: [u8; 15] = [8, 3, 10, 5, 0, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10];
+
+/// The accidentals a key on each pitch class is written with, choosing the spelling with
+/// the fewest accidentals (-7 to 7).
+const MAJOR_KEY: [i8; 12] = [0, -5, 2, -3, 4, -1, -6, 1, -4, 3, -2, 5];
+const MINOR_KEY: [i8; 12] = [-3, 4, -1, -6, 1, -4, 3, -2, 5, 0, -5, 2];
+
+/// The key `semitones` higher or lower (E major down one is Eb major, E minor down one is
+/// Eb minor), keeping the mode and choosing a spelling within seven accidentals.
+fn transpose_key(key: i8, minor: bool, semitones: i32) -> (i8, bool) {
+    let tonics = if minor { MINOR_TONIC } else { MAJOR_TONIC };
+    let Some(&tonic) = usize::try_from(key.saturating_add(7))
+        .ok()
+        .and_then(|index| tonics.get(index))
+    else {
+        return (key, minor);
+    };
+    let pitch = (i32::from(tonic).saturating_add(semitones)).rem_euclid(12);
+    let keys = if minor { MINOR_KEY } else { MAJOR_KEY };
+    let Some(&transposed) = usize::try_from(pitch)
+        .ok()
+        .and_then(|index| keys.get(index))
+    else {
+        return (key, minor);
+    };
+    (transposed, minor)
 }
 
 /// The transposition a track stores, as playback reads it ([`TrackView::transposition`]),
@@ -626,4 +858,41 @@ fn open_pitch(strings: &[(i8, i8)], string: i8) -> Option<i8> {
         .iter()
         .find(|(number, _)| *number == string)
         .map(|&(_, pitch)| pitch)
+}
+
+#[cfg(test)]
+mod key_tests {
+    use super::transpose_key;
+
+    #[test]
+    fn a_key_moves_by_the_interval_and_keeps_its_mode() {
+        assert_eq!(
+            transpose_key(4, false, -1),
+            (-3, false),
+            "E major to Eb major"
+        );
+        assert_eq!(
+            transpose_key(1, true, -1),
+            (-6, true),
+            "E minor to Eb minor"
+        );
+        assert_eq!(transpose_key(0, false, 2), (2, false), "C major to D major");
+        assert_eq!(transpose_key(5, false, 1), (0, false), "B major to C major");
+        assert_eq!(
+            transpose_key(6, false, -6),
+            (0, false),
+            "F# major to C major"
+        );
+        assert_eq!(transpose_key(0, true, 3), (-3, true), "A minor to C minor");
+        assert_eq!(
+            transpose_key(4, false, 12),
+            (4, false),
+            "an octave changes nothing"
+        );
+        assert_eq!(
+            transpose_key(-7, false, 7),
+            (-6, false),
+            "Cb major up a fifth is Gb major"
+        );
+    }
 }

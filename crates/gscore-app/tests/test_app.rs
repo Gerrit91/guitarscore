@@ -4227,12 +4227,12 @@ fn the_grid_switches_to_a_mixer_view() {
     assert!(!score_muted(&harness));
     harness.get_by_label("Solo score");
 
-    // Clicking the level lets one type a value in decibels.
+    // Clicking the level lets one type a value in decibels; the click selects the old
+    // text, so typing replaces it without Ctrl+A.
     harness
         .get_by_label("Level Steel Guitar in decibels")
         .click();
     harness.run();
-    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
     harness
         .get_by_label("Level Steel Guitar in decibels")
         .type_text("-12");
@@ -4340,6 +4340,69 @@ fn the_transpose_window_moves_the_notes_when_the_fingerings_change() {
         harness.state().document().unwrap().song().transposition(),
         Some(0)
     );
+}
+
+#[test]
+fn the_transpose_window_changes_the_tunings_by_default() {
+    let mut harness = wide_app_with(Some(testdata("basic/note_lengths.gp")));
+    let tuning = |harness: &Harness<'static, GuitarScoreApp>| -> Vec<u8> {
+        harness
+            .state()
+            .document()
+            .unwrap()
+            .song()
+            .track(gscore_model::TrackIndex::new(0))
+            .unwrap()
+            .tuning()
+            .unwrap()
+            .unwrap()
+            .iter()
+            .map(|string| string.pitch.get())
+            .collect()
+    };
+    let first = |harness: &Harness<'static, GuitarScoreApp>| {
+        let song = harness.state().document().unwrap().song();
+        let note = song
+            .track(gscore_model::TrackIndex::new(0))
+            .unwrap()
+            .measure(gscore_model::MeasureIndex::new(0))
+            .unwrap()
+            .voices()
+            .next()
+            .unwrap()
+            .beats()
+            .next()
+            .unwrap()
+            .notes()
+            .next()
+            .unwrap();
+        (note.string().unwrap().get(), note.fret().unwrap().get())
+    };
+    let before = (tuning(&harness), first(&harness));
+    harness.get_by_label("Tools").click();
+    harness.run();
+    harness.get_by_label("Transpose…").click();
+    harness.run();
+    harness.get_by_label("A semitone lower").click();
+    harness.run();
+    harness.get_by_label("Apply the transposition").click();
+    harness.run();
+    let (after_tuning, after_note) = (tuning(&harness), first(&harness));
+    assert_eq!(after_note, before.1, "the fret numbers stay");
+    assert_eq!(
+        after_tuning,
+        before
+            .0
+            .iter()
+            .map(|pitch| pitch.saturating_sub(1))
+            .collect::<Vec<_>>(),
+        "every open string is a semitone lower"
+    );
+    assert_eq!(
+        harness.state().status(),
+        Some("Changed the song's tunings down a semitone")
+    );
+    assert!(harness.query_by_label("Change the tunings").is_none());
 }
 
 /// A 4-string bass retuned in the dialog stays a 4-string bass with the new tuning.
