@@ -268,6 +268,12 @@ impl Editor {
         self.merge_barrier = true;
     }
 
+    /// Lets the next command continue the undo entry before it even though a pointer press
+    /// began it: a double click's reset completes the change of the click's own first press.
+    pub fn join_previous(&mut self) {
+        self.merge_barrier = false;
+    }
+
     /// Applies `command`, or handles `undo`/`redo`. A failed command changes nothing and is
     /// not added to the history.
     pub fn execute(&mut self, command: Command) -> Result<(), EditError> {

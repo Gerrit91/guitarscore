@@ -47,8 +47,6 @@ pub(super) struct TrackRow {
 
 /// The size of a row's eye.
 const EYE_SIZE: f32 = 14.0;
-/// How long after a fader click a second click still counts as a double click (seconds).
-const DOUBLE_CLICK: f64 = 0.35;
 
 /// A snapshot of the track rows; `shown` are the tracks the score's view shows.
 pub(super) fn track_rows(document: &Document, shown: &[usize]) -> Vec<TrackRow> {
@@ -196,7 +194,15 @@ pub(super) fn body(
             // The track levels already include the master (the sequence plays the mixed
             // volumes), so the loudest track is the master's level.
             let master_level = levels.iter().copied().fold(0.0_f32, f32::max);
-            bar::master_row(ui, view.track_column, master, master_level, media, actions);
+            bar::master_row(
+                ui,
+                view.track_column,
+                master,
+                master_level,
+                media,
+                mixer_state,
+                actions,
+            );
         },
     );
 }
@@ -622,58 +628,49 @@ fn track_header(
         .sound
         .map_or((104, 64), |sound| (sound.volume, sound.pan));
     let mut volume = volume_value;
-    // A double click is handled on the release frame: the press starts the slider's drag,
-    // and its release would put the clicked value back after we set 0 dB.
-    let reset_now = mixer_state.reset_volume == Some(index);
-    if reset_now {
-        mixer_state.reset_volume = None;
-    }
-    let volume_response = ui.put(volume_rect, mixer::volume_slider(&mut volume, 0..=127));
-    if reset_now {
-        volume = mixer::TRACK_UNITY;
-    }
+    let fader = mixer::volume_fader(
+        ui,
+        volume_rect,
+        &mut volume,
+        mixer_state,
+        index,
+        mixer::TRACK_UNITY,
+    );
+    let volume_response = fader.response.clone();
+    let reset = fader.reset;
     ui.ctx()
         .accesskit_node_builder(volume_response.id, |node| node.set_label("Volume"));
     volume_response.clone().on_hover_text(format!(
         "Volume {volume} — {} (double-click: 0 dB)",
         mixer::db_text(volume, mixer::TRACK_UNITY)
     ));
-    if volume_response.drag_started() || volume_response.drag_stopped() {
+    // A press starts a new undo step; the release needs no boundary of its own, so a double
+    // click's reset can continue its first press as one step.
+    if volume_response.drag_started() && !(fader.double || reset) {
         actions.push(GridAction::BreakMerge);
     }
-    // A double click resets the fader to 0 dB, like the master's. A slider reports its
-    // press as a drag, not as a click, so the presses inside its slot are counted here.
-    let pressed = ui.input(|input| {
-        input.pointer.button_pressed(egui::PointerButton::Primary)
-            && input
-                .pointer
-                .interact_pos()
-                .is_some_and(|pos| volume_rect.contains(pos))
-    });
-    let now = ui.input(|input| input.time);
-    let double = pressed
-        && mixer_state
-            .last_volume_click
-            .is_some_and(|(target, at)| target == index && now - at <= DOUBLE_CLICK);
-    if pressed {
-        mixer_state.last_volume_click = if double { None } else { Some((index, now)) };
-    }
-    if double {
-        // The press starts the slider's drag; its release would set the clicked value.
-        // Reset on the next frame instead, when the release is over.
-        mixer_state.reset_volume = Some(index);
-    }
-    if (volume_response.changed() || reset_now) && volume != volume_value {
-        actions.push(GridAction::Command {
-            command: Command::SetTrackVolume {
-                track: TrackIndex::new(index),
-                volume,
-            },
-            merge: reset_now
-                || (volume_response.dragged()
-                    && !volume_response.drag_started()
-                    && !volume_response.clicked()),
-        });
+    if (volume_response.changed() || reset) && volume != volume_value {
+        let command = Command::SetTrackVolume {
+            track: TrackIndex::new(index),
+            volume,
+        };
+        if reset {
+            // The whole double click is one undo step: the reset completes its first press.
+            actions.push(GridAction::JoinPrevious { command });
+        } else if volume_response.dragged()
+            && !volume_response.drag_started()
+            && !volume_response.clicked()
+        {
+            actions.push(GridAction::Command {
+                command,
+                merge: true,
+            });
+        } else {
+            actions.push(GridAction::Command {
+                command,
+                merge: false,
+            });
+        }
     }
     // The gain in text is a field too: click it to type a level, as in the mixer.
     mixer::db_field(

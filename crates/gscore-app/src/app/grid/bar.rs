@@ -284,6 +284,7 @@ pub(super) fn master_row(
     master: MasterMix,
     level: f32,
     media: Option<&MediaState>,
+    mixer_state: &mut super::MixerState,
     actions: &mut Vec<GridAction>,
 ) {
     let (rect, _) = ui.allocate_exact_size(vec2(width, ROW_HEIGHT), Sense::hover());
@@ -338,31 +339,36 @@ pub(super) fn master_row(
     }
     let volume_rect = mixer::volume_rect(rect);
     let mut volume = master.volume;
-    let slider = ui.put(
+    let fader = mixer::volume_fader(
+        ui,
         volume_rect,
-        egui::Slider::new(&mut volume, 0..=127)
-            .show_value(false)
-            .trailing_fill(true)
-            .handle_shape(egui::style::HandleShape::Rect { aspect_ratio: 0.5 }),
+        &mut volume,
+        mixer_state,
+        usize::MAX,
+        MASTER_UNITY,
     );
+    let slider = fader.response.clone();
+    let reset = fader.reset;
     ui.ctx()
         .accesskit_node_builder(slider.id, |node| node.set_label("Master volume"));
     let slider = slider.on_hover_text(format!(
         "Volume of all tracks: {} (double-click: 0 dB)",
         mixer::db_text(volume, MASTER_UNITY)
     ));
-    if slider.double_clicked() {
-        volume = MASTER_UNITY;
-    }
-    if slider.drag_started() || slider.drag_stopped() {
+    // A press starts a new undo step; the release needs no boundary of its own, so a double
+    // click's reset can continue its first press as one step.
+    if slider.drag_started() && !(fader.double || reset) {
         actions.push(GridAction::BreakMerge);
     }
-    if (slider.changed() || slider.double_clicked()) && volume != master.volume {
-        let merge = slider.dragged() && !slider.drag_started() && !slider.clicked();
-        actions.push(GridAction::Command {
-            command: Command::SetMasterVolume { volume },
-            merge,
-        });
+    if (slider.changed() || reset) && volume != master.volume {
+        let command = Command::SetMasterVolume { volume };
+        if reset {
+            // The whole double click is one undo step: the reset completes its first press.
+            actions.push(GridAction::JoinPrevious { command });
+        } else {
+            let merge = slider.dragged() && !slider.drag_started() && !slider.clicked();
+            actions.push(GridAction::Command { command, merge });
+        }
     }
     mixer::paint_db(ui, rect, volume, MASTER_UNITY, slider.dragged());
     let pan_rect = mixer::pan_rect(rect);

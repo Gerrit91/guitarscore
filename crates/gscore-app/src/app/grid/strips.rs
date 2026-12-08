@@ -53,12 +53,12 @@ const METER_MARKS: [f32; 11] = [
 pub(crate) struct MixerState {
     /// The decibel field being edited, if any.
     pub(super) editing_db: Option<mixer::DbEdit>,
-    /// The last click on a track's fader (the track and the time), so a second click
-    /// within the double-click window resets it to 0 dB.
-    pub(super) last_volume_click: Option<(usize, f64)>,
-    /// A track's fader whose double click reset waits for the button's release (the
-    /// slider's own release handling would put its dragged value back).
-    pub(super) reset_volume: Option<usize>,
+    /// The last press on a row's volume fader (the fader's id and the time), so a second
+    /// press inside the double-click window resets it to 0 dB.
+    pub(super) last_fader_press: Option<(usize, f64)>,
+    /// A fader whose double click was seen on its press: the reset waits for the release,
+    /// after the slider's own value for it.
+    pub(super) reset_fader: Option<usize>,
     /// The drum tracks whose part strips are open.
     open_parts: std::collections::BTreeSet<usize>,
     /// The compact strips (set by the view that draws them, each frame).

@@ -96,6 +96,9 @@ pub(super) enum GridAction {
     CommandShowing { command: Command, track: usize },
     /// A slider drag started or ended: the next command starts a new undo step.
     BreakMerge,
+    /// A command that completes the undo step before it, even though a press began it: a
+    /// double click's reset is one step with the click that starts it.
+    JoinPrevious { command: Command },
     /// Move the cursor to the first beat of a track and measure.
     MoveCursor { track: usize, measure: usize },
     /// A plain click on a bar: drop the selection (and the loop it turned on), put the
@@ -524,6 +527,12 @@ impl GuitarScoreApp {
                 if let Some(tab) = self.tabs.get_mut(self.active) {
                     tab.document.editor_mut().break_merge();
                 }
+            }
+            GridAction::JoinPrevious { command } => {
+                if let Some(tab) = self.tabs.get_mut(self.active) {
+                    tab.document.editor_mut().join_previous();
+                }
+                self.apply_command(command, true);
             }
             GridAction::MoveCursor { track, measure } => {
                 self.move_cursor_to(track, measure);

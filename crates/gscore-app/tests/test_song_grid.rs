@@ -27,12 +27,20 @@ const WINDOW: egui::Vec2 = egui::vec2(1000.0, 700.0);
 /// `note_lengths.gp` grown to `tracks` tracks and 60 measures: far wider than the grid,
 /// and (beyond eight tracks) taller than the panel opens.
 fn wide_song(tracks: usize) -> Harness<'static, GuitarScoreApp> {
+    wide_song_at(tracks, None)
+}
+
+/// [`wide_song`] with a chosen frame length; a double click must land inside egui's window,
+/// so a test that clicks twice wants short frames.
+fn wide_song_at(tracks: usize, step_dt: Option<f32>) -> Harness<'static, GuitarScoreApp> {
     let file =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../testdata/basic/note_lengths.gp");
-    let mut harness = Harness::builder()
-        .with_size(WINDOW)
-        .with_max_steps(64)
-        .build_eframe(|cc| GuitarScoreApp::new(&cc.egui_ctx, Some(file)));
+    let builder = Harness::builder().with_size(WINDOW).with_max_steps(64);
+    let builder = match step_dt {
+        Some(dt) => builder.with_step_dt(dt),
+        None => builder,
+    };
+    let mut harness = builder.build_eframe(|cc| GuitarScoreApp::new(&cc.egui_ctx, Some(file)));
     let started = Instant::now();
     harness.run();
     while harness.state().is_busy() {
@@ -414,4 +422,135 @@ fn a_grid_selection_hides_the_cursor_bar_border() {
         pixel(first.center()),
         "the first selected bar has a border of its own"
     );
+}
+
+/// Presses and releases the primary button `times` times at `at`; twice is a double click
+/// inside egui's window (the caller uses short frames).
+fn click_at(harness: &mut Harness<'static, GuitarScoreApp>, at: egui::Pos2, times: usize) {
+    harness.event(egui::Event::PointerMoved(at));
+    harness.step();
+    for _ in 0..times {
+        for pressed in [true, false] {
+            harness.event(egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            });
+            harness.step();
+        }
+    }
+    harness.run_steps(3);
+}
+
+/// The grid's track rows show each track's volume as a fader; a double click on its handle
+/// puts it back at 0 dB, as the master row's does.
+#[test]
+fn double_clicking_a_tracks_volume_handle_resets_it_to_0_db() {
+    // Short frames: the two clicks must land within egui's double-click window.
+    let mut harness = wide_song_at(2, Some(1.0 / 120.0));
+    park_pointer(&mut harness);
+    let volume = |harness: &Harness<'static, GuitarScoreApp>| {
+        harness
+            .state()
+            .document()
+            .unwrap()
+            .song()
+            .track_sound(TrackIndex::new(0))
+            .map_or(0, |sound| sound.volume)
+    };
+    harness
+        .state_mut()
+        .document_mut()
+        .unwrap()
+        .editor_mut()
+        .execute_command(Command::SetTrackVolume {
+            track: TrackIndex::new(0),
+            volume: 64,
+        })
+        .unwrap();
+    harness.run();
+    assert_eq!(volume(&harness), 64);
+
+    let rect = harness
+        .query_all_by_label("Volume")
+        .next()
+        .expect("the first track's volume fader")
+        .rect();
+    let handle = egui::pos2(rect.left() + rect.width() * 64.0 / 127.0, rect.center().y);
+    click_at(&mut harness, handle, 2);
+    assert_eq!(
+        volume(&harness),
+        127,
+        "a double click on the handle leaves the fader at 0 dB"
+    );
+    // One undo step for the double click, back to where it started.
+    harness
+        .state_mut()
+        .document_mut()
+        .unwrap()
+        .editor_mut()
+        .execute_command(Command::Undo)
+        .unwrap();
+    harness.run_steps(3);
+    assert_eq!(volume(&harness), 64, "one undo step for the double click");
+    // A single click moves the fader to where it lands and does not reset it.
+    click_at(
+        &mut harness,
+        egui::pos2(rect.left() + 10.0, rect.center().y),
+        1,
+    );
+    let moved = volume(&harness);
+    assert!(
+        moved < 127,
+        "a single click must set the fader where it lands, not reset it (got {moved})"
+    );
+}
+
+/// The master row's fader, below the tracks, resets on a double click too.
+#[test]
+fn double_clicking_the_master_volume_handle_resets_it_to_0_db() {
+    // Short frames: the two clicks must land within egui's double-click window.
+    let mut harness = wide_song_at(2, Some(1.0 / 120.0));
+    park_pointer(&mut harness);
+    let volume = |harness: &Harness<'static, GuitarScoreApp>| {
+        harness
+            .state()
+            .document()
+            .unwrap()
+            .song()
+            .master_mix()
+            .volume
+    };
+    harness
+        .state_mut()
+        .document_mut()
+        .unwrap()
+        .editor_mut()
+        .execute_command(Command::SetMasterVolume { volume: 64 })
+        .unwrap();
+    harness.run();
+    assert_eq!(volume(&harness), 64);
+
+    let rect = harness.get_by_label("Master volume").rect();
+    click_at(
+        &mut harness,
+        egui::pos2(rect.left() + rect.width() * 64.0 / 127.0, rect.center().y),
+        2,
+    );
+    assert_eq!(
+        volume(&harness),
+        gscore_model::MASTER_UNITY,
+        "a double click on the handle leaves the master fader at 0 dB"
+    );
+    // One undo step for the double click, back to where it started.
+    harness
+        .state_mut()
+        .document_mut()
+        .unwrap()
+        .editor_mut()
+        .execute_command(Command::Undo)
+        .unwrap();
+    harness.run_steps(3);
+    assert_eq!(volume(&harness), 64, "one undo step for the double click");
 }

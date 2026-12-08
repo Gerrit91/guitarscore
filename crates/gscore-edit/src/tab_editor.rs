@@ -260,6 +260,11 @@ impl TabEditor {
         self.editor.break_merge();
     }
 
+    /// Lets the next command continue the undo entry before it (see [`Editor::join_previous`]).
+    pub fn join_previous(&mut self) {
+        self.editor.join_previous();
+    }
+
     /// Runs `command` at the cursor (for example from a panel or menu), keeping undo and
     /// the cursor. An error leaves the song unchanged.
     pub fn execute_command(&mut self, command: Command) -> Result<Outcome, EditError> {

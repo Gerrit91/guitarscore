@@ -48,11 +48,11 @@ pub(super) fn solo_rect(row: Rect) -> Rect {
     mute_rect(row).translate(Vec2::new(TOGGLE_SIZE.x + 2.0, 0.0))
 }
 
-/// The volume slider's slot in a row.
+/// The volume slider's slot in a row: right of the solo button, with a small gap, so the
+/// fader's rail (which starts at the slot's left edge) never lies over it.
 pub(super) fn volume_rect(row: Rect) -> Rect {
-    let controls = controls_rect(row);
     Rect::from_min_size(
-        pos2(controls.left() + STOMP_ROOM + 46.0, row.center().y - 8.0),
+        pos2(solo_rect(row).right() + 2.0, row.center().y - 8.0),
         Vec2::new(66.0, 16.0),
     )
 }
@@ -155,6 +155,65 @@ pub(crate) fn volume_slider<Num: egui::emath::Numeric>(
         .show_value(false)
         .trailing_fill(true)
         .handle_shape(egui::style::HandleShape::Rect { aspect_ratio: 0.5 })
+}
+
+/// How long after a fader's press a second press still counts as a double click (seconds):
+/// egui's own window.
+const DOUBLE_CLICK: f64 = 0.3;
+
+/// What a row's volume fader did this frame.
+pub(super) struct FaderReply {
+    /// The slider's response.
+    pub(super) response: egui::Response,
+    /// This frame's press is the second of a double click (its reset waits for the release).
+    pub(super) double: bool,
+    /// The double click's reset to `unity` happened: this frame's release.
+    pub(super) reset: bool,
+}
+
+/// A row's horizontal volume fader, with a double click resetting it to `unity` (0 dB).
+///
+/// egui's slider senses dragging only, so it reports neither `clicked` nor `double_clicked`:
+/// the presses on its slot are counted here instead. The reset is applied on the release of
+/// the second click, after the slider itself has drawn that release's value, so it sticks
+/// (the slider would otherwise put the clicked value back).
+pub(super) fn volume_fader(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    value: &mut u8,
+    state: &mut super::strips::MixerState,
+    target: usize,
+    unity: u8,
+) -> FaderReply {
+    let response = ui.put(rect, volume_slider(value, 0..=127));
+    let pressed = ui.input(|input| {
+        input.pointer.button_pressed(egui::PointerButton::Primary)
+            && input
+                .pointer
+                .interact_pos()
+                .is_some_and(|at| rect.contains(at))
+    });
+    let now = ui.input(|input| input.time);
+    let double = pressed
+        && state
+            .last_fader_press
+            .is_some_and(|(other, at)| other == target && now - at <= DOUBLE_CLICK);
+    if pressed {
+        state.last_fader_press = if double { None } else { Some((target, now)) };
+    }
+    if double {
+        state.reset_fader = Some(target);
+    }
+    let reset = response.drag_stopped() && state.reset_fader == Some(target);
+    if reset {
+        state.reset_fader = None;
+        *value = unity;
+    }
+    FaderReply {
+        response,
+        double,
+        reset,
+    }
 }
 
 /// The gain as text: "0.0 dB", "−12.0 dB", "+4.7 dB", "−∞ dB".
@@ -420,8 +479,20 @@ fn pan_label(pan: u8) -> String {
 mod tests {
     use gscore_model::MASTER_UNITY;
 
-    use super::{TRACK_UNITY, db_rect, db_text, db_value, pan_rect, volume_from_db, volume_rect};
+    use super::{
+        TRACK_UNITY, db_rect, db_text, db_value, pan_rect, solo_rect, volume_from_db, volume_rect,
+    };
     use egui::{Rect, Vec2, pos2};
+
+    #[test]
+    fn the_fader_starts_after_the_solo_button() {
+        let row = Rect::from_min_size(pos2(0.0, 0.0), Vec2::new(452.0, 24.0));
+        let gap = volume_rect(row).left() - solo_rect(row).right();
+        assert!(
+            gap >= 1.0,
+            "the fader starts {gap} points from the solo button: they collide"
+        );
+    }
 
     #[test]
     fn the_level_text_clears_the_volume_handle() {
