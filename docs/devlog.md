@@ -10641,3 +10641,5 @@ still finds it; `test_media_strip` 14 passed with the changed snapshot awaiting 
   error (`status`), so the Video window parks the native view and shows the message and the
   app falls back to the recording or the score instead of a silent black picture. The lines
   are in `Help › Show app logs…`.
+- Confirmed on Windows by the maintainer (2026-12-08): the video now shows and plays
+  with the WebView2 workaround URL. The test build was cross-compiled with cargo-xwin.
