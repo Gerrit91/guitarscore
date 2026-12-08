@@ -1,7 +1,7 @@
-//! The transpose window: moves what the song sounds like (Guitar Pro's track transpose,
-//! which leaves the written notes and the tablature as they are) or the notes themselves,
-//! moved on the fretboard so the tablature shows the new pitches ("change the fingerings").
-//! It can transpose the whole song or only the shown track.
+//! The transpose window: transposes the whole song or only the shown track. It can change
+//! the instruments' tunings (the fret numbers and the tablature stay, so the same
+//! fingerings sound lower or higher), move the notes themselves on the fretboard ("change
+//! the fingerings"), or only move the sound like the toolbar's tuning fork.
 
 use egui::{Align, Layout, Margin, Pos2, RichText, vec2};
 use gscore_edit::Command;
@@ -13,7 +13,7 @@ use super::style;
 
 /// The window's content width and height.
 const WIDTH: f32 = 420.0;
-const HEIGHT: f32 = 250.0;
+const HEIGHT: f32 = 330.0;
 
 /// What the window transposes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,6 +24,17 @@ enum Scope {
     Track,
 }
 
+/// What moves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    /// The instruments' open strings: the same fret numbers sound higher or lower.
+    Tunings,
+    /// The notes themselves, re-fingered onto the strings.
+    Fingerings,
+    /// Only what it sounds like (the tuning fork): nothing written changes.
+    Sound,
+}
+
 /// The open transpose window.
 #[derive(Debug)]
 pub(super) struct TransposeWindow {
@@ -32,8 +43,7 @@ pub(super) struct TransposeWindow {
     /// How far to transpose, in semitones.
     semitones: i32,
     scope: Scope,
-    /// Move the notes themselves (change the fingerings) instead of only the sound.
-    fingerings: bool,
+    mode: Mode,
     /// Why the last Transpose click did nothing, if it did nothing.
     error: Option<String>,
 }
@@ -44,7 +54,7 @@ impl Default for TransposeWindow {
             pos: None,
             semitones: 0,
             scope: Scope::Song,
-            fingerings: false,
+            mode: Mode::Tunings,
             error: None,
         }
     }
@@ -156,13 +166,35 @@ impl GuitarScoreApp {
                         Scope::Track,
                         format!("Only {track_name}"),
                     );
-                    ui.add_space(4.0);
-                    ui.checkbox(&mut window.fingerings, "Change the fingerings")
+                    ui.add_space(6.0);
+                    ui.label(
+                        RichText::new("What to transpose")
+                            .color(tokens.text_weak)
+                            .size(12.0),
+                    );
+                    ui.radio_value(&mut window.mode, Mode::Tunings, "Change the tunings")
                         .on_hover_text(
-                            "Move the notes themselves on the fretboard, re-fingered onto the \
-                             strings, so the tablature shows the new pitches. Off, only the \
-                             sound moves and the written notes stay as they are.",
+                            "Changes every instrument's open strings: the fret numbers and \
+                             the tablature stay, so the same fingerings sound lower or higher \
+                             (E standard to Eb standard, say). Voice, piano and synth tracks \
+                             have their notes moved instead; the whole song's key signatures \
+                             move too.",
                         );
+                    ui.radio_value(&mut window.mode, Mode::Fingerings, "Change the fingerings")
+                        .on_hover_text(
+                            "Moves the notes themselves on the fretboard, re-fingered onto the \
+                             strings, so the tablature shows the new pitches.",
+                        );
+                    ui.radio_value(
+                        &mut window.mode,
+                        Mode::Sound,
+                        "Only the sound (like the tuning fork)",
+                    )
+                    .on_hover_text(
+                        "Plays the song higher or lower without changing anything written, as \
+                         the toolbar's tuning fork does; the notes, the tablature and the \
+                         score stay as they are.",
+                    );
                     if let Some(error) = &window.error {
                         ui.add_space(4.0);
                         ui.colored_label(ui.visuals().error_fg_color, error);
@@ -197,7 +229,7 @@ impl GuitarScoreApp {
                                     window.scope,
                                     track,
                                     window.semitones,
-                                    window.fingerings,
+                                    window.mode,
                                     &mut window.error,
                                 )
                             {
@@ -227,7 +259,7 @@ fn apply_transpose(
     scope: Scope,
     track: Option<usize>,
     semitones: i32,
-    fingerings: bool,
+    mode: Mode,
     error: &mut Option<String>,
 ) -> bool {
     let Some(tab) = app.tabs.get_mut(app.active) else {
@@ -235,29 +267,39 @@ fn apply_transpose(
         return false;
     };
     let at = TrackIndex::new(track.unwrap_or(tab.track));
-    let command = match (fingerings, scope) {
-        (true, Scope::Track) => Command::TransposeNotes {
+    let command = match (mode, scope) {
+        (Mode::Tunings, Scope::Track) => Command::TransposeTunings {
             track: Some(at),
             semitones,
         },
-        (true, Scope::Song) => Command::TransposeNotes {
+        (Mode::Tunings, Scope::Song) => Command::TransposeTunings {
             track: None,
             semitones,
         },
-        (false, Scope::Track) => Command::TransposeTrack {
+        (Mode::Fingerings, Scope::Track) => Command::TransposeNotes {
+            track: Some(at),
+            semitones,
+        },
+        (Mode::Fingerings, Scope::Song) => Command::TransposeNotes {
+            track: None,
+            semitones,
+        },
+        (Mode::Sound, Scope::Track) => Command::TransposeTrack {
             track: at,
             semitones,
         },
-        (false, Scope::Song) => Command::TransposeSong { semitones },
+        (Mode::Sound, Scope::Song) => Command::TransposeSong { semitones },
     };
     let _ = tab;
     match app.run_command_from_window(command) {
         Ok(()) => {
-            let what = match (fingerings, scope) {
-                (true, Scope::Song) => "Moved every track's notes".to_owned(),
-                (true, Scope::Track) => "Moved the track's notes".to_owned(),
-                (false, Scope::Song) => "Transposed the song".to_owned(),
-                (false, Scope::Track) => "Transposed the track".to_owned(),
+            let what = match (mode, scope) {
+                (Mode::Tunings, Scope::Song) => "Changed the song's tunings",
+                (Mode::Tunings, Scope::Track) => "Changed the track's tuning",
+                (Mode::Fingerings, Scope::Song) => "Moved every track's notes",
+                (Mode::Fingerings, Scope::Track) => "Moved the track's notes",
+                (Mode::Sound, Scope::Song) => "Transposed the song",
+                (Mode::Sound, Scope::Track) => "Transposed the track",
             };
             app.status = Some(format!("{what} {}", step_text(semitones)));
             true
@@ -283,6 +325,8 @@ fn step_text(semitones: i32) -> String {
     match semitones {
         12 => "up an octave".to_owned(),
         -12 => "down an octave".to_owned(),
+        1 => "up a semitone".to_owned(),
+        -1 => "down a semitone".to_owned(),
         step if step > 0 => format!("up {step} semitones"),
         step => format!("down {} semitones", step.saturating_neg()),
     }

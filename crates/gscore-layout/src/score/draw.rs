@@ -405,9 +405,9 @@ fn draw_centered(glyph: Glyph, x: f32, y: f32, font: &MusicFont, ops: &mut Vec<D
     });
 }
 
-/// Ties that continue a note across a barline, drawn after the measures are placed so
-/// both noteheads are known.
-pub(super) fn draw_barline_ties(part: &Part<'_>, drawn: &Drawn, ops: &mut Vec<DrawOp>) {
+/// Ties, slurs and slide lines that continue a note across a barline, drawn after the
+/// measures are placed so both notes are known.
+pub(super) fn draw_barline_links(part: &Part<'_>, drawn: &Drawn, ops: &mut Vec<DrawOp>) {
     let measures = &part.measures;
     let places = &drawn.places;
     for index in 0..measures.len().saturating_sub(1) {
@@ -433,7 +433,7 @@ pub(super) fn draw_barline_ties(part: &Part<'_>, drawn: &Drawn, ops: &mut Vec<Dr
                 .map(|place| place.system)
         };
         let same_system = system(index) == system(next);
-        measure::draw_barline_ties(
+        measure::draw_barline_links(
             origin,
             origin_x,
             drawn.measure_stretch.get(index).copied().unwrap_or(1.0),

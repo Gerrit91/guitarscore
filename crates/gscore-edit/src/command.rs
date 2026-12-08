@@ -19,7 +19,8 @@ use crate::info::{
     SET_TIME_SIGNATURE, SET_TIME_SIGNATURE_HERE, SET_TRACK_CAPO, SET_TRACK_CHORUS, SET_TRACK_COLOR,
     SET_TRACK_DRUMS, SET_TRACK_MUTE, SET_TRACK_PAN, SET_TRACK_PROGRAM, SET_TRACK_REVERB,
     SET_TRACK_SOLO, SET_TRACK_SOUND, SET_TRACK_STAVES, SET_TRACK_STRING_PITCH, SET_TRACK_STRINGS,
-    SET_TRACK_SYMBOL, SET_TRACK_VOLUME, TRANSPOSE_NOTES, TRANSPOSE_SONG, TRANSPOSE_TRACK, UNDO,
+    SET_TRACK_SYMBOL, SET_TRACK_VOLUME, TRANSPOSE_NOTES, TRANSPOSE_SONG, TRANSPOSE_TRACK,
+    TRANSPOSE_TUNINGS, UNDO,
 };
 use crate::info::{
     SET_BARS_PER_SYSTEM, SET_BEAT_SPACING, SET_MEASURE_SCALE, SET_PAGE_SETUP, SET_SCORE_LINE_BREAK,
@@ -337,6 +338,15 @@ pub enum Command {
     /// down on the fretboard, re-fingered so the tablature shows the new pitches.
     TransposeNotes {
         /// The one track, or `None` for every track.
+        track: Option<TrackIndex>,
+        /// Semitones, positive for higher.
+        semitones: i32,
+    },
+    /// Change every instrument's tuning by `semitones`, keeping the fret numbers and the
+    /// tablature; tracks without a real tuning have their notes moved, and the whole song
+    /// moves its key signatures too.
+    TransposeTunings {
+        /// The one track, or `None` for the whole song.
         track: Option<TrackIndex>,
         /// Semitones, positive for higher.
         semitones: i32,
@@ -771,6 +781,10 @@ impl Command {
                 Some(track) => format!("{id} track={} semitones={semitones}", one(track.get())),
                 None => format!("{id} semitones={semitones}"),
             },
+            Command::TransposeTunings { track, semitones } => match track {
+                Some(track) => format!("{id} track={} semitones={semitones}", one(track.get())),
+                None => format!("{id} semitones={semitones}"),
+            },
             Command::SetTransposeActive { active } => format!("{id} on={active}"),
             Command::SetBeatRest { at: p } => format!("{id} {}", at(p)),
             Command::SetTie { at: p, string, tie } => {
@@ -1020,6 +1034,7 @@ impl Command {
             Command::SetTransposition { .. } => &SET_TRANSPOSITION,
             Command::TransposeTrack { .. } => &TRANSPOSE_TRACK,
             Command::TransposeNotes { .. } => &TRANSPOSE_NOTES,
+            Command::TransposeTunings { .. } => &TRANSPOSE_TUNINGS,
             Command::SetTransposeActive { .. } => &SET_TRANSPOSE_ACTIVE,
             Command::SetBeatRest { .. } => &SET_BEAT_REST,
             Command::SetTie { .. } => &SET_TIE,
@@ -1150,6 +1165,7 @@ impl Command {
             | Command::SetSimileMark { .. }
             | Command::SetLyricLine { .. }
             | Command::SetChordDiagram { .. }
+            | Command::TransposeTunings { .. }
             | Command::MoveMeasures { .. } => true,
             Command::Batch { commands } => commands.iter().any(Command::changes_layout),
             _ => false,
@@ -1198,6 +1214,7 @@ impl Command {
             | Command::SetTransposition { .. }
             | Command::TransposeTrack { .. }
             | Command::TransposeNotes { .. }
+            | Command::TransposeTunings { .. }
             | Command::SetTransposeActive { .. }
             | Command::SetMeasureTempo { .. }
             | Command::SetTimeSignature { .. }
@@ -1493,6 +1510,9 @@ impl Command {
             Command::TransposeNotes { track, semitones } => {
                 song.can_transpose_notes(*track, *semitones)
             }
+            Command::TransposeTunings { track, semitones } => {
+                song.can_transpose_tunings(*track, *semitones)
+            }
             Command::SetTransposeActive { active } => *active != song.transpose_active(),
             Command::SetBeatRest { at } => song.beat(*at).is_some(),
             Command::SetDynamic { at, .. } => song
@@ -1747,6 +1767,9 @@ impl Command {
             }
             Command::TransposeNotes { track, semitones } => {
                 song.transpose_notes(*track, *semitones)
+            }
+            Command::TransposeTunings { track, semitones } => {
+                song.transpose_tunings(*track, *semitones)
             }
             Command::SetTransposeActive { active } => song.set_transpose_active(*active),
             Command::SetBeatRest { at } => song.set_beat_rest(*at),

@@ -10520,3 +10520,57 @@ still finds it; `test_media_strip` 14 passed with the changed snapshot awaiting 
   needs that first one).
 - The existing v0.5.1 release: "Run workflow" with tag `v0.5.1` (the workflow's existing
   `workflow_dispatch` input) builds its current commit and attaches the assets.
+
+## 2026-12-08 — Slides and hammer-ons across a barline are drawn
+
+- A shift or legato slide, hammer-on or pick slide whose target is the first note on the
+  same string in the next measure played correctly but was not drawn: the links pass looked
+  only inside one measure, and the barline pass handled ties alone. Maintainer report:
+  "Shift slide between a note over two bars does not seem to work".
+- `measure::draw_barline_ties` is now `draw_barline_links`: after the ties it draws the
+  tab's slide line / hammer slur / pick-slide wiggle and the notation staff's slur or slide
+  line from the last note on each string of one bar to the first on that string in the next
+  (`draw_tab_barline_links`, `draw_notation_barline_links`; the notation geometry lives in
+  `notation::marks::draw_barline_link`, reusing `draw_links`' spacing). At a system break
+  each side gets a fragment, as ties already do. A tie's destination is left to the tie.
+- Tests: `a_shift_slide_crosses_the_barline` (tab only, notation only, both: 1/1/2 lines
+  crossing), `a_hammer_on_crosses_the_barline`, and
+  `a_shift_slide_across_a_system_break_is_split_into_fragments` (two ticks, nothing drawn
+  between the systems). Checked the SVGs by eye. Existing tie tests and goldens unchanged.
+- Open: a slide whose next note on the string is two or more bars away is played but not
+  drawn (no barline link for it); the ASCII tab keeps its `S`/`s` fallback; notation pick
+  slides across a barline are not drawn yet (the tab's are). Playback already handled all
+  of these (`apply_slide_targets` spans the whole performance).
+
+## 2026-12-08 — Transpose: a real "Change the tunings" (retune the whole band)
+
+- Maintainer report: a band song that moves from E standard to Eb should have every
+  instrument's tuning changed by a semitone; the Transpose window could only move the
+  tuning fork's listening offset or change the fingerings. "I guess this should only be an
+  option to choose from, but by default this should really transpose something?"
+- `Song::transpose_tunings(scope, semitones)` (`gscore-model/edit/transpose.rs`,
+  `Command::TransposeTunings`, CLI `transpose_tunings`/`retune`): shifts every open string of
+  every string track by the semitones, keeping the fret numbers, the tablature and all note
+  effects, so the same fingerings sound lower or higher. Tracks without a real tuning
+  (voice, piano, synth) have their notes moved instead; drum kits stay. The whole-song
+  scope also moves each key change point by the same interval (E major to Eb major, E minor
+  to Eb minor; the spelling with the fewest accidentals), so the notation reads in the key
+  it sounds in; a single-track retune leaves the key alone. Any listening transposition on
+  the touched tracks is reset to 0 (the fork's A/B switch goes off when nothing is left), so
+  it does not add up. One undo step; a retune that would leave MIDI's range is refused with
+  the song unchanged.
+- The Transpose window now asks "What to transpose": **Change the tunings** (the default),
+  **Change the fingerings**, or **Only the sound (like the tuning fork)**; the scope radios
+  are unchanged. Status: "Changed the song's tunings down a semitone".
+- Fixed while here: `Song::transpose_notes` rebuilt the song and dropped the linked
+  recording/video state (`media_state`); it is carried over now (`notes_transposed_keep_the_views`).
+- Tests: model (`retuning_keeps_the_frets_and_moves_what_sounds`,
+  `retuning_moves_a_voice_or_keyboards_notes_instead`,
+  `every_key_change_point_follows_the_tunings`, `a_retune_that_would_leave_midi_is_refused_whole`,
+  `a_real_retune_folds_away_the_listening_transposition`, key spelling unit tests),
+  `panic_hunt` over the new command, and the app test
+  `the_transpose_window_changes_the_tunings_by_default` (the window's picture was checked
+  with the snapshot example).
+- Open: chord diagrams (their names) and the capo are not changed by a retune; a string
+  track whose file stored no tuning is left alone; `cargo xtask corpus`/`bench` not yet run
+  for this change.

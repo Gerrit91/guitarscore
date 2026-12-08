@@ -3,7 +3,7 @@
 //! Kept apart from the column layout in the parent module: this file only positions and
 //! paints, while `measure/mod.rs` decides the widths.
 
-use gscore_model::{BeatIndex, Dynamic};
+use gscore_model::{BeatIndex, Dynamic, SlideKind};
 
 use super::effects::LANE_CLEARANCE;
 use super::{
@@ -20,11 +20,12 @@ use crate::place::{BeatPlace, MeasurePlace};
 /// before: its incoming arc starts in it, left of the notehead or fret number.
 pub(crate) const TIE_IN_ROOM: f32 = 1.5;
 
-/// Draws the ties that continue a note across a barline, from `origin` to `target` (the next
-/// measure). Within a system the tie runs from notehead to notehead; across a system break,
-/// short fragments point out at the end of the line and in at the start of the next.
+/// Draws the links that continue a note across a barline: ties, and the slurs and slide
+/// lines of a note that reaches into the next measure. From `origin` to `target` (the next
+/// measure); within a system a link runs from note to note, across a system break short
+/// fragments point out at the end of the line and in at the start of the next.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn draw_barline_ties(
+pub(crate) fn draw_barline_links(
     origin: &MeasureLayout,
     origin_x: f32,
     origin_stretch: f32,
@@ -145,6 +146,203 @@ pub(crate) fn draw_barline_ties(
             }
         }
     }
+
+    // A slide, hammer-on or pick slide from the last note of a bar to the first note on the
+    // same string in the next: Guitar Pro draws the link across the barline too.
+    if origin_tops.show_tab && target_tops.show_tab {
+        draw_tab_barline_links(
+            origin,
+            &origin_xs,
+            origin_tops,
+            origin_right,
+            target,
+            &target_xs,
+            target_tops,
+            target_x,
+            same_system,
+            ctx,
+            ops,
+        );
+    }
+    if let (Some(origin_top), Some(target_top)) = (origin_tops.notation, target_tops.notation) {
+        let voices = target
+            .columns
+            .iter()
+            .map(|column| column.notation.len())
+            .max()
+            .unwrap_or(0);
+        for voice in 0..voices {
+            draw_notation_barline_links(
+                origin,
+                &origin_xs,
+                origin_top,
+                origin_right,
+                target,
+                &target_xs,
+                target_top,
+                target_x,
+                voice,
+                same_system,
+                ctx,
+                ops,
+            );
+        }
+    }
+}
+
+/// The tab's links from the last note of each string in `origin` to the first note on that
+/// string in `target`: a slide line, a hammer's slur or a pick slide's wiggle, over the
+/// barline (or with a fragment at each side of a system break).
+#[allow(clippy::too_many_arguments)]
+fn draw_tab_barline_links(
+    origin: &MeasureLayout,
+    origin_xs: &[f32],
+    origin_tops: Tops,
+    origin_right: f32,
+    target: &MeasureLayout,
+    target_xs: &[f32],
+    target_tops: Tops,
+    target_x: f32,
+    same_system: bool,
+    ctx: &Context<'_>,
+    ops: &mut Vec<DrawOp>,
+) {
+    let thickness = ctx.fonts.music.engraving().stem_thickness;
+    for line in 0..ctx.staff.lines() {
+        // The last note on the string in this measure is the one that can reach the next
+        // measure: a note with a note after it on the string slides to that one instead.
+        let Some((origin_index, source)) = last_fret(origin, line) else {
+            continue;
+        };
+        if source.tie_destination {
+            continue;
+        }
+        let pick = source.marks.pick_slide.is_some();
+        let slide = source.marks.direct_slide();
+        if !pick && !source.marks.hammer && slide.is_none() {
+            continue;
+        }
+        let Some((target_index, dest)) = first_fret(target, line) else {
+            continue;
+        };
+        // A tie into the measure is drawn by the ties above, not as a slide.
+        if dest.tie_destination {
+            continue;
+        }
+        let (Some(&ox), Some(&tx)) = (origin_xs.get(origin_index), target_xs.get(target_index))
+        else {
+            continue;
+        };
+        if same_system {
+            if pick {
+                ornaments::draw_pick_slide(ox, tx, origin_tops.tab, source, dest, ctx, ops);
+            } else {
+                ornaments::draw_link(ox, tx, origin_tops.tab, source, dest, ctx, ops);
+            }
+            continue;
+        }
+        let from_x = ox + source.half_width() + 0.05;
+        let y = origin_tops.tab + ctx.staff.line_y(source.line);
+        let to_x = tx - dest.half_width() - 0.05;
+        let target_y = target_tops.tab + ctx.staff.line_y(dest.line);
+        let out = (from_x + 1.2).min(origin_right - 0.2);
+        let into = (to_x - 1.2).max(target_x - TIE_IN_ROOM);
+        let slur = source.marks.hammer || slide == Some(SlideKind::LegatoSlideTo);
+        if slur {
+            ornaments::draw_tie_fragment(from_x, out, y, thickness, ops);
+            ornaments::draw_tie_fragment(into, to_x, target_y, thickness, ops);
+        } else {
+            for (from, to, at) in [(from_x, out, y), (into, to_x, target_y)] {
+                if to > from {
+                    ops.push(DrawOp::Line {
+                        from: Point::new(from, at),
+                        to: Point::new(to, at),
+                        thickness,
+                        color: ColorToken::Notation,
+                    });
+                }
+            }
+        }
+    }
+}
+
+/// The notation staff's slurs and slide lines from the last note of a bar to the first
+/// note on the same string in the next, across the barline.
+#[allow(clippy::too_many_arguments)]
+fn draw_notation_barline_links(
+    origin: &MeasureLayout,
+    origin_xs: &[f32],
+    origin_top: f32,
+    origin_right: f32,
+    target: &MeasureLayout,
+    target_xs: &[f32],
+    target_top: f32,
+    target_x: f32,
+    voice: usize,
+    same_system: bool,
+    ctx: &Context<'_>,
+    ops: &mut Vec<DrawOp>,
+) {
+    let thickness = ctx.fonts.music.engraving().stem_thickness;
+    // The first head on each string in the next measure (a tied head is the tie's).
+    let mut seen: Vec<u8> = Vec::new();
+    for (target_index, column) in target.columns.iter().enumerate() {
+        let Some(NotationItem::Chord(dest)) = column.notation.get(voice).and_then(Option::as_ref)
+        else {
+            continue;
+        };
+        let Some(&tx) = target_xs.get(target_index) else {
+            continue;
+        };
+        for head in &dest.heads {
+            let Some(string) = head.string else {
+                continue;
+            };
+            if seen.contains(&string) {
+                continue;
+            }
+            seen.push(string);
+            if head.tied {
+                continue;
+            }
+            let Some((origin_index, source_chord, source_head)) =
+                last_head_on_string(origin, voice, string)
+            else {
+                continue;
+            };
+            let linked = source_head.hammer
+                || source_head
+                    .slides
+                    .iter()
+                    .any(|kind| matches!(kind, SlideKind::ShiftSlideTo | SlideKind::LegatoSlideTo));
+            if !linked {
+                continue;
+            }
+            let Some(&ox) = origin_xs.get(origin_index) else {
+                continue;
+            };
+            notation::draw_barline_link(
+                notation::BarlineEnd {
+                    x: ox,
+                    top: origin_top,
+                    chord: source_chord,
+                    head: source_head,
+                },
+                notation::BarlineEnd {
+                    x: tx,
+                    top: target_top,
+                    chord: dest,
+                    head,
+                },
+                same_system,
+                origin_right,
+                target_x - TIE_IN_ROOM,
+                thickness,
+                ctx,
+                ops,
+            );
+        }
+    }
 }
 
 /// The last rhythm slash of `voice` in `measure` (its single middle-line head).
@@ -200,6 +398,43 @@ fn last_fret(measure: &MeasureLayout, line: usize) -> Option<(usize, &Fret)> {
                 }
                 _ => None,
             })
+        })
+}
+
+/// The first fret number on `line` in `measure` (a tie's continuation counts).
+fn first_fret(measure: &MeasureLayout, line: usize) -> Option<(usize, &Fret)> {
+    measure
+        .columns
+        .iter()
+        .enumerate()
+        .find_map(|(index, column)| {
+            column.items.iter().find_map(|item| match item {
+                Item::Fret(fret) if fret.line == line => Some((index, fret)),
+                _ => None,
+            })
+        })
+}
+
+/// The last chord of `voice` in `measure` with a notehead on `string`.
+fn last_head_on_string(
+    measure: &MeasureLayout,
+    voice: usize,
+    string: u8,
+) -> Option<(usize, &Chord, &Head)> {
+    measure
+        .columns
+        .iter()
+        .enumerate()
+        .rev()
+        .find_map(|(index, column)| {
+            let NotationItem::Chord(chord) = column.notation.get(voice)?.as_ref()? else {
+                return None;
+            };
+            chord
+                .heads
+                .iter()
+                .find(|head| head.string == Some(string))
+                .map(|head| (index, chord, head))
         })
 }
 

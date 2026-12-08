@@ -878,6 +878,18 @@ pub(crate) const TRANSPOSE_NOTES: CommandInfo = CommandInfo {
     params: &[TRACK, SEMITONES],
 };
 
+pub(crate) const TRANSPOSE_TUNINGS: CommandInfo = CommandInfo {
+    id: "transpose_tunings",
+    aliases: &["retune"],
+    label: "Transpose the tunings",
+    help: "Changes every instrument's open strings by the given semitones (a guitar from E \
+           standard to Eb standard, say) and keeps the fret numbers and the tablature, so \
+           the same fingerings sound an interval lower or higher. Tracks with no real \
+           tuning (voice, piano, synth) have their notes moved; drum kits stay. Without \
+           `track` it is the whole song, and its key signatures move by the same interval.",
+    params: &[TRACK, SEMITONES],
+};
+
 pub(crate) const SET_TRANSPOSE_ACTIVE: CommandInfo = CommandInfo {
     id: "set_transpose_active",
     aliases: &[],
@@ -1263,6 +1275,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     TRANSPOSE_TRACK,
     SET_TRANSPOSITION,
     TRANSPOSE_NOTES,
+    TRANSPOSE_TUNINGS,
     SET_TRANSPOSE_ACTIVE,
     SET_BEAT_REST,
     SET_TIE,

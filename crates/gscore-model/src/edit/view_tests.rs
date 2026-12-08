@@ -76,8 +76,16 @@ fn notes_transposed_keep_the_views() {
     let mut song = song(2);
     let views = [view("Second", &[1])];
     let _ = song.set_score_views(&views).expect("set");
+    let _ = song
+        .set_media_state(Some(r#"{"source":"recording.wav"}"#.to_owned()))
+        .expect("set media");
     let _ = song.transpose_notes(None, 2).expect("transpose");
     assert_eq!(song.score_views(), views);
+    assert_eq!(
+        song.media_state(),
+        Some(r#"{"source":"recording.wav"}"#),
+        "a note move keeps the linked recording"
+    );
 }
 
 #[test]

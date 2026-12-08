@@ -52,10 +52,17 @@ written pitch (it starts off, and it is only clickable once there is something t
 It is kept in the song's notes, so it comes back with the file; Guitar Pro ignores it.
 
 **Tools › Transpose…** opens the window for more: transpose the whole song or only the shown
-track, and either the sound (as the toolbar does) or, with **Change the fingerings**, the
-notes themselves — they move on the fretboard and the tablature shows the new pitches. A
-note that would leave the strings (below the lowest open string, above the highest fret)
-stops that edit unchanged, with the reason in the window.
+track, and choose what moves. **Change the tunings** (the default) shifts every instrument's
+open strings by the semitones — a guitar goes from E standard to Eb standard — and keeps the
+fret numbers and the tablature, so the same fingerings sound lower or higher; tracks without
+a real tuning (voice, piano, synth) have their notes moved instead, drum kits stay, and for
+the whole song the key signatures move by the same interval so the notation reads in the new
+key. Any listening transposition set with the toolbar is switched off at the same time, so
+it does not add up. **Change the fingerings** moves the notes themselves on the fretboard,
+re-fingered onto the strings, so the tablature shows the new pitches; a note that would leave
+the strings (below the lowest open string, above the highest fret) stops that edit unchanged,
+with the reason in the window. **Only the sound** does what the toolbar's fork does: the song
+plays higher or lower while everything written stays as it is.
 
 **Tools** also holds the tuner (the tuning fork's old place in the toolbar is now the
 sound-wave button): a reference tone for tuning by ear. The tuning dialog (Track panel ›
