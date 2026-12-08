@@ -10444,3 +10444,22 @@ still finds it; `test_media_strip` 14 passed with the changed snapshot awaiting 
   text, so a user's override shows at once. Menus use `action_button`/`menu_shortcut`,
   tooltips `key_hint`; only the interface zoom (read by the app itself) is fixed text, with a
   comment. `docs/usage.md` lists the defaults and is documentation.
+
+## 2026-12-08 — The grid faders' double click reset, and the fader beside the solo button
+
+- Double-clicking a track's (or the master's) volume fader did nothing: egui 0.37's `Slider`
+  senses only dragging, so `Response::double_clicked()` never fires — the master row's reset
+  had never worked either, and the track rows' own press counter reset on the frame after
+  the press, where the slider's release put the clicked value back.
+- `mixer::volume_fader` (used by the track rows, the media rows' neighbours and the master
+  row) now counts presses on the fader's slot and applies the reset to 0 dB on the release,
+  after the slider's own value for it. The whole double click is one undo step:
+  `GridAction::JoinPrevious` / `Editor::join_previous` let the reset continue the undo entry
+  of the click's first press (a press otherwise breaks the merge).
+- The fader's slot starts 2 points right of the solo button (`volume_rect` is built from
+  `solo_rect`); it had overlapped the solo button by 4 points.
+- Tests: `double_clicking_a_tracks_volume_handle_resets_it_to_0_db` and
+  `double_clicking_the_master_volume_handle_resets_it_to_0_db` (short frames, the reset, one
+  undo step back, and a single click still setting the value), plus the mixer geometry test
+  `the_fader_starts_after_the_solo_button`; app snapshots regenerated and looked at
+  (the faders moved 6 points right).
