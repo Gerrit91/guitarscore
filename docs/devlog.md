@@ -10684,3 +10684,13 @@ still finds it; `test_media_strip` 14 passed with the changed snapshot awaiting 
   channel-strip value except the app's volume/pan (verified on
   `megadeth-a_tout_le_monde_5.gp5`: the first five tracks' 0-8 values are identical).
   Tests: `a_generated_strip_uses_guitar_pros_defaults_for_the_program`.
+- An acoustic modelled tone now also sets the track's General MIDI program: nylon 24 and
+  steel 25, both when a tone is chosen (`choose_track_tone`) and when the engine is switched
+  to those kinds (`set_track_engine`). A GP7 save then writes Guitar Pro's nylon/steel RSE
+  preset, pickups, effect chain and channel strip instead of the distortion program the
+  track may have carried from its source. Electric and bass kinds name several programs, so
+  they are left as chosen. Test:
+  `choosing_an_acoustic_engine_sets_the_general_midi_program`; demo file
+  `tout-13-acoustic-track.gp` (third track set to program 24). This was found because
+  `tout-10` still played the renamed acoustic track as Distortion: the mix test had not
+  touched the stored program.

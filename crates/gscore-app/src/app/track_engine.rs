@@ -170,6 +170,9 @@ impl GuitarScoreApp {
         let engine = TrackEngine::Modelled(tone.kind);
         sound.engine = (engine != player.default).then(|| SoundEngine::of(engine));
         self.set_track_sound(track, sound, false);
+        // An acoustic tone is also a General MIDI program, so a GP7 file keeps the
+        // acoustic guitar (nylon 24 or steel 25) instead of the program the track had.
+        self.set_acoustic_program(track, tone.kind);
         // The preview plays through the tone's whole chain: give playback the new tone
         // before it starts, not on the next frame.
         self.sync_track_tones();
@@ -270,9 +273,35 @@ impl GuitarScoreApp {
             }
         }
         self.set_track_sound(track, sound, false);
+        if let TrackEngine::Modelled(kind) = engine {
+            self.set_acoustic_program(track, kind);
+        }
     }
 
-    /// Gives the hardware synthesizer of `track` a port and channel, heard at once.
+    /// Sets the track's program to the acoustic guitar its modelled kind stands for, so a
+    /// GP7 export has the same acoustic guitar as GuitarScore. An electric, bass or other
+    /// kind has no single program and is left alone.
+    fn set_acoustic_program(&mut self, track: usize, kind: StringKind) {
+        let program = match kind {
+            StringKind::Nylon => 24,
+            StringKind::Steel => 25,
+            StringKind::Electric | StringKind::Bass => return,
+        };
+        let current = self
+            .document()
+            .and_then(|document| document.song().track_sound(TrackIndex::new(track)))
+            .map(|sound| sound.program);
+        if current != Some(program) {
+            self.apply_command(
+                Command::SetTrackProgram {
+                    track: TrackIndex::new(track),
+                    program,
+                },
+                false,
+            );
+        }
+    }
+
     /// Gives `track` the plugin instrument `plugin` (`None`: none), one undo step. It plays
     /// while the track's engine is `Plugin`.
     pub(super) fn set_track_instrument(
@@ -310,6 +339,7 @@ impl GuitarScoreApp {
         self.playback.set_track_instruments(instruments);
     }
 
+    /// Gives the hardware synthesizer of `track` a port and channel, heard at once.
     pub(super) fn set_midi_out(&mut self, track: usize, route: MidiOutRoute) {
         let Some(mut sound) = self.open_track_sound(track) else {
             return;
@@ -1062,6 +1092,41 @@ impl GuitarScoreApp {
 mod tests {
     use super::*;
     use crate::chain_settings::{BlockSetting, PluginBlock};
+    use crate::document::Document;
+    use crate::settings::Settings;
+    use gscore_edit::Keymap;
+
+    #[test]
+    fn choosing_an_acoustic_engine_sets_the_general_midi_program() {
+        let ctx = egui::Context::default();
+        let mut app = GuitarScoreApp::with_settings(
+            &ctx,
+            None,
+            Keymap::default(),
+            None,
+            Settings::default(),
+            None,
+        );
+        let song =
+            gscore_model::testing::song(&[gscore_model::testing::GUITAR_6], 1).expect("a song");
+        app.push_tab(Document::new(
+            std::path::PathBuf::from("song.gp"),
+            song,
+            gscore_session::FileFormat::Gp,
+        ));
+        let program = |app: &GuitarScoreApp| {
+            app.document()
+                .and_then(|document| document.song().track_sound(TrackIndex::new(0)))
+                .map(|sound| sound.program)
+        };
+        app.set_track_engine(0, TrackEngine::Modelled(StringKind::Nylon));
+        assert_eq!(program(&app), Some(24), "nylon");
+        app.set_track_engine(0, TrackEngine::Modelled(StringKind::Steel));
+        assert_eq!(program(&app), Some(25), "steel");
+        // An electric engine names no single program and leaves it alone.
+        app.set_track_engine(0, TrackEngine::Modelled(StringKind::Electric));
+        assert_eq!(program(&app), Some(25));
+    }
 
     #[test]
     fn the_mixer_finds_the_first_plugin_block() {
