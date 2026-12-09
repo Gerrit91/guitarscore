@@ -14,8 +14,21 @@
     not loaded  no Guitar Pro window has the file's name in its title (still the start
                 page: Guitar Pro did not take the file)
     opened      none of these
-  and saves a screenshot of the screen (the main window maximized). Results go to
+  Then, for an opened file, it presses Space to play and reads Windows' peak meter for
+  Guitar Pro's own audio for -ListenSeconds, then presses Space again to stop:
+    plays       Guitar Pro's audio went above -Threshold (its peak is noted)
+    silent      it stayed below: the file opened but nothing was heard
+    plays (device), silent (device)
+                Guitar Pro had no Windows audio session of its own (an ASIO output, say):
+                the whole output device's meter was read instead, so other programs count
+    no meter    Windows' meter could not be read
+  The screenshot is taken while it plays (the main window maximized). Results go to
   results.csv and screenshots\ in the output folder; nothing else is changed.
+
+  For the sound check, switch Guitar Pro's metronome and count-in off (they would sound
+  even if the tracks were silent), keep other programs quiet, and leave the volume up:
+  the meter reads after Windows' volume. A song that starts with a long rest may need a
+  longer -ListenSeconds. -ListenSeconds 0 skips the sound check.
 
   Keep the PC unlocked while it runs (a locked screen gives black screenshots); the
   script keeps it from going to sleep.
@@ -31,6 +44,8 @@ param(
     [Parameter(Mandatory = $true)][string]$Folder,
     [string]$GuitarPro = "",
     [int]$WaitSeconds = 20,
+    [int]$ListenSeconds = 12,
+    [double]$Threshold = 0.001,
     [string]$Out = ""
 )
 
@@ -66,6 +81,108 @@ public static class GpCheckWin {
             return true;
         }, IntPtr.Zero);
         return titles;
+    }
+}
+"@
+
+# Windows' audio peak meters (Core Audio): one program's audio session, or the whole
+# default output device. Only the methods called are typed; the others hold their place in
+# the interface's method table.
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+[ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IGpDeviceEnumerator {
+    [PreserveSig] int EnumAudioEndpoints();
+    [PreserveSig] int GetDefaultAudioEndpoint(int dataFlow, int role, out IGpDevice device);
+}
+[ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IGpDevice {
+    [PreserveSig] int Activate(ref Guid iid, int context, IntPtr parameters, [MarshalAs(UnmanagedType.IUnknown)] out object result);
+}
+[ComImport, Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IGpSessionManager2 {
+    [PreserveSig] int GetAudioSessionControl();
+    [PreserveSig] int GetSimpleAudioVolume();
+    [PreserveSig] int GetSessionEnumerator(out IGpSessionEnumerator sessions);
+}
+[ComImport, Guid("E2F5BB11-0570-40CA-ACDD-3AA01277DEE8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IGpSessionEnumerator {
+    [PreserveSig] int GetCount(out int count);
+    [PreserveSig] int GetSession(int index, [MarshalAs(UnmanagedType.IUnknown)] out object session);
+}
+[ComImport, Guid("BFB7FF88-7239-4FC9-8FA2-07C950BE9C6D"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IGpSessionControl2 {
+    [PreserveSig] int GetState();
+    [PreserveSig] int GetDisplayName();
+    [PreserveSig] int SetDisplayName();
+    [PreserveSig] int GetIconPath();
+    [PreserveSig] int SetIconPath();
+    [PreserveSig] int GetGroupingParam();
+    [PreserveSig] int SetGroupingParam();
+    [PreserveSig] int RegisterAudioSessionNotification();
+    [PreserveSig] int UnregisterAudioSessionNotification();
+    [PreserveSig] int GetSessionIdentifier();
+    [PreserveSig] int GetSessionInstanceIdentifier();
+    [PreserveSig] int GetProcessId(out uint pid);
+}
+[ComImport, Guid("C02216F6-8C67-4B5B-9D00-D008E73E0064"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IGpMeter {
+    [PreserveSig] int GetPeakValue(out float peak);
+}
+[ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
+class GpDeviceEnumeratorClass { }
+public static class GpCheckAudio {
+    const int CLSCTX_ALL = 23;
+    static IGpDevice Output() {
+        var enumerator = (IGpDeviceEnumerator)(new GpDeviceEnumeratorClass());
+        IGpDevice device;
+        // eRender, eMultimedia: the default output device.
+        Marshal.ThrowExceptionForHR(enumerator.GetDefaultAudioEndpoint(0, 1, out device));
+        return device;
+    }
+    static object Meter(IGpDevice device) {
+        Guid iid = typeof(IGpMeter).GUID;
+        object meter;
+        Marshal.ThrowExceptionForHR(device.Activate(ref iid, CLSCTX_ALL, IntPtr.Zero, out meter));
+        return meter;
+    }
+    // The peak meters of the audio sessions of the processes whose name starts with
+    // `prefix` (a program may play from a helper process), on the default output device.
+    public static object[] SessionMeters(string prefix) {
+        var meters = new System.Collections.Generic.List<object>();
+        var device = Output();
+        Guid iid = typeof(IGpSessionManager2).GUID;
+        object manager;
+        Marshal.ThrowExceptionForHR(device.Activate(ref iid, CLSCTX_ALL, IntPtr.Zero, out manager));
+        IGpSessionEnumerator sessions;
+        Marshal.ThrowExceptionForHR(((IGpSessionManager2)manager).GetSessionEnumerator(out sessions));
+        int count;
+        Marshal.ThrowExceptionForHR(sessions.GetCount(out count));
+        for (int index = 0; index < count; index++) {
+            object session;
+            if (sessions.GetSession(index, out session) != 0) { continue; }
+            uint pid;
+            if (((IGpSessionControl2)session).GetProcessId(out pid) != 0 || pid == 0) { continue; }
+            string name;
+            try { name = System.Diagnostics.Process.GetProcessById((int)pid).ProcessName; }
+            catch (ArgumentException) { continue; }
+            if (name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) {
+                meters.Add(session);
+            }
+        }
+        return meters.ToArray();
+    }
+    // The whole default output device's peak meter.
+    public static object DeviceMeter() { return Meter(Output()); }
+    // The highest of `meters`' peaks right now (0 to 1).
+    public static float Peak(object[] meters) {
+        float highest = 0;
+        foreach (var meter in meters) {
+            float peak;
+            if (((IGpMeter)meter).GetPeakValue(out peak) == 0 && peak > highest) { highest = peak; }
+        }
+        return highest;
     }
 }
 "@
@@ -131,6 +248,8 @@ foreach ($file in $files) {
         Start-Process -FilePath $file.FullName | Out-Null
     }
     $result = "opened"
+    $sound = ""
+    $peak = ""
     $titles = @()
     $deadline = $started.AddSeconds($WaitSeconds)
     # The Guitar Pro that came up (a launcher may start it, so look for it by name).
@@ -159,12 +278,62 @@ foreach ($file in $files) {
         }
     }
     $shot = Join-Path $shots ($file.BaseName + ".png")
-    try { Save-Screenshot $shot } catch { $shot = "" }
+    $shotTaken = $false
+    if ($result -eq "opened" -and $ListenSeconds -gt 0) {
+        # Play, read the meter while it plays, take the screenshot halfway, stop.
+        $meters = @()
+        try { $meters = @([GpCheckAudio]::SessionMeters("GuitarPro")) } catch { $meters = @() }
+        [System.Windows.Forms.SendKeys]::SendWait(" ")
+        $highest = 0.0
+        $listenStarted = Get-Date
+        $listenEnd = $listenStarted.AddSeconds($ListenSeconds)
+        while ((Get-Date) -lt $listenEnd) {
+            Start-Sleep -Milliseconds 100
+            # Guitar Pro may open its audio session only when it starts playing.
+            if ($meters.Count -eq 0) {
+                try { $meters = @([GpCheckAudio]::SessionMeters("GuitarPro")) } catch { $meters = @() }
+            }
+            if ($meters.Count -gt 0) {
+                $now = [GpCheckAudio]::Peak($meters)
+                if ($now -gt $highest) { $highest = $now }
+            }
+            if (-not $shotTaken -and ((Get-Date) - $listenStarted).TotalSeconds -ge ($ListenSeconds / 2)) {
+                try { Save-Screenshot $shot; $shotTaken = $true } catch { }
+            }
+        }
+        if ($meters.Count -eq 0) {
+            # No session of its own: the whole output device, a few seconds more.
+            try {
+                $device = @([GpCheckAudio]::DeviceMeter())
+                $deviceEnd = (Get-Date).AddSeconds([math]::Min($ListenSeconds, 5))
+                while ((Get-Date) -lt $deviceEnd) {
+                    Start-Sleep -Milliseconds 100
+                    $now = [GpCheckAudio]::Peak($device)
+                    if ($now -gt $highest) { $highest = $now }
+                }
+                if ($highest -gt $Threshold) { $sound = "plays (device)" } else { $sound = "silent (device)" }
+            } catch { $sound = "no meter" }
+        } elseif ($highest -gt $Threshold) {
+            $sound = "plays"
+        } else {
+            $sound = "silent"
+        }
+        $peak = [math]::Round($highest, 4)
+        [System.Windows.Forms.SendKeys]::SendWait(" ")
+        Start-Sleep -Milliseconds 500
+    }
+    if (-not $shotTaken) {
+        try { Save-Screenshot $shot } catch { $shot = "" }
+    }
     $seconds = [math]::Round(((Get-Date) - $started).TotalSeconds, 1)
-    Write-Host "$result ($seconds s) $($titles -join ' | ')"
+    $heard = ""
+    if ($sound) { $heard = ", $sound (peak $peak)" }
+    Write-Host "$result$heard ($seconds s) $($titles -join ' | ')"
     $results += [pscustomobject]@{
         File       = $file.Name
         Result     = $result
+        Sound      = $sound
+        Peak       = $peak
         Seconds    = $seconds
         Windows    = ($titles -join " | ")
         Screenshot = $shot
@@ -176,4 +345,10 @@ Stop-GuitarPro
 
 Write-Host ""
 $results | Group-Object Result | ForEach-Object { Write-Host "$($_.Count) $($_.Name)" }
+if ($ListenSeconds -gt 0) {
+    $results | Where-Object { $_.Sound } | Group-Object Sound |
+        ForEach-Object { Write-Host "$($_.Count) $($_.Name)" }
+    $results | Where-Object { $_.Sound -like "silent*" } |
+        ForEach-Object { Write-Host "  silent: $($_.File)" }
+}
 Write-Host "Results: $csv"

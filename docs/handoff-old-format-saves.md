@@ -38,6 +38,12 @@ as a double-click does, in a fresh Guitar Pro, waits 20 s and records `crashed`,
 `dialog`, `not loaded` (no window title names the file) or `opened`, with a full-screen
 screenshot. Run by the owner:
 `powershell -ExecutionPolicy Bypass -File guitar-pro-check.ps1 -Folder ours`.
+Since 2026-12-09 it also presses Space after an opened file, reads Windows' peak meter for
+Guitar Pro's audio session (Core Audio, inline C#) for `-ListenSeconds` (12) and notes
+`plays` / `silent` with the peak (`-ListenSeconds 0` skips it). GP7 saves had opened and
+looked right while playing nothing; only listening finds that. The folder's `own/` holds
+GuitarScore's own files saved as `.gp` (the reference-recording sheets, `testdata/basic`,
+a file with tracks added in the app), for what conversions of old files do not reach.
 Read the screenshots, not only the CSV: "opened" says nothing about empty bars or "?"
 instrument icons (a contact sheet of all screenshots is quick to check).
 
