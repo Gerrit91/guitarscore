@@ -161,6 +161,33 @@ pub(super) fn pitch_property(name: &str, pitch: &SpelledPitch) -> String {
     )
 }
 
+/// A spelled pitch's MIDI note as Guitar Pro numbers them: `octave * 12 + step + accidental`.
+pub(super) fn spelled_midi(pitch: &SpelledPitch) -> i32 {
+    let step = match pitch.step.as_str() {
+        "C" => 0,
+        "D" => 2,
+        "E" => 4,
+        "F" => 5,
+        "G" => 7,
+        "A" => 9,
+        "B" => 11,
+        _ => 0,
+    };
+    let accidental = match pitch.accidental.as_str() {
+        "#" => 1,
+        "##" => 2,
+        "b" => -1,
+        "bb" => -2,
+        _ => 0,
+    };
+    pitch
+        .octave
+        .saturating_mul(12)
+        .saturating_add(step)
+        .saturating_add(accidental)
+        .clamp(0, 127)
+}
+
 /// `pitch` spelled for a bar in `key`: as [`spell`], and in keys of six or more flats a
 /// B is a C flat (seven: an E is an F flat), in keys of six or more sharps an F is an E
 /// sharp (seven: a C is a B sharp), as Guitar Pro spells them.

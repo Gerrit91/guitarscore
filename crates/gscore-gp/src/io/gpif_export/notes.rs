@@ -32,6 +32,13 @@ pub(super) fn build_note_xml(
     // shows the bar empty (and crashes on a drum note).
     let articulation = instrument.articulation(note, pitch.percussion);
     let (concert, transposed) = instrument::written_pitch(note, pitch);
+    // Guitar Pro 7's note carries its sounding MIDI note too (`Midi`), and plays nothing
+    // for a pitched note without it. Drums use the note's value (the drum's MIDI note).
+    let midi = if pitch.percussion {
+        i32::from(note.value)
+    } else {
+        instrument::spelled_midi(&concert)
+    };
     let mut s = format!(
         "<Note id=\"{note_id}\"{own}><InstrumentArticulation>{articulation}</InstrumentArticulation><Properties>{}",
         instrument::pitch_property("ConcertPitch", &concert)
@@ -40,6 +47,9 @@ pub(super) fn build_note_xml(
     s.push_str(&format!(
         "<Property name=\"Fret\"><Fret>{}</Fret></Property>",
         note.value
+    ));
+    s.push_str(&format!(
+        "<Property name=\"Midi\"><Number>{midi}</Number></Property>"
     ));
     // GPIF stores string index 0-based (top/high-pitched string = 0). Our
     // internal legacy `Note::string` is 1-based to match the model used by

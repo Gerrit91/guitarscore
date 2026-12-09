@@ -1236,10 +1236,41 @@ mod tests {
             format!("<SoundbankPatch>{}</SoundbankPatch>", sound.patch),
             format!("<IconId>{}</IconId>", sound.icon),
             "<AudioEngineState>RSE</AudioEngineState>".to_owned(),
+            "<ForcedSound>-1</ForcedSound>".to_owned(),
+            "<UseOneChannelPerString/>".to_owned(),
+            "<Pickups>".to_owned(),
+            "<EffectChain>".to_owned(),
+            "<Type>DSPParam_11</Type>".to_owned(),
             format!("{};{};User", sound.path, sound.name),
         ] {
             assert!(xml.contains(&expected), "{expected} missing");
         }
         assert!(!xml.contains("Midi/"));
+        // Every program's generated preset has the pickup/effect data Guitar Pro's RSE
+        // needs; a bare patch name plays nothing there.
+        for program in 0..128 {
+            let rse = super::super::gm_sounds_rse::rse(program, false);
+            assert!(rse.contains("<EffectChain>"), "program {program}");
+            assert!(rse.contains("<Pickups>"), "program {program}");
+        }
+        assert!(super::super::gm_sounds_rse::rse(0, true).contains("<EffectChain>"));
+    }
+
+    /// A sound written by an older build has only the patch; saving it again completes it.
+    #[test]
+    fn a_bare_generated_sound_is_completed() {
+        let sound = gm_sound(29, false);
+        let bare = format!(
+            "<Sounds><Sound><Name>{}</Name><Path>{}</Path>\
+             <RSE><SoundbankPatch>{}</SoundbankPatch></RSE></Sound></Sounds>",
+            sound.name, sound.path, sound.patch
+        );
+        assert!(super::super::bare_sound(&bare, sound));
+        let full = super::super::generated_sound_xml(sound, 29, false);
+        assert!(full.contains("<Pickups>"), "{full}");
+        assert!(full.contains("<EffectChain>"), "{full}");
+        assert!(!super::super::bare_sound(&full, sound));
+        // Another preset's patch is left alone.
+        assert!(!super::super::bare_sound(&bare, gm_sound(30, false)));
     }
 }

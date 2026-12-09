@@ -12,6 +12,7 @@ use crate::io::{FORTE, GP_BEND_SEMITONE, MIN_VELOCITY, VELOCITY_INCREMENT};
 
 mod beats;
 mod gm_sounds;
+mod gm_sounds_rse;
 mod helpers;
 mod instrument;
 mod notes;
@@ -323,17 +324,35 @@ impl WriteGpifInGpifStringOrder for Song {
             }
             // GuitarScore addition: Guitar Pro's per-track playback settings (its icon,
             // palm-mute strength, playing style, ...), kept exactly as the file had them.
-            for element in &track.gpif_playback {
-                xml.push_str(element);
+            let stringed = track.has_tuning && !track.percussion_track;
+            if !track.gpif_playback.is_empty() {
+                let mut use_one = track
+                    .gpif_playback
+                    .iter()
+                    .any(|element| element.contains("UseOneChannelPerString"));
+                for element in &track.gpif_playback {
+                    // Guitar Pro writes this before the icon for every stringed track;
+                    // older GuitarScore saves lack it, and its RSE guitar wants per-string
+                    // channels.
+                    if stringed && !use_one && element.trim_start().starts_with("<IconId") {
+                        xml.push_str("<UseOneChannelPerString/>");
+                        use_one = true;
+                    }
+                    xml.push_str(element);
+                }
+                if stringed && !use_one {
+                    xml.push_str("<UseOneChannelPerString/>");
+                }
             }
             // GuitarScore addition: a track without Guitar Pro's sound gets the playing
             // style and icon Guitar Pro gives its program (without them it shows a "?").
             if track.gpif_playback.is_empty() && track.gpif_sounds.is_none() {
                 let sound = gm_sounds::gm_sound(track_program(self, track), track.percussion_track);
-                xml.push_str(&format!(
-                    "<PlayingStyle>{}</PlayingStyle><IconId>{}</IconId>",
-                    sound.style, sound.icon
-                ));
+                xml.push_str(&format!("<PlayingStyle>{}</PlayingStyle>", sound.style));
+                if stringed {
+                    xml.push_str("<UseOneChannelPerString/>");
+                }
+                xml.push_str(&format!("<IconId>{}</IconId>", sound.icon));
             }
             // GuitarScore addition: the instrument and its articulation table, as read or
             // as Guitar Pro writes it (without the table Guitar Pro 7 shows no notes).
@@ -465,8 +484,9 @@ impl WriteGpifInGpifStringOrder for Song {
             // Guitar Pro 7 reads them (volume and pan are RSE channel-strip parameters).
             // Its bypassed automations are written back inside the strip.
             let mut channel_strip = format!(
-                "<RSE><ChannelStrip version=\"E56\"><Parameters>{}</Parameters>",
-                rse_parameters(volume, pan)
+                "<RSE><ChannelStrip version=\"E56\"><Parameters>{}</Parameters>{}",
+                rse_parameters(volume, pan),
+                rse_automations(volume, pan)
             );
             if let Some(bypassed) = &track.gpif_bypassed_automations {
                 channel_strip.push_str(&format!(
@@ -476,6 +496,15 @@ impl WriteGpifInGpifStringOrder for Song {
             }
             channel_strip.push_str("</ChannelStrip></RSE>");
             xml.push_str(&channel_strip);
+            // Guitar Pro writes a forced-sound element on every track; without it a track
+            // can come back silent. A GP7 file's own element is kept in `gpif_playback`.
+            if !track
+                .gpif_playback
+                .iter()
+                .any(|element| element.contains("<ForcedSound"))
+            {
+                xml.push_str("<ForcedSound>-1</ForcedSound>");
+            }
             // GuitarScore addition: the track's RSE sound and audio engine choice, kept
             // exactly as the file had them (`<Sounds>` holds CDATA and an open-ended effect
             // chain, so it is not modeled). New tracks have neither.
@@ -484,23 +513,18 @@ impl WriteGpifInGpifStringOrder for Song {
             // and can crash, as oxiguitar notes too): the sound Guitar Pro itself gives
             // the track's program when it converts a GP3-5 file. A MIDI-only sound
             // (`Midi/<program>`, as alphaTab writes it) left the instrument a "?".
-            let generated_sound = track
+            // A sound with only a patch (what older GuitarScore builds wrote, and what
+            // Guitar Pro silently refuses to play) is completed from the same program data.
+            let sound = gm_sounds::gm_sound(program, track.percussion_track);
+            let bare = track
                 .gpif_sounds
-                .is_none()
-                .then(|| gm_sounds::gm_sound(program, track.percussion_track));
-            if let Some(sounds) = track.gpif_sounds.as_deref() {
+                .as_deref()
+                .is_some_and(|sounds| bare_sound(sounds, sound));
+            let generated = track.gpif_sounds.is_none() || bare;
+            if let Some(sounds) = track.gpif_sounds.as_deref().filter(|_| !bare) {
                 xml.push_str(sounds);
-            } else if let Some(sound) = generated_sound {
-                let midi_program = if track.percussion_track { 0 } else { program };
-                xml.push_str(&format!(
-                    "<Sounds><Sound><Name>{}</Name><Label>{}</Label><Path>{}</Path>\
-                     <Role>User</Role><MIDI><LSB>0</LSB><MSB>0</MSB><Program>{midi_program}</Program>\
-                     </MIDI><RSE><SoundbankPatch>{}</SoundbankPatch></RSE></Sound></Sounds>",
-                    cdata(sound.name),
-                    cdata(sound.label),
-                    sound.path,
-                    sound.patch
-                ));
+            } else {
+                xml.push_str(&generated_sound_xml(sound, program, track.percussion_track));
             }
             xml.push_str(&format!(
                 "<MidiConnection><Port>{}</Port><PrimaryChannel>{}</PrimaryChannel><SecondaryChannel>{}</SecondaryChannel><ForeOneChannelPerString>false</ForeOneChannelPerString></MidiConnection>",
@@ -516,7 +540,7 @@ impl WriteGpifInGpifStringOrder for Song {
             xml.push_str(&format!("<PlaybackState>{state}</PlaybackState>"));
             if let Some(engine) = track.gpif_audio_engine.as_deref() {
                 xml.push_str(engine);
-            } else if generated_sound.is_some() {
+            } else if generated {
                 xml.push_str("<AudioEngineState>RSE</AudioEngineState>");
             }
             // The lyric lines as typed, on the lyric track, as Guitar Pro keeps them (the
@@ -551,9 +575,7 @@ impl WriteGpifInGpifStringOrder for Song {
                 .measures
                 .first()
                 .is_some_and(|measure| !measure.sound_changes.is_empty());
-            if let Some(sound) = generated_sound
-                && !first_bar_has_sound
-            {
+            if generated && !first_bar_has_sound {
                 sound_automations.push_str(&format!(
                     "<Automation><Type>Sound</Type><Linear>false</Linear><Bar>0</Bar>\
                      <Position>0</Position><Visible>true</Visible><Value>{}</Value></Automation>",
@@ -1050,6 +1072,47 @@ fn rse_parameters(volume: u8, pan: u8) -> String {
         parts.push(value);
     }
     parts.join(" ")
+}
+
+/// The channel strip's bar-0 pan and volume automations, as Guitar Pro writes them beside the
+/// parameters. Its RSE mixer reads the automation, not the bare parameter, for the level.
+fn rse_automations(volume: u8, pan: u8) -> String {
+    let pan_value = f64::from(pan.min(127)) / 127.0;
+    let volume_value = f64::from(volume.min(127)) / 127.0;
+    format!(
+        "<Automations>\
+         <Automation><Type>DSPParam_11</Type><Linear>false</Linear><Bar>0</Bar>\
+         <Position>0</Position><Visible>false</Visible><Value>{pan_value:.3}</Value></Automation>\
+         <Automation><Type>DSPParam_12</Type><Linear>false</Linear><Bar>0</Bar>\
+         <Position>0</Position><Visible>false</Visible><Value>{volume_value:.3}</Value></Automation>\
+         </Automations>"
+    )
+}
+
+/// Whether `sounds` is a bare generated sound (only a patch, no pickup or effect data) for
+/// `sound`'s preset: older GuitarScore builds wrote these, and Guitar Pro 7 accepts the file
+/// but its RSE engine plays nothing.
+fn bare_sound(sounds: &str, sound: &gm_sounds::GmSound) -> bool {
+    !sounds.contains("<EffectChain>")
+        && !sounds.contains("<Pickups>")
+        && sounds.contains(&format!("<Path>{}</Path>", sound.path))
+        && sounds.contains(&format!("<SoundbankPatch>{}</SoundbankPatch>", sound.patch))
+}
+
+/// The `<Sounds>` element Guitar Pro writes for `sound`: the preset plus the pickups and
+/// effect chain its RSE engine needs (see [`gm_sounds_rse`]).
+fn generated_sound_xml(sound: &gm_sounds::GmSound, program: i32, percussion: bool) -> String {
+    let midi_program = if percussion { 0 } else { program };
+    format!(
+        "<Sounds><Sound><Name>{}</Name><Label>{}</Label><Path>{}</Path>\
+         <Role>User</Role><MIDI><LSB>0</LSB><MSB>0</MSB><Program>{midi_program}</Program>\
+         </MIDI><RSE><SoundbankPatch>{}</SoundbankPatch>{}</RSE></Sound></Sounds>",
+        cdata(sound.name),
+        cdata(sound.label),
+        sound.path,
+        sound.patch,
+        gm_sounds_rse::rse(program, percussion)
+    )
 }
 
 /// GuitarScore addition: the bars of each line between line (or page) breaks, `"4 4 3"`,

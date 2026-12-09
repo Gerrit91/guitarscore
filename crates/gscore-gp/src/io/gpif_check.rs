@@ -153,7 +153,7 @@ fn check_note(note: &Node, id: &str, articulations: Option<usize>, problems: &mu
         .filter(|node| node.name == "Property")
         .filter_map(|node| attr(node, "name"))
         .collect();
-    for needed in ["ConcertPitch", "TransposedPitch", "String", "Fret"] {
+    for needed in ["ConcertPitch", "TransposedPitch", "String", "Fret", "Midi"] {
         if !properties.contains(&needed) {
             problems.push(format!(
                 "note {id} has no {needed}: Guitar Pro shows its bar empty"

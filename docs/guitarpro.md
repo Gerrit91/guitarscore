@@ -483,3 +483,24 @@ Code comments mark changed spots with "GuitarScore". Each fix could be offered u
     names; the bytes are still the same on every save. Tests:
     `an_archive_with_two_entries_of_one_name_is_refused` (the duplicate is patched into a
     written archive, since `zip` will not write one).
+
+56. Generated RSE sounds play in Guitar Pro 7 (`src/io/gpif_export/gm_sounds_rse.rs`
+    (new), `src/io/gpif_export/mod.rs`, 2026-12-09): a track from GP3-5 (or a new one) got
+    a `<Sounds>` element with only a `<SoundbankPatch>`. Guitar Pro 7 opened such a file and
+    drew everything, but its RSE engine played nothing for those tracks; only the drums
+    (through their fallback) were heard. The patch alone is not a preset: Guitar Pro's own
+    saves always carry `<Pickups>` and an `<EffectChain>` inside the sound. The reader now
+    also writes those, per General MIDI program, from Guitar Pro's own saves of the
+    `probes/guitar-pro-saved` files (all 128 programs; `gm_sounds_rse.rs` is generated from
+    them). A bare sound that an older GuitarScore build wrote is completed on the next save
+    when its path and patch are the program's, so existing files repair themselves. Every
+    track also gets `<ForcedSound>-1</ForcedSound>` when it had none, the channel-strip's
+    `DSPParam_11`/`DSPParam_12` pan/level automations (Guitar Pro's RSE reads the
+    automation, not the bare parameter), and a stringed track gets
+    `<UseOneChannelPerString/>`. The `.gp` bytes still round-trip. Test:
+    `gm_sounds::tests::a_gp5_track_is_saved_with_guitar_pros_sound` and
+    `a_bare_generated_sound_is_completed`; `cargo xtask corpus` found no new loss. Notes
+    now also carry their sounding MIDI note (`<Property name="Midi"><Number>…</Number>
+    </Property>`): Guitar Pro 7's own saves write it on every note, and a pitched note
+    without it plays nothing. `gpif_check` requires it with the two pitches, string and
+    fret.

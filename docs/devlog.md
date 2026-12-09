@@ -10643,3 +10643,30 @@ still finds it; `test_media_strip` 14 passed with the changed snapshot awaiting 
   are in `Help › Show app logs…`.
 - Confirmed on Windows by the maintainer (2026-12-08): the video now shows and plays
   with the WebView2 workaround URL. The test build was cross-compiled with cargo-xwin.
+
+## 2026-12-09 — GP7 saves from GP3-5 now carry a complete RSE sound
+
+- Maintainer report: `tout.gp` (created from an existing tab with GuitarScore) opens in
+  Guitar Pro 7 with every note in place but plays no instrument, only the drums, and those
+  not normally. Our generated `<Sounds>` had the path, name, program and soundbank patch
+  but not the `<Pickups>` and `<EffectChain>` that every Guitar Pro 7 save writes. GP7
+  accepts the file visually and its RSE engine starts nothing for those tracks.
+- `gm_sounds_rse.rs` (new, generated from `guitar-pro-reference/probes/guitar-pro-saved`)
+  holds the pickup choice and effect chain Guitar Pro writes for all 128 programs and the
+  drum kit. The writer now builds the whole preset; a bare sound an older build wrote is
+  completed on the next save when its path and patch match the program (so `tout.gp`
+  repairs itself when opened and saved). Tracks also get `<ForcedSound>-1</ForcedSound>`,
+  the channel-strip pan/level automations and, for stringed tracks,
+  `<UseOneChannelPerString/>`.
+- The reference probes' GP7 saves vs ours showed the whole difference: full sound, forced
+  sound, channel-strip automations, transpose (left out: playback uses the note's Midi
+  value), and Guitar Pro normalizing MIDI ports to 0. Test files:
+  `~/Dropbox/guitarscore-gp-check/tout-sound-test/` (`tout-6-repaired-by-guitarscore.gp`
+  is the fixed save).
+- Tests: the GP5 save test now expects the pickups, chain, forced sound, automations and
+  per-string element; a bare sound is completed; `cargo xtask corpus` found no new loss.
+- The reference notes showed a second missing piece: Guitar Pro 7 writes
+  `<Property name="Midi"><Number>…</Number></Property>` on every note, and ours had none.
+  `build_note_xml` now writes the sounding MIDI note (the concert pitch for a pitched note,
+  the drum's own note for a drum), and `gpif_check` requires it. The repaired `tout.gp`
+  test file now has both the full sounds and the MIDI note on all 299 notes.
