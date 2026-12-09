@@ -1380,7 +1380,9 @@ impl Tasks {
                     Ok(message)
                 }
                 Err(SaveError::Losses(losses)) => Err(SaveFailure::Losses(
-                    losses.iter().map(Difference::loss).collect(),
+                    // What becomes of each detail ("nothing became Sixteenth"): a format
+                    // limit may add as well as drop (GP7's tremolo picking is per beat).
+                    losses.iter().map(Difference::readable).collect(),
                 )),
                 Err(SaveError::ReadBackDifferences(losses)) => {
                     Err(SaveFailure::ReadBackDifferences(
@@ -1448,7 +1450,9 @@ impl Tasks {
                     }
                 }
                 Err(SaveError::Losses(losses)) => Err(SaveFailure::Losses(
-                    losses.iter().map(Difference::loss).collect(),
+                    // What becomes of each detail ("nothing became Sixteenth"): a format
+                    // limit may add as well as drop (GP7's tremolo picking is per beat).
+                    losses.iter().map(Difference::readable).collect(),
                 )),
                 Err(SaveError::ReadBackDifferences(losses)) => {
                     Err(SaveFailure::ReadBackDifferences(

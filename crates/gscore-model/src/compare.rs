@@ -161,7 +161,19 @@ pub fn differences(before: &Song, after: &Song) -> Vec<Difference> {
         after.measure_count(),
     );
     diff.check(song, "tracks", before.track_count(), after.track_count());
-    diff.check(song, "lyrics", before.lyric_lines(), after.lyric_lines());
+    // A line break is a syllable break, whichever way it is written: GP3-5 files store
+    // Windows' "\r\n", and an XML reader hands a GP6/GP7 file's "\r\n" back as "\n"
+    // (Guitar Pro's own GP7 saves included), so the kind of line break is not compared.
+    fn lyrics(song: &Song) -> Vec<crate::lyrics::LyricLine> {
+        let mut lines = song.lyric_lines();
+        for line in &mut lines {
+            if line.text.contains('\r') {
+                line.text = line.text.replace("\r\n", "\n").replace('\r', "\n");
+            }
+        }
+        lines
+    }
+    diff.check(song, "lyrics", lyrics(before), lyrics(after));
     for (a, b) in before.tracks().zip(after.tracks()) {
         compare_track(&mut diff, &a, &b);
     }
@@ -543,6 +555,70 @@ pub fn settings_differences(before: &Song, after: &Song) -> Vec<Difference> {
     diff.0
 }
 
+/// What Guitar Pro 7 (`.gp`) has no place for in `song`, as the differences its save would
+/// read back with: a limit of the format, not of the writer. Empty for most songs.
+///
+/// Tremolo picking is a note's effect in GP3-5 but a beat's in GP6/GP7: a chord with it
+/// on some of its notes (or at different speeds) comes back with the first such note's
+/// speed on every note, as in Guitar Pro 7's own conversion.
+pub fn gp7_format_losses(song: &Song) -> Vec<Difference> {
+    fn beat_tremolo(beat: &gscore_gp::Beat) -> Option<gscore_gp::TremoloPickingEffect> {
+        let value = beat
+            .notes
+            .iter()
+            .find_map(|note| note.effect.tremolo_picking.as_ref())?
+            .duration
+            .value;
+        Some(gscore_gp::TremoloPickingEffect {
+            duration: gscore_gp::Duration {
+                value,
+                ..gscore_gp::Duration::default()
+            },
+        })
+    }
+    fn mixed(beat: &gscore_gp::Beat) -> bool {
+        let speed = |note: &gscore_gp::Note| {
+            note.effect
+                .tremolo_picking
+                .as_ref()
+                .map(|tremolo| tremolo.duration.value)
+        };
+        beat.notes
+            .first()
+            .is_some_and(|first| beat.notes.iter().any(|note| speed(note) != speed(first)))
+    }
+    let beats = |song: &Song| -> bool {
+        song.inner().tracks.iter().any(|track| {
+            track.measures.iter().any(|measure| {
+                measure
+                    .voices
+                    .iter()
+                    .any(|voice| voice.beats.iter().any(mixed))
+            })
+        })
+    };
+    if !beats(song) {
+        return Vec::new();
+    }
+    let mut limited = song.clone();
+    for track in &mut limited.inner_mut().tracks {
+        for measure in &mut track.measures {
+            for voice in &mut measure.voices {
+                for beat in &mut voice.beats {
+                    if !mixed(beat) {
+                        continue;
+                    }
+                    let tremolo = beat_tremolo(beat);
+                    for note in &mut beat.notes {
+                        note.effect.tremolo_picking = tremolo.clone();
+                    }
+                }
+            }
+        }
+    }
+    differences(song, &limited)
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
@@ -570,5 +646,24 @@ mod tests {
         assert_eq!(pan.readable(), "Track 1 — stereo position: 64 became 105");
         assert!(!pan.readable().contains("Some"), "{}", pan.readable());
         assert_eq!(pan.loss(), "Track 1 — stereo position");
+    }
+
+    #[test]
+    fn lyrics_differing_only_in_their_line_breaks_are_equal() {
+        let mut before = Song::new_score().unwrap();
+        let mut after = before.clone();
+        let start = MeasureIndex::new(0);
+        let _ = before
+            .set_lyric_line(0, start, "Last night\r\nI dreamt\rof")
+            .unwrap();
+        let _ = after
+            .set_lyric_line(0, start, "Last night\nI dreamt\nof")
+            .unwrap();
+        assert!(differences(&before, &after).is_empty());
+        // Other text still counts.
+        let _ = after
+            .set_lyric_line(0, start, "Last night\nI dreamed\nof")
+            .unwrap();
+        assert_eq!(differences(&before, &after).len(), 1);
     }
 }

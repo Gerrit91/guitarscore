@@ -89,6 +89,35 @@ fn saved_file_reads_back_as_the_same_song() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// GP7 stores tremolo picking per beat: a chord with it on one note is a format limit
+/// (the format-loss question), not a writer defect, and with the losses accepted the saved
+/// file reads back with exactly those differences.
+#[test]
+fn tremolo_picking_on_one_note_of_a_chord_is_a_gp7_format_loss() {
+    // A chord picked as a whole, or none of it, loses nothing.
+    for picked in [0, 3] {
+        let song = gscore_model::testing::chord_with_tremolo_notes(picked).unwrap();
+        assert!(gscore_model::gp7_format_losses(&song).is_empty());
+        assert!(gscore_session::save_bytes(&song, gp7()).is_ok());
+    }
+    let song = gscore_model::testing::chord_with_tremolo_notes(1).unwrap();
+    match gscore_session::save_bytes(&song, gp7()) {
+        Err(SaveError::Losses(losses)) => assert_eq!(losses.len(), 2, "{losses:?}"),
+        other => panic!("expected the format-loss question, got {other:?}"),
+    }
+    let (bytes, losses) = gscore_session::save_bytes(
+        &song,
+        SaveOptions {
+            format: FileFormat::Gp,
+            allow_losses: true,
+        },
+    )
+    .unwrap();
+    assert_eq!(losses, gscore_model::gp7_format_losses(&song));
+    let reread = import_guitar_pro_from_bytes(&bytes).unwrap().song;
+    assert_eq!(differences(&song, &reread), losses);
+}
+
 #[test]
 fn first_overwrite_keeps_the_original_as_backup() {
     let dir = temp_dir("backup");

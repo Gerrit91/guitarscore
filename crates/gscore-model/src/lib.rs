@@ -53,7 +53,7 @@ mod test_support;
 mod tests;
 
 pub use chord_name::chord_name;
-pub use compare::{Difference, differences, settings_differences};
+pub use compare::{Difference, differences, gp7_format_losses, settings_differences};
 pub use duration::{Duration, NoteValue, TimeSignature};
 pub use dynamics::Dynamic;
 pub use edit::{

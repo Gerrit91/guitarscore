@@ -44,7 +44,7 @@ pub(crate) enum Then {
 pub(super) enum Dialog {
     /// The tab has unsaved changes; save them before going on?
     Unsaved(Then),
-    /// Guitar Pro 7 has no place for `details`; save without them?
+    /// Guitar Pro 7 has no place for `details` as they are; save them changed?
     Losses { path: PathBuf, details: Vec<String> },
     /// The file `path` would be written to reads back differently from the song: a defect
     /// in the writer or reader, not a format limit. Save anyway?
@@ -1217,7 +1217,7 @@ impl GuitarScoreApp {
             AlertIcon::Warning,
             "Guitar Pro 7 cannot keep these details",
             |ui| {
-                ui.label("The file will still be saved, without:");
+                ui.label("The file can still be saved, with these details changed:");
                 for detail in details.iter().take(SHOWN_LOSSES) {
                     ui.label(format!("• {detail}"));
                 }
@@ -1237,7 +1237,7 @@ impl GuitarScoreApp {
                     main: false,
                 },
                 Answer {
-                    text: "Save without them",
+                    text: "Save anyway",
                     main: true,
                 },
             ],
@@ -1506,8 +1506,12 @@ mod tests {
                 app.dialog = Some(Dialog::Losses {
                     path: PathBuf::from("Band Song.gp"),
                     details: vec![
-                        "Track 3 — stereo position".to_owned(),
-                        "Track 3 — reverb send".to_owned(),
+                        "Track 1, measure 27, voice 1, beat 2, string 4 — tremolo picking: \
+                         nothing became Sixteenth"
+                            .to_owned(),
+                        "Track 1, measure 27, voice 1, beat 2, string 5 — tremolo picking: \
+                         nothing became Sixteenth"
+                            .to_owned(),
                     ],
                 });
                 app

@@ -31,5 +31,9 @@ craft-atomic = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 web-sys = { version = "0.3", features = ["Storage", "Window"] }
 
+[dev-dependencies]
+# The model's test songs (a chord with tremolo picking on some notes, ...).
+gscore-model = { path = "../gscore-model", features = ["test-support"] }
+
 [lints]
 workspace = true
