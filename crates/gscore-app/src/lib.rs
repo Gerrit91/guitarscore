@@ -9,6 +9,8 @@ mod base64;
 mod browser_save;
 mod canvas;
 pub mod chain_settings;
+#[cfg(any(target_os = "windows", test))]
+mod clipboard_keys;
 #[cfg(not(target_arch = "wasm32"))]
 mod desktop_entry;
 mod document;

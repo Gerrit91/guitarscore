@@ -110,6 +110,11 @@ craft-quit = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be
 # eframe window (WebView2 on Windows, WKWebView on macOS). License MIT OR Apache-2.0,
 # maintained by the Tauri project. Linux does NOT use wry: its backend is WebKitGTK 4.1 on
 # GTK 3, while the Linux host is GTK 4 + WebKitGTK 6.0 (`gscore-gtk`).
+[target.'cfg(target_os = "windows")'.dependencies]
+# The clipboard's text for Ctrl+V, read by the app itself on Windows (`clipboard_keys`), so
+# Ctrl+Insert and Shift+Insert reach the keymap; egui-winit already builds it.
+arboard = { version = "3.6", default-features = false }
+
 [target.'cfg(any(target_os = "windows", target_os = "macos"))'.dependencies]
 wry = { version = "0.58", default-features = false, features = ["os-webview"] }
 

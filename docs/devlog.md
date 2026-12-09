@@ -10743,3 +10743,17 @@ Found with the Guitar Pro check's new sound check: `ours/27` and `ours/29` were 
   read-back dialog's snapshot moved 18 px: both dialogs share one window).
 - `ours/27` and `ours/29` in the reference folder saved again; 27 of 27 pass
   `guitar_pro_problems`.
+
+## 2026-12-09 — Review fixes: multi-tab close, media fallback, Windows Insert keys
+
+- A Close All / Close Others whose Save was cancelled (Save As or the format-loss question)
+  is called off whole: `abandon_save` clears the queued closes too. Before, the next close
+  of one changed tab went on to close the tabs Close All had queued.
+- The video's status uses `heard_playable` like the grid and the recording: a soloed video
+  that stops playing falls back to the score (no longer to a recording that is missing,
+  which was silence), and never undoes a Master mute.
+- Windows: egui-winit made Shift+Insert a paste (it ran Paste Around) and Ctrl+Insert a
+  copy, so Edit Section and Insert Measure could not be pressed. Its clipboard shortcuts are
+  off there; `clipboard_keys` makes Ctrl+C/X/V events itself (text from `arboard`, already
+  in the tree) and keeps the Insert/Delete clipboard keys only while a text field has the
+  keyboard. Unit-tested on Linux; to be confirmed on Windows.

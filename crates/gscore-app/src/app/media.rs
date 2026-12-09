@@ -1365,6 +1365,14 @@ mod tests {
         let mut master_muted = solo;
         master_muted.song_muted = true;
         assert_eq!(heard_playable(&master_muted, false, true), Heard::silent());
+        // A soloed video that stops playing while the linked recording is missing too: the
+        // score, never silence (the video's own fallback once picked the missing recording).
+        assert_eq!(heard_playable(&video_solo, false, false), Heard::song());
+        // A video that stops playing never undoes a Master mute either.
+        let mut video_only = recording(AudioSource::Auto, Some(video(0)));
+        video_only.source = None;
+        video_only.song_muted = true;
+        assert_eq!(heard_playable(&video_only, false, false), Heard::silent());
     }
 
     #[test]

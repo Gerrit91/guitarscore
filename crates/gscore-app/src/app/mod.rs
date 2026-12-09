@@ -1417,6 +1417,14 @@ impl GuitarScoreApp {
     pub fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
         #[cfg(not(target_arch = "wasm32"))]
         self.inject_control_input(ctx, raw_input);
+        // egui-winit's clipboard shortcuts are off on Windows: the clipboard events are
+        // made here, leaving Ctrl+Insert and Shift+Insert to the keymap outside text fields.
+        #[cfg(target_os = "windows")]
+        crate::clipboard_keys::translate(
+            &mut raw_input.events,
+            ctx.egui_wants_keyboard_input(),
+            crate::clipboard_keys::read_text,
+        );
         #[cfg(target_arch = "wasm32")]
         let _ = (ctx, raw_input);
     }

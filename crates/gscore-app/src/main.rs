@@ -98,6 +98,9 @@ fn main() -> ExitCode {
     let options = eframe::NativeOptions {
         renderer: eframe::Renderer::Wgpu,
         viewport,
+        // On Windows the app makes the clipboard events itself (`clipboard_keys`), so
+        // Ctrl+Insert and Shift+Insert reach the keymap instead of copying and pasting.
+        clipboard_shortcuts: !cfg!(target_os = "windows"),
         ..eframe::NativeOptions::default()
     };
     let startup = startup::Startup::new(file, settings_store, settings, settings_problem);
