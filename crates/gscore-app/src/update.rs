@@ -1,6 +1,7 @@
 //! The update check: asks GitHub for the latest release and compares its version with
-//! this build's. The app only tells the user and links to the release page; it never
-//! downloads or replaces itself (project decision, 2026-11-13).
+//! this build's. The window offers the release page, and (since 2026-12-09, replacing the
+//! 2026-11-13 decision) a self-update through `gscore-update` for an AppImage, an extracted
+//! folder or a macOS bundle the user owns. Nothing is downloaded before a click.
 //!
 //! The desktop app asks on a thread of its own ([`fetch_latest`]); the browser asks through
 //! the page's own `fetch` ([`fetch_latest_web`]), awaited by the frame work. GitHub allows
@@ -20,6 +21,15 @@ const RELEASES_PAGE: &str = "https://github.com/Gerrit91/guitarscore/releases";
 const MAX_RESPONSE_BYTES: u64 = 1024 * 1024;
 /// The most of the release notes that is shown.
 const MAX_NOTES_CHARS: usize = 4000;
+/// The most files a release may offer.
+const MAX_ASSETS: usize = 64;
+/// The longest asset name accepted (the release's are about 50 characters).
+const MAX_ASSET_NAME: usize = 128;
+/// The most one asset may claim to be (the SoundFont makes an archive large).
+const MAX_ASSET_BYTES: u64 = 800 * 1024 * 1024;
+/// Where a release asset's own link points.
+pub(crate) const DOWNLOAD_PREFIX: &str =
+    "https://github.com/Gerrit91/guitarscore/releases/download/";
 /// How long the whole request may take (the browser's `fetch` has its own limits).
 #[cfg(not(target_arch = "wasm32"))]
 const TIMEOUT: Duration = Duration::from_secs(20);
@@ -37,6 +47,19 @@ pub(crate) struct Release {
     pub(crate) url: String,
     /// The release notes (Markdown as written), cut to [`MAX_NOTES_CHARS`].
     pub(crate) notes: String,
+    /// The files on the release page, for a self-update.
+    pub(crate) assets: Vec<Asset>,
+}
+
+/// One file on the release page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Asset {
+    /// Its file name.
+    pub(crate) name: String,
+    /// Its link (`https://github.com/Gerrit91/guitarscore/releases/download/...`).
+    pub(crate) url: String,
+    /// Its size in bytes, as GitHub claims.
+    pub(crate) size: u64,
 }
 
 /// A version as `major.minor.patch`, with an optional pre-release (`rc.1`).
@@ -156,6 +179,17 @@ struct GitHubRelease {
     draft: bool,
     #[serde(default)]
     prerelease: bool,
+    #[serde(default)]
+    assets: Vec<GitHubAsset>,
+}
+
+/// One asset in GitHub's answer.
+#[derive(Debug, serde::Deserialize)]
+struct GitHubAsset {
+    name: String,
+    browser_download_url: String,
+    #[serde(default)]
+    size: u64,
 }
 
 /// Reads GitHub's answer: the release if it is newer than `current`, `None` if this build
@@ -187,6 +221,7 @@ pub(crate) fn newer_release(json: &str, current: &str) -> Result<Option<Release>
         .map(|name| name.trim().to_owned())
         .filter(|name| !name.is_empty())
         .unwrap_or_else(|| release.tag_name.clone());
+    let assets = read_assets(&release.assets)?;
     Ok(Some(Release {
         tag: cut(&release.tag_name, 40),
         title: cut(&title, 80),
@@ -195,7 +230,52 @@ pub(crate) fn newer_release(json: &str, current: &str) -> Result<Option<Release>
             release.body.as_deref().unwrap_or_default().trim(),
             MAX_NOTES_CHARS,
         ),
+        assets,
     }))
+}
+
+/// The release's files, with every name and link checked. An asset whose link is not this
+/// project's release download is dropped: it is never offered for install.
+fn read_assets(assets: &[GitHubAsset]) -> Result<Vec<Asset>, String> {
+    if assets.len() > MAX_ASSETS {
+        return Err("the release lists more files than expected".to_owned());
+    }
+    let mut checked = Vec::new();
+    for asset in assets {
+        let name = asset.name.trim();
+        if name.is_empty()
+            || name.len() > MAX_ASSET_NAME
+            || name.contains(['/', '\\', '\0'])
+            || !name.bytes().all(|b| b.is_ascii_graphic())
+            || asset.size == 0
+            || asset.size > MAX_ASSET_BYTES
+        {
+            continue;
+        }
+        let url = asset.browser_download_url.trim();
+        if !download_url_ok(url) {
+            continue;
+        }
+        checked.push(Asset {
+            name: name.to_owned(),
+            url: url.to_owned(),
+            size: asset.size,
+        });
+    }
+    Ok(checked)
+}
+
+/// Whether `url` is a release download of this project. A development build may point at
+/// its own loopback server (`GSCORE_UPDATE_URL`/tests); a release build never may.
+fn download_url_ok(url: &str) -> bool {
+    if url.contains(char::is_whitespace) {
+        return false;
+    }
+    if url.starts_with(DOWNLOAD_PREFIX) {
+        return true;
+    }
+    !gscore_version::RELEASE
+        && (url.starts_with("http://127.0.0.1:") || url.starts_with("http://localhost:"))
 }
 
 /// At most `max` characters of `text`, with an ellipsis if it was longer.
@@ -223,6 +303,21 @@ pub(crate) fn now_seconds() -> u64 {
         .map_or(0, |since| since.as_secs())
 }
 
+/// The release endpoint. A development build may point it at a local test server; a
+/// release build always asks this project's GitHub.
+fn latest_url() -> String {
+    if !gscore_version::RELEASE
+        && let Ok(url) = std::env::var("GSCORE_UPDATE_URL")
+        && (url.starts_with("http://127.0.0.1:")
+            || url.starts_with("http://localhost:")
+            || url.starts_with("https://"))
+        && !url.contains(char::is_whitespace)
+    {
+        return url;
+    }
+    LATEST_URL.to_owned()
+}
+
 /// Asks GitHub for the latest release (blocking: call it on a thread of its own). Only
 /// the request itself is sent: no data about the user or their songs. The user agent
 /// names the app and its version, as GitHub asks of API clients.
@@ -234,7 +329,7 @@ pub(crate) fn fetch_latest() -> Result<String, String> {
         .build()
         .into();
     let mut response = agent
-        .get(LATEST_URL)
+        .get(&latest_url())
         .header("Accept", "application/vnd.github+json")
         .call()
         .map_err(|e| match e {
@@ -262,7 +357,7 @@ pub(crate) async fn fetch_latest_web() -> Result<String, String> {
     use wasm_bindgen_futures::JsFuture;
 
     let window = web_sys::window().ok_or_else(|| "the browser window is missing".to_owned())?;
-    let promise = window.fetch_with_str(LATEST_URL);
+    let promise = window.fetch_with_str(&latest_url());
     let response: web_sys::Response = JsFuture::from(promise)
         .await
         .map_err(|_| "GitHub could not be reached (the browser refused the request)".to_owned())?
@@ -470,6 +565,77 @@ mod tests {
         assert!(Version::parse(&release.tag).is_some());
         assert!(release.url.starts_with(RELEASES_PAGE));
         assert_eq!(newer_release(&json, &release.tag), Ok(None));
+    }
+
+    #[test]
+    fn the_release_files_are_read_with_their_links() {
+        let mut json: serde_json::Value = serde_json::from_str(&answer("v0.3.0", PAGE)).unwrap();
+        json["assets"] = serde_json::json!([
+            {
+                "name": "guitarscore-v0.3.0-x86_64-unknown-linux-gnu.zip",
+                "browser_download_url": "https://github.com/Gerrit91/guitarscore/releases/download/v0.3.0/guitarscore-v0.3.0-x86_64-unknown-linux-gnu.zip",
+                "size": 42
+            },
+            {
+                "name": "SHA256SUMS",
+                "browser_download_url": "https://github.com/Gerrit91/guitarscore/releases/download/v0.3.0/SHA256SUMS",
+                "size": 100
+            }
+        ]);
+        let release = newer_release(&json.to_string(), "v0.2.0").unwrap().unwrap();
+        assert_eq!(release.assets.len(), 2);
+        assert_eq!(
+            release.assets[0].name,
+            "guitarscore-v0.3.0-x86_64-unknown-linux-gnu.zip"
+        );
+        assert_eq!(release.assets[0].size, 42);
+        assert!(release.assets[0].url.starts_with(DOWNLOAD_PREFIX));
+    }
+
+    #[test]
+    fn an_asset_link_elsewhere_is_dropped() {
+        let mut json: serde_json::Value = serde_json::from_str(&answer("v0.3.0", PAGE)).unwrap();
+        json["assets"] = serde_json::json!([
+            {
+                "name": "evil.zip",
+                "browser_download_url": "https://evil.example/evil.zip",
+                "size": 42
+            },
+            {
+                "name": "good.zip",
+                "browser_download_url": "https://github.com/Gerrit91/guitarscore/releases/download/v0.3.0/good.zip",
+                "size": 42
+            },
+            {
+                "name": "../evil.zip",
+                "browser_download_url": "https://github.com/Gerrit91/guitarscore/releases/download/v0.3.0/x.zip",
+                "size": 42
+            },
+            {
+                "name": "huge.zip",
+                "browser_download_url": "https://github.com/Gerrit91/guitarscore/releases/download/v0.3.0/huge.zip",
+                "size": MAX_ASSET_BYTES + 1
+            }
+        ]);
+        let release = newer_release(&json.to_string(), "v0.2.0").unwrap().unwrap();
+        assert_eq!(release.assets.len(), 1);
+        assert_eq!(release.assets[0].name, "good.zip");
+    }
+
+    #[test]
+    fn more_assets_than_expected_is_an_error() {
+        let mut json: serde_json::Value = serde_json::from_str(&answer("v0.3.0", PAGE)).unwrap();
+        let assets: Vec<serde_json::Value> = (0..=MAX_ASSETS)
+            .map(|index| {
+                serde_json::json!({
+                    "name": format!("a{index}.zip"),
+                    "browser_download_url": format!("{DOWNLOAD_PREFIX}a{index}.zip"),
+                    "size": 1
+                })
+            })
+            .collect();
+        json["assets"] = assets.into();
+        assert!(newer_release(&json.to_string(), "v0.2.0").is_err());
     }
 
     #[test]

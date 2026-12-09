@@ -33,6 +33,7 @@ pub(crate) const LAYERS: &[(&str, u8)] = &[
     ("gscore-audio", 3),
     ("gscore-worklet", 4),
     ("gscore-session", 4),
+    ("gscore-update", 3),
     ("gscore-cli", 5),
     ("gscore-app", 5),
     // The GTK host depends on the app (and GTK); the eframe binary is still the fallback.

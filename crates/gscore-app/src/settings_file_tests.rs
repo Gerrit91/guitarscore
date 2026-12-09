@@ -33,6 +33,15 @@ fn every_setting_can_be_written_as_toml_and_read_back() {
 }
 
 #[test]
+fn a_setting_file_from_before_installs_existed_still_offers_them() {
+    let settings: Settings = toml_edit::de::from_str("zoom = 1.0\n").expect("read back");
+    assert!(
+        settings.install_updates,
+        "a missing field takes Settings::default(), not bool::default()"
+    );
+}
+
+#[test]
 fn the_old_settings_file_is_imported_value_by_value() {
     let dir = temp_dir("import");
     let mut old = serde_json::to_value(Settings {

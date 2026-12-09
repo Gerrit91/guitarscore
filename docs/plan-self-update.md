@@ -1,9 +1,13 @@
 # Updates that replace themselves: design note (workstream C)
 
-Status: design note, 2026-12-07. Not implemented, and not approved. It changes a project
-decision recorded in `crates/gscore-app/src/update.rs` — "The app only tells the user and
-links to the release page; it never downloads or replaces itself" (2026-11-13) — so the
-maintainer must approve it, and the layouts it covers, before any code is written.
+Status: implemented 2026-12-09 (branch `self-update`) after the maintainer approved
+changing the 2026-11-13 decision for all four layouts: Linux AppImage, Linux extracted
+folder, Windows zip folder and macOS bundle. Decisions taken then: the Linux release also
+ships a `.zip` (the updater reads ZIP with the bounded `craft-zip`); a `.tar.gz` is read
+through `craft-tar` plus `flate2` when no zip is offered; the staged `gscore-cli --version`
+preflight runs; Windows reuses `gscore-cli update --apply` as the helper, signalled by
+closing the helper's stdin (not a pid); macOS refuses a bundle it cannot write. Manual
+checks on real Windows and macOS machines, and signing/notarization (M20), are still open.
 
 Workstream C of `docs/some-more-tasks.md`: downloading, unpacking and moving things by hand
 every release is cumbersome. This note is the platform-by-platform design; it is not an

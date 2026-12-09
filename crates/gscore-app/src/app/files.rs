@@ -626,6 +626,8 @@ impl GuitarScoreApp {
         self.closing_window = false;
         self.pending_saves.clear();
         self.pending_close.clear();
+        #[cfg(not(target_arch = "wasm32"))]
+        self.cancel_pending_update();
     }
 
     /// Offers a video link the just-opened song carries in the notifications. The song is
@@ -893,6 +895,13 @@ impl GuitarScoreApp {
     /// window closed there while AppKit's run loop still runs can crash the app (the Touch
     /// Bar observer of the dropped view). Elsewhere the window closes and `on_exit` follows.
     fn close_window(&mut self, ctx: &egui::Context) {
+        // An update that waited for the unsaved-change questions goes in now. A failure
+        // keeps the window open, with what happened.
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Err(error) = self.launch_update_if_pending() {
+            self.notice = Some(format!("The update could not be installed: {error}"));
+            return;
+        }
         self.may_close = true;
         #[cfg(target_os = "macos")]
         {
@@ -1155,6 +1164,8 @@ impl GuitarScoreApp {
                 // a fresh close asks again.
                 self.pending_close.clear();
                 self.closing_window = false;
+                #[cfg(not(target_arch = "wasm32"))]
+                self.cancel_pending_update();
             }
             Reply::Open => {}
         }

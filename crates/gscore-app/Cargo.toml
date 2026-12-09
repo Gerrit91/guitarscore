@@ -95,6 +95,9 @@ raw-window-handle = "0.6"
 # The automation channel (M26): the JSON control channel an agent drives the app through.
 # Development only: the app refuses `--control` in a release build.
 gscore-automation = { path = "../gscore-automation" }
+# Self-updating (workstream C): install detection, the bounded download, the archive
+# checks, and the journalled swap. Native only; the browser stays on its service worker.
+gscore-update = { path = "../gscore-update" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # The GTK 4 host (`libgscore_gtk.so`) is tried first; a missing library starts eframe.

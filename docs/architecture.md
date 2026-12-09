@@ -16,6 +16,7 @@ crates in lower layers; `cargo xtask layers` enforces this with the table in
 | 2 | `gscore-automation` | the local control channel (native only): JSON-lines protocol, token, loopback server and client, PNG and WAV helpers; `docs/automation.md` |
 | 3 | `gscore-edit` | cursor, selection, clipboard, commands with undo and redo, the keymap |
 | 3 | `gscore-audio` | `Player` backends: MIDI port (`midir`), SoundFont synthesizer (`rustysynth` + `cpal`), the browser worklet; the tuner |
+| 3 | `gscore-update` | self-update (native only): install-layout detection, the bounded download, archive safety, and a journalled swap with rollback |
 | 4 | `gscore-session` | opening, safe save and export, the recovery journal, autosave, settings files |
 | 4 | `gscore-worklet` | the synthesizer compiled into the browser's AudioWorklet |
 | 5 | `gscore-cli` | the headless tool |

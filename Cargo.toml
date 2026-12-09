@@ -13,6 +13,7 @@ members = [
     "crates/gscore-audio",
     "crates/gscore-worklet",
     "crates/gscore-session",
+    "crates/gscore-update",
     "crates/gscore-automation",
     "crates/gscore-gtk-loader",
     "crates/gscore-gtk",

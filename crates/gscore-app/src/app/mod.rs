@@ -1059,6 +1059,9 @@ impl GuitarScoreApp {
             return;
         }
         self.exited = true;
+        // A download still running must not keep going after the window is gone.
+        #[cfg(not(target_arch = "wasm32"))]
+        self.cancel_install();
         self.save_settings();
         if let Err(error) = self.settings_store.flush() {
             eprintln!("guitarscore: the settings were not saved: {error}");
@@ -1611,6 +1614,8 @@ impl GuitarScoreApp {
         self.show_staff_dialogs(&ctx);
         self.show_tuplet_dialog(&ctx);
         self.show_updates(&ctx);
+        #[cfg(not(target_arch = "wasm32"))]
+        self.update_health_tick(&ctx);
         self.show_video_link_dialog(&ctx);
         self.show_share_dialog(&ctx);
         self.show_sync_marker_dialog(&ctx);

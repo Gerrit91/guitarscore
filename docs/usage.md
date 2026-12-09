@@ -273,6 +273,27 @@ The technique matrix holds the chord diagram (`Ch`): a dialog sets the name, bas
 and a fret or `x` per string. Both are drawn in the score and can be edited or removed
 again.
 
+## Updates (desktop)
+
+Help → Check for updates asks GitHub for the latest release (or ticks "Check daily" at the
+first start). The window shows the notes and four answers: **Never install** (turns the
+offer off; Settings → Editor turns it back on), **Skip this version**, **Open release
+page**, and **Download and replace** when this copy may replace itself.
+
+"Download and replace" works for a Linux AppImage, an extracted Linux folder, a Windows
+zip folder in a place you can write, and a macOS app in a folder you own. It downloads the
+release's archive, checks it against the release's `SHA256SUMS`, unpacks it into a folder
+beside the install, runs the new `gscore-cli --version` once, and offers **Restart now**.
+Nothing in the install folder changes until you choose that. On restart the files are
+swapped (the old ones kept as `.old`); if the new version crashes before its window has
+stayed up for five seconds, the next start restores the previous version. Your songs,
+settings, keymap, tones and presets live outside the install folder and are not touched.
+
+A copy installed by a distribution package (`.deb`, Flatpak, Snap), a read-only folder, or
+a build from source is never replaced by the app: it points at the release page or the
+package manager. The update is unsigned for now (M20), so Windows SmartScreen and macOS
+Gatekeeper warnings can still appear.
+
 ## Messages
 
 The bell left of the settings (Notifications) collects what GuitarScore has to say. Errors and warnings

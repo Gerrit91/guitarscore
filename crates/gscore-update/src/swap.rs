@@ -1,0 +1,647 @@
+//! Putting a staged update in place: a journalled swap with `.old` files, a rollback that
+//! runs on the next start if the new build never confirms itself, and the helper handshake
+//! that lets Windows replace a running executable.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use crate::error::{Error, Result};
+use crate::journal::{self, Journal, LayoutKind, Phase};
+
+/// What a start found and did with an interrupted update.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Recovery {
+    /// No journal: nothing was being updated.
+    None,
+    /// Staging or old files were removed; the install is as it was.
+    Cleaned,
+    /// The new build is running for the first time; confirm it healthy after the window has
+    /// stayed up for a short while.
+    Probation {
+        /// The journal to confirm.
+        journal: PathBuf,
+    },
+    /// The previous version was restored.
+    RolledBack,
+    /// Windows cannot replace its running image; start the helper after this process exits.
+    RollbackAfterExit {
+        /// The journal the helper rolls back.
+        journal: PathBuf,
+    },
+}
+
+/// Moves the staged files into place and marks the journal installed.
+pub fn apply(journal_path: &Path) -> Result<PathBuf> {
+    let mut journal = journal::read(journal_path)?;
+    if journal.phase == Phase::Swapping {
+        // A previous apply died midway: put the old files back and forget the attempt.
+        discard(journal_path)?;
+        return Err(Error::Journal(
+            "an earlier swap was interrupted and was rolled back; download the update again"
+                .to_owned(),
+        ));
+    }
+    if journal.phase != Phase::Staged {
+        return Err(Error::Journal(format!(
+            "the update journal is {:?}, not ready to install",
+            journal.phase
+        )));
+    }
+    journal.phase = Phase::Swapping;
+    journal::write(journal_path, &journal)?;
+
+    let swapped = match journal.layout {
+        LayoutKind::Directory => swap_directory_files(&journal),
+        LayoutKind::AppImage => swap_one(&journal.install, &journal.staging),
+        LayoutKind::MacBundle => swap_one(&journal.install, &journal.staging),
+    };
+    if let Err(error) = swapped {
+        let rollback = rollback_in_place(&journal);
+        return Err(match rollback {
+            Ok(()) => error,
+            Err(rollback) => Error::Journal(format!(
+                "{error}; the previous files could not all be restored ({rollback}). \
+                 They are kept as .old files beside the install."
+            )),
+        });
+    }
+    journal.phase = Phase::Installed;
+    journal.boots = 0;
+    journal::write(journal_path, &journal)?;
+    let _ = remove_staging(&journal);
+    Ok(journal.entry)
+}
+
+/// Rolls a staged or half-swapped update back, then removes its journal and staging.
+pub fn discard(journal_path: &Path) -> Result<()> {
+    let journal = journal::read(journal_path)?;
+    match journal.phase {
+        Phase::Staged | Phase::Swapping | Phase::Installed => {
+            rollback_in_place(&journal)?;
+        }
+        Phase::Healthy => {}
+    }
+    let _ = remove_staging(&journal);
+    journal::remove(journal_path)
+}
+
+/// Rolls back after the process that owns the files has exited (the Windows helper).
+pub fn rollback_after_exit(journal_path: &Path) -> Result<PathBuf> {
+    let journal = journal::read(journal_path)?;
+    rollback_in_place(&journal)?;
+    let _ = remove_staging(&journal);
+    journal::remove(journal_path)?;
+    Ok(journal.entry)
+}
+
+/// What a start with an update journal does before the window opens.
+pub fn recover_at_startup(journal_path: &Path, current_version: &str) -> Result<Recovery> {
+    if !journal_path.exists() {
+        return Ok(Recovery::None);
+    }
+    let mut journal = match journal::read(journal_path) {
+        Ok(journal) => journal,
+        Err(error) => {
+            // Keep it for a bug report but stop it blocking every start.
+            let broken = journal_path.with_extension("broken");
+            let _ = fs::rename(journal_path, &broken);
+            return Err(error);
+        }
+    };
+    // A manual install or a downgrade: the journal no longer describes this copy.
+    if journal.to != current_version {
+        cleanup(&journal)?;
+        journal::remove(journal_path)?;
+        return Ok(Recovery::Cleaned);
+    }
+    match journal.phase {
+        Phase::Staged => {
+            let _ = remove_staging(&journal);
+            journal::remove(journal_path)?;
+            Ok(Recovery::Cleaned)
+        }
+        Phase::Swapping => {
+            if cfg!(windows) {
+                Ok(Recovery::RollbackAfterExit {
+                    journal: journal_path.to_path_buf(),
+                })
+            } else {
+                rollback_in_place(&journal)?;
+                let _ = remove_staging(&journal);
+                journal::remove(journal_path)?;
+                Ok(Recovery::RolledBack)
+            }
+        }
+        Phase::Installed if journal.boots == 0 => {
+            journal.boots = 1;
+            journal::write(journal_path, &journal)?;
+            Ok(Recovery::Probation {
+                journal: journal_path.to_path_buf(),
+            })
+        }
+        Phase::Installed => {
+            if cfg!(windows) {
+                Ok(Recovery::RollbackAfterExit {
+                    journal: journal_path.to_path_buf(),
+                })
+            } else {
+                rollback_in_place(&journal)?;
+                let _ = remove_staging(&journal);
+                journal::remove(journal_path)?;
+                Ok(Recovery::RolledBack)
+            }
+        }
+        Phase::Healthy => {
+            cleanup(&journal)?;
+            journal::remove(journal_path)?;
+            Ok(Recovery::Cleaned)
+        }
+    }
+}
+
+/// The new build has stayed up: delete the old files and the journal.
+pub fn confirm_healthy(journal_path: &Path) -> Result<()> {
+    if !journal_path.exists() {
+        return Ok(());
+    }
+    let mut journal = journal::read(journal_path)?;
+    if journal.phase != Phase::Installed {
+        return Ok(());
+    }
+    journal.phase = Phase::Healthy;
+    journal.boots = journal.boots.saturating_add(1);
+    journal::write(journal_path, &journal)?;
+    cleanup(&journal)?;
+    journal::remove(journal_path)
+}
+
+fn swap_directory_files(journal: &Journal) -> Result<()> {
+    // The main binary goes in last, so a half-finished tree still starts the old one.
+    let mut files: Vec<&str> = journal
+        .files
+        .iter()
+        .map(|file| file.name.as_str())
+        .collect();
+    files.sort_by_key(|name| is_main_binary(name));
+    for name in files {
+        let old = journal.install.join(Path::new(name));
+        let staged = journal.staging.join(Path::new(name));
+        swap_file(&old, &staged)?;
+    }
+    Ok(())
+}
+
+fn is_main_binary(name: &str) -> bool {
+    name == "guitarscore" || name == "guitarscore.exe"
+}
+
+fn swap_one(install: &Path, staged: &Path) -> Result<()> {
+    if !staged.exists() {
+        return Err(Error::Journal(format!(
+            "the staged copy {} is missing",
+            staged.display()
+        )));
+    }
+    let backup = with_old(install)?;
+    if backup.exists() {
+        return Err(Error::Journal(format!(
+            "the previous backup {} already exists; move it away first",
+            backup.display()
+        )));
+    }
+    if install.exists() {
+        rename(install, &backup)?;
+    }
+    if let Err(error) = rename(staged, install) {
+        if backup.exists() {
+            let _ = rename(&backup, install);
+        }
+        return Err(error);
+    }
+    Ok(())
+}
+
+fn swap_file(old: &Path, staged: &Path) -> Result<()> {
+    if !staged.exists() {
+        return Err(Error::Journal(format!(
+            "the staged file {} is missing",
+            staged.display()
+        )));
+    }
+    let backup = with_old(old)?;
+    if backup.exists() {
+        return Err(Error::Journal(format!(
+            "the previous backup {} already exists; move it away first",
+            backup.display()
+        )));
+    }
+    if let Some(parent) = old.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|source| Error::io(format!("cannot create {}", parent.display()), source))?;
+    }
+    if old.exists() {
+        rename(old, &backup)?;
+    }
+    if let Err(error) = rename(staged, old) {
+        if backup.exists() {
+            let _ = rename(&backup, old);
+        }
+        return Err(error);
+    }
+    Ok(())
+}
+
+/// Puts every backed-up file back; files that have no backup are left as they are (they may
+/// be old files that were never moved).
+fn rollback_in_place(journal: &Journal) -> Result<()> {
+    match journal.layout {
+        LayoutKind::Directory => {
+            for file in &journal.files {
+                let install = journal.install.join(Path::new(&file.name));
+                let backup = with_old(&install)?;
+                if backup.exists() {
+                    remove_path(&install)?;
+                    rename(&backup, &install)?;
+                }
+            }
+            Ok(())
+        }
+        LayoutKind::AppImage | LayoutKind::MacBundle => {
+            let backup = with_old(&journal.install)?;
+            if backup.exists() {
+                remove_path(&journal.install)?;
+                rename(&backup, &journal.install)?;
+            }
+            Ok(())
+        }
+    }
+}
+
+fn cleanup(journal: &Journal) -> Result<()> {
+    match journal.layout {
+        LayoutKind::Directory => {
+            for file in &journal.files {
+                let backup = with_old(&journal.install.join(Path::new(&file.name)))?;
+                remove_path(&backup)?;
+            }
+        }
+        LayoutKind::AppImage | LayoutKind::MacBundle => {
+            remove_path(&with_old(&journal.install)?)?;
+        }
+    }
+    Ok(())
+}
+
+fn remove_staging(journal: &Journal) -> Result<()> {
+    let Some(root) = staging_root(journal) else {
+        return Ok(());
+    };
+    remove_path(&root)
+}
+
+fn staging_root(journal: &Journal) -> Option<PathBuf> {
+    match journal.layout {
+        // `staging` is `<staging>/new` or `<staging>/new/GuitarScore.app`; go one or two
+        // folders up to the temporary folder itself.
+        LayoutKind::Directory => journal.staging.parent().map(Path::to_path_buf),
+        LayoutKind::MacBundle => journal.staging.parent()?.parent().map(Path::to_path_buf),
+        LayoutKind::AppImage => journal.staging.parent().map(Path::to_path_buf),
+    }
+}
+
+/// `path` with `.old` appended to its file name.
+fn with_old(path: &Path) -> Result<PathBuf> {
+    let mut name = path
+        .file_name()
+        .map(|name| name.to_os_string())
+        .ok_or_else(|| Error::Journal(format!("{} has no file name", path.display())))?;
+    name.push(".old");
+    Ok(path.with_file_name(name))
+}
+
+fn remove_path(path: &Path) -> Result<()> {
+    match fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.is_dir() => fs::remove_dir_all(path)
+            .map_err(|source| Error::io(format!("cannot remove {}", path.display()), source)),
+        Ok(_) => fs::remove_file(path)
+            .map_err(|source| Error::io(format!("cannot remove {}", path.display()), source)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(source) => Err(Error::io(
+            format!("cannot inspect {}", path.display()),
+            source,
+        )),
+    }
+}
+
+/// A rename that waits out a scanner holding a file on Windows.
+fn rename(from: &Path, to: &Path) -> Result<()> {
+    let mut last = None;
+    for attempt in 0..5 {
+        match fs::rename(from, to) {
+            Ok(()) => return Ok(()),
+            Err(error) => {
+                last = Some(error);
+                std::thread::sleep(std::time::Duration::from_millis(100 * (attempt + 1)));
+            }
+        }
+    }
+    Err(Error::io(
+        format!("cannot move {} to {}", from.display(), to.display()),
+        last.unwrap_or_else(|| std::io::Error::other("the rename failed")),
+    ))
+}
+
+/// Starts the new build. The caller closes the old one after this.
+pub fn start_new(entry: &Path) -> Result<()> {
+    std::process::Command::new(entry)
+        .spawn()
+        .map_err(|source| Error::io(format!("cannot start {}", entry.display()), source))?;
+    Ok(())
+}
+
+/// Waits until the app's end closes the helper's stdin, then applies the update.
+///
+/// The helper is started by the app with a pipe on stdin; the pipe closes when the app
+/// exits (or crashes), which is when Windows has released its executable.
+pub fn apply_after_stdin_close(journal_path: &Path) -> Result<()> {
+    wait_for_stdin_close()?;
+    match apply(journal_path) {
+        Ok(entry) => start_new(&entry),
+        Err(error) => {
+            // The app already exited, so a failed swap must still leave something
+            // running: the journal's entry is the old binary after the rollback.
+            if let Ok(journal) = journal::read(journal_path) {
+                let _ = start_new(&journal.entry);
+            }
+            Err(error)
+        }
+    }
+}
+
+/// The rollback variant of [`apply_after_stdin_close`].
+pub fn rollback_after_stdin_close(journal_path: &Path) -> Result<()> {
+    wait_for_stdin_close()?;
+    let entry = rollback_after_exit(journal_path)?;
+    start_new(&entry)
+}
+
+fn wait_for_stdin_close() -> Result<()> {
+    use std::io::Read as _;
+    let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+    std::thread::spawn(move || {
+        let mut stdin = std::io::stdin();
+        // The app writes nothing; read and discard until the pipe closes.
+        let mut buffer = [0_u8; 1024];
+        loop {
+            match stdin.read(&mut buffer) {
+                Ok(0) | Err(_) => break,
+                Ok(_) => {}
+            }
+        }
+        let _ = sender.send(());
+    });
+    match receiver.recv_timeout(std::time::Duration::from_secs(60)) {
+        Ok(()) => Ok(()),
+        Err(_) => Err(Error::Journal(
+            "the running copy did not exit within a minute; nothing was changed".to_owned(),
+        )),
+    }
+}
+
+/// Copies the old `gscore-cli` out of the install tree and starts it as the helper, with a
+/// pipe the app holds until it exits. Windows only.
+#[cfg(windows)]
+pub fn spawn_helper(
+    journal_path: &Path,
+    current_cli: &Path,
+    rollback: bool,
+) -> Result<std::process::ChildStdin> {
+    let journal = journal::read(journal_path)?;
+    let staging = staging_root(&journal)
+        .ok_or_else(|| Error::Journal("the journal has no staging folder".to_owned()))?;
+    fs::create_dir_all(&staging)
+        .map_err(|source| Error::io(format!("cannot create {}", staging.display()), source))?;
+    let helper = staging.join("update-helper.exe");
+    // A rollback uses the CLI being restored when it is still there: a new build too
+    // broken to finish must not be the one asked to undo itself.
+    let source = with_old(current_cli)
+        .ok()
+        .filter(|path| path.exists())
+        .unwrap_or_else(|| current_cli.to_path_buf());
+    fs::copy(&source, &helper).map_err(|source_error| {
+        Error::io(
+            format!("cannot copy {} to {}", source.display(), helper.display()),
+            source_error,
+        )
+    })?;
+    use std::os::windows::process::CommandExt as _;
+    let mut child = std::process::Command::new(&helper)
+        .arg("update")
+        .arg(if rollback { "--rollback" } else { "--apply" })
+        .arg("--wait-stdin")
+        .arg(journal_path)
+        .stdin(std::process::Stdio::piped())
+        .creation_flags(0x0800_0000 | 0x0000_0008) // CREATE_NO_WINDOW | DETACHED_PROCESS
+        .spawn()
+        .map_err(|source| Error::io(format!("cannot start {}", helper.display()), source))?;
+    let stdin = child
+        .stdin
+        .take()
+        .ok_or_else(|| Error::Journal("the helper has no stdin".to_owned()))?;
+    // The child handle is dropped; the process keeps running (detached) and waits on the
+    // pipe we return.
+    Ok(stdin)
+}
+
+/// The non-Windows platforms never need a helper: the running executable can be renamed.
+#[cfg(not(windows))]
+pub fn spawn_helper(
+    _journal_path: &Path,
+    _current_cli: &Path,
+    _rollback: bool,
+) -> Result<std::process::ChildStdin> {
+    Err(Error::NotSupported(
+        "this platform replaces itself without a helper".to_owned(),
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+    use crate::detect::{DirectoryKind, Layout};
+    use crate::journal::JournalFile;
+
+    fn dir(name: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("gscore-update-swap-{}-{name}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn journal(root: &Path, staging: &Path, phase: Phase, boots: u32) -> Journal {
+        Journal {
+            format: journal::FORMAT,
+            phase,
+            from: "v1".to_owned(),
+            to: "v2".to_owned(),
+            layout: LayoutKind::Directory,
+            install: root.to_path_buf(),
+            staging: staging.to_path_buf(),
+            entry: root.join("guitarscore"),
+            files: vec![
+                JournalFile {
+                    name: "guitarscore".to_owned(),
+                    sha256: "a".repeat(64),
+                },
+                JournalFile {
+                    name: "gscore-cli".to_owned(),
+                    sha256: "b".repeat(64),
+                },
+            ],
+            boots,
+        }
+    }
+
+    #[test]
+    fn apply_moves_files_and_keeps_old_backups() {
+        let dir = dir("apply");
+        let root = dir.join("install");
+        let staging = dir.join("staging/new");
+        fs::create_dir_all(&root).unwrap();
+        fs::create_dir_all(&staging).unwrap();
+        fs::write(root.join("guitarscore"), b"old app").unwrap();
+        fs::write(root.join("gscore-cli"), b"old cli").unwrap();
+        fs::write(staging.join("guitarscore"), b"new app").unwrap();
+        fs::write(staging.join("gscore-cli"), b"new cli").unwrap();
+        let journal_path = root.join(".guitarscore-update.json");
+        journal::write(&journal_path, &journal(&root, &staging, Phase::Staged, 0)).unwrap();
+
+        let entry = apply(&journal_path).unwrap();
+        assert_eq!(entry, root.join("guitarscore"));
+        assert_eq!(fs::read(root.join("guitarscore")).unwrap(), b"new app");
+        assert_eq!(fs::read(root.join("gscore-cli")).unwrap(), b"new cli");
+        assert_eq!(fs::read(root.join("guitarscore.old")).unwrap(), b"old app");
+        let after = journal::read(&journal_path).unwrap();
+        assert_eq!(after.phase, Phase::Installed);
+        assert!(!staging.exists(), "staging is removed");
+        // The first start confirms, the old files go.
+        assert_eq!(
+            recover_at_startup(&journal_path, "v2").unwrap(),
+            Recovery::Probation {
+                journal: journal_path.clone()
+            }
+        );
+        confirm_healthy(&journal_path).unwrap();
+        assert!(!root.join("guitarscore.old").exists());
+        assert!(!journal_path.exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_stuck_swap_is_rolled_back_on_the_next_start() {
+        let dir = dir("recover");
+        let root = dir.join("install");
+        let staging = dir.join("staging/new");
+        fs::create_dir_all(&root).unwrap();
+        fs::create_dir_all(&staging).unwrap();
+        fs::write(root.join("guitarscore"), b"old app").unwrap();
+        fs::write(root.join("gscore-cli"), b"old cli").unwrap();
+        fs::write(staging.join("guitarscore"), b"new app").unwrap();
+        fs::write(staging.join("gscore-cli"), b"new cli").unwrap();
+        let journal_path = root.join(".guitarscore-update.json");
+        journal::write(&journal_path, &journal(&root, &staging, Phase::Staged, 0)).unwrap();
+        apply(&journal_path).unwrap();
+        // The new build started once and never confirmed; the next start restores.
+        assert_eq!(
+            recover_at_startup(&journal_path, "v2").unwrap(),
+            Recovery::Probation {
+                journal: journal_path.clone()
+            }
+        );
+        assert_eq!(
+            recover_at_startup(&journal_path, "v2").unwrap(),
+            Recovery::RolledBack
+        );
+        assert_eq!(fs::read(root.join("guitarscore")).unwrap(), b"old app");
+        assert_eq!(fs::read(root.join("gscore-cli")).unwrap(), b"old cli");
+        assert!(!journal_path.exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_staged_update_the_user_did_not_install_is_removed() {
+        let dir = dir("staged");
+        let root = dir.join("install");
+        let staging = dir.join("staging/new");
+        fs::create_dir_all(&root).unwrap();
+        fs::create_dir_all(&staging).unwrap();
+        fs::write(root.join("guitarscore"), b"old").unwrap();
+        fs::write(staging.join("guitarscore"), b"new").unwrap();
+        let journal_path = root.join(".guitarscore-update.json");
+        journal::write(&journal_path, &journal(&root, &staging, Phase::Staged, 0)).unwrap();
+        assert_eq!(
+            recover_at_startup(&journal_path, "v2").unwrap(),
+            Recovery::Cleaned
+        );
+        assert_eq!(fs::read(root.join("guitarscore")).unwrap(), b"old");
+        assert!(!staging.exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_journal_for_another_version_is_cleaned_not_applied() {
+        let dir = dir("other-version");
+        let root = dir.join("install");
+        let staging = dir.join("staging/new");
+        fs::create_dir_all(&root).unwrap();
+        fs::create_dir_all(&staging).unwrap();
+        fs::write(root.join("guitarscore"), b"old").unwrap();
+        fs::write(staging.join("guitarscore"), b"new").unwrap();
+        let journal_path = root.join(".guitarscore-update.json");
+        journal::write(
+            &journal_path,
+            &journal(&root, &staging, Phase::Installed, 0),
+        )
+        .unwrap();
+        assert_eq!(
+            recover_at_startup(&journal_path, "v3").unwrap(),
+            Recovery::Cleaned
+        );
+        assert_eq!(fs::read(root.join("guitarscore")).unwrap(), b"old");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_appimage_backup_is_restored() {
+        let dir = dir("appimage");
+        let install = dir.join("GuitarScore.AppImage");
+        let staging = dir.join("staging/GuitarScore.AppImage");
+        fs::create_dir_all(staging.parent().unwrap()).unwrap();
+        fs::write(&install, b"old").unwrap();
+        fs::write(&staging, b"new").unwrap();
+        let mut journal = journal(&dir, &staging, Phase::Staged, 0);
+        journal.layout = LayoutKind::AppImage;
+        journal.install = install.clone();
+        journal.entry = install.clone();
+        journal.files.clear();
+        let journal_path = dir.join("j.json");
+        journal::write(&journal_path, &journal).unwrap();
+        apply(&journal_path).unwrap();
+        assert_eq!(fs::read(&install).unwrap(), b"new");
+        rollback_after_exit(&journal_path).unwrap();
+        assert_eq!(fs::read(&install).unwrap(), b"old");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_layout_lists_relative_paths() {
+        let layout = Layout::Directory {
+            root: PathBuf::from("/home/me/g"),
+            kind: DirectoryKind::LinuxTarball,
+        };
+        assert!(layout.refusal().is_none());
+    }
+}

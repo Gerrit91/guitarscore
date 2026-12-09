@@ -23,6 +23,7 @@ mod render;
 mod report;
 mod roundtrip;
 mod sync;
+mod update;
 
 use std::ffi::OsString;
 use std::fmt;
@@ -352,6 +353,26 @@ enum Command {
         #[arg(long, value_name = "FILE")]
         connection: Option<PathBuf>,
     },
+    /// Apply a staged GuitarScore update after the app exits (the updater's helper)
+    ///
+    /// The app downloads, verifies and stages an update beside the install, writes a
+    /// journal, and (on Windows, where a running executable is locked) starts this command
+    /// with a pipe on stdin. When the app exits the pipe closes, the staged files are
+    /// moved into place, and the new version starts. `--rollback` restores the previous
+    /// version instead. Not meant to be run by hand.
+    Update {
+        /// Put the staged update in place.
+        #[arg(long, conflicts_with = "rollback")]
+        apply: bool,
+        /// Restore the previous version from the journal.
+        #[arg(long)]
+        rollback: bool,
+        /// Wait until stdin closes: the app that started this helper has exited.
+        #[arg(long)]
+        wait_stdin: bool,
+        /// The update journal written by the app.
+        journal: PathBuf,
+    },
     /// Save GP7 files again and list what the saved files leave out
     ///
     /// Each `.gp` file (folders are searched through) is read, written as GP7 again in
@@ -554,6 +575,12 @@ where
             token: token.as_deref(),
             connection: connection.as_deref(),
         }),
+        Command::Update {
+            apply,
+            rollback,
+            wait_stdin,
+            journal,
+        } => update::run(apply, rollback, wait_stdin, &journal),
         Command::Audit {
             paths,
             check,
