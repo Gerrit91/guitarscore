@@ -149,7 +149,14 @@ pub(crate) fn layout_with(
         .collect();
     let forced: Vec<bool> = system_breaks
         .iter()
-        .map(|kind| *kind != SystemBreak::None)
+        .map(|kind| match kind {
+            SystemBreak::None => false,
+            // GP7 stores the file's line layout (its lines' first bars) as line breaks, so
+            // the screen view drops them too when the window, not the file, decides the
+            // line. A page break still starts a page.
+            SystemBreak::Line => !options.ignore_bars_per_system,
+            SystemBreak::Page => true,
+        })
         .collect();
     // Runs of bars where every shown staff rests are written as multi-bar rests, each in
     // its first bar; the bars folded into it take no room and never start a line.

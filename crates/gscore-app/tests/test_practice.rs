@@ -18,8 +18,17 @@ fn practice(size: egui::Vec2) -> Harness<'static, GuitarScoreApp> {
 
 /// [`practice`], each frame `step` seconds after the last.
 fn practice_stepping(size: egui::Vec2, step: f32) -> Harness<'static, GuitarScoreApp> {
-    let file =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../testdata/basic/multi_staff.gp");
+    practice_stepping_file(size, step, "basic/multi_staff.gp")
+}
+
+fn practice_stepping_file(
+    size: egui::Vec2,
+    step: f32,
+    file: &str,
+) -> Harness<'static, GuitarScoreApp> {
+    let file = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../testdata")
+        .join(file);
     let mut harness = Harness::builder()
         .with_size(size)
         .with_step_dt(step)
@@ -326,7 +335,10 @@ fn finger(
 
 #[test]
 fn a_swipe_scrolls_the_score_and_a_long_press_then_a_drag_loops_bars() {
-    let mut harness = practice_stepping(egui::vec2(390.0, 844.0), 1.0 / 60.0);
+    // A longer score than the ten-bar `multi_staff.gp`: the screen view now packs more
+    // bars into a phone's line, so this one still needs scrolling at 100 %.
+    let mut harness =
+        practice_stepping_file(egui::vec2(390.0, 844.0), 1.0 / 60.0, "basic/staff.gp");
     harness.get_by_label("Fewer controls").click();
     harness.run_steps(4);
     let page = harness.get_by_label("Score page").rect();
@@ -342,7 +354,8 @@ fn a_swipe_scrolls_the_score_and_a_long_press_then_a_drag_loops_bars() {
     finger(&mut harness, from, from + egui::vec2(0.0, 400.0), 0.0);
     let top = harness.get_by_label("Score page").rect();
     let bar = top.left_top() + egui::vec2(150.0, 250.0);
-    finger(&mut harness, bar, bar + egui::vec2(0.0, 200.0), 1.0);
+    // Across the line, so the drag leaves the first bar whatever its width.
+    finger(&mut harness, bar, bar + egui::vec2(180.0, 0.0), 1.0);
     let selection = harness
         .state()
         .selection()
