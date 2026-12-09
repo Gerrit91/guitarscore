@@ -8,8 +8,14 @@ use std::time::Duration;
 
 use crate::error::{Error, Result};
 
-/// How long one request may take.
-const TIMEOUT: Duration = Duration::from_secs(300);
+/// How long connecting may take.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long the server may take to answer before the body starts.
+const RESPONSE_TIMEOUT: Duration = Duration::from_secs(60);
+/// How long one read may wait for data. There is no limit on the whole download: the
+/// archive is large (the SoundFont), so a slow line must still finish; a line that stops
+/// sending fails after this, and Cancel stops it any time between reads.
+const READ_TIMEOUT: Duration = Duration::from_secs(60);
 /// How much of `SHA256SUMS` is read (a few hundred bytes).
 pub const MAX_CHECKSUMS_BYTES: u64 = 1024 * 1024;
 
@@ -22,7 +28,9 @@ pub fn fetch(
     progress: &mut dyn FnMut(u64),
 ) -> Result<Vec<u8>> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_global(Some(TIMEOUT))
+        .timeout_connect(Some(CONNECT_TIMEOUT))
+        .timeout_recv_response(Some(RESPONSE_TIMEOUT))
+        .timeout_per_read(Some(READ_TIMEOUT))
         .user_agent(format!("GuitarScore/{}", gscore_version::VERSION))
         .build()
         .into();

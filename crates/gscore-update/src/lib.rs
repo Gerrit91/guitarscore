@@ -20,7 +20,9 @@ mod swap;
 pub use archive::{
     ArchiveKind, Extracted, ExtractedFile, MAX_ENTRIES, MAX_FILE_BYTES, MAX_UNPACKED_BYTES,
 };
-pub use detect::{DirectoryKind, Env, Layout, Probe, RealProbe, Target, detect, detect_current};
+pub use detect::{
+    DirectoryKind, Env, Layout, Probe, RealProbe, Target, confirm_writable, detect, detect_current,
+};
 pub use download::{MAX_CHECKSUMS_BYTES, fetch as download, fetch_text as download_text};
 pub use error::{Error, Result};
 pub use journal::{Journal, JournalFile, LayoutKind, Phase, journal_path};

@@ -286,7 +286,8 @@ release's archive, checks it against the release's `SHA256SUMS`, unpacks it into
 beside the install, runs the new `gscore-cli --version` once, and offers **Restart now**.
 Nothing in the install folder changes until you choose that. On restart the files are
 swapped (the old ones kept as `.old`); if the new version crashes before its window has
-stayed up for five seconds, the next start restores the previous version. Your songs,
+stayed up for five seconds (quitting it normally is fine), the next start restores the
+previous version. Your songs,
 settings, keymap, tones and presets live outside the install folder and are not touched.
 
 A copy installed by a distribution package (`.deb`, Flatpak, Snap), a read-only folder, or

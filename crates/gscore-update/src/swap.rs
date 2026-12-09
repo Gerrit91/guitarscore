@@ -108,13 +108,19 @@ pub fn recover_at_startup(journal_path: &Path, current_version: &str) -> Result<
             return Err(error);
         }
     };
-    // A manual install or a downgrade: the journal no longer describes this copy.
-    if journal.to != current_version {
-        cleanup(&journal)?;
-        journal::remove(journal_path)?;
-        return Ok(Recovery::Cleaned);
-    }
+    // The phase decides first: a staged update and a half-finished swap are usually met by
+    // the *old* build (the swap puts the main binary in last), so the version cannot tell
+    // whether the journal still describes this copy. Only an installed swap is judged by
+    // the version (below).
     match journal.phase {
+        Phase::Installed if journal.to != current_version => {
+            // A manual install or a downgrade over an installed update: the journal no
+            // longer describes this copy, and the backups belong to a version long gone.
+            cleanup(&journal)?;
+            let _ = remove_staging(&journal);
+            journal::remove(journal_path)?;
+            Ok(Recovery::Cleaned)
+        }
         Phase::Staged => {
             let _ = remove_staging(&journal);
             journal::remove(journal_path)?;
@@ -153,6 +159,7 @@ pub fn recover_at_startup(journal_path: &Path, current_version: &str) -> Result<
         }
         Phase::Healthy => {
             cleanup(&journal)?;
+            let _ = remove_staging(&journal);
             journal::remove(journal_path)?;
             Ok(Recovery::Cleaned)
         }
@@ -582,12 +589,42 @@ mod tests {
         fs::write(staging.join("guitarscore"), b"new").unwrap();
         let journal_path = root.join(".guitarscore-update.json");
         journal::write(&journal_path, &journal(&root, &staging, Phase::Staged, 0)).unwrap();
+        // The old build is the one that starts next: the user never restarted.
         assert_eq!(
-            recover_at_startup(&journal_path, "v2").unwrap(),
+            recover_at_startup(&journal_path, "v1").unwrap(),
             Recovery::Cleaned
         );
         assert_eq!(fs::read(root.join("guitarscore")).unwrap(), b"old");
         assert!(!staging.exists());
+        assert!(!journal_path.exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[cfg(not(windows))]
+    fn a_swap_cut_off_before_the_main_binary_is_undone_by_the_old_build() {
+        let dir = dir("cut-off");
+        let root = dir.join("install");
+        let staging = dir.join("staging/new");
+        fs::create_dir_all(&root).unwrap();
+        fs::create_dir_all(&staging).unwrap();
+        // The process died after `gscore-cli` was swapped and before the main binary was:
+        // the old app starts, beside the new command-line tool and its backup.
+        fs::write(root.join("guitarscore"), b"old app").unwrap();
+        fs::write(root.join("gscore-cli"), b"new cli").unwrap();
+        fs::write(root.join("gscore-cli.old"), b"old cli").unwrap();
+        fs::write(staging.join("guitarscore"), b"new app").unwrap();
+        let journal_path = root.join(".guitarscore-update.json");
+        journal::write(&journal_path, &journal(&root, &staging, Phase::Swapping, 0)).unwrap();
+        assert_eq!(
+            recover_at_startup(&journal_path, "v1").unwrap(),
+            Recovery::RolledBack
+        );
+        assert_eq!(fs::read(root.join("guitarscore")).unwrap(), b"old app");
+        assert_eq!(fs::read(root.join("gscore-cli")).unwrap(), b"old cli");
+        assert!(!root.join("gscore-cli.old").exists());
+        assert!(!dir.join("staging").exists());
+        assert!(!journal_path.exists());
         let _ = fs::remove_dir_all(&dir);
     }
 

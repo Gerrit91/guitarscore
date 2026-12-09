@@ -330,6 +330,63 @@ pub fn detect(exe: &Path, env: &Env, target: Target, release: bool, probe: &dyn 
     }
 }
 
+/// Checks a replaceable `layout` by writing: an empty folder is created and removed again
+/// in every folder the update writes to (the folder beside the install that holds the
+/// staging copy, and for an extracted folder the install folder itself). Only that answers
+/// "may *this user* write here" on every system: write bits and the read-only flag ignore
+/// the owner, Windows ACLs and read-only mounts.
+///
+/// Call it when an update is offered, never at startup. A layout that fails becomes
+/// [`Layout::ReadOnly`]; the others are returned unchanged.
+pub fn confirm_writable(layout: Layout) -> Layout {
+    let (folders, what): (Vec<&Path>, &str) = match &layout {
+        Layout::AppImage { file } => (
+            file.parent().into_iter().collect(),
+            "the folder holding the AppImage",
+        ),
+        Layout::Directory { root, .. } => (
+            std::iter::once(root.as_path())
+                .chain(root.parent())
+                .collect(),
+            "the install folder or the folder holding it",
+        ),
+        Layout::MacBundle { bundle } => (
+            bundle.parent().into_iter().collect(),
+            "the folder holding the app bundle",
+        ),
+        Layout::PackageManaged { .. }
+        | Layout::ReadOnly { .. }
+        | Layout::SourceCheckout
+        | Layout::Unknown => return layout,
+    };
+    match folders.iter().find(|folder| !can_create_in(folder)) {
+        Some(folder) => Layout::ReadOnly {
+            path: folder.to_path_buf(),
+            what: what.to_owned(),
+        },
+        None if folders.is_empty() => Layout::Unknown,
+        None => layout,
+    }
+}
+
+/// Whether an empty folder can be created (and is removed again) in `folder`.
+fn can_create_in(folder: &Path) -> bool {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.subsec_nanos());
+    let probe = folder.join(format!(
+        ".guitarscore-write-test-{}-{nanos}",
+        std::process::id()
+    ));
+    match std::fs::create_dir(&probe) {
+        Ok(()) => {
+            let _ = std::fs::remove_dir(&probe);
+            true
+        }
+        Err(_) => false,
+    }
+}
+
 /// This process's layout.
 pub fn detect_current(release: bool, probe: &dyn Probe) -> Layout {
     let exe = std::env::current_exe().unwrap_or_default();
@@ -621,5 +678,34 @@ mod tests {
         );
         assert_eq!(layout.refusal(), None);
         assert!(Layout::SourceCheckout.refusal().is_some());
+    }
+
+    #[test]
+    fn a_copy_is_offered_only_where_a_folder_can_really_be_created() {
+        let dir =
+            std::env::temp_dir().join(format!("gscore-update-writable-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let root = dir.join("guitarscore");
+        std::fs::create_dir_all(&root).unwrap();
+        let layout = Layout::Directory {
+            root: root.clone(),
+            kind: DirectoryKind::LinuxTarball,
+        };
+        assert_eq!(confirm_writable(layout.clone()), layout);
+        // The test folders are removed again.
+        assert_eq!(std::fs::read_dir(&root).unwrap().count(), 0);
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+
+        // A folder that cannot hold a new one (here: it does not exist) is refused.
+        let gone = Layout::AppImage {
+            file: dir.join("missing").join("GuitarScore.AppImage"),
+        };
+        assert!(matches!(
+            confirm_writable(gone),
+            Layout::ReadOnly { path, .. } if path == dir.join("missing")
+        ));
+        // Layouts that never replace themselves pass through untouched.
+        assert_eq!(confirm_writable(Layout::Unknown), Layout::Unknown);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

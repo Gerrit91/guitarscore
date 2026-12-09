@@ -10791,3 +10791,18 @@ Found with the Guitar Pro check's new sound check: `ours/27` and `ours/29` were 
 - Open: the Windows and macOS paths are compiled but not tried on those machines (manual
   checks listed in the note); signing/notarization (M20) still missing, so Gatekeeper and
   SmartScreen warnings remain; no delta updates or package-manager integration.
+
+Review fixes (same day):
+- A start that meets a staged or half-finished swap now acts on the phase before the
+  version: the old build (the one that starts when the swap stopped before the main
+  binary) restores the `.old` files instead of deleting them, and removes the staging
+  folder of an update the user never restarted into. Test:
+  `a_swap_cut_off_before_the_main_binary_is_undone_by_the_old_build`.
+- The offer tests writing (`confirm_writable`: an empty folder created and removed beside
+  the install, and in an extracted install folder). Write bits called a root-owned `/opt`
+  folder and Program Files writable, so the refusal came only after the download.
+- The download has no total time limit any more (a slow line could not fetch the archive
+  in 300 s): 30 s to connect, 60 s for the answer, 60 s per read.
+- A normal quit during the probation start confirms the new build (a quit within 5 s used
+  to roll it back), and progress no longer blocks the download when the window does not
+  repaint.

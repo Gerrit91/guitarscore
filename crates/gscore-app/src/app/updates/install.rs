@@ -124,8 +124,12 @@ impl GuitarScoreApp {
     /// The release's asset for this copy (none when the release has no matching file).
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn prepare_offer(&mut self, release: &Release) {
-        let layout =
-            gscore_update::detect_current(gscore_version::RELEASE, &gscore_update::RealProbe);
+        // The write test runs here, when a release is offered, never at startup: the
+        // permission bits alone call a root-owned folder or Program Files writable.
+        let layout = gscore_update::confirm_writable(gscore_update::detect_current(
+            gscore_version::RELEASE,
+            &gscore_update::RealProbe,
+        ));
         let assets: Vec<gscore_update::ReleaseAsset> = release
             .assets
             .iter()
@@ -171,8 +175,11 @@ impl GuitarScoreApp {
         let spawned = std::thread::Builder::new()
             .name("update-install".to_owned())
             .spawn(move || {
+                // Progress never blocks the download: a window that does not repaint
+                // (minimised) drains nothing, and a full channel just drops a step. Only
+                // the result waits for room.
                 let mut progress = |progress| {
-                    let _ = sender.send(InstallEvent::Progress(progress));
+                    let _ = sender.try_send(InstallEvent::Progress(progress));
                 };
                 let result = gscore_update::prepare(&request, &cancel_thread, &mut progress)
                     .map_err(|error| error.to_string());
@@ -450,6 +457,18 @@ impl GuitarScoreApp {
                 journal,
                 since: crate::Instant::now(),
             });
+        }
+    }
+
+    /// A normal quit during the probation start confirms the new build: it started and
+    /// ran until the user closed it. Without this, a quit within [`HEALTH_SECONDS`] of the
+    /// first start would roll a working update back at the next start.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn confirm_update_at_exit(&mut self) {
+        if let Some(health) = self.updates.health.take()
+            && let Err(error) = gscore_update::confirm_healthy(&health.journal)
+        {
+            eprintln!("guitarscore: the old files of the update were not removed: {error}");
         }
     }
 
