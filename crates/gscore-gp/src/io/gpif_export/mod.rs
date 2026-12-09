@@ -504,11 +504,13 @@ impl WriteGpifInGpifStringOrder for Song {
                         );
                         format!(
                             "<ChannelStrip version=\"E56\"><Parameters>{}</Parameters>{}{bypassed}</ChannelStrip>",
-                            rse_parameters(volume, pan),
+                            rse_parameters(program, track.percussion_track, volume, pan),
                             rse_automations(volume, pan)
                         )
                     },
-                    |raw| channel_strip_xml(raw, volume, pan),
+                    |raw| {
+                        channel_strip_xml(raw, program, track.percussion_track, volume, pan)
+                    },
                 );
             xml.push_str("<RSE>");
             xml.push_str(&channel_strip);
@@ -1078,7 +1080,7 @@ fn midi_value(value: Option<i8>, default: u8) -> u8 {
 /// A GP7 file's own channel strip, with only its volume and pan parameters and bar-0
 /// automations updated; the other 14 values and any later automation points stay as the file
 /// had them.
-fn channel_strip_xml(raw: &str, volume: u8, pan: u8) -> String {
+fn channel_strip_xml(raw: &str, program: i32, percussion: bool, volume: u8, pan: u8) -> String {
     let mut out = raw.to_owned();
     let pan_value = f64::from(pan.min(127)) / 127.0;
     let volume_value = f64::from(volume.min(127)) / 127.0;
@@ -1112,7 +1114,7 @@ fn channel_strip_xml(raw: &str, volume: u8, pan: u8) -> String {
             } else {
                 out.replace_range(
                     start..start.saturating_add(close),
-                    &rse_parameters(volume, pan),
+                    &rse_parameters(program, percussion, volume, pan),
                 );
             }
         }
@@ -1165,20 +1167,32 @@ fn automation_xml(kind: &str, value: f64) -> String {
     )
 }
 
-/// The 16 RSE channel-strip parameters, with index 11 (pan) and 12 (volume) from the
-/// track's mixer; the rest use Guitar Pro's defaults.
-fn rse_parameters(volume: u8, pan: u8) -> String {
-    let mut parts = Vec::with_capacity(16);
-    for index in 0..16 {
-        let value = match index {
-            9 => "0".to_owned(),
-            11 => format!("{:.3}", f64::from(pan.min(127)) / 127.0),
-            12 => format!("{:.3}", f64::from(volume.min(127)) / 127.0),
-            _ => "0.5".to_owned(),
-        };
-        parts.push(value);
+/// The 16 RSE channel-strip parameters for `program` (Guitar Pro's own defaults for that
+/// program) with index 11 (pan) and 12 (volume) from the track's mixer.
+fn rse_parameters(program: i32, percussion: bool, volume: u8, pan: u8) -> String {
+    let base = gm_sounds_rse::parameters(program, percussion);
+    let mut values: Vec<String> = base.split_whitespace().map(str::to_owned).collect();
+    if values.len() >= 13 {
+        if let Some(slot) = values.get_mut(11) {
+            *slot = format!("{:.3}", f64::from(pan.min(127)) / 127.0);
+        }
+        if let Some(slot) = values.get_mut(12) {
+            *slot = format!("{:.3}", f64::from(volume.min(127)) / 127.0);
+        }
+        values.join(" ")
+    } else {
+        let mut parts = Vec::with_capacity(16);
+        for index in 0..16 {
+            let value = match index {
+                9 => "0".to_owned(),
+                11 => format!("{:.3}", f64::from(pan.min(127)) / 127.0),
+                12 => format!("{:.3}", f64::from(volume.min(127)) / 127.0),
+                _ => "0.5".to_owned(),
+            };
+            parts.push(value);
+        }
+        parts.join(" ")
     }
-    parts.join(" ")
 }
 
 /// The channel strip's bar-0 pan and volume automations, as Guitar Pro writes them beside the

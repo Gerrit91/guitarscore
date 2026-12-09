@@ -10677,3 +10677,10 @@ still finds it; `test_media_strip` 14 passed with the changed snapshot awaiting 
   automations only when edited). `09-band-gp5.gp`, `08-band-gp4.gp`, `16-...` and
   `31-drums-only.gp` now round-trip with identical channel-strip strings and identical
   `<Sounds>`. Tests: `channel_strip_tests` and the `sounds_tests` round trip.
+- The program mapping now covers the **whole** default preset: `gm_sounds_rse.rs` also
+  holds the 16 channel-strip values Guitar Pro writes for each of the 128 programs (and
+  the drum kit), and `rse_parameters` uses them, replacing only volume and pan. A GP5
+  converted to GP7 now matches Guitar Pro's own conversion of the same file in every
+  channel-strip value except the app's volume/pan (verified on
+  `megadeth-a_tout_le_monde_5.gp5`: the first five tracks' 0-8 values are identical).
+  Tests: `a_generated_strip_uses_guitar_pros_defaults_for_the_program`.

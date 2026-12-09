@@ -510,3 +510,10 @@ Code comments mark changed spots with "GuitarScore". Each fix could be offered u
     only indices 11/12 and their bar-0 automations when the user changes volume or pan.
     Tests: `channel_strip_tests` (an unchanged strip is byte-identical; a volume change
     keeps the other 14 values) and the reference round trips.
+    The per-program defaults also include the 16 RSE channel-strip values
+    (`gm_sounds_rse::parameters`), so a track choosing an acoustic guitar on a MIDI
+    program gets Guitar Pro's acoustic-guitar preset, pickups, effect chain and strip;
+    only volume and pan come from GuitarScore. A GP5-to-GP7 conversion now matches Guitar
+    Pro's own conversion of the same file in all 0-8 strip values (verified on the
+    `megadeth-a_tout_le_monde_5` source); the app's volume/pan still differ when its mixer
+    has different levels.
