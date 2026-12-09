@@ -303,6 +303,31 @@ pub fn one_beat_with_raw_notes(notes: &[(i8, i16)]) -> Result<Song, ModelError> 
     Song::from_inner(inner)
 }
 
+/// A three-note chord (strings 3, 4, 5 at fret 2) whose first `picked` notes are tremolo
+/// picked (sixteenths), as a GP3-5 file can store it. With 1 or 2, Guitar Pro 7 cannot
+/// keep it: it stores tremolo picking per beat.
+pub fn chord_with_tremolo_notes(picked: usize) -> Result<Song, ModelError> {
+    let song = one_beat_with_raw_notes(&[(3, 2), (4, 2), (5, 2)])?;
+    let mut inner = song.inner().clone();
+    for beat in inner
+        .tracks
+        .iter_mut()
+        .flat_map(|t| t.measures.iter_mut())
+        .flat_map(|m| m.voices.iter_mut())
+        .flat_map(|v| v.beats.iter_mut())
+    {
+        for note in beat.notes.iter_mut().take(picked) {
+            note.effect.tremolo_picking = Some(gscore_gp::TremoloPickingEffect {
+                duration: gscore_gp::Duration {
+                    value: 16,
+                    ..gscore_gp::Duration::default()
+                },
+            });
+        }
+    }
+    Song::from_inner(inner)
+}
+
 /// [`one_beat_with_raw_notes`] on a voice track, as Guitar Pro 7 writes one: its notes are
 /// `(string, fret)` on a stand-in E-standard tuning, the frets possibly negative.
 pub fn voice_with_raw_notes(notes: &[(i8, i16)]) -> Result<Song, ModelError> {

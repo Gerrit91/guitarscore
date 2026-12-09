@@ -10722,3 +10722,24 @@ still finds it; `test_media_strip` 14 passed with the changed snapshot awaiting 
   test now opens `basic/staff.gp`: the ten-bar `multi_staff.gp` fits a 390 px phone at 100 %
   once its lines pack more bars, so it no longer scrolled; the drag now goes across the line
   instead of down through a wide first bar.
+
+## 2026-12-09 — The last two reference files save as GP7 again (27 lyrics, 29 tremolo picking)
+
+Found with the Guitar Pro check's new sound check: `ours/27` and `ours/29` were still the
+4 Dec saves, since today's writer refused both as read-back defects.
+- 27: the GP4 lyrics hold Windows line breaks ("\r\n"); an XML reader hands a GP7 file's
+  "\r\n" back as "\n" (Guitar Pro's own save has the raw "\r\n" too). A line break is a
+  syllable break either way: `differences` no longer compares the kind of line break.
+- 29: GP3-5 store tremolo picking per note, GP6/GP7 per beat. A chord with it on one of
+  three notes comes back with all three picked, in our save and in Guitar Pro 7's own
+  conversion. Decided with the owner: a format limit, not a defect. `gp7_format_losses`
+  (model) predicts those differences; `known_losses` lists them for `.gp`, so the save asks
+  the format-loss question. That dialog now shows what becomes of each detail ("tremolo
+  picking: nothing became Sixteenth", from `Difference::readable`) and says "with these
+  details changed" / "Save anyway", since a limit can add as well as drop.
+- Tests: `lyrics_differing_only_in_their_line_breaks_are_equal` (model),
+  `tremolo_picking_on_one_note_of_a_chord_is_a_gp7_format_loss` (session, end to end via
+  `testing::chord_with_tremolo_notes`); `save_format_losses` snapshot regenerated (the
+  read-back dialog's snapshot moved 18 px: both dialogs share one window).
+- `ours/27` and `ours/29` in the reference folder saved again; 27 of 27 pass
+  `guitar_pro_problems`.

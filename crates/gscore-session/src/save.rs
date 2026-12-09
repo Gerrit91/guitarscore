@@ -22,7 +22,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use gscore_io::{FileFormat, IoError, export_to_bytes, import_guitar_pro_from_bytes};
-use gscore_model::{Difference, Song, differences, settings_differences};
+use gscore_model::{Difference, Song, differences, gp7_format_losses, settings_differences};
 
 /// Formats that can be saved. Others are refused until their round trips pass (see
 /// `docs/gaps.md`).
@@ -247,9 +247,8 @@ pub fn save_bytes(
     // comparison; the format must keep them too, or the user is told before writing.
     differing.extend(settings_differences(song, &reread.song));
     // A format's own limits are not the writer's fault; everything else is a defect in
-    // the write/read round trip. Guitar Pro 7 keeps every field we write, so a difference
-    // here is a defect (and the dialogs must not call it a format limit).
-    let known = known_losses(options.format);
+    // the write/read round trip (and the dialogs must not call it a format limit).
+    let known = known_losses(song, options.format);
     let read_back: Vec<Difference> = differing
         .into_iter()
         .filter(|difference| !known.contains(difference))
@@ -290,12 +289,16 @@ pub fn save_bytes(
     Ok((bytes, losses))
 }
 
-/// Details `format` has no place for, whatever the writer does. Guitar Pro 7 keeps every
-/// field GuitarScore writes (its own state travels in the song's notes), so this is empty:
-/// a difference after a save is a defect in the write/read round trip, not a format limit.
-/// An older format would list its own limits here.
-fn known_losses(_format: FileFormat) -> Vec<Difference> {
-    Vec::new()
+/// Details of `song` that `format` has no place for, whatever the writer does, as the
+/// differences the save reads back with. Guitar Pro 7 keeps every field GuitarScore writes
+/// (its own state travels in the song's notes) except what GP3-5 store per note and GP7
+/// per beat ([`gp7_format_losses`]); any other difference after a save is a defect in the
+/// write/read round trip, not a format limit.
+fn known_losses(song: &Song, format: FileFormat) -> Vec<Difference> {
+    match format {
+        FileFormat::Gp => gp7_format_losses(song),
+        _ => Vec::new(),
+    }
 }
 
 /// The backup path of `path`: the file name with `.bak` appended (`song.gp.bak`).
