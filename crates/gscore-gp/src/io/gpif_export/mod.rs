@@ -9,8 +9,11 @@ use crate::io::Note;
 use crate::io::Song;
 use crate::io::*;
 use crate::io::{FORTE, GP_BEND_SEMITONE, MIN_VELOCITY, VELOCITY_INCREMENT};
+use fraction::ToPrimitive;
 
 mod beats;
+#[cfg(test)]
+mod channel_strip_tests;
 mod gm_sounds;
 mod gm_sounds_rse;
 mod helpers;
@@ -482,20 +485,34 @@ impl WriteGpifInGpifStringOrder for Song {
             }
             // GuitarScore addition: the track's mixer and playback state in the places
             // Guitar Pro 7 reads them (volume and pan are RSE channel-strip parameters).
-            // Its bypassed automations are written back inside the strip.
-            let mut channel_strip = format!(
-                "<RSE><ChannelStrip version=\"E56\"><Parameters>{}</Parameters>{}",
-                rse_parameters(volume, pan),
-                rse_automations(volume, pan)
-            );
-            if let Some(bypassed) = &track.gpif_bypassed_automations {
-                channel_strip.push_str(&format!(
-                    "<ByPassedAutomations>{}</ByPassedAutomations>",
-                    escape_xml(bypassed)
-                ));
-            }
-            channel_strip.push_str("</ChannelStrip></RSE>");
+            // A GP7 file's whole strip is kept (its other 14 parameters and automation
+            // points), with only its volume and pan updated; a track from another format
+            // gets Guitar Pro's defaults.
+            let channel_strip = track
+                .gpif_channel_strip
+                .as_deref()
+                .map_or_else(
+                    || {
+                        let bypassed = track.gpif_bypassed_automations.as_ref().map_or_else(
+                            String::new,
+                            |bypassed| {
+                                format!(
+                                    "<ByPassedAutomations>{}</ByPassedAutomations>",
+                                    escape_xml(bypassed)
+                                )
+                            },
+                        );
+                        format!(
+                            "<ChannelStrip version=\"E56\"><Parameters>{}</Parameters>{}{bypassed}</ChannelStrip>",
+                            rse_parameters(volume, pan),
+                            rse_automations(volume, pan)
+                        )
+                    },
+                    |raw| channel_strip_xml(raw, volume, pan),
+                );
+            xml.push_str("<RSE>");
             xml.push_str(&channel_strip);
+            xml.push_str("</RSE>");
             // Guitar Pro writes a forced-sound element on every track; without it a track
             // can come back silent. A GP7 file's own element is kept in `gpif_playback`.
             if !track
@@ -1058,6 +1075,96 @@ fn midi_value(value: Option<i8>, default: u8) -> u8 {
         .map_or(default, |value| value.min(127))
 }
 
+/// A GP7 file's own channel strip, with only its volume and pan parameters and bar-0
+/// automations updated; the other 14 values and any later automation points stay as the file
+/// had them.
+fn channel_strip_xml(raw: &str, volume: u8, pan: u8) -> String {
+    let mut out = raw.to_owned();
+    let pan_value = f64::from(pan.min(127)) / 127.0;
+    let volume_value = f64::from(volume.min(127)) / 127.0;
+    let mut unchanged = false;
+    if let Some(open) = out.find("<Parameters>") {
+        let start = open.saturating_add("<Parameters>".len());
+        if let Some(close) = out.get(start..).and_then(|rest| rest.find("</Parameters>")) {
+            let text = out
+                .get(start..start.saturating_add(close))
+                .unwrap_or_default();
+            let mut values: Vec<String> = text.split_whitespace().map(str::to_owned).collect();
+            if values.len() >= 13 {
+                let original = |index: usize| {
+                    values
+                        .get(index)
+                        .and_then(|value| value.parse::<f64>().ok())
+                        .filter(|value| value.is_finite())
+                        .map(|value| (value.clamp(0.0, 1.0) * 127.0).round())
+                        .and_then(|value| value.to_u8())
+                };
+                unchanged = original(11) == Some(pan) && original(12) == Some(volume);
+                if !unchanged {
+                    if let Some(slot) = values.get_mut(11) {
+                        *slot = format!("{pan_value:.3}");
+                    }
+                    if let Some(slot) = values.get_mut(12) {
+                        *slot = format!("{volume_value:.3}");
+                    }
+                    out.replace_range(start..start.saturating_add(close), &values.join(" "));
+                }
+            } else {
+                out.replace_range(
+                    start..start.saturating_add(close),
+                    &rse_parameters(volume, pan),
+                );
+            }
+        }
+    }
+    if out.contains("<Automations>") {
+        if !unchanged {
+            let mut missing = String::new();
+            if !set_automation(&mut out, "DSPParam_11", pan_value) {
+                missing.push_str(&automation_xml("DSPParam_11", pan_value));
+            }
+            if !set_automation(&mut out, "DSPParam_12", volume_value) {
+                missing.push_str(&automation_xml("DSPParam_12", volume_value));
+            }
+            if !missing.is_empty()
+                && let Some(end) = out.find("</Automations>")
+            {
+                out.insert_str(end, &missing);
+            }
+        }
+    } else if let Some(end) = out.rfind("</ChannelStrip>") {
+        out.insert_str(end, &rse_automations(volume, pan));
+    }
+    out
+}
+
+/// Sets the first `<Value>` after `<Type>{kind}</Type>` in `xml`; false when that
+/// automation is not there.
+fn set_automation(xml: &mut String, kind: &str, value: f64) -> bool {
+    let Some(at) = xml.find(&format!("<Type>{kind}</Type>")) else {
+        return false;
+    };
+    let Some(open) = xml
+        .get(at..)
+        .and_then(|rest| rest.find("<Value>"))
+        .map(|offset| at.saturating_add(offset).saturating_add("<Value>".len()))
+    else {
+        return false;
+    };
+    let Some(close) = xml.get(open..).and_then(|rest| rest.find("</Value>")) else {
+        return false;
+    };
+    xml.replace_range(open..open.saturating_add(close), &format!("{value:.3}"));
+    true
+}
+
+fn automation_xml(kind: &str, value: f64) -> String {
+    format!(
+        "<Automation><Type>{kind}</Type><Linear>false</Linear><Bar>0</Bar>\
+         <Position>0</Position><Visible>false</Visible><Value>{value:.3}</Value></Automation>"
+    )
+}
+
 /// The 16 RSE channel-strip parameters, with index 11 (pan) and 12 (volume) from the
 /// track's mixer; the rest use Guitar Pro's defaults.
 fn rse_parameters(volume: u8, pan: u8) -> String {
@@ -1080,12 +1187,9 @@ fn rse_automations(volume: u8, pan: u8) -> String {
     let pan_value = f64::from(pan.min(127)) / 127.0;
     let volume_value = f64::from(volume.min(127)) / 127.0;
     format!(
-        "<Automations>\
-         <Automation><Type>DSPParam_11</Type><Linear>false</Linear><Bar>0</Bar>\
-         <Position>0</Position><Visible>false</Visible><Value>{pan_value:.3}</Value></Automation>\
-         <Automation><Type>DSPParam_12</Type><Linear>false</Linear><Bar>0</Bar>\
-         <Position>0</Position><Visible>false</Visible><Value>{volume_value:.3}</Value></Automation>\
-         </Automations>"
+        "<Automations>{}{}</Automations>",
+        automation_xml("DSPParam_11", pan_value),
+        automation_xml("DSPParam_12", volume_value)
     )
 }
 

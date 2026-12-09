@@ -504,3 +504,9 @@ Code comments mark changed spots with "GuitarScore". Each fix could be offered u
     </Property>`): Guitar Pro 7's own saves write it on every note, and a pitched note
     without it plays nothing. `gpif_check` requires it with the two pitches, string and
     fret.
+    The RSE `<ChannelStrip>` is kept whole too (`Track::gpif_channel_strip`): its 16
+    parameters and automations were reset to 0.5 except volume/pan on every save, which
+    changed the track's level and EQ; a save now writes the file's own strip back, updating
+    only indices 11/12 and their bar-0 automations when the user changes volume or pan.
+    Tests: `channel_strip_tests` (an unchanged strip is byte-identical; a volume change
+    keeps the other 14 values) and the reference round trips.

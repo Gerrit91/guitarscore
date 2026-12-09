@@ -118,6 +118,10 @@ pub struct Track {
     /// it (the RSE sound: its path, bank patch, pickups and effect chain), written back
     /// unchanged. `None` for formats without one and for new tracks.
     pub gpif_sounds: Option<String>,
+    /// GuitarScore addition: the track's whole `<RSE><ChannelStrip>` element exactly as
+    /// the file had it (its 16 mixer parameters and their automations), written back with
+    /// only the volume and pan indices updated. `None` for formats without one.
+    pub gpif_channel_strip: Option<String>,
     /// GuitarScore addition: the track's GP7 `<AudioEngineState>` element exactly as the
     /// file had it (`RSE` or `MIDI`), written back unchanged.
     pub gpif_audio_engine: Option<String>,
@@ -323,6 +327,7 @@ impl Default for Track {
             bars_per_system: None,
             symbol: None,
             gpif_sounds: None,
+            gpif_channel_strip: None,
             gpif_audio_engine: None,
             gpif_playback: Vec::new(),
             gpif_systems_layout: None,

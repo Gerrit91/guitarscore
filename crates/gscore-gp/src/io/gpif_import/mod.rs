@@ -532,6 +532,7 @@ impl SongGpifOps for Song {
                 track.gpif_audio_engine = raw.audio_engine.clone();
                 track.gpif_playback = raw.playback.clone();
                 track.gpif_instrument_set = raw.instrument_set.clone();
+                track.gpif_channel_strip = raw.channel_strip.clone();
             }
 
             // Color

@@ -140,6 +140,9 @@ pub(crate) struct TrackRaw {
     /// The whole `<Sounds>` element: the RSE sound chosen for the track (its path,
     /// bank patch, pickups and effect chain), which GuitarScore does not edit yet.
     pub sounds: Option<String>,
+    /// GuitarScore addition: the whole `<ChannelStrip>` element (the 16 RSE mixer
+    /// parameters and their automations), so a save keeps all but the volume and pan.
+    pub channel_strip: Option<String>,
     /// The whole `<AudioEngineState>` element (`RSE` or `MIDI`).
     pub audio_engine: Option<String>,
     /// GuitarScore addition: Guitar Pro's per-track playback settings, each element
@@ -161,6 +164,7 @@ enum RawElement {
     /// One of the track's playback settings (see [`TrackRaw::playback`]).
     Playback,
     InstrumentSet,
+    ChannelStrip,
 }
 
 /// GuitarScore addition: whether `name` is one of the per-track playback settings kept
@@ -220,6 +224,7 @@ pub(crate) fn capture_track_raw(xml: &str) -> Vec<TrackRaw> {
                     let captured = match name {
                         "Sounds" => Some(RawElement::Sounds),
                         "AudioEngineState" => Some(RawElement::AudioEngine),
+                        "ChannelStrip" => Some(RawElement::ChannelStrip),
                         "InstrumentSet" if depth == 4 => Some(RawElement::InstrumentSet),
                         _ if depth == 4 && is_playback_element(name) => Some(RawElement::Playback),
                         _ => None,
@@ -266,6 +271,9 @@ pub(crate) fn capture_track_raw(xml: &str) -> Vec<TrackRaw> {
                             RawElement::Playback => track.playback.push(raw.to_owned()),
                             RawElement::InstrumentSet => {
                                 track.instrument_set = Some(raw.to_owned());
+                            }
+                            RawElement::ChannelStrip => {
+                                track.channel_strip = Some(raw.to_owned());
                             }
                         }
                     }

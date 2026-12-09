@@ -10670,3 +10670,10 @@ still finds it; `test_media_strip` 14 passed with the changed snapshot awaiting 
   `build_note_xml` now writes the sounding MIDI note (the concert pitch for a pitched note,
   the drum's own note for a drum), and `gpif_check` requires it. The repaired `tout.gp`
   test file now has both the full sounds and the MIDI note on all 299 notes.
+- Reference check: saving GP7 files again showed the whole `<Sounds>` chain survived, but
+  our writer reset the other 14 RSE `<ChannelStrip>` parameters to 0.5 and replaced its
+  automations, even though they differ per track and carry level/EQ. `Track` now keeps
+  `gpif_channel_strip`; the writer writes the whole strip back (volume/pan and their bar-0
+  automations only when edited). `09-band-gp5.gp`, `08-band-gp4.gp`, `16-...` and
+  `31-drums-only.gp` now round-trip with identical channel-strip strings and identical
+  `<Sounds>`. Tests: `channel_strip_tests` and the `sounds_tests` round trip.

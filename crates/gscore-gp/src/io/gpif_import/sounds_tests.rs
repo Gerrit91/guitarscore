@@ -17,10 +17,16 @@ fn staff() -> Song {
 }
 
 /// The verbatim elements of every track, in order.
-fn kept(song: &Song) -> Vec<(Option<String>, Option<String>)> {
+fn kept(song: &Song) -> Vec<(Option<String>, Option<String>, Option<String>)> {
     song.tracks
         .iter()
-        .map(|track| (track.gpif_sounds.clone(), track.gpif_audio_engine.clone()))
+        .map(|track| {
+            (
+                track.gpif_sounds.clone(),
+                track.gpif_audio_engine.clone(),
+                track.gpif_channel_strip.clone(),
+            )
+        })
         .collect()
 }
 
@@ -63,6 +69,23 @@ fn guitar_pro_7_sounds_survive_saving() {
     assert_eq!(kept(&back), before);
     // The written XML holds the element exactly once per track that had one.
     let xml = back.write_gpif_xml().expect("writes the XML");
-    let expected = before.iter().filter(|(sounds, _)| sounds.is_some()).count();
+    let expected = before
+        .iter()
+        .filter(|(sounds, _, _)| sounds.is_some())
+        .count();
     assert_eq!(xml.matches("<Sounds>").count(), expected);
+    // Every track's whole channel strip survives, not only its volume and pan.
+    for (_, _, strip) in &before {
+        if let Some(strip) = strip {
+            assert!(xml.contains(strip), "{strip} missing");
+        }
+    }
+    assert_eq!(
+        before
+            .iter()
+            .filter(|(_, _, strip)| strip.is_some())
+            .count(),
+        before.len(),
+        "every GP7 track has a channel strip"
+    );
 }
