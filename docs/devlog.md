@@ -10701,3 +10701,24 @@ still finds it; `test_media_strip` 14 passed with the changed snapshot awaiting 
   stays on Distortion while the original can be on Clean (+3.1 dB) at some bars. Recorded
   in `docs/gaps.md` as a GP5 RSE sound-change loss; not caused by the G-EQ mapping, which
   is right for the active preset.
+
+## 2026-12-09 — The vertical screen view drops the file's stored line breaks too
+
+- B5's "as many bars as fit" only removed each track's bars-per-line *count*. GP7 also
+  stores the file's lines as a line break (`SystemsLayout`) on each line's first bar, which
+  the importer reads into `Measure.line_break`, so a single track still broke after three
+  bars at any window width and zoom (seen with `~/Desktop/holywars synced.gp`: 3 bars at
+  1800 px). `ignore_bars_per_system` now also drops `SystemBreak::Line`; a page break still
+  starts a page. Page view, PDF and `gscore-cli render` keep the file's layout.
+- Measured with that file, track 1, ignoring the stored breaks: 124 spaces (A4) 5-6 bars a
+  line, 300 spaces (an 1800-space line, about 1800 px without panels) 11, 600 spaces 22-29.
+  The 1800 px window with both panels (about 1250 px of score) shows 8 bars on the first
+  line. The same song's all-tracks view was already unaffected by its per-track
+  `SystemsLayout` (it uses `ScoreSystemsLayout`).
+- Tests: `the_screen_view_drops_the_stored_line_breaks_that_make_up_the_file_layout`
+  (`gscore-layout`); `gscore-layout` all, `test_editing`'s screen-view test, clippy. The
+  `screen_view` snapshot was regenerated and looked at (all tracks: 8 bars on the first
+  line at 1400 px, the last line's rest left at its natural width). `test_practice`'s swipe
+  test now opens `basic/staff.gp`: the ten-bar `multi_staff.gp` fits a 390 px phone at 100 %
+  once its lines pack more bars, so it no longer scrolled; the drag now goes across the line
+  instead of down through a wide first bar.

@@ -17,7 +17,7 @@ use gscore_layout::{
     ColorToken, DrawOp, Fonts, Glyph, Layout, LayoutError, LayoutOptions, Point, layout_track,
 };
 use gscore_model::testing::{self, BASS_4, GUITAR_6, GUITAR_7, GUITAR_8};
-use gscore_model::{BeatKind, NoteKind, Song, TrackIndex};
+use gscore_model::{BeatKind, MeasureIndex, NoteKind, Song, SystemBreak, TrackIndex};
 
 /// Every point of every operation.
 fn points(op: &DrawOp) -> Vec<Point> {
@@ -231,6 +231,42 @@ fn the_screen_view_fills_a_wide_line_and_the_page_keeps_its_bar_limit() {
         ..LayoutOptions::default()
     });
     assert_eq!(max_per_line(&limited), 2);
+}
+
+#[test]
+fn the_screen_view_drops_the_stored_line_breaks_that_make_up_the_file_layout() {
+    let fonts = Fonts::bundled().unwrap();
+    let mut song = testing::song(&[GUITAR_6], 12).unwrap();
+    // GP7 keeps a track's lines as a line break on each line's first bar (its
+    // `SystemsLayout`, read into the measures by the importer), not only as a bar count.
+    for bar in [3, 6, 9] {
+        let _ = song
+            .set_system_break(
+                TrackIndex::new(0),
+                MeasureIndex::new(bar),
+                SystemBreak::Line,
+            )
+            .unwrap();
+    }
+    let layout =
+        |options: &LayoutOptions| layout_track(&song, TrackIndex::new(0), options, &fonts).unwrap();
+
+    // The page keeps the file's four lines of three bars.
+    assert_eq!(
+        max_per_line(&layout(&LayoutOptions::default().on_pages())),
+        3
+    );
+
+    // A wide screen drops those breaks and fills the line with as many bars as fit.
+    let screen = LayoutOptions {
+        page_width: 1000.0,
+        ignore_bars_per_system: true,
+        ..LayoutOptions::default()
+    };
+    assert!(
+        max_per_line(&layout(&screen)) > 3,
+        "the screen fills its own line instead of keeping the file's three bars"
+    );
 }
 
 #[test]

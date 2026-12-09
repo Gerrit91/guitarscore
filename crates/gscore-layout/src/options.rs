@@ -46,9 +46,10 @@ pub struct LayoutOptions {
     /// Lay the whole score out on one line that scrolls horizontally, instead of breaking
     /// it into systems (the app's horizontal screen view).
     pub single_line: bool,
-    /// Ignore each track's bars-per-line limit, so a line fills with as many bars as fit.
-    /// The app sets it for the vertical screen view, where the window's width (not the
-    /// file's layout) decides the line; page view keeps the file's limit.
+    /// Ignore the file's line layout (each track's bars-per-line limit and the line breaks
+    /// that store its lines), so a line fills with as many bars as fit. The app sets it for
+    /// the vertical screen view, where the window's width (not the file's layout) decides
+    /// the line; page view keeps the file's layout. Page breaks still start a page.
     pub ignore_bars_per_system: bool,
     /// The staves a track shows instead of its own (a score view's choice); a track not
     /// listed shows its own.
