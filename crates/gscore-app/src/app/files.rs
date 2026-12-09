@@ -617,13 +617,15 @@ impl GuitarScoreApp {
     }
 
     /// The save did not happen (cancelled or failed): what waited for it does not happen
-    /// either, and a window close that waited for it is called off (a fresh close asks
-    /// again).
+    /// either, and a window close or a multi-tab close (Close All, Close Others) that
+    /// waited for it is called off (a fresh close asks again). Left queued, the other tabs
+    /// would close later, after some unrelated tab's question.
     fn abandon_save(&mut self) {
         self.after_save = None;
         self.saving_tab = None;
         self.closing_window = false;
         self.pending_saves.clear();
+        self.pending_close.clear();
     }
 
     /// Offers a video link the just-opened song carries in the notifications. The song is
@@ -1343,6 +1345,31 @@ mod tests {
             .expect("a volume change");
         assert!(app.tabs[1].document.is_dirty());
         assert_eq!(app.dirty_tab_ids(), vec![app.tabs[1].id]);
+    }
+
+    /// A Close All whose first question is answered with Save and then cancelled (the
+    /// Save As dialog, or the format-loss question) is called off whole: a later close of
+    /// one tab must not go on to close the tabs Close All had queued.
+    #[test]
+    fn a_cancelled_save_calls_off_the_rest_of_a_multi_tab_close() {
+        let ctx = egui::Context::default();
+        let mut app = app_with_tabs(3);
+        app.tabs[0]
+            .document
+            .editor_mut()
+            .perform(gscore_edit::Action::Digit(5), 0)
+            .unwrap();
+        let first = app.tabs[0].id;
+        app.close_all(&ctx);
+        assert!(matches!(app.dialog, Some(Dialog::Unsaved(Then::CloseTab(id))) if id == first));
+        assert_eq!(app.pending_close.len(), 2);
+        // Save was chosen, and its save was cancelled.
+        app.dialog = None;
+        app.abandon_save();
+        assert!(app.pending_close.is_empty());
+        // Later the changed tab alone is closed (Don't Save): only it goes.
+        app.go_on(Then::CloseTab(first), &ctx);
+        assert_eq!(app.tabs.len(), 2);
     }
 
     fn app_with_tabs(count: usize) -> GuitarScoreApp {

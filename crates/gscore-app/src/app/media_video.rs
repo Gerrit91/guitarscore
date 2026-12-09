@@ -1498,7 +1498,7 @@ mod follow {
     use gscore_play::PlayState;
 
     use super::super::GuitarScoreApp;
-    use super::super::media::{MediaState, video_micros_at};
+    use super::super::media::{MediaState, heard_playable, video_micros_at};
     use super::super::video_player::VideoStatus;
 
     /// The coupling's memory between frames.
@@ -1601,20 +1601,11 @@ mod follow {
                     true,
                 );
             }
-            // What is heard; while the video is unavailable, fall back to the recording or
-            // the song instead of silence.
+            // What is heard, by the same rule as the grid and the recording: while the
+            // video cannot play (or the recording is not read) the score takes over, and a
+            // Master mute stays.
             let video_ok = status.usable();
-            let mut heard = state.heard();
-            if heard.video && !video_ok {
-                heard.video = false;
-                if !heard.recording && !heard.song {
-                    if state.source.is_some() {
-                        heard.recording = true;
-                    } else {
-                        heard.song = true;
-                    }
-                }
-            }
+            let heard = heard_playable(state, self.loaded_recording().is_some(), video_ok);
             self.playback.set_heard(heard);
             let level = self.video.key_volume.unwrap_or(state.video_level.volume);
             let volume = if heard.video {

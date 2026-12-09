@@ -2755,6 +2755,7 @@ dependencies = [
 name = "gscore-app"
 version = "0.4.0"
 dependencies = [
+ "arboard",
  "clap",
  "craft-atomic",
  "craft-dialogs",

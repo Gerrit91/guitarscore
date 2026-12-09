@@ -10722,3 +10722,17 @@ still finds it; `test_media_strip` 14 passed with the changed snapshot awaiting 
   test now opens `basic/staff.gp`: the ten-bar `multi_staff.gp` fits a 390 px phone at 100 %
   once its lines pack more bars, so it no longer scrolled; the drag now goes across the line
   instead of down through a wide first bar.
+
+## 2026-12-09 — Review fixes: multi-tab close, media fallback, Windows Insert keys
+
+- A Close All / Close Others whose Save was cancelled (Save As or the format-loss question)
+  is called off whole: `abandon_save` clears the queued closes too. Before, the next close
+  of one changed tab went on to close the tabs Close All had queued.
+- The video's status uses `heard_playable` like the grid and the recording: a soloed video
+  that stops playing falls back to the score (no longer to a recording that is missing,
+  which was silence), and never undoes a Master mute.
+- Windows: egui-winit made Shift+Insert a paste (it ran Paste Around) and Ctrl+Insert a
+  copy, so Edit Section and Insert Measure could not be pressed. Its clipboard shortcuts are
+  off there; `clipboard_keys` makes Ctrl+C/X/V events itself (text from `arboard`, already
+  in the tree) and keeps the Insert/Delete clipboard keys only while a text field has the
+  keyboard. Unit-tested on Linux; to be confirmed on Windows.
