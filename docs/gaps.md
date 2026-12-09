@@ -336,3 +336,11 @@ testing the built site in headless Chromium; what could only be judged by ear is
     itself (Ctrl+S, Ctrl+O, Ctrl+N, F11), touch input and small screens. The tuner now plays
     a reference tone (an `OscillatorNode`; no microphone) and is smoke-tested; whether it
     starts on a real phone (iOS Safari's autoplay rules) is not checked.
+34. **A GP5 file's RSE sound changes are lost on the way to GP7.** Guitar Pro 7's own
+    conversion of `megadeth-a_tout_le_monde_5.gp5` gives Guitar 2 two `<Sound>` presets
+    (Clean Guitar and Distortion Guitar) and three `Sound` automations (Clean, Distortion,
+    Clean); a GuitarScore save keeps only the first sound and its single automation. A
+    track derived from it in GuitarScore therefore shows the Distortion G-EQ where the
+    original shows the Clean one (+3.1 dB) at some bars. The GP5 reader does not read the
+    RSE effect changes yet; GP7 and GPX files keep theirs. Found 2026-12-09 while comparing
+    `tout.gp` with the original.

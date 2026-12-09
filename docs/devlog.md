@@ -10694,3 +10694,10 @@ still finds it; `test_media_strip` 14 passed with the changed snapshot awaiting 
   `tout-13-acoustic-track.gp` (third track set to program 24). This was found because
   `tout-10` still played the renamed acoustic track as Distortion: the mix test had not
   touched the stored program.
+- Why a derived "Marty Friedman" track showed a different G-EQ than its Guitar 2 source:
+  Guitar 2 in GP7's conversion of the original GP5 has two sound presets (Clean and
+  Distortion) and three Sound automations (Clean at bar 0, Distortion later, Clean again).
+  A GuitarScore save keeps only the first sound and one automation, so the derived track
+  stays on Distortion while the original can be on Clean (+3.1 dB) at some bars. Recorded
+  in `docs/gaps.md` as a GP5 RSE sound-change loss; not caused by the G-EQ mapping, which
+  is right for the active preset.
