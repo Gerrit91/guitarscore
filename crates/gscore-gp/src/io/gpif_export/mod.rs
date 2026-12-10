@@ -21,6 +21,8 @@ mod instrument;
 mod notes;
 #[cfg(test)]
 mod repeat_tests;
+#[cfg(test)]
+mod text_tests;
 mod ties;
 
 use beats::*;
@@ -68,17 +70,15 @@ impl WriteGpifInGpifStringOrder for Song {
         let mut xml = String::new();
         xml.push_str("<?xml version=\"1.0\" encoding=\"utf-8\"?><GPIF>");
 
-        // Score
+        // Score. Free text goes in CDATA, as Guitar Pro writes it: Guitar Pro 7 shows
+        // plain text in these fields but drops it when it saves the file again.
         xml.push_str("<Score>");
-        xml.push_str(&format!("<Title>{}</Title>", escape_xml(&self.name)));
-        xml.push_str(&format!(
-            "<SubTitle>{}</SubTitle>",
-            escape_xml(&self.subtitle)
-        ));
-        xml.push_str(&format!("<Artist>{}</Artist>", escape_xml(&self.artist)));
-        xml.push_str(&format!("<Album>{}</Album>", escape_xml(&self.album)));
-        xml.push_str(&format!("<Words>{}</Words>", escape_xml(&self.words)));
-        xml.push_str(&format!("<Music>{}</Music>", escape_xml(&self.author)));
+        xml.push_str(&format!("<Title>{}</Title>", cdata(&self.name)));
+        xml.push_str(&format!("<SubTitle>{}</SubTitle>", cdata(&self.subtitle)));
+        xml.push_str(&format!("<Artist>{}</Artist>", cdata(&self.artist)));
+        xml.push_str(&format!("<Album>{}</Album>", cdata(&self.album)));
+        xml.push_str(&format!("<Words>{}</Words>", cdata(&self.words)));
+        xml.push_str(&format!("<Music>{}</Music>", cdata(&self.author)));
         // GuitarScore addition: the words-and-music credit as written.
         xml.push_str(&format!(
             "<WordsAndMusic>{}</WordsAndMusic>",
@@ -86,15 +86,15 @@ impl WriteGpifInGpifStringOrder for Song {
         ));
         xml.push_str(&format!(
             "<Copyright>{}</Copyright>",
-            escape_xml(&self.copyright)
+            cdata(&self.copyright)
         ));
-        xml.push_str(&format!("<Tabber>{}</Tabber>", escape_xml(&self.writer)));
+        xml.push_str(&format!("<Tabber>{}</Tabber>", cdata(&self.writer)));
         xml.push_str(&format!(
             "<Instructions>{}</Instructions>",
-            escape_xml(&self.instructions)
+            cdata(&self.instructions)
         ));
         let notices = self.notice.join("\n");
-        xml.push_str(&format!("<Notices>{}</Notices>", escape_xml(&notices)));
+        xml.push_str(&format!("<Notices>{}</Notices>", cdata(&notices)));
         // GuitarScore addition: the page header and footer templates (HTML in CDATA), kept
         // so a save does not lose them; Guitar Pro writes them, empty ones included.
         for (name, template) in [
@@ -293,10 +293,10 @@ impl WriteGpifInGpifStringOrder for Song {
                 xml.push_str(&format!(" gsBarsPerSystem=\"{bars}\""));
             }
             xml.push('>');
-            xml.push_str(&format!("<Name>{}</Name>", escape_xml(&track.name)));
+            xml.push_str(&format!("<Name>{}</Name>", cdata(&track.name)));
             xml.push_str(&format!(
                 "<ShortName>{}</ShortName>",
-                escape_xml(&track.short_name)
+                cdata(&track.short_name)
             ));
             let r = (track.color >> 16) & 0xFF;
             let g = (track.color >> 8) & 0xFF;
@@ -581,7 +581,7 @@ impl WriteGpifInGpifStringOrder for Song {
                         });
                     xml.push_str(&format!(
                         "<Line><Text>{}</Text><Offset>{start}</Offset></Line>",
-                        escape_xml(text)
+                        cdata(text)
                     ));
                 }
                 xml.push_str("</Lyrics>");

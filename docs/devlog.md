@@ -10858,3 +10858,15 @@ user can go back to that version there; a file GuitarScore keeps gets none.
   full release (its own updates are the service worker). Asked by the owner, to test the
   self-update from a pre-release.
 - Test: `with_pre_releases_the_highest_version_in_the_list_is_offered`.
+
+## 2026-12-10 — GP7 keeps our score text: written as CDATA
+
+Owner's GP7 check of the hidden marker: Guitar Pro drops `Content/GuitarScore` when it
+saves (as wanted), so the `.bak` rule works. It also showed that Guitar Pro 7 displays
+a title, artist or notices written as plain text but drops them on its own save; the
+same notices written as CDATA came back byte for byte, our `::GS1:` block included. The
+exporter now writes the score's text fields (title, subtitle, artist, album, words,
+music, copyright, tabber, instructions, notices), track names, short names and lyric
+lines as CDATA, the way Guitar Pro writes them. Test:
+`score_text_and_track_names_are_written_as_cdata`. Owner check pending: a fresh save
+keeps title, artist and notices through a GP7 save.
