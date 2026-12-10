@@ -51,9 +51,9 @@ struct Shared {
     loading: Cell<bool>,
     /// Bytes downloaded and the announced size, for the toolbar's bar.
     progress: Cell<Option<(u64, u64)>>,
-    /// How much of the downloaded SoundFont the worklet has decoded (0 to 1), once it
-    /// reports it (an SF3 only).
-    preparing: Cell<Option<f32>>,
+    /// How far the worklet is in preparing the downloaded SoundFont (0 to 1) and what it
+    /// does now, once it reports it.
+    preparing: RefCell<Option<(f32, String)>>,
     /// The manifest's name for the loaded font.
     soundfont_name: RefCell<Option<String>>,
     /// The node must stay alive, or the browser disconnects it.
@@ -73,7 +73,7 @@ impl Default for Shared {
             error: RefCell::new(None),
             loading: Cell::new(true),
             progress: Cell::new(None),
-            preparing: Cell::new(None),
+            preparing: RefCell::new(None),
             soundfont_name: RefCell::new(None),
             node: RefCell::new(None),
             port: RefCell::new(None),
@@ -151,10 +151,10 @@ impl WebPlayer {
         self.shared.progress.get()
     }
 
-    /// How much of the downloaded SoundFont is decoded (0 to 1), while the worklet
-    /// prepares an SF3; `None` before it starts.
-    pub fn prepare_progress(&self) -> Option<f32> {
-        self.shared.preparing.get()
+    /// How far the worklet is in preparing the downloaded SoundFont (0 to 1) and what it
+    /// does now; `None` before it starts.
+    pub fn prepare_progress(&self) -> Option<(f32, String)> {
+        self.shared.preparing.borrow().clone()
     }
 
     /// The loaded SoundFont's name, for the About window.
@@ -384,7 +384,10 @@ fn handle_message(shared: &Shared, data: JsValue) {
                 .and_then(|value| value.as_f64())
                 .filter(|value| value.is_finite())
             {
-                shared.preparing.set(Some(fraction.clamp(0.0, 1.0) as f32));
+                let step = get(object, "step")
+                    .and_then(|value| value.as_string())
+                    .unwrap_or_default();
+                *shared.preparing.borrow_mut() = Some((fraction.clamp(0.0, 1.0) as f32, step));
             }
         }
         Some("loaded") => {

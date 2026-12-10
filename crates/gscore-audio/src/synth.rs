@@ -217,9 +217,9 @@ impl SynthEngine {
     }
 
     /// Readies what an engine at `sample_rate` loads with (the recorded plucks: seconds on
-    /// a phone), calling `progress` (0 to 1) as it goes, so [`SynthEngine::new`] at that
-    /// rate is quick afterwards.
-    pub fn prepare(sample_rate: u32, progress: impl FnMut(f32)) {
+    /// a phone), telling `progress` how far it is (0 to 1) and what it does now, so
+    /// [`SynthEngine::new`] at that rate is quick afterwards.
+    pub fn prepare(sample_rate: u32, progress: impl FnMut(f32, &str)) {
         crate::guitars::prepare_recorded(sample_rate, progress);
     }
 

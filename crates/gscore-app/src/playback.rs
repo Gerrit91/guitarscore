@@ -599,9 +599,9 @@ impl Playback {
         }
     }
 
-    /// How much of the downloaded SoundFont is decoded (0 to 1), while the browser's
-    /// worklet prepares it.
-    pub fn prepare_progress(&self) -> Option<f32> {
+    /// How far the browser's worklet is in preparing the downloaded SoundFont (0 to 1)
+    /// and what it does now.
+    pub fn prepare_progress(&self) -> Option<(f32, String)> {
         #[cfg(target_arch = "wasm32")]
         {
             match &self.player {

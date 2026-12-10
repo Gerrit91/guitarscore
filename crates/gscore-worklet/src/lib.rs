@@ -98,13 +98,14 @@ const DECODE_SHARE: f32 = 0.25;
 
 #[wasm_bindgen]
 extern "C" {
-    /// A JavaScript function the decoding progress is passed to.
-    #[wasm_bindgen(typescript_type = "(fraction: number) => void")]
+    /// A JavaScript function the preparing's progress is passed to: how far (0 to 1) and
+    /// what it does now.
+    #[wasm_bindgen(typescript_type = "(fraction: number, step: string) => void")]
     pub type Progress;
 
-    /// Calls it with `fraction` (`Function.prototype.call`).
+    /// Calls it with `fraction` and `step` (`Function.prototype.call`).
     #[wasm_bindgen(method, js_name = call)]
-    fn report(this: &Progress, this_arg: &JsValue, fraction: f64);
+    fn report(this: &Progress, this_arg: &JsValue, fraction: f64, step: &str);
 }
 
 #[wasm_bindgen]
@@ -132,22 +133,23 @@ impl Synth {
     /// Loads a SoundFont (SF2, or SF3: its samples are decoded here) and starts the
     /// engine. Replaces a previous one; the song stays loaded, and a play, seek or tempo
     /// asked while it loaded takes effect now. `progress` is called with how far the two
-    /// slow steps are (0 to 1, in steps of a hundredth), for the page's loading screen:
-    /// decoding an SF3, then readying the recorded plucks the engine starts with.
+    /// slow steps are (0 to 1, in steps of a hundredth) and what is done now, for the
+    /// page's loading screen: decoding an SF3, then readying the recorded plucks the
+    /// engine starts with.
     pub fn load_soundfont(&mut self, bytes: &[u8], progress: &Progress) -> Result<(), JsValue> {
-        let mut reported = 0.0;
-        let mut report = |fraction: f32| {
-            if fraction - reported >= 0.01 || fraction >= 1.0 {
-                reported = fraction;
-                progress.report(&JsValue::NULL, f64::from(fraction));
+        let mut reported = (0.0, String::new());
+        let mut report = |fraction: f32, step: &str| {
+            if fraction - reported.0 >= 0.01 || fraction >= 1.0 || step != reported.1 {
+                reported = (fraction, step.to_owned());
+                progress.report(&JsValue::NULL, f64::from(fraction), step);
             }
         };
         let bank = SoundBank::from_bytes_with_progress(bytes, |fraction| {
-            report(DECODE_SHARE * fraction);
+            report(DECODE_SHARE * fraction, "Unpacking the sounds…");
         })
         .map_err(|e| JsValue::from_str(&e.to_string()))?;
-        SynthEngine::prepare(self.sample_rate, |fraction| {
-            report(DECODE_SHARE + (1.0 - DECODE_SHARE) * fraction);
+        SynthEngine::prepare(self.sample_rate, |fraction, step| {
+            report(DECODE_SHARE + (1.0 - DECODE_SHARE) * fraction, step);
         });
         let mut engine = SynthEngine::new(&bank, self.sample_rate)
             .map_err(|e| JsValue::from_str(&e.to_string()))?;

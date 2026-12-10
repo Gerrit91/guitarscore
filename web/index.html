@@ -47,6 +47,11 @@
         background: #181a1f;
         transition: opacity 150ms ease-out;
       }
+      #loading-text {
+        max-width: 90vw;
+        min-height: 3em;
+        text-align: center;
+      }
       #loading.hidden {
         opacity: 0;
         pointer-events: none;
@@ -420,8 +425,9 @@
         // rest; the editor opens when it is full.
         const downloaded = total > 0 && done >= total;
         const prepared = Math.min(1, Math.max(0, Number(body.guitarscoreSoundPrepared) || 0));
+        // While preparing, the worklet says what it does (unpacking, which plucks).
         document.getElementById("loading-text").textContent = downloaded
-          ? "Preparing sounds…"
+          ? body.guitarscoreSoundStep || "Preparing sounds…"
           : "Loading sounds…";
         if (total > 0) {
           const fraction = downloaded
@@ -447,6 +453,7 @@
           "data-guitarscore-sound",
           "data-guitarscore-sound-bytes",
           "data-guitarscore-sound-prepared",
+          "data-guitarscore-sound-step",
         ],
       });
 

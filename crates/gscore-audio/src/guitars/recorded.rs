@@ -53,16 +53,26 @@ pub(super) struct Recorded {
 }
 
 /// Loads every recorded pluck set and the stroke air at `sample_rate` into their shared
-/// caches, calling `progress` (0 to 1) after each: an engine made afterwards at that rate
-/// starts at once. The browser's worklet does this while its loading screen shows.
-pub(crate) fn prepare(sample_rate: u32, mut progress: impl FnMut(f32)) {
-    let steps = PluckSet::ALL.len() + 1;
+/// caches: an engine made afterwards at that rate starts at once. The browser's worklet
+/// does this while its loading screen shows. `progress` is told how far it is (0 to 1)
+/// and what it does now, before each step, and (1, "") at the end.
+pub(crate) fn prepare(sample_rate: u32, mut progress: impl FnMut(f32, &str)) {
+    let sets = PluckSet::ALL.len();
+    let steps = (sets + 1) as f32;
     for (done, set) in PluckSet::ALL.into_iter().enumerate() {
+        progress(
+            done as f32 / steps,
+            &format!(
+                "Loading recorded plucks: {} ({} of {sets})…",
+                set.label(),
+                done + 1
+            ),
+        );
         let _ = PluckBank::shared(set, sample_rate);
-        progress((done + 1) as f32 / steps as f32);
     }
+    progress(sets as f32 / steps, "Loading strum noises…");
     let _ = StrokeAir::shared(sample_rate);
-    progress(1.0);
+    progress(1.0, "");
 }
 
 impl Recorded {
@@ -227,16 +237,31 @@ mod tests {
 
     use super::*;
 
-    /// The browser's loading screen fills its bar from this: a step per set, rising to the
-    /// end, and an engine made afterwards finds every set ready.
+    /// The browser's loading screen fills its bar and names the step from this: a step per
+    /// set and one for the air, rising to the end, and an engine made afterwards finds
+    /// every set ready.
     #[test]
     fn preparing_reports_a_step_per_set_and_fills_the_caches() {
         let rate = 22_050;
         let mut seen = Vec::new();
-        prepare(rate, |fraction| seen.push(fraction));
-        assert_eq!(seen.len(), PluckSet::ALL.len() + 1);
+        let mut steps = Vec::new();
+        prepare(rate, |fraction, step| {
+            seen.push(fraction);
+            steps.push(step.to_owned());
+        });
+        assert_eq!(seen.len(), PluckSet::ALL.len() + 2);
         assert!(seen.windows(2).all(|pair| pair[0] < pair[1]), "{seen:?}");
+        assert_eq!(seen.first().copied(), Some(0.0));
         assert_eq!(seen.last().copied(), Some(1.0));
+        // Each step says what it does.
+        assert_eq!(
+            steps.first().map(String::as_str),
+            Some("Loading recorded plucks: bass, fingers (1 of 7)…")
+        );
+        assert!(
+            steps.iter().rev().skip(1).all(|step| !step.is_empty()),
+            "{steps:?}"
+        );
         let recorded = Recorded::new(rate);
         for (set, bank) in PluckSet::ALL.iter().zip(&recorded.banks) {
             assert!(

@@ -1014,14 +1014,15 @@ impl GuitarScoreApp {
                 let _ =
                     body.set_attribute("data-guitarscore-sound-bytes", &format!("{done} {total}"));
             }
-            // After the download: how much of it the worklet has decoded.
-            if let Some(fraction) = self.playback.prepare_progress()
+            // After the download: how far the worklet is in preparing it, and what it does.
+            if let Some((fraction, step)) = self.playback.prepare_progress()
                 && let Some(window) = web_sys::window()
                 && let Some(document) = window.document()
                 && let Some(body) = document.body()
             {
                 let _ = body
                     .set_attribute("data-guitarscore-sound-prepared", &format!("{fraction:.2}"));
+                let _ = body.set_attribute("data-guitarscore-sound-step", &step);
             }
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
             return;
