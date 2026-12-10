@@ -3182,13 +3182,27 @@ fn the_practice_view_shows_a_small_video_driven_from_the_drawer() {
     harness.run_steps(2);
     assert_eq!(heard(&harness), (false, true), "only the video is heard");
 
+    // Minimized, the video is silent: the score takes over, and the video's sound comes
+    // back with its picture.
     harness.get_by_label("Video").click();
     harness.run_steps(3);
     assert!(harness.state().video_hidden());
     assert!(!state.lock().unwrap().shown);
+    assert_eq!(heard(&harness), (true, false), "the score took over");
     harness.get_by_label("Video").click();
     harness.run_steps(3);
     assert!(!harness.state().video_hidden());
     assert!(state.lock().unwrap().shown);
+    assert_eq!(heard(&harness), (false, true), "the video's sound is back");
+    // Choosing the original sound shows a minimized video.
+    harness.get_by_label("Score").click();
+    harness.run_steps(2);
+    harness.get_by_label("Video").click();
+    harness.run_steps(3);
+    assert_eq!(heard(&harness), (true, false), "the score stays");
+    harness.get_by_label("Original").click();
+    harness.run_steps(3);
+    assert!(!harness.state().video_hidden());
+    assert_eq!(heard(&harness), (false, true));
     let _ = std::fs::remove_dir_all(dir);
 }

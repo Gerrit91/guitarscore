@@ -10,6 +10,7 @@
 //   {type: "command", name, value?}           play, pause, stop, seek, tempo
 // Messages to the app:
 //   {type: "ready"}                           the wasm module is up
+//   {type: "preparing", fraction}             how much of an SF3 is decoded (0 to 1)
 //   {type: "loaded"}                          the SoundFont is loaded: playback can sound
 //   {type: "status", position, state, time, rate, from}
 //                                             every few blocks while playing, and in the
@@ -68,7 +69,9 @@ class GuitarScoreSynth extends AudioWorkletProcessor {
     try {
       switch (message.type) {
         case "soundfont":
-          this.synth.load_soundfont(new Uint8Array(message.bytes));
+          this.synth.load_soundfont(new Uint8Array(message.bytes), (fraction) =>
+            this.port.postMessage({ type: "preparing", fraction }),
+          );
           this.port.postMessage({ type: "loaded" });
           break;
         case "sequence":

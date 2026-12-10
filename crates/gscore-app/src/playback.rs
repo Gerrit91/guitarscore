@@ -599,6 +599,22 @@ impl Playback {
         }
     }
 
+    /// How much of the downloaded SoundFont is decoded (0 to 1), while the browser's
+    /// worklet prepares it.
+    pub fn prepare_progress(&self) -> Option<f32> {
+        #[cfg(target_arch = "wasm32")]
+        {
+            match &self.player {
+                Some(Active::Web(player)) => player.prepare_progress(),
+                _ => None,
+            }
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            None
+        }
+    }
+
     /// Why the browser's audio output failed, if it did (not consumed like `new_error`).
     pub fn browser_error(&self) -> Option<String> {
         #[cfg(target_arch = "wasm32")]

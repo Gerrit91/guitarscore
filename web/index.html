@@ -212,7 +212,7 @@
       <img class="logo" src="assets/logo.svg" alt="GuitarScore" width="240" height="82" />
       <div id="loading-text">Loading the editor…</div>
       <div id="loading-progress" hidden>
-        <div id="loading-bar" role="progressbar" aria-label="Sounds downloaded" aria-valuemin="0" aria-valuemax="100">
+        <div id="loading-bar" role="progressbar" aria-label="Sounds loaded" aria-valuemin="0" aria-valuemax="100">
           <div id="loading-fill"></div>
         </div>
         <div id="loading-bytes"></div>
@@ -400,25 +400,39 @@
       const bar = document.getElementById("loading-bar");
       const bytes = document.getElementById("loading-bytes");
       const megabytes = (value) => (value / (1024 * 1024)).toFixed(1);
+      // How much of the bar the download fills; decoding the sounds fills the rest.
+      const DOWNLOAD_SHARE = 0.5;
       let started = false;
       const update = () => {
         const body = document.body.dataset;
         if (started || body.guitarscoreReady !== "true") return;
         if (body.guitarscoreSound) {
           started = true;
+          // The last step's report and "loaded" may come together: the bar ends full.
+          fill.style.width = "100%";
           loading.classList.add("hidden");
           return;
         }
         progress.hidden = false;
         const [done, total] = (body.guitarscoreSoundBytes ?? "").split(" ").map(Number);
-        // A compressed SoundFont is decoded after the download (a second or two).
-        document.getElementById("loading-text").textContent =
-          total > 0 && done >= total ? "Preparing sounds…" : "Loading sounds…";
+        // One bar for both steps: the download fills the first half, then the compressed
+        // SoundFont is decoded in the audio worklet (seconds on a phone), which fills the
+        // rest; the editor opens when it is full.
+        const downloaded = total > 0 && done >= total;
+        const prepared = Math.min(1, Math.max(0, Number(body.guitarscoreSoundPrepared) || 0));
+        document.getElementById("loading-text").textContent = downloaded
+          ? "Preparing sounds…"
+          : "Loading sounds…";
         if (total > 0) {
-          const percent = Math.min(100, Math.round((done / total) * 100));
+          const fraction = downloaded
+            ? DOWNLOAD_SHARE + (1 - DOWNLOAD_SHARE) * prepared
+            : DOWNLOAD_SHARE * (done / total);
+          const percent = Math.min(100, Math.round(fraction * 100));
           fill.style.width = `${percent}%`;
           bar.setAttribute("aria-valuenow", String(percent));
-          bytes.textContent = `${megabytes(done)} of ${megabytes(total)} MB`;
+          bytes.textContent = downloaded
+            ? `${megabytes(total)} MB downloaded`
+            : `${megabytes(done)} of ${megabytes(total)} MB`;
         }
       };
       document.getElementById("loading-skip").addEventListener("click", () => {
@@ -428,7 +442,12 @@
       });
       new MutationObserver(update).observe(document.body, {
         attributes: true,
-        attributeFilter: ["data-guitarscore-ready", "data-guitarscore-sound", "data-guitarscore-sound-bytes"],
+        attributeFilter: [
+          "data-guitarscore-ready",
+          "data-guitarscore-sound",
+          "data-guitarscore-sound-bytes",
+          "data-guitarscore-sound-prepared",
+        ],
       });
 
       try {

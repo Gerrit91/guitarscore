@@ -10981,3 +10981,22 @@ keeps title, artist and notices through a GP7 save.
 - Owner: no bar in the video at all, everything from the drawer. The small video is now
   only the picture. The drawer's last row holds the Video tile (show or minimize) and a
   split tile, "Original" | "Score", choosing what is heard (one source at a time).
+- Owner: hiding the video while only its sound was heard left the song silent (a hidden
+  video is paused). Minimizing now hands over to the score and showing it again brings
+  the video's sound back; "Original" shows a minimized video. The split tile is one tile
+  wide, icons only.
+
+## 2026-12-10 — Browser loading bar: 100 % means the app opens
+
+- Owner: the bar reached 100 % quickly, then the app took a while to come up. The bar
+  only counted the SoundFont's download. Measured in a headless Chromium (2 MB/s): about
+  1.5 s of decoding the SF3 after it, then 4 s more. Natively: SF3 decode 0.9 s, the
+  engine's start 2.7 s, nearly all of it readying the recorded pluck sets.
+- One bar for everything after the editor runs: the download fills 0-50 %, the worklet's
+  preparing the rest, with real progress (`preparing` messages, in hundredths): the SF3
+  decode a quarter (`sf3::expand_with_progress`, per sample), then the pluck sets and the
+  stroke air one by one (`SynthEngine::prepare`, into their shared caches, so the engine
+  then starts in about 15 ms).
+- Recorded after: the bar keeps moving to the end and the editor opens as it fills.
+- Tests: `decoding_reports_its_progress_up_to_the_end`,
+  `preparing_reports_a_step_per_set_and_fills_the_caches`.

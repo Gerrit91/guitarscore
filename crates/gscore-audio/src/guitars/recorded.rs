@@ -52,6 +52,19 @@ pub(super) struct Recorded {
     early_len: usize,
 }
 
+/// Loads every recorded pluck set and the stroke air at `sample_rate` into their shared
+/// caches, calling `progress` (0 to 1) after each: an engine made afterwards at that rate
+/// starts at once. The browser's worklet does this while its loading screen shows.
+pub(crate) fn prepare(sample_rate: u32, mut progress: impl FnMut(f32)) {
+    let steps = PluckSet::ALL.len() + 1;
+    for (done, set) in PluckSet::ALL.into_iter().enumerate() {
+        let _ = PluckBank::shared(set, sample_rate);
+        progress((done + 1) as f32 / steps as f32);
+    }
+    let _ = StrokeAir::shared(sample_rate);
+    progress(1.0);
+}
+
 impl Recorded {
     /// The sets at `sample_rate` (made once, with the engine: this allocates).
     pub(super) fn new(sample_rate: u32) -> Self {
@@ -213,6 +226,27 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use super::*;
+
+    /// The browser's loading screen fills its bar from this: a step per set, rising to the
+    /// end, and an engine made afterwards finds every set ready.
+    #[test]
+    fn preparing_reports_a_step_per_set_and_fills_the_caches() {
+        let rate = 22_050;
+        let mut seen = Vec::new();
+        prepare(rate, |fraction| seen.push(fraction));
+        assert_eq!(seen.len(), PluckSet::ALL.len() + 1);
+        assert!(seen.windows(2).all(|pair| pair[0] < pair[1]), "{seen:?}");
+        assert_eq!(seen.last().copied(), Some(1.0));
+        let recorded = Recorded::new(rate);
+        for (set, bank) in PluckSet::ALL.iter().zip(&recorded.banks) {
+            assert!(
+                bank.as_ref()
+                    .zip(PluckBank::shared(*set, rate))
+                    .is_some_and(|(a, b)| Arc::ptr_eq(a, &b)),
+                "{set:?} was not taken from the cache"
+            );
+        }
+    }
 
     #[test]
     fn a_strummed_acoustic_note_is_lifted_most() {

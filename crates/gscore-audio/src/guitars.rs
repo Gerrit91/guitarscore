@@ -21,6 +21,8 @@ use crate::synth::BLOCK;
 
 mod recorded;
 
+pub(crate) use recorded::prepare as prepare_recorded;
+
 /// How many tracks the modelled strings play at once; further modelled tracks stay on
 /// the SoundFont.
 pub(crate) const SLOTS: usize = 16;

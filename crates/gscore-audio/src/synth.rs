@@ -94,6 +94,21 @@ impl SoundBank {
         SoundBank::read(&mut &bytes[..])
     }
 
+    /// [`SoundBank::from_bytes`], calling `progress` (0 to 1) while an SF3's samples are
+    /// decoded, the slow part of reading one; an SF2 reports nothing.
+    pub fn from_bytes_with_progress(
+        bytes: &[u8],
+        progress: impl FnMut(f32),
+    ) -> Result<Self, PlayError> {
+        if crate::sf3::is_sf3(bytes) {
+            let expanded = crate::sf3::expand_with_progress(bytes, progress).map_err(|e| {
+                PlayError::Device(format!("not a usable SoundFont (.sf3) file: {e}"))
+            })?;
+            return SoundBank::from_bytes(&expanded);
+        }
+        SoundBank::from_bytes(bytes)
+    }
+
     /// Reads a SoundFont (SF2, or SF3 with compressed samples) from `reader`.
     pub fn read(reader: &mut impl Read) -> Result<Self, PlayError> {
         let mut bytes = Vec::new();
@@ -199,6 +214,13 @@ impl SynthEngine {
             left: [0.0; BLOCK],
             right: [0.0; BLOCK],
         })
+    }
+
+    /// Readies what an engine at `sample_rate` loads with (the recorded plucks: seconds on
+    /// a phone), calling `progress` (0 to 1) as it goes, so [`SynthEngine::new`] at that
+    /// rate is quick afterwards.
+    pub fn prepare(sample_rate: u32, progress: impl FnMut(f32)) {
+        crate::guitars::prepare_recorded(sample_rate, progress);
     }
 
     /// The sample rate it renders at.

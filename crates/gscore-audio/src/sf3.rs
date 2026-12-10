@@ -47,6 +47,15 @@ pub fn is_sf3(bytes: &[u8]) -> bool {
 /// Decodes an SF3 into the SF2 it was made from (as far as lossy compression allows).
 /// Fails with a description for a damaged file; never panics on one.
 pub fn expand(bytes: &[u8]) -> Result<Vec<u8>, String> {
+    expand_with_progress(bytes, |_| {})
+}
+
+/// [`expand`], calling `progress` with how much is decoded (0 to 1) after each sample:
+/// the browser's loading screen shows it.
+pub fn expand_with_progress(
+    bytes: &[u8],
+    mut progress: impl FnMut(f32),
+) -> Result<Vec<u8>, String> {
     let font = Riff::parse(bytes)?;
     let smpl = font.sub_chunk(b"sdta", b"smpl").unwrap_or(&[]);
     let shared = font
@@ -104,6 +113,7 @@ pub fn expand(bytes: &[u8]) -> Result<Vec<u8>, String> {
         }
         // The terminal record ("EOS") is copied as it is; nothing reads its fields.
         header.write(&mut headers);
+        progress((index + 1) as f32 / count as f32);
     }
     // Version 2.1: an SF2 now.
     rebuild(&font, [2, 0, 1, 0], &samples, &headers)
@@ -460,6 +470,18 @@ mod tests {
         let at = broken.windows(4).position(|w| w == b"smpl").unwrap() + 8;
         broken[at] = 9;
         assert!(expand(&broken).is_err());
+    }
+
+    /// The browser's loading screen fills its bar from this: it only rises, and ends full.
+    #[test]
+    fn decoding_reports_its_progress_up_to_the_end() {
+        let sf3 = compressed_as(&crate::testing::sine_soundfont("Sine"), true);
+        let mut seen = Vec::new();
+        let expanded = expand_with_progress(&sf3, |fraction| seen.push(fraction)).unwrap();
+        assert_eq!(expanded, expand(&sf3).unwrap());
+        assert!(!seen.is_empty());
+        assert!(seen.windows(2).all(|pair| pair[0] <= pair[1]), "{seen:?}");
+        assert_eq!(seen.last().copied(), Some(1.0));
     }
 
     #[test]

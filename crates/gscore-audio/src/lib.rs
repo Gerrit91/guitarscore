@@ -38,7 +38,7 @@ mod clock;
 mod sf3;
 #[cfg(any(target_arch = "wasm32", test))]
 mod web_clock;
-pub use sf3::{expand as expand_sf3, is_sf3};
+pub use sf3::{expand as expand_sf3, expand_with_progress as expand_sf3_with_progress, is_sf3};
 mod sound_wire;
 mod soundfont;
 mod stem_names;

@@ -89,7 +89,7 @@ const LAYOUT: &[&[(Item, usize)]] = &[
         (Item::ScreenOn, 1),
         (Item::ByWidth, 1),
     ],
-    &[(Item::Video, 1), (Item::Hear, 2)],
+    &[(Item::Video, 1), (Item::Hear, 1)],
 ];
 
 impl GuitarScoreApp {
@@ -345,7 +345,7 @@ impl GuitarScoreApp {
                 let shown = !self.video.hidden;
                 let look = Tile::switch(ui, shown);
                 if tile_button(ui, rect, Icon::Video, "Video", &look).clicked() {
-                    self.video.hidden = shown;
+                    self.show_practice_video(!shown);
                 }
             }
             Item::Hear => {
@@ -358,7 +358,12 @@ impl GuitarScoreApp {
                     (Icon::Notes, "Score", heard.song),
                 ];
                 if let Some(at) = split_tile(ui, rect, halves) {
+                    // The original sound comes with its picture.
+                    if at == 0 {
+                        self.show_practice_video(true);
+                    }
                     self.hear_only(at == 0);
+                    self.practice.video_sound_kept = false;
                 }
             }
             Item::DarkScore => {

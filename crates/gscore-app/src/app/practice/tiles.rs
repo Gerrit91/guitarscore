@@ -80,8 +80,9 @@ pub(super) fn tile_button(
     response
 }
 
-/// A tile split in two halves side by side, each an icon over its name, filled while it
-/// is on: a choice between two things (what is heard). Returns the half tapped.
+/// A tile split in two halves side by side, each an icon (its name for screen readers),
+/// filled while it is on: a choice between two things (what is heard). Returns the half
+/// tapped.
 pub(super) fn split_tile(
     ui: &mut egui::Ui,
     rect: Rect,
@@ -129,15 +130,8 @@ pub(super) fn split_tile(
         if let Some(fill) = fill {
             ui.painter().rect_filled(half, corners, fill);
         }
-        let icon_rect = Rect::from_center_size(half.center() - vec2(0.0, 8.0), vec2(18.0, 18.0));
+        let icon_rect = Rect::from_center_size(half.center(), vec2(16.0, 16.0));
         icons::paint(ui.painter(), icon_rect, ink, icon);
-        ui.painter().text(
-            half.center() + vec2(0.0, 12.0),
-            Align2::CENTER_CENTER,
-            label,
-            FontId::proportional(11.0),
-            ink,
-        );
         if response.clicked() {
             tapped = Some(at);
         }

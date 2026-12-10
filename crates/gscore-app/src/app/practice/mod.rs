@@ -117,6 +117,9 @@ pub(super) struct PracticeState {
     /// player it is (on a phone above the bottom bar, else below the track's chip); `None`
     /// outside the practice view or without a song.
     pub(super) video_corner: Option<(egui::Pos2, egui::Align2)>,
+    /// The video was minimized while only its sound was heard, so the score took over:
+    /// showing it again brings its sound back.
+    pub(super) video_sound_kept: bool,
 }
 
 impl GuitarScoreApp {
@@ -166,6 +169,26 @@ impl GuitarScoreApp {
     fn practice_sheet_shown(&self, ctx: &egui::Context) -> bool {
         (self.sound_chain.is_some() && self.practice_sheet().is_some())
             || (self.settings_window.is_some() && self.settings_sheet(ctx).is_some())
+    }
+
+    /// Shows or minimizes the practice view's video. A minimized video is silent (the page
+    /// pauses it), so one whose sound alone was heard hands over to the score, and gets
+    /// its sound back when it is shown again.
+    pub(super) fn show_practice_video(&mut self, show: bool) {
+        if show == !self.video.hidden {
+            return;
+        }
+        self.video.hidden = !show;
+        let heard = self
+            .linked_video()
+            .map(|(_, state)| self.heard_media(&state))
+            .unwrap_or_default();
+        if !show && heard.video && !heard.song {
+            self.hear_only(false);
+            self.practice.video_sound_kept = true;
+        } else if show && std::mem::take(&mut self.practice.video_sound_kept) {
+            self.hear_only(true);
+        }
     }
 
     /// Switches between the practice view and the full interface (F2).
