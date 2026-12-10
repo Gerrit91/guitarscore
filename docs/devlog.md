@@ -11028,3 +11028,16 @@ keeps title, artist and notices through a GP7 save.
   window is that short; egui's raise of the maximum to the fitting height stays), the
   strip leaves the score 110 pt, and a height held by the window is not stored as the
   user's. Test: `the_grid_panel_fits_a_short_window_after_the_practice_view`.
+
+## 2026-12-10 — craft-libs re-check: egui 0.37 only through its fork
+
+- Answered the question around craft-libs PR #199: merged 2026-10-24, reverted the same day
+  (#251, no stated reason), replaced by #268 (2026-10-25) which did the 0.37 migration on the
+  fork. No code changed in GuitarScore.
+- Current `main` (`aa29aa3`): `craft-ui` needs `storytold/egui` `c4550042` (upstream `0.37.0`
+  plus E1-E44 in `PATCHES.md`) and a `storytold/winit` fork. A probe path-dep without the
+  `[patch]` gives 143 errors in `craft-ui-contract` against crates.io `egui 0.37.0`, all on
+  fork-only API. Version numbers match; the toolkit does not. `docs/craft-libs.md` updated.
+- Unchanged: the toolkit-free crates we adopted (`craft-settings`, `craft-keymap`, ...) still
+  build next to crates.io egui; `craft-ui`/`craft-automation` still wait on the maintainer's
+  fork decision.
