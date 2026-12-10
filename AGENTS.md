@@ -174,7 +174,7 @@ A browser (WebAssembly) build exists since 2026-11-04 (`docs/web.md`). These rul
 ### Saving
 - Primary save format: **GP7+ (`.gp`) first**. Add `.gp5`, `.gp4`, `gp3` and `.gpx` writing once round-trip tests pass for it. Re-check the crate's current status before deciding.
 - **Preserve unknown data.** Fields we do not edit (for example sound-engine data) must survive a load-save cycle unchanged where the crate allows it. Where it cannot, report exactly what would be lost.
-- **Safe save:** write to a temporary file and rename atomically; keep a `.bak` of the original the first time a file is overwritten; after writing, **re-read the saved file and compare it with the in-memory song**, and tell the user if anything differs.
+- **Safe save:** write to a temporary file and rename atomically; keep a `.bak` of a file another program wrote last (the desktop app; its own `.gp` saves carry a `Content/GuitarScore` entry and get none; decided 2026-12-10) or of the original the first time a file is overwritten (the command-line tool); after writing, **re-read the saved file and compare it with the in-memory song**, and tell the user if anything differs.
 - Saving into an older format than the one the file was opened in can lose features. Warn before doing so, and default to "Save As" for files opened from a different format.
 - No custom score format unless a concrete need appears; if it does, write a short design note first and get the maintainer's approval.
 

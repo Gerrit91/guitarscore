@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 
 use gscore_io::{FileFormat, import_guitar_pro_from_bytes};
 use gscore_model::{Song, TrackColor, TrackIndex, differences, settings_differences};
-use gscore_session::{SaveError, SaveOptions, backup_path, save};
+use gscore_session::{Backup, SaveError, SaveOptions, backup_path, save, save_with_backup};
 
 /// A fresh, empty directory for one test.
 fn temp_dir(name: &str) -> PathBuf {
@@ -145,6 +145,63 @@ fn first_overwrite_keeps_the_original_as_backup() {
     );
 
     // No temporary files are left behind.
+    assert_eq!(file_names(&dir), ["song.gp", "song.gp.bak"]);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+fn testdata_bytes(relative: &str) -> Vec<u8> {
+    std::fs::read(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../testdata")
+            .join(relative),
+    )
+    .unwrap()
+}
+
+#[test]
+fn our_saves_carry_the_mark_and_other_files_do_not() {
+    let bytes = gscore_io::export_to_bytes(&song("basic/ornaments.gp"), FileFormat::Gp).unwrap();
+    assert!(gscore_io::written_by_guitarscore(&bytes));
+    // The test files predate the mark (and some come from Guitar Pro itself).
+    assert!(!gscore_io::written_by_guitarscore(&testdata_bytes(
+        "basic/ornaments.gp"
+    )));
+    for not_ours in [&b""[..], b"PK\x03\x04 broken", b"FICHIER GUITAR PRO v5.00"] {
+        assert!(!gscore_io::written_by_guitarscore(not_ours));
+    }
+}
+
+#[test]
+fn the_app_backs_up_only_what_another_program_wrote() {
+    let dir = temp_dir("other-program");
+    let target = dir.join("song.gp");
+    let backup = backup_path(&target).unwrap();
+    let app_save = |relative: &str| {
+        save_with_backup(&song(relative), &target, gp7(), Backup::OtherProgram).unwrap()
+    };
+
+    // A new file gets no backup.
+    assert_eq!(app_save("basic/steel_guitar_dadgad.gp").backup, None);
+    // Saving over our own file makes none either.
+    assert_eq!(app_save("basic/ornaments.gp").backup, None);
+    assert_eq!(file_names(&dir), ["song.gp"]);
+
+    // Another program saved it (no mark): the next save keeps that version.
+    let foreign = testdata_bytes("basic/note_lengths.gp");
+    std::fs::write(&target, &foreign).unwrap();
+    let report = app_save("basic/ornaments.gp");
+    assert_eq!(report.backup.as_deref(), Some(backup.as_path()));
+    assert_eq!(std::fs::read(&backup).unwrap(), foreign);
+    // ... and leaves it alone while the file stays ours.
+    assert_eq!(app_save("basic/steel_guitar_dadgad.gp").backup, None);
+    assert_eq!(std::fs::read(&backup).unwrap(), foreign);
+
+    // Edited in the other program again: the backup becomes that newer version.
+    let newer = testdata_bytes("basic/staff.gp");
+    std::fs::write(&target, &newer).unwrap();
+    let report = app_save("basic/ornaments.gp");
+    assert_eq!(report.backup.as_deref(), Some(backup.as_path()));
+    assert_eq!(std::fs::read(&backup).unwrap(), newer);
     assert_eq!(file_names(&dir), ["song.gp", "song.gp.bak"]);
     std::fs::remove_dir_all(dir).unwrap();
 }

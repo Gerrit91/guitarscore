@@ -63,6 +63,15 @@ impl fmt::Display for FileFormat {
     }
 }
 
+/// Whether `bytes` are a `.gp` file GuitarScore wrote (its archive carries GuitarScore's
+/// mark). A Guitar Pro save, another format or a broken file is `false`; a panic in the
+/// reader is contained and counts as `false` too. A save uses this to back up only a file
+/// another program wrote last.
+pub fn written_by_guitarscore(bytes: &[u8]) -> bool {
+    bytes.starts_with(ZIP_MAGIC)
+        && std::panic::catch_unwind(|| gscore_gp::written_by_guitarscore(bytes)).unwrap_or(false)
+}
+
 /// Determines the format from the file's first bytes.
 pub fn detect_format(bytes: &[u8]) -> Result<FileFormat, IoError> {
     if bytes.starts_with(ZIP_MAGIC) {

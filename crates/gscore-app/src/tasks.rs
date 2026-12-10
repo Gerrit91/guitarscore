@@ -1355,7 +1355,14 @@ impl Tasks {
                 format: FileFormat::Gp,
                 allow_losses,
             };
-            let result = match gscore_session::save(&song, &path, options) {
+            // A `.bak` only of a file another program wrote last (a Guitar Pro save),
+            // never of one GuitarScore keeps: songs do not collect backups beside them.
+            let result = match gscore_session::save_with_backup(
+                &song,
+                &path,
+                options,
+                gscore_session::Backup::OtherProgram,
+            ) {
                 Ok(report) => {
                     let name = path.file_name().map_or_else(
                         || path.display().to_string(),
@@ -1364,7 +1371,7 @@ impl Tasks {
                     let mut message = format!("Saved {name}");
                     if let Some(backup) = &report.backup {
                         message.push_str(&format!(
-                            " (the original is kept as {})",
+                            " (the version written by another program is kept as {})",
                             backup.file_name().map_or_else(
                                 || backup.display().to_string(),
                                 |n| n.to_string_lossy().into_owned()
