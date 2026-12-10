@@ -216,28 +216,38 @@ impl GuitarScoreApp {
             Item::Loop => {
                 let looping = self.playback.loop_selection();
                 let look = Tile::switch(ui, looping);
-                if tile_button(ui, rect, Icon::Loop, "Loop", &look).clicked() {
+                if tile_button(ui, rect, Icon::Loop, "Loop", "Loop", &look).clicked() {
                     self.set_loop_selection(!looping);
                 }
             }
             Item::Speed => self.practice_speed(ui, rect),
             Item::Trainer => {
                 let look = Tile::switch(ui, self.playback.trainer().enabled);
-                if tile_button(ui, rect, Icon::SpeedTrainer, "Speed trainer", &look).clicked() {
+                if tile_button(
+                    ui,
+                    rect,
+                    Icon::SpeedTrainer,
+                    "Speed trainer",
+                    "Speed trainer",
+                    &look,
+                )
+                .clicked()
+                {
                     self.practice.page = Some(item);
                 }
             }
             Item::CountIn => {
                 let (on, bars) = (self.playback.count_in(), self.playback.count_in_bars());
                 let look = Tile::switch(ui, on).badge(on.then(|| bars.to_string()));
-                if tile_button(ui, rect, Icon::CountIn, "Count-in", &look).clicked() {
+                if tile_button(ui, rect, Icon::CountIn, "Count-in", "Count-in", &look).clicked() {
                     self.practice.page = Some(item);
                 }
             }
             Item::Click => {
                 let metronome = self.playback.metronome();
                 let look = Tile::switch(ui, metronome);
-                if tile_button(ui, rect, Icon::Metronome, "Metronome", &look).clicked() {
+                if tile_button(ui, rect, Icon::Metronome, "Metronome", "Metronome", &look).clicked()
+                {
                     self.set_metronome(!metronome);
                 }
             }
@@ -245,14 +255,16 @@ impl GuitarScoreApp {
             Item::Transpose => {
                 let (transposition, value) = self.practice_transposition();
                 let look = Tile::default().badge((transposition != 0).then_some(value));
-                if tile_button(ui, rect, Icon::TuningFork, "Transpose", &look).clicked() {
+                if tile_button(ui, rect, Icon::TuningFork, "Transpose", "Transpose", &look)
+                    .clicked()
+                {
                     self.practice.page = Some(item);
                 }
             }
             Item::Mixer => {
                 let open = self.practice.mixer;
                 let look = Tile::switch(ui, open);
-                if tile_button(ui, rect, Icon::Mixer, "Mixer", &look).clicked() {
+                if tile_button(ui, rect, Icon::Mixer, "Mixer", "Mixer", &look).clicked() {
                     self.practice.drawer = false;
                     self.practice.mixer = !open;
                 }
@@ -264,7 +276,7 @@ impl GuitarScoreApp {
                 let open = self.sound_chain.is_some();
                 let look = Tile::switch(ui, open);
                 let label = format!("Sound chain of {}", self.track_name(track));
-                if tile_button(ui, rect, Icon::StompBox, &label, &look).clicked() {
+                if tile_button(ui, rect, Icon::StompBox, &label, &label, &look).clicked() {
                     self.practice.drawer = false;
                     if open {
                         self.sound_chain = None;
@@ -274,21 +286,23 @@ impl GuitarScoreApp {
                 }
             }
             Item::Staves => {
-                if tile_button(ui, rect, Icon::Eye, "Staves", &Tile::default()).clicked() {
+                if tile_button(ui, rect, Icon::Eye, "Staves", "Staves", &Tile::default()).clicked()
+                {
                     self.practice.page = Some(item);
                 }
             }
             Item::Size => {
                 let zoom = self.settings.practice_zoom;
                 let look = Tile::default().badge(Some(format!("{:.0}%", zoom * 100.0)));
-                if tile_button(ui, rect, Icon::ZoomIn, "Score size", &look).clicked() {
+                if tile_button(ui, rect, Icon::ZoomIn, "Score size", "Score size", &look).clicked()
+                {
                     self.practice.page = Some(item);
                 }
             }
             Item::Tuner => {
                 let open = self.tuner.is_some();
                 let look = Tile::switch(ui, open);
-                if tile_button(ui, rect, Icon::Tuner, "Tuner", &look).clicked() {
+                if tile_button(ui, rect, Icon::Tuner, "Tuner", "Tuner", &look).clicked() {
                     self.practice.drawer = false;
                     if open {
                         self.close_tuner();
@@ -300,7 +314,19 @@ impl GuitarScoreApp {
             Item::Settings => {
                 let open = self.settings_window.is_some();
                 let look = Tile::switch(ui, open);
-                if tile_button(ui, rect, Icon::Settings, "Settings", &look).clicked() {
+                if tile_button(
+                    ui,
+                    rect,
+                    Icon::Settings,
+                    "Settings",
+                    &format!(
+                        "Settings{}",
+                        self.key_hint(gscore_edit::ActionId::OpenSettings)
+                    ),
+                    &look,
+                )
+                .clicked()
+                {
                     self.practice.drawer = false;
                     if open {
                         self.close_settings_window();
@@ -315,27 +341,61 @@ impl GuitarScoreApp {
                 } else {
                     "Save"
                 };
-                if tile_button(ui, rect, Icon::Save, label, &Tile::default()).clicked() {
+                if tile_button(
+                    ui,
+                    rect,
+                    Icon::Save,
+                    label,
+                    &format!("{label}{}", self.key_hint(gscore_edit::ActionId::Save)),
+                    &Tile::default(),
+                )
+                .clicked()
+                {
                     self.practice.drawer = false;
                     self.save_song(&ctx);
                 }
             }
             Item::Open => {
-                if tile_button(ui, rect, Icon::Open, "Open a song", &Tile::default()).clicked() {
+                if tile_button(
+                    ui,
+                    rect,
+                    Icon::Open,
+                    "Open a song",
+                    &format!(
+                        "Open a song{}",
+                        self.key_hint(gscore_edit::ActionId::OpenFile)
+                    ),
+                    &Tile::default(),
+                )
+                .clicked()
+                {
                     self.practice.drawer = false;
                     self.ask_open(&ctx);
                 }
             }
             Item::Print => {
                 let look = Tile::default();
-                if tile_button(ui, rect, Icon::Print, "Print (PDF)", &look).clicked() {
+                if tile_button(ui, rect, Icon::Print, "Print (PDF)", "Print (PDF)", &look).clicked()
+                {
                     self.practice.drawer = false;
                     self.ask_export(crate::export::ExportFormat::Pdf, &ctx);
                 }
             }
             Item::FullInterface => {
                 let look = Tile::default();
-                if tile_button(ui, rect, Icon::FullInterface, "Full interface", &look).clicked() {
+                if tile_button(
+                    ui,
+                    rect,
+                    Icon::FullInterface,
+                    "Full interface",
+                    &format!(
+                        "Full interface{}",
+                        self.key_hint(gscore_edit::ActionId::TogglePracticeView)
+                    ),
+                    &look,
+                )
+                .clicked()
+                {
                     self.practice.drawer = false;
                     self.set_practice_view(PracticeChoice::Off);
                 }
@@ -344,7 +404,7 @@ impl GuitarScoreApp {
             Item::Video => {
                 let shown = !self.video.hidden;
                 let look = Tile::switch(ui, shown);
-                if tile_button(ui, rect, Icon::Video, "Video", &look).clicked() {
+                if tile_button(ui, rect, Icon::Video, "Video", "Video", &look).clicked() {
                     self.show_practice_video(!shown);
                 }
             }
@@ -369,7 +429,7 @@ impl GuitarScoreApp {
             Item::DarkScore => {
                 let dark = self.view.theme.is_dark(self.system_dark());
                 let look = Tile::switch(ui, dark);
-                if tile_button(ui, rect, Icon::Moon, "Dark score", &look).clicked() {
+                if tile_button(ui, rect, Icon::Moon, "Dark score", "Dark score", &look).clicked() {
                     self.view.theme = if dark {
                         crate::state::ThemeChoice::Light
                     } else {
@@ -382,6 +442,7 @@ impl GuitarScoreApp {
                     ui,
                     rect,
                     Icon::FitWidth,
+                    "Choose by screen width",
                     "Choose by screen width",
                     &Tile::default(),
                 )
@@ -553,7 +614,16 @@ impl GuitarScoreApp {
         {
             let on = self.settings.keep_screen_on;
             let look = Tile::switch(ui, on);
-            if tile_button(ui, rect, Icon::ScreenOn, "Keep the screen on", &look).clicked() {
+            if tile_button(
+                ui,
+                rect,
+                Icon::ScreenOn,
+                "Keep the screen on",
+                "Keep the screen on",
+                &look,
+            )
+            .clicked()
+            {
                 self.settings.keep_screen_on = !on;
             }
         }
@@ -579,23 +649,37 @@ impl GuitarScoreApp {
                 on: muted.then_some((tokens.mute, egui::Color32::WHITE)),
                 badge: None,
             };
-            tile_button(ui, rect, Icon::Mute, &format!("Mute {name}"), &look)
-                .clicked()
-                .then_some(gscore_edit::Command::SetTrackMute {
-                    track,
-                    mute: !muted,
-                })
+            tile_button(
+                ui,
+                rect,
+                Icon::Mute,
+                &format!("Mute {name}"),
+                &format!("Mute {name}"),
+                &look,
+            )
+            .clicked()
+            .then_some(gscore_edit::Command::SetTrackMute {
+                track,
+                mute: !muted,
+            })
         } else {
             let look = Tile {
                 on: soloed.then_some((tokens.solo, egui::Color32::from_rgb(0x23, 0x1A, 0x05))),
                 badge: None,
             };
-            tile_button(ui, rect, Icon::Solo, &format!("Solo {name}"), &look)
-                .clicked()
-                .then_some(gscore_edit::Command::SetTrackSolo {
-                    track,
-                    solo: !soloed,
-                })
+            tile_button(
+                ui,
+                rect,
+                Icon::Solo,
+                &format!("Solo {name}"),
+                &format!("Solo {name}"),
+                &look,
+            )
+            .clicked()
+            .then_some(gscore_edit::Command::SetTrackSolo {
+                track,
+                solo: !soloed,
+            })
         };
         if let Some(command) = command {
             self.apply_command(command, false);

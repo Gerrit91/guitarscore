@@ -417,3 +417,29 @@ fn a_message_does_not_pop_up_over_the_practice_view() {
     harness.run_steps(4);
     assert!(harness.query_by_label_contains(text).is_some());
 }
+
+#[test]
+fn the_practice_buttons_name_themselves_on_hover() {
+    let mut harness = practice(egui::vec2(1180.0, 820.0));
+    // The player's buttons give their keys from the keymap; a tile its name.
+    for (button, tip) in [
+        ("Next bar", "Next bar ("),
+        ("Play", "Play ("),
+        ("Metronome", "Metronome"),
+    ] {
+        let at = harness.get_by_label(button).rect().center();
+        harness.hover_at(at);
+        harness.run_steps(4);
+        let shown = harness
+            .query_all_by(|node| {
+                node.role() == Role::Label
+                    && [node.label(), node.value()]
+                        .into_iter()
+                        .flatten()
+                        .any(|text| text.starts_with(tip))
+            })
+            .next()
+            .is_some();
+        assert!(shown, "no tooltip starting {tip:?} over {button}");
+    }
+}
