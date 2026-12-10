@@ -294,6 +294,11 @@ impl GuitarScoreApp {
     /// a footer to clear them. A click outside it (but not on the bell) or Escape closes
     /// it; what it showed then counts as read.
     pub(super) fn message_list(&mut self, ctx: &egui::Context) {
+        // Never over the practice view (a message said this frame opened it): the message
+        // waits for the full interface.
+        if self.practice.shown {
+            self.inbox.open = false;
+        }
         if !self.inbox.open {
             return;
         }

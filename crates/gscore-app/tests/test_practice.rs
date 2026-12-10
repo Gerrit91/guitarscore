@@ -399,3 +399,21 @@ fn on_a_phone_the_mixers_sends_are_behind_a_button() {
     assert!(wide.query_by_label("Reverb Rhythm Guitar").is_some());
     assert!(wide.query_by_label("Sends Rhythm Guitar").is_none());
 }
+
+/// Nothing pops up over the practice view when something goes wrong: the message waits,
+/// unread, for the full interface's notifications.
+#[test]
+fn a_message_does_not_pop_up_over_the_practice_view() {
+    let mut harness = practice(egui::vec2(390.0, 760.0));
+    let text = "The shared link could not be opened: test";
+    harness.state_mut().set_notice(text);
+    harness.run_steps(4);
+    assert!(harness.query_by_label_contains(text).is_none());
+    assert!(harness.query_by_label("Close Notifications").is_none());
+
+    harness.state_mut().set_practice_view(PracticeChoice::Off);
+    harness.run_steps(4);
+    harness.get_by_label_contains("Notifications").click();
+    harness.run_steps(4);
+    assert!(harness.query_by_label_contains(text).is_some());
+}

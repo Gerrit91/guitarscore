@@ -115,6 +115,36 @@ impl GuitarScoreApp {
         }
     }
 
+    /// Opens the song of a share link in the page's address (`#s=`), as a new unsaved tab,
+    /// and takes the link out of the address. Cheap when there is none: called every
+    /// frame, so a link pasted into this tab's address (which does not reload the page)
+    /// opens too.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn take_share_link(&mut self, ctx: &egui::Context) {
+        let Some(payload) = crate::share_link::fragment() else {
+            return;
+        };
+        match gscore_io::import_shared_bytes(&payload) {
+            Ok(imported) => {
+                let title = imported.song.title().trim();
+                let name = if title.is_empty() {
+                    "Shared song.gp".to_owned()
+                } else {
+                    let safe: String = title
+                        .chars()
+                        .map(|character| match character {
+                            '/' | '\\' | ':' => '-',
+                            other => other,
+                        })
+                        .collect();
+                    format!("{safe}.gp")
+                };
+                self.open_shared(PathBuf::from(name), imported, ctx);
+            }
+            Err(error) => self.set_notice(format!("The shared link could not be opened: {error}")),
+        }
+    }
+
     /// Opens a song read from a share link, as a new unsaved tab.
     pub(crate) fn open_shared(
         &mut self,

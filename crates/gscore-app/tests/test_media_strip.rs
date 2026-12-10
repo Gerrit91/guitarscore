@@ -3206,3 +3206,36 @@ fn the_practice_view_shows_a_small_video_driven_from_the_drawer() {
     assert_eq!(heard(&harness), (false, true));
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// On a wider screen the practice view's video sits in the bottom right corner too (above
+/// the floating drawer), and its grip moves it.
+#[test]
+fn the_practice_video_sits_bottom_right_and_its_grip_moves_it() {
+    let (mut harness, dir) = linked(false);
+    let fake = FakeVideo::new(5_000_000);
+    let state = fake.state.clone();
+    harness.state_mut().set_video_player(Some(Box::new(fake)));
+    link_video(&mut harness);
+    let screen = egui::vec2(1024.0, 768.0);
+    harness.set_size(screen);
+    harness
+        .state_mut()
+        .set_practice_view(gscore_app::PracticeChoice::On);
+    harness.run_steps(6);
+    let picture = state.lock().unwrap().picture.expect("the video is shown");
+    assert!(
+        picture.center().x > screen.x / 2.0 && picture.center().y > screen.y / 2.0,
+        "not in the bottom right corner: {picture:?}"
+    );
+
+    let grip = harness.get_by_label("Move the video").rect().center();
+    drag(&mut harness, grip, grip - egui::vec2(500.0, 300.0));
+    harness.run_steps(4);
+    let moved = state.lock().unwrap().picture.expect("the video is shown");
+    assert!(
+        (picture.center() - moved.center() - egui::vec2(500.0, 300.0)).length() < 2.0,
+        "{picture:?} -> {moved:?}"
+    );
+    assert!(state.lock().unwrap().shown);
+    let _ = std::fs::remove_dir_all(dir);
+}

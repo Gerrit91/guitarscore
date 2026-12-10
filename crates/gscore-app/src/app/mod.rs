@@ -1473,6 +1473,8 @@ impl GuitarScoreApp {
         self.poll_control(&ctx);
         #[cfg(target_arch = "wasm32")]
         self.mark_browser_sound(&ctx);
+        #[cfg(target_arch = "wasm32")]
+        self.take_share_link(&ctx);
         // The page asks before it is left while a song has unsaved edits: its stored
         // copies are as of the last pause in editing, not the last keystroke.
         #[cfg(target_arch = "wasm32")]
@@ -1592,6 +1594,11 @@ impl GuitarScoreApp {
         self.apply_title(&ctx);
 
         self.practice.shown = self.practice_view_shown(&ctx);
+        // The practice view has no notifications: a phone has no room for the list, so a
+        // message waits (unread, on the bell) for the full interface.
+        if self.practice.shown {
+            self.inbox.open = false;
+        }
         // The grid's video pane sets this again in `full_ui`; the practice view has none.
         self.video.dock_picture = None;
         self.video.dock_clip = None;

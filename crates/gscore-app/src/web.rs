@@ -86,6 +86,20 @@ fn show_crash_screen(message: &str) {
     }
 }
 
+/// Wakes the app when the page's fragment changes: a share link pasted into the address of
+/// this tab only changes the fragment, which does not reload the page, so the running app
+/// opens it (`GuitarScoreApp::take_share_link`) on the frame this asks for.
+fn watch_share_links(ctx: &egui::Context) {
+    let Some(window) = web_sys::window() else {
+        return;
+    };
+    let ctx = ctx.clone();
+    let wake = Closure::<dyn FnMut()>::new(move || ctx.request_repaint());
+    let _ = window.add_event_listener_with_callback("hashchange", wake.as_ref().unchecked_ref());
+    // The page lives as long as the app: the listener is never removed.
+    wake.forget();
+}
+
 /// Starts the app in the page's `#guitarscore` canvas. The returned promise rejects if the
 /// canvas or the graphics context is missing.
 #[wasm_bindgen(start)]
@@ -131,30 +145,10 @@ pub async fn start() -> Result<(), JsValue> {
         if let Some(problem) = problem {
             app.set_notice(problem);
         }
-        // A share link in the page's `#s=` fragment opens as a new unsaved tab.
-        if let Some(payload) = crate::share_link::fragment() {
-            match gscore_io::import_shared_bytes(&payload) {
-                Ok(imported) => {
-                    let title = imported.song.title().trim();
-                    let name = if title.is_empty() {
-                        "Shared song.gp".to_owned()
-                    } else {
-                        let safe: String = title
-                            .chars()
-                            .map(|character| match character {
-                                '/' | '\\' | ':' => '-',
-                                other => other,
-                            })
-                            .collect();
-                        format!("{safe}.gp")
-                    };
-                    app.open_shared(std::path::PathBuf::from(name), imported, &cc.egui_ctx);
-                }
-                Err(error) => {
-                    app.set_notice(format!("The shared link could not be opened: {error}"))
-                }
-            }
-        }
+        // A share link in the page's `#s=` fragment opens as a new unsaved tab; one
+        // pasted into this tab's address later is opened by the running app.
+        app.take_share_link(&cc.egui_ctx);
+        watch_share_links(&cc.egui_ctx);
         // Start downloading the bundled SoundFont now, not on the first Play: it is about
         // several MB. The AudioContext starts suspended (no user gesture yet); Play resumes it.
         app.playback_mut().preload_synth();

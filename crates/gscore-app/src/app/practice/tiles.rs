@@ -90,12 +90,17 @@ pub(super) fn split_tile(
 ) -> Option<usize> {
     let tokens = style::tokens(ui);
     ui.painter().rect_filled(rect, 10.0, tokens.control);
+    // The seam on whole pixels, one pixel wide: each half's fill stops short of it, so
+    // the line stays straight and as thin whichever half is filled.
+    let pixel = 1.0 / ui.ctx().pixels_per_point();
+    let seam = (rect.center().x / pixel).round() * pixel;
     let mut tapped = None;
     for (at, (icon, label, on)) in halves.into_iter().enumerate() {
-        let half = Rect::from_min_size(
-            Pos2::new(rect.left() + at as f32 * rect.width() / 2.0, rect.top()),
-            vec2(rect.width() / 2.0, rect.height()),
-        );
+        let half = if at == 0 {
+            Rect::from_min_max(rect.min, Pos2::new(seam, rect.max.y))
+        } else {
+            Rect::from_min_max(Pos2::new(seam + pixel, rect.min.y), rect.max)
+        };
         let response = ui.interact(
             half,
             ui.scope_id().with(("practice_split", label)),
@@ -136,14 +141,13 @@ pub(super) fn split_tile(
             tapped = Some(at);
         }
     }
-    // The seam between the halves.
-    let x = rect.center().x;
-    ui.painter().line_segment(
-        [
-            Pos2::new(x, rect.top() + 8.0),
-            Pos2::new(x, rect.bottom() - 8.0),
-        ],
-        Stroke::new(1.0, tokens.line),
+    ui.painter().rect_filled(
+        Rect::from_min_max(
+            Pos2::new(seam, rect.top() + 8.0),
+            Pos2::new(seam + pixel, rect.bottom() - 8.0),
+        ),
+        0.0,
+        tokens.line,
     );
     tapped
 }

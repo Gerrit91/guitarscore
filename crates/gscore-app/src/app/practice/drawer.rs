@@ -63,6 +63,7 @@ pub(super) enum Item {
 /// tiles it shows, and centred.
 const LAYOUT: &[&[(Item, usize)]] = &[
     &[(Item::Loop, 1), (Item::Speed, 3), (Item::Trainer, 1)],
+    &[(Item::Video, 1), (Item::Hear, 1)],
     &[
         (Item::CountIn, 1),
         (Item::Click, 1),
@@ -89,7 +90,6 @@ const LAYOUT: &[&[(Item, usize)]] = &[
         (Item::ScreenOn, 1),
         (Item::ByWidth, 1),
     ],
-    &[(Item::Video, 1), (Item::Hear, 1)],
 ];
 
 impl GuitarScoreApp {

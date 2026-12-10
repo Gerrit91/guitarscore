@@ -120,6 +120,9 @@ pub(super) struct PracticeState {
     /// The video was minimized while only its sound was heard, so the score took over:
     /// showing it again brings its sound back.
     pub(super) video_sound_kept: bool,
+    /// Where the video was dragged to (its top left corner); `None` keeps it in its
+    /// corner.
+    pub(super) video_pos: Option<egui::Pos2>,
 }
 
 impl GuitarScoreApp {
@@ -277,22 +280,24 @@ impl GuitarScoreApp {
             bottom = self.practice_mixer(ui, bottom);
         }
         let mut hidden = 0.0;
+        // Where the video's corner sits: above the bottom bar on a phone, above the
+        // floating drawer's card on a wider screen.
+        let mut video_bottom = bottom;
         if has_song && floating {
             let card = self.practice_drawer_floating(&ctx, bottom);
             hidden = cover.bottom() - card.top();
+            video_bottom = card.top();
         }
         cover.max.y = cover.max.y.max(cover.min.y);
         self.practice.cover = has_song.then_some((cover, hidden));
-        // The video keeps clear of the bottom bar on a phone, and of the floating drawer
-        // (bottom right) on a wider screen, where it sits under the track's chip.
+        // The video sits in the bottom right corner, clear of the bottom bar (a phone) or
+        // of the floating drawer (a wider screen), until it is dragged elsewhere.
         let right = ctx.content_rect().right() - 12.0;
         self.practice.video_corner = has_song.then(|| {
-            if floating {
-                let below_chip = top + 12.0 + controls::CHIP.y + 8.0 + 10.0;
-                (egui::pos2(right, below_chip), egui::Align2::RIGHT_TOP)
-            } else {
-                (egui::pos2(right, bottom - 12.0), egui::Align2::RIGHT_BOTTOM)
-            }
+            (
+                egui::pos2(right, video_bottom - 12.0),
+                egui::Align2::RIGHT_BOTTOM,
+            )
         });
         // The chip would cover a sheet's close button: it waits while one is shown.
         if has_song && !self.practice_sheet_shown(&ctx) {

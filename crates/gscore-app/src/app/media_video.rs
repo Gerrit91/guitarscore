@@ -28,6 +28,8 @@ const MIN_SIZE: Vec2 = vec2(240.0, 135.0);
 /// The practice view's small video: half the screen's width, within these (YouTube's
 /// player wants 200 points at the least).
 const MINI_WIDTH: (f32, f32) = (200.0, 320.0);
+/// The grip above the practice view's video, that moves it.
+const MINI_GRIP: f32 = 16.0;
 /// A floating window's frame, top and bottom together (its border is 1 px a side).
 const FRAME_HEIGHT: f32 = 2.0;
 /// One frame at 30 fps, for the video's frame stepping.
@@ -939,9 +941,11 @@ impl GuitarScoreApp {
             && self.video.dock_clip.is_none_or(inside)
     }
 
-    /// The practice view's small video: only the picture, in a corner of the score
-    /// (`corner`, the side `pivot` of it). The drawer shows and minimizes it and chooses
-    /// what is heard; the player plays the song and the video follows.
+    /// The practice view's small video: the picture, in a corner of the score (`corner`,
+    /// the side `pivot` of it) or where it was dragged by the slim grip above it (the
+    /// picture itself is the player's: a touch there goes to YouTube). The drawer shows
+    /// and minimizes it and chooses what is heard; the player plays the song and the
+    /// video follows.
     fn video_mini(&mut self, ctx: &egui::Context, (corner, pivot): (Pos2, Align2)) -> Option<Rect> {
         let screen = ctx.content_rect();
         let width = (screen.width() * 0.5)
@@ -955,9 +959,14 @@ impl GuitarScoreApp {
             (!status.error.is_empty()).then_some(status.error)
         });
         let mut picture = None;
+        let mut dragged = None;
+        let (place, pivot) = match self.practice.video_pos {
+            Some(pos) => (pos, Align2::LEFT_TOP),
+            None => (corner, pivot),
+        };
         let shown = egui::Area::new(egui::Id::unique("practice_video"))
             .pivot(pivot)
-            .fixed_pos(corner)
+            .fixed_pos(place)
             .constrain(true)
             .show(ctx, |ui| {
                 egui::Frame::new()
@@ -966,6 +975,25 @@ impl GuitarScoreApp {
                     .corner_radius(8.0)
                     .inner_margin(Margin::same(3))
                     .show(ui, |ui| {
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        let (grip, grip_response) = ui.allocate_exact_size(
+                            vec2(picture_size.x, MINI_GRIP),
+                            egui::Sense::drag(),
+                        );
+                        grip_response.widget_info(|| {
+                            egui::WidgetInfo::labeled(egui::Role::Button, true, "Move the video")
+                        });
+                        if grip_response.hovered() || grip_response.dragged() {
+                            ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+                        }
+                        ui.painter().rect_filled(
+                            Rect::from_center_size(grip.center(), vec2(28.0, 4.0)),
+                            2.0,
+                            tokens.line,
+                        );
+                        if grip_response.dragged() {
+                            dragged = Some(grip_response.drag_delta());
+                        }
                         let (rect, _) = ui.allocate_exact_size(picture_size, egui::Sense::hover());
                         ui.painter().rect_filled(rect, 5.0, Color32::BLACK);
                         if let Some(error) = &video_error {
@@ -982,6 +1010,13 @@ impl GuitarScoreApp {
             });
         self.video.layer = Some(shown.response.layer_id);
         self.video.window = Some(shown.response.rect);
+        if let Some(delta) = dragged {
+            // Kept where it is shown (the area keeps it on screen), moved by the drag.
+            self.practice.video_pos = Some(shown.response.rect.min + delta);
+            ctx.request_repaint();
+        } else if self.practice.video_pos.is_some() {
+            self.practice.video_pos = Some(shown.response.rect.min);
+        }
         picture
     }
 

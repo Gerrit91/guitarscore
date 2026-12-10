@@ -11004,3 +11004,20 @@ keeps title, artist and notices through a GP7 save.
   its progress ("Unpacking the sounds…", "Loading recorded plucks: steel-string guitar,
   fingers (4 of 7)…", "Loading strum noises…"), and the page shows it in place of
   "Preparing sounds…" (`data-guitarscore-sound-step`), centred, two lines high.
+
+## 2026-12-10 — Practice view polish; share links pasted into an open tab
+
+- Drawer: the Video and Original | Score tiles moved up, under the speed row. The split
+  tile's seam is drawn on whole pixels with each half's fill stopping short of it (it
+  looked crooked where the filled half ran into a line at a fractional position).
+- The practice view never shows the notifications list: on a phone it covered the screen
+  when something failed. A message waits, unread on the bell, for the full interface.
+- The video sits in the bottom right corner on every width (above the floating drawer from
+  a tablet's width on; it was under the track chip there) and moves by a slim grip above
+  it (the picture itself belongs to YouTube's player, which takes its touches).
+- A share link pasted into the address of an open tab only changes the fragment, so the
+  page did not reload and nothing opened. The running app now looks for a `#s=` link each
+  frame (`take_share_link`, also used at start) and a `hashchange` listener wakes it: the
+  song opens as a new tab without reloading (the sounds stay loaded).
+- Tests: `a_message_does_not_pop_up_over_the_practice_view`,
+  `the_practice_video_sits_bottom_right_and_its_grip_moves_it`.
