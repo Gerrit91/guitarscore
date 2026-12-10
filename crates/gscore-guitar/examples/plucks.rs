@@ -65,6 +65,17 @@ const LOOP_KEEP: f32 = 0.075;
 const DIRECT_KEEP: f32 = 0.06;
 /// What a palm-mute take keeps of its real attack after the pre-roll (seconds).
 const PALM_DIRECT_KEEP: f32 = 0.2;
+/// A palm mute's loop part is the recording's below this (Hz, fading out by twice it): its
+/// highs are all its direct part's. Divided by a muted string's response up to the
+/// ringing sets' [`LOOP_TOP`], a take played at a fret it was not recorded on rang a
+/// whistle at 1-3 kHz, up to 29 dB over its neighbours (2026-12-10, the low E at fret 2
+/// heard as "eek" on every chug): its loop part was cut for its own string's overtones.
+/// Its highs are gone by the end of the direct part anyway. On the high strings it reaches
+/// [`PALM_LOOP_FUNDAMENTALS`] times the note, so the loop part holds the note's
+/// fundamental (cut below it, the open high E's attack read 22 cents flat).
+const PALM_LOOP_TOP: f32 = 500.0;
+/// The palm loop top's least height in fundamentals of the take.
+const PALM_LOOP_FUNDAMENTALS: f32 = 2.0;
 /// How long a palm mute's attack is that its pitch is read on (seconds).
 const PALM_ATTACK: f32 = 0.12;
 /// The regularisation of the division (a share of the response's peak power).
@@ -654,7 +665,14 @@ fn main() {
                 open,
                 f,
                 segment,
-                (loop_top(set), local_hold(set)),
+                (
+                    if palm {
+                        PALM_LOOP_TOP.max(PALM_LOOP_FUNDAMENTALS * f)
+                    } else {
+                        loop_top(set)
+                    },
+                    local_hold(set),
+                ),
                 palm,
             );
             let measured = f;
