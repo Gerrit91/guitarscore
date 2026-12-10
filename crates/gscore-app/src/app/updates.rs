@@ -846,7 +846,8 @@ mod tests {
             .build_eframe(|cc| {
                 let mut app = GuitarScoreApp::new(&cc.egui_ctx, None);
                 let mut found = release("v0.3.0");
-                found.notes = "## What's new\n- Saves keep `.bak` files\n\n**Full \
+                found.notes = "## What's new\n- Saves keep `.bak` files\n- Fix by someone in \
+                               https://github.com/x/y/pull/58\n\n**Full \
                                Changelog**: [v0.2.0...v0.3.0](https://github.com/x/y/compare)"
                     .to_owned();
                 app.updates.found = Some(found);
@@ -858,6 +859,11 @@ mod tests {
         harness.get_by_label(".bak");
         harness.get_by_label("Full Changelog");
         harness.get_by_role_and_label(egui::accesskit::Role::Link, "v0.2.0...v0.3.0");
+        // A bare address, as GitHub's generated notes name a pull request, is a link too.
+        harness.get_by_role_and_label(
+            egui::accesskit::Role::Link,
+            "https://github.com/x/y/pull/58",
+        );
         assert!(harness.query_by_label_contains("**").is_none());
         assert!(harness.query_by_label_contains("](").is_none());
     }
