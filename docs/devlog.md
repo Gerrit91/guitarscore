@@ -10757,3 +10757,52 @@ Found with the Guitar Pro check's new sound check: `ours/27` and `ours/29` were 
   off there; `clipboard_keys` makes Ctrl+C/X/V events itself (text from `arboard`, already
   in the tree) and keeps the Insert/Delete clipboard keys only while a text field has the
   keyboard. Unit-tested on Linux; to be confirmed on Windows.
+
+## 2026-12-09 — Self-update: download, verify, stage, swap, probation
+
+- Approved change of the 2026-11-13 "never downloads or replaces itself" decision for all
+  four layouts in `docs/plan-self-update.md`: Linux AppImage, Linux extracted folder,
+  Windows zip folder and macOS bundle. Package-managed (deb/Snap/Flatpak), read-only and
+  unknown copies still point at the release page; a source build never updates.
+- New crate `gscore-update` (L3, native): layout detection over a small `Probe` trait,
+  asset choice, `SHA256SUMS`, a chunked HTTPS download with a hard cap and Cancel, ZIP
+  through `craft-zip`, `.tar.gz` through `craft-tar` + `flate2` (both bounded), unsafe-name
+  and link refusal, a same-filesystem staging folder, a `gscore-cli --version` preflight
+  with a temporary config folder and a 20 s timeout, a JSON journal written atomically, a
+  swap with `.old` files (main binary last), rollback on failure, and one probation start
+  (`boots` counter): a new build that crashes before confirming is restored by the next
+  start. On Windows the helper is `gscore-cli update --apply --wait-stdin`, copied out of
+  the install first, so the running images are free; the app holds the pipe and exits.
+- App: the update window now offers **Never install**, **Skip this version**, **Open
+  release page** and, for a copy the app may replace, **Download and replace**; progress
+  and the ready-to-restart window show the archive, its size and the SHA-256. The install
+  is applied only when the user chooses **Restart now**, after the existing unsaved-change
+  questions; a cancelled close forgets it. Settings › Editor gained "Offer to download and
+  replace an update" (default on). Startup checks an interrupted journal before the window
+  opens, and the first healthy start confirms after 5 s.
+- Release workflow: the Linux stage is now uploaded as `.zip` beside `.tar.gz` and the
+  AppImage, so the updater's bounded ZIP reader covers every directory install.
+- Tests: `gscore-update` 39 (detection table, checksums, archive attacks with hand-built
+  ZIPs, tar, swap/rollback/probation, a fake release server running the whole
+  download→verify→stage→preflight→apply→confirm path, and a wrong checksum leaving the
+  install untouched); app update parser/UI tests; the `update_available` snapshot was
+  regenerated and looked at (the three answers for a source build). `cargo xtask layers`
+  passes, including the wasm checks.
+- Open: the Windows and macOS paths are compiled but not tried on those machines (manual
+  checks listed in the note); signing/notarization (M20) still missing, so Gatekeeper and
+  SmartScreen warnings remain; no delta updates or package-manager integration.
+
+Review fixes (same day):
+- A start that meets a staged or half-finished swap now acts on the phase before the
+  version: the old build (the one that starts when the swap stopped before the main
+  binary) restores the `.old` files instead of deleting them, and removes the staging
+  folder of an update the user never restarted into. Test:
+  `a_swap_cut_off_before_the_main_binary_is_undone_by_the_old_build`.
+- The offer tests writing (`confirm_writable`: an empty folder created and removed beside
+  the install, and in an extracted install folder). Write bits called a root-owned `/opt`
+  folder and Program Files writable, so the refusal came only after the download.
+- The download has no total time limit any more (a slow line could not fetch the archive
+  in 300 s): 30 s to connect, 60 s for the answer, 60 s per read.
+- A normal quit during the probation start confirms the new build (a quit within 5 s used
+  to roll it back), and progress no longer blocks the download when the window does not
+  repaint.

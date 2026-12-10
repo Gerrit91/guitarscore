@@ -125,6 +125,7 @@ guitarscore/
     gscore-automation/        # L2: the local control channel (native only, M26): JSON-lines protocol, token, loopback server and client, PNG/WAV helpers (docs/automation.md).
     gscore-edit/              # L3: cursor, selection, clipboard, commands, undo/redo, keymap
     gscore-audio/             # L3: output backends (midir, cpal, rustysynth) implementing Player; the tuner
+    gscore-update/            # L3: self-update (native): detection, bounded download, archive safety, journalled swap
     gscore-session/           # L4: open, safe save and export, recovery journal, autosave, settings files
     gscore-worklet/           # L4: the browser's AudioWorklet synthesizer (wasm only)
     gscore-cli/               # L5: headless tool (info, dump, render, midi, play, convert, edit, bench, ...)
@@ -554,8 +555,12 @@ commands. Details of every step are in `docs/devlog.md`; known shortfalls in
 - **M20 (release):** signing and notarizing (Windows, macOS), the macOS file-dialog fix
   (`docs/gaps.md`), the name check (section 11), a user guide, a public test-file set,
   the real app icon (placeholder for now). *Done 2026-11-13:* SHA256SUMS with every
-  release, an update check (asked at the first start, daily after a yes, Help › Check for
-  updates; it links to the release page, nothing is downloaded or replaced).
+  release and an update check (asked at the first start, daily after a yes, Help › Check
+  for updates). *Changed 2026-12-09* (maintainer): the check now offers "Download and
+  replace" for an AppImage, an extracted folder or a macOS bundle the user owns; it
+  downloads nothing before the click, verifies SHA-256, stages beside the install, swaps
+  through a journal with `.old` files and one probation start, and refuses package-managed,
+  read-only and unknown copies. Signing/notarization is still open.
 - **M21 backlog** (maintainer, 2026-11-05): native printing, a bracket or brace, rotated names
   on later pages, the bars-per-line limit and the Settings preview for several tracks,
   remembering the shown tracks, moving multitrack breaks when bars are inserted or
@@ -595,4 +600,8 @@ Decided:
   within 2 s, in release builds; `cargo xtask bench` checks them (M10, 2026-11-02).
 - PDF writing with `pdf-writer` + `subsetter` (MIT/Apache-2.0, pure Rust); printing
   happens from a PDF viewer, native printing later (2026-11-03).
+- Self-update dependencies (2026-12-09, maintainer): `sha2` (MIT/Apache-2.0) for the
+  release checksum, `craft-tar` (craft-libs, MIT/Apache-2.0) for `.tar.gz` members, and
+  `flate2` (MIT/Apache-2.0, already in the tree through `craft-zip`) for gzip. ZIP uses
+  the already-pinned `craft-zip`; HTTP uses the `ureq` the update check already had.
 - A browser build exists (2026-11-04); the portability rules in section 5 keep it working.

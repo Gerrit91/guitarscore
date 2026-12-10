@@ -1,9 +1,13 @@
 # Updates that replace themselves: design note (workstream C)
 
-Status: design note, 2026-12-07. Not implemented, and not approved. It changes a project
-decision recorded in `crates/gscore-app/src/update.rs` — "The app only tells the user and
-links to the release page; it never downloads or replaces itself" (2026-11-13) — so the
-maintainer must approve it, and the layouts it covers, before any code is written.
+Status: implemented 2026-12-09 (branch `self-update`) after the maintainer approved
+changing the 2026-11-13 decision for all four layouts: Linux AppImage, Linux extracted
+folder, Windows zip folder and macOS bundle. Decisions taken then: the Linux release also
+ships a `.zip` (the updater reads ZIP with the bounded `craft-zip`); a `.tar.gz` is read
+through `craft-tar` plus `flate2` when no zip is offered; the staged `gscore-cli --version`
+preflight runs; Windows reuses `gscore-cli update --apply` as the helper, signalled by
+closing the helper's stdin (not a pid); macOS refuses a bundle it cannot write. Manual
+checks on real Windows and macOS machines, and signing/notarization (M20), are still open.
 
 Workstream C of `docs/some-more-tasks.md`: downloading, unpacking and moving things by hand
 every release is cumbersome. This note is the platform-by-platform design; it is not an
@@ -99,7 +103,8 @@ file associations and a macOS Dock pin all name a path.
    any step fails, undo from `.old` and report. If the process dies mid-swap, the next
    start reads the journal and finishes or undoes it before doing anything else.
 9. **First start is a probation.** The new build marks the journal `healthy` after its
-   window has drawn (and it has stayed up for a short, fixed time), then deletes the
+   window has drawn (and it has stayed up for a short, fixed time, or was quit normally
+   before that), then deletes the
    `.old` files and the journal. A start that finds an unconfirmed journal restores the old
    build and says so; the user may try again. A crash loop therefore ends in the old
    version, not in a dead install. (A build that crashes before it can restore leaves the
@@ -138,8 +143,9 @@ file associations and a macOS Dock pin all name a path.
   executable under `/usr` listed in `/var/lib/dpkg/info/*.list`. Never write into `/usr`.
   When detection is uncertain, the cautious answer is the release page, not a write into a
   system folder.
-- **Read-only install.** Shown before the download starts, from a permission check on the
-  install folder (and re-checked at the swap). The window explains how to update by hand
+- **Read-only install.** Shown before the download starts, from a write test when the
+  update is offered (an empty folder created and removed in the folder beside the install,
+  and in the install folder of an extracted copy; re-checked by the swap itself). The window explains how to update by hand
   and links the release page.
 
 ### Windows
@@ -214,7 +220,9 @@ be unit-tested without a real install:
 | Unknown | none of the above | release page |
 
 Rules: resolve symlinks before deciding (`/usr/bin/guitarscore` may point into `/opt`); do
-not create a probe file in a possibly read-only folder; do not spawn `dpkg`, `flatpak` or
+not write anything at startup: the write test (decided 2026-12-09: permission bits
+ignore the owner, Windows ACLs and read-only mounts, and std cannot ask `access`) runs
+only when an update is offered, and leaves nothing behind; do not spawn `dpkg`, `flatpak` or
 `snap` on startup (a file check is enough); detection must not block the UI thread.
 
 ## Opt-out and settings

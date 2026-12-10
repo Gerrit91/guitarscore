@@ -1,0 +1,35 @@
+[package]
+name = "gscore-update"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Self-updating for GuitarScore: install-layout detection, bounded downloads, archive safety, and a journalled swap with rollback"
+publish = false
+
+[dependencies]
+gscore-version = { path = "../gscore-version" }
+# ZIP archives from untrusted files, within caller limits (the same reader GP7 files use).
+craft-zip = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a" }
+# TAR member walking for hostile input; nothing is extracted by the walker itself.
+craft-tar = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a" }
+# Crash-safe journal writes (M26).
+craft-atomic = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a" }
+# Gzip for the Linux .tar.gz asset; flate2 is already in the tree through craft-zip.
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+# SHA-256 for the release checksum (the same version xtask uses).
+sha2 = "0.10"
+# The update download (the same ureq the app's update check already uses).
+ureq = { version = "3.5", default-features = false, features = ["rustls"] }
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.149"
+thiserror = "2.0.18"
+
+[dev-dependencies]
+# CRC-32 for the deliberately malformed ZIP archives in the tests (the version the app
+# already uses for its state block).
+crc32fast = "1.5"
+
+[lints]
+workspace = true

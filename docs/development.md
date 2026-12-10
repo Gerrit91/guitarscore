@@ -81,7 +81,7 @@ crate does is in `docs/architecture.md`:
 1. `gscore-model`: document model wrapping the Guitar Pro song
 2. `gscore-io`, `gscore-layout`, `gscore-play`, `gscore-automation`: file entry point,
    layout, sequencer, the automation channel (native only)
-3. `gscore-edit`, `gscore-audio`: editing commands, audio output
+3. `gscore-edit`, `gscore-audio`, `gscore-update`: editing commands, audio output, self-update
 4. `gscore-session`, `gscore-worklet`: files, recovery and settings; the browser's synth
 5. `gscore-cli`, `gscore-app`: command-line tool, desktop and browser application
 

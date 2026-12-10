@@ -216,6 +216,21 @@ so its ids can go stale when tracks are deleted.
     shutdown rely on the journal, not a final snapshot. Commands, layout and drawing are
     panic-tested with injection.
 
+## Updates
+
+- **Self-update is Linux-tested only.** The code for Windows (helper, locked image) and
+  macOS (bundle replacement, Gatekeeper) compiles and is cfg-gated, but has not run on
+  those machines. Manual checks: a `%LOCALAPPDATA%` zip install, a path with spaces and
+  non-ASCII characters, antivirus holding a file; `~/Applications` and `/Applications`,
+  the Dock pin and the first launch after replacement (docs/plan-self-update.md).
+- Signing and notarization are still M20. The updater does not claim to remove Gatekeeper
+  or SmartScreen warnings; an unsigned build may still be flagged.
+- No delta/zsync updates, no MSI/Inno installer, no `.deb`/Flatpak/Snap integration, and no
+  "download now, install later" policy. A package-managed or read-only copy only links to
+  the release page.
+- The Linux `.tar.gz` path (used only when a release has no `.zip`) is covered by unit tests
+  but not by a real release yet.
+
 ## Tests
 
 15. **Little test data.** Six songs in `testdata/basic` (`steel_guitar_dadgad`,

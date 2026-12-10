@@ -184,7 +184,11 @@ jobs:
           cp assets/fonts/noto-sans/OFL.txt "$stage/licenses/NotoSans-OFL.txt"
           cp soundfont/FluidR3-LICENSE.txt "$stage/licenses/FluidR3-LICENSE.txt"
           tar -czf "$stage.tar.gz" "$stage"
+          # The app's updater reads ZIP through the bounded reader it already ships; the
+          # tarball stays for people who install by hand.
+          zip -qr "$stage.zip" "$stage"
           echo "archive=$stage.tar.gz" >> "$GITHUB_OUTPUT"
+          echo "archive_zip=$stage.zip" >> "$GITHUB_OUTPUT"
 
       - name: Build AppImage
         id: appimage
@@ -270,6 +274,7 @@ jobs:
           name: guitarscore-linux-x86_64
           path: |
             ${{ steps.package.outputs.archive }}
+            ${{ steps.package.outputs.archive_zip }}
             ${{ steps.appimage.outputs.appimage }}
 
   build-windows:

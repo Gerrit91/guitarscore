@@ -328,6 +328,11 @@ impl Startup {
             settings,
             problem,
         } = self;
+        // An update that did not finish (or a new build that never confirmed itself) is
+        // dealt with before the window opens. On Windows a rollback needs the helper,
+        // because a running image cannot be replaced: the helper waits for this process
+        // to end, so this one exits now.
+        let update_recovery = update_recovery();
         // Shortcuts changed in the app live in the settings and apply over the built-in
         // keymap; an unusable one is skipped and shown.
         let mut keymap = crate::Keymap::default();
@@ -370,6 +375,8 @@ impl Startup {
         if let Some(problem) = problem.or(keymap_problem) {
             app.set_notice(problem);
         }
+        let (update_notice, update_health) = update_recovery;
+        app.set_update_recovery(update_notice, update_health);
         // A saved SoundFont that moved with the app (an update, a moved folder) is found
         // again without a word; only one that is really gone is reported.
         if audio.0 {
@@ -424,6 +431,72 @@ pub fn shutdown(automation_connection: Option<&Path>) {
     gscore_plugin::remote::wait_for_stopping_hosts(std::time::Duration::from_secs(4));
     if let Some(path) = automation_connection {
         gscore_automation::connection::remove(path, std::process::id());
+    }
+}
+
+/// What an interrupted update left, and what this start did with it.
+///
+/// A probation start returns the journal to confirm once the window has stayed up; a
+/// rollback returns a notice for the user. On Windows a rollback that needs the helper
+/// spawns it and exits this process, because its own image cannot be replaced while it
+/// runs.
+#[cfg(not(target_arch = "wasm32"))]
+fn update_recovery() -> (Option<String>, Option<PathBuf>) {
+    let Ok(exe) = std::env::current_exe() else {
+        return (None, None);
+    };
+    let layout = gscore_update::detect(
+        &exe,
+        &gscore_update::Env::current(),
+        gscore_update::Target::current(),
+        gscore_version::RELEASE,
+        &gscore_update::RealProbe,
+    );
+    let Some(journal) = gscore_update::journal_path(&layout) else {
+        return (None, None);
+    };
+    match gscore_update::recover_at_startup(&journal, gscore_version::VERSION) {
+        Ok(gscore_update::Recovery::None | gscore_update::Recovery::Cleaned) => (None, None),
+        Ok(gscore_update::Recovery::Probation { journal }) => (None, Some(journal)),
+        Ok(gscore_update::Recovery::RolledBack) => (
+            Some(
+                "The last update did not start, so the previous version was restored. \
+                 You can try the update again."
+                    .to_owned(),
+            ),
+            None,
+        ),
+        Ok(gscore_update::Recovery::RollbackAfterExit { journal }) => {
+            #[cfg(windows)]
+            {
+                if let Some(folder) = exe.parent()
+                    && let Ok(stdin) =
+                        gscore_update::spawn_helper(&journal, &folder.join("gscore-cli.exe"), true)
+                {
+                    // The helper waits until this process (and its stdin) is gone. It
+                    // restores the previous build and starts it.
+                    std::mem::forget(stdin);
+                    std::process::exit(0);
+                }
+            }
+            #[cfg(not(windows))]
+            let _ = journal;
+            (
+                Some(
+                    "An interrupted update needs the helper to restore the previous \
+                     version; start GuitarScore again."
+                        .to_owned(),
+                ),
+                None,
+            )
+        }
+        Err(error) => (
+            Some(format!(
+                "An interrupted update could not be checked: {error}. The files are kept \
+                 beside the app."
+            )),
+            None,
+        ),
     }
 }
 

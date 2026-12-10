@@ -1203,6 +1203,24 @@ impl GuitarScoreApp {
                 )
                 .weak(),
             );
+            let mut install = self.settings.install_updates;
+            if ui
+                .add(style::switch(
+                    &mut install,
+                    "Offer to download and replace an update",
+                ))
+                .changed()
+            {
+                self.settings.install_updates = install;
+            }
+            ui.label(
+                RichText::new(
+                    "The button appears only for a copy the app may replace itself (an \
+                     AppImage, an extracted folder or a macOS app you own). It never \
+                     downloads anything before you click, and says what it will replace.",
+                )
+                .weak(),
+            );
         }
 
         ui.separator();

@@ -1,12 +1,13 @@
 //! The update check in the app: at the first start the user is asked whether the app may
 //! look for a new version once a day; Help › Check for updates asks GitHub at once. A
-//! newer release is shown with its notes and a button that opens its download page. The
-//! app never downloads or installs anything itself (project decision, 2026-11-13).
+//! newer release is shown with its notes, a link to the release page and - for a copy the
+//! app may replace - "Download and replace". Nothing is downloaded before that click, and
+//! the new version starts only when the user chooses to restart.
 //!
 //! Only the desktop binary checks on its own (`enable_automatic_update_check`): tests,
 //! examples and the snapshot tool never contact anyone unless told to, and the browser
 //! always serves the latest build, so it only asks when the user does (Help › Check for
-//! updates).
+//! updates). The browser keeps its service-worker update and never installs a version.
 
 use std::sync::mpsc::{Receiver, TryRecvError, sync_channel};
 
@@ -15,6 +16,11 @@ use egui::RichText;
 use super::GuitarScoreApp;
 use super::alert::{AlertIcon, Answer, Reply, alert};
 use crate::update::{self, Release};
+
+#[cfg(not(target_arch = "wasm32"))]
+mod install;
+#[cfg(not(target_arch = "wasm32"))]
+use self::install::{Health, Install, Offer, Relaunch};
 
 /// What the status bar says while a check the user asked for runs (not a result: those go
 /// to the notifications).
@@ -39,6 +45,23 @@ pub(super) struct Updates {
     /// A newer release given by a test instead of GitHub.
     #[cfg(test)]
     pub(super) fake_answer: Option<Result<String, String>>,
+    /// What can be installed from the offered release, and where it would go.
+    #[cfg(not(target_arch = "wasm32"))]
+    offer: Option<Offer>,
+    /// The download, unpack or preflight in progress, or its result.
+    #[cfg(not(target_arch = "wasm32"))]
+    install: Install,
+    /// The first start of a new build, waiting to be confirmed healthy.
+    #[cfg(not(target_arch = "wasm32"))]
+    health: Option<Health>,
+    /// An installed update waiting for the window to close.
+    #[cfg(not(target_arch = "wasm32"))]
+    relaunch: Option<Relaunch>,
+    /// The helper's stdin on Windows, held open until this process exits (dropping it
+    /// would let the helper run while the app is still using its files).
+    #[cfg(not(target_arch = "wasm32"))]
+    #[allow(dead_code)]
+    helper_stdin: Option<std::process::ChildStdin>,
 }
 
 /// This build's version.
@@ -128,9 +151,11 @@ impl GuitarScoreApp {
     }
 
     /// Once a frame: the first-start question, the automatic check, the answer of a running
-    /// check and the window about a newer release.
+    /// check, a download in progress, and the window about a newer release.
     pub(super) fn show_updates(&mut self, ctx: &egui::Context) {
         self.receive_update_answer();
+        #[cfg(not(target_arch = "wasm32"))]
+        self.poll_install();
         // Questions about the user's work (unsaved changes, crash recovery) go first.
         let busy = self.dialog.is_some() || !self.recoverable.is_empty();
         if self.updates.automatic && !busy {
@@ -172,6 +197,8 @@ impl GuitarScoreApp {
         let current = self.updates.current.0;
         match answer.and_then(|json| update::newer_release(&json, current)) {
             Ok(Some(release)) => {
+                #[cfg(not(target_arch = "wasm32"))]
+                self.prepare_offer(&release);
                 let skipped = self.settings.skipped_update.as_deref() == Some(&release.tag);
                 if manual {
                     self.updates.found = Some(release);
@@ -248,53 +275,115 @@ impl GuitarScoreApp {
         self.updates.asked = true;
     }
 
-    /// The window about a newer release: its notes, and a button to its download page.
+    /// The window about a newer release: its notes, the facts of the download, and what
+    /// happens on each answer.
     fn show_new_release(&mut self, ctx: &egui::Context) {
-        let Some(release) = &self.updates.found else {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            match &self.updates.install {
+                Install::Working { .. } => {
+                    self.show_install_progress(ctx);
+                    return;
+                }
+                Install::Ready { .. } => {
+                    self.show_update_ready(ctx);
+                    return;
+                }
+                Install::Failed(error) => {
+                    let error = error.clone();
+                    self.show_install_failed(ctx, &error);
+                    return;
+                }
+                Install::Idle => {}
+            }
+        }
+        let Some(release) = self.updates.found.clone() else {
             return;
         };
-        let release = release.clone();
         let current = self.updates.current.0;
+        #[cfg(not(target_arch = "wasm32"))]
+        let (installable, facts) = self.install_facts();
+        #[cfg(target_arch = "wasm32")]
+        let (installable, facts) = (false, None::<String>);
+        let refusal: Option<String> = {
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                self.updates
+                    .offer
+                    .as_ref()
+                    .and_then(|offer| offer.layout.refusal())
+            }
+            #[cfg(target_arch = "wasm32")]
+            {
+                None
+            }
+        };
+        let mut answers = vec![
+            Answer {
+                text: "Never install",
+                main: false,
+            },
+            Answer {
+                text: "Skip this version",
+                main: false,
+            },
+        ];
+        if installable {
+            answers.push(Answer {
+                text: "Open release page",
+                main: false,
+            });
+            answers.push(Answer {
+                text: "Download and replace",
+                main: true,
+            });
+        } else {
+            answers.push(Answer {
+                text: "Open release page",
+                main: true,
+            });
+        }
         let reply = alert(
             ctx,
             "Update available",
             AlertIcon::Update,
             &format!("{} is available", release.title),
             |ui| {
-                ui.label(format!(
-                    "You have {current}. The release page has the downloads for every system."
-                ));
+                ui.label(format!("You have {current}."));
+                if let Some(refusal) = &refusal {
+                    ui.add_space(4.0);
+                    ui.label(RichText::new(refusal).weak());
+                } else if let Some(facts) = &facts {
+                    ui.add_space(4.0);
+                    ui.label(RichText::new(facts).weak());
+                }
+                ui.add_space(6.0);
                 if !release.notes.is_empty() {
-                    ui.add_space(6.0);
                     egui::ScrollArea::vertical()
-                        .max_height(180.0)
+                        .max_height(150.0)
                         .auto_shrink([false, true])
                         .show(ui, |ui| notes(ui, &release.notes));
                 }
             },
-            &[
-                Answer {
-                    text: "Skip this version",
-                    main: false,
-                },
-                Answer {
-                    text: "Later",
-                    main: false,
-                },
-                Answer {
-                    text: "Download",
-                    main: true,
-                },
-            ],
+            &answers,
         );
         match reply {
             Reply::Open => return,
             Reply::Answer(0) => {
+                self.settings.install_updates = false;
+                self.save_settings();
+            }
+            Reply::Answer(1) => {
                 self.settings.skipped_update = Some(release.tag);
                 self.save_settings();
             }
-            Reply::Answer(2) => ctx.open_url(egui::OpenUrl::new_tab(release.url)),
-            Reply::Answer(_) | Reply::Closed => {}
+            #[cfg(not(target_arch = "wasm32"))]
+            Reply::Answer(3) if installable => {
+                self.start_install(ctx);
+                return;
+            }
+            Reply::Answer(_) => ctx.open_url(egui::OpenUrl::new_tab(release.url)),
+            Reply::Closed => {}
         }
         self.updates.found = None;
     }
@@ -335,6 +424,7 @@ mod tests {
             "name": format!("GuitarScore {tag}"),
             "html_url": PAGE,
             "body": "Notes",
+            "assets": [],
         })
         .to_string())
     }
@@ -353,6 +443,16 @@ mod tests {
         app
     }
 
+    fn release(tag: &str) -> Release {
+        Release {
+            tag: tag.to_owned(),
+            title: format!("GuitarScore {tag}"),
+            url: PAGE.to_owned(),
+            notes: "Notes".to_owned(),
+            assets: Vec::new(),
+        }
+    }
+
     #[test]
     fn a_newer_release_is_shown() {
         // Found by the daily check: the bell tells, the window waits for its button.
@@ -362,8 +462,8 @@ mod tests {
         assert!(!app.inbox.open, "information does not open the list");
         assert_eq!(app.notice(), Some("GuitarScore v99.0.0 is available."));
         app.show_waiting_update();
-        let release = app.updates.found.clone().unwrap();
-        assert_eq!(release.tag, "v99.0.0");
+        let found = app.updates.found.clone().unwrap();
+        assert_eq!(found.tag, "v99.0.0");
         // Asked for: the window at once.
         let mut app = app_answering(answer("v99.0.0"));
         checked(&mut app, true);
@@ -466,12 +566,14 @@ mod tests {
                 let mut app = GuitarScoreApp::new(&cc.egui_ctx, None);
                 app.updates.current = Current("v0.2.0");
                 app.updates.found = Some(Release {
-                        tag: "v0.3.0".to_owned(),
-                        title: "GuitarScore 0.3.0".to_owned(),
-                        url: PAGE.to_owned(),
-                        notes: "## What's new\n- Tones for every instrument\n- Faster \
-                                opening of large files\n- Fixes for GP5 import\n\n**Full Changelog**: v0.2.0...v0.3.0"
-                            .to_owned(),
+                    tag: "v0.3.0".to_owned(),
+                    title: "GuitarScore 0.3.0".to_owned(),
+                    url: PAGE.to_owned(),
+                    notes: "## What's new\n- Tones for every instrument\n- Faster \
+                            opening of large files\n- Fixes for GP5 import\n\n**Full \
+                            Changelog**: v0.2.0...v0.3.0"
+                        .to_owned(),
+                    assets: Vec::new(),
                 });
                 app
             });
@@ -485,7 +587,7 @@ mod tests {
     }
 
     #[test]
-    fn the_download_button_asks_for_the_release_page() {
+    fn the_release_page_button_asks_for_the_release_page() {
         use egui_kittest::kittest::Queryable as _;
 
         let _gpu = crate::test_support::lock_gpu();
@@ -494,16 +596,11 @@ mod tests {
             .wgpu()
             .build_eframe(|cc| {
                 let mut app = GuitarScoreApp::new(&cc.egui_ctx, None);
-                app.updates.found = Some(Release {
-                    tag: "v0.3.0".to_owned(),
-                    title: "GuitarScore 0.3.0".to_owned(),
-                    url: PAGE.to_owned(),
-                    notes: "Notes".to_owned(),
-                });
+                app.updates.found = Some(release("v0.3.0"));
                 app
             });
         harness.run();
-        harness.get_by_label("Download").click();
+        harness.get_by_label("Open release page").click();
         // One frame handles the click and asks egui to open the URL. The integration opens
         // it only when eframe's `links` feature is on (`cargo xtask layers` checks that).
         harness.step();
@@ -519,6 +616,67 @@ mod tests {
             .collect();
         assert_eq!(opened, [PAGE]);
         assert!(harness.state().updates.found.is_none(), "the window closes");
+    }
+
+    #[test]
+    fn the_offer_says_never_install_and_turns_it_off() {
+        use egui_kittest::kittest::Queryable as _;
+
+        let _gpu = crate::test_support::lock_gpu();
+        let mut harness = egui_kittest::Harness::builder()
+            .with_size(egui::vec2(1000.0, 700.0))
+            .wgpu()
+            .build_eframe(|cc| {
+                let mut app = GuitarScoreApp::new(&cc.egui_ctx, None);
+                app.updates.found = Some(release("v0.3.0"));
+                app
+            });
+        harness.run();
+        harness.get_by_label("Never install").click();
+        harness.run();
+        let app = harness.state();
+        assert!(!app.settings.install_updates);
+        assert!(app.updates.found.is_none());
+    }
+
+    #[test]
+    fn a_replaceable_copy_is_offered_download_and_replace() {
+        use egui_kittest::kittest::Queryable as _;
+
+        let _gpu = crate::test_support::lock_gpu();
+        let asset = gscore_update::ReleaseAsset {
+            name: "guitarscore-v9-x86_64-unknown-linux-gnu.zip".to_owned(),
+            url: format!(
+                "{}v9/guitarscore-v9-x86_64-unknown-linux-gnu.zip",
+                update::DOWNLOAD_PREFIX
+            ),
+            size: 2048,
+        };
+        let checksums = gscore_update::ReleaseAsset {
+            name: "SHA256SUMS".to_owned(),
+            url: format!("{}v9/SHA256SUMS", update::DOWNLOAD_PREFIX),
+            size: 100,
+        };
+        let mut harness = egui_kittest::Harness::builder()
+            .with_size(egui::vec2(1000.0, 700.0))
+            .wgpu()
+            .build_eframe(|cc| {
+                let mut app = GuitarScoreApp::new(&cc.egui_ctx, None);
+                app.updates.found = Some(release("v9.0.0"));
+                app.updates.offer = Some(Offer {
+                    layout: gscore_update::Layout::Directory {
+                        root: std::path::PathBuf::from("/home/me/guitarscore"),
+                        kind: gscore_update::DirectoryKind::LinuxTarball,
+                    },
+                    asset: Some(asset),
+                    checksums: Some(checksums),
+                });
+                app
+            });
+        harness.run();
+        harness.get_by_label("Download and replace");
+        harness.get_by_label("Never install");
+        harness.get_by_label("Open release page");
     }
 
     #[test]
@@ -560,5 +718,58 @@ mod tests {
             app.updates.running.is_some(),
             "a day later, while still open"
         );
+    }
+
+    #[test]
+    fn only_a_writable_copy_offers_download_and_replace() {
+        let mut app = GuitarScoreApp::new(&egui::Context::default(), None);
+        let asset = gscore_update::ReleaseAsset {
+            name: "guitarscore-v9-x86_64-unknown-linux-gnu.zip".to_owned(),
+            url: format!(
+                "{}v9/guitarscore-v9-x86_64-unknown-linux-gnu.zip",
+                update::DOWNLOAD_PREFIX
+            ),
+            size: 1024,
+        };
+        let checksums = gscore_update::ReleaseAsset {
+            name: "SHA256SUMS".to_owned(),
+            url: format!("{}v9/SHA256SUMS", update::DOWNLOAD_PREFIX),
+            size: 100,
+        };
+        app.updates.offer = Some(Offer {
+            layout: gscore_update::Layout::Directory {
+                root: std::path::PathBuf::from("/home/me/guitarscore"),
+                kind: gscore_update::DirectoryKind::LinuxTarball,
+            },
+            asset: Some(asset),
+            checksums: Some(checksums),
+        });
+        assert!(app.install_facts().0);
+        app.settings.install_updates = false;
+        assert!(!app.install_facts().0);
+        // A package-managed copy is refused whatever the setting says.
+        app.settings.install_updates = true;
+        app.updates.offer = Some(Offer {
+            layout: gscore_update::Layout::PackageManaged {
+                what: "Snap".to_owned(),
+            },
+            asset: None,
+            checksums: None,
+        });
+        assert!(!app.install_facts().0);
+    }
+
+    #[test]
+    fn an_installed_update_can_be_abandoned_before_restart() {
+        let mut app = GuitarScoreApp::new(&egui::Context::default(), None);
+        app.updates.relaunch = Some(Relaunch {
+            prepared: gscore_update::Prepared {
+                journal: std::path::PathBuf::from("/tmp/does-not-exist.json"),
+                entry: std::path::PathBuf::from("/tmp/guitarscore"),
+                sha256: "a".repeat(64),
+            },
+        });
+        app.cancel_pending_update();
+        assert!(app.updates.relaunch.is_none());
     }
 }
