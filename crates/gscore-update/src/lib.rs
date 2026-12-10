@@ -26,7 +26,7 @@ pub use detect::{
 pub use download::{MAX_CHECKSUMS_BYTES, fetch as download, fetch_text as download_text};
 pub use error::{Error, Result};
 pub use journal::{Journal, JournalFile, LayoutKind, Phase, journal_path};
-pub use prepare::{InstallRequest, MAX_ARCHIVE_BYTES, Prepared, Progress, prepare};
+pub use prepare::{InstallRequest, MAX_ARCHIVE_BYTES, Prepared, Progress, confirm_helper, prepare};
 pub use release::{CHECKSUMS_NAME, ReleaseAsset, checksum_for, checksums_asset, pick_asset};
 pub use swap::{
     Recovery, apply, apply_after_stdin_close, confirm_healthy, discard, recover_at_startup,

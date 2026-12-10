@@ -122,13 +122,21 @@ impl GuitarScoreApp {
 
     /// The release's asset for this copy (none when the release has no matching file).
     #[cfg(not(target_arch = "wasm32"))]
-    pub(super) fn prepare_offer(&mut self, release: &Release) {
-        // The write test runs here, when a release is offered, never at startup: the
-        // permission bits alone call a root-owned folder or Program Files writable.
-        let layout = gscore_update::confirm_writable(gscore_update::detect_current(
-            gscore_version::RELEASE,
-            &gscore_update::RealProbe,
-        ));
+    pub(super) fn prepare_offer(
+        &mut self,
+        release: &Release,
+        layout: Option<gscore_update::Layout>,
+    ) {
+        // The check's thread worked the layout out (write test and Windows helper start
+        // included). Without it (a test's fake answer) the write test runs here; either
+        // way only when a release is offered, never at startup: the permission bits alone
+        // call a root-owned folder or Program Files writable.
+        let layout = layout.unwrap_or_else(|| {
+            gscore_update::confirm_writable(gscore_update::detect_current(
+                gscore_version::RELEASE,
+                &gscore_update::RealProbe,
+            ))
+        });
         let assets: Vec<gscore_update::ReleaseAsset> = release
             .assets
             .iter()

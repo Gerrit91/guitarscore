@@ -36,6 +36,7 @@ pub fn pick_asset<'a>(assets: &'a [ReleaseAsset], layout: &Layout) -> Result<&'a
         Layout::PackageManaged { .. }
         | Layout::ReadOnly { .. }
         | Layout::SourceCheckout
+        | Layout::NoHelper { .. }
         | Layout::Unknown => {
             return Err(Error::NotSupported(
                 layout

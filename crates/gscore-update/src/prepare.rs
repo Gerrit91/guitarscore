@@ -271,6 +271,7 @@ fn staging_dir(layout: &Layout, tag: &str) -> Result<PathBuf> {
         Layout::PackageManaged { .. }
         | Layout::ReadOnly { .. }
         | Layout::SourceCheckout
+        | Layout::NoHelper { .. }
         | Layout::Unknown => {
             Err(Error::NotSupported(layout.refusal().unwrap_or_else(|| {
                 "this copy cannot replace itself".to_owned()
@@ -345,11 +346,18 @@ fn cli_binary(layout: &Layout, root: &Path) -> Result<PathBuf> {
 /// Runs `exe --version` with a temporary config folder, bounded in time and output.
 fn preflight(exe: &Path, staging: &Path) -> Result<()> {
     executable(exe)?;
-    let config = staging.join("config");
+    answers_version(exe, &staging.join("config")).map_err(|reason| {
+        Error::Preflight(format!("the new build's {reason}; the update was refused"))
+    })
+}
+
+/// Runs `exe --version` with its settings in `config` (never the user's), waiting at most
+/// [`PREFLIGHT_TIMEOUT`]. The error says what happened to "gscore-cli".
+fn answers_version(exe: &Path, config: &Path) -> std::result::Result<(), String> {
     let mut command = Command::new(exe);
     command
         .arg("--version")
-        .env("GUITARSCORE_CONFIG_DIR", &config)
+        .env("GUITARSCORE_CONFIG_DIR", config)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
@@ -358,34 +366,56 @@ fn preflight(exe: &Path, staging: &Path) -> Result<()> {
         // FUSE is not available (a test runner, a container).
         command.env("APPIMAGE_EXTRACT_AND_RUN", "1");
     }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt as _;
+        // No console window flashes up for the check.
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
     let mut child = command
         .spawn()
-        .map_err(|source| Error::Preflight(format!("the new build cannot start: {source}")))?;
+        .map_err(|source| format!("gscore-cli cannot start: {source}"))?;
     let started = Instant::now();
     loop {
         match child.try_wait() {
             Ok(Some(status)) if status.success() => return Ok(()),
-            Ok(Some(status)) => {
-                return Err(Error::Preflight(format!(
-                    "the new build's gscore-cli failed ({}); the update was refused",
-                    status
-                )));
-            }
+            Ok(Some(status)) => return Err(format!("gscore-cli failed ({status})")),
             Ok(None) if started.elapsed() >= PREFLIGHT_TIMEOUT => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err(Error::Preflight(format!(
-                    "the new build's gscore-cli did not answer within {} s; the update was refused",
+                return Err(format!(
+                    "gscore-cli did not answer within {} s",
                     PREFLIGHT_TIMEOUT.as_secs()
-                )));
+                ));
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(100)),
-            Err(source) => {
-                return Err(Error::Preflight(format!(
-                    "the new build's gscore-cli could not be watched: {source}"
-                )));
-            }
+            Err(source) => return Err(format!("gscore-cli could not be watched: {source}")),
         }
+    }
+}
+
+/// Checks the helper of a Windows folder before an update is offered: its installed
+/// `gscore-cli.exe` swaps the files in after the app has closed, so it must start. A copy
+/// whose helper does not becomes [`Layout::NoHelper`] (the window then only links to the
+/// release page, before anything is downloaded). Every other layout is returned as it is.
+/// Slow at worst ([`PREFLIGHT_TIMEOUT`]): call it off the UI thread.
+pub fn confirm_helper(layout: Layout) -> Layout {
+    let Layout::Directory {
+        root,
+        kind: DirectoryKind::WindowsZip,
+    } = &layout
+    else {
+        return layout;
+    };
+    let cli = root.join("gscore-cli.exe");
+    let config =
+        std::env::temp_dir().join(format!("guitarscore-helper-check-{}", std::process::id()));
+    let answered = answers_version(&cli, &config);
+    let _ = std::fs::remove_dir_all(&config);
+    match answered {
+        Ok(()) => layout,
+        Err(reason) => Layout::NoHelper { path: cli, reason },
     }
 }
 
@@ -628,6 +658,49 @@ mod end_to_end {
             std::fs::read(install.join("guitarscore")).unwrap(),
             b"new app"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A Windows folder is offered the update only when its installed helper starts: a
+    /// missing or failing `gscore-cli.exe` is said before anything is downloaded.
+    #[cfg(unix)]
+    #[test]
+    fn a_windows_folder_needs_a_helper_that_starts() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = temp("helper");
+        let layout = Layout::Directory {
+            root: dir.clone(),
+            kind: DirectoryKind::WindowsZip,
+        };
+        let cli = dir.join("gscore-cli.exe");
+        let write_cli = |script: &[u8]| {
+            std::fs::write(&cli, script).unwrap();
+            std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755)).unwrap();
+        };
+
+        // Missing.
+        let missing = confirm_helper(layout.clone());
+        assert!(
+            matches!(&missing, Layout::NoHelper { reason, .. } if reason.contains("cannot start")),
+            "{missing:?}"
+        );
+        assert!(missing.refusal().unwrap().contains("gscore-cli.exe"));
+        assert!(missing.archive_kind().is_none());
+        // Starts but fails (as a blocked or broken one would).
+        write_cli(b"#!/bin/sh\nexit 3\n");
+        assert!(matches!(
+            confirm_helper(layout.clone()),
+            Layout::NoHelper { reason, .. } if reason.contains("failed")
+        ));
+        // Answers.
+        write_cli(b"#!/bin/sh\nexit 0\n");
+        assert_eq!(confirm_helper(layout.clone()), layout);
+        // Other layouts are not touched (a Linux folder swaps in the app itself).
+        let linux = Layout::Directory {
+            root: dir.join("nowhere"),
+            kind: DirectoryKind::LinuxTarball,
+        };
+        assert_eq!(confirm_helper(linux.clone()), linux);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

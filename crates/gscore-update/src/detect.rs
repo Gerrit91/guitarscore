@@ -148,6 +148,14 @@ pub enum Layout {
     },
     /// A build from a source checkout must never replace itself.
     SourceCheckout,
+    /// A Windows folder whose `gscore-cli.exe`, which swaps the files in after the app has
+    /// closed, does not start (see [`confirm_helper`]).
+    NoHelper {
+        /// The `gscore-cli.exe` that was tried.
+        path: PathBuf,
+        /// What went wrong, for the window.
+        reason: String,
+    },
     /// Not recognised; offer the release page only.
     Unknown,
 }
@@ -171,6 +179,7 @@ impl Layout {
             Layout::PackageManaged { .. }
             | Layout::ReadOnly { .. }
             | Layout::SourceCheckout
+            | Layout::NoHelper { .. }
             | Layout::Unknown => None,
         }
     }
@@ -189,6 +198,7 @@ impl Layout {
             Layout::PackageManaged { .. }
             | Layout::ReadOnly { .. }
             | Layout::SourceCheckout
+            | Layout::NoHelper { .. }
             | Layout::Unknown => None,
         }
     }
@@ -209,6 +219,7 @@ impl Layout {
             Layout::PackageManaged { .. }
             | Layout::ReadOnly { .. }
             | Layout::SourceCheckout
+            | Layout::NoHelper { .. }
             | Layout::Unknown => None,
         }
     }
@@ -230,6 +241,12 @@ impl Layout {
                  tag from its source, or download a release."
                     .to_owned(),
             ),
+            Layout::NoHelper { path, reason } => Some(format!(
+                "This copy cannot replace itself: {} installs the update after the app \
+                 closes, and it does not start ({reason}). Download the release and replace \
+                 it by hand.",
+                path.display()
+            )),
             Layout::Unknown => Some(
                 "This copy was not recognised as an AppImage, an extracted folder or a macOS \
                  app, so it cannot be replaced here. Download the release and replace it by \
@@ -357,6 +374,7 @@ pub fn confirm_writable(layout: Layout) -> Layout {
         Layout::PackageManaged { .. }
         | Layout::ReadOnly { .. }
         | Layout::SourceCheckout
+        | Layout::NoHelper { .. }
         | Layout::Unknown => return layout,
     };
     match folders.iter().find(|folder| !can_create_in(folder)) {

@@ -114,6 +114,11 @@ struct Running {
     answer: Receiver<Result<String, String>>,
     /// Whether the user asked for it (then "up to date" and errors are shown too).
     manual: bool,
+    /// How this copy is installed, worked out by the check's thread when it found a newer
+    /// release (write test and helper start included, so the UI never waits for them).
+    /// Sent before the answer.
+    #[cfg(not(target_arch = "wasm32"))]
+    layout: Option<Receiver<gscore_update::Layout>>,
 }
 
 impl GuitarScoreApp {
@@ -155,7 +160,12 @@ impl GuitarScoreApp {
         #[cfg(test)]
         if let Some(fake) = self.updates.fake_answer.clone() {
             let _ = sender.send(fake);
-            self.updates.running = Some(Running { answer, manual });
+            self.updates.running = Some(Running {
+                answer,
+                manual,
+                #[cfg(not(target_arch = "wasm32"))]
+                layout: None,
+            });
             return;
         }
         let repaint = ctx.clone();
@@ -174,15 +184,37 @@ impl GuitarScoreApp {
         #[cfg(not(target_arch = "wasm32"))]
         {
             let pre_releases = self.settings.update_pre_releases;
+            let current = self.updates.current.version.clone();
+            let (layout_sender, layout) = sync_channel(1);
             let spawned = std::thread::Builder::new()
                 .name("update-check".to_owned())
                 .spawn(move || {
+                    let answer = update::fetch_latest(pre_releases);
+                    // Only for a newer release: how this copy is installed, whether its
+                    // folders can be written and (Windows) whether its helper starts.
+                    if let Ok(json) = &answer
+                        && let Ok(Some(_)) = update::newer_release(json, &current)
+                    {
+                        let layout = gscore_update::confirm_helper(
+                            gscore_update::confirm_writable(gscore_update::detect_current(
+                                gscore_version::RELEASE,
+                                &gscore_update::RealProbe,
+                            )),
+                        );
+                        let _ = layout_sender.send(layout);
+                    }
                     // A send fails only once the app is gone; nobody is left to tell.
-                    let _ = sender.send(update::fetch_latest(pre_releases));
+                    let _ = sender.send(answer);
                     repaint.request_repaint();
                 });
             match spawned {
-                Ok(_) => self.updates.running = Some(Running { answer, manual }),
+                Ok(_) => {
+                    self.updates.running = Some(Running {
+                        answer,
+                        manual,
+                        layout: Some(layout),
+                    });
+                }
                 Err(error) if manual => {
                     self.notice = Some(format!("Could not check for updates: {error}"));
                 }
@@ -225,6 +257,11 @@ impl GuitarScoreApp {
             return;
         };
         let manual = running.manual;
+        #[cfg(not(target_arch = "wasm32"))]
+        let layout = running
+            .layout
+            .as_ref()
+            .and_then(|layout| layout.try_recv().ok());
         let answer = match running.answer.try_recv() {
             Ok(answer) => answer,
             Err(TryRecvError::Empty) => return,
@@ -239,7 +276,7 @@ impl GuitarScoreApp {
         match answer.and_then(|json| update::newer_release(&json, &current)) {
             Ok(Some(release)) => {
                 #[cfg(not(target_arch = "wasm32"))]
-                self.prepare_offer(&release);
+                self.prepare_offer(&release, layout);
                 let skipped = self.settings.skipped_update.as_deref() == Some(&release.tag);
                 if manual {
                     self.updates.found = Some(release);

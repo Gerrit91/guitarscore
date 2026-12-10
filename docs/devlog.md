@@ -10942,3 +10942,21 @@ keeps title, artist and notices through a GP7 save.
   journal exists they may be the way back, so they stay and the update is refused as
   above. Tests: `backups_of_a_finished_update_are_removed_before_the_next`,
   `backups_of_an_update_in_progress_are_kept`.
+
+## 2026-12-10 — Windows: the helper is checked before an update is offered
+
+- Owner's question: does Windows find out early when `gscore-cli.exe` (the helper that
+  swaps the files in after the app closes) is unusable? It was only checked for being
+  there; one that exists but does not start (blocked by a scanner, broken) showed only at
+  "Restart now", after the download.
+- `gscore_update::confirm_helper` runs the installed `gscore-cli.exe --version` (settings
+  in a temporary folder, no console window, at most 20 s) for a Windows zip folder; a
+  failure makes the copy `Layout::NoHelper`, whose refusal names the file and the reason,
+  so the window offers only the release page. The staged build's preflight shares the
+  runner (`answers_version`).
+- The layout (detection, write test, helper check) is now worked out on the update check's
+  own thread when a newer release is found and sent with the answer, so neither the write
+  test nor a slow first start of the helper can stall the UI. A test's fake answer still
+  detects on the UI thread.
+- Owner's Windows test of the update itself (build before this change): worked.
+- Test: `a_windows_folder_needs_a_helper_that_starts`.

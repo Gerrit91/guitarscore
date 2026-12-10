@@ -91,6 +91,7 @@ impl Journal {
             Layout::PackageManaged { .. }
             | Layout::ReadOnly { .. }
             | Layout::SourceCheckout
+            | Layout::NoHelper { .. }
             | Layout::Unknown => return None,
         };
         Some(Journal {
@@ -117,6 +118,7 @@ pub fn journal_path(layout: &Layout) -> Option<PathBuf> {
         Layout::PackageManaged { .. }
         | Layout::ReadOnly { .. }
         | Layout::SourceCheckout
+        | Layout::NoHelper { .. }
         | Layout::Unknown => None,
     }
 }
