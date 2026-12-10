@@ -7,6 +7,7 @@ crates in lower layers; `cargo xtask layers` enforces this with the table in
 | Layer | Crate | Job |
 |---|---|---|
 | 0 | `gscore-version` | the build version baked in at compile time |
+| 0 | `gscore-win-console` | lets the Windows GUI app (no terminal of its own) print to the terminal it was started from |
 | 0 | `gscore-gp` | Guitar Pro song data, reading and writing GP3-5, GPX and GP7, and reading TuxGuitar 2.x (derived from `guitarpro`, MIT; changes in `docs/guitarpro.md`, `docs/tuxguitar.md`) |
 | 1 | `gscore-model` | the document model: wraps the Guitar Pro song with views, positions, checked edits, issues and invariants |
 | 1 | `gscore-gtk-loader` | finds and loads `libgscore_gtk.so` beside the app; a missing library leaves the eframe window |

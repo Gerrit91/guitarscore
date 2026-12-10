@@ -7,6 +7,10 @@
 
 // The lint checks each target separately; the dependencies are used by the library target.
 #![allow(unused_crate_dependencies)]
+// A release build on Windows is a GUI program: a start from Explorer or the Start menu opens
+// no empty terminal beside the window. `gscore_win_console` gives a start from a terminal
+// its output back. Debug builds keep their own terminal.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 #[cfg(target_arch = "wasm32")]
 fn main() {}
@@ -27,6 +31,10 @@ fn main() -> ExitCode {
         let code = gscore_plugin::serve(input, output);
         return ExitCode::from(u8::try_from(code).unwrap_or(1));
     }
+    // Before anything prints: --help, a bad argument and the log reach the terminal the
+    // Windows GUI program was started from (the plugin host above talks through pipes).
+    #[cfg(windows)]
+    gscore_win_console::attach_parent_console();
     // On Linux the GTK host is tried first: it draws the same app in a GTK 4 window (the
     // future home of the video). A missing library, a missing display or GSCORE_NO_GTK=1
     // leaves the eframe window below; the library runs the whole app itself, including

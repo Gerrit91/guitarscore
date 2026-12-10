@@ -1,0 +1,40 @@
+[package]
+name = "gscore-win-console"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Lets the Windows GUI app print to the terminal it was started from"
+
+[target.'cfg(windows)'.dependencies]
+# AttachConsole, the standard handles and opening CONOUT$ (the version gscore-plugin uses).
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Console"] }
+
+# UNSAFE EXCEPTION (project decision, 2026-12-10). The release app is a Windows GUI program
+# (no empty terminal beside its window); reaching the terminal it was started from takes
+# `AttachConsole`, which only exists as an unsafe Win32 call. This crate is that one call and
+# its safe wrapper. The table below is the workspace's, word for word, except `unsafe_code`,
+# which is "deny" so that `src/lib.rs` may allow it. `cargo xtask layers` checks that this
+# table matches the workspace's and that no other file allows `unsafe_code`.
+[lints.rust]
+unsafe_code = "deny"
+unused_imports = "warn"
+unused_variables = "warn"
+unused_must_use = "warn"
+unused_qualifications = "warn"
+nonstandard_style = { level = "warn", priority = -1 }
+missing_debug_implementations = "warn"
+unused_crate_dependencies = "warn"
+unreachable_pub = "warn"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+unreachable = "deny"
+indexing_slicing = "deny"
+# Every unsafe block says why it is sound.
+undocumented_unsafe_blocks = "deny"

@@ -2851,6 +2851,7 @@ dependencies = [
  "gscore-session",
  "gscore-update",
  "gscore-version",
+ "gscore-win-console",
  "image",
  "js-sys",
  "log",
@@ -3071,6 +3072,13 @@ dependencies = [
 [[package]]
 name = "gscore-version"
 version = "0.4.0"
+
+[[package]]
+name = "gscore-win-console"
+version = "0.4.0"
+dependencies = [
+ "windows-sys 0.61.2",
+]
 
 [[package]]
 name = "gscore-worklet"

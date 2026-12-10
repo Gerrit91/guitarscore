@@ -1,8 +1,10 @@
-//! The workspace's exceptions to `unsafe_code = "forbid"` (project decisions, 2026-11-26
-//! and 2026-12-05; `docs/plugin-hosting.md` and `docs/plan-gtk-video.md`).
+//! The workspace's exceptions to `unsafe_code = "forbid"` (project decisions, 2026-11-26,
+//! 2026-12-05 and 2026-12-10; `docs/plugin-hosting.md`, `docs/plan-gtk-video.md` and
+//! `gscore-win-console`'s crate documentation).
 //!
 //! `gscore-plugin` loads native plugin libraries; `gscore-gtk` and `gscore-gtk-loader` are
-//! the GTK integration (EGL loading, raw-window-handle conversions, `dlopen`). They cannot
+//! the GTK integration (EGL loading, raw-window-handle conversions, `dlopen`);
+//! `gscore-win-console` lets the Windows GUI app reach its starting terminal. They cannot
 //! take `[workspace.lints]` as they are (a `forbid` cannot be allowed locally), so they
 //! copy them with `unsafe_code = "deny"`. This module checks that each copy matches the
 //! workspace's table in every other entry, and that `unsafe_code` is allowed only in the
@@ -38,6 +40,8 @@ pub(crate) const UNSAFE_CRATES: &[(&str, &[&str])] = &[
     ("gscore-gtk", &["src/lib.rs", "src/egl.rs", "src/host.rs"]),
     // The small safe wrapper over `libloading`.
     ("gscore-gtk-loader", &["src/lib.rs"]),
+    // The Windows GUI app borrowing its starting terminal: `AttachConsole` and the std handles.
+    ("gscore-win-console", &["src/lib.rs"]),
 ];
 
 /// Whether `name` is one of the crates that copies the lints instead of taking them.
