@@ -278,7 +278,9 @@ again.
 Help → Check for updates asks GitHub for the latest release (or ticks "Check daily" at the
 first start). The window shows the notes and four answers: **Never install** (turns the
 offer off; Settings → Editor turns it back on), **Skip this version**, **Open release
-page**, and **Download and replace** when this copy may replace itself.
+page**, and **Download and replace** when this copy may replace itself. Only full releases
+are offered unless Settings → Editor → "Also offer pre-releases" is on; then the newest
+release of any kind is (on the desktop).
 
 "Download and replace" works for a Linux AppImage, an extracted Linux folder, a Windows
 zip folder in a place you can write, and a macOS app in a folder you own. It downloads the

@@ -1213,6 +1213,13 @@ impl GuitarScoreApp {
             {
                 self.settings.install_updates = install;
             }
+            let mut pre_releases = self.settings.update_pre_releases;
+            if ui
+                .add(style::switch(&mut pre_releases, "Also offer pre-releases"))
+                .changed()
+            {
+                self.settings.update_pre_releases = pre_releases;
+            }
             ui.label(
                 RichText::new(
                     "The button appears only for a copy the app may replace itself (an \

@@ -166,11 +166,12 @@ impl GuitarScoreApp {
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
+            let pre_releases = self.settings.update_pre_releases;
             let spawned = std::thread::Builder::new()
                 .name("update-check".to_owned())
                 .spawn(move || {
                     // A send fails only once the app is gone; nobody is left to tell.
-                    let _ = sender.send(update::fetch_latest());
+                    let _ = sender.send(update::fetch_latest(pre_releases));
                     repaint.request_repaint();
                 });
             match spawned {

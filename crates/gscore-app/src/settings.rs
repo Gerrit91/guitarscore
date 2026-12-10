@@ -1038,6 +1038,9 @@ pub struct Settings {
     /// replace (an AppImage, an extracted folder, a macOS bundle the user owns). Off: the
     /// window only opens the release page, as before 2026-12-09.
     pub install_updates: bool,
+    /// Whether the update check also offers pre-releases (off: only full releases, as
+    /// GitHub's "latest release" names them). Desktop only.
+    pub update_pre_releases: bool,
     /// Whether the app keeps its entry in the Linux applications menu; `None` until the
     /// user was asked (at the first start of a Linux release build).
     pub desktop_entry: Option<bool>,
@@ -1131,6 +1134,7 @@ impl Default for Settings {
             update_checked_at: None,
             skipped_update: None,
             install_updates: true,
+            update_pre_releases: false,
             desktop_entry: None,
             file_association: false,
         }

@@ -15,6 +15,8 @@ use std::time::Duration;
 
 /// GitHub's latest full release (drafts and pre-releases are left out by GitHub).
 const LATEST_URL: &str = "https://api.github.com/repos/Gerrit91/guitarscore/releases/latest";
+/// The newest releases, pre-releases included (the setting that asks for them).
+const RELEASES_URL: &str = "https://api.github.com/repos/Gerrit91/guitarscore/releases?per_page=20";
 /// The only place a release link may point to.
 const RELEASES_PAGE: &str = "https://github.com/Gerrit91/guitarscore/releases";
 /// The most of GitHub's answer that is read (a release is a few kilobytes).
@@ -194,12 +196,32 @@ struct GitHubAsset {
 
 /// Reads GitHub's answer: the release if it is newer than `current`, `None` if this build
 /// is up to date. An answer that cannot be trusted is an error.
+///
+/// The answer is either the latest release (an object; a draft or pre-release there is
+/// never offered) or, when the user also wants pre-releases, the list of the newest
+/// releases (an array): then the highest version that is not a draft is taken, a
+/// pre-release or not. A tag that is no version is skipped in the list.
 pub(crate) fn newer_release(json: &str, current: &str) -> Result<Option<Release>, String> {
-    let release: GitHubRelease = serde_json::from_str(json)
-        .map_err(|e| format!("GitHub's answer could not be read ({e})"))?;
-    if release.draft || release.prerelease {
-        return Ok(None);
-    }
+    let release = if json.trim_start().starts_with('[') {
+        let releases: Vec<GitHubRelease> = serde_json::from_str(json)
+            .map_err(|e| format!("GitHub's answer could not be read ({e})"))?;
+        let newest = releases
+            .into_iter()
+            .filter(|release| !release.draft)
+            .filter_map(|release| Version::parse(&release.tag_name).map(|v| (v, release)))
+            .max_by(|(a, _), (b, _)| a.cmp(b));
+        match newest {
+            Some((_, release)) => release,
+            None => return Ok(None),
+        }
+    } else {
+        let release: GitHubRelease = serde_json::from_str(json)
+            .map_err(|e| format!("GitHub's answer could not be read ({e})"))?;
+        if release.draft || release.prerelease {
+            return Ok(None);
+        }
+        release
+    };
     let latest = Version::parse(&release.tag_name).ok_or_else(|| {
         format!(
             "the latest release has no version number ({})",
@@ -331,9 +353,10 @@ pub(crate) fn test_version() -> Option<String> {
     None
 }
 
-/// The release endpoint. A development build may point it at a local test server; a
-/// release build always asks this project's GitHub.
-fn latest_url() -> String {
+/// The release endpoint: the latest release, or with `pre_releases` the list of the newest
+/// ones. A development build may point it at a local test server; a release build always
+/// asks this project's GitHub.
+fn latest_url(pre_releases: bool) -> String {
     if !gscore_version::RELEASE
         && let Ok(url) = std::env::var("GSCORE_UPDATE_URL")
         && (url.starts_with("http://127.0.0.1:")
@@ -343,21 +366,26 @@ fn latest_url() -> String {
     {
         return url;
     }
-    LATEST_URL.to_owned()
+    if pre_releases {
+        RELEASES_URL.to_owned()
+    } else {
+        LATEST_URL.to_owned()
+    }
 }
 
-/// Asks GitHub for the latest release (blocking: call it on a thread of its own). Only
-/// the request itself is sent: no data about the user or their songs. The user agent
-/// names the app and its version, as GitHub asks of API clients.
+/// Asks GitHub for the latest release, or with `pre_releases` the newest releases
+/// (blocking: call it on a thread of its own). Only the request itself is sent: no data
+/// about the user or their songs. The user agent names the app and its version, as
+/// GitHub asks of API clients.
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn fetch_latest() -> Result<String, String> {
+pub(crate) fn fetch_latest(pre_releases: bool) -> Result<String, String> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(TIMEOUT))
         .user_agent(format!("GuitarScore/{}", gscore_version::VERSION))
         .build()
         .into();
     let mut response = agent
-        .get(&latest_url())
+        .get(&latest_url(pre_releases))
         .header("Accept", "application/vnd.github+json")
         .call()
         .map_err(|e| match e {
@@ -385,7 +413,8 @@ pub(crate) async fn fetch_latest_web() -> Result<String, String> {
     use wasm_bindgen_futures::JsFuture;
 
     let window = web_sys::window().ok_or_else(|| "the browser window is missing".to_owned())?;
-    let promise = window.fetch_with_str(&latest_url());
+    // The browser's own updates are its service worker; it only names full releases.
+    let promise = window.fetch_with_str(&latest_url(false));
     let response: web_sys::Response = JsFuture::from(promise)
         .await
         .map_err(|_| "GitHub could not be reached (the browser refused the request)".to_owned())?
@@ -557,7 +586,10 @@ mod tests {
         for json in [
             "",
             "null",
-            "[]",
+            // `[]` is the list form with no release (nothing offered); a list of
+            // something else is broken.
+            "[3]",
+            "[{\"tag_name\": 3}]",
             "{}",
             "{\"tag_name\": 3}",
             "{\"tag_name\": \"v0.3.0\"}",
@@ -588,11 +620,36 @@ mod tests {
     #[test]
     #[ignore = "asks GitHub over the network"]
     fn github_answers_with_the_latest_release() {
-        let json = fetch_latest().unwrap();
+        let json = fetch_latest(false).unwrap();
         let release = newer_release(&json, "0.0.1").unwrap().unwrap();
         assert!(Version::parse(&release.tag).is_some());
         assert!(release.url.starts_with(RELEASES_PAGE));
         assert_eq!(newer_release(&json, &release.tag), Ok(None));
+    }
+
+    #[test]
+    fn with_pre_releases_the_highest_version_in_the_list_is_offered() {
+        let entry = |tag: &str, draft: bool, prerelease: bool| {
+            let mut json: serde_json::Value = serde_json::from_str(&answer(tag, PAGE)).unwrap();
+            json["draft"] = draft.into();
+            json["prerelease"] = prerelease.into();
+            json
+        };
+        let list = serde_json::Value::Array(vec![
+            entry("v0.6.0", true, false),      // a draft is never offered
+            entry("v0.5.3-rc.1", false, true), // the newest real one: a pre-release
+            entry("nightly", false, true),     // no version: skipped
+            entry("v0.5.2", false, false),
+        ])
+        .to_string();
+        let release = newer_release(&list, "v0.5.2").unwrap().unwrap();
+        assert_eq!(release.tag, "v0.5.3-rc.1");
+        // Up to date, and an empty list, offer nothing.
+        assert_eq!(newer_release(&list, "v0.5.3"), Ok(None));
+        assert_eq!(newer_release("[]", "v0.5.2"), Ok(None));
+        // The latest release alone still never offers a pre-release.
+        let single = entry("v0.5.3-rc.1", false, true).to_string();
+        assert_eq!(newer_release(&single, "v0.5.2"), Ok(None));
     }
 
     #[test]

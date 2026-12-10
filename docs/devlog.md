@@ -10847,3 +10847,14 @@ user can go back to that version there; a file GuitarScore keeps gets none.
 - Tests: `the_test_version_is_compared_and_shown`, `an_update_test_says_so_beside_the_version`
   (app), the asset choice takes the
   `.tar.gz` even beside a Linux `.zip`.
+
+## 2026-12-10 — The update check can offer pre-releases
+
+- Settings › Editor › "Also offer pre-releases" (`update_pre_releases`, off; desktop). On,
+  the check asks GitHub for the newest releases (`/releases?per_page=20`) instead of
+  `/releases/latest` and offers the highest version that is not a draft, a pre-release or
+  not; a tag that is no version is skipped. The asset, link and checksum rules are the
+  same, so a pre-release installs like a release. The browser keeps asking for the latest
+  full release (its own updates are the service worker). Asked by the owner, to test the
+  self-update from a pre-release.
+- Test: `with_pre_releases_the_highest_version_in_the_list_is_offered`.
