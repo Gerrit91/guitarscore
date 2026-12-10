@@ -30,6 +30,9 @@ pub use recovery::{
     FoundSession, Journal, Recovered, RecoveryOptions, SNAPSHOT_EVERY, SNAPSHOT_INTERVAL,
     default_recovery_dir, discard, find_sessions, recover,
 };
-pub use save::{SAVE_FORMATS, SaveError, SaveOptions, SaveReport, backup_path, save, save_bytes};
+pub use save::{
+    Backup, SAVE_FORMATS, SaveError, SaveOptions, SaveReport, backup_path, save, save_bytes,
+    save_with_backup,
+};
 #[cfg(target_arch = "wasm32")]
 pub use web::{WebKey, load_web_json, save_web_json};

@@ -273,6 +273,17 @@ The technique matrix holds the chord diagram (`Ch`): a dialog sets the name, bas
 and a fret or `x` per string. Both are drawn in the score and can be edited or removed
 again.
 
+## Saving (desktop)
+
+Save writes Guitar Pro 7+ (`.gp`) safely: the song is checked before anything is written,
+the file is replaced in one step, and the saved file is read back and compared. When the
+file being replaced was last written by another program (Guitar Pro, say), it is kept
+beside the song as `<name>.bak` first, so that version can still be opened there; a later
+edit in that program and another save here refresh the `.bak`. A file GuitarScore wrote
+itself gets no `.bak` (its `.gp` archive carries a small `Content/GuitarScore` entry that
+says so). The command line's `convert` and `edit` keep a `.bak` the first time they
+overwrite any file.
+
 ## Messages
 
 The bell left of the settings (Notifications) collects what GuitarScore has to say. Errors and warnings

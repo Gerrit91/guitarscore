@@ -28,5 +28,6 @@ pub use io::error::{GpError, GpResult};
 pub use io::gpif::fingerprint::{gpif_fingerprint, xml_fingerprint};
 pub use io::gpif_check::guitar_pro_problems;
 pub use io::gpif_share::{Sharing, share_identical};
+pub use io::gpx::writer_mark::written_by_guitarscore;
 pub use io::track_name_as_stored;
 pub use model::*;

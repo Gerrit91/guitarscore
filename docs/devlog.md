@@ -10757,3 +10757,26 @@ Found with the Guitar Pro check's new sound check: `ours/27` and `ours/29` were 
   off there; `clipboard_keys` makes Ctrl+C/X/V events itself (text from `arboard`, already
   in the tree) and keeps the Insert/Delete clipboard keys only while a text field has the
   keyboard. Unit-tested on Linux; to be confirmed on Windows.
+
+## 2026-12-10 — A `.bak` only of what another program wrote
+
+The desktop app left a `<name>.bak` beside every song it ever saved over. Decided with the
+owner: a backup is worth it only for a file another program (Guitar Pro) wrote last, so the
+user can go back to that version there; a file GuitarScore keeps gets none.
+- The `.gp` writer adds `Content/GuitarScore` ("Written by GuitarScore.", the same bytes in
+  every save). The score carries no sign of its own: the writer copies Guitar Pro's version
+  header, and the notes' state block is the user's text to Guitar Pro (which keeps it) and
+  is left out of a song with nothing to keep. `gscore_io::written_by_guitarscore` reads it.
+- `gscore_session::save_with_backup` with `Backup::OtherProgram` (the desktop Save): a file
+  without the mark is backed up, replacing an older `.bak` (it then holds the version the
+  other program wrote last); a file with it is not. `save` keeps `Backup::FirstOverwrite`
+  for `gscore-cli convert`/`edit` (owner: the command line stays as it was).
+- Files saved by earlier GuitarScore versions have no mark, so their first save after this
+  refreshes their `.bak` once.
+- Open (owner, with Guitar Pro 7): that Guitar Pro opens a file with the extra entry, and
+  that its own save drops it. If Guitar Pro kept it, a Guitar Pro edit after ours would get
+  no backup.
+- Tests: `our_saves_carry_the_mark_and_other_files_do_not`,
+  `the_app_backs_up_only_what_another_program_wrote` (session);
+  `ctrl_s_saves_a_gp_file_in_place_with_a_backup` now saves twice (the second save makes no
+  backup and leaves the first alone).

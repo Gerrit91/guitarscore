@@ -5,8 +5,13 @@
 //! 2. The song is serialized and read back in memory; anything the format would lose is
 //!    refused unless the caller allows it ([`SaveOptions::allow_losses`]). Nothing has
 //!    touched the disk yet.
-//! 3. The first time an existing file is overwritten, it is copied to `<name>.bak`; an
-//!    existing backup is kept as it is, so it always holds the original.
+//! 3. An existing file may be copied to `<name>.bak` first, by the caller's [`Backup`] rule:
+//!    [`Backup::FirstOverwrite`] (the command-line tool) copies it the first time it is
+//!    overwritten and keeps that backup as it is; [`Backup::OtherProgram`] (the desktop app)
+//!    copies it only when GuitarScore did not write it last (its `.gp` archive has no
+//!    GuitarScore mark: a Guitar Pro save, say), replacing an older backup, so the version
+//!    the other program wrote can be opened there again. A file GuitarScore keeps gets no
+//!    backup beside it.
 //! 4. `craft-atomic` writes the bytes to a temporary file next to the target, flushes it,
 //!    renames it over the target and flushes the directory. A Windows rename that a
 //!    scanner or indexer holds is waited out; a symbolic link is written through, keeping
@@ -134,8 +139,31 @@ impl std::error::Error for SaveError {
     }
 }
 
-/// Saves `song` to `path` (see the module docs for the steps).
+/// When a save copies the file it overwrites to `<name>.bak`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Backup {
+    /// The first time an existing file is overwritten; an existing backup is kept as it
+    /// is, so it holds the original (the command-line tool).
+    FirstOverwrite,
+    /// Whenever the existing file was not written by GuitarScore (no GuitarScore mark in
+    /// its archive), replacing an older backup: the backup holds the version another
+    /// program wrote last, and a file GuitarScore keeps gets none (the desktop app).
+    OtherProgram,
+}
+
+/// Saves `song` to `path`, backing up an overwritten file the first time
+/// ([`Backup::FirstOverwrite`]; see the module docs for the steps).
 pub fn save(song: &Song, path: &Path, options: SaveOptions) -> Result<SaveReport, SaveError> {
+    save_with_backup(song, path, options, Backup::FirstOverwrite)
+}
+
+/// Saves `song` to `path` with the `backup` rule (see the module docs for the steps).
+pub fn save_with_backup(
+    song: &Song,
+    path: &Path,
+    options: SaveOptions,
+    backup: Backup,
+) -> Result<SaveReport, SaveError> {
     log::info!(
         target: "gscore_session::save",
         "saving {} as {} ({} track(s), {} measure(s))",
@@ -145,7 +173,11 @@ pub fn save(song: &Song, path: &Path, options: SaveOptions) -> Result<SaveReport
         song.measure_count()
     );
     let (bytes, losses) = save_bytes(song, options)?;
-    let backup = back_up_once(path).inspect_err(|error| {
+    let backup = match backup {
+        Backup::FirstOverwrite => back_up_once(path),
+        Backup::OtherProgram => back_up_other_program(path),
+    }
+    .inspect_err(|error| {
         log::warn!(
             target: "gscore_session::save",
             "cannot back up {}: {error}",
@@ -320,6 +352,27 @@ pub(crate) fn sibling(
         source: std::io::Error::from(std::io::ErrorKind::InvalidInput),
     })?;
     Ok(path.with_file_name(rename(name)))
+}
+
+/// Copies an existing `path` to its backup when GuitarScore did not write it last,
+/// replacing an older backup. Returns the backup it wrote.
+fn back_up_other_program(path: &Path) -> Result<Option<PathBuf>, SaveError> {
+    if !path.is_file() {
+        return Ok(None);
+    }
+    let bytes = fs::read(path).map_err(|source| SaveError::Io {
+        what: format!("cannot read {} to back it up", path.display()),
+        source,
+    })?;
+    if gscore_io::written_by_guitarscore(&bytes) {
+        return Ok(None);
+    }
+    let backup = backup_path(path)?;
+    craft_atomic::atomic_write(&backup, &bytes).map_err(|source| SaveError::Io {
+        what: format!("cannot back up {} to {}", path.display(), backup.display()),
+        source,
+    })?;
+    Ok(Some(backup))
 }
 
 /// Copies an existing `path` to its backup, unless a backup already exists. Returns the

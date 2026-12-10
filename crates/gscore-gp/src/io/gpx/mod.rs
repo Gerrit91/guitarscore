@@ -9,6 +9,7 @@ pub(crate) mod layout_configuration;
 pub(crate) mod part_configuration;
 pub(crate) mod stylesheet;
 mod write;
+pub(crate) mod writer_mark;
 
 use quick_xml::de::from_str;
 

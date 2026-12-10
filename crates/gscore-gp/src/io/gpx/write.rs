@@ -218,6 +218,12 @@ pub(crate) fn write_gp_bytes(song: &crate::io::Song) -> GpResult<Vec<u8>> {
     // it ("Failed to open file"), whatever the score inside (checked with Guitar Pro 7,
     // 2026-11-18).
     add(GP_VERSION_FILE, GP_VERSION.as_bytes())?;
+    // GuitarScore addition: the sign that GuitarScore wrote this archive, so a later save
+    // over it makes no `.bak` (one Guitar Pro wrote last has no such entry).
+    add(
+        super::writer_mark::WRITER_MARK,
+        super::writer_mark::WRITER_MARK_TEXT,
+    )?;
     drop(add);
     zip.finish()
         .map_err(|e| format!("Zip finish error: {e}").into())

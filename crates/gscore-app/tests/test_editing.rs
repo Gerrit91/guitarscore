@@ -352,6 +352,8 @@ fn ctrl_w_closes_the_active_tab_after_asking_about_changes() {
 #[test]
 fn ctrl_s_saves_a_gp_file_in_place_with_a_backup() {
     let (dir, file) = scratch_copy("steel_guitar_dadgad.gp", "save");
+    // The test file was not written by GuitarScore, so its first save keeps it.
+    let original = std::fs::read(&file).unwrap();
     let mut harness = app_with(&file);
     type_char(&mut harness, "9", Modifiers::NONE);
     harness.key_press_modifiers(Modifiers::COMMAND, Key::S);
@@ -364,7 +366,8 @@ fn ctrl_s_saves_a_gp_file_in_place_with_a_backup() {
             .unwrap()
             .starts_with("Saved steel_guitar_dadgad.gp")
     );
-    assert!(dir.join("steel_guitar_dadgad.gp.bak").exists());
+    let backup = dir.join("steel_guitar_dadgad.gp.bak");
+    assert_eq!(std::fs::read(&backup).unwrap(), original);
 
     let saved = gscore_session::open(&file).unwrap().song;
     let beat = saved
@@ -374,6 +377,19 @@ fn ctrl_s_saves_a_gp_file_in_place_with_a_backup() {
         beat.notes()
             .any(|n| n.fret().ok().map(|f| f.get()) == Some(9))
     );
+
+    // Now the file is GuitarScore's own: the next save makes no backup and leaves the
+    // one of the other program's version alone.
+    type_char(&mut harness, "7", Modifiers::NONE);
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::S);
+    settle(&mut harness);
+    let status = harness.state().status().unwrap().to_owned();
+    assert!(
+        status.starts_with("Saved steel_guitar_dadgad.gp"),
+        "{status}"
+    );
+    assert!(!status.contains(".bak"), "{status}");
+    assert_eq!(std::fs::read(&backup).unwrap(), original);
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
