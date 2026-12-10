@@ -10894,3 +10894,10 @@ keeps title, artist and notices through a GP7 save.
 - Brings craft-flow, craft-html, craft-wordmodel and craft-math (same craft-libs commit);
   the web build compiles it too (no new warnings).
 - Test: `release_notes_are_drawn_from_their_markdown`; snapshot `update_available` updated.
+
+## 2026-12-10 — The update windows are wider
+
+- The offer and its steps (download progress, ready to restart, failure) use a 580 px
+  alert (`alert_with_width`, `WIDE`) instead of the 460 px of every other question, so
+  the notes and the install facts wrap less. Owner asked for a little more width.
+- Snapshot `update_available` updated.

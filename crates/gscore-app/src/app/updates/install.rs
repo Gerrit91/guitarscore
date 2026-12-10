@@ -11,7 +11,7 @@ use crate::update::Release;
 /// How long the new build must stay up before its first start counts as healthy.
 const HEALTH_SECONDS: u64 = 5;
 
-use super::super::alert::{AlertIcon, Answer, Reply, alert};
+use super::super::alert::{AlertIcon, Answer, Reply, WIDE, alert_with_width};
 
 /// The release asset that fits this copy, and the checksum file that verifies it.
 #[cfg(not(target_arch = "wasm32"))]
@@ -259,8 +259,9 @@ impl GuitarScoreApp {
         } else {
             phase.text.clone()
         };
-        let reply = alert(
+        let reply = alert_with_width(
             ctx,
+            WIDE,
             "Updating",
             AlertIcon::Update,
             "Downloading the update",
@@ -303,8 +304,9 @@ impl GuitarScoreApp {
         };
         let tag = tag.clone();
         let sha256 = sha256.clone();
-        let reply = alert(
+        let reply = alert_with_width(
             ctx,
+            WIDE,
             "Update ready",
             AlertIcon::Update,
             &format!("GuitarScore {tag} is ready"),
@@ -352,8 +354,9 @@ impl GuitarScoreApp {
     /// A failed download: one message, the release page, and no change to the install.
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn show_install_failed(&mut self, ctx: &egui::Context, error: &str) {
-        let reply = alert(
+        let reply = alert_with_width(
             ctx,
+            WIDE,
             "Update not installed",
             AlertIcon::Warning,
             "The update could not be installed",

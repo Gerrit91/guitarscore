@@ -14,7 +14,7 @@ use std::sync::mpsc::{Receiver, TryRecvError, sync_channel};
 use egui::RichText;
 
 use super::GuitarScoreApp;
-use super::alert::{AlertIcon, Answer, Reply, alert};
+use super::alert::{AlertIcon, Answer, Reply, WIDE, alert, alert_with_width};
 use crate::update::{self, Release};
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -374,8 +374,9 @@ impl GuitarScoreApp {
                 main: true,
             });
         }
-        let reply = alert(
+        let reply = alert_with_width(
             ctx,
+            WIDE,
             "Update available",
             AlertIcon::Update,
             &format!("{} is available", release.title),

@@ -42,6 +42,8 @@ pub(super) enum Reply {
 
 /// Width of the window.
 const WIDTH: f32 = 460.0;
+/// Width of a window with more to read (the update window and its steps).
+pub(super) const WIDE: f32 = 580.0;
 /// Size of the icon.
 const ICON: f32 = 56.0;
 /// The warning sign's amber.
@@ -56,11 +58,24 @@ pub(super) fn alert(
     body: impl FnOnce(&mut egui::Ui),
     answers: &[Answer<'_>],
 ) -> Reply {
+    alert_with_width(ctx, WIDTH, title, icon, headline, body, answers)
+}
+
+/// An [`alert`] `width` points wide (such as [`WIDE`]).
+pub(super) fn alert_with_width(
+    ctx: &egui::Context,
+    width: f32,
+    title: &str,
+    icon: AlertIcon,
+    headline: &str,
+    body: impl FnOnce(&mut egui::Ui),
+    answers: &[Answer<'_>],
+) -> Reply {
     let mut reply = Reply::Open;
     let modal =
         egui::Modal::new(egui::Id::unique(("gscore-alert", title))).frame(style::window_frame(ctx));
     modal.show(ctx, |ui| {
-        ui.set_width(WIDTH);
+        ui.set_width(width);
         // The modal stays centered: the title bar does not move it.
         let mut no_drag = None;
         if style::window_title_bar(ui, title, &mut no_drag) {
@@ -74,7 +89,7 @@ pub(super) fn alert(
                     paint_icon(ui.painter(), rect, icon, style::tokens(ui).accent);
                     ui.add_space(14.0);
                     ui.vertical(|ui| {
-                        ui.set_width(WIDTH - ICON - 14.0 - 40.0);
+                        ui.set_width(width - ICON - 14.0 - 40.0);
                         ui.label(RichText::new(headline).strong().size(16.0));
                         ui.add_space(4.0);
                         body(ui);
