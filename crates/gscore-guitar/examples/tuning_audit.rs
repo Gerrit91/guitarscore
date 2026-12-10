@@ -54,7 +54,12 @@ struct Row {
 }
 
 fn audit(set: Option<PluckSet>, instrument: GuitarModel) -> Vec<Row> {
-    let model = instrument.strings();
+    // A palm-mute set's takes play palm-muted, as hard as they were muted.
+    let palm = set.and_then(PluckSet::palm_weight);
+    let model = gscore_guitar::StringModel {
+        palm_mute: palm.unwrap_or(instrument.strings().palm_mute),
+        ..instrument.strings()
+    };
     let bank = set.map(|set| PluckBank::shared(set, RATE as u32).expect("the pluck set"));
     let name = set.map_or_else(|| format!("{instrument:?}-computed"), |s| format!("{s:?}"));
     let mut rows = Vec::new();
@@ -65,6 +70,9 @@ fn audit(set: Option<PluckSet>, instrument: GuitarModel) -> Vec<Row> {
                 let hz = open * (f32::from(fret) / 12.0).exp2();
                 let strike = match bank.as_ref() {
                     Some(bank) => match bank.choose(open, fret, velocity) {
+                        Some((pluck, amplitude, speed)) if palm.is_some() => {
+                            Strike::RecordedPalm(pluck, amplitude, speed)
+                        }
                         Some((pluck, amplitude, speed)) => {
                             Strike::Recorded(pluck, amplitude, speed)
                         }

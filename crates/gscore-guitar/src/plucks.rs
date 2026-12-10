@@ -69,11 +69,16 @@ pub enum PluckSet {
     NylonFinger,
     /// The nylon-string classical guitar played with a pick.
     NylonPick,
+    /// The electric's palm mutes, played lightly (the palm-mute knob's light end): what a
+    /// palm-muted note on [`PluckSet::ElectricPick`] plays (see [`PluckSet::palm`]).
+    ElectricPalmLight,
+    /// The electric's palm mutes, played heavily (the knob's heavy end).
+    ElectricPalmHeavy,
 }
 
 impl PluckSet {
     /// Every set.
-    pub const ALL: [PluckSet; 7] = [
+    pub const ALL: [PluckSet; 9] = [
         PluckSet::BassFinger,
         PluckSet::BassPick,
         PluckSet::ElectricPick,
@@ -81,6 +86,8 @@ impl PluckSet {
         PluckSet::SteelPick,
         PluckSet::NylonFinger,
         PluckSet::NylonPick,
+        PluckSet::ElectricPalmLight,
+        PluckSet::ElectricPalmHeavy,
     ];
 
     /// The file it is made into and embedded from (in `data/plucks`).
@@ -93,6 +100,29 @@ impl PluckSet {
             PluckSet::SteelPick => "steel-pick.gspk",
             PluckSet::NylonFinger => "nylon-finger.gspk",
             PluckSet::NylonPick => "nylon-pick.gspk",
+            PluckSet::ElectricPalmLight => "electric-palm-light.gspk",
+            PluckSet::ElectricPalmHeavy => "electric-palm-heavy.gspk",
+        }
+    }
+
+    /// The sets a palm-muted note of this set plays, light and heavy, if it has them.
+    pub fn palm(self) -> Option<(PluckSet, PluckSet)> {
+        match self {
+            PluckSet::ElectricPick => {
+                Some((PluckSet::ElectricPalmLight, PluckSet::ElectricPalmHeavy))
+            }
+            _ => None,
+        }
+    }
+
+    /// How hard a palm-mute set was muted, as the string model's palm-mute knob counts it
+    /// (0 light to 1 heavy); `None` for a set of ringing notes. Its takes were cut from a
+    /// string damped so, and play on one.
+    pub fn palm_weight(self) -> Option<f32> {
+        match self {
+            PluckSet::ElectricPalmLight => Some(0.0),
+            PluckSet::ElectricPalmHeavy => Some(1.0),
+            _ => None,
         }
     }
 
@@ -100,7 +130,9 @@ impl PluckSet {
     pub fn instrument(self) -> crate::GuitarModel {
         match self {
             PluckSet::BassFinger | PluckSet::BassPick => crate::GuitarModel::Bass,
-            PluckSet::ElectricPick => crate::GuitarModel::Electric,
+            PluckSet::ElectricPick | PluckSet::ElectricPalmLight | PluckSet::ElectricPalmHeavy => {
+                crate::GuitarModel::Electric
+            }
             PluckSet::SteelFinger | PluckSet::SteelPick => crate::GuitarModel::Steel,
             PluckSet::NylonFinger | PluckSet::NylonPick => crate::GuitarModel::Nylon,
         }
@@ -115,6 +147,12 @@ impl PluckSet {
             PluckSet::SteelPick => include_bytes!("../data/plucks/steel-pick.gspk"),
             PluckSet::NylonFinger => include_bytes!("../data/plucks/nylon-finger.gspk"),
             PluckSet::NylonPick => include_bytes!("../data/plucks/nylon-pick.gspk"),
+            PluckSet::ElectricPalmLight => {
+                include_bytes!("../data/plucks/electric-palm-light.gspk")
+            }
+            PluckSet::ElectricPalmHeavy => {
+                include_bytes!("../data/plucks/electric-palm-heavy.gspk")
+            }
         }
     }
 }
@@ -444,6 +482,9 @@ pub struct PluckBank {
     medians: Vec<(f32, f32)>,
     /// The set's median [`RecordedPluck::attack_top`].
     median_top: f32,
+    /// A palm-mute set (see [`PluckSet::palm_weight`]): its takes are measured, and play,
+    /// on a palm-muted string.
+    palm: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -459,9 +500,19 @@ impl PluckBank {
     /// [`PluckBank::measure_onsets`]).
     pub fn load(set: PluckSet, sample_rate: u32) -> Option<PluckBank> {
         let mut bank = PluckBank::from_file(&PluckFile::decode(set.bytes())?, sample_rate)?;
-        bank.measure_onsets(set.instrument().strings(), sample_rate);
-        bank.measure_loudness(set.instrument().strings(), sample_rate);
+        let mut model = set.instrument().strings();
+        if let Some(weight) = set.palm_weight() {
+            model.palm_mute = weight;
+            bank.palm = true;
+        }
+        bank.measure_onsets(model, sample_rate);
+        bank.measure_loudness(model, sample_rate);
         Some(bank)
+    }
+
+    /// Whether this is a palm-mute set (see [`PluckSet::palm_weight`]).
+    pub fn is_palm(&self) -> bool {
+        self.palm
     }
 
     /// Measures where each pluck's attack really is, played on strings of `model`: the
@@ -476,19 +527,19 @@ impl PluckBank {
         let from = (nominal - ONSET_SEARCH.0 * rate).max(0.0) as usize;
         let until = (nominal + ONSET_SEARCH.1 * rate) as usize;
         let smooth = ((0.001 * rate) as usize).max(1);
+        let palm = self.palm;
         // The attack where the pluck is lined up on `onset`, from `nominal` on.
         let attack = |frequency: f32, open: f32, pluck: &RecordedPluck, onset: f32| {
             let mut voice = crate::StringVoice::new(rate, 25.0, model);
             voice.set_open(open);
-            voice.pluck_recorded_onset(
+            strike(
+                &mut voice,
+                palm,
                 frequency,
-                1.0,
-                1.0,
                 &RecordedPluck {
                     onset,
                     ..pluck.clone()
                 },
-                crate::PluckColour::default(),
             );
             let mut out = vec![0.0_f32; until.saturating_add(smooth)];
             for block in out.chunks_mut(64) {
@@ -542,19 +593,14 @@ impl PluckBank {
     pub fn measure_loudness(&mut self, model: crate::StringModel, sample_rate: u32) {
         let rate = sample_rate as f32;
         let length = ((PRE_SECONDS + LOUDNESS_SECONDS) * rate) as usize;
+        let palm = self.palm;
         for string in &mut self.strings {
             let open = string.open;
             for (fret, _, pluck) in &mut string.entries {
                 let frequency = open * (f32::from(*fret) / 12.0).exp2();
                 let mut voice = crate::StringVoice::new(rate, 25.0, model);
                 voice.set_open(open);
-                voice.pluck_recorded_onset(
-                    frequency,
-                    1.0,
-                    1.0,
-                    pluck,
-                    crate::PluckColour::default(),
-                );
+                strike(&mut voice, palm, frequency, pluck);
                 let mut out = vec![0.0_f32; length];
                 for block in out.chunks_mut(64) {
                     voice.render(block);
@@ -600,6 +646,12 @@ impl PluckBank {
                     .map(|median| (strength, *median))
             })
             .collect();
+        // A palm mute is mostly its direct part: lowering that alone would leave a raised
+        // take's chug quieter than its string. Its brightness along the string is not
+        // evened either (the measures are of ringing notes).
+        if self.palm {
+            return;
+        }
         self.quiet_direct();
         self.measure_tone(model, sample_rate);
     }
@@ -862,6 +914,7 @@ impl PluckBank {
             strings,
             medians: Vec::new(),
             median_top: 0.0,
+            palm: false,
         })
     }
 
@@ -964,8 +1017,15 @@ impl PluckBank {
     /// its medium ones, f under mf, and the acoustic's and the bass's jumped by up to 10 dB
     /// from one dynamic to the next). A take not measured yet scales by its label; the
     /// evening out is held within [`EVEN_OUT_DB`] of that.
+    ///
+    /// A palm-mute set plays each take as loud as it was recorded: its takes were all played
+    /// at one strength, and evened out, its low E's chug (the loudest, as on the guitar)
+    /// came out up to 7 dB weaker (2026-12-10).
     fn amplitude(&self, pluck: &RecordedPluck, recorded: f32, velocity: f32) -> f32 {
         let by_label = velocity / recorded.max(0.01);
+        if self.palm {
+            return by_label;
+        }
         match self.reference() {
             Some(&(strength, median)) => {
                 by_label * raise(pluck.loudness, median, recorded, strength)
@@ -1032,6 +1092,17 @@ impl PluckBank {
 /// How much a take recorded at strength `recorded` that plays at `loudness` is evened out
 /// to the set's curve (`median` at strength `strength`), within [`EVEN_OUT_DB`] (1 for a
 /// take not measured yet). The same at every velocity.
+/// Strikes `voice` with `pluck` at its own speed and full strength, as a palm mute when
+/// `palm` (for the measures of a set's takes).
+fn strike(voice: &mut crate::StringVoice, palm: bool, frequency: f32, pluck: &RecordedPluck) {
+    let colour = crate::PluckColour::default();
+    if palm {
+        voice.pluck_recorded_onset_palm(frequency, 1.0, 1.0, pluck, colour);
+    } else {
+        voice.pluck_recorded_onset(frequency, 1.0, 1.0, pluck, colour);
+    }
+}
+
 fn raise(loudness: f32, median: f32, recorded: f32, strength: f32) -> f32 {
     if loudness > 0.0 && median > 0.0 {
         let limit = 10.0_f32.powf(EVEN_OUT_DB / 20.0);

@@ -48,6 +48,9 @@ pub enum Strike<'a> {
     /// A recorded pluck, its amplitude and speed (as [`crate::PluckBank::choose`] gives
     /// them).
     Recorded(&'a RecordedPluck, f32, f32),
+    /// A recorded palm mute (a palm-mute set's take), on a string muted as the model's
+    /// palm-mute knob says.
+    RecordedPalm(&'a RecordedPluck, f32, f32),
 }
 
 /// Plays a note at `frequency` on a string of `model` open at `open` (Hz), struck as
@@ -64,6 +67,16 @@ pub fn measure(
     let lead = match strike {
         Strike::Recorded(pluck, amplitude, speed) => {
             voice.pluck_recorded_onset(frequency, amplitude, speed, pluck, PluckColour::default());
+            PRE_SECONDS
+        }
+        Strike::RecordedPalm(pluck, amplitude, speed) => {
+            voice.pluck_recorded_onset_palm(
+                frequency,
+                amplitude,
+                speed,
+                pluck,
+                PluckColour::default(),
+            );
             PRE_SECONDS
         }
         Strike::Computed(velocity) => {

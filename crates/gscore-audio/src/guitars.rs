@@ -441,6 +441,22 @@ impl Guitars {
         // arpeggio rolls it slowly: no strum).
         let strummed = note.brushed || (note.stroke.is_none() && chord >= recorded::STRUM_NOTES);
         let strum = strummed.then_some(self.strums);
+        if let Some((takes, speed)) = self.recorded.palm_plucks(&model, model_of(slot.kind), note) {
+            let Some(voice) = self.voices.get_mut(index) else {
+                return false;
+            };
+            voice.set_level(fade_level(note, tick));
+            voice.set_open(note.fret.map_or(0.0, |fret| {
+                frequency(note.key, 0.0) / (f32::from(fret) / 12.0).exp2()
+            }));
+            voice.pluck_recorded_onset_palm_pair(
+                frequency(note.key, 0.0),
+                speed,
+                takes,
+                recorded::Recorded::colour(model_of(slot.kind), strummed),
+            );
+            return true;
+        }
         let Some((pluck, amplitude, speed, tone)) =
             self.recorded
                 .pluck_for(&model, model_of(slot.kind), note, strum)

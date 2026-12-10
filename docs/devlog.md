@@ -11041,3 +11041,17 @@ keeps title, artist and notices through a GP7 save.
 - Unchanged: the toolkit-free crates we adopted (`craft-settings`, `craft-keymap`, ...) still
   build next to crates.io egui; `craft-ui`/`craft-automation` still wait on the maintainer's
   fork decision.
+
+## 2026-12-10 — v1.0 fixes: browser preview, practice view, recorded palm mutes
+
+- Browser: the recent songs' preview shows the first page from the copy of the song the
+  browser kept (it said a preview needs a file on disk).
+- Practice view: every button and tile has a tooltip; the player's buttons and the Save,
+  Open, Settings and Full interface tiles add their keys from the keymap.
+- Practice view: the video resizes from each edge and corner (a band outside its frame;
+  the picture is the player's). It keeps 16:9 and stays on screen.
+- Electric palm mutes play recorded palm mutes, light and heavy blended by the Palm mute
+  knob, tuned to their written pitch. See guitar-modelling.md, "The electric's recorded
+  palm mutes". Tests: `an_electric_palm_mute_plays_its_recorded_chug_on_its_beat`,
+  `the_palm_mute_knob_blends_the_light_and_heavy_takes`, `two_palm_takes_add_up`, and
+  the tuning test over the palm sets.

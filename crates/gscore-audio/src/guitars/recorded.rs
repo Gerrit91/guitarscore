@@ -5,7 +5,8 @@
 //! instrument's set. Its pluck starts [`PRE_SECONDS`] before the note (the pick or finger
 //! loading the string), so a look-ahead starts it early and the note itself is then left
 //! alone. A palm mute on an acoustic takes the recorded pluck too, with the palm's damping;
-//! the electric's fitted computed strike stays. The sets are loaded with the engine, at its
+//! on the electric it takes the recorded palm mutes, light and heavy blended by the
+//! palm-mute knob ([`Recorded::palm_plucks`]). The sets are loaded with the engine, at its
 //! rate; nothing here allocates.
 
 use gscore_guitar::{
@@ -101,23 +102,25 @@ impl Recorded {
         note: &PlayedNote,
         strum: Option<usize>,
     ) -> Option<(&RecordedPluck, f32, f32, f32)> {
-        // A magnetic pickup's palm mutes and dead notes keep their fitted computed strike;
-        // on a string heard at the bridge that strike is a near full-scale click, so the
-        // acoustic's take the recorded pluck with the hand's damping.
+        // A magnetic pickup's dead notes keep their fitted computed strike; on a string
+        // heard at the bridge that strike is a near full-scale click, so the acoustic's take
+        // the recorded pluck with the hand's damping.
         if note.attack != Attack::Picked
             || note.harmonic.is_some()
-            || ((note.palm_mute || note.dead) && model.pickup != Pickup::None)
+            || (note.dead && model.pickup != Pickup::None)
         {
             return None;
         }
         let set = model.pluck.set(instrument)?;
-        let bank = self
-            .banks
-            .get(PluckSet::ALL.iter().position(|each| *each == set)?)?
-            .as_ref()?;
         let fret = note.fret?;
         let open = frequency(note.key, 0.0) / (f32::from(fret) / 12.0).exp2();
         let velocity = f32::from(note.velocity.min(127)) / 127.0;
+        // A magnetic pickup's palm mutes take the set's recorded palm mutes (see
+        // [`Recorded::palm_plucks`]), or its computed strike where it has none.
+        if note.palm_mute && model.pickup != Pickup::None {
+            return None;
+        }
+        let bank = self.bank(set)?;
         let (pluck, amplitude, speed) = match strum {
             Some(turn) => bank.choose_strong(open, fret, velocity, turn),
             None => bank.choose(open, fret, velocity),
@@ -126,6 +129,47 @@ impl Recorded {
         // fret should be (see [`PluckBank::tone`]).
         let tone = bank.tone(bank.fret_for(open, fret), velocity, pluck, speed);
         Some((pluck, amplitude, speed, tone))
+    }
+
+    /// The two takes a palm-muted `note` on a magnetic pickup's strings plays, the set's
+    /// light and heavy palm mute, each with its amplitude, and their speed: blended as the
+    /// string model's palm-mute knob says (light at its light end, heavy at its heavy end;
+    /// the two do not cancel each other, measured within 2 dB on every string). `None`
+    /// where the set has no recorded palm mutes: the computed strike plays.
+    /// (2026-12-10: the computed chugs were 7-11 dB weaker than the recorded ones on the
+    /// low E, heard as "pathetic" on Modern Metal Rhythm.)
+    pub(super) fn palm_plucks(
+        &self,
+        model: &StringModel,
+        instrument: GuitarModel,
+        note: &PlayedNote,
+    ) -> Option<([(&RecordedPluck, f32); 2], f32)> {
+        if note.attack != Attack::Picked
+            || note.harmonic.is_some()
+            || note.dead
+            || !note.palm_mute
+            || model.pickup == Pickup::None
+        {
+            return None;
+        }
+        let (light, heavy) = model.pluck.set(instrument)?.palm()?;
+        let fret = note.fret?;
+        let open = frequency(note.key, 0.0) / (f32::from(fret) / 12.0).exp2();
+        let velocity = f32::from(note.velocity.min(127)) / 127.0;
+        let (light, light_amplitude, speed) = self.bank(light)?.choose(open, fret, velocity)?;
+        let (heavy, heavy_amplitude, _) = self.bank(heavy)?.choose(open, fret, velocity)?;
+        let weight = if model.palm_mute.is_finite() {
+            model.palm_mute.clamp(0.0, 1.0)
+        } else {
+            0.5
+        };
+        Some((
+            [
+                (light, light_amplitude * (1.0 - weight)),
+                (heavy, heavy_amplitude * weight),
+            ],
+            speed,
+        ))
     }
 
     /// The pluck a note played live (a monitored MIDI input) is struck with: its fret is
@@ -140,11 +184,15 @@ impl Recorded {
         velocity: u8,
     ) -> Option<(&RecordedPluck, f32, f32)> {
         let set = model.pluck.set(instrument)?;
-        let bank = self
-            .banks
+        self.bank(set)?
+            .choose(frequency(key, 0.0), 0, f32::from(velocity.min(127)) / 127.0)
+    }
+
+    /// The loaded `set`, if it read.
+    fn bank(&self, set: PluckSet) -> Option<&PluckBank> {
+        self.banks
             .get(PluckSet::ALL.iter().position(|each| *each == set)?)?
-            .as_ref()?;
-        bank.choose(frequency(key, 0.0), 0, f32::from(velocity.min(127)) / 127.0)
+            .as_deref()
     }
 
     /// How a recorded pluck on an `instrument` is coloured (see
@@ -261,6 +309,65 @@ mod tests {
                 "{set:?} was not taken from the cache"
             );
         }
+    }
+
+    /// The palm-mute knob blends the electric's light and heavy palm mutes: only the light
+    /// take at its light end, only the heavy one at its heavy end, both between.
+    #[test]
+    fn the_palm_mute_knob_blends_the_light_and_heavy_takes() {
+        let recorded = Recorded::new(48_000);
+        let note = PlayedNote {
+            track: 0,
+            string: 6,
+            fret: Some(0),
+            key: 40,
+            velocity: 79,
+            start: 0,
+            end: 960,
+            onset: 0,
+            attack: Attack::Picked,
+            stroke: None,
+            palm_mute: true,
+            dead: false,
+            harmonic: None,
+            let_ring: false,
+            damped: false,
+            grace: false,
+            brushed: false,
+            pitch: None,
+            fade: None,
+        };
+        let electric = GuitarModel::Electric;
+        let at = |knob: f32| {
+            let model = StringModel {
+                palm_mute: knob,
+                ..electric.strings()
+            };
+            let ([(_, light), (_, heavy)], speed) =
+                recorded.palm_plucks(&model, electric, &note).unwrap();
+            assert!((speed - 1.0).abs() < 1e-3, "the low E's own take");
+            (light, heavy)
+        };
+        let (light, heavy) = at(0.0);
+        assert!(light > 0.0 && heavy == 0.0, "{light} {heavy}");
+        let (light, heavy) = at(1.0);
+        assert!(light == 0.0 && heavy > 0.0, "{light} {heavy}");
+        let (light, heavy) = at(0.5);
+        assert!(light > 0.0 && heavy > 0.0, "{light} {heavy}");
+        // Not palm-muted, on the computed strike, or a dead note: no palm takes.
+        let model = electric.strings();
+        let ringing = PlayedNote {
+            palm_mute: false,
+            ..note
+        };
+        assert!(recorded.palm_plucks(&model, electric, &ringing).is_none());
+        let computed = StringModel {
+            pluck: gscore_guitar::PluckStyle::Computed,
+            ..model
+        };
+        assert!(recorded.palm_plucks(&computed, electric, &note).is_none());
+        let dead = PlayedNote { dead: true, ..note };
+        assert!(recorded.palm_plucks(&model, electric, &dead).is_none());
     }
 
     #[test]

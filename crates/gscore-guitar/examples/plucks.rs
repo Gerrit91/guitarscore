@@ -2,11 +2,18 @@
 //! which stay outside the repo:
 //!
 //! ```text
-//! cargo run --release -p gscore-guitar --example plucks -- RECORDINGS [OUT]
+//! cargo run --release -p gscore-guitar --example plucks -- RECORDINGS [OUT] [SETS]
 //! ```
 //!
 //! `RECORDINGS` is the folder the manifest's paths start from (a folder of
-//! reference recordings); `OUT` defaults to `crates/gscore-guitar/data/plucks`.
+//! reference recordings); `OUT` defaults to `crates/gscore-guitar/data/plucks`. `SETS`, a
+//! comma-separated list of set names (`electric-palm-light,electric-palm-heavy`), writes
+//! only those; the others stay as they are.
+//!
+//! A palm-mute set ([`PluckSet::palm_weight`]) is cut from a string muted as hard as its
+//! takes were and keeps [`PALM_DIRECT_KEEP`] of its real attack: a chug is mostly over
+//! by then, so it plays as recorded. It is scaled as its ringing set
+//! ([`PluckSet::palm`]), keeping the recording's balance between the two.
 //! The notes are listed in `data/plucks/manifest.txt`.
 //!
 //! For each note: its onset (the first sample above 5 % of its peak and above the noise
@@ -56,6 +63,10 @@ const N: usize = 1 << 18;
 /// What is kept after the pre-roll: the loop part, the direct part (seconds).
 const LOOP_KEEP: f32 = 0.075;
 const DIRECT_KEEP: f32 = 0.06;
+/// What a palm-mute take keeps of its real attack after the pre-roll (seconds).
+const PALM_DIRECT_KEEP: f32 = 0.2;
+/// How long a palm mute's attack is that its pitch is read on (seconds).
+const PALM_ATTACK: f32 = 0.12;
 /// The regularisation of the division (a share of the response's peak power).
 const LAMBDA: f64 = 1e-6;
 /// The overtone the local hold (see [`local_hold`]) starts from; it is full at twice it.
@@ -91,7 +102,11 @@ fn local_hold(set: PluckSet) -> f64 {
         | PluckSet::SteelPick
         | PluckSet::NylonFinger
         | PluckSet::NylonPick => 1.0,
-        PluckSet::BassFinger | PluckSet::BassPick | PluckSet::ElectricPick => 0.0,
+        PluckSet::BassFinger
+        | PluckSet::BassPick
+        | PluckSet::ElectricPick
+        | PluckSet::ElectricPalmLight
+        | PluckSet::ElectricPalmHeavy => 0.0,
     }
 }
 
@@ -266,24 +281,35 @@ fn recorded(
     model: StringModel,
     open: f32,
     f: f32,
-    e: &[f32],
-    d: &[f32],
+    (e, d): (&[f32], &[f32]),
+    palm: bool,
     frames: usize,
 ) -> Vec<f32> {
     let mut v = voice(model, open);
-    v.pluck_recorded(f, 1.0, e, d);
+    if palm {
+        let pluck = gscore_guitar::RecordedPluck {
+            excitation: e.to_vec(),
+            direct: d.to_vec(),
+            onset: PRE_SECONDS * RATE_F,
+            loop_top: LOOP_TOP,
+            ..gscore_guitar::RecordedPluck::default()
+        };
+        v.pluck_recorded_onset_palm(f, 1.0, 1.0, &pluck, gscore_guitar::PluckColour::default());
+    } else {
+        v.pluck_recorded(f, 1.0, e, d);
+    }
     render(v, frames)
 }
 
-/// The string's response to a click, as a spectrum.
-fn response(model: StringModel, open: f32, f: f32) -> Vec<Complex> {
+/// The string's response to a click (palm-muted when `palm`), as a spectrum.
+fn response(model: StringModel, open: f32, f: f32, palm: bool) -> Vec<Complex> {
     const CLICK: f32 = 1.0e4;
     // The click comes after the pre-roll: a pluck fades in over its first samples (a click
     // at the start would be silenced), and the response is taken from the click on.
     let pre = (PRE_SECONDS * RATE_F) as usize;
     let mut click = vec![0.0_f32; pre + 1];
     click[pre] = CLICK;
-    let h: Vec<f32> = recorded(model, open, f, &click, &[], pre + N)[pre..]
+    let h: Vec<f32> = recorded(model, open, f, (&click, &[]), palm, pre + N)[pre..]
         .iter()
         .map(|x| x / CLICK)
         .collect();
@@ -330,17 +356,62 @@ fn pitch(x: &[f32], nominal: f32) -> f32 {
     at(0.5 * (lo + hi)) as f32
 }
 
-/// The loop part and the direct part of `note` (from the pre-roll on).
+/// Where a palm mute's attack lies (Hz): its first [`PALM_ATTACK`] seconds, partials 1 to 6
+/// (up to 4 kHz), each found within 60 cents of `n` times `nominal` and weighed by its
+/// power. Played as recorded, the reference's chugs started 8 to 54 cents sharp (heavy ones
+/// most: the palm pulls the strings sharp, 2026-12-10), half a semitone off a bass playing
+/// with them; tuned by this, a chug lands on its note.
+fn attack_pitch(x: &[f32], nominal: f32) -> f32 {
+    let n = (PALM_ATTACK * RATE_F) as usize;
+    let windowed: Vec<f64> = (0..n)
+        .map(|i| {
+            f64::from(x[i]) * (0.5 - 0.5 * (std::f64::consts::TAU * i as f64 / n as f64).cos())
+        })
+        .collect();
+    let power = |hz: f64| {
+        let w = std::f64::consts::TAU * hz / f64::from(RATE);
+        let (mut re, mut im) = (0.0, 0.0);
+        for (i, v) in windowed.iter().enumerate() {
+            let a = w * i as f64;
+            re += v * a.cos();
+            im += v * a.sin();
+        }
+        re * re + im * im
+    };
+    let (mut sum, mut total) = (0.0, 0.0);
+    for partial in 1..=6 {
+        let target = f64::from(nominal) * f64::from(partial);
+        if target > 4_000.0 {
+            break;
+        }
+        let (mut best, mut best_power) = (0.0, 0.0);
+        let mut cents = -60.0;
+        while cents <= 60.0 {
+            let p = power(target * (cents / 1200.0_f64).exp2());
+            if p > best_power {
+                (best, best_power) = (cents, p);
+            }
+            cents += 0.5;
+        }
+        sum += best * best_power;
+        total += best_power;
+    }
+    let cents = if total > 0.0 { sum / total } else { 0.0 };
+    nominal * (cents / 1200.0).exp2() as f32
+}
+
+/// The loop part and the direct part of `note` (from the pre-roll on), on a palm-muted
+/// string when `palm`.
 fn extract(
     model: StringModel,
     open: f32,
     f: f32,
     note: &[f32],
-    top: f32,
-    hold: f64,
+    (top, hold): (f32, f64),
+    palm: bool,
 ) -> (Vec<f32>, Vec<f32>) {
     let pre = (PRE_SECONDS * RATE_F) as usize;
-    let hs = response(model, open, f);
+    let hs = response(model, open, f, palm);
     let os = spectrum(note);
     let bin = f64::from(RATE) / N as f64;
     let top = f64::from(top);
@@ -401,7 +472,8 @@ fn extract(
         *x = (x.0 * h.0 - x.1 * h.1, x.0 * h.1 + x.1 * h.0);
     }
     fft(&mut y, true);
-    let length = pre + (DIRECT_KEEP * RATE_F) as usize;
+    let keep = if palm { PALM_DIRECT_KEEP } else { DIRECT_KEEP };
+    let length = pre + (keep * RATE_F) as usize;
     let (fade_in, fade_out) = (240, 720);
     let d: Vec<f32> = (0..length)
         .map(|i| {
@@ -428,7 +500,11 @@ fn loop_top(set: PluckSet) -> f32 {
         | PluckSet::SteelPick
         | PluckSet::NylonFinger
         | PluckSet::NylonPick => 6_000.0,
-        PluckSet::BassFinger | PluckSet::BassPick | PluckSet::ElectricPick => LOOP_TOP,
+        PluckSet::BassFinger
+        | PluckSet::BassPick
+        | PluckSet::ElectricPick
+        | PluckSet::ElectricPalmLight
+        | PluckSet::ElectricPalmHeavy => LOOP_TOP,
     }
 }
 
@@ -438,7 +514,11 @@ fn loop_rate(set: PluckSet) -> u32 {
         | PluckSet::SteelPick
         | PluckSet::NylonFinger
         | PluckSet::NylonPick => 24_000,
-        PluckSet::BassFinger | PluckSet::BassPick | PluckSet::ElectricPick => 12_000,
+        PluckSet::BassFinger
+        | PluckSet::BassPick
+        | PluckSet::ElectricPick
+        | PluckSet::ElectricPalmLight
+        | PluckSet::ElectricPalmHeavy => 12_000,
     }
 }
 
@@ -498,7 +578,14 @@ fn reference_gain(model: StringModel, strings: &[PluckString], top: f32) -> f32 
 fn preset(set: PluckSet) -> StringModel {
     match set {
         PluckSet::BassFinger | PluckSet::BassPick => GuitarModel::Bass.strings(),
-        PluckSet::ElectricPick => GuitarModel::Electric.strings(),
+        PluckSet::ElectricPick | PluckSet::ElectricPalmLight | PluckSet::ElectricPalmHeavy => {
+            StringModel {
+                palm_mute: set
+                    .palm_weight()
+                    .unwrap_or(GuitarModel::Electric.strings().palm_mute),
+                ..GuitarModel::Electric.strings()
+            }
+        }
         PluckSet::SteelFinger | PluckSet::SteelPick => GuitarModel::Steel.strings(),
         PluckSet::NylonFinger | PluckSet::NylonPick => GuitarModel::Nylon.strings(),
     }
@@ -509,11 +596,26 @@ fn main() {
     let recordings = PathBuf::from(args.get(1).expect("the recordings folder"));
     let here = Path::new(env!("CARGO_MANIFEST_DIR")).join("data/plucks");
     let out = args.get(2).map_or_else(|| here.clone(), PathBuf::from);
+    let only: Option<Vec<PluckSet>> = args
+        .get(3)
+        .map(|list| list.split(',').map(|name| set_of(name.trim())).collect());
+    let wanted = |set: PluckSet| only.as_ref().is_none_or(|only| only.contains(&set));
     let notes = manifest(&here.join("manifest.txt"), &recordings);
     let pre = (PRE_SECONDS * RATE_F) as usize;
     let mut cache: Vec<(PathBuf, Vec<f32>)> = Vec::new();
+    // Each set's scale, for the palm-mute sets that take their ringing set's.
+    let mut gains: Vec<(PluckSet, f32)> = Vec::new();
     for set in PluckSet::ALL {
+        // A set not asked for is still made when a palm-mute set asked for takes its scale.
+        let needed = wanted(set)
+            || PluckSet::ALL.into_iter().any(|other| {
+                wanted(other) && set.palm().is_some_and(|(l, h)| l == other || h == other)
+            });
+        if !needed {
+            continue;
+        }
         let model = preset(set);
+        let palm = set.palm_weight().is_some();
         let mut strings: Vec<PluckString> = Vec::new();
         let mut ratios = Vec::new();
         for note in notes.iter().filter(|note| note.set == set) {
@@ -539,14 +641,27 @@ fn main() {
             let start = onset - pre;
             let segment = &audio[start..start + N];
             let nominal = note.open * (f32::from(note.fret) / 12.0).exp2();
-            let f = pitch(&segment[pre..], nominal);
+            // A palm mute has died away before the pitch could be read (from 0.2 s on): it
+            // is read on its attack.
+            let f = if palm {
+                attack_pitch(&segment[pre..], nominal)
+            } else {
+                pitch(&segment[pre..], nominal)
+            };
             let open = f / (f32::from(note.fret) / 12.0).exp2();
-            let (e, d) = extract(model, open, f, segment, loop_top(set), local_hold(set));
+            let (e, d) = extract(
+                model,
+                open,
+                f,
+                segment,
+                (loop_top(set), local_hold(set)),
+                palm,
+            );
             let measured = f;
             // Played back, a pluck is taken to be at its string's nominal pitch: a take
             // played sharp or flat is tuned to it here (its loop part was divided by a
             // string at the take's own pitch, so it stays matched to the string it plays).
-            let (e, d, open, f) = if retunes(set) {
+            let (e, d, open, f) = if retunes(set) || palm {
                 let from = (f64::from(RATE) * f64::from(nominal) / f64::from(f)).round() as u32;
                 (
                     resample(&e, from, RATE),
@@ -563,12 +678,12 @@ fn main() {
                 frequency: f,
                 velocity: note.velocity,
                 attack: Attack::Pick,
-                palm_mute: false,
+                palm_mute: palm,
                 dead: false,
                 harmonic: false,
             });
             let computed = render(computed, 24_000);
-            let back = recorded(model, open, f, &e, &d, pre + 24_000);
+            let back = recorded(model, open, f, (&e, &d), palm, pre + 24_000);
             let ratio = rms(&computed) / rms(&back[pre..]).max(1e-9);
             ratios.push(ratio);
             println!(
@@ -599,7 +714,23 @@ fn main() {
                 }),
             }
         }
-        let gain = reference_gain(model, &strings, loop_top(set));
+        let ringing = PluckSet::ALL
+            .into_iter()
+            .find(|each| each.palm().is_some_and(|(l, h)| l == set || h == set));
+        let gain = match ringing {
+            Some(ringing) => {
+                gains
+                    .iter()
+                    .find(|(each, _)| *each == ringing)
+                    .expect("the ringing set is made first")
+                    .1
+            }
+            None => reference_gain(model, &strings, loop_top(set)),
+        };
+        gains.push((set, gain));
+        if !wanted(set) {
+            continue;
+        }
         for entry in strings.iter_mut().flat_map(|s| s.entries.iter_mut()) {
             for x in entry.direct.iter_mut() {
                 *x *= gain;

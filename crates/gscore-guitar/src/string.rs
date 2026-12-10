@@ -40,17 +40,19 @@ const DAMPING_SETTLE: f32 = 0.004;
 /// samples that is. Faster, it is first low-passed so nothing above `top` (Hz,
 /// after the speed-up) is left; at its own speed or slower it is only interpolated.
 /// Allocates nothing: it runs as a note starts, on the audio thread.
+/// Adds to the first `existing` samples of `out` instead of writing over them (a second
+/// take played with the first; the samples after them are written).
 fn carry(
     out: &mut [f32],
     source: &[f32],
     speed: f32,
     (onset, onset_out): (f32, f32),
-    top: f32,
-    sample_rate: f32,
+    (top, sample_rate): (f32, f32),
     scale: f32,
+    existing: usize,
 ) -> usize {
     if source.is_empty() {
-        return 0;
+        return existing.min(out.len());
     }
     // Output sample `n` plays source position `n * speed + offset`.
     let offset = onset - onset_out * speed;
@@ -71,7 +73,9 @@ fn carry(
     for (position, to) in out.iter_mut().enumerate().take(count) {
         let at = position as f32 * speed + offset;
         if at < 0.0 {
-            *to = 0.0;
+            if position >= existing {
+                *to = 0.0;
+            }
             continue;
         }
         let index = at as usize;
@@ -85,9 +89,14 @@ fn carry(
             ready = ready.saturating_add(1);
         }
         let [a, b] = pair;
-        *to = (a + (b - a) * (at - index as f32)) * scale;
+        let value = (a + (b - a) * (at - index as f32)) * scale;
+        if position < existing {
+            *to += value;
+        } else {
+            *to = value;
+        }
     }
-    count
+    count.max(existing.min(out.len()))
 }
 
 /// A recorded pluck waiting while the old note on its string fades out: a new pitch on a
@@ -156,7 +165,9 @@ const ANTI_ALIAS: f32 = 0.45;
 /// How long a recorded pluck may be, seconds: its build-up and loop part (about 0.115 s)
 /// played at half speed (a low B or a drop A string takes the E string's pluck at about
 /// 0.7; 2026-11-28 a room of 0.125 s cut those plucks off, a click at every such note).
-const RECORDED_ROOM: f32 = 0.25;
+/// A palm mute's direct part is most of its chug (about 0.24 s with its build-up): room
+/// for it played at 0.7 too.
+const RECORDED_ROOM: f32 = 0.36;
 /// Below this level the string counts as silent and is no longer computed.
 const SILENCE: f32 = 1e-5;
 /// What is left of a vibrating string when the pick strikes it again.
@@ -657,7 +668,7 @@ impl StringVoice {
                 Damping::Ringing,
             ),
             (excitation, direct),
-            crate::PRE_SECONDS,
+            (crate::PRE_SECONDS, None),
         );
     }
 
@@ -680,7 +691,7 @@ impl StringVoice {
             speed,
             (pluck.onset, pluck.loop_top, colour, Damping::Ringing),
             (&pluck.excitation, &pluck.direct),
-            crate::PRE_SECONDS,
+            (crate::PRE_SECONDS, None),
         );
     }
 
@@ -702,7 +713,39 @@ impl StringVoice {
             speed,
             (pluck.onset, pluck.loop_top, colour, Damping::PalmMuted),
             (&pluck.excitation, &pluck.direct),
-            crate::PRE_SECONDS,
+            (crate::PRE_SECONDS, None),
+        );
+    }
+
+    /// Like [`StringVoice::pluck_recorded_onset_palm`] with two takes at once, each with
+    /// its amplitude, both at `speed`: a palm mute between a set's light and heavy takes
+    /// (see [`crate::PluckSet::palm`]), as hard as the palm-mute knob says.
+    pub fn pluck_recorded_onset_palm_pair(
+        &mut self,
+        frequency: f32,
+        speed: f32,
+        [(first, first_amplitude), (second, second_amplitude)]: [(&crate::RecordedPluck, f32); 2],
+        colour: PluckColour,
+    ) {
+        // The louder take leads; the other plays at its share of it.
+        let ((lead, lead_amplitude), (other, other_amplitude)) =
+            if second_amplitude > first_amplitude {
+                ((second, second_amplitude), (first, first_amplitude))
+            } else {
+                ((first, first_amplitude), (second, second_amplitude))
+            };
+        let share = if lead_amplitude > 0.0 {
+            other_amplitude / lead_amplitude
+        } else {
+            0.0
+        };
+        self.strike_recorded(
+            frequency,
+            lead_amplitude,
+            speed,
+            (lead.onset, lead.loop_top, colour, Damping::PalmMuted),
+            (&lead.excitation, &lead.direct),
+            (crate::PRE_SECONDS, (share > 0.0).then_some((other, share))),
         );
     }
 
@@ -725,7 +768,7 @@ impl StringVoice {
             speed,
             (pluck.onset, pluck.loop_top, colour, Damping::Dead),
             (&pluck.excitation, &pluck.direct),
-            crate::PRE_SECONDS,
+            (crate::PRE_SECONDS, None),
         );
     }
 
@@ -747,7 +790,7 @@ impl StringVoice {
             speed,
             (pluck.onset, pluck.loop_top, colour, Damping::Ringing),
             (&pluck.excitation, &pluck.direct),
-            LIVE_LEAD,
+            (LIVE_LEAD, None),
         );
     }
 
@@ -781,7 +824,8 @@ impl StringVoice {
 
     /// Starts a recorded pluck whose attack is `onset` samples in, its loop part the
     /// recording's below `loop_top` Hz, coloured by `colour`, the string damped as `damping`
-    /// says (ringing, the palm's or a dead note's).
+    /// says (ringing, the palm's or a dead note's). With a `second` take, that one plays
+    /// with it, lined up on its own attack and scaled by its share against the first.
     fn strike_recorded(
         &mut self,
         frequency: f32,
@@ -789,7 +833,7 @@ impl StringVoice {
         speed: f32,
         (onset, loop_top, colour, damping): (f32, f32, PluckColour, Damping),
         (excitation, direct): (&[f32], &[f32]),
-        lead_seconds: f32,
+        (lead_seconds, second): (f32, Option<(&crate::RecordedPluck, f32)>),
     ) {
         let frequency = if frequency.is_finite() {
             frequency.clamp(8.0, self.sample_rate * 0.45)
@@ -803,7 +847,8 @@ impl StringVoice {
         };
         // Never slower than fits the room made for it: a pluck cut off is a step.
         let room = self.direct.len().max(1) as f32;
-        let slowest = (excitation.len().max(direct.len()) as f32 / room).max(0.25);
+        let longest = second.map_or(0, |(take, _)| take.excitation.len().max(take.direct.len()));
+        let slowest = (excitation.len().max(direct.len()).max(longest) as f32 / room).max(0.25);
         let speed = if speed.is_finite() {
             speed.clamp(slowest, 4.0)
         } else {
@@ -835,32 +880,65 @@ impl StringVoice {
         // direct part is band-limited before it is sped up, or its top would fold down.
         // (2026-11-28: a picked low E at fret 12, its fret-5 pluck 1.5 times as fast, rang
         // with 15-20 dB more above 3 kHz than its neighbours: a crackle inside the note.)
-        let excitation_len = carry(
+        let loop_band = 2.0
+            * if loop_top.is_finite() && loop_top > 0.0 {
+                loop_top
+            } else {
+                crate::plucks::LOOP_TOP
+            };
+        let mut excitation_len = carry(
             &mut self.carried,
             excitation,
             speed,
             (onset, onset_out),
-            2.0 * if loop_top.is_finite() && loop_top > 0.0 {
-                loop_top
-            } else {
-                crate::plucks::LOOP_TOP
-            },
-            rate,
+            (loop_band, rate),
             1.0,
+            0,
         );
-        let direct_len = carry(
-            if wait > 0 {
-                &mut self.pending_direct
-            } else {
-                &mut self.direct
-            },
+        let direct_out = if wait > 0 {
+            &mut self.pending_direct
+        } else {
+            &mut self.direct
+        };
+        let mut direct_len = carry(
+            direct_out,
             direct,
             speed,
             (onset, onset_out),
-            ANTI_ALIAS * rate,
-            rate,
+            (ANTI_ALIAS * rate, rate),
             amplitude,
+            0,
         );
+        if let Some((take, share)) = second {
+            let share = if share.is_finite() {
+                share.clamp(0.0, 16.0)
+            } else {
+                0.0
+            };
+            let take_onset = if take.onset.is_finite() {
+                take.onset.max(0.0)
+            } else {
+                crate::PRE_SECONDS * rate
+            };
+            excitation_len = carry(
+                &mut self.carried,
+                &take.excitation,
+                speed,
+                (take_onset, onset_out),
+                (loop_band, rate),
+                share,
+                excitation_len,
+            );
+            direct_len = carry(
+                direct_out,
+                &take.direct,
+                speed,
+                (take_onset, onset_out),
+                (ANTI_ALIAS * rate, rate),
+                amplitude * share,
+                direct_len,
+            );
+        }
         let db = |value: f32| {
             if value.is_finite() {
                 value.clamp(-24.0, 24.0)
