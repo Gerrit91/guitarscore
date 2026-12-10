@@ -6,7 +6,9 @@
 # instead. GitHub Pages holds one site per repository, so the run rebuilds the latest
 # release for the site's root and puts the preview's build under `preview/` beside it. A
 # release deploys only the root, so this runs again after the Release workflow and puts
-# main's preview back.
+# main's preview back. "The latest release" is the newest full one: a pre-release's own
+# deploy is replaced by it here, and it reaches the root when it is made the full release
+# (the `released` event below).
 #
 # The two builds share the origin: settings and recent songs (localStorage) are the same
 # for both. Each has its own service worker and caches (web/sw.js). A release from before
@@ -29,6 +31,10 @@ on:
   workflow_run:
     workflows: [Release]
     types: [completed]
+  # A pre-release made the full release (unticking "pre-release") builds nothing in the
+  # Release workflow, but it is now the latest release: the root takes it here.
+  release:
+    types: [released]
 
 permissions:
   contents: read
@@ -53,8 +59,9 @@ jobs:
         uses: actions/checkout@v7
         with:
           # The branch asked for by hand; otherwise the pushed commit, or main's latest
-          # after a release (`github.sha` is that for both).
-          ref: ${{ inputs.ref || github.sha }}
+          # after a release run (`github.sha` is that for both). A promoted release's own
+          # run has the tag's commit as `github.sha`: the preview stays main there too.
+          ref: ${{ inputs.ref || (github.event_name == 'release' && github.event.repository.default_branch) || github.sha }}
           path: preview-src
           fetch-depth: 0  # the tags, for the version (`git describe`)
 
