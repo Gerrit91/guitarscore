@@ -6,7 +6,7 @@ use crate::error::{Error, Result};
 /// One file on the release page, as GitHub's answer describes it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReleaseAsset {
-    /// Its file name (`guitarscore-v0.3.0-x86_64-unknown-linux-gnu.zip`).
+    /// Its file name (`guitarscore-v0.3.0-x86_64-unknown-linux-gnu.tar.gz`).
     pub name: String,
     /// The HTTPS link GitHub gives it.
     pub url: String,
@@ -19,21 +19,15 @@ pub const CHECKSUMS_NAME: &str = "SHA256SUMS";
 
 /// The asset that updates `layout`, if the release has one.
 ///
-/// A Linux folder gets the `.zip` when the release has one (the bounded reader the updater
-/// already ships) and the `.tar.gz` otherwise. The AppImage is a single file, and macOS
-/// always gets the universal bundle zip.
+/// A Linux folder gets the `.tar.gz` (the archive people unpack by hand too), the
+/// AppImage the single file, Windows its zip, and macOS the universal bundle zip.
 pub fn pick_asset<'a>(assets: &'a [ReleaseAsset], layout: &Layout) -> Result<&'a ReleaseAsset> {
-    // In order of preference: a Linux folder prefers the zip (the reader the updater
-    // already ships) and falls back to the tarball only when the release has no zip.
     let suffixes: &[&str] = match layout {
         Layout::AppImage { .. } => &["x86_64.AppImage"],
         Layout::Directory {
             kind: crate::detect::DirectoryKind::LinuxTarball,
             ..
-        } => &[
-            "x86_64-unknown-linux-gnu.zip",
-            "x86_64-unknown-linux-gnu.tar.gz",
-        ],
+        } => &["x86_64-unknown-linux-gnu.tar.gz"],
         Layout::Directory {
             kind: crate::detect::DirectoryKind::WindowsZip,
             ..
@@ -135,9 +129,10 @@ mod tests {
             root: PathBuf::from("/home/me/guitarscore"),
             kind: DirectoryKind::LinuxTarball,
         };
+        // A Linux zip (an older updater's preference) is not taken.
         assert_eq!(
             pick_asset(&assets, &linux).unwrap().name,
-            "guitarscore-v1-x86_64-unknown-linux-gnu.zip"
+            "guitarscore-v1-x86_64-unknown-linux-gnu.tar.gz"
         );
         let windows = Layout::Directory {
             root: PathBuf::from(r"C:\GuitarScore"),
@@ -153,22 +148,6 @@ mod tests {
         assert_eq!(
             pick_asset(&assets, &mac).unwrap().name,
             "guitarscore-v1-universal-apple-darwin.zip"
-        );
-    }
-
-    #[test]
-    fn a_linux_folder_takes_the_tarball_when_there_is_no_zip() {
-        let assets = vec![
-            asset("guitarscore-v1-x86_64-unknown-linux-gnu.tar.gz"),
-            asset("GuitarScore-v1-x86_64.AppImage"),
-        ];
-        let linux = Layout::Directory {
-            root: PathBuf::from("/home/me/guitarscore"),
-            kind: DirectoryKind::LinuxTarball,
-        };
-        assert_eq!(
-            pick_asset(&assets, &linux).unwrap().name,
-            "guitarscore-v1-x86_64-unknown-linux-gnu.tar.gz"
         );
     }
 

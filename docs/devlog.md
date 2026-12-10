@@ -10829,3 +10829,21 @@ user can go back to that version there; a file GuitarScore keeps gets none.
   `the_app_backs_up_only_what_another_program_wrote` (session);
   `ctrl_s_saves_a_gp_file_in_place_with_a_backup` now saves twice (the second save makes no
   backup and leaves the first alone).
+
+## 2026-12-10 — Trying an update without a new release; Linux updates from the `.tar.gz`
+
+- `GSCORE_UPDATE_TEST_VERSION=v0.5.1` makes the update check compare GitHub's latest
+  release with that version instead of the build's own, so a copy installs the current
+  release over itself (owner's idea, to test the update without publishing one). Allowed
+  in release builds: it only makes the copy believe it is older; the download is still
+  this project's latest release checked against `SHA256SUMS`. The window says
+  "v0.5.1 (update test)". The startup recovery and the journal keep the real version, and
+  `start_new` removes the variable, so the restarted copy does not offer the same release
+  again.
+- The Linux release no longer uploads the stage as `.zip` beside the `.tar.gz` (added the
+  day before only to reuse the ZIP reader; the tar reader came anyway). A Linux folder
+  updates from the `.tar.gz`, the archive people unpack by hand, so the path an update test
+  takes is the one users get. `Layout::archive_kind` says `TarGz` for it.
+- Tests: `the_test_version_is_compared_and_shown`, `an_update_test_says_so_beside_the_version`
+  (app), the asset choice takes the
+  `.tar.gz` even beside a Linux `.zip`.

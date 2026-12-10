@@ -33,6 +33,11 @@ pub use swap::{
     rollback_after_exit, rollback_after_stdin_close, spawn_helper, start_new,
 };
 
+/// The environment variable that makes the app's update check take an older version
+/// (`v0.5.1`) as its own, to try an update by installing the current release over itself.
+/// The copy an update starts never inherits it ([`start_new`]).
+pub const TEST_VERSION_VAR: &str = "GSCORE_UPDATE_TEST_VERSION";
+
 /// The lowercase hex SHA-256 of `bytes`.
 pub fn sha256_hex(bytes: &[u8]) -> String {
     use sha2::{Digest as _, Sha256};

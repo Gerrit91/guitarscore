@@ -303,6 +303,34 @@ pub(crate) fn now_seconds() -> u64 {
         .map_or(0, |since| since.as_secs())
 }
 
+/// The older version an update test names in [`gscore_update::TEST_VERSION_VAR`], if it
+/// is set to a version (`v0.5.1`). The update check then compares GitHub's latest release
+/// with it instead of this build's, so a copy can install the current release over itself
+/// to try the update. Allowed in release builds: it can only make the copy believe it is
+/// older; what may be downloaded (this project's latest release, checked against its
+/// SHA256SUMS) is unchanged. The startup recovery keeps using the real version.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn test_version() -> Option<String> {
+    test_version_from(
+        std::env::var(gscore_update::TEST_VERSION_VAR)
+            .ok()
+            .as_deref(),
+    )
+}
+
+/// The variable's value, when it names a version.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))] // a browser has no variables
+fn test_version_from(value: Option<&str>) -> Option<String> {
+    let text = value?.trim();
+    (text.len() <= 40 && Version::parse(text).is_some()).then(|| text.to_owned())
+}
+
+/// A browser has no environment to name a test version in.
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn test_version() -> Option<String> {
+    None
+}
+
 /// The release endpoint. A development build may point it at a local test server; a
 /// release build always asks this project's GitHub.
 fn latest_url() -> String {
@@ -565,6 +593,22 @@ mod tests {
         assert!(Version::parse(&release.tag).is_some());
         assert!(release.url.starts_with(RELEASES_PAGE));
         assert_eq!(newer_release(&json, &release.tag), Ok(None));
+    }
+
+    #[test]
+    fn the_test_version_is_compared_and_shown() {
+        assert_eq!(
+            test_version_from(Some(" v0.5.1\n")).as_deref(),
+            Some("v0.5.1")
+        );
+        for not_a_version in [None, Some(""), Some("old"), Some("v0.5")] {
+            assert_eq!(test_version_from(not_a_version), None, "{not_a_version:?}");
+        }
+        // Taken as the copy's own version, the latest release is offered again.
+        let release = newer_release(&answer("v0.5.2", PAGE), "v0.5.1")
+            .unwrap()
+            .unwrap();
+        assert_eq!(release.tag, "v0.5.2");
     }
 
     #[test]
