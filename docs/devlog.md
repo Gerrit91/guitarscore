@@ -10935,3 +10935,10 @@ keeps title, artist and notices through a GP7 save.
   again in `apply` before the journal says swapping. Nothing moves when one is there; the
   message names one and the count.
 - Test: `a_leftover_backup_stops_the_swap_before_anything_moves`.
+- Then, owner's choice: the updater removes such leftovers itself. After the download, if
+  no journal exists (no update in progress: one that is over, or a release without the
+  updater that never cleaned up), the `.old` backups of the files the update replaces are
+  deleted (`swap::remove_leftover_backups`); other `.old` files in the folder stay. While a
+  journal exists they may be the way back, so they stay and the update is refused as
+  above. Tests: `backups_of_a_finished_update_are_removed_before_the_next`,
+  `backups_of_an_update_in_progress_are_kept`.

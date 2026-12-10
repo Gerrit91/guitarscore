@@ -227,10 +227,16 @@ fn prepare_into(
         files,
     )
     .ok_or_else(|| Error::NotSupported("this copy cannot replace itself".to_owned()))?;
-    // Said now, before "Restart now" is offered, rather than when the swap starts.
-    crate::swap::no_leftover_backups(&journal)?;
     let journal_path = journal::journal_path(&request.layout)
         .ok_or_else(|| Error::NotSupported("this copy has no place for a journal".to_owned()))?;
+    // Backups of an update that is over (no journal left: a release without the updater
+    // never cleaned up, or files were copied by hand) are removed; while a journal exists
+    // they may be the way back, so they stay and the update is refused, said now rather
+    // than when the swap starts.
+    if !journal_path.exists() {
+        crate::swap::remove_leftover_backups(&journal)?;
+    }
+    crate::swap::no_leftover_backups(&journal)?;
     journal::write(&journal_path, &journal)?;
     progress(Progress::Ready);
     Ok(Prepared {
@@ -533,6 +539,95 @@ mod end_to_end {
         crate::confirm_healthy(&journal).unwrap();
         assert!(!install.join("guitarscore.old").exists());
         assert!(!journal.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A release of `guitarscore` and `gscore-cli` for `install`, served once.
+    fn served_release(install: &Path) -> (InstallRequest, std::thread::JoinHandle<()>) {
+        let script = b"#!/bin/sh\nexit 0\n";
+        let archive = zip(&[
+            (
+                "guitarscore-v2-x86_64-unknown-linux-gnu/guitarscore",
+                script,
+            ),
+            ("guitarscore-v2-x86_64-unknown-linux-gnu/gscore-cli", script),
+        ]);
+        let name = "guitarscore-v2-x86_64-unknown-linux-gnu.zip";
+        let sums = format!("{}  {name}\n", crate::sha256_hex(&archive)).into_bytes();
+        let size = u64::try_from(archive.len()).unwrap();
+        let (base, server) = serve(vec![("/SHA256SUMS", sums), ("/asset.zip", archive)]);
+        let request = InstallRequest {
+            layout: Layout::Directory {
+                root: install.to_path_buf(),
+                kind: DirectoryKind::LinuxTarball,
+            },
+            tag: "v2".to_owned(),
+            from_version: "v1".to_owned(),
+            asset: ReleaseAsset {
+                name: name.to_owned(),
+                url: format!("{base}/asset.zip"),
+                size,
+            },
+            checksums_url: format!("{base}/SHA256SUMS"),
+        };
+        (request, server)
+    }
+
+    /// Backups of an update that is over are removed by the next one; another `.old`
+    /// file in the folder is not the updater's and stays.
+    #[test]
+    fn backups_of_a_finished_update_are_removed_before_the_next() {
+        let dir = temp("leftovers");
+        let install = dir.join("install");
+        std::fs::create_dir_all(&install).unwrap();
+        std::fs::write(install.join("guitarscore"), b"old app").unwrap();
+        std::fs::write(install.join("gscore-cli"), b"old cli").unwrap();
+        std::fs::write(install.join("gscore-cli.old"), b"older cli").unwrap();
+        std::fs::write(install.join("notes.old"), b"the user's").unwrap();
+
+        let (request, server) = served_release(&install);
+        let prepared = prepare(&request, &AtomicBool::new(false), &mut |_| {}).unwrap();
+        server.join().unwrap();
+        assert!(!install.join("gscore-cli.old").exists());
+        assert_eq!(
+            std::fs::read(install.join("notes.old")).unwrap(),
+            b"the user's"
+        );
+        crate::apply(&prepared.journal).unwrap();
+        assert_eq!(
+            std::fs::read(install.join("gscore-cli.old")).unwrap(),
+            b"old cli"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// While a journal exists the backups may be the way back: they stay, and the update
+    /// is refused before "Restart now" is offered.
+    #[test]
+    fn backups_of_an_update_in_progress_are_kept() {
+        let dir = temp("in-progress");
+        let install = dir.join("install");
+        std::fs::create_dir_all(&install).unwrap();
+        std::fs::write(install.join("guitarscore"), b"new app").unwrap();
+        std::fs::write(install.join("gscore-cli"), b"new cli").unwrap();
+        std::fs::write(install.join("guitarscore.old"), b"previous app").unwrap();
+        let journal_path = install.join(".guitarscore-update.json");
+        std::fs::write(&journal_path, b"{}").unwrap();
+
+        let (request, server) = served_release(&install);
+        let error = prepare(&request, &AtomicBool::new(false), &mut |_| {})
+            .unwrap_err()
+            .to_string();
+        server.join().unwrap();
+        assert!(error.contains("guitarscore.old"), "{error}");
+        assert_eq!(
+            std::fs::read(install.join("guitarscore.old")).unwrap(),
+            b"previous app"
+        );
+        assert_eq!(
+            std::fs::read(install.join("guitarscore")).unwrap(),
+            b"new app"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

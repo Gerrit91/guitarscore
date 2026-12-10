@@ -215,6 +215,20 @@ pub(crate) fn no_leftover_backups(journal: &Journal) -> Result<()> {
     )))
 }
 
+/// Deletes the `.old` backups of the files `journal` would replace (left by an update that
+/// is over). Only called when no journal exists.
+pub(crate) fn remove_leftover_backups(journal: &Journal) -> Result<()> {
+    match journal.layout {
+        LayoutKind::Directory => {
+            for file in &journal.files {
+                remove_path(&with_old(&journal.install.join(Path::new(&file.name)))?)?;
+            }
+            Ok(())
+        }
+        LayoutKind::AppImage | LayoutKind::MacBundle => remove_path(&with_old(&journal.install)?),
+    }
+}
+
 fn swap_directory_files(journal: &Journal) -> Result<()> {
     // The main binary goes in last, so a half-finished tree still starts the old one.
     let mut files: Vec<&str> = journal
