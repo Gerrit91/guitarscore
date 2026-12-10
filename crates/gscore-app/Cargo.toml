@@ -63,6 +63,11 @@ craft-settings = { git = "https://github.com/storytold/craft-libs", rev = "092a2
 # The old `settings.json` turned into a TOML document on import, so its values are repaired
 # one by one like `config.toml`'s (the version craft-settings uses).
 toml_edit = { version = "0.25", features = ["serde"] }
+# The release notes in the update window: GitHub Markdown read into craft-flow's model
+# (headings, lists, emphasis, code, links) and drawn by `app::updates::notes`. Suggested by
+# the maintainer 2026-12-10; the craft-libs commit the other craft crates use.
+craft-markdown = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a" }
+craft-flow = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a" }
 
 # Native file dialogs (XDG desktop portal on Linux, no GTK).
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]

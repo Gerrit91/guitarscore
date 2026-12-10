@@ -19,6 +19,7 @@ use crate::update::{self, Release};
 
 #[cfg(not(target_arch = "wasm32"))]
 mod install;
+mod notes;
 #[cfg(not(target_arch = "wasm32"))]
 use self::install::{Health, Install, Offer, Relaunch};
 
@@ -428,29 +429,8 @@ fn release_notes(ui: &mut egui::Ui, text: &str) {
                 .max_height(180.0)
                 .auto_shrink([false, true])
                 .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
-                .show(ui, |ui| notes(ui, text));
+                .show(ui, |ui| notes::show(ui, text));
         });
-}
-
-/// The release notes, Markdown as written on GitHub, lightly shown: headings in bold,
-/// list items with a bullet, emphasis marks left out. Links stay as text.
-fn notes(ui: &mut egui::Ui, text: &str) {
-    for line in text.lines() {
-        let line = line.trim_end().replace("**", "");
-        let heading = line.trim_start_matches('#');
-        if heading.len() < line.len() && heading.starts_with(' ') {
-            ui.add_space(2.0);
-            ui.label(RichText::new(heading.trim()).strong());
-        } else if let Some(item) = line
-            .trim_start()
-            .strip_prefix("- ")
-            .or_else(|| line.trim_start().strip_prefix("* "))
-        {
-            ui.label(RichText::new(format!("•  {item}")).weak());
-        } else if !line.trim().is_empty() {
-            ui.label(RichText::new(line.trim()).weak());
-        }
-    }
 }
 
 #[cfg(test)]
@@ -823,5 +803,31 @@ mod tests {
         });
         app.cancel_pending_update();
         assert!(app.updates.relaunch.is_none());
+    }
+    #[test]
+    fn release_notes_are_drawn_from_their_markdown() {
+        use egui_kittest::kittest::Queryable as _;
+
+        let _gpu = crate::test_support::lock_gpu();
+        let mut harness = egui_kittest::Harness::builder()
+            .with_size(egui::vec2(1000.0, 700.0))
+            .wgpu()
+            .build_eframe(|cc| {
+                let mut app = GuitarScoreApp::new(&cc.egui_ctx, None);
+                let mut found = release("v0.3.0");
+                found.notes = "## What's new\n- Saves keep `.bak` files\n\n**Full \
+                               Changelog**: [v0.2.0...v0.3.0](https://github.com/x/y/compare)"
+                    .to_owned();
+                app.updates.found = Some(found);
+                app
+            });
+        harness.run();
+        // The heading without its marks, inline code without backticks, the link as a link.
+        harness.get_by_label("What's new");
+        harness.get_by_label(".bak");
+        harness.get_by_label("Full Changelog");
+        harness.get_by_role_and_label(egui::accesskit::Role::Link, "v0.2.0...v0.3.0");
+        assert!(harness.query_by_label_contains("**").is_none());
+        assert!(harness.query_by_label_contains("](").is_none());
     }
 }

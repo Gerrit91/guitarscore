@@ -10882,3 +10882,15 @@ keeps title, artist and notices through a GP7 save.
   Three answers fit the window again.
 - The notes sit in a framed, darker box with a solid scroll bar, up to 180 px tall.
 - Tests: `the_offer_has_no_never_install_button`; snapshot `update_available` updated.
+
+## 2026-12-10 — Release notes drawn from their Markdown (craft-markdown)
+
+- The update window's notes were shown with a few line rules (headings, `- ` items, `**`
+  removed); inline code, links, numbered and nested lists showed as raw text. They are now
+  read by craft-markdown (craft-libs, suggested by the maintainer) into craft-flow's model
+  and drawn in `app::updates::notes`: headings in the bold face, nested and numbered lists
+  with hanging indents, bold, italics, strikethrough, inline code, quotes, code blocks, and
+  links that open (only `https://`). Tables show their cells' text. At most 400 blocks.
+- Brings craft-flow, craft-html, craft-wordmodel and craft-math (same craft-libs commit);
+  the web build compiles it too (no new warnings).
+- Test: `release_notes_are_drawn_from_their_markdown`; snapshot `update_available` updated.
