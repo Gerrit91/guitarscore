@@ -112,7 +112,7 @@ file associations and a macOS Dock pin all name a path.
    `.old` files; the window tells the user where they are. Linux and macOS can move the
    running program aside; on Windows the helper does it.)
 10. **Nothing is silent.** No automatic install, no update without a click, no restart
-    without the user choosing it. Choosing **Never install** keeps the old behaviour exactly.
+    without the user choosing it. Turning installs off in Settings › Editor keeps the old behaviour exactly.
 11. **Failure keeps a working app.** Network error, checksum mismatch, bad archive,
     permission denied, full disk, spawn failure, a new build that does not start: each
     leaves the old version in place or restores it, shows one actionable message, and
@@ -231,8 +231,9 @@ only when an update is offered, and leaves nothing behind; do not spawn `dpkg`, 
 - The existing tri-state stays "may I check". A second setting decides what a found version
   offers: **Ask** (the default for v1: the window offers "Download and replace", "Open the
   release page" and "Skip this version") or **Never install** (the window only opens the
-  release page). There is no "install silently" state. The first offer of a new version
-  contains the "never install" answer, so a user can opt out without finding Settings.
+  release page). There is no "install silently" state. (2026-12-10: the window's own "Never
+  install" button was removed after the owner's first look: beside "Skip this version" it
+  read as skipping a version or as silencing the check. The switch is in Settings › Editor.)
 - `skipped_update` keeps a version out of future offers, as today.
 - The environment override for tests (`GSCORE_UPDATE_URL` or equivalent) is honoured only
   in development builds (`!gscore_version::RELEASE`), like the automation channel's

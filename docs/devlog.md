@@ -10870,3 +10870,15 @@ music, copyright, tabber, instructions, notices), track names, short names and l
 lines as CDATA, the way Guitar Pro writes them. Test:
 `score_text_and_track_names_are_written_as_cdata`. Owner check pending: a fresh save
 keeps title, artist and notices through a GP7 save.
+
+## 2026-12-10 — Update window: three answers, notes that look scrollable
+
+- Owner's first look at the update window with a real offer: the title bar and text did not
+  reach across the window, and the notes did not look scrollable. Cause: four buttons are
+  wider than the alert's fixed 460 px, so the modal grew for them while the title bar and
+  body stayed 460 px; the notes' floating scroll bar showed only on hover.
+- "Never install" is gone from the window (it read as "skip this version" or as "stop
+  checking"; it turned off Download and replace). The switch stays in Settings › Editor.
+  Three answers fit the window again.
+- The notes sit in a framed, darker box with a solid scroll bar, up to 180 px tall.
+- Tests: `the_offer_has_no_never_install_button`; snapshot `update_available` updated.

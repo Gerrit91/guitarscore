@@ -276,9 +276,10 @@ again.
 ## Updates (desktop)
 
 Help → Check for updates asks GitHub for the latest release (or ticks "Check daily" at the
-first start). The window shows the notes and four answers: **Never install** (turns the
-offer off; Settings → Editor turns it back on), **Skip this version**, **Open release
-page**, and **Download and replace** when this copy may replace itself. Only full releases
+first start). The window shows the notes (they scroll when long) and the answers **Skip this version**,
+**Open release page**, and **Download and replace** when this copy may replace itself.
+Settings → Editor turns "Download and replace" off for good; the window then only links to
+the release page. Only full releases
 are offered unless Settings → Editor → "Also offer pre-releases" is on; then the newest
 release of any kind is (on the desktop).
 

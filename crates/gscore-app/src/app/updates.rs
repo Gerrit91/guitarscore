@@ -352,16 +352,12 @@ impl GuitarScoreApp {
                 None
             }
         };
-        let mut answers = vec![
-            Answer {
-                text: "Never install",
-                main: false,
-            },
-            Answer {
-                text: "Skip this version",
-                main: false,
-            },
-        ];
+        // Turning installs off for good lives in Settings › Editor, not here: a button
+        // beside "Skip this version" read as skipping or as silencing the check.
+        let mut answers = vec![Answer {
+            text: "Skip this version",
+            main: false,
+        }];
         if installable {
             answers.push(Answer {
                 text: "Open release page",
@@ -393,10 +389,7 @@ impl GuitarScoreApp {
                 }
                 ui.add_space(6.0);
                 if !release.notes.is_empty() {
-                    egui::ScrollArea::vertical()
-                        .max_height(150.0)
-                        .auto_shrink([false, true])
-                        .show(ui, |ui| notes(ui, &release.notes));
+                    release_notes(ui, &release.notes);
                 }
             },
             &answers,
@@ -404,15 +397,11 @@ impl GuitarScoreApp {
         match reply {
             Reply::Open => return,
             Reply::Answer(0) => {
-                self.settings.install_updates = false;
-                self.save_settings();
-            }
-            Reply::Answer(1) => {
                 self.settings.skipped_update = Some(release.tag);
                 self.save_settings();
             }
             #[cfg(not(target_arch = "wasm32"))]
-            Reply::Answer(3) if installable => {
+            Reply::Answer(2) if installable => {
                 self.start_install(ctx);
                 return;
             }
@@ -421,6 +410,26 @@ impl GuitarScoreApp {
         }
         self.updates.found = None;
     }
+}
+
+/// The notes in a framed, darker box that scrolls when they are long, with a scroll bar
+/// that stays visible (the app's floating bars show only on hover, so a cut-off list did
+/// not look scrollable).
+fn release_notes(ui: &mut egui::Ui, text: &str) {
+    let tokens = super::style::tokens(ui);
+    egui::Frame::new()
+        .fill(tokens.chrome)
+        .stroke(egui::Stroke::new(1.0, tokens.line))
+        .corner_radius(4.0)
+        .inner_margin(egui::Margin::symmetric(10, 8))
+        .show(ui, |ui| {
+            ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
+            egui::ScrollArea::vertical()
+                .max_height(180.0)
+                .auto_shrink([false, true])
+                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
+                .show(ui, |ui| notes(ui, text));
+        });
 }
 
 /// The release notes, Markdown as written on GitHub, lightly shown: headings in bold,
@@ -663,7 +672,7 @@ mod tests {
     }
 
     #[test]
-    fn the_offer_says_never_install_and_turns_it_off() {
+    fn the_offer_has_no_never_install_button() {
         use egui_kittest::kittest::Queryable as _;
 
         let _gpu = crate::test_support::lock_gpu();
@@ -676,11 +685,10 @@ mod tests {
                 app
             });
         harness.run();
-        harness.get_by_label("Never install").click();
-        harness.run();
-        let app = harness.state();
-        assert!(!app.settings.install_updates);
-        assert!(app.updates.found.is_none());
+        assert!(harness.query_by_label("Never install").is_none());
+        harness.get_by_label("Skip this version");
+        harness.get_by_label("Open release page");
+        assert!(harness.state().settings.install_updates);
     }
 
     #[test]
@@ -719,7 +727,7 @@ mod tests {
             });
         harness.run();
         harness.get_by_label("Download and replace");
-        harness.get_by_label("Never install");
+        harness.get_by_label("Skip this version");
         harness.get_by_label("Open release page");
     }
 
