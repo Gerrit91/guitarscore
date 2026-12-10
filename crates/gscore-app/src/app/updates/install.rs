@@ -1,9 +1,8 @@
-//! Installing the update the check offered: the download, the progress and ready windows,
-//! the restart, and the probation confirmation. Kept apart from the check itself.
+//! Installing the update the check offered: the download in the background (its progress
+//! in the notifications), the ready and failure notifications, the restart, and the
+//! probation confirmation. Kept apart from the check itself.
 
 use std::sync::mpsc::{Receiver, TryRecvError, sync_channel};
-
-use egui::RichText;
 
 use super::super::GuitarScoreApp;
 use crate::update::Release;
@@ -11,7 +10,7 @@ use crate::update::Release;
 /// How long the new build must stay up before its first start counts as healthy.
 const HEALTH_SECONDS: u64 = 5;
 
-use super::super::alert::{AlertIcon, Answer, Reply, WIDE, alert_with_width};
+use super::super::messages::{Activity, MessageAction};
 
 /// The release asset that fits this copy, and the checksum file that verifies it.
 #[cfg(not(target_arch = "wasm32"))]
@@ -34,22 +33,22 @@ pub(super) enum Install {
         events: Receiver<InstallEvent>,
         cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
         phase: ProgressLine,
+        /// The release's title, for the notifications.
+        title: String,
+        /// The download's size in bytes, from the release (0: unknown).
+        total: u64,
     },
     /// Ready to swap on restart.
-    Ready {
-        prepared: gscore_update::Prepared,
-        tag: String,
-        sha256: String,
-    },
-    /// The attempt failed; the old version is untouched.
-    Failed(String),
+    Ready { prepared: gscore_update::Prepared },
 }
 
-/// A line for the progress window, kept between frames.
+/// The download's progress, kept between frames.
 #[cfg(not(target_arch = "wasm32"))]
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(super) struct ProgressLine {
     text: String,
+    /// Done so far (0..=1) while bytes arrive; `None` for the steps that cannot say.
+    fraction: Option<f32>,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -151,7 +150,8 @@ impl GuitarScoreApp {
         });
     }
 
-    /// Starts the download on its own thread; the window shows its progress.
+    /// Starts the download on its own thread; the notifications open to show its progress,
+    /// and the app stays usable meanwhile.
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn start_install(&mut self, ctx: &egui::Context) {
         let (Some(release), Some(offer)) = (self.updates.found.clone(), self.updates.offer.clone())
@@ -161,6 +161,7 @@ impl GuitarScoreApp {
         let (Some(asset), Some(checksums)) = (offer.asset, offer.checksums) else {
             return;
         };
+        let total = asset.size;
         let request = gscore_update::InstallRequest {
             layout: offer.layout,
             tag: release.tag.clone(),
@@ -193,25 +194,37 @@ impl GuitarScoreApp {
                     cancel,
                     phase: ProgressLine {
                         text: "Preparing the download…".to_owned(),
+                        fraction: Some(0.0),
                     },
+                    title: release.title.clone(),
+                    total,
                 };
+                self.sync_install_activity();
+                // Opened at once, so the download is seen; it runs on while the list is
+                // closed again (the bell's ring keeps showing it).
+                self.inbox.open = true;
             }
             Err(error) => {
-                self.updates.install =
-                    Install::Failed(format!("the download could not start ({error})"));
+                self.install_failed(&format!("the download could not start ({error})"));
             }
         }
     }
 
-    /// Takes the install thread's progress and result.
+    /// Takes the install thread's progress and result, and tells the notifications.
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn poll_install(&mut self) {
         let mut done = None;
-        if let Install::Working { events, phase, .. } = &mut self.updates.install {
+        if let Install::Working {
+            events,
+            phase,
+            total,
+            ..
+        } = &mut self.updates.install
+        {
             loop {
                 match events.try_recv() {
                     Ok(InstallEvent::Progress(progress)) => {
-                        phase.text = progress_text(progress);
+                        *phase = progress_line(progress, *total);
                     }
                     Ok(InstallEvent::Done(result)) => {
                         done = Some(result);
@@ -228,174 +241,83 @@ impl GuitarScoreApp {
         match done {
             None => {}
             Some(Ok(prepared)) => {
-                let tag = self
+                let title = self
                     .updates
                     .found
-                    .as_ref()
-                    .map_or_else(String::new, |release| release.tag.clone());
-                let sha256 = prepared.sha256.clone();
-                self.updates.install = Install::Ready {
-                    prepared,
-                    tag,
-                    sha256,
-                };
+                    .take()
+                    .map_or_else(|| "The update".to_owned(), |release| release.title);
+                self.updates.install = Install::Ready { prepared };
+                self.inform_with(
+                    format!(
+                        "{title} is downloaded and checked. Restart to use it; your songs, \
+                         settings and presets stay as they are."
+                    ),
+                    MessageAction::RestartForUpdate,
+                );
+                self.inbox.open = true;
             }
             Some(Err(error)) if error == "the update was cancelled" => {
                 self.updates.install = Install::Idle;
+                self.updates.found = None;
+                self.inform("The update download was cancelled.");
             }
-            Some(Err(error)) => self.updates.install = Install::Failed(error),
+            Some(Err(error)) => self.install_failed(&error),
         }
+        self.sync_install_activity();
     }
 
-    /// The progress window while the update downloads, unpacks and is checked.
+    /// The download's state as the notifications' running entry (none once it is over).
     #[cfg(not(target_arch = "wasm32"))]
-    pub(super) fn show_install_progress(&mut self, ctx: &egui::Context) {
-        let Install::Working { phase, cancel, .. } = &self.updates.install else {
+    fn sync_install_activity(&mut self) {
+        self.inbox.activity = match &self.updates.install {
+            Install::Working {
+                phase,
+                cancel,
+                title,
+                ..
+            } => Some(Activity {
+                title: format!("Downloading {title}"),
+                detail: phase.text.clone(),
+                fraction: phase.fraction,
+                cancelling: cancel.load(std::sync::atomic::Ordering::Relaxed),
+            }),
+            Install::Idle | Install::Ready { .. } => None,
+        };
+    }
+
+    /// A failed download: an alert in the notifications (the list opens) whose button shows
+    /// the offer again, for the release page or another try. Nothing was installed.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn install_failed(&mut self, error: &str) {
+        self.updates.install = Install::Idle;
+        self.updates.waiting = self.updates.found.take();
+        self.inbox.push(
+            format!(
+                "The update could not be installed: {error}. The version you have is \
+                 untouched."
+            ),
+            true,
+            Some(MessageAction::ShowUpdate),
+        );
+    }
+
+    /// "Restart now" on the ready notification: the update is swapped in once the window
+    /// has closed (unsaved songs are asked about first).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(in crate::app) fn restart_for_update(&mut self, ctx: &egui::Context) {
+        let Install::Ready { prepared } = std::mem::take(&mut self.updates.install) else {
             return;
         };
-        let cancelled = cancel.load(std::sync::atomic::Ordering::Relaxed);
-        let text = if cancelled {
-            "Cancelling…".to_owned()
-        } else {
-            phase.text.clone()
-        };
-        let reply = alert_with_width(
-            ctx,
-            WIDE,
-            "Updating",
-            AlertIcon::Update,
-            "Downloading the update",
-            |ui| {
-                ui.horizontal(|ui| {
-                    ui.add(egui::Spinner::new().size(16.0));
-                    ui.label(text);
-                });
-                ui.add_space(4.0);
-                ui.label(
-                    RichText::new(
-                        "Nothing in the install folder changes until the download is checked \
-                         and you choose to restart.",
-                    )
-                    .weak(),
-                );
-            },
-            &[Answer {
-                text: "Cancel",
-                main: false,
-            }],
-        );
-        if reply == Reply::Answer(0) {
-            cancel.store(true, std::sync::atomic::Ordering::Relaxed);
-        }
-        // A repaint while downloading, so the byte count moves even without input.
-        ctx.request_repaint_after(std::time::Duration::from_millis(100));
+        self.updates.relaunch = Some(Relaunch { prepared });
+        self.updates.found = None;
+        self.request_close(ctx);
     }
 
-    /// The window once the update is staged: restart now, or keep the old version.
+    /// Whether a download runs or waits for its restart (a new check then only opens the
+    /// notifications, where it is).
     #[cfg(not(target_arch = "wasm32"))]
-    pub(super) fn show_update_ready(&mut self, ctx: &egui::Context) {
-        let Install::Ready {
-            prepared,
-            tag,
-            sha256,
-        } = &self.updates.install
-        else {
-            return;
-        };
-        let tag = tag.clone();
-        let sha256 = sha256.clone();
-        let reply = alert_with_width(
-            ctx,
-            WIDE,
-            "Update ready",
-            AlertIcon::Update,
-            &format!("GuitarScore {tag} is ready"),
-            |ui| {
-                ui.label(
-                    "The download was checked against the release's SHA-256. Restart to use \
-                     the new version; your songs, settings and presets stay as they are. \
-                     Not now leaves everything as it is, and the staged copy is removed.",
-                );
-                ui.add_space(4.0);
-                ui.label(RichText::new(format!("SHA-256 {sha256}")).small().weak());
-            },
-            &[
-                Answer {
-                    text: "Not now",
-                    main: false,
-                },
-                Answer {
-                    text: "Restart now",
-                    main: true,
-                },
-            ],
-        );
-        match reply {
-            Reply::Answer(0) | Reply::Closed => {
-                let prepared = prepared.clone();
-                if let Err(error) = gscore_update::discard(&prepared.journal) {
-                    self.notice = Some(format!("The update was not installed: {error}"));
-                }
-                self.updates.install = Install::Idle;
-                self.updates.found = None;
-            }
-            Reply::Answer(1) => {
-                self.updates.relaunch = Some(Relaunch {
-                    prepared: prepared.clone(),
-                });
-                self.updates.install = Install::Idle;
-                self.updates.found = None;
-                self.request_close(ctx);
-            }
-            Reply::Open | Reply::Answer(_) => {}
-        }
-    }
-
-    /// A failed download: one message, the release page, and no change to the install.
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(super) fn show_install_failed(&mut self, ctx: &egui::Context, error: &str) {
-        let reply = alert_with_width(
-            ctx,
-            WIDE,
-            "Update not installed",
-            AlertIcon::Warning,
-            "The update could not be installed",
-            |ui| {
-                ui.label(error);
-                ui.add_space(4.0);
-                ui.label(
-                    RichText::new(
-                        "The version you have is untouched. You can try again, or download \
-                         the release yourself.",
-                    )
-                    .weak(),
-                );
-            },
-            &[
-                Answer {
-                    text: "Close",
-                    main: true,
-                },
-                Answer {
-                    text: "Open release page",
-                    main: false,
-                },
-            ],
-        );
-        match reply {
-            Reply::Answer(0) | Reply::Closed => {
-                self.updates.install = Install::Idle;
-                self.updates.found = None;
-            }
-            Reply::Answer(1) => {
-                if let Some(release) = &self.updates.found {
-                    ctx.open_url(egui::OpenUrl::new_tab(release.url.clone()));
-                }
-                self.updates.install = Install::Idle;
-                self.updates.found = None;
-            }
-            Reply::Open | Reply::Answer(_) => {}
-        }
+    pub(super) fn install_busy(&self) -> bool {
+        !matches!(self.updates.install, Install::Idle)
     }
 
     /// Applies a pending update and starts the new version when the window closes. Returns
@@ -430,16 +352,37 @@ impl GuitarScoreApp {
     /// removed by `prepare`; the next start removes any journal left by an older attempt).
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn cancel_install(&mut self) {
-        if let Install::Working { cancel, .. } = &self.updates.install {
-            cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+        match &self.updates.install {
+            Install::Working { cancel, .. } => {
+                cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+                self.sync_install_activity();
+            }
+            // Downloaded but not restarted for: the staged copy goes now, as "Not now"
+            // did. A restart that was chosen took the state already.
+            Install::Ready { prepared } => {
+                if let Err(error) = gscore_update::discard(&prepared.journal) {
+                    eprintln!("guitarscore: the staged update was not removed: {error}");
+                }
+                self.updates.install = Install::Idle;
+            }
+            Install::Idle => {}
         }
     }
 
-    /// Forgets a staged update whose restart the user cancelled: nothing is swapped, and
-    /// the staged files go on the next start.
+    /// A restart for the update that was called off (the close was cancelled at a question
+    /// about unsaved songs): nothing is swapped, and the update waits again, with its
+    /// notification back, until a restart or the next quit (which removes it).
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn cancel_pending_update(&mut self) {
-        self.updates.relaunch = None;
+        if let Some(relaunch) = self.updates.relaunch.take() {
+            self.updates.install = Install::Ready {
+                prepared: relaunch.prepared,
+            };
+            self.inform_with(
+                "The update was not installed: the app stayed open. Restart when you are ready.",
+                MessageAction::RestartForUpdate,
+            );
+        }
     }
 
     /// Records what a start found of an interrupted update and what it did.
@@ -495,18 +438,176 @@ impl GuitarScoreApp {
         }
     }
 }
-
-/// What the progress window says for one step.
+/// What the notifications say about `progress`, with how far it is when bytes arrive
+/// against a known `total`.
 #[cfg(not(target_arch = "wasm32"))]
-fn progress_text(progress: gscore_update::Progress) -> String {
-    match progress {
-        gscore_update::Progress::Checksums => "Reading the release checksums…".to_owned(),
-        gscore_update::Progress::Downloading(bytes) => {
-            format!("Downloading… {:.1} MB", bytes as f64 / (1024.0 * 1024.0))
+fn progress_line(progress: gscore_update::Progress, total: u64) -> ProgressLine {
+    const MB: f64 = 1024.0 * 1024.0;
+    let (text, fraction) = match progress {
+        gscore_update::Progress::Checksums => {
+            ("Reading the release checksums…".to_owned(), Some(0.0))
         }
-        gscore_update::Progress::Verifying => "Checking the download…".to_owned(),
-        gscore_update::Progress::Extracting => "Unpacking the new version…".to_owned(),
-        gscore_update::Progress::Preflight => "Checking that the new version starts…".to_owned(),
-        gscore_update::Progress::Ready => "Ready.".to_owned(),
+        gscore_update::Progress::Downloading(bytes) if total > 0 => (
+            format!("{:.1} of {:.1} MB", bytes as f64 / MB, total as f64 / MB),
+            Some((bytes as f64 / total as f64).clamp(0.0, 1.0) as f32),
+        ),
+        gscore_update::Progress::Downloading(bytes) => {
+            (format!("{:.1} MB", bytes as f64 / MB), None)
+        }
+        gscore_update::Progress::Verifying => ("Checking the download…".to_owned(), None),
+        gscore_update::Progress::Extracting => ("Unpacking the new version…".to_owned(), None),
+        gscore_update::Progress::Preflight => {
+            ("Checking that the new version starts…".to_owned(), None)
+        }
+        gscore_update::Progress::Ready => ("Ready.".to_owned(), Some(1.0)),
+    };
+    ProgressLine { text, fraction }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::mpsc::{SyncSender, sync_channel};
+
+    use super::*;
+    use crate::update::Release;
+
+    fn prepared() -> gscore_update::Prepared {
+        gscore_update::Prepared {
+            journal: std::path::PathBuf::from("/tmp/gscore-no-such-journal.json"),
+            entry: std::path::PathBuf::from("/tmp/guitarscore"),
+            sha256: "a".repeat(64),
+        }
+    }
+
+    /// An app downloading a 100 MB update, and the sender standing in for its thread.
+    fn downloading() -> (GuitarScoreApp, SyncSender<InstallEvent>, Arc<AtomicBool>) {
+        let mut app = GuitarScoreApp::new(&egui::Context::default(), None);
+        let (sender, events) = sync_channel(16);
+        let cancel = Arc::new(AtomicBool::new(false));
+        app.updates.found = Some(Release {
+            tag: "v9.0.0".to_owned(),
+            title: "GuitarScore v9.0.0".to_owned(),
+            url: "https://github.com/x/y/releases/tag/v9.0.0".to_owned(),
+            notes: String::new(),
+            assets: Vec::new(),
+        });
+        app.updates.install = Install::Working {
+            events,
+            cancel: Arc::clone(&cancel),
+            phase: progress_line(gscore_update::Progress::Checksums, 0),
+            title: "GuitarScore v9.0.0".to_owned(),
+            total: 100 * 1024 * 1024,
+        };
+        (app, sender, cancel)
+    }
+
+    #[test]
+    fn the_progress_says_how_much_of_the_download_arrived() {
+        let half = progress_line(
+            gscore_update::Progress::Downloading(50 * 1024 * 1024),
+            100 * 1024 * 1024,
+        );
+        assert_eq!(half.text, "50.0 of 100.0 MB");
+        assert_eq!(half.fraction, Some(0.5));
+        // Without a size, and for the steps after the download, the bar cannot measure.
+        assert_eq!(
+            progress_line(gscore_update::Progress::Downloading(5), 0).fraction,
+            None
+        );
+        assert_eq!(
+            progress_line(gscore_update::Progress::Verifying, 9).fraction,
+            None
+        );
+    }
+
+    #[test]
+    fn the_download_runs_in_the_notifications_and_ends_with_a_restart_button() {
+        let (mut app, sender, _cancel) = downloading();
+        sender
+            .send(InstallEvent::Progress(
+                gscore_update::Progress::Downloading(25 * 1024 * 1024),
+            ))
+            .unwrap();
+        app.poll_install();
+        let activity = app.inbox.activity.clone().expect("the download is shown");
+        assert_eq!(activity.title, "Downloading GuitarScore v9.0.0");
+        assert_eq!(activity.fraction, Some(0.25));
+        assert!(app.install_busy());
+
+        sender.send(InstallEvent::Done(Ok(prepared()))).unwrap();
+        app.poll_install();
+        assert!(app.inbox.activity.is_none());
+        assert!(matches!(app.updates.install, Install::Ready { .. }));
+        assert!(app.inbox.open, "the ready notification pops up");
+        let ready = app.inbox.latest().expect("a notification");
+        assert!(ready.text.starts_with("GuitarScore v9.0.0 is downloaded"));
+        assert_eq!(ready.action, Some(MessageAction::RestartForUpdate));
+    }
+
+    #[test]
+    fn a_failed_download_is_an_alert_that_shows_the_offer_again() {
+        let (mut app, sender, _cancel) = downloading();
+        sender
+            .send(InstallEvent::Done(Err(
+                "the checksum did not match".to_owned()
+            )))
+            .unwrap();
+        app.poll_install();
+        assert!(!app.install_busy());
+        assert!(app.inbox.activity.is_none());
+        let failed = app.inbox.latest().expect("a notification");
+        assert!(failed.alert);
+        assert!(failed.text.contains("the checksum did not match"));
+        assert_eq!(failed.action, Some(MessageAction::ShowUpdate));
+        assert!(app.updates.found.is_none());
+        app.show_waiting_update();
+        assert_eq!(
+            app.updates.found.as_ref().map(|r| r.tag.as_str()),
+            Some("v9.0.0")
+        );
+    }
+
+    #[test]
+    fn cancel_in_the_notifications_stops_the_download() {
+        let (mut app, sender, cancel) = downloading();
+        app.cancel_install();
+        assert!(cancel.load(Ordering::Relaxed));
+        assert!(
+            app.inbox
+                .activity
+                .as_ref()
+                .is_some_and(|activity| activity.cancelling)
+        );
+        sender
+            .send(InstallEvent::Done(Err(
+                "the update was cancelled".to_owned()
+            )))
+            .unwrap();
+        app.poll_install();
+        assert!(!app.install_busy());
+        assert!(app.inbox.activity.is_none());
+        assert!(app.updates.found.is_none());
+    }
+
+    #[test]
+    fn a_called_off_restart_leaves_the_update_waiting() {
+        let mut app = GuitarScoreApp::new(&egui::Context::default(), None);
+        // "Restart now" was clicked (with a song unsaved, so the window asked first).
+        app.updates.relaunch = Some(Relaunch {
+            prepared: prepared(),
+        });
+        // The unsaved-songs question was cancelled: the update waits again.
+        app.cancel_pending_update();
+        assert!(app.updates.relaunch.is_none());
+        assert!(matches!(app.updates.install, Install::Ready { .. }));
+        assert_eq!(
+            app.inbox.latest().and_then(|message| message.action),
+            Some(MessageAction::RestartForUpdate)
+        );
+        // Quitting without the restart removes it.
+        app.cancel_install();
+        assert!(!app.install_busy());
     }
 }

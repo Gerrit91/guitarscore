@@ -137,6 +137,12 @@ impl GuitarScoreApp {
 
     /// Asks GitHub for the latest release now (Help › Check for updates).
     pub(super) fn check_for_updates(&mut self, ctx: &egui::Context) {
+        // An update already downloading or ready: show it where it is.
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.install_busy() {
+            self.inbox.open = true;
+            return;
+        }
         self.status = Some(CHECKING.to_owned());
         self.start_update_check(ctx, true);
     }
@@ -313,24 +319,11 @@ impl GuitarScoreApp {
     /// The window about a newer release: its notes, the facts of the download, and what
     /// happens on each answer.
     fn show_new_release(&mut self, ctx: &egui::Context) {
+        // A download in the background (or waiting for its restart) is in the notifications;
+        // no window covers the work meanwhile.
         #[cfg(not(target_arch = "wasm32"))]
-        {
-            match &self.updates.install {
-                Install::Working { .. } => {
-                    self.show_install_progress(ctx);
-                    return;
-                }
-                Install::Ready { .. } => {
-                    self.show_update_ready(ctx);
-                    return;
-                }
-                Install::Failed(error) => {
-                    let error = error.clone();
-                    self.show_install_failed(ctx, &error);
-                    return;
-                }
-                Install::Idle => {}
-            }
+        if self.install_busy() {
+            return;
         }
         let Some(release) = self.updates.found.clone() else {
             return;

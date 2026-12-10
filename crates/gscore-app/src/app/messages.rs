@@ -56,6 +56,9 @@ pub(super) enum MessageAction {
     /// Reloads the page into the new build waiting in the browser (only made there).
     #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     Reload,
+    /// Quits and starts the downloaded update (only made on the desktop).
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    RestartForUpdate,
 }
 
 impl MessageAction {
@@ -64,8 +67,21 @@ impl MessageAction {
             Self::ShowUpdate => "Show",
             Self::ShowVideo(_) => "Show",
             Self::Reload => "Reload",
+            Self::RestartForUpdate => "Restart now",
         }
     }
+}
+
+/// Work running in the background that the list shows above the messages while it lasts
+/// (the update download): a title, a line of progress, how far it is, and a Cancel.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Activity {
+    pub(super) title: String,
+    pub(super) detail: String,
+    /// Done so far (0..=1), when known; otherwise the bar moves without a measure.
+    pub(super) fraction: Option<f32>,
+    /// Cancel was clicked; the work is stopping.
+    pub(super) cancelling: bool,
 }
 
 /// Which notifications the window shows.
@@ -88,6 +104,8 @@ pub(super) struct Inbox {
     anchor: Option<Rect>,
     /// The last message's id.
     next_id: u64,
+    /// Background work shown above the messages (and as a ring on the bell).
+    pub(super) activity: Option<Activity>,
 }
 
 impl Inbox {
@@ -182,6 +200,7 @@ enum Click {
     Toggle(u64),
     Remove(u64),
     Action(u64, MessageAction),
+    CancelActivity,
     MarkAllRead,
     ClearRead,
     ClearAll,
@@ -236,6 +255,9 @@ impl GuitarScoreApp {
             }
         }
         self.inbox.anchor = Some(response.rect);
+        if let Some(activity) = &self.inbox.activity {
+            activity_ring(ui, response.rect, activity.fraction);
+        }
         if unread > 0 {
             let tokens = style::tokens(ui);
             let alert = self.inbox.unread_alert();
@@ -333,12 +355,20 @@ impl GuitarScoreApp {
                 self.inbox.close();
                 match action {
                     MessageAction::ShowUpdate => self.show_waiting_update(),
+                    #[cfg(not(target_arch = "wasm32"))]
+                    MessageAction::RestartForUpdate => self.restart_for_update(ctx),
+                    #[cfg(target_arch = "wasm32")]
+                    MessageAction::RestartForUpdate => {}
                     MessageAction::ShowVideo(tab) => self.show_linked_video(tab),
                     #[cfg(target_arch = "wasm32")]
                     MessageAction::Reload => crate::web::take_update(),
                     #[cfg(not(target_arch = "wasm32"))]
                     MessageAction::Reload => {}
                 }
+            }
+            Some(Click::CancelActivity) => {
+                #[cfg(not(target_arch = "wasm32"))]
+                self.cancel_install();
             }
             Some(Click::MarkAllRead) => self.inbox.mark_all_read(),
             Some(Click::ClearRead) => self.inbox.clear_read(),
@@ -400,6 +430,12 @@ fn list_body(ui: &mut egui::Ui, inbox: &Inbox, tallest: f32) -> Option<Click> {
                 });
             });
             ui.add_space(6.0);
+            if let Some(activity) = &inbox.activity {
+                if activity_row(ui, activity) {
+                    click = Some(Click::CancelActivity);
+                }
+                ui.separator();
+            }
             if inbox.shown().next().is_none() {
                 let empty = if inbox.messages.is_empty() {
                     "No notifications"
@@ -534,6 +570,69 @@ fn message_row(ui: &mut egui::Ui, message: &Message, now: Instant) -> Option<Cli
         }
     });
     click
+}
+
+/// The running work at the top of the list: its title, a progress bar, the line under
+/// it and Cancel. Returns whether Cancel was clicked.
+fn activity_row(ui: &mut egui::Ui, activity: &Activity) -> bool {
+    let mut cancel = false;
+    let tokens = style::tokens(ui);
+    ui.vertical(|ui| {
+        ui.label(RichText::new(activity.title.as_str()).color(tokens.text));
+        ui.add_space(2.0);
+        let bar = match activity.fraction {
+            Some(fraction) => egui::ProgressBar::new(fraction.clamp(0.0, 1.0)),
+            None => egui::ProgressBar::new(1.0).animate(true),
+        };
+        ui.add(bar.desired_height(6.0).fill(tokens.accent));
+        ui.horizontal(|ui| {
+            let detail = if activity.cancelling {
+                "Cancelling…"
+            } else {
+                activity.detail.as_str()
+            };
+            ui.label(RichText::new(detail).small().weak());
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if ui
+                    .add_enabled(!activity.cancelling, egui::Button::new("Cancel").small())
+                    .clicked()
+                {
+                    cancel = true;
+                }
+            });
+        });
+    });
+    cancel
+}
+
+/// A thin ring around the bell's lower right corner showing how far running work is (a
+/// turning arc when that is not known), so it is seen with the list closed too.
+fn activity_ring(ui: &egui::Ui, bell: Rect, fraction: Option<f32>) {
+    let tokens = style::tokens(ui);
+    let center = bell.right_bottom() + vec2(-5.0, -5.0);
+    let radius = 4.5;
+    ui.painter()
+        .circle_filled(center, radius + 1.5, ui.visuals().panel_fill);
+    ui.painter()
+        .circle_stroke(center, radius, Stroke::new(1.5, tokens.line));
+    let (start, sweep) = match fraction {
+        Some(fraction) => (0.0, fraction.clamp(0.0, 1.0) * std::f32::consts::TAU),
+        None => {
+            let turn = ui.input(|input| input.time) as f32 * 4.0;
+            (turn, std::f32::consts::FRAC_PI_2 * 1.5)
+        }
+    };
+    let steps = 24;
+    let points: Vec<egui::Pos2> = (0..=steps)
+        .map(|step| {
+            let angle = start - std::f32::consts::FRAC_PI_2 + sweep * step as f32 / steps as f32;
+            center + vec2(angle.cos(), angle.sin()) * radius
+        })
+        .collect();
+    ui.painter()
+        .add(egui::Shape::line(points, Stroke::new(1.5, tokens.accent)));
+    ui.ctx()
+        .request_repaint_after(std::time::Duration::from_millis(100));
 }
 
 /// "just now", "5 min ago", "2 h ago".

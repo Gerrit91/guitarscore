@@ -10901,3 +10901,23 @@ keeps title, artist and notices through a GP7 save.
   alert (`alert_with_width`, `WIDE`) instead of the 460 px of every other question, so
   the notes and the install facts wrap less. Owner asked for a little more width.
 - Snapshot `update_available` updated.
+
+## 2026-12-10 — The update downloads in the background
+
+- Owner's request after the first real update: work on while it downloads. "Download and
+  replace" closes the offer; the notifications open with a pinned entry (title, progress
+  bar with MB of the release asset's size, Cancel; steps after the download move the bar
+  without a measure), and the bell shows a small progress ring while it runs (owner: the
+  list must pop up at once, not only the indicator).
+- Ready: a notification "… is downloaded and checked" with **Restart now** (new
+  `MessageAction::RestartForUpdate`), and the list opens again. Failure: an alert whose
+  **Show** brings the offer back (release page, try again). Cancelled: a quiet notice.
+- The progress, ready and failure windows are gone (`Install::Failed` too). A new check
+  while a download runs or waits only opens the notifications. Quitting without the
+  restart discards the staged copy (as "Not now" did); a restart called off at the
+  unsaved-songs question puts the update back to waiting, with its notification.
+- Tests (install.rs): `the_progress_says_how_much_of_the_download_arrived`,
+  `the_download_runs_in_the_notifications_and_ends_with_a_restart_button`,
+  `a_failed_download_is_an_alert_that_shows_the_offer_again`,
+  `cancel_in_the_notifications_stops_the_download`,
+  `a_called_off_restart_leaves_the_update_waiting`.

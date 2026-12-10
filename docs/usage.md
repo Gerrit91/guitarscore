@@ -287,7 +287,11 @@ release of any kind is (on the desktop).
 zip folder in a place you can write, and a macOS app in a folder you own. It downloads the
 release's archive, checks it against the release's `SHA256SUMS`, unpacks it into a folder
 beside the install, runs the new `gscore-cli --version` once, and offers **Restart now**.
-Nothing in the install folder changes until you choose that. On restart the files are
+All of this runs in the background: the notifications (the bell) open with the download's
+progress and a **Cancel**, the bell shows a ring while it runs, and you can keep working.
+When it is ready, a notification with **Restart now** opens; quitting without it removes
+the downloaded copy. A failure is a notification too, whose **Show** brings the offer
+back. Nothing in the install folder changes until you choose Restart now. On restart the files are
 swapped (the old ones kept as `.old`); if the new version crashes before its window has
 stayed up for five seconds (quitting it normally is fine), the next start restores the
 previous version. Your songs,
