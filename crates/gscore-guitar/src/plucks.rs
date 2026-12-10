@@ -83,19 +83,6 @@ impl PluckSet {
         PluckSet::NylonPick,
     ];
 
-    /// What it is, for a person: "steel-string guitar, fingers".
-    pub fn label(self) -> &'static str {
-        match self {
-            PluckSet::BassFinger => "bass, fingers",
-            PluckSet::BassPick => "bass, pick",
-            PluckSet::ElectricPick => "electric guitar, pick",
-            PluckSet::SteelFinger => "steel-string guitar, fingers",
-            PluckSet::SteelPick => "steel-string guitar, pick",
-            PluckSet::NylonFinger => "nylon-string guitar, fingers",
-            PluckSet::NylonPick => "nylon-string guitar, pick",
-        }
-    }
-
     /// The file it is made into and embedded from (in `data/plucks`).
     pub fn file_name(self) -> &'static str {
         match self {

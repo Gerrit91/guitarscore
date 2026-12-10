@@ -11001,8 +11001,8 @@ keeps title, artist and notices through a GP7 save.
 - Tests: `decoding_reports_its_progress_up_to_the_end`,
   `preparing_reports_a_step_per_set_and_fills_the_caches`.
 - Owner: the text should say what really happens. The worklet now names each step with
-  its progress ("Unpacking the sounds…", "Loading recorded plucks: steel-string guitar,
-  fingers (4 of 7)…", "Loading strum noises…"), and the page shows it in place of
+  its progress ("Unpacking the sounds…", "Loading plucks…", "Loading strum noises…";
+  the owner wanted no pluck set named), and the page shows it in place of
   "Preparing sounds…" (`data-guitarscore-sound-step`), centred, two lines high.
 
 ## 2026-12-10 — Practice view polish; share links pasted into an open tab

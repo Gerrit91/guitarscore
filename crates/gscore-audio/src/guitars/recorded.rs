@@ -60,14 +60,7 @@ pub(crate) fn prepare(sample_rate: u32, mut progress: impl FnMut(f32, &str)) {
     let sets = PluckSet::ALL.len();
     let steps = (sets + 1) as f32;
     for (done, set) in PluckSet::ALL.into_iter().enumerate() {
-        progress(
-            done as f32 / steps,
-            &format!(
-                "Loading recorded plucks: {} ({} of {sets})…",
-                set.label(),
-                done + 1
-            ),
-        );
+        progress(done as f32 / steps, "Loading plucks…");
         let _ = PluckBank::shared(set, sample_rate);
     }
     progress(sets as f32 / steps, "Loading strum noises…");
@@ -254,10 +247,7 @@ mod tests {
         assert_eq!(seen.first().copied(), Some(0.0));
         assert_eq!(seen.last().copied(), Some(1.0));
         // Each step says what it does.
-        assert_eq!(
-            steps.first().map(String::as_str),
-            Some("Loading recorded plucks: bass, fingers (1 of 7)…")
-        );
+        assert_eq!(steps.first().map(String::as_str), Some("Loading plucks…"));
         assert!(
             steps.iter().rev().skip(1).all(|step| !step.is_empty()),
             "{steps:?}"
