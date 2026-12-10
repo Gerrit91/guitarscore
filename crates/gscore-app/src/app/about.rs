@@ -33,9 +33,9 @@ impl std::fmt::Debug for AboutWindow {
 fn icon_texture(ctx: &egui::Context) -> Option<egui::TextureHandle> {
     #[cfg(not(target_arch = "wasm32"))]
     let icon = Some(eframe::icon_data::from_png_bytes(crate::APP_ICON).ok()?);
-    // eframe's PNG icon reader is native only; the browser needs no window icon.
+    // eframe's PNG icon reader is native only: the browser reads it with png itself.
     #[cfg(target_arch = "wasm32")]
-    let icon: Option<egui::IconData> = None;
+    let icon = Some(decode_png(crate::APP_ICON)?);
     let icon = icon?;
     let size = [
         usize::try_from(icon.width).ok()?,
@@ -43,6 +43,25 @@ fn icon_texture(ctx: &egui::Context) -> Option<egui::TextureHandle> {
     ];
     let image = egui::ColorImage::from_rgba_unmultiplied(size, &icon.rgba);
     Some(ctx.load_texture("app-icon", image, egui::TextureOptions::LINEAR))
+}
+
+/// An 8-bit RGBA PNG (the app icon) as icon data; `None` for anything else.
+#[cfg(target_arch = "wasm32")]
+fn decode_png(bytes: &[u8]) -> Option<egui::IconData> {
+    let mut reader = png::Decoder::new(std::io::Cursor::new(bytes))
+        .read_info()
+        .ok()?;
+    let mut rgba = vec![0; reader.output_buffer_size()?];
+    let info = reader.next_frame(&mut rgba).ok()?;
+    if info.color_type != png::ColorType::Rgba || info.bit_depth != png::BitDepth::Eight {
+        return None;
+    }
+    rgba.truncate(info.buffer_size());
+    Some(egui::IconData {
+        rgba,
+        width: info.width,
+        height: info.height,
+    })
 }
 
 impl GuitarScoreApp {

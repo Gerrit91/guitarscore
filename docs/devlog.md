@@ -10960,3 +10960,21 @@ keeps title, artist and notices through a GP7 save.
   detects on the UI thread.
 - Owner's Windows test of the update itself (build before this change): worked.
 - Test: `a_windows_folder_needs_a_helper_that_starts`.
+
+## 2026-12-10 — Practice view: a small video; logo while loading, icon in About
+
+- Owner's phone check of a share link with a video: the floating Video window (480 pt
+  wide, with the full control rows) reached past the phone's right edge. The native
+  picture is only shown while it lies wholly inside the app, so it stayed black and the
+  video never played.
+- The practice view now has its own small video instead (`video_mini`): half the screen's
+  width (200 to 320 pt), above the bottom bar on a phone, under the track's chip from the
+  floating drawer's width on. No transport (the player plays the song, the video follows);
+  a row above the picture chooses the sound, "Video" (only the video's own) or "Score"
+  (only the synthesized tracks), and minimizes it. The drawer's new Video tile (shown
+  when the song links a video) brings it back.
+- Loading screen: the logo (`web/assets/logo.svg`, the dark-background logo) in place of
+  the plain title; cached by the service worker.
+- Help › About in the browser shows the app icon too (png decodes it; eframe's reader is
+  native only).
+- Test: `the_practice_view_shows_a_small_video_that_minimizes_into_the_drawer`.

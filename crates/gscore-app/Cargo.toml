@@ -127,6 +127,9 @@ arboard = { version = "3.6", default-features = false }
 wry = { version = "0.58", default-features = false, features = ["os-webview"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
+# Reading the app icon for Help › About (eframe's PNG reader is native only; the version
+# the lock file already has through eframe's image).
+png = "0.18"
 rfd = { version = "0.17", default-features = false, features = ["file-handle-inner"] }
 wasm-bindgen = "0.2.130"
 wasm-bindgen-futures = "0.4"

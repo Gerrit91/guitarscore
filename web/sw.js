@@ -37,6 +37,7 @@ const SHELL = [
   "./worklet_synth_bg.wasm",
   "./manifest.json",
   "./assets/icon.png",
+  "./assets/logo.svg",
   // The SoundFont manifest belongs to the build: an older app must not be pointed at a
   // newer font it may not read (a cached app got the compressed SF3, 2026-11-20).
   "./assets/soundfonts/soundfont.json",

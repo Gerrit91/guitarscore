@@ -1,7 +1,7 @@
 //! The practice view's drawer: everything but the player, as tiles. The loop, the speed
 //! and its trainer, the count-in and the click; the shown track's mute and solo, the
 //! transposition and the score's size; the mixer, the shown track's sound chain and its
-//! staves; the tuner, settings, saving and opening.
+//! staves; the tuner, settings, saving and opening; the song's video, shown or minimized.
 //!
 //! A chevron button at the end of the player's row pulls it up and puts it away. On a
 //! phone it sits in the bottom bar above the player; from [`FLOATING`] on it floats in a
@@ -54,6 +54,7 @@ pub(super) enum Item {
     FullInterface,
     ByWidth,
     DarkScore,
+    Video,
 }
 
 /// The rows of tiles, each with how many columns it spans; a row is only as wide as the
@@ -85,6 +86,7 @@ const LAYOUT: &[&[(Item, usize)]] = &[
         (Item::DarkScore, 1),
         (Item::ScreenOn, 1),
         (Item::ByWidth, 1),
+        (Item::Video, 1),
     ],
 ];
 
@@ -145,6 +147,7 @@ impl GuitarScoreApp {
     fn practice_tile_shown(&self, item: Item) -> bool {
         match item {
             Item::ScreenOn => cfg!(target_arch = "wasm32"),
+            Item::Video => self.linked_video().is_some(),
             Item::ByWidth => {
                 cfg!(target_arch = "wasm32")
                     && PracticeChoice::parse(&self.settings.practice_view) != PracticeChoice::Auto
@@ -336,6 +339,13 @@ impl GuitarScoreApp {
                 }
             }
             Item::ScreenOn => self.practice_screen_on(ui, rect),
+            Item::Video => {
+                let shown = !self.video.hidden;
+                let look = Tile::switch(ui, shown);
+                if tile_button(ui, rect, Icon::Video, "Video", &look).clicked() {
+                    self.video.hidden = shown;
+                }
+            }
             Item::DarkScore => {
                 let dark = self.view.theme.is_dark(self.system_dark());
                 let look = Tile::switch(ui, dark);

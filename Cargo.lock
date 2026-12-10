@@ -2855,6 +2855,7 @@ dependencies = [
  "js-sys",
  "log",
  "miniz_oxide 0.8.9",
+ "png",
  "raw-window-handle",
  "rfd",
  "serde",

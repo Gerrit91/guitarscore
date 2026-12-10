@@ -113,6 +113,10 @@ pub(super) struct PracticeState {
     /// What a window drawn as a sheet may cover this frame (everything but the drawer),
     /// and how much of its bottom the floating drawer hides; `None` without a song.
     pub(super) cover: Option<(Rect, f32)>,
+    /// Where the song's video plays this frame: a corner of the score and the side of the
+    /// player it is (on a phone above the bottom bar, else below the track's chip); `None`
+    /// outside the practice view or without a song.
+    pub(super) video_corner: Option<(egui::Pos2, egui::Align2)>,
 }
 
 impl GuitarScoreApp {
@@ -256,6 +260,17 @@ impl GuitarScoreApp {
         }
         cover.max.y = cover.max.y.max(cover.min.y);
         self.practice.cover = has_song.then_some((cover, hidden));
+        // The video keeps clear of the bottom bar on a phone, and of the floating drawer
+        // (bottom right) on a wider screen, where it sits under the track's chip.
+        let right = ctx.content_rect().right() - 12.0;
+        self.practice.video_corner = has_song.then(|| {
+            if floating {
+                let below_chip = top + 12.0 + controls::CHIP.y + 8.0 + 10.0;
+                (egui::pos2(right, below_chip), egui::Align2::RIGHT_TOP)
+            } else {
+                (egui::pos2(right, bottom - 12.0), egui::Align2::RIGHT_BOTTOM)
+            }
+        });
         // The chip would cover a sheet's close button: it waits while one is shown.
         if has_song && !self.practice_sheet_shown(&ctx) {
             self.practice_chip_floating(&ctx, top);

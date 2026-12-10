@@ -8,4 +8,5 @@ tree and in THIRD_PARTY.md.
 dist/web/assets/soundfonts/ unless `--soundfont PATH` or `--no-soundfont` is given; the
 license and the manifest the page reads are written next to it. The .sf2 is not committed.
 
-icon.png is the app icon for the manifest and the page favicon.
+icon.png is the app icon for the manifest and the page favicon; logo.svg (a copy of
+packaging/guitarscore-logo-dark.svg) is the logo on the loading screen.

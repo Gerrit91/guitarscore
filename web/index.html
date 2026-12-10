@@ -51,10 +51,10 @@
         opacity: 0;
         pointer-events: none;
       }
-      #loading .title {
-        font-size: 22px;
-        font-weight: 600;
-        letter-spacing: 0.02em;
+      #loading .logo {
+        width: min(240px, 60vw);
+        height: auto;
+        margin-bottom: 8px;
       }
       #loading-progress {
         display: flex;
@@ -209,7 +209,7 @@
   <body>
     <canvas id="guitarscore" tabindex="0" aria-label="GuitarScore score editor"></canvas>
     <div id="loading">
-      <div class="title">GuitarScore</div>
+      <img class="logo" src="assets/logo.svg" alt="GuitarScore" width="240" height="82" />
       <div id="loading-text">Loading the editor…</div>
       <div id="loading-progress" hidden>
         <div id="loading-bar" role="progressbar" aria-label="Sounds downloaded" aria-valuemin="0" aria-valuemax="100">

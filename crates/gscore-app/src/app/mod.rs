@@ -1585,6 +1585,7 @@ impl GuitarScoreApp {
         // The grid's video pane sets this again in `full_ui`; the practice view has none.
         self.video.dock_picture = None;
         self.video.dock_clip = None;
+        self.practice.video_corner = None;
         if self.practice.shown {
             self.practice_ui(ui);
         } else {
