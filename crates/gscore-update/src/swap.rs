@@ -47,6 +47,9 @@ pub fn apply(journal_path: &Path) -> Result<PathBuf> {
             journal.phase
         )));
     }
+    // Before anything moves: a backup left by an earlier update would stop the swap
+    // halfway, and the rollback could not tell it from this swap's own.
+    no_leftover_backups(&journal)?;
     journal.phase = Phase::Swapping;
     journal::write(journal_path, &journal)?;
 
@@ -180,6 +183,36 @@ pub fn confirm_healthy(journal_path: &Path) -> Result<()> {
     journal::write(journal_path, &journal)?;
     cleanup(&journal)?;
     journal::remove(journal_path)
+}
+
+/// Fails when a `.old` backup of a file the update replaces is already there (an earlier
+/// update that was never confirmed, or files copied by hand), naming one and the count.
+/// Nothing is moved, so the install stays as it is.
+pub(crate) fn no_leftover_backups(journal: &Journal) -> Result<()> {
+    let backups: Vec<PathBuf> = match journal.layout {
+        LayoutKind::Directory => journal
+            .files
+            .iter()
+            .map(|file| with_old(&journal.install.join(Path::new(&file.name))))
+            .collect::<Result<_>>()?,
+        LayoutKind::AppImage | LayoutKind::MacBundle => vec![with_old(&journal.install)?],
+    };
+    let left: Vec<&PathBuf> = backups
+        .iter()
+        .filter(|backup| fs::symlink_metadata(backup).is_ok())
+        .collect();
+    let Some(first) = left.first() else {
+        return Ok(());
+    };
+    let more = match left.len() {
+        1 => String::new(),
+        n => format!(" and {} more", n - 1),
+    };
+    Err(Error::Journal(format!(
+        "the install folder still holds backups of an earlier update ({}{more}); remove \
+         the .old files and try again",
+        first.display()
+    )))
 }
 
 fn swap_directory_files(journal: &Journal) -> Result<()> {
@@ -547,6 +580,54 @@ mod tests {
         confirm_healthy(&journal_path).unwrap();
         assert!(!root.join("guitarscore.old").exists());
         assert!(!journal_path.exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A backup left by an earlier update (here in a subfolder) stops the swap before any
+    /// file moves, so the rollback never has to tell a stale backup from its own.
+    #[test]
+    fn a_leftover_backup_stops_the_swap_before_anything_moves() {
+        let dir = dir("leftover");
+        let root = dir.join("install");
+        let staging = dir.join("staging/new");
+        fs::create_dir_all(root.join("licenses")).unwrap();
+        fs::create_dir_all(staging.join("licenses")).unwrap();
+        fs::write(root.join("guitarscore"), b"old app").unwrap();
+        fs::write(root.join("gscore-cli"), b"old cli").unwrap();
+        fs::write(root.join("licenses/OFL.txt"), b"old licence").unwrap();
+        fs::write(root.join("licenses/OFL.txt.old"), b"older licence").unwrap();
+        fs::write(staging.join("guitarscore"), b"new app").unwrap();
+        fs::write(staging.join("gscore-cli"), b"new cli").unwrap();
+        fs::write(staging.join("licenses/OFL.txt"), b"new licence").unwrap();
+        let mut staged = journal(&root, &staging, Phase::Staged, 0);
+        staged.files.insert(
+            0,
+            JournalFile {
+                name: "licenses/OFL.txt".to_owned(),
+                sha256: "c".repeat(64),
+            },
+        );
+        let error = no_leftover_backups(&staged).unwrap_err().to_string();
+        assert!(error.contains("OFL.txt.old"), "{error}");
+        let journal_path = root.join(".guitarscore-update.json");
+        journal::write(&journal_path, &staged).unwrap();
+
+        assert!(apply(&journal_path).is_err());
+        // Nothing moved: every file is the old one, no backup of this attempt exists, and
+        // the stale backup is untouched.
+        assert_eq!(fs::read(root.join("guitarscore")).unwrap(), b"old app");
+        assert_eq!(fs::read(root.join("gscore-cli")).unwrap(), b"old cli");
+        assert_eq!(
+            fs::read(root.join("licenses/OFL.txt")).unwrap(),
+            b"old licence"
+        );
+        assert!(!root.join("guitarscore.old").exists());
+        assert!(!root.join("gscore-cli.old").exists());
+        assert_eq!(
+            fs::read(root.join("licenses/OFL.txt.old")).unwrap(),
+            b"older licence"
+        );
+        assert_eq!(journal::read(&journal_path).unwrap().phase, Phase::Staged);
         let _ = fs::remove_dir_all(&dir);
     }
 

@@ -10921,3 +10921,17 @@ keeps title, artist and notices through a GP7 save.
   `a_failed_download_is_an_alert_that_shows_the_offer_again`,
   `cancel_in_the_notifications_stops_the_download`,
   `a_called_off_restart_leaves_the_update_waiting`.
+
+## 2026-12-10 — A leftover backup stops the update before anything moves
+
+- Owner's second Linux run failed at "Restart now": "the previous backup
+  …/licenses/Bravura-OFL.txt.old already exists". The `.old` files were left by the first
+  test update (to v0.5.2, which has no updater to confirm and clean up) and a by-hand reset
+  that missed `licenses/`. The swap noticed the stale backup only at that file, after
+  others had moved, and its rollback then restored every `.old` it found, the stale ones
+  included (same content here; with another version's files it would have mixed them).
+- `swap::no_leftover_backups` now checks every backup the update would write: once after
+  the download (so the failure notification comes before "Restart now" is offered) and
+  again in `apply` before the journal says swapping. Nothing moves when one is there; the
+  message names one and the count.
+- Test: `a_leftover_backup_stops_the_swap_before_anything_moves`.

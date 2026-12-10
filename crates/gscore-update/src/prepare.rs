@@ -227,6 +227,8 @@ fn prepare_into(
         files,
     )
     .ok_or_else(|| Error::NotSupported("this copy cannot replace itself".to_owned()))?;
+    // Said now, before "Restart now" is offered, rather than when the swap starts.
+    crate::swap::no_leftover_backups(&journal)?;
     let journal_path = journal::journal_path(&request.layout)
         .ok_or_else(|| Error::NotSupported("this copy has no place for a journal".to_owned()))?;
     journal::write(&journal_path, &journal)?;
