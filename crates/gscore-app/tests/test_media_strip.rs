@@ -3239,3 +3239,37 @@ fn the_practice_video_sits_bottom_right_and_its_grip_moves_it() {
     assert!(state.lock().unwrap().shown);
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// Back from the practice view in a short window (a phone on its side): the grid panel
+/// keeps to the room it has, its drag border on screen and the docked video inside it.
+#[test]
+fn the_grid_panel_fits_a_short_window_after_the_practice_view() {
+    let (mut harness, dir) = linked(false);
+    let fake = FakeVideo::new(5_000_000);
+    let state = fake.state.clone();
+    harness.state_mut().set_video_player(Some(Box::new(fake)));
+    link_video(&mut harness);
+    let screen = egui::vec2(844.0, 390.0);
+    harness
+        .state_mut()
+        .set_practice_view(gscore_app::PracticeChoice::On);
+    harness.set_size(screen);
+    harness.run_steps(4);
+    harness
+        .state_mut()
+        .set_practice_view(gscore_app::PracticeChoice::Off);
+    harness.run_steps(6);
+    let picture = state.lock().unwrap().picture.expect("the video is docked");
+    assert!(
+        egui::Rect::from_min_size(egui::Pos2::ZERO, screen).contains_rect(picture),
+        "the video lies outside the window: {picture:?}"
+    );
+    // The strip above the grid leaves the score its room: the strip's tool row (its
+    // first button) sits well below the top bars.
+    let strip_top = harness.get_by_label("Link a video…").rect().top();
+    assert!(
+        strip_top > 200.0,
+        "the score has no room left: the strip starts at {strip_top}"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}

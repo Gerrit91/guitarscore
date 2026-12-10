@@ -11021,3 +11021,10 @@ keeps title, artist and notices through a GP7 save.
   song opens as a new tab without reloading (the sounds stay loaded).
 - Tests: `a_message_does_not_pop_up_over_the_practice_view`,
   `the_practice_video_sits_bottom_right_and_its_grip_moves_it`.
+- Owner: back from the practice view in a short window the grid panel was cut off at the
+  top, its border out of reach, the docked video spilling over. The grid's and the sync
+  strip's heights did not count the window: together they took all of it and the score
+  was gone. The grid now leaves the strip its height and the score 110 pt (only when the
+  window is that short; egui's raise of the maximum to the fitting height stays), the
+  strip leaves the score 110 pt, and a height held by the window is not stored as the
+  user's. Test: `the_grid_panel_fits_a_short_window_after_the_practice_view`.

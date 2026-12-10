@@ -401,6 +401,12 @@ struct PanelSizes {
     edit_panel: Option<f32>,
 }
 
+/// The least height the score keeps when the grid (or mixer) panel and the sync strip
+/// share a short window with it.
+const SCORE_MIN_HEIGHT: f32 = 110.0;
+/// The least the sync strip shrinks to for a short window: its tool row and a lane.
+const STRIP_MIN_HEIGHT: f32 = 60.0;
+
 impl GuitarScoreApp {
     /// A new app with the built-in keymap; opens `file` in the background if given.
     pub fn new(ctx: &egui::Context, file: Option<PathBuf>) -> Self {
@@ -1179,6 +1185,30 @@ impl GuitarScoreApp {
                     id,
                 )
             };
+            // Never taller than the window leaves room for: in a short window (a phone, a
+            // browser coming back from the practice view) the grid and the sync strip above
+            // it took all of it, the score was gone and the panels' borders out of reach.
+            // The strip (drawn next, above the grid) and some of the score keep theirs.
+            let strip = if self.shows_media_strip() {
+                self.panel_sizes.strip.unwrap_or(media_strip::STRIP_HEIGHT)
+            } else {
+                0.0
+            };
+            let room = (ui.available_height() - strip - SCORE_MIN_HEIGHT)
+                .floor()
+                .max(min);
+            // Only a window too short for the panel changes it (egui lets a default above
+            // the maximum raise it: the fitting height may be a little over).
+            let screen_bound = room < max.max(chosen.unwrap_or(fit));
+            let (max, fit, chosen) = if screen_bound {
+                (
+                    max.min(room),
+                    fit.min(room),
+                    chosen.map(|height| height.min(room)),
+                )
+            } else {
+                (max, fit, chosen)
+            };
             // A double-click on the border puts the grid back to its first height.
             let fit_id = if mixer {
                 "mixer_fit".to_owned()
@@ -1283,8 +1313,11 @@ impl GuitarScoreApp {
                 });
             let height = panel.response.rect.height();
             // A height other than the fitting one means the user dragged the edge (not on
-            // the frame a double-click reset it: the panel still had its old height).
-            if !reset && (chosen.is_some() || (height - fit).abs() > 1.0) {
+            // the frame a double-click reset it: the panel still had its old height). One
+            // held at the window's limit is not a choice: the chosen height stays for a
+            // larger window.
+            let held = screen_bound && (height - max).abs() <= 1.0;
+            if !reset && !held && (chosen.is_some() || (height - fit).abs() > 1.0) {
                 if mixer {
                     self.panel_sizes.mixer = Some(height);
                 } else {
@@ -1299,8 +1332,10 @@ impl GuitarScoreApp {
         if self.shows_media_strip() {
             let default = media_strip::STRIP_HEIGHT;
             let mut resizing = false;
+            // The score keeps some room under a strip in a short window too.
+            let fits = (ui.available_height() - SCORE_MIN_HEIGHT).max(STRIP_MIN_HEIGHT);
             let panel = egui::Panel::bottom("media_strip")
-                .exact_size(self.panel_sizes.strip.unwrap_or(default))
+                .exact_size(self.panel_sizes.strip.unwrap_or(default).min(fits))
                 .frame(style::panel_frame(&ctx))
                 .show(ui, |ui| {
                     resizing = self.sync_strip_border(ui);
@@ -1313,9 +1348,9 @@ impl GuitarScoreApp {
                         })
                         .show(ui, |ui| self.media_strip(ui));
                 });
-            // Like the grid: a height the window clamped (a smaller window) is kept too,
-            // but never the one the border's drag is on its way to.
-            if !resizing {
+            // A height the border's drag set is kept, never the one it is on its way to,
+            // nor one the window's room held (it comes back in a larger window).
+            if !resizing && panel.response.rect.height() < fits - 1.0 {
                 let height = panel.response.rect.height();
                 let stored = self.panel_sizes.strip.unwrap_or(default);
                 if (height - stored).abs() > 1.0 {
