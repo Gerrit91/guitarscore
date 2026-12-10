@@ -80,6 +80,80 @@ pub(super) fn tile_button(
     response
 }
 
+/// A tile split in two halves side by side, each an icon over its name, filled while it
+/// is on: a choice between two things (what is heard). Returns the half tapped.
+pub(super) fn split_tile(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    halves: [(Icon, &str, bool); 2],
+) -> Option<usize> {
+    let tokens = style::tokens(ui);
+    ui.painter().rect_filled(rect, 10.0, tokens.control);
+    let mut tapped = None;
+    for (at, (icon, label, on)) in halves.into_iter().enumerate() {
+        let half = Rect::from_min_size(
+            Pos2::new(rect.left() + at as f32 * rect.width() / 2.0, rect.top()),
+            vec2(rect.width() / 2.0, rect.height()),
+        );
+        let response = ui.interact(
+            half,
+            ui.scope_id().with(("practice_split", label)),
+            Sense::click(),
+        );
+        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, label));
+        let ink = ui.style().interact(&response).fg_stroke.color;
+        let corners = if at == 0 {
+            egui::CornerRadius {
+                nw: 10,
+                sw: 10,
+                ne: 0,
+                se: 0,
+            }
+        } else {
+            egui::CornerRadius {
+                nw: 0,
+                sw: 0,
+                ne: 10,
+                se: 10,
+            }
+        };
+        let (fill, ink) = if on {
+            (Some(tokens.accent), tokens.on_accent)
+        } else if response.is_pointer_button_down_on() {
+            (Some(tokens.control_active), ink)
+        } else if response.hovered() {
+            (Some(tokens.control_hover), ink)
+        } else {
+            (None, ink)
+        };
+        if let Some(fill) = fill {
+            ui.painter().rect_filled(half, corners, fill);
+        }
+        let icon_rect = Rect::from_center_size(half.center() - vec2(0.0, 8.0), vec2(18.0, 18.0));
+        icons::paint(ui.painter(), icon_rect, ink, icon);
+        ui.painter().text(
+            half.center() + vec2(0.0, 12.0),
+            Align2::CENTER_CENTER,
+            label,
+            FontId::proportional(11.0),
+            ink,
+        );
+        if response.clicked() {
+            tapped = Some(at);
+        }
+    }
+    // The seam between the halves.
+    let x = rect.center().x;
+    ui.painter().line_segment(
+        [
+            Pos2::new(x, rect.top() + 8.0),
+            Pos2::new(x, rect.bottom() - 8.0),
+        ],
+        Stroke::new(1.0, tokens.line),
+    );
+    tapped
+}
+
 /// The drawer's button in `rect`, at the end of the player's row: a chevron pointing up
 /// while the drawer is shut (a tap or a swipe up opens it) and down while it is open (a
 /// tap or a swipe down shuts it), filled while it is open. Returns whether the drawer

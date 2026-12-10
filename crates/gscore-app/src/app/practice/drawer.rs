@@ -1,7 +1,8 @@
 //! The practice view's drawer: everything but the player, as tiles. The loop, the speed
 //! and its trainer, the count-in and the click; the shown track's mute and solo, the
 //! transposition and the score's size; the mixer, the shown track's sound chain and its
-//! staves; the tuner, settings, saving and opening; the song's video, shown or minimized.
+//! staves; the tuner, settings, saving and opening; the song's video, shown or minimized,
+//! and what is heard, its original sound or the score.
 //!
 //! A chevron button at the end of the player's row pulls it up and puts it away. On a
 //! phone it sits in the bottom bar above the player; from [`FLOATING`] on it floats in a
@@ -19,7 +20,7 @@ use crate::app::style;
 
 use super::PracticeChoice;
 use super::TARGET;
-use super::tiles::{BADGE_ROOM, Tile, back_button, count_in_row, tile_button};
+use super::tiles::{BADGE_ROOM, Tile, back_button, count_in_row, split_tile, tile_button};
 use super::widgets::{stepper_row, switch_row, trainer_settings};
 
 /// From this screen width on, the drawer floats instead of widening the bottom bar.
@@ -55,6 +56,7 @@ pub(super) enum Item {
     ByWidth,
     DarkScore,
     Video,
+    Hear,
 }
 
 /// The rows of tiles, each with how many columns it spans; a row is only as wide as the
@@ -86,8 +88,8 @@ const LAYOUT: &[&[(Item, usize)]] = &[
         (Item::DarkScore, 1),
         (Item::ScreenOn, 1),
         (Item::ByWidth, 1),
-        (Item::Video, 1),
     ],
+    &[(Item::Video, 1), (Item::Hear, 2)],
 ];
 
 impl GuitarScoreApp {
@@ -147,7 +149,7 @@ impl GuitarScoreApp {
     fn practice_tile_shown(&self, item: Item) -> bool {
         match item {
             Item::ScreenOn => cfg!(target_arch = "wasm32"),
-            Item::Video => self.linked_video().is_some(),
+            Item::Video | Item::Hear => self.linked_video().is_some(),
             Item::ByWidth => {
                 cfg!(target_arch = "wasm32")
                     && PracticeChoice::parse(&self.settings.practice_view) != PracticeChoice::Auto
@@ -344,6 +346,19 @@ impl GuitarScoreApp {
                 let look = Tile::switch(ui, shown);
                 if tile_button(ui, rect, Icon::Video, "Video", &look).clicked() {
                     self.video.hidden = shown;
+                }
+            }
+            Item::Hear => {
+                let heard = self
+                    .linked_video()
+                    .map(|(_, state)| self.heard_media(&state))
+                    .unwrap_or_default();
+                let halves = [
+                    (Icon::Camera, "Original", heard.video),
+                    (Icon::Notes, "Score", heard.song),
+                ];
+                if let Some(at) = split_tile(ui, rect, halves) {
+                    self.hear_only(at == 0);
                 }
             }
             Item::DarkScore => {

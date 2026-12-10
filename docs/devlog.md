@@ -10978,3 +10978,6 @@ keeps title, artist and notices through a GP7 save.
 - Help › About in the browser shows the app icon too (png decodes it; eframe's reader is
   native only).
 - Test: `the_practice_view_shows_a_small_video_that_minimizes_into_the_drawer`.
+- Owner: no bar in the video at all, everything from the drawer. The small video is now
+  only the picture. The drawer's last row holds the Video tile (show or minimize) and a
+  split tile, "Original" | "Score", choosing what is heard (one source at a time).

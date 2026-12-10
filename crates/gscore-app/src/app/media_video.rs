@@ -864,7 +864,7 @@ impl GuitarScoreApp {
             self.video.layer = None;
             Some(rect)
         } else if let Some(corner) = self.practice.video_corner {
-            self.video_mini(ctx, &state, corner)
+            self.video_mini(ctx, corner)
         } else {
             self.video_window(ctx, &state)
         };
@@ -939,16 +939,10 @@ impl GuitarScoreApp {
             && self.video.dock_clip.is_none_or(inside)
     }
 
-    /// The practice view's small video: the picture in a corner of the score (`corner`,
-    /// the side `pivot` of it), with a row above it to choose what is heard, the video's
-    /// own sound or the score, and to minimize it (the drawer's Video tile brings it back).
-    /// No transport of its own: the player plays the song and the video follows.
-    fn video_mini(
-        &mut self,
-        ctx: &egui::Context,
-        state: &MediaState,
-        (corner, pivot): (Pos2, Align2),
-    ) -> Option<Rect> {
+    /// The practice view's small video: only the picture, in a corner of the score
+    /// (`corner`, the side `pivot` of it). The drawer shows and minimizes it and chooses
+    /// what is heard; the player plays the song and the video follows.
+    fn video_mini(&mut self, ctx: &egui::Context, (corner, pivot): (Pos2, Align2)) -> Option<Rect> {
         let screen = ctx.content_rect();
         let width = (screen.width() * 0.5)
             .clamp(MINI_WIDTH.0, MINI_WIDTH.1)
@@ -956,13 +950,10 @@ impl GuitarScoreApp {
             .floor();
         let picture_size = vec2(width, (width * 9.0 / 16.0).floor());
         let tokens = style::context_tokens(ctx);
-        let heard = self.heard_media(state);
         let video_error = self.video.player.as_mut().and_then(|player| {
             let status = player.status();
             (!status.error.is_empty()).then_some(status.error)
         });
-        let mut minimize = false;
-        let mut hear_video = None;
         let mut picture = None;
         let shown = egui::Area::new(egui::Id::unique("practice_video"))
             .pivot(pivot)
@@ -972,44 +963,11 @@ impl GuitarScoreApp {
                 egui::Frame::new()
                     .fill(tokens.chrome)
                     .stroke(egui::Stroke::new(1.0, tokens.line))
-                    .corner_radius(10.0)
-                    .inner_margin(Margin::same(4))
+                    .corner_radius(8.0)
+                    .inner_margin(Margin::same(3))
                     .show(ui, |ui| {
-                        ui.set_width(picture_size.x);
-                        ui.horizontal(|ui| {
-                            ui.add_space(2.0);
-                            if ui
-                                .selectable_label(heard.video, "Video")
-                                .on_hover_text("Hear the video's own sound")
-                                .clicked()
-                            {
-                                hear_video = Some(true);
-                            }
-                            if ui
-                                .selectable_label(heard.song, "Score")
-                                .on_hover_text("Hear the score")
-                                .clicked()
-                            {
-                                hear_video = Some(false);
-                            }
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    if icons::button(
-                                    ui,
-                                    Icon::WindowMinimize,
-                                    "Minimize the video",
-                                    "Minimize the video; the drawer's Video tile brings it back",
-                                )
-                                .clicked()
-                                {
-                                    minimize = true;
-                                }
-                                },
-                            );
-                        });
                         let (rect, _) = ui.allocate_exact_size(picture_size, egui::Sense::hover());
-                        ui.painter().rect_filled(rect, 4.0, Color32::BLACK);
+                        ui.painter().rect_filled(rect, 5.0, Color32::BLACK);
                         if let Some(error) = &video_error {
                             ui.painter().text(
                                 rect.center(),
@@ -1024,31 +982,29 @@ impl GuitarScoreApp {
             });
         self.video.layer = Some(shown.response.layer_id);
         self.video.window = Some(shown.response.rect);
-        if minimize {
-            self.video.hidden = true;
-            self.video.window = None;
-            self.video.layer = None;
-            self.video.keys = false;
-            return None;
-        }
-        if let Some(video) = hear_video {
-            // One source at a time: the video's sound or the score, never a solo left.
-            let mut next = state.clone();
-            next.recording.soloed = false;
-            next.video_level.soloed = false;
-            next.song_soloed = false;
-            next.video_level.muted = !video;
-            next.song_muted = video;
-            if next != *state {
-                self.apply_command(
-                    Command::SetSongMedia {
-                        state: Some(next.to_json()),
-                    },
-                    false,
-                );
-            }
-        }
         picture
+    }
+
+    /// Hears only the video's own sound (`video`) or only the score, ending any solo: the
+    /// practice drawer's sound choice. Nothing changes without a linked video.
+    pub(super) fn hear_only(&mut self, video: bool) {
+        let Some((_, state)) = self.linked_video() else {
+            return;
+        };
+        let mut next = state.clone();
+        next.recording.soloed = false;
+        next.video_level.soloed = false;
+        next.song_soloed = false;
+        next.video_level.muted = !video;
+        next.song_muted = video;
+        if next != state {
+            self.apply_command(
+                Command::SetSongMedia {
+                    state: Some(next.to_json()),
+                },
+                false,
+            );
+        }
     }
 
     /// The floating Video window: the picture, then the controls below it, so their

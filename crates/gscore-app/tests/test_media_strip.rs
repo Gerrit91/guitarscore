@@ -3118,12 +3118,12 @@ fn the_link_dialogue_lists_chooses_and_removes_the_songs_videos() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// The practice view on a phone: the video is a small picture inside the screen (a
-/// picture reaching past the edge is never shown), with no transport of its own. It
-/// chooses what is heard, the video's sound or the score, and minimizes into the
-/// drawer, whose Video tile brings it back.
+/// The practice view on a phone: the video is only a small picture inside the screen (a
+/// picture reaching past the edge is never shown), with no controls of its own. The
+/// drawer chooses what is heard, the video's original sound or the score, and its Video
+/// tile minimizes the picture and brings it back.
 #[test]
-fn the_practice_view_shows_a_small_video_that_minimizes_into_the_drawer() {
+fn the_practice_view_shows_a_small_video_driven_from_the_drawer() {
     let (mut harness, dir) = linked(false);
     let fake = FakeVideo::new(5_000_000);
     let state = fake.state.clone();
@@ -3135,8 +3135,9 @@ fn the_practice_view_shows_a_small_video_that_minimizes_into_the_drawer() {
         .state_mut()
         .set_practice_view(gscore_app::PracticeChoice::On);
     harness.run_steps(6);
-    if let Ok(path) = std::env::var("GSCORE_SAVE_PRACTICE_VIDEO") {
-        harness.render().unwrap().save(path).unwrap();
+    if harness.query_by_label("Close Notifications").is_some() {
+        harness.get_by_label("Close Notifications").click();
+        harness.run_steps(2);
     }
 
     let picture = state.lock().unwrap().picture.expect("the video is shown");
@@ -3146,12 +3147,19 @@ fn the_practice_view_shows_a_small_video_that_minimizes_into_the_drawer() {
         "the picture lies outside the screen: {picture:?}"
     );
     assert!(picture.width() <= 320.0, "not small: {picture:?}");
-    assert!(harness.query_by_label("Sync Video Here").is_none());
-    assert!(harness.query_by_label("Forward 10 seconds").is_none());
+    for label in [
+        "Sync Video Here",
+        "Forward 10 seconds",
+        "Minimize the video",
+    ] {
+        assert!(harness.query_by_label(label).is_none(), "{label}");
+    }
 
-    // The score's sound instead of the video's, and back.
-    harness.get_by_label("Score").click();
-    harness.run_steps(2);
+    harness.get_by_label("More controls").click();
+    harness.run_steps(3);
+    if let Ok(path) = std::env::var("GSCORE_SAVE_PRACTICE_VIDEO") {
+        harness.render().unwrap().save(path).unwrap();
+    }
     let heard = |harness: &Harness<'static, GuitarScoreApp>| {
         let json = harness
             .state()
@@ -3167,17 +3175,17 @@ fn the_practice_view_shows_a_small_video_that_minimizes_into_the_drawer() {
             state["song_muted"].as_bool().unwrap_or(false),
         )
     };
+    harness.get_by_label("Score").click();
+    harness.run_steps(2);
     assert_eq!(heard(&harness), (true, false), "only the score is heard");
-    harness.get_by_label("Video").click();
+    harness.get_by_label("Original").click();
     harness.run_steps(2);
     assert_eq!(heard(&harness), (false, true), "only the video is heard");
 
-    harness.get_by_label("Minimize the video").click();
+    harness.get_by_label("Video").click();
     harness.run_steps(3);
     assert!(harness.state().video_hidden());
     assert!(!state.lock().unwrap().shown);
-    harness.get_by_label("More controls").click();
-    harness.run_steps(3);
     harness.get_by_label("Video").click();
     harness.run_steps(3);
     assert!(!harness.state().video_hidden());
