@@ -123,6 +123,9 @@ pub(super) struct PracticeState {
     /// Where the video was dragged to (its top left corner); `None` keeps it in its
     /// corner.
     pub(super) video_pos: Option<egui::Pos2>,
+    /// The video's picture width once its edges were dragged; `None` sizes it from the
+    /// screen.
+    pub(super) video_width: Option<f32>,
 }
 
 impl GuitarScoreApp {

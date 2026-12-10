@@ -3240,6 +3240,63 @@ fn the_practice_video_sits_bottom_right_and_its_grip_moves_it() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// The practice view's video grows and shrinks by its edges and corners, keeping 16:9,
+/// with the corner across from the one dragged staying put.
+#[test]
+fn the_practice_video_resizes_by_its_edges() {
+    let (mut harness, dir) = linked(false);
+    let fake = FakeVideo::new(5_000_000);
+    let state = fake.state.clone();
+    harness.state_mut().set_video_player(Some(Box::new(fake)));
+    link_video(&mut harness);
+    harness.set_size(egui::vec2(1024.0, 768.0));
+    harness
+        .state_mut()
+        .set_practice_view(gscore_app::PracticeChoice::On);
+    harness.run_steps(6);
+    let before = state.lock().unwrap().picture.expect("the video is shown");
+
+    // The top left corner, dragged up and left: wider and taller, the bottom right stays.
+    let corner = harness
+        .get_by_label("Resize the video from its top left corner")
+        .rect()
+        .center();
+    drag(&mut harness, corner, corner - egui::vec2(160.0, 90.0));
+    harness.run_steps(4);
+    let grown = state.lock().unwrap().picture.expect("the video is shown");
+    assert!(
+        (grown.width() - before.width() - 160.0).abs() < 2.0,
+        "{before:?} -> {grown:?}"
+    );
+    assert!(
+        (grown.width() / grown.height() - 16.0 / 9.0).abs() < 0.02,
+        "not 16:9: {grown:?}"
+    );
+    assert!(
+        (grown.max - before.max).length() < 2.0,
+        "the bottom right moved: {before:?} -> {grown:?}"
+    );
+
+    // The right edge, dragged left: narrower again, the left side stays.
+    let edge = harness
+        .get_by_label("Resize the video from its right edge")
+        .rect()
+        .center();
+    drag(&mut harness, edge, edge - egui::vec2(100.0, 0.0));
+    harness.run_steps(4);
+    let shrunk = state.lock().unwrap().picture.expect("the video is shown");
+    assert!(
+        (grown.width() - shrunk.width() - 100.0).abs() < 2.0,
+        "{grown:?} -> {shrunk:?}"
+    );
+    assert!(
+        (shrunk.left() - grown.left()).abs() < 2.0,
+        "the left side moved: {grown:?} -> {shrunk:?}"
+    );
+    assert!(state.lock().unwrap().shown);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// Back from the practice view in a short window (a phone on its side): the grid panel
 /// keeps to the room it has, its drag border on screen and the docked video inside it.
 #[test]
