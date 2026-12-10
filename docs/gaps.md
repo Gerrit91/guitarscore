@@ -228,8 +228,9 @@ so its ids can go stale when tracks are deleted.
 - No delta/zsync updates, no MSI/Inno installer, no `.deb`/Flatpak/Snap integration, and no
   "download now, install later" policy. A package-managed or read-only copy only links to
   the release page.
-- The Linux `.tar.gz` path (used only when a release has no `.zip`) is covered by unit tests
-  but not by a real release yet.
+- The Linux `.tar.gz` path is covered by unit tests but not by a real release yet; an
+  update test (`GSCORE_UPDATE_TEST_VERSION`, docs/usage.md) covers it with the latest
+  release's own files.
 
 ## Tests
 

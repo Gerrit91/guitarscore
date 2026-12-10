@@ -2,9 +2,10 @@
 
 Status: implemented 2026-12-09 (branch `self-update`) after the maintainer approved
 changing the 2026-11-13 decision for all four layouts: Linux AppImage, Linux extracted
-folder, Windows zip folder and macOS bundle. Decisions taken then: the Linux release also
-ships a `.zip` (the updater reads ZIP with the bounded `craft-zip`); a `.tar.gz` is read
-through `craft-tar` plus `flate2` when no zip is offered; the staged `gscore-cli --version`
+folder, Windows zip folder and macOS bundle. Decisions taken then: a Linux folder is
+updated from the release's `.tar.gz`, read through `craft-tar` plus `flate2` (a `.zip`
+beside it was shipped for a day and dropped 2026-12-10: one archive per release, the one
+people unpack by hand); the staged `gscore-cli --version`
 preflight runs; Windows reuses `gscore-cli update --apply` as the helper, signalled by
 closing the helper's stdin (not a pid); macOS refuses a bundle it cannot write. Manual
 checks on real Windows and macOS machines, and signing/notarization (M20), are still open.
@@ -270,6 +271,16 @@ only when an update is offered, and leaves nothing behind; do not spawn `dpkg`, 
   AppImage, a tarball, Snap, Flatpak, a Debian package and an unknown folder.
 
 ## Manual checks (owner only)
+
+No new release is needed: `GSCORE_UPDATE_TEST_VERSION=v0.5.1` (any version older than
+GitHub's latest) makes the update check take that version as the copy's own, so a copy in
+a scratch folder installs the latest release over itself (docs/usage.md, "Trying an
+update"). Allowed in release builds because it can only make the copy believe it is
+older: the download is still this project's latest release, checked against its
+`SHA256SUMS`; the startup recovery and the journal keep the real version, and the copy an
+update starts does not inherit the variable. Updating to a release without the updater
+(v0.5.2 and older) cannot show the probation start; the release after the first with it
+can.
 
 - **Windows:** a zip install under `%LOCALAPPDATA%`, update while the app runs, the helper,
   the restart, SmartScreen's answer, a Program Files install that refuses, a path with

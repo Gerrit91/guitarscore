@@ -64,13 +64,46 @@ pub(super) struct Updates {
     helper_stdin: Option<std::process::ChildStdin>,
 }
 
-/// This build's version.
+/// The version the update check compares with GitHub's latest release: this build's, or
+/// an older one the update test names ([`update::test_version`]).
 #[derive(Debug)]
-struct Current(&'static str);
+struct Current {
+    version: String,
+    /// Whether it came from the update test's variable (the window says so).
+    test: bool,
+}
+
+impl Current {
+    #[cfg(test)]
+    fn of(version: &str) -> Self {
+        Current {
+            version: version.to_owned(),
+            test: false,
+        }
+    }
+
+    /// As the update window names it.
+    fn shown(&self) -> String {
+        if self.test {
+            format!("{} (update test)", self.version)
+        } else {
+            self.version.clone()
+        }
+    }
+}
 
 impl Default for Current {
     fn default() -> Self {
-        Current(gscore_version::VERSION)
+        match update::test_version() {
+            Some(version) => Current {
+                version,
+                test: true,
+            },
+            None => Current {
+                version: gscore_version::VERSION.to_owned(),
+                test: false,
+            },
+        }
     }
 }
 
@@ -194,8 +227,8 @@ impl GuitarScoreApp {
         if manual && self.status.as_deref() == Some(CHECKING) {
             self.status = None;
         }
-        let current = self.updates.current.0;
-        match answer.and_then(|json| update::newer_release(&json, current)) {
+        let current = self.updates.current.version.clone();
+        match answer.and_then(|json| update::newer_release(&json, &current)) {
             Ok(Some(release)) => {
                 #[cfg(not(target_arch = "wasm32"))]
                 self.prepare_offer(&release);
@@ -300,7 +333,7 @@ impl GuitarScoreApp {
         let Some(release) = self.updates.found.clone() else {
             return;
         };
-        let current = self.updates.current.0;
+        let current = self.updates.current.shown();
         #[cfg(not(target_arch = "wasm32"))]
         let (installable, facts) = self.install_facts();
         #[cfg(target_arch = "wasm32")]
@@ -443,6 +476,16 @@ mod tests {
         app
     }
 
+    #[test]
+    fn an_update_test_says_so_beside_the_version() {
+        let current = Current {
+            version: "v0.5.1".to_owned(),
+            test: true,
+        };
+        assert_eq!(current.shown(), "v0.5.1 (update test)");
+        assert_eq!(Current::of("v0.5.2").shown(), "v0.5.2");
+    }
+
     fn release(tag: &str) -> Release {
         Release {
             tag: tag.to_owned(),
@@ -564,7 +607,7 @@ mod tests {
             .wgpu()
             .build_eframe(|cc| {
                 let mut app = GuitarScoreApp::new(&cc.egui_ctx, None);
-                app.updates.current = Current("v0.2.0");
+                app.updates.current = Current::of("v0.2.0");
                 app.updates.found = Some(Release {
                     tag: "v0.3.0".to_owned(),
                     title: "GuitarScore 0.3.0".to_owned(),

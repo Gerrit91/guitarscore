@@ -155,7 +155,7 @@ pub enum Layout {
 /// Which extracted-folder layout the copy came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DirectoryKind {
-    /// The Linux `.zip`/`.tar.gz` archive.
+    /// The Linux `.tar.gz` archive.
     LinuxTarball,
     /// The Windows `.zip` archive.
     WindowsZip,
@@ -200,8 +200,8 @@ impl Layout {
             Layout::Directory {
                 kind: DirectoryKind::LinuxTarball,
                 ..
-            }
-            | Layout::Directory {
+            } => Some(ArchiveKind::TarGz),
+            Layout::Directory {
                 kind: DirectoryKind::WindowsZip,
                 ..
             } => Some(ArchiveKind::Zip),

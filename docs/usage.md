@@ -295,6 +295,13 @@ a build from source is never replaced by the app: it points at the release page 
 package manager. The update is unsigned for now (M20), so Windows SmartScreen and macOS
 Gatekeeper warnings can still appear.
 
+**Trying an update.** Start a copy with `GSCORE_UPDATE_TEST_VERSION` set to an older
+version (`GSCORE_UPDATE_TEST_VERSION=v0.5.1 ./guitarscore`): the update check takes that
+version as its own, says "(update test)" beside it, and offers GitHub's latest release,
+which then replaces the copy. Use a copy in a scratch folder, not your real install, and
+`GUITARSCORE_CONFIG_DIR` for a separate settings folder. The new copy started after the
+update does not get the variable.
+
 ## Saving (desktop)
 
 Save writes Guitar Pro 7+ (`.gp`) safely: the song is checked before anything is written,

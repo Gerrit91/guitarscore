@@ -358,9 +358,12 @@ fn rename(from: &Path, to: &Path) -> Result<()> {
     ))
 }
 
-/// Starts the new build. The caller closes the old one after this.
+/// Starts the new build. The caller closes the old one after this. An update test's
+/// [`crate::TEST_VERSION_VAR`] is not passed on: the new copy would offer the same release
+/// again at once.
 pub fn start_new(entry: &Path) -> Result<()> {
     std::process::Command::new(entry)
+        .env_remove(crate::TEST_VERSION_VAR)
         .spawn()
         .map_err(|source| Error::io(format!("cannot start {}", entry.display()), source))?;
     Ok(())
