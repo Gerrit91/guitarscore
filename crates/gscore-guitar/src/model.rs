@@ -135,8 +135,9 @@ pub struct StringModel {
     /// treble dies much sooner than the highs).
     pub treble_corner: f32,
     /// The open pitch of the instrument's lowest standard string, Hz (a guitar's low E, a
-    /// bass's E): no fretted note is stiffer than this string at its 12th fret (see
-    /// [`StringModel::inharmonicity_at`]).
+    /// bass's E). It capped a fretted note's stiffness until fretting stopped adding any
+    /// (2026-12-10, see [`StringModel::inharmonicity_at`]); kept so saved sounds load and
+    /// save unchanged.
     pub lowest_string: f32,
 }
 
@@ -331,16 +332,12 @@ const TREBLE_CORNER: f32 = 1_120.0;
 /// How the inharmonicity of an open string follows its pitch: `(110 / f) ^ this` (a
 /// lower string is a heavier gauge). Measured: low E 1.5e-4, high E 0.2e-4 (2026-11-21).
 const INHARMONICITY_EXPONENT: f32 = 1.4;
-/// The open pitch of a guitar's and a bass's lowest standard string (E2, E1), Hz: the
-/// strings whose 12th fret is the stiffest a fretted note gets
-/// ([`StringModel::lowest_string`]). The strings below it (a five-string's low B, a drop A)
-/// fretted high up would stretch their overtones further: a drop A at its 12th fret had
-/// its 4th partial 22 cents and its 8th 70 cents sharp, sour against a guitar's open A
-/// in the same bar (2026-11-30, heard clearly out of tune). Physical, but
-/// not what a part should sound like; such a note sounds no stiffer than the E's 12th
-/// fret. Until 2026-12-02 that was the bass's E on every instrument, 2.6 times the
-/// guitar's own: the electric's drop strings rang more than 5 cents sharp on 49 of 73
-/// notes, up to 28 at fret 15 (the tuning audit; chords under distortion heard out of tune).
+/// The open pitch of a guitar's and a bass's lowest standard string (E2, E1), Hz
+/// ([`StringModel::lowest_string`]). Until 2026-12-10 a fretted note got stiffer up to
+/// this string's 12th fret: a drop A at its 12th fret had had its 4th partial 22 cents and
+/// its 8th 70 cents sharp (2026-11-30), and that cap still left a bass's fretted notes
+/// sour against distorted guitars; now no fretted note is stiffer than its open string
+/// ([`StringModel::inharmonicity_at`]).
 pub const GUITAR_LOW_E: f32 = 82.406_89;
 pub const BASS_LOW_E: f32 = 41.203_45;
 
@@ -406,20 +403,19 @@ impl StringModel {
     }
 
     /// The inharmonicity coefficient `B` of a note at `frequency` on a string whose open
-    /// pitch is `open` (both Hz): the open string's, from its pitch, times the square of how
-    /// much shorter the fretting makes it, but a fretted note no stiffer than the
-    /// instrument's lowest standard string at its 12th fret ([`Self::lowest_string`]; an
-    /// open string keeps its own).
+    /// pitch is `open` (both Hz): the open string's, from its pitch, at every fret.
+    ///
+    /// A real fretted string is stiffer by the square of how much shorter the fretting
+    /// makes it, and its upper overtones lie ever sharper. Against a distorted guitar,
+    /// whose overtones lie on the note, that is out of tune: a bass's C2 at the E
+    /// string's 8th fret had its overtones 9 cents sharp at 392 Hz and 17 at 523 Hz, and
+    /// the two beat together though each alone sounded right (2026-12-10, a power chord
+    /// over the bass; until then a fretted note got stiffer up to the lowest string's 12th
+    /// fret). Open strings keep their stiffness, the instrument's character.
     pub fn inharmonicity_at(&self, open: f32, frequency: f32) -> f32 {
+        let _ = frequency;
         let open = open.clamp(8.0, 5_000.0);
-        let frequency = frequency.clamp(open, 20_000.0);
-        let of_string =
-            |open: f32| self.inharmonicity * (110.0 / open).powf(INHARMONICITY_EXPONENT);
-        let string = of_string(open);
-        let fretted = string * (frequency / open).powi(2);
-        let lowest = self.lowest_string.clamp(8.0, 5_000.0);
-        let cap = (of_string(lowest) * 4.0).max(string);
-        fretted.min(cap).clamp(0.0, 0.05)
+        (self.inharmonicity * (110.0 / open).powf(INHARMONICITY_EXPONENT)).clamp(0.0, 0.05)
     }
 
     /// How far (cents, 0 or below) a note of inharmonicity `b` (see

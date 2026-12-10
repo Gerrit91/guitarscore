@@ -274,8 +274,10 @@ this: the DI through GuitarScore's own amp and cab sounded right, the strings di
 
 - **Inharmonicity per string** (new `inharmonicity`, B of an open string at 110 Hz, 1e-4
   for the electric): an open string's B follows its pitch as `(110 / f) ^ 1.4` (measured:
-  low E 1.5e-4, high E 0.2e-4; the plain G is stiffer than that), and a fretted note's with
-  the square of how much shorter the string is (fret 12: four times). The voice learns
+  low E 1.5e-4, high E 0.2e-4; the plain G is stiffer than that). A fretted note grew
+  stiffer with the square of how much shorter the string is (fret 12: four times, as
+  measured) until 2026-12-10; now it keeps its open string's (see "Fretted notes no
+  stiffer than their open string" below). The voice learns
   the open string's pitch from the note's fret (`StringVoice::set_open`); the four
   stiffness allpasses' coefficient is fitted per note to the target partials (a golden
   search, at the pluck only). The old `stiffness` knobs still apply when it is 0. The old
@@ -784,6 +786,18 @@ The 12th fret on the low strings was measured too: the model's overtones there l
 about 10 cents of the maintainer's guitars' up to the 12th (the steel's low E at fret 12: real
 +14, +23, +34 cents at the 4th, 6th and 8th, model +12, +27, +43); the real string
 stretches further above. The fretted-stiffness cap (bass) is not reached on a guitar.
+
+### Fretted notes no stiffer than their open string (2026-12-10)
+
+The maintainer heard a bass C2 (E string, 8th fret) and a distorted C power chord sound
+out of tune together, though each alone sounded right. Measured in the render: the
+guitars' overtones lay on the harmonics of C within 2 cents (the distortion's mixing
+products of the chord), the bass's ran sharp, +9 cents at 392 Hz and +17 at 523 Hz, 2.5
+times as stiff as the open E from the fretting. Physical, but heard against distortion as
+beating. A fretted note now keeps its open string's stiffness (`inharmonicity_at`); open
+strings keep theirs, the instrument's character. The same note: +3.8 and +7.3 cents. The
+recorded sets were not rebuilt (their excitations were cut against the stiffer fretted
+string); `test_tuning` holds every note within its limits.
 
 ## The electric's recorded palm mutes (2026-12-10)
 

@@ -817,9 +817,10 @@ fn measured_inharmonicity(open: f32, hz: f32, model: StringModel) -> f64 {
 }
 
 #[test]
-fn inharmonicity_follows_the_string_and_the_fret() {
-    // Measured on an electric guitar (2026-11-21): the open low E about 1.5e-4, its 12th
-    // fret four times that, the open high E about 0.2e-4.
+fn inharmonicity_follows_the_string() {
+    // Measured on an electric guitar (2026-11-21): the open low E about 1.5e-4, the open
+    // high E about 0.2e-4. Its 12th fret measured four times the open string, but a
+    // fretted note keeps its open string's (see `a_fretted_note_is_as_stiff_as_its_open_string`).
     let model = GuitarModel::Electric.strings();
     let (low_e, high_e) = (frequency(40, 0.0), frequency(64, 0.0));
     let open = measured_inharmonicity(low_e, low_e, model);
@@ -831,7 +832,7 @@ fn inharmonicity_follows_the_string_and_the_fret() {
         "open low E: {open:.2e} against {expected:.2e}"
     );
     assert!(
-        (fret_12 / open - 4.0).abs() < 1.2,
+        (fret_12 / open - 1.0).abs() < 0.3,
         "fret 12 against open: {fret_12:.2e} against {open:.2e}"
     );
     assert!(high < open / 4.0, "high E {high:.2e}, low E {open:.2e}");
@@ -1022,27 +1023,31 @@ fn a_low_b_gets_its_whole_inharmonicity() {
 }
 
 #[test]
-fn a_drop_a_fretted_high_is_no_stiffer_than_the_low_e_at_its_12th_fret() {
-    // 2026-11-30: a drop A at its 12th fret sounded out of tune
-    // against a guitar's open A; its overtones were stretched twice as far as the E
-    // string's 12th fret. The fretted stiffness stops at the E's 12th fret; open strings
-    // and the notes below that keep theirs.
+fn a_fretted_note_is_as_stiff_as_its_open_string() {
+    // 2026-12-10: a bass's C2 at the E string's 8th fret, stiffer by the fretting, had its
+    // overtones 9 cents sharp at 392 Hz and 17 at 523 Hz, beating against a distorted
+    // power chord on the same C. Until 2026-11-30 a drop A at its 12th fret was worse
+    // still. Fretting no longer stiffens a string; open strings keep their own.
+    for model in [GuitarModel::Bass.strings(), GuitarModel::Electric.strings()] {
+        let (low_a, low_e) = (frequency(21, 0.0), frequency(28, 0.0));
+        for open in [low_a, low_e] {
+            let open_b = model.inharmonicity_at(open, open);
+            for fret in [1.0_f32, 8.0, 12.0, 15.0] {
+                let fretted = model.inharmonicity_at(open, open * (fret / 12.0).exp2());
+                assert!((fretted / open_b - 1.0).abs() < 1e-6, "{fretted:.2e} {open_b:.2e}");
+            }
+        }
+        // A lower string is still stiffer.
+        assert!(model.inharmonicity_at(low_a, low_a) > model.inharmonicity_at(low_e, low_e));
+    }
+    // On the string, too: the E's octave sounds as stiff as the open E.
     let model = GuitarModel::Bass.strings();
-    let (low_a, low_e) = (frequency(21, 0.0), frequency(28, 0.0));
-    let e_12th = model.inharmonicity_at(low_e, 2.0 * low_e);
-    let a_12th = model.inharmonicity_at(low_a, 2.0 * low_a);
+    let low_e = frequency(28, 0.0);
+    let expected = f64::from(model.inharmonicity_at(low_e, low_e));
+    let measured = measured_inharmonicity(low_e, 2.0 * low_e, model);
     assert!(
-        (a_12th / e_12th - 1.0).abs() < 0.02,
-        "{a_12th:.2e} {e_12th:.2e}"
-    );
-    let a_open = model.inharmonicity_at(low_a, low_a);
-    let a_3rd = model.inharmonicity_at(low_a, frequency(24, 0.0));
-    assert!(a_open < a_3rd && a_3rd < e_12th, "{a_open:.2e} {a_3rd:.2e}");
-    // On the string, too: the drop A's octave sounds as stiff as the E's.
-    let measured = measured_inharmonicity(low_a, 2.0 * low_a, model);
-    assert!(
-        (measured / f64::from(e_12th) - 1.0).abs() < 0.4,
-        "drop A 12th fret: {measured:.2e} against {e_12th:.2e}"
+        (measured / expected - 1.0).abs() < 0.4,
+        "E 12th fret: {measured:.2e} against {expected:.2e}"
     );
 }
 
