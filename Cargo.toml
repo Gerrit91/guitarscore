@@ -16,6 +16,7 @@ members = [
     "crates/gscore-update",
     "crates/gscore-automation",
     "crates/gscore-gtk-loader",
+    "crates/gscore-win-console",
     "crates/gscore-gtk",
     "crates/gscore-cli",
     "crates/gscore-app",
