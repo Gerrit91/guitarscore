@@ -76,6 +76,110 @@ const PALM_DIRECT_KEEP: f32 = 0.2;
 const PALM_LOOP_TOP: f32 = 500.0;
 /// The palm loop top's least height in fundamentals of the take.
 const PALM_LOOP_FUNDAMENTALS: f32 = 2.0;
+/// How far a palm mute's overtone may stand over its neighbours (dB) before it is cut.
+/// A palm on the string damps its overtones unevenly: a take may keep one of them ringing
+/// (2026-12-10: the heavy D string at fret 5 kept its 4th, louder than its fundamental, a
+/// whistle on every chug of a power chord at frets 2-7, "eek, eek"). Played across the
+/// frets a take covers, the whistle moves with it; evened here, every fret chugs alike.
+const PALM_OVERTONE_ALLOWANCE: f32 = 3.0;
+/// The first overtone a palm mute's evening cuts (2 = the octave is kept): the fundamental
+/// and the octave are a chug's body (a strong octave is its weight, not a whistle). By
+/// number, not frequency: a take plays up to 7 frets above its own (a third overtone
+/// below 600 Hz in the take whistled at 620-660 Hz at fret 12).
+const PALM_OVERTONE_FROM: usize = 2;
+/// The highest overtone a palm mute's evening looks at.
+const PALM_OVERTONES: usize = 16;
+/// How much of a palm mute's attack its overtones are measured on (seconds).
+const PALM_OVERTONE_SPAN: f32 = 0.15;
+
+/// `segment` (its note at `pre`, pitch `f`) with each overtone that stands more than
+/// [`PALM_OVERTONE_ALLOWANCE`] over its neighbours (the median of the two on each side)
+/// cut to that, by a narrow cut run forwards and back (no delay, the onset stays put), from
+/// the [`PALM_OVERTONE_FROM`]th overtone up (counted from 0, the fundamental).
+fn even_overtones(segment: &[f32], pre: usize, f: f32) -> Vec<f32> {
+    let span = (PALM_OVERTONE_SPAN * RATE as f32) as usize;
+    let attack = &segment[pre..(pre + span).min(segment.len())];
+    // Each overtone's level and its exact spot (the take's overtones run a little sharp).
+    let mut levels: Vec<(f32, f32)> = Vec::new();
+    for k in 1..=PALM_OVERTONES {
+        let centre = f * k as f32;
+        if centre > 0.4 * RATE as f32 {
+            break;
+        }
+        let (mut best, mut at) = (f32::MIN, centre);
+        let mut probe = centre * 0.97;
+        while probe <= centre * 1.03 {
+            let level = level_db(attack, probe);
+            if level > best {
+                (best, at) = (level, probe);
+            }
+            probe += (centre * 0.003).max(1.0);
+        }
+        levels.push((at, best));
+    }
+    let mut out: Vec<f64> = segment.iter().map(|&v| f64::from(v)).collect();
+    for k in 1..levels.len() {
+        let (at, level) = levels[k];
+        let mut around: Vec<f32> = (k.saturating_sub(2)..(k + 3).min(levels.len()))
+            .filter(|&j| j != k)
+            .map(|j| levels[j].1)
+            .collect();
+        around.sort_by(f32::total_cmp);
+        let neighbours = around[around.len() / 2];
+        let excess = level - neighbours - PALM_OVERTONE_ALLOWANCE;
+        if excess <= 0.0 || k < PALM_OVERTONE_FROM {
+            continue;
+        }
+        if std::env::var_os("PLUCKS_VERBOSE").is_some() {
+            eprintln!(
+                "  {f:.1} Hz: overtone {} at {at:.0} Hz cut {excess:.1} dB",
+                k + 1
+            );
+        }
+        // Half the cut each way; about a quarter of the note wide.
+        let q = 2.0 * (k + 1) as f64;
+        cut(&mut out, f64::from(at), q, -f64::from(excess) / 2.0);
+        out.reverse();
+        cut(&mut out, f64::from(at), q, -f64::from(excess) / 2.0);
+        out.reverse();
+    }
+    out.into_iter().map(|v| v as f32).collect()
+}
+
+/// The level (dB) of `x` at `frequency`, Hann-windowed.
+fn level_db(x: &[f32], frequency: f32) -> f32 {
+    let n = x.len() as f64;
+    let step = std::f64::consts::TAU * f64::from(frequency) / f64::from(RATE);
+    let (mut re, mut im) = (0.0, 0.0);
+    for (i, &v) in x.iter().enumerate() {
+        let w = 0.5 - 0.5 * (std::f64::consts::TAU * i as f64 / n).cos();
+        let a = step * i as f64;
+        re += f64::from(v) * w * a.cos();
+        im += f64::from(v) * w * a.sin();
+    }
+    (10.0 * (re * re + im * im).max(1e-30).log10()) as f32
+}
+
+/// `x` through a peaking filter (RBJ) at `centre` Hz, `gain_db`.
+fn cut(x: &mut [f64], centre: f64, q: f64, gain_db: f64) {
+    let a = 10f64.powf(gain_db / 40.0);
+    let w = std::f64::consts::TAU * centre / f64::from(RATE);
+    let alpha = w.sin() / (2.0 * q);
+    let a0 = 1.0 + alpha / a;
+    let (b0, b1, b2) = (
+        (1.0 + alpha * a) / a0,
+        -2.0 * w.cos() / a0,
+        (1.0 - alpha * a) / a0,
+    );
+    let (a1, a2) = (-2.0 * w.cos() / a0, (1.0 - alpha / a) / a0);
+    let (mut x1, mut x2, mut y1, mut y2) = (0.0, 0.0, 0.0, 0.0);
+    for v in x.iter_mut() {
+        let y = b0 * *v + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+        (x2, x1, y2, y1) = (x1, *v, y1, y);
+        *v = y;
+    }
+}
+
 /// How long a palm mute's attack is that its pitch is read on (seconds).
 const PALM_ATTACK: f32 = 0.12;
 /// The regularisation of the division (a share of the response's peak power).
@@ -660,6 +764,13 @@ fn main() {
                 pitch(&segment[pre..], nominal)
             };
             let open = f / (f32::from(note.fret) / 12.0).exp2();
+            let evened;
+            let segment = if palm {
+                evened = even_overtones(segment, pre, f);
+                &evened[..]
+            } else {
+                segment
+            };
             let (e, d) = extract(
                 model,
                 open,
