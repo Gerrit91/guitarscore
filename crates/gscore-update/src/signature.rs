@@ -9,7 +9,11 @@ use crate::error::{Error, Result};
 /// The public keys release signatures are made with (minisign's base64 form, the second
 /// line of a `.pub` file; `cargo xtask release-key` prints a new one). More than one may be
 /// listed while a new key is phased in.
-pub const RELEASE_KEYS: &[&str] = &[];
+pub const RELEASE_KEYS: &[&str] = &[
+    // Made 2026-12-11 (`cargo xtask release-key`); its secret is the release workflow's
+    // GSCORE_RELEASE_KEY.
+    "RWTivxP9VL61cJAfUSEdC7IlVeDgkbx1Y1pU3jwF7ejk1VAmh71OwdV5",
+];
 
 /// The signature's file name beside the checksum file.
 pub const SIGNATURE_SUFFIX: &str = ".minisig";
@@ -63,6 +67,22 @@ pub(crate) mod tests {
         minisign::sign(None, secret, text.as_bytes(), Some("test"), None)
             .unwrap()
             .into_string()
+    }
+
+    #[test]
+    fn every_built_in_key_is_a_minisign_ed25519_public_key() {
+        assert!(
+            !RELEASE_KEYS.is_empty(),
+            "a build without a key refuses every update"
+        );
+        for key in RELEASE_KEYS {
+            assert!(
+                key.starts_with("RW"),
+                "Ed25519 (`Ed` + key id + key): {key}"
+            );
+            minisign_verify::PublicKey::from_base64(key)
+                .unwrap_or_else(|e| panic!("{key} is not a public key: {e}"));
+        }
     }
 
     #[test]
