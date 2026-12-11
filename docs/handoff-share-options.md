@@ -117,3 +117,26 @@ File › Export; `cargo xtask web --smoke` is the quickest way to check it opens
 - `cargo xtask web --smoke` if the browser menu is touched (it is, only in the same code)
 - The standard `cargo xtask corpus` is unaffected (no writer/reader change), but the share
   round trip of one real band file by hand is the important check.
+
+## Spike: a binary share format (2026-12-11, branch `share-format-spike`, not to merge)
+
+The maintainer could fit no band song into a Telegram message (4 096 characters, about
+3 KB of payload). Measured on four band songs and the test songs, link characters after
+brotli and base64:
+
+| Encoding | Band songs (10-21 tracks) | One track |
+|---|---|---|
+| Today (GPIF XML, shared elements) | 25 000-34 000 | 5 200-9 000 |
+| GP5 binary | 7 600-11 000 | 1 100-2 700 |
+| serde dump of `gscore_gp::Song` (CBOR, MessagePack, postcard) | 29 000-82 000 | 10 700-21 000 |
+
+- A serde dump of the model is *larger* than today: the model keeps every field of every
+  beat and note (1.7 MB raw for a band song). Size comes from a designed format (presence
+  flags, defaults left out, varints), as GP5's.
+- GP5 itself cannot be the format: it loses legato, harmonics, vibrato, arpeggios,
+  fermatas, dynamics, tempo changes, instrument names and more on the test songs, and our
+  GP5 export currently fails on all four band songs (it writes 1/256 and 1/16384 note
+  values its own reader refuses) and refuses `advanced_ornaments.gp` (trill duration 4).
+- A designed format of our own should reach about GP5's size: one track then fits Telegram,
+  Discord and SMS; a whole band song stays above Telegram but well within email and
+  WhatsApp.
