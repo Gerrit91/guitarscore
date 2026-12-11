@@ -72,6 +72,44 @@ mod tests {
         }
     }
 
+    /// Every note of the first track as (bar, voice, beat, string, fret).
+    fn notes(song: &Song) -> Vec<(usize, usize, usize, u8, u8)> {
+        let mut found = Vec::new();
+        let Some(track) = song.track(gscore_model::TrackIndex::new(0)) else {
+            return found;
+        };
+        for (bar, measure) in track.measures().enumerate() {
+            for (voice, notes) in measure.voices().enumerate() {
+                for (beat, view) in notes.beats().enumerate() {
+                    for note in view.notes() {
+                        if let (Ok(string), Ok(fret)) = (note.string(), note.fret()) {
+                            found.push((bar, voice, beat, string.get(), fret.get()));
+                        }
+                    }
+                }
+            }
+        }
+        found
+    }
+
+    #[test]
+    fn a_guitar_pro_7_song_exports_to_older_formats_and_reads_back() {
+        // GP7 files have one voice per bar; GP5 readers always read two (review G-1).
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../testdata/basic/note_lengths.gp");
+        let song = import_guitar_pro_from_bytes(&std::fs::read(path).unwrap())
+            .unwrap()
+            .song;
+        for format in [FileFormat::Gp5, FileFormat::Gp4, FileFormat::Gp3] {
+            let bytes = export_to_bytes(&song, format).unwrap();
+            let back = import_guitar_pro_from_bytes(&bytes)
+                .unwrap_or_else(|error| panic!("{format}: {error}"))
+                .song;
+            assert_eq!(back.measure_count(), song.measure_count(), "{format}");
+            assert_eq!(notes(&back), notes(&song), "{format}");
+        }
+    }
+
     #[test]
     fn exported_bytes_are_detected_as_their_format() {
         let song = Song::default();

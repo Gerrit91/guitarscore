@@ -188,8 +188,22 @@ impl SongMeasureOps for Song {
         if version.0 < 5 {
             self.write_voice(data, track, measure, 0, version)?;
         } else {
-            for v in 0..the_measure.voices.len() {
-                self.write_voice(data, track, measure, v, version)?;
+            // Guitar Pro 5 always has two voices per bar, and readers read two: a bar with
+            // fewer (one voice, as GP6/GP7 and GP3/GP4 store it) gets the voice Guitar Pro
+            // writes for an unused one, a single empty quarter beat. Voices past the second
+            // are not written (the save's re-read reports them).
+            for v in 0..MAX_VOICES {
+                if v < the_measure.voices.len() {
+                    self.write_voice(data, track, measure, v, version)?;
+                } else {
+                    let strings = &item(&self.tracks, track, "track")?.strings;
+                    let empty = Beat {
+                        status: BeatStatus::Empty,
+                        ..Beat::default()
+                    };
+                    write_i32(data, 1);
+                    self.write_beat(data, &empty, strings, version)?;
+                }
             }
             if version.0 == 5 {
                 write_byte(data, from_line_break(&the_measure.line_break));
