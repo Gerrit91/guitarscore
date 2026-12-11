@@ -799,6 +799,10 @@ impl MeasureLayout {
                 let under = notation_top + notation::staff().height() - ctx.staff.height();
                 self.draw_under_staff(&xs, right, under, false, ctx, ops);
             }
+            // A multi-bar rest is drawn on the notation and slash staves too.
+            if let super::RestRun::Leads { .. } = self.rest_run() {
+                self.draw_rest_run(self.rest_run(), x, stretch, tops, ctx, ops);
+            }
             return;
         }
         self.draw_links(&xs, top, ctx, ops);
