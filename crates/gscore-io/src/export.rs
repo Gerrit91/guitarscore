@@ -111,6 +111,49 @@ mod tests {
     }
 
     #[test]
+    fn a_tuplet_older_formats_cannot_write_does_not_shift_the_file() {
+        // A 2:3 duplet is legal in GP7 but not in GP3-5 (review G-2): the beat loses its
+        // tuplet, and everything after it still reads.
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../testdata/basic/note_lengths.gp5");
+        let mut gp = gscore_gp::Song::default();
+        gp.read_gp5(&std::fs::read(path).unwrap()).unwrap();
+        let expected = gp.clone();
+        let duration = &mut gp.tracks[0].measures[1].voices[0].beats[0].duration;
+        duration.tuplet_enters = 2;
+        duration.tuplet_times = 3;
+        for version in [(5, 1, 0), (4, 0, 6), (3, 0, 0)] {
+            let bytes = gp.write(version, None).unwrap();
+            let mut back = gscore_gp::Song::default();
+            match version.0 {
+                5 => back.read_gp5(&bytes),
+                4 => back.read_gp4(&bytes),
+                _ => back.read_gp3(&bytes),
+            }
+            .unwrap_or_else(|error| panic!("{version:?}: {error}"));
+            let beats = |song: &gscore_gp::Song| -> Vec<(usize, usize)> {
+                song.tracks[0]
+                    .measures
+                    .iter()
+                    .map(|measure| {
+                        (
+                            measure.voices[0].beats.len(),
+                            measure.voices[0]
+                                .beats
+                                .iter()
+                                .map(|beat| beat.notes.len())
+                                .sum(),
+                        )
+                    })
+                    .collect()
+            };
+            assert_eq!(beats(&back), beats(&expected), "{version:?}");
+            let first = &back.tracks[0].measures[1].voices[0].beats[0].duration;
+            assert!(first.is_default_tuplet(), "{version:?}");
+        }
+    }
+
+    #[test]
     fn exported_bytes_are_detected_as_their_format() {
         let song = Song::default();
         for format in [FileFormat::Gp, FileFormat::Gpx] {
