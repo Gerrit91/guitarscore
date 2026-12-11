@@ -28,3 +28,7 @@ dist/
 crates/gscore-app/tests/snapshots/*.diff.png
 crates/gscore-app/tests/snapshots/*.new.png
 crates/gscore-app/tests/snapshots/*.old.png
+
+# The release signing key (`cargo xtask release-key`): a GitHub secret, never committed.
+/guitarscore-release.key
+*.key
