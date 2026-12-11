@@ -24,6 +24,9 @@ const SOUNDFONT_CACHE = `guitarscore-soundfonts-${SCOPE}`;
 const PREVIEW = `${SCOPE}preview/`;
 const SOUNDFONT_DIR = "./assets/soundfonts/";
 const SOUNDFONT_MANIFEST = "./assets/soundfonts/soundfont.json";
+// What the app cannot start without: the install fails when any of these cannot be
+// fetched (a transient error, a deploy missing a file), so the previous build's worker and
+// cache stay in charge instead of an incomplete build that breaks offline use.
 const SHELL = [
   "./",
   "./index.html",
@@ -35,25 +38,31 @@ const SHELL = [
   "./youtube.js",
   "./worklet_synth.js",
   "./worklet_synth_bg.wasm",
-  "./manifest.json",
-  "./assets/icon.png",
-  "./assets/logo.svg",
   // The SoundFont manifest belongs to the build: an older app must not be pointed at a
   // newer font it may not read (a cached app got the compressed SF3, 2026-11-20).
   "./assets/soundfonts/soundfont.json",
 ];
+// Nice to have offline, but the app runs without them: their failure does not stop the
+// install.
+const OPTIONAL = ["./manifest.json", "./assets/icon.png", "./assets/logo.svg"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches
       .open(CACHE)
-      // A missing optional file must not fail the install. The SoundFont is not here: the
-      // install would wait for 30 MB.
+      // Every required file or none: a rejected install leaves the previous worker (and
+      // its cache, which only an activated new worker deletes) as it was. A missing
+      // optional file must not fail it. The SoundFont is not here: the install would wait
+      // for 30 MB.
       // `reload` skips the browser's HTTP cache: otherwise a new build's cache could be
       // filled with the previous build's files (seen in testing, 2026-11-13).
-      .then((cache) =>
-        Promise.allSettled(SHELL.map((url) => cache.add(new Request(url, { cache: "reload" })))),
-      ),
+      .then((cache) => {
+        const add = (url) => cache.add(new Request(url, { cache: "reload" }));
+        return Promise.all([
+          Promise.all(SHELL.map(add)),
+          Promise.allSettled(OPTIONAL.map(add)),
+        ]);
+      }),
   );
 });
 
