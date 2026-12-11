@@ -88,6 +88,11 @@ pub(super) fn as_written(mut song: gscore_model::Song) -> gscore_model::Song {
     song
 }
 
+/// The loss a save reports when GuitarScore's own state for the song is too large to store.
+const STATE_TOO_LARGE: &str = "GuitarScore's own settings for this song (tones, plugin \
+                               settings, mixer and views) are too large to store in the file \
+                               and would not be saved";
+
 impl GuitarScoreApp {
     /// Opens the new-song dialog (its fields start as "New Song", 120 BPM).
     pub fn new_song(&mut self, ctx: &egui::Context) {
@@ -580,7 +585,14 @@ impl GuitarScoreApp {
 
     /// `tab`'s song as Save writes it: our own state travels in the song's free-text notes
     /// ("Notices"), which Guitar Pro shows and keeps when it saves the file again.
+    #[cfg_attr(all(not(target_arch = "wasm32"), not(test)), allow(dead_code))] // web rescue
     pub(super) fn song_with_state(&self, tab: &Tab) -> gscore_model::Song {
+        self.song_with_state_checked(tab).0
+    }
+
+    /// As [`Self::song_with_state`], and whether our state had to be left out of it (too
+    /// large to store in the file).
+    pub(super) fn song_with_state_checked(&self, tab: &Tab) -> (gscore_model::Song, bool) {
         let mut song = tab.document.song().clone();
         // Our sync of the file's own backing track becomes its GP8 sync points.
         if let Some(points) = super::media::MediaState::of_song(&song)
@@ -589,8 +601,9 @@ impl GuitarScoreApp {
             song = song.with_embedded_sync_points(&points);
         }
         let state = self.song_state(tab);
-        let notes = super::song_state::encode(song.notes().map(str::to_owned), state.as_ref());
-        song.with_notes(notes)
+        let (notes, dropped) =
+            super::song_state::encode_checked(song.notes().map(str::to_owned), state.as_ref());
+        (song.with_notes(notes), dropped)
     }
 
     /// `tab`'s song as a share link carries it: our own state as Save writes it (tones,
@@ -633,7 +646,16 @@ impl GuitarScoreApp {
             self.abandon_save();
             return;
         };
-        let song = self.song_with_state(tab);
+        let (song, state_dropped) = self.song_with_state_checked(tab);
+        // GuitarScore's own settings for the song do not fit in the file: asked first, as
+        // for any detail the file cannot keep.
+        if state_dropped && !allow_losses {
+            self.dialog = Some(Dialog::Losses {
+                path,
+                details: vec![STATE_TOO_LARGE.to_owned()],
+            });
+            return;
+        }
         // Which state is written, so undoing back to it later counts as saved.
         let Some(tab) = self.tabs.get_mut(index) else {
             self.abandon_save();

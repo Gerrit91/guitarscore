@@ -636,14 +636,38 @@ pub(crate) fn encode(
     notes: impl IntoIterator<Item = String>,
     state: Option<&SongState>,
 ) -> Vec<String> {
+    encode_checked(notes, state).0
+}
+
+/// As [`encode`], and whether the state had to be left out (too large to store): a save
+/// must say so rather than lose the tones and plugin settings without a word.
+pub(crate) fn encode_checked(
+    notes: impl IntoIterator<Item = String>,
+    state: Option<&SongState>,
+) -> (Vec<String>, bool) {
+    encode_within(notes, state, usize::MAX)
+}
+
+/// As [`encode_checked`], with at most `max_payload` deflated bytes of state.
+fn encode_within(
+    notes: impl IntoIterator<Item = String>,
+    state: Option<&SongState>,
+    max_payload: usize,
+) -> (Vec<String>, bool) {
     let mut notes: Vec<String> = notes.into_iter().filter(|note| !is_ours(note)).collect();
-    if let Some(state) = state
-        && let Ok(json) = serde_json::to_vec(state)
-        && let Some(lines) = codec::encode(&json)
+    let Some(state) = state else {
+        return (notes, false);
+    };
+    match serde_json::to_vec(state)
+        .ok()
+        .and_then(|json| codec::encode_within(&json, max_payload))
     {
-        notes.extend(lines);
+        Some(lines) => {
+            notes.extend(lines);
+            (notes, false)
+        }
+        None => (notes, true),
     }
-    notes
 }
 
 /// The user's notes and the state, from a song's notes. A block that cannot be read is
@@ -1084,6 +1108,40 @@ mod tests {
             assert_eq!(kept, user, "{format:?} lost the user's notes");
             assert_eq!(back, Some(state.clone()), "{format:?} lost the block");
         }
+    }
+
+    #[test]
+    fn a_state_too_large_to_store_is_reported_not_dropped_silently() {
+        // Review A-1: the block was left out and the save said nothing.
+        let song =
+            gscore_model::testing::song(&[gscore_model::testing::GUITAR_6], 1).expect("a song");
+        let state = SongState::new(
+            vec![TrackState {
+                track: 0,
+                identity: TrackIdentity::of(&song, 0),
+                sound: TrackSound {
+                    instrument: Some(Box::new(crate::chain_settings::PluginBlock {
+                        name: "Synth".into(),
+                        ..crate::chain_settings::PluginBlock::default()
+                    })),
+                    ..TrackSound::default()
+                },
+            }],
+            Buses::default(),
+            Vec::new(),
+            None,
+        )
+        .expect("a state");
+        let user = vec!["My own note".to_owned()];
+        let (notes, dropped) = encode_within(user.clone(), Some(&state), usize::MAX);
+        assert!(!dropped);
+        assert!(notes.len() > 1);
+        // Room for no state at all: the user's notes stay, and the caller is told.
+        let (notes, dropped) = encode_within(user.clone(), Some(&state), 1);
+        assert!(dropped);
+        assert_eq!(notes, user);
+        // No state is nothing to drop.
+        assert_eq!(encode_checked(user.clone(), None), (user, false));
     }
 
     #[test]

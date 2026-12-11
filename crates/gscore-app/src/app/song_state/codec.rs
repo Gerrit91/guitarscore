@@ -44,9 +44,15 @@ pub(crate) fn is_ours(note: &str) -> bool {
 
 /// The lines of `json`, deflated, checksummed, base64-encoded and split to at most
 /// [`MAX_LINE_CHARS`] characters each. `None` when the state is too large to store.
+#[cfg(test)]
 pub(crate) fn encode(json: &[u8]) -> Option<Vec<String>> {
+    encode_within(json, MAX_PAYLOAD_BYTES)
+}
+
+/// As [`encode`], with at most `max_payload` deflated bytes (a test gives a small one).
+pub(crate) fn encode_within(json: &[u8], max_payload: usize) -> Option<Vec<String>> {
     let payload = miniz_oxide::deflate::compress_to_vec_zlib(json, DEFLATE_LEVEL);
-    if payload.is_empty() || payload.len() > MAX_PAYLOAD_BYTES {
+    if payload.is_empty() || payload.len() > max_payload.min(MAX_PAYLOAD_BYTES) {
         return None;
     }
     let crc = crc32fast::hash(&payload);
