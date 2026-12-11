@@ -76,18 +76,24 @@ tracks, our own state), not about the wire format. The payload format is unchang
   built-in response; a plugin- or MIDI-device-played track plays the General MIDI sound.
   With the sound settings off, the per-track transposition still travels (it is pitch, not
   tone). The sound checkbox stays on by default.
-- **GP's own per-track sound data** (`RSE`, `Sounds`, `InstrumentSet`, `MidiConnection`,
-  `PlaybackState`, `AudioEngineState`) still travels. Trimming it measured 13–19 % smaller
-  links on guitar songs and 46 % on a GP file with a drum kit. It is a writer/share
-  projection, so it needs a loss verdict and a save-from-a-link check (the writer already
-  synthesizes default articulation tables when one is missing).
+- *Done 2026-12-11 (maintainer asked):* "Include Guitar Pro's sound data" (on by default)
+  leaves out each track's RSE sound, channel strip, Guitar Pro playback settings,
+  articulation table and RSE sound changes (`Song::without_guitar_pro_sound`); the writer
+  then gives each track Guitar Pro's sound for its program and drum notes are written from
+  their MIDI note. Measured on six band songs: only 1-2 % shorter (the 13-19 % above was
+  not reproduced); the test songs 1-5 %. Almost all of a link is the music: a band song's
+  GPIF is ~760 KB after sharing identical elements, ~19 KB after brotli. Much shorter links
+  would need a more compact format than GPIF (a maintainer decision). Still open: a GP7
+  check of a song saved from such a link.
+- *Done 2026-12-11:* the tracks are a table of rows with a checkbox each (the tone presets'
+  table), the messenger marks are painted (the font has no tick or cross), the link sits
+  in a dark box with a copy icon, its size reads in KB with the characters beside it, the
+  window is 600 pt wide. Snapshot `share_link`, UI test `test_share.rs`.
 - **No PDF/audio/file fallbacks** in the window; the old text "send the song as a file" is
   still there, as a hint for > 32 000 characters.
 - **The messenger limits are the messages' character limits as of 2026** and are not
   verified per client; clients also wrap/truncate below them, which the tooltips say for
   email only. Worth a small "about these limits" note and a link in the UI.
-- **No snapshots or UI tests** for the window yet, and the window's layout at a narrow
-  width is unchecked (fixed 488 pt content).
 - **The browser build has not been run end to end.** The window compiles for wasm
   (`cargo check --target wasm32-unknown-unknown --no-default-features --features web`
   passes) and uses the same `tasks::spawn` path, but the web smoke test and

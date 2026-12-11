@@ -29,6 +29,9 @@ pub(super) struct Row<'a> {
     pub hint: &'a str,
     /// Room kept free at the right (a row's own button, as a saved tone's trash can).
     pub reserve_right: f32,
+    /// A checkbox at the row's left, ticked or not (a track a share link carries); a click
+    /// on the row is meant to toggle it.
+    pub check: Option<bool>,
 }
 
 /// The height of a table's rows.
@@ -107,6 +110,12 @@ pub(super) fn row(ui: &mut egui::Ui, row: &Row<'_>) -> (Rect, Response) {
         );
         left = rect.left() + 9.0;
     }
+    if let Some(ticked) = row.check {
+        let side = (rect.height() - 8.0).clamp(10.0, 14.0);
+        let boxed = Rect::from_min_size(pos2(left, rect.center().y - side / 2.0), vec2(side, side));
+        paint_check(ui.painter(), boxed, ticked, tokens);
+        left = boxed.right() + 7.0;
+    }
     let mut right = rect.right() - 7.0 - row.reserve_right;
     if let Some(detail) = row.detail {
         let font = egui::TextStyle::Small.resolve(ui.style());
@@ -143,4 +152,33 @@ pub(super) fn row(ui: &mut egui::Ui, row: &Row<'_>) -> (Rect, Response) {
         Stroke::new(1.0, tokens.line.gamma_multiply(0.55)),
     );
     (rect, response.on_hover_text(row.hint))
+}
+
+/// A small checkbox in `rect`: an accent box with a white tick when ticked, an empty
+/// outlined box when not.
+pub(super) fn paint_check(
+    painter: &egui::Painter,
+    rect: Rect,
+    ticked: bool,
+    tokens: &style::Tokens,
+) {
+    if ticked {
+        painter.rect_filled(rect, 2.5, tokens.accent);
+        let tick = Stroke::new(1.8, Color32::WHITE);
+        let at = |x: f32, y: f32| {
+            pos2(
+                rect.left() + rect.width() * x,
+                rect.top() + rect.height() * y,
+            )
+        };
+        painter.line_segment([at(0.22, 0.52), at(0.43, 0.72)], tick);
+        painter.line_segment([at(0.43, 0.72), at(0.78, 0.3)], tick);
+    } else {
+        painter.rect_stroke(
+            rect,
+            2.5,
+            Stroke::new(1.2, tokens.text_weak),
+            egui::StrokeKind::Inside,
+        );
+    }
 }

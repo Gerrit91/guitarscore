@@ -181,17 +181,72 @@ mod tests {
         }
     }
 
+    /// Without Guitar Pro's own sound data a link is shorter, and it still opens with every
+    /// track's instrument and every note (drums included) as the song had them.
+    #[test]
+    fn a_link_without_guitar_pros_sound_data_keeps_the_instruments_and_notes() {
+        let mut saved = 0_usize;
+        for (name, bytes) in test_songs() {
+            let song = import_guitar_pro_from_bytes(bytes).unwrap().song;
+            let lean = song.without_guitar_pro_sound();
+            let full = share_bytes(&song).unwrap();
+            let short = share_bytes(&lean).unwrap();
+            assert!(
+                short.len() <= full.len(),
+                "{name}: {} <= {}",
+                short.len(),
+                full.len()
+            );
+            saved = saved.saturating_add(full.len().saturating_sub(short.len()));
+            let read = import_shared_bytes(&short).unwrap().song;
+            // The lean song reads back as it was written...
+            assert!(
+                differences(&lean, &read).is_empty(),
+                "{name}: {:?}",
+                differences(&lean, &read)
+            );
+            // ...with the original's instruments...
+            assert_eq!(read.track_count(), song.track_count(), "{name}");
+            for index in 0..song.track_count() {
+                let at = gscore_model::TrackIndex::new(index);
+                let sound = |song: &Song| {
+                    song.track_sound(at)
+                        .map(|sound| (sound.program, sound.percussion, sound.volume, sound.pan))
+                };
+                assert_eq!(sound(&read), sound(&song), "{name}: track {index}");
+            }
+            // ...and everything else a reader compares (notes, drums, effects, layout).
+            assert!(
+                differences(&song, &read).is_empty(),
+                "{name}: {:?}",
+                differences(&song, &read)
+            );
+        }
+        assert!(
+            saved > 0,
+            "some test song is shorter without the sound data"
+        );
+    }
+
     #[test]
     #[ignore = "prints the link sizes of the test songs"]
     fn share_sizes_of_the_test_songs() {
         for (name, bytes) in test_songs() {
             let song = import_guitar_pro_from_bytes(bytes).unwrap().song;
             let payload = share_bytes(&song).unwrap();
+            let lean = share_bytes(&song.without_guitar_pro_sound()).unwrap();
+            let drums = (0..song.track_count()).any(|index| {
+                song.track_sound(gscore_model::TrackIndex::new(index))
+                    .is_some_and(|sound| sound.percussion)
+            });
             println!(
-                "{name}: {} gp bytes -> {} payload bytes, ~{} link characters",
+                "{name}: {} gp bytes -> {} payload bytes, ~{} link characters; \
+                 ~{} without Guitar Pro's sound data{}",
                 bytes.len(),
                 payload.len(),
-                payload.len().saturating_mul(4).div_ceil(3)
+                payload.len().saturating_mul(4).div_ceil(3),
+                lean.len().saturating_mul(4).div_ceil(3),
+                if drums { " (drums)" } else { "" }
             );
         }
     }

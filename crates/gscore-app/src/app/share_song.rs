@@ -19,8 +19,11 @@ pub(crate) struct ShareOptions {
     pub(crate) tracks: Vec<bool>,
     /// Carry the linked YouTube video and its sync points.
     pub(crate) video: bool,
-    /// Carry GuitarScore's own sound settings (tones, effects, mixer, plugin settings).
+    /// Carry GuitarScore's own sound settings (tones, effects, mixer).
     pub(crate) sound: bool,
+    /// Carry Guitar Pro's own sound data (RSE sounds, channel strips, playback settings,
+    /// articulation tables): see [`gscore_model::Song::without_guitar_pro_sound`].
+    pub(crate) gp_sound: bool,
 }
 
 impl ShareOptions {
@@ -30,6 +33,7 @@ impl ShareOptions {
             tracks: vec![true; track_count],
             video,
             sound: true,
+            gp_sound: true,
         }
     }
 
@@ -101,6 +105,9 @@ pub(crate) fn reduce(
         let _ = song
             .delete_track(TrackIndex::new(index))
             .map_err(|error| format!("the track could not be left out: {error}"))?;
+    }
+    if !options.gp_sound {
+        song = song.without_guitar_pro_sound();
     }
     if !options.video {
         // The model's own media state is not written to a GPIF; clearing it keeps every
@@ -277,6 +284,7 @@ mod tests {
             tracks: vec![true, false, true],
             video: true,
             sound: true,
+            gp_sound: true,
         };
         let (reduced, state) = reduce(song, Some(state), &options).expect("reduced");
         let state = state.expect("a state");
@@ -321,6 +329,7 @@ mod tests {
             tracks: vec![true, true],
             video: false,
             sound: false,
+            gp_sound: true,
         };
         let (_, state) = reduce(song, Some(state), &options).expect("reduced");
         let state = state.expect("the layout view stays");
@@ -383,6 +392,7 @@ mod tests {
                 tracks: vec![true, true],
                 video: false,
                 sound,
+                gp_sound: true,
             };
             let (reduced, state) =
                 reduce(song.clone(), Some(state.clone()), &options).expect("reduced");
@@ -422,6 +432,7 @@ mod tests {
             tracks: vec![false, false],
             video: false,
             sound: true,
+            gp_sound: true,
         };
         assert!(reduce(song, None, &options).is_err());
     }
@@ -453,6 +464,7 @@ mod tests {
             tracks: vec![false, true, true],
             video: false,
             sound: true,
+            gp_sound: true,
         };
         let (reduced, state) = reduce(song, Some(state), &options).expect("reduced");
         let notes =

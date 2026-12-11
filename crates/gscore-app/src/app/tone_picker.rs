@@ -400,6 +400,7 @@ fn table_row(
             accessible: &label,
             hint: &row.hint,
             reserve_right: if saved { 24.0 } else { 0.0 },
+            check: None,
         },
     );
     if reveal == Some(row.choice.id().as_str()) {

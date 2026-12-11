@@ -37,6 +37,7 @@ mod page;
 mod playback;
 mod position;
 mod score_views;
+mod share;
 mod song;
 mod staff_view;
 mod style;
