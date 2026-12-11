@@ -639,6 +639,26 @@ pub(crate) fn encode(
     encode_checked(notes, state).0
 }
 
+/// The notes a share link carries: the user's own and the state as one plain line
+/// ([`codec::encode_plain`]), which the link compresses better than the saved form.
+pub(crate) fn encode_for_link(
+    notes: impl IntoIterator<Item = String>,
+    state: Option<&SongState>,
+) -> Vec<String> {
+    let mut notes: Vec<String> = notes.into_iter().filter(|note| !is_ours(note)).collect();
+    let line = state
+        .and_then(|state| serde_json::to_vec(state).ok())
+        .and_then(|json| codec::encode_plain(&json));
+    match line {
+        Some(line) => {
+            notes.push(line);
+            notes
+        }
+        // A state the plain form cannot hold goes in the saved form.
+        None => encode(notes, state),
+    }
+}
+
 /// As [`encode`], and whether the state had to be left out (too large to store): a save
 /// must say so rather than lose the tones and plugin settings without a word.
 pub(crate) fn encode_checked(

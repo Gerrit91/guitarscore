@@ -435,6 +435,8 @@ struct RawMediaState {
     volume: f32,
     steady: bool,
     points: Vec<MediaPoint>,
+    /// The points as a share link writes them ([`pack_points`]), when `points` is empty.
+    packed_points: Vec<Vec<i64>>,
 }
 
 impl Default for RawMediaState {
@@ -458,6 +460,7 @@ impl Default for RawMediaState {
             volume: 1.0,
             steady: false,
             points: Vec::new(),
+            packed_points: Vec::new(),
         }
     }
 }
@@ -519,9 +522,76 @@ impl From<RawMediaState> for MediaState {
             recording,
             video_level,
             steady: raw.steady,
-            points: raw.points,
+            points: if raw.points.is_empty() {
+                unpack_points(&raw.packed_points)
+            } else {
+                raw.points
+            },
         }
     }
+}
+
+/// The most points a packed list is read for (as many as playback takes).
+const MAX_PACKED_POINTS: usize = MAX_SYNC_POINTS;
+
+/// `points` as a share link writes them, a few small numbers each: `[measure step, time
+/// step]`, then `1` for an automatic point, then the beat and the pass when either is not
+/// 0. A step is the difference to the point before (the first counts from 0), and the time
+/// is in milliseconds: a fifth of the characters of the points as saved, at most half a
+/// millisecond off.
+fn pack_points(points: &[MediaPoint]) -> Vec<Vec<i64>> {
+    let mut previous = (0_i64, 0_i64);
+    points
+        .iter()
+        .map(|point| {
+            let measure = i64::try_from(point.measure).unwrap_or(i64::MAX);
+            let millis = point.media_micros.saturating_add(500).div_euclid(1000);
+            let mut packed = vec![
+                measure.saturating_sub(previous.0),
+                millis.saturating_sub(previous.1),
+            ];
+            previous = (measure, millis);
+            let place = point.beat != 0 || point.occurrence != 0;
+            if point.auto || place {
+                packed.push(i64::from(point.auto));
+            }
+            if place {
+                packed.push(i64::try_from(point.beat).unwrap_or(i64::MAX));
+                packed.push(i64::try_from(point.occurrence).unwrap_or(i64::MAX));
+            }
+            packed
+        })
+        .collect()
+}
+
+/// The points of a packed list ([`pack_points`]); a point that does not read (a measure
+/// below 0, too few numbers) is skipped.
+fn unpack_points(packed: &[Vec<i64>]) -> Vec<MediaPoint> {
+    let mut previous = (0_i64, 0_i64);
+    packed
+        .iter()
+        .take(MAX_PACKED_POINTS)
+        .filter_map(|numbers| {
+            let (&measure_step, &time_step) = (numbers.first()?, numbers.get(1)?);
+            previous = (
+                previous.0.saturating_add(measure_step),
+                previous.1.saturating_add(time_step),
+            );
+            let number = |at: usize| {
+                numbers
+                    .get(at)
+                    .and_then(|value| usize::try_from(*value).ok())
+                    .unwrap_or(0)
+            };
+            Some(MediaPoint {
+                measure: usize::try_from(previous.0).ok()?,
+                beat: number(3),
+                occurrence: number(4),
+                media_micros: previous.1.saturating_mul(1000),
+                auto: numbers.get(2) == Some(&1),
+            })
+        })
+        .collect()
 }
 
 impl Default for MediaState {
@@ -630,7 +700,7 @@ pub(crate) fn shareable(json: Option<String>) -> Option<String> {
     state.video_level.muted = false;
     // A score solo would silence the video the link carries.
     state.song_soloed = false;
-    Some(state.to_json())
+    Some(state.to_share_json())
 }
 
 /// Where in the video the recording's `recording_micros` lies, if it has reached the video;
@@ -678,6 +748,24 @@ impl MediaState {
         serde_json::from_str::<MediaState>(json)
             .ok()
             .map(MediaState::sanitized)
+    }
+
+    /// The payload a share link carries: as [`MediaState::to_json`], the points packed
+    /// ([`pack_points`]).
+    fn to_share_json(&self) -> String {
+        let Ok(mut value) = serde_json::to_value(self) else {
+            return "{}".to_owned();
+        };
+        if let Some(object) = value.as_object_mut() {
+            let _ = object.remove("points");
+            if !self.points.is_empty() {
+                let _ = object.insert(
+                    "packed_points".to_owned(),
+                    serde_json::json!(pack_points(&self.points)),
+                );
+            }
+        }
+        value.to_string()
     }
 
     /// The payload saved for this state.
@@ -1080,6 +1168,70 @@ mod tests {
             title: String::new(),
             offset_micros,
         }
+    }
+
+    /// A share link packs the points into a few small numbers each and reads them back,
+    /// at most half a millisecond off; a damaged packed point is skipped.
+    #[test]
+    fn a_share_link_packs_the_points() {
+        let points = vec![
+            MediaPoint {
+                measure: 0,
+                beat: 0,
+                occurrence: 0,
+                media_micros: -250_400,
+                auto: false,
+            },
+            MediaPoint {
+                measure: 4,
+                beat: 2,
+                occurrence: 0,
+                media_micros: 8_000_499,
+                auto: true,
+            },
+            // A repeat plays measure 1 again: the measure steps back.
+            MediaPoint {
+                measure: 1,
+                beat: 0,
+                occurrence: 1,
+                media_micros: 12_345_678,
+                auto: false,
+            },
+        ];
+        let packed = pack_points(&points);
+        assert_eq!(
+            packed,
+            vec![
+                vec![0, -250],
+                vec![4, 8250, 1, 2, 0],
+                vec![-3, 4346, 0, 0, 1]
+            ]
+        );
+        let read = unpack_points(&packed);
+        assert_eq!(read.len(), points.len());
+        for (read, written) in read.iter().zip(&points) {
+            assert_eq!(
+                (read.measure, read.beat, read.occurrence, read.auto),
+                (
+                    written.measure,
+                    written.beat,
+                    written.occurrence,
+                    written.auto
+                )
+            );
+            assert!((read.media_micros - written.media_micros).abs() <= 500);
+        }
+        // A step below measure 0 and a point with one number do not read.
+        assert_eq!(unpack_points(&[vec![-1, 5], vec![3]]).len(), 0);
+        // The link's payload has the packed form and reads as a state with the points.
+        let state = MediaState {
+            videos: vec![video(0)],
+            points,
+            ..MediaState::default()
+        };
+        let json = shareable(Some(state.to_json())).expect("shareable");
+        assert!(json.contains("packed_points") && !json.contains("\"points\""));
+        assert_eq!(MediaState::from_json(&json).expect("a state").points, read);
     }
 
     #[test]

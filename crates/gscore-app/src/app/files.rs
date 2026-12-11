@@ -77,6 +77,20 @@ fn share_url(payload: &[u8]) -> Result<String, String> {
     }
 }
 
+/// `song`, read from a share link, with the GP8 sync points of the sync its state carries
+/// (a link sends them only there), so Guitar Pro 8 can use them in a file saved from it.
+/// The notes are left as they are.
+fn with_link_sync_points(song: gscore_model::Song) -> gscore_model::Song {
+    let (_, state) = super::song_state::split(song.notes().map(str::to_owned));
+    let media = state
+        .and_then(|state| state.media)
+        .and_then(|json| super::media::MediaState::from_json(&json));
+    match media.and_then(|media| super::media_gp8::gp8_points(&song, &media, 0)) {
+        Some(points) => song.with_share_sync_points(&points),
+        None => song,
+    }
+}
+
 /// `song` as opened, with GuitarScore's own state applied. The state travels in the song's
 /// free-text notes ("Notices", which Guitar Pro keeps): it is taken out and put onto the
 /// tracks before the document exists, so every edit (and its undo) carries it from the
@@ -170,9 +184,10 @@ impl GuitarScoreApp {
     pub(crate) fn open_shared(
         &mut self,
         path: PathBuf,
-        imported: gscore_io::Imported,
+        mut imported: gscore_io::Imported,
         ctx: &egui::Context,
     ) {
+        imported.song = with_link_sync_points(imported.song);
         #[cfg(target_arch = "wasm32")]
         if let Err(error) = self.tasks.open_imported(path, imported, ctx) {
             self.notice = Some(error);
@@ -727,29 +742,20 @@ impl GuitarScoreApp {
         (song.with_notes(notes), dropped)
     }
 
-    /// `tab`'s song as a share link with `options` carries it: the chosen tracks, our own
-    /// state (the video and its sync points when asked, the sound settings when asked),
-    /// and the sync points also as GP8 `SyncPoint` automations in the GP XML, without the
-    /// recording itself.
+    /// `tab`'s song as a share link with `options` carries it: the chosen tracks and our
+    /// own state (the video and its sync points when asked, the sound settings when
+    /// asked), without the recording itself. The GP8 sync points are not sent: the
+    /// recipient makes them from the state ([`with_link_sync_points`]).
     pub(super) fn song_to_share(
         &self,
         tab: &Tab,
         options: &super::share_song::ShareOptions,
     ) -> Result<gscore_model::Song, String> {
-        let mut song = tab.document.song().clone();
-        // The sync points travel as GP8 automations too, so other readers (and Guitar Pro
-        // 8 with the recording) can use them; no audio goes along.
-        if options.video
-            && let Some(media) = super::media::MediaState::of_song(&song)
-        {
-            let padding = song.embedded_audio().map_or(0, |audio| audio.frame_padding);
-            if let Some(points) = super::media_gp8::gp8_points(&song, &media, padding) {
-                song = song.with_share_sync_points(&points);
-            }
-        }
+        let song = tab.document.song().clone().with_share_sync_points(&[]);
         let state = self.song_state(tab);
         let (song, state) = super::share_song::reduce(song, state, options)?;
-        let notes = super::song_state::encode(song.notes().map(str::to_owned), state.as_ref());
+        let notes =
+            super::song_state::encode_for_link(song.notes().map(str::to_owned), state.as_ref());
         Ok(song.with_notes(notes))
     }
 
@@ -1865,7 +1871,7 @@ mod tests {
     }
 
     #[test]
-    fn a_share_link_writes_the_sync_points_as_gp8_automations() {
+    fn a_share_link_brings_the_sync_points_also_as_gp8_automations() {
         use super::super::media::{MediaPoint, MediaSource, MediaState, VideoLink};
 
         let mut app = app_with_song("song.gp", 4);
@@ -1906,17 +1912,21 @@ mod tests {
         let tab = app.tabs.first().expect("a tab");
         let options = super::super::share_song::ShareOptions::all(1, true);
         let shared = app.song_to_share(tab, &options).expect("shared");
-        // The points travel in the GP XML as GP8 automations...
-        let gp8: Vec<_> = shared.embedded_sync_points().collect();
+        // The link sends the points once, in the state...
+        assert_eq!(shared.embedded_sync_points().count(), 0);
+        let payload = gscore_io::share_bytes(&shared).expect("shared");
+        let read = gscore_io::import_shared_bytes(&payload).expect("read").song;
+        // ...and the recipient makes the GP8 automations from it, for a file saved later.
+        let opened = with_link_sync_points(read);
+        let gp8: Vec<_> = opened.embedded_sync_points().collect();
         assert_eq!(gp8.len(), 2);
         assert_eq!(gp8.first().map(|point| point.bar), Some(0));
         assert!(
             gp8.first()
                 .is_some_and(|point| point.frame_offset.is_some())
         );
-        // ...and the video and offset in the notes, without the recording.
-        let payload = gscore_io::share_bytes(&shared).expect("shared");
-        let read = gscore_io::import_shared_bytes(&payload).expect("read").song;
+        // The video and offset come in the notes, without the recording.
+        let read = opened;
         // A shared song opens through the notes state, as Open does.
         let opened = as_written(read.clone());
         let media = MediaState::of_song(&opened).expect("media");

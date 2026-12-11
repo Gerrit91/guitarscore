@@ -12,6 +12,10 @@
 //! plain ASCII on purpose: GP3-5 store notes in a single-byte code page, so a tone name
 //! with an umlaut would be mangled in another program if the JSON were stored as-is.
 //!
+//! A share link writes the block as one plain line instead, `::GS2:<json>`
+//! ([`encode_plain`]): the link compresses the whole song, and the JSON compresses far
+//! better there than deflated base64 does (the link's base64 would come on top of it).
+//!
 //! Reading is all-or-nothing: a missing or doubled part, a broken line, a wrong checksum
 //! or a version from the future drops the whole block (never half a state). The caller
 //! must also drop these lines from the user's notes; they are ours even when they do not
@@ -34,6 +38,8 @@ const MAX_INFLATED_BYTES: usize = 128 * 1024 * 1024;
 const MARKER: &str = "::GS";
 /// The version of the line form written now.
 const VERSION: &str = "1";
+/// The version of the plain one-line form of a share link.
+const PLAIN_VERSION: &str = "2";
 /// The deflate level: a small state, compressed quickly and well.
 const DEFLATE_LEVEL: u8 = 6;
 
@@ -71,9 +77,31 @@ pub(crate) fn encode_within(json: &[u8], max_payload: usize) -> Option<Vec<Strin
     Some(lines)
 }
 
+/// `json` as one plain line, for a share link; `None` when it holds a line break or is
+/// not UTF-8 (compact JSON has neither).
+pub(crate) fn encode_plain(json: &[u8]) -> Option<String> {
+    let text = std::str::from_utf8(json).ok()?;
+    if text.is_empty() || text.contains(['\n', '\r']) || json.len() > MAX_INFLATED_BYTES {
+        return None;
+    }
+    Some(format!("{MARKER}{PLAIN_VERSION}:{text}"))
+}
+
 /// The JSON payload of a block made of `lines`, or `None` unless every line is present
 /// exactly once, the checksum matches and the payload is within limits.
 pub(crate) fn decode<'a>(lines: impl IntoIterator<Item = &'a str>) -> Option<Vec<u8>> {
+    let lines: Vec<&str> = lines.into_iter().collect();
+    // The plain form of a share link: one line, nothing beside it.
+    if let [line] = lines.as_slice()
+        && let Some(json) = line
+            .trim()
+            .strip_prefix(MARKER)
+            .and_then(|rest| rest.strip_prefix(PLAIN_VERSION))
+            .and_then(|rest| rest.strip_prefix(':'))
+    {
+        return (!json.is_empty() && json.len() <= MAX_INFLATED_BYTES)
+            .then(|| json.as_bytes().to_vec());
+    }
     let mut parts: Vec<Option<&str>> = Vec::new();
     let mut count = None;
     let mut crc = None;
@@ -235,10 +263,24 @@ mod tests {
             // A future line form is not ours to read.
             let future: Vec<String> = lines
                 .iter()
-                .map(|line| line.replace("::GS1:", "::GS2:"))
+                .map(|line| line.replace("::GS1:", "::GS9:"))
                 .collect();
             assert!(decode(text(&future)).is_none());
         }
+    }
+
+    /// A share link's plain line reads back as its JSON; beside other lines of ours it is
+    /// no block (the plain form is one line).
+    #[test]
+    fn a_share_links_plain_line_reads_back() {
+        let json = br#"{"media":"{\"videos\":[]}","tracks":[]}"#;
+        let line = encode_plain(json).expect("a line");
+        assert!(line.starts_with("::GS2:"));
+        assert!(is_ours(&line));
+        assert_eq!(decode([line.as_str()]), Some(json.to_vec()));
+        assert!(decode([line.as_str(), line.as_str()]).is_none());
+        assert!(decode(["::GS2:"]).is_none());
+        assert!(encode_plain(b"{\n}").is_none());
     }
 
     #[test]
