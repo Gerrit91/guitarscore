@@ -89,6 +89,19 @@ fn write_op(out: &mut String, op: &DrawOp, theme: &Theme, music: MusicFontChoice
                 theme.color(*color)
             )
         }
+        DrawOp::Slur { color, .. } => {
+            let corners: Vec<String> = op
+                .slur_outline()
+                .iter()
+                .map(|point| format!("{},{}", num(point.x), num(point.y)))
+                .collect();
+            writeln!(
+                out,
+                "<polygon points=\"{}\" fill=\"{}\"/>",
+                corners.join(" "),
+                theme.color(*color)
+            )
+        }
         DrawOp::Curve {
             from,
             to,

@@ -15,10 +15,14 @@ pub(super) const LANE_CLEARANCE: f32 = 1.4;
 
 impl MeasureLayout {
     /// The whammy line and the vibrato of each column, in the lanes above `lanes` (one line
-    /// per column).
+    /// per column). Neighbouring columns with the same vibrato (a note and the notes tied to
+    /// it) share one wiggle, as in Guitar Pro; one that goes on into the next measure
+    /// reaches the barline, and one carried in from the measure before (a tied note) starts
+    /// at the measure's start, `left`.
     pub(super) fn draw_column_ornaments(
         &self,
         xs: &[f32],
+        left: f32,
         right: f32,
         lanes: &[f32],
         ctx: &Context<'_>,
@@ -32,16 +36,48 @@ impl MeasureLayout {
             if let Some(whammy) = &column.marks.whammy {
                 ornaments::draw_whammy(at, span_end(index), top, whammy, ctx, ops);
             }
-            if let Some(vibrato) = column.marks.vibrato {
-                // Over a note bent up, above the bend's arrow and label (also right after
-                // one: its label stands just before this column).
-                let top = if self.vibrato_meets_bend(index) {
-                    top - ornaments::VIBRATO_OVER_BEND
-                } else {
-                    top
-                };
-                ornaments::draw_vibrato(at, span_end(index), top, vibrato, ops);
+        }
+        // Over a note bent up, a vibrato goes above the bend's arrow and label (also right
+        // after one: its label stands just before this column).
+        let vibrato_top = |index: usize| {
+            let top = lanes.get(index).copied().unwrap_or(0.0);
+            if self.vibrato_meets_bend(index) {
+                top - ornaments::VIBRATO_OVER_BEND
+            } else {
+                top
             }
+        };
+        let mut index = 0;
+        while let Some(column) = self.columns.get(index) {
+            let Some(vibrato) = column.marks.vibrato else {
+                index = index.saturating_add(1);
+                continue;
+            };
+            let start = index;
+            let mut end = index;
+            while self
+                .columns
+                .get(end.saturating_add(1))
+                .is_some_and(|next| next.marks.vibrato == Some(vibrato))
+            {
+                end = end.saturating_add(1);
+            }
+            let top = (start..=end).map(vibrato_top).fold(f32::MAX, f32::min);
+            let last = end.saturating_add(1) == self.columns.len();
+            let from = if start == 0 && carried_in(column) {
+                Some(left)
+            } else {
+                None
+            };
+            if let Some(&at) = xs.get(start) {
+                let to = if last {
+                    Some(right - ornaments::WIGGLE_INSET.0)
+                } else {
+                    None
+                };
+                ornaments::draw_vibrato_span(at, from, span_end(end), to, top, vibrato, ops);
+            }
+            index = end.saturating_add(1);
         }
     }
 
@@ -271,4 +307,15 @@ fn column_bends_up(column: &Column) -> bool {
         matches!(item, Item::Fret(fret)
             if fret.marks.bend.is_some_and(|bend| bend.kind == gscore_model::BendKind::Up))
     })
+}
+
+/// Whether a column only continues notes tied from before it (a vibrato over it goes on
+/// from the note it is tied to).
+fn carried_in(column: &Column) -> bool {
+    let mut frets = column.items.iter().filter_map(|item| match item {
+        Item::Fret(fret) => Some(fret),
+        Item::Rest { .. } => None,
+    });
+    frets.next().is_some_and(|first| first.tie_destination)
+        && frets.all(|fret| fret.tie_destination)
 }

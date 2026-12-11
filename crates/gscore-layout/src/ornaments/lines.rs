@@ -5,15 +5,16 @@ use super::symbols::draw_slanted_wiggle;
 use super::{Fret, LINE_THICKNESS};
 use crate::Context;
 use crate::draw::{ColorToken, DrawOp, Point, TextAnchor, TextFont};
+use crate::notation::draw_round_slur;
 use gscore_model::{BEND_MAX_POSITION, BendPoint, SlideKind, WhammyShape};
 
 /// How far a slur between two notes dips or rises.
 const SLUR_CURVE: f32 = 0.9;
 /// A hammer-on's slur: how far its ends sit from the string line (a share of the fret
-/// number's size: clear of the digits with some air, two-digit numbers too), and how much
-/// it bows.
+/// number's size: clear of the digits with some air, two-digit numbers too), and how deep
+/// it dips against its length, at least and at most.
 const HAMMER_REACH: f32 = 0.62;
-const HAMMER_CURVE: f32 = 0.4;
+const HAMMER_DEPTH: (f32, f32, f32) = (0.1, 0.3, 1.3);
 /// The baseline of the H and P letters above the tab staff's top line.
 const HAMMER_LETTER_RISE: f32 = 1.3;
 /// How far a slide line rises or falls on each side of the string line.
@@ -40,18 +41,27 @@ const ANNOTATION_THICKNESS: f32 = 0.2;
 /// Safety cap for the dash loop.
 const MAX_DASHES: usize = 4096;
 
-/// Draws the slur or line that connects two neighbouring notes.
+/// Draws the slur or line that connects two neighbouring notes. `below` is the side a
+/// hammer-on's slur bows to on the notation staff, when it is shown.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn draw_link(
     origin_x: f32,
     target_x: f32,
     top: f32,
     origin: &Fret,
     target: &Fret,
+    below: Option<bool>,
     ctx: &Context<'_>,
     ops: &mut Vec<DrawOp>,
 ) {
     if origin.marks.direct_slide().is_none() && origin.marks.hammer {
-        draw_hammer(origin_x, target_x, top, origin, target, ctx, ops);
+        draw_hammer_run(
+            &[(origin_x, origin), (target_x, target)],
+            top,
+            below,
+            ctx,
+            ops,
+        );
         return;
     }
     let from_x = origin_x + origin.half_width() + 0.05;
@@ -100,51 +110,78 @@ pub(crate) fn draw_link(
     }
 }
 
-/// A hammer-on or pull-off: a slur over the two fret numbers, from the top of one to the
-/// top of the next (under them on the lowest string), so the numbers may stand close; the
+/// A run of hammer-ons and pull-offs on one string (each fret number at its x, in order):
+/// one slur over the numbers, from the top of the first to the top of the last, so the
+/// numbers may stand close; under them when the notation staff's slur bows below (`below`,
+/// as Guitar Pro writes it), or without a notation staff on the lowest string. Each step's
 /// letter (H or P, from the two frets) goes in a row just above the tab staff.
-fn draw_hammer(
-    origin_x: f32,
-    target_x: f32,
+pub(crate) fn draw_hammer_run(
+    run: &[(f32, &Fret)],
     top: f32,
-    origin: &Fret,
-    target: &Fret,
+    below: Option<bool>,
     ctx: &Context<'_>,
     ops: &mut Vec<DrawOp>,
 ) {
-    if target_x <= origin_x {
+    let (Some(&(first_x, first)), Some(&(last_x, last))) = (run.first(), run.last()) else {
+        return;
+    };
+    if last_x <= first_x {
         return;
     }
     let lowest = ctx.staff.lines().saturating_sub(1);
-    let below = origin.line == lowest && target.line == lowest;
+    let below = below.unwrap_or(first.line == lowest && last.line == lowest);
     // Half a fret number's height, and a little air.
     let reach = ctx.options.fret_size * HAMMER_REACH;
     let end_y = |line: usize| {
         let y = top + ctx.staff.line_y(line);
         if below { y + reach } else { y - reach }
     };
-    let inset = (target_x - origin_x).min(2.0) * 0.15;
-    let curve = if below { HAMMER_CURVE } else { -HAMMER_CURVE };
-    draw_slur(
-        origin_x + inset,
-        end_y(origin.line),
-        target_x - inset,
-        end_y(target.line),
-        curve,
+    // Part of a circle from just inside one number to just inside the last, as on the
+    // notation staff (Guitar Pro draws both alike), flatter on the tab.
+    let step = run
+        .windows(2)
+        .map(|pair| match pair {
+            [(a, _), (b, _)] => b - a,
+            _ => 0.0,
+        })
+        .fold(f32::MAX, f32::min);
+    let inset = step.min(2.0) * 0.15;
+    let (from, to) = (
+        Point::new(first_x + inset, end_y(first.line)),
+        Point::new(last_x - inset, end_y(last.line)),
+    );
+    let depth = ((to.x - from.x) * HAMMER_DEPTH.0).clamp(HAMMER_DEPTH.1, HAMMER_DEPTH.2);
+    let arc = draw_round_slur(
+        from,
+        to,
+        depth,
+        if below { 1.0 } else { -1.0 },
+        ColorToken::Notation,
         ops,
     );
-    let pull_off = matches!(
-        (origin.fret, target.fret),
-        (Some(from), Some(to)) if to < from
-    );
-    ops.push(DrawOp::Text {
-        text: if pull_off { "P" } else { "H" }.to_owned(),
-        at: Point::new((origin_x + target_x) / 2.0, top - HAMMER_LETTER_RISE),
-        size: 0.9,
-        font: TextFont::Regular,
-        anchor: TextAnchor::Middle,
-        color: ColorToken::Notation,
-    });
+    for pair in run.windows(2) {
+        let [(origin_x, origin), (target_x, target)] = pair else {
+            continue;
+        };
+        let pull_off = matches!(
+            (origin.fret, target.fret),
+            (Some(from), Some(to)) if to < from
+        );
+        // In the row above the staff, or above a slur that rises into it (on the top string).
+        let x = (origin_x + target_x) / 2.0;
+        let mut baseline = top - HAMMER_LETTER_RISE;
+        if !below {
+            baseline = baseline.min(arc.outermost(x - 0.45, x + 0.45) - 0.4);
+        }
+        ops.push(DrawOp::Text {
+            text: if pull_off { "P" } else { "H" }.to_owned(),
+            at: Point::new(x, baseline),
+            size: 0.9,
+            font: TextFont::Regular,
+            anchor: TextAnchor::Middle,
+            color: ColorToken::Notation,
+        });
+    }
 }
 
 /// Draws the wiggle of a pick slide from the muted note at `origin_x` to the next note at

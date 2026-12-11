@@ -124,6 +124,7 @@ impl MeasureLayout {
             time_signature: None,
             signature_pad: 0.0,
             lead: 0.0,
+            number_room: None,
             tail_spacing: 0.0,
             rest_run: RestRun::Folded,
             ..self.clone()
@@ -146,7 +147,7 @@ impl MeasureLayout {
             graces: Vec::new(),
             grace_width: 0.0,
             main_left: 0.0,
-            beat: 0,
+            beat: notation::BeatSpot::START,
             tuplet: None,
             octave: None,
             chord: None,

@@ -458,10 +458,11 @@ impl<'a> Part<'a> {
             .get(measures)
             .unwrap_or_default()
             .iter()
-            // A tuplet's bracket and number stand above the notes too.
+            // A tuplet's bracket and number stand beyond the notes too.
             .map(|measure| {
                 let (above, below) = measure.notation_reach();
-                (above.max(measure.tuplet_reach()), below)
+                let (tuplet_above, tuplet_below) = measure.tuplet_reach();
+                (above.max(tuplet_above), below.max(tuplet_below))
             })
             .fold((0.0_f32, 0.0_f32), |(a, b), (above, below)| {
                 (a.max(above), b.max(below))

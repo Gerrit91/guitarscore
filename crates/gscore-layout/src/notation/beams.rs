@@ -1,38 +1,133 @@
 //! Beams and ties: what joins the notes of a measure.
 
 use super::draw::{BeamPlan, Stem, chord_at, draw_tie_curve, y_of};
+use super::tuplets::{item_tuplet, tuplet_groups, written_length};
 use super::{Chord, NotationItem};
 use crate::Context;
 use crate::draw::{ColorToken, DrawOp, Point, Rect};
 
+/// How far right of the first head's center (and left of the second's) a tie between two
+/// single notes starts and ends.
+const SINGLE_TIE_INSET: f32 = 0.2;
+
 /// Length of a partial beam (a 16th next to an 8th, ...).
 const STUB_LENGTH: f32 = 1.1;
 
-/// Runs of at least two neighbouring beamable chords (eighths and shorter) within one beat.
+/// Where an item starts in its measure: the beat it starts in (counted from 0), its onset
+/// and the beat's length, both in whole notes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct BeatSpot {
+    pub(crate) index: u64,
+    pub(crate) onset: f64,
+    pub(crate) length: f64,
+}
+
+impl BeatSpot {
+    /// The spot of an item at the measure's start (beat 0).
+    pub(crate) const START: BeatSpot = BeatSpot {
+        index: 0,
+        onset: 0.0,
+        length: 0.25,
+    };
+}
+
+/// The groups of beamed chords in `placed` (see [`beam_runs`]).
 pub(super) fn beam_groups(placed: &[BeamPlan<'_>]) -> Vec<Vec<usize>> {
-    let mut groups = Vec::new();
-    let mut current: Vec<usize> = Vec::new();
-    let mut current_beat = None;
-    for (i, p) in placed.iter().enumerate() {
-        let beamable = matches!(p.item, NotationItem::Chord(c) if c.beams() > 0);
-        if beamable && current_beat == Some(p.beat) {
-            current.push(i);
+    let items: Vec<(&NotationItem, BeatSpot)> = placed.iter().map(|p| (p.item, p.beat)).collect();
+    beam_runs(&items)
+}
+
+/// Runs of at least two neighbouring beamable chords (eighths and shorter), as Guitar Pro
+/// beams them:
+///
+/// - a tuplet is beamed on its own, even where it crosses a beat, so its number goes on
+///   its beam;
+/// - other chords are beamed within the beat they start in;
+/// - a run that starts off the beat's eighth grid (after a tuplet or a note that crossed
+///   the beat, not after a rest) takes the notes that start within one beat's length of its
+///   first note, across the beat: a quick run just before a beat stays on one beam.
+pub(crate) fn beam_runs(items: &[(&NotationItem, BeatSpot)]) -> Vec<Vec<usize>> {
+    const EPSILON: f64 = 1e-9;
+    const EIGHTH: f64 = 0.125;
+    let tuplets: Vec<(Option<(u8, u8)>, f64)> = items
+        .iter()
+        .map(|(item, _)| {
+            (
+                item_tuplet(item).map(|t| (t.enters, t.times)),
+                written_length(item),
+            )
+        })
+        .collect();
+    let groups = tuplet_groups(&tuplets);
+    let mut tuplet_of: Vec<Option<usize>> = vec![None; items.len()];
+    for (group, (indices, _)) in groups.iter().enumerate() {
+        for &index in indices {
+            if let Some(slot) = tuplet_of.get_mut(index) {
+                *slot = Some(group);
+            }
+        }
+    }
+    let beamable =
+        |i: usize| matches!(items.get(i), Some((NotationItem::Chord(c), _)) if c.beams() > 0);
+    let plain = |i: usize| tuplet_of.get(i).copied().flatten().is_none() && beamable(i);
+    let mut runs: Vec<Vec<usize>> = Vec::new();
+    let mut push = |run: Vec<usize>| {
+        if run.len() >= 2 {
+            runs.push(run);
+        }
+    };
+    let mut i = 0;
+    while i < items.len() {
+        if let Some(group) = tuplet_of.get(i).copied().flatten() {
+            // A rest or a longer note inside the tuplet splits its beam.
+            let indices = groups.get(group).map_or(&[][..], |(indices, _)| indices);
+            let mut run = Vec::new();
+            for &j in indices {
+                if beamable(j) {
+                    run.push(j);
+                } else {
+                    push(std::mem::take(&mut run));
+                }
+            }
+            push(run);
+            i = indices.last().map_or(i, |&last| last).saturating_add(1);
             continue;
         }
-        if current.len() >= 2 {
-            groups.push(std::mem::take(&mut current));
+        let Some(&(_, spot)) = items.get(i) else {
+            break;
+        };
+        if !beamable(i) {
+            i = i.saturating_add(1);
+            continue;
         }
-        current.clear();
-        current_beat = None;
-        if beamable {
-            current.push(i);
-            current_beat = Some(p.beat);
+        let beat_start = spot.index as f64 * spot.length;
+        let into = (spot.onset - beat_start) / EIGHTH;
+        let on_grid = (into - into.round()).abs() < EPSILON;
+        let after_rest = i
+            .checked_sub(1)
+            .and_then(|before| items.get(before))
+            .is_some_and(|(item, _)| matches!(item, NotationItem::Rest { .. }));
+        let mut run = vec![i];
+        let mut j = i.saturating_add(1);
+        while plain(j) {
+            let Some(&(_, next)) = items.get(j) else {
+                break;
+            };
+            let fits = if on_grid || after_rest {
+                next.index == spot.index
+            } else {
+                next.onset < spot.onset + spot.length - EPSILON
+            };
+            if !fits {
+                break;
+            }
+            run.push(j);
+            j = j.saturating_add(1);
         }
+        push(run);
+        i = j;
     }
-    if current.len() >= 2 {
-        groups.push(current);
-    }
-    groups
+    runs
 }
 
 /// The beams of one group: full beams between neighbours that share a level, short
@@ -112,17 +207,165 @@ pub(super) fn draw_ties(
             && let Some(origin) = placed.get(j)
         {
             let up = stems.get(i).copied().flatten().is_none_or(|s| s.up);
-            for head in chord.heads.iter().filter(|h| h.tied) {
+            // A tied release is joined to the bent pitch before it instead (see
+            // `marks::draw_bends`).
+            for head in chord
+                .heads
+                .iter()
+                .filter(|h| h.tied && !h.bend.is_some_and(|b| !b.from_own))
+            {
                 if !before.heads.iter().any(|h| h.position == head.position) {
                     continue;
                 }
                 let width = font.advance(chord.head_glyph(head));
-                let from_x = origin.x + width / 2.0 + 0.1;
-                let to_x = p.x - width / 2.0 - 0.1;
+                // A tie between single notes runs over (or under) the heads from near
+                // their centers, as engravers write it, so it is a real arch even between
+                // close notes; in a chord it stays between the heads.
+                let single = chord.heads.len() == 1 && before.heads.len() == 1;
+                let inset = if single {
+                    SINGLE_TIE_INSET
+                } else {
+                    width / 2.0 + 0.1
+                };
+                let from_x = origin.x + inset;
+                let to_x = p.x - inset;
                 let y = y_of(top, head.position);
-                draw_tie_curve(from_x, y, to_x, y, up, font.engraving().stem_thickness, ops);
+                draw_tie_curve(from_x, y, to_x, y, up, ops);
             }
         }
         previous = Some((i, chord));
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::arithmetic_side_effects)]
+mod tests {
+    use super::*;
+    use crate::glyph::Glyph;
+    use crate::notation::{ChordMarks, Head, Tuplet};
+
+    const TRIPLET: Option<Tuplet> = Some(Tuplet {
+        enters: 3,
+        times: 2,
+    });
+
+    fn note(value: u16, tuplet: Option<Tuplet>) -> NotationItem {
+        NotationItem::Chord(Chord {
+            heads: vec![Head::plain()],
+            value,
+            dots: 0,
+            tuplet,
+            stem_up: None,
+            slash: false,
+            marks: ChordMarks::default(),
+        })
+    }
+
+    fn rest(value: u16) -> NotationItem {
+        NotationItem::Rest {
+            glyph: Glyph::rest(value).expect("a rest glyph"),
+            dots: 0,
+            tuplet: None,
+            on_line: false,
+        }
+    }
+
+    /// The beam groups of `items` laid one after the other from the measure's start, in a
+    /// meter whose beat is a quarter.
+    fn runs(items: &[NotationItem]) -> Vec<Vec<usize>> {
+        let mut at = 0.0_f64;
+        let spotted: Vec<(&NotationItem, BeatSpot)> = items
+            .iter()
+            .map(|item| {
+                let spot = BeatSpot {
+                    index: (at / 0.25 + 1e-9).floor() as u64,
+                    onset: at,
+                    length: 0.25,
+                };
+                let (value, tuplet) = match item {
+                    NotationItem::Chord(chord) => (chord.value, chord.tuplet),
+                    NotationItem::Rest { glyph, .. } => (
+                        match glyph {
+                            Glyph::Rest8th => 8,
+                            Glyph::Rest16th => 16,
+                            _ => 4,
+                        },
+                        None,
+                    ),
+                };
+                let ratio = tuplet.map_or(1.0, |t| f64::from(t.times) / f64::from(t.enters));
+                at += ratio / f64::from(value);
+                (item, spot)
+            })
+            .collect();
+        beam_runs(&spotted)
+    }
+
+    /// Eighths and sixteenths are beamed by the beat they start in.
+    #[test]
+    fn plain_notes_are_beamed_by_beat() {
+        let eighths = vec![note(8, None); 4];
+        assert_eq!(runs(&eighths), vec![vec![0, 1], vec![2, 3]]);
+        // A dotted rhythm stays within its beat; a rest splits the beam.
+        let items = [
+            note(8, None),
+            note(16, None),
+            note(16, None),
+            rest(16),
+            note(16, None),
+        ];
+        assert_eq!(runs(&items), vec![vec![0, 1, 2]]);
+        // Eighth, quarter, eighth, eighth: the eighths on "and" and on the next beat stay
+        // apart, as before.
+        let items = [
+            note(8, None),
+            note(4, None),
+            note(8, None),
+            note(8, None),
+            note(8, None),
+        ];
+        assert_eq!(runs(&items), vec![vec![3, 4]]);
+    }
+
+    /// A tuplet is beamed on its own: two sixteenth triplets in one beat are two beams, and
+    /// one that crosses a beat is still one beam.
+    #[test]
+    fn a_tuplet_is_beamed_on_its_own() {
+        let six = vec![note(16, TRIPLET); 6];
+        assert_eq!(runs(&six), vec![vec![0, 1, 2], vec![3, 4, 5]]);
+        // Triplet, sixteenth, triplet (across the beat), as in a solo bar.
+        let items = [
+            note(16, TRIPLET),
+            note(16, TRIPLET),
+            note(16, TRIPLET),
+            note(16, None),
+            note(16, TRIPLET),
+            note(16, TRIPLET),
+            note(16, TRIPLET),
+        ];
+        assert_eq!(runs(&items), vec![vec![0, 1, 2], vec![4, 5, 6]]);
+    }
+
+    /// A quick run that starts off the beat's eighth grid (after a tuplet) takes the notes
+    /// starting within a beat's length of it, across the beat, as Guitar Pro beams it.
+    #[test]
+    fn an_off_grid_run_crosses_the_beat() {
+        // A sixteenth triplet takes the first eighth; then a sixteenth, a triplet ending a
+        // sixteenth before the beat, four 32nds across it, a sixteenth and an eighth.
+        let mut items = vec![note(16, TRIPLET); 3];
+        items.push(note(16, None));
+        items.extend(vec![note(16, TRIPLET); 3]);
+        items.extend(vec![note(32, None); 4]);
+        items.push(note(16, None));
+        items.push(note(8, None));
+        items.push(note(8, None));
+        assert_eq!(
+            runs(&items),
+            vec![vec![0, 1, 2], vec![4, 5, 6], vec![7, 8, 9, 10, 11, 12]]
+        );
+        // After a rest the run keeps to its beat.
+        let mut items = vec![rest(8), rest(16)];
+        items.extend(vec![note(16, None); 3]);
+        assert_eq!(runs(&items), vec![vec![3, 4]]);
     }
 }

@@ -1,6 +1,6 @@
 //! The H/P of a hammer-on grace note and its slur, on the notation staff and the tab.
 
-use super::graces::{Grace, tab_width};
+use super::graces::Grace;
 use super::{Column, Item, Tops};
 use crate::Context;
 use crate::draw::{ColorToken, DrawOp, Point, TextAnchor, TextFont};
@@ -61,44 +61,32 @@ pub(super) fn draw_hammer(
                 NotationItem::Rest { .. } => None,
             });
         if let (Some(grace_position), Some(main_position)) = (grace_position, main_position) {
-            draw_slur(
+            // Under both heads (a grace note's stem points up), from the middle of the small
+            // head to the middle of the main one, as Guitar Pro writes it.
+            let from = Point::new(
                 center,
-                notation::y_of(top, grace_position),
-                main_x,
-                notation::y_of(top, main_position),
-                0.5,
-                ops,
+                notation::y_of(top, grace_position) + GRACE_SLUR_OFFSET,
             );
+            let to = Point::new(main_x, notation::y_of(top, main_position) + SLUR_OFFSET);
+            let depth = ((to.x - from.x) * 0.2).clamp(0.3, 0.8);
+            let _ = notation::draw_round_slur(from, to, depth, 1.0, ColorToken::Notation, ops);
         }
     }
     if tops.show_tab {
         label(tops.tab - 2.2, ops);
-        let y = tops.tab + ctx.staff.line_y(line);
-        let grace_half = tab_width(grace, ctx) / 2.0;
-        draw_slur(
-            center + grace_half,
-            y,
-            main_x - main.half_width(),
-            y,
-            -0.5,
-            ops,
-        );
+        // Over both numbers, from the middle of one to the middle of the other, as Guitar
+        // Pro writes it.
+        let y = tops.tab + ctx.staff.line_y(line) - ctx.options.fret_size * TAB_SLUR_REACH;
+        let (from, to) = (Point::new(center, y), Point::new(main_x, y));
+        let depth = ((to.x - from.x) * 0.2).clamp(0.3, 0.7);
+        let _ = notation::draw_round_slur(from, to, depth, -1.0, ColorToken::Notation, ops);
     }
 }
 
-/// A small slur between two points, as the grace note's hammer-on uses it.
-fn draw_slur(from_x: f32, from_y: f32, to_x: f32, to_y: f32, curve: f32, ops: &mut Vec<DrawOp>) {
-    let distance = to_x - from_x;
-    if distance <= 0.0 {
-        return;
-    }
-    let handle = distance / 3.0;
-    ops.push(DrawOp::Curve {
-        from: Point::new(from_x, from_y),
-        to: Point::new(to_x, to_y),
-        control1: Point::new(from_x + handle, from_y + curve),
-        control2: Point::new(to_x - handle, to_y + curve),
-        thickness: 0.15,
-        color: ColorToken::Notation,
-    });
-}
+/// A grace slur on the notation staff: how far below the small head's and the main head's
+/// middles its ends stand.
+const GRACE_SLUR_OFFSET: f32 = 0.6;
+const SLUR_OFFSET: f32 = 0.85;
+/// How far above the string line a grace slur on the tab starts (a share of the fret
+/// number's size: clear of the digits).
+const TAB_SLUR_REACH: f32 = 0.7;

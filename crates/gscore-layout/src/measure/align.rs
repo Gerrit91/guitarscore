@@ -34,7 +34,7 @@ pub(crate) fn align(measures: &[Arc<MeasureLayout>], spacing: &Spacing) -> Vec<A
         |f: &dyn Fn(&MeasureLayout) -> f32| measures.iter().map(|m| f(m)).fold(0.0_f32, f32::max);
     let keys = widest(&key_width);
     let times = widest(&time_width);
-    let lead = widest(&|m| m.lead);
+    let lead = widest(&MeasureLayout::lead);
 
     let mut grid: BTreeSet<Duration> = BTreeSet::new();
     for measure in measures {
@@ -126,6 +126,8 @@ pub(crate) fn align(measures: &[Arc<MeasureLayout>], spacing: &Spacing) -> Vec<A
             let mut aligned = MeasureLayout::clone(measure);
             aligned.signature_pad = keys - key_width(measure);
             aligned.lead = lead + (times - time_width(measure));
+            // The widest lead already keeps a measure number free.
+            aligned.number_room = None;
             // Each column moves by the offsets of every start time since the column before
             // it; what comes after the last column moves the barline.
             let mut taken = 0;

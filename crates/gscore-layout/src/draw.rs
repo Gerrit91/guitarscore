@@ -119,6 +119,26 @@ pub enum DrawOp {
         /// What the curve is.
         color: ColorToken,
     },
+    /// A slur or a tie: a cubic Bézier center line drawn thickest in its middle and thinning
+    /// towards its ends, as engravers draw them. [`DrawOp::slur_outline`] gives its outline
+    /// and [`DrawOp::slur_pieces`] short straight pieces of it, for renderers that cannot
+    /// fill it.
+    Slur {
+        /// Start point (of the center line).
+        from: Point,
+        /// End point.
+        to: Point,
+        /// First control point.
+        control1: Point,
+        /// Second control point.
+        control2: Point,
+        /// Thickness in its middle, in staff spaces.
+        thickness: f32,
+        /// Thickness at its ends.
+        end_thickness: f32,
+        /// What the slur is.
+        color: ColorToken,
+    },
     /// A music-font glyph, by SMuFL name. The renderer resolves the code point.
     Glyph {
         /// The glyph.
@@ -160,4 +180,106 @@ pub enum DrawOp {
         /// What the text is.
         color: ColorToken,
     },
+}
+
+/// How many pieces a slur's outline is made of.
+const SLUR_PIECES: usize = 24;
+
+/// A point of a cubic Bézier curve and its direction there, at `t` (0 to 1).
+fn bezier(points: [Point; 4], t: f32) -> (Point, Point) {
+    let [p0, p1, p2, p3] = points;
+    let u = 1.0 - t;
+    let at = |a: f32, b: f32, c: f32, d: f32| {
+        u * u * u * a + 3.0 * u * u * t * b + 3.0 * u * t * t * c + t * t * t * d
+    };
+    let slope = |a: f32, b: f32, c: f32, d: f32| {
+        3.0 * u * u * (b - a) + 6.0 * u * t * (c - b) + 3.0 * t * t * (d - c)
+    };
+    (
+        Point::new(at(p0.x, p1.x, p2.x, p3.x), at(p0.y, p1.y, p2.y, p3.y)),
+        Point::new(slope(p0.x, p1.x, p2.x, p3.x), slope(p0.y, p1.y, p2.y, p3.y)),
+    )
+}
+
+/// A slur's center line as points along it, with its thickness at each: the middle's
+/// thickness, thinning smoothly to the ends'.
+fn slur_samples(
+    points: [Point; 4],
+    thickness: f32,
+    end_thickness: f32,
+) -> Vec<(Point, Point, f32)> {
+    (0..=SLUR_PIECES)
+        .map(|i| {
+            let t = i as f32 / SLUR_PIECES as f32;
+            let (at, slope) = bezier(points, t);
+            let length = (slope.x * slope.x + slope.y * slope.y).sqrt().max(1e-6);
+            let normal = Point::new(-slope.y / length, slope.x / length);
+            let width = end_thickness + (thickness - end_thickness) * 4.0 * t * (1.0 - t);
+            (at, normal, width)
+        })
+        .collect()
+}
+
+impl DrawOp {
+    /// The outline of a [`DrawOp::Slur`] as a closed polygon (one side out, the other
+    /// back); empty for any other operation.
+    pub fn slur_outline(&self) -> Vec<Point> {
+        let DrawOp::Slur {
+            from,
+            to,
+            control1,
+            control2,
+            thickness,
+            end_thickness,
+            ..
+        } = self
+        else {
+            return Vec::new();
+        };
+        let samples = slur_samples(
+            [*from, *control1, *control2, *to],
+            *thickness,
+            *end_thickness,
+        );
+        let side = |(at, normal, width): &(Point, Point, f32), sign: f32| {
+            Point::new(
+                at.x + normal.x * width / 2.0 * sign,
+                at.y + normal.y * width / 2.0 * sign,
+            )
+        };
+        samples
+            .iter()
+            .map(|sample| side(sample, 1.0))
+            .chain(samples.iter().rev().map(|sample| side(sample, -1.0)))
+            .collect()
+    }
+
+    /// A [`DrawOp::Slur`] as short straight pieces along its center line, each with its
+    /// thickness, for a renderer to stroke; empty for any other operation.
+    pub fn slur_pieces(&self) -> Vec<(Point, Point, f32)> {
+        let DrawOp::Slur {
+            from,
+            to,
+            control1,
+            control2,
+            thickness,
+            end_thickness,
+            ..
+        } = self
+        else {
+            return Vec::new();
+        };
+        let samples = slur_samples(
+            [*from, *control1, *control2, *to],
+            *thickness,
+            *end_thickness,
+        );
+        samples
+            .windows(2)
+            .filter_map(|pair| match pair {
+                [(a, _, wa), (b, _, wb)] => Some((*a, *b, (wa + wb) / 2.0)),
+                _ => None,
+            })
+            .collect()
+    }
 }

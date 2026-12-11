@@ -2,7 +2,7 @@
 //! flags, beams, dots, rests, ties and tuplet numbers, and the marks by the heads
 //! ([`super::marks`]).
 
-use super::beams::{beam_groups, draw_beams, draw_ties};
+use super::beams::{BeatSpot, beam_groups, draw_beams, draw_ties};
 use super::marks;
 use super::pitch::key_alters;
 use super::{Alter, Chord, Clef, DOT_GAP, MIDDLE, NotationItem};
@@ -131,13 +131,13 @@ fn tab_key_y(top: f32, position: i32, tab: &Staff) -> f32 {
     y_of(frame_top, position)
 }
 
-/// A notation item at its column's center `x`; `beat` is the beat it starts in (beams
-/// join notes within one beat).
+/// A notation item at its column's center `x`; `beat` is where it starts (beams join
+/// notes by it).
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct BeamPlan<'m> {
     pub(crate) x: f32,
     pub(crate) item: &'m NotationItem,
-    pub(crate) beat: u64,
+    pub(crate) beat: BeatSpot,
 }
 
 /// The staff positions of the ledger lines a head at `position` needs (lines between the
@@ -157,34 +157,211 @@ pub(crate) fn y_of(top: f32, position: i32) -> f32 {
     top + 4.0 - position as f32 * 0.5
 }
 
-/// Tie curves: distance from the notehead and height of the arch.
+/// Tie curves: distance from the notehead, and how deep they dip against their length, at
+/// least and at most.
 const TIE_OFFSET: f32 = 0.6;
-const TIE_ARCH: f32 = 0.5;
+const TIE_DEPTH: (f32, f32, f32) = (0.12, 0.25, 1.0);
+/// Ties and slurs are drawn thickest in their middle and thin towards their ends, as
+/// Guitar Pro and engravers draw them.
+const CURVE_MIDDLE: f32 = 0.2;
+const CURVE_END: f32 = 0.05;
 
-/// Draws a tie between two noteheads, curving away from the stems (`up` for an up-stem).
+/// Draws a tie between two noteheads, curving away from the stems (`up` for an up-stem):
+/// part of a circle, like a slur.
 pub(crate) fn draw_tie_curve(
     from_x: f32,
     from_y: f32,
     to_x: f32,
     to_y: f32,
     up: bool,
-    thickness: f32,
     ops: &mut Vec<DrawOp>,
 ) {
     if to_x <= from_x {
         return;
     }
     let direction = if up { 1.0 } else { -1.0 };
-    let handle = (to_x - from_x) / 3.0;
-    let y = |at: f32| at + direction * TIE_OFFSET;
-    ops.push(DrawOp::Curve {
-        from: Point::new(from_x, y(from_y)),
-        to: Point::new(to_x, y(to_y)),
-        control1: Point::new(from_x + handle, y(from_y) + direction * TIE_ARCH),
-        control2: Point::new(to_x - handle, y(to_y) + direction * TIE_ARCH),
-        thickness,
-        color: ColorToken::Notation,
+    let depth = ((to_x - from_x) * TIE_DEPTH.0).clamp(TIE_DEPTH.1, TIE_DEPTH.2);
+    let _ = draw_round_slur(
+        Point::new(from_x, from_y + direction * TIE_OFFSET),
+        Point::new(to_x, to_y + direction * TIE_OFFSET),
+        depth,
+        direction,
+        ColorToken::Notation,
+        ops,
+    );
+}
+
+/// Slurs on the notation staff: how far their ends stand from the noteheads' centers (just
+/// beyond the heads, over their middles, as Guitar Pro writes them), how far they keep from the heads under them (well clear, as
+/// Guitar Pro writes them) and from accidentals, and how far one end may lag behind the
+/// other (the lower end of a slur above rises towards the higher one).
+const SLUR_OFFSET: f32 = 1.0;
+const SLUR_CLEARANCE: f32 = 1.6;
+const SLUR_ACCIDENTAL_CLEARANCE: f32 = 0.4;
+const SLUR_LEVEL: f32 = 0.3;
+/// How deep a notation slur dips (arches) against its length, and at least and at most.
+const SLUR_DEPTH: (f32, f32, f32) = (0.15, 0.3, 2.0);
+
+/// A slur as drawn: part of a circle, as Guitar Pro draws its slurs, to find where it
+/// passes over a note.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct SlurArc {
+    center: Point,
+    radius: f32,
+    /// -1 above the notes, 1 below.
+    direction: f32,
+}
+
+impl SlurArc {
+    /// The circle through `from` and `to` that stands out by `depth` from the line between
+    /// them, on the side `direction` (-1 up, 1 down) points to.
+    fn new(from: Point, to: Point, depth: f32, direction: f32) -> SlurArc {
+        let (dx, dy) = (to.x - from.x, to.y - from.y);
+        let chord = (dx * dx + dy * dy).sqrt().max(1e-6);
+        // The normal to the chord on the slur's side.
+        let (mut nx, mut ny) = (-dy / chord, dx / chord);
+        if ny * direction < 0.0 {
+            (nx, ny) = (-nx, -ny);
+        }
+        let depth = depth.clamp(1e-3, chord / 2.0);
+        let radius = (chord * chord / 4.0 + depth * depth) / (2.0 * depth);
+        let middle = Point::new((from.x + to.x) / 2.0, (from.y + to.y) / 2.0);
+        SlurArc {
+            center: Point::new(
+                middle.x + nx * (depth - radius),
+                middle.y + ny * (depth - radius),
+            ),
+            radius,
+            direction,
+        }
+    }
+
+    /// The y of the slur's center line at `x` (between its ends).
+    pub(crate) fn y_at(&self, x: f32) -> f32 {
+        let dx = (x - self.center.x).clamp(-self.radius, self.radius);
+        self.center.y + self.direction * (self.radius * self.radius - dx * dx).sqrt()
+    }
+
+    /// Which way it bows: -1 above the notes, 1 below.
+    pub(crate) fn direction(&self) -> f32 {
+        self.direction
+    }
+
+    /// The y of its outermost point between `left` and `right` (the most negative for a
+    /// slur above): what a letter over that stretch must clear.
+    pub(crate) fn outermost(&self, left: f32, right: f32) -> f32 {
+        let mut at = [left, right, self.center.x.clamp(left, right)]
+            .map(|x| self.y_at(x))
+            .into_iter();
+        let first = at.next().unwrap_or(self.center.y);
+        at.fold(first, |a, b| {
+            if self.direction < 0.0 {
+                a.min(b)
+            } else {
+                a.max(b)
+            }
+        })
+    }
+}
+
+/// Draws a slur from `from` to `to` as part of a circle standing out by `depth` from the
+/// line between them (`direction` -1 up, 1 down), thickest in its middle; returns it.
+/// The tab and the notation staff draw their slurs alike, as Guitar Pro does.
+pub(crate) fn draw_round_slur(
+    from: Point,
+    to: Point,
+    depth: f32,
+    direction: f32,
+    color: ColorToken,
+    ops: &mut Vec<DrawOp>,
+) -> SlurArc {
+    let arc = SlurArc::new(from, to, depth, direction);
+    let (dx, dy) = (to.x - from.x, to.y - from.y);
+    let chord = (dx * dx + dy * dy).sqrt().max(1e-6);
+    // Half the angle the arc spans, and the handle length of one cubic curve along it.
+    let half_angle = (chord / 2.0).atan2(arc.radius - depth.clamp(1e-3, chord / 2.0));
+    let handle = 4.0 / 3.0 * (half_angle / 2.0).tan() * arc.radius;
+    // The tangent at an end, pointing along the arc towards `towards`.
+    let tangent = |end: Point, towards: Point| {
+        let (vx, vy) = (end.x - arc.center.x, end.y - arc.center.y);
+        let length = (vx * vx + vy * vy).sqrt().max(1e-6);
+        let (mut tx, mut ty) = (-vy / length, vx / length);
+        if tx * (towards.x - end.x) + ty * (towards.y - end.y) < 0.0 {
+            (tx, ty) = (-tx, -ty);
+        }
+        Point::new(end.x + tx * handle, end.y + ty * handle)
+    };
+    ops.push(DrawOp::Slur {
+        from,
+        to,
+        control1: tangent(from, to),
+        control2: tangent(to, from),
+        thickness: CURVE_MIDDLE,
+        end_thickness: CURVE_END,
+        color,
     });
+    arc
+}
+
+/// Draws a slur over the noteheads `heads` (each its x and its y; the first and the last
+/// are its ends, the others lie under it), away from the stems (`up` for an up-stem): part
+/// of a circle, as Guitar Pro draws it. Its ends stand just beyond the end heads' middles, the one
+/// nearer the notes raised so it lags little behind the other; it dips deeper for longer
+/// slurs, and where heads under it or `accidentals` (the outer tips of their signs, each
+/// its x and y) are in the way, its ends move out and it dips deeper until it is clear.
+/// Returns the arc, or `None` when the heads are not in order.
+pub(crate) fn draw_slur_arc(
+    heads: &[(f32, f32)],
+    accidentals: &[(f32, f32)],
+    up: bool,
+    ops: &mut Vec<DrawOp>,
+) -> Option<SlurArc> {
+    let (&(first_x, first_y), &(last_x, last_y)) = (heads.first()?, heads.last()?);
+    if last_x <= first_x {
+        return None;
+    }
+    let direction = if up { 1.0 } else { -1.0 };
+    let mut from = Point::new(first_x, first_y + direction * SLUR_OFFSET);
+    let mut to = Point::new(last_x, last_y + direction * SLUR_OFFSET);
+    // How far `end` lies nearer the notes than `other`; it may lag at most SLUR_LEVEL.
+    let level = |end: &mut Point, other: Point| {
+        if (other.y - end.y) * direction > SLUR_LEVEL {
+            end.y = other.y - direction * SLUR_LEVEL;
+        }
+    };
+    level(&mut from, to);
+    level(&mut to, from);
+    let length = to.x - from.x;
+    let mut depth = (SLUR_DEPTH.0 * length).clamp(SLUR_DEPTH.1, SLUR_DEPTH.2);
+    let clears = |from: Point, to: Point, depth: f32| {
+        let arc = SlurArc::new(from, to, depth, direction);
+        let within = |x: f32| x > from.x && x < to.x;
+        let middle = heads.iter().skip(1).take(heads.len().saturating_sub(2));
+        middle
+            .filter(|&&(x, _)| within(x))
+            .all(|&(x, y)| (arc.y_at(x) - y) * direction >= SLUR_CLEARANCE)
+            && accidentals
+                .iter()
+                .filter(|&&(x, _)| within(x))
+                .all(|&(x, y)| (arc.y_at(x) - y) * direction >= SLUR_ACCIDENTAL_CLEARANCE)
+    };
+    // Out of the way: the ends move out a little, and it dips a little deeper, each step.
+    for _ in 0..60 {
+        if clears(from, to, depth) {
+            break;
+        }
+        from.y += direction * 0.1;
+        to.y += direction * 0.1;
+        depth = (depth + 0.015).min(length / 2.0);
+    }
+    Some(draw_round_slur(
+        from,
+        to,
+        depth,
+        direction,
+        ColorToken::Notation,
+        ops,
+    ))
 }
 
 /// Room a clef change takes at a measure start: the clef and the gap after it.
@@ -299,9 +476,11 @@ pub(super) struct Stem {
 /// highest point of each item (heads, stems and marks), in the order of `placed`, so the
 /// marks above the staff can clear high notes. `show_brush` draws the brush arrow here;
 /// with a tab below it is drawn there instead (Guitar Pro draws it on the tab only).
+/// `right` is where the measure ends (a bend on its last note reaches towards it).
 pub(crate) fn draw_measure(
     placed: &[BeamPlan<'_>],
     top: f32,
+    right: f32,
     show_brush: bool,
     ctx: &Context<'_>,
     ops: &mut Vec<DrawOp>,
@@ -407,9 +586,9 @@ pub(crate) fn draw_measure(
     for group in &groups {
         draw_beams(group, placed, &stems, ctx, ops);
     }
-    super::tuplets::draw_tuplets(placed, &stems, &groups, top, ops);
+    super::tuplets::draw_tuplets(placed, &stems, top, ops);
     draw_ties(placed, &stems, top, ctx, ops);
-    marks::draw_links(placed, &stems, top, ctx, ops);
+    marks::draw_links(placed, &stems, top, right, ctx, ops);
     draw_string_numbers(placed, top, ctx, ops);
     draw_pick_slides(placed, top, ctx, ops);
     ceilings
@@ -617,7 +796,7 @@ fn draw_heads(x: f32, chord: &Chord, up: bool, top: f32, ctx: &Context<'_>, ops:
         .map(|head| font.advance(chord.head_glyph(head)))
         .fold(0.0, f32::max);
     let (second_left, _) = chord.second_reach(head_width, up);
-    let chord_paren = if chord.heads.iter().any(|head| head.ghost) {
+    let chord_paren = if chord.heads.iter().any(|head| head.ghost || head.bent_tie) {
         paren_room(font)
     } else {
         0.0
@@ -650,8 +829,9 @@ fn draw_heads(x: f32, chord: &Chord, up: bool, top: f32, ctx: &Context<'_>, ops:
             scale: 1.0,
             color: ColorToken::Notation,
         });
-        // A ghost note's head in parentheses; its accidental and dots move out of the way.
-        let paren = if head.ghost {
+        // A ghost note's head in parentheses (and a tied note bent into, as Guitar Pro writes
+        // it); its accidental and dots move out of the way.
+        let paren = if head.ghost || head.bent_tie {
             let (open, close) = (Glyph::ParenthesisLeft, Glyph::ParenthesisRight);
             ops.push(DrawOp::Glyph {
                 glyph: open,
@@ -713,6 +893,46 @@ fn draw_heads(x: f32, chord: &Chord, up: bool, top: f32, ctx: &Context<'_>, ops:
             }
         }
     }
+}
+
+/// Draws a bend's bent pitch at `x`: a notehead in parentheses at staff position
+/// `position`, with its ledger lines. Returns how far it reaches left and right of `x`.
+pub(super) fn draw_bent_head(
+    x: f32,
+    position: i32,
+    top: f32,
+    ctx: &Context<'_>,
+    ops: &mut Vec<DrawOp>,
+) -> f32 {
+    let font = &ctx.fonts.music;
+    let engraving = font.engraving();
+    let glyph = Glyph::NoteheadBlack;
+    let width = font.advance(glyph);
+    let left = x - width / 2.0;
+    let y = y_of(top, position);
+    for line in ledger_positions(position) {
+        let ly = y_of(top, line);
+        ops.push(DrawOp::Line {
+            from: Point::new(left - engraving.leger_line_extension, ly),
+            to: Point::new(left + width + engraving.leger_line_extension, ly),
+            thickness: engraving.leger_line_thickness,
+            color: ColorToken::Staff,
+        });
+    }
+    let (open, close) = (Glyph::ParenthesisLeft, Glyph::ParenthesisRight);
+    for (glyph, at) in [
+        (glyph, left),
+        (open, left - PAREN_GAP - font.advance(open)),
+        (close, left + width + PAREN_GAP - font.bbox(close).x_min),
+    ] {
+        ops.push(DrawOp::Glyph {
+            glyph,
+            at: Point::new(at, y),
+            scale: 1.0,
+            color: ColorToken::Notation,
+        });
+    }
+    width / 2.0 + paren_room(font)
 }
 
 /// Gap between a ghost note's head and its parentheses.

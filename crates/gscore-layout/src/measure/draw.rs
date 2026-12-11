@@ -72,12 +72,12 @@ pub(crate) fn draw_barline_links(
                 let from_y = notation::y_of(origin_top, origin_head.position);
                 let to_y = notation::y_of(target_top, head.position);
                 if same_system {
-                    notation::draw_tie_curve(from_x, from_y, to_x, to_y, up, thickness, ops);
+                    notation::draw_tie_curve(from_x, from_y, to_x, to_y, up, ops);
                 } else {
                     let out = (from_x + 1.2).min(origin_right - 0.2);
-                    notation::draw_tie_curve(from_x, from_y, out, from_y, up, thickness, ops);
+                    notation::draw_tie_curve(from_x, from_y, out, from_y, up, ops);
                     let into = (to_x - 1.2).max(target_x - TIE_IN_ROOM);
-                    notation::draw_tie_curve(into, to_y, to_x, to_y, up, thickness, ops);
+                    notation::draw_tie_curve(into, to_y, to_x, to_y, up, ops);
                 }
             }
         }
@@ -108,12 +108,12 @@ pub(crate) fn draw_barline_links(
             let from_y = notation::y_of(origin_top, origin_head.position);
             let to_y = notation::y_of(target_top, notation::MIDDLE);
             if same_system {
-                notation::draw_tie_curve(from_x, from_y, to_x, to_y, up, thickness, ops);
+                notation::draw_tie_curve(from_x, from_y, to_x, to_y, up, ops);
             } else {
                 let out = (from_x + 1.2).min(origin_right - 0.2);
-                notation::draw_tie_curve(from_x, from_y, out, from_y, up, thickness, ops);
+                notation::draw_tie_curve(from_x, from_y, out, from_y, up, ops);
                 let into = (to_x - 1.2).max(target_x - TIE_IN_ROOM);
-                notation::draw_tie_curve(into, to_y, to_x, to_y, up, thickness, ops);
+                notation::draw_tie_curve(into, to_y, to_x, to_y, up, ops);
             }
         }
     }
@@ -233,11 +233,16 @@ fn draw_tab_barline_links(
         else {
             continue;
         };
-        if same_system {
+        // The link reaches the next measure only when its note is there at once (the
+        // first beat); a note on the string further on is not where the slide goes, so the
+        // line just leaves the note, as at a system break.
+        let next_beat = target_index == 0;
+        if same_system && next_beat {
             if pick {
                 ornaments::draw_pick_slide(ox, tx, origin_tops.tab, source, dest, ctx, ops);
             } else {
-                ornaments::draw_link(ox, tx, origin_tops.tab, source, dest, ctx, ops);
+                let below = slur_below(origin, origin_index, line);
+                ornaments::draw_link(ox, tx, origin_tops.tab, source, dest, below, ctx, ops);
             }
             continue;
         }
@@ -250,11 +255,15 @@ fn draw_tab_barline_links(
         let slur = source.marks.hammer || slide == Some(SlideKind::LegatoSlideTo);
         if slur {
             ornaments::draw_tie_fragment(from_x, out, y, thickness, ops);
-            ornaments::draw_tie_fragment(into, to_x, target_y, thickness, ops);
+            if next_beat {
+                ornaments::draw_tie_fragment(into, to_x, target_y, thickness, ops);
+            }
         } else {
             let descending = matches!((source.fret, dest.fret), (Some(a), Some(b)) if b < a);
             ornaments::draw_slide_fragment(from_x, out, y, descending, ops);
-            ornaments::draw_slide_fragment(into, to_x, target_y, descending, ops);
+            if next_beat {
+                ornaments::draw_slide_fragment(into, to_x, target_y, descending, ops);
+            }
         }
     }
 }
@@ -276,7 +285,6 @@ fn draw_notation_barline_links(
     ctx: &Context<'_>,
     ops: &mut Vec<DrawOp>,
 ) {
-    let thickness = ctx.fonts.music.engraving().stem_thickness;
     // The first head on each string in the next measure (a tied head is the tie's).
     let mut seen: Vec<u8> = Vec::new();
     for (target_index, column) in target.columns.iter().enumerate() {
@@ -328,9 +336,9 @@ fn draw_notation_barline_links(
                     head,
                 },
                 same_system,
+                target_index == 0,
                 origin_right,
                 target_x - TIE_IN_ROOM,
-                thickness,
                 ctx,
                 ops,
             );
@@ -378,6 +386,27 @@ fn last_head(
 }
 
 /// The last fret number on `line` in `measure`, ignoring hidden tie continuations.
+/// Whether a slur from the note on tab line `line` of column `index` bows below the notes:
+/// on the notation staff it bows away from the stems, and the tab's follows it, as in
+/// Guitar Pro. `None` without a notation staff.
+fn slur_below(measure: &MeasureLayout, index: usize, line: usize) -> Option<bool> {
+    let string = u8::try_from(line.saturating_add(1)).ok()?;
+    measure
+        .columns
+        .get(index)?
+        .notation
+        .iter()
+        .flatten()
+        .find_map(|item| match item {
+            NotationItem::Chord(chord)
+                if chord.heads.iter().any(|head| head.string == Some(string)) =>
+            {
+                Some(chord.stem_up())
+            }
+            _ => None,
+        })
+}
+
 fn last_fret(measure: &MeasureLayout, line: usize) -> Option<(usize, &Fret)> {
     measure
         .columns
@@ -695,7 +724,7 @@ impl MeasureLayout {
                         })
                     })
                     .collect();
-                notation::draw_measure(&placed, slash_top, true, ctx, ops);
+                notation::draw_measure(&placed, slash_top, right, true, ctx, ops);
             }
         }
         // The highest point of each column's notation, so marks above the staff clear it.
@@ -731,7 +760,7 @@ impl MeasureLayout {
                     })
                     .unzip();
                 let highest =
-                    notation::draw_measure(&placed, notation_top, !tops.show_tab, ctx, ops);
+                    notation::draw_measure(&placed, notation_top, right, !tops.show_tab, ctx, ops);
                 for (index, y) in indices.into_iter().zip(highest) {
                     if let Some(slot) = ceilings.get_mut(index) {
                         *slot = slot.min(y);
@@ -765,7 +794,7 @@ impl MeasureLayout {
                         }
                     }
                 }
-                self.draw_column_ornaments(&xs, right, &lanes, ctx, ops);
+                self.draw_column_ornaments(&xs, x, right, &lanes, ctx, ops);
                 // The rows below line up with the notation staff's bottom line.
                 let under = notation_top + notation::staff().height() - ctx.staff.height();
                 self.draw_under_staff(&xs, right, under, false, ctx, ops);
@@ -792,7 +821,7 @@ impl MeasureLayout {
                 ornaments::draw_tab_arpeggio(at, frets, top, direction, ctx, ops);
             }
         }
-        self.draw_column_ornaments(&xs, right, &vec![top; xs.len()], ctx, ops);
+        self.draw_column_ornaments(&xs, x, right, &vec![top; xs.len()], ctx, ops);
         self.draw_legato(&xs, top, ops);
         // Without a notation staff, the tab carries the tuplets itself, right under it
         // (under its rhythm).
@@ -903,11 +932,42 @@ impl MeasureLayout {
                     continue;
                 };
                 if target.tie_destination {
-                    ornaments::draw_tie(at, target_x, top, origin, target, ctx, ops);
+                    // With a notation staff, the tie is written there and the hidden number
+                    // gets no curve, as in Guitar Pro.
+                    if ctx.notation.is_none() || !target.text.is_empty() {
+                        ornaments::draw_tie(at, target_x, top, origin, target, ctx, ops);
+                    }
                 } else if origin.marks.pick_slide.is_some() {
                     ornaments::draw_pick_slide(at, target_x, top, origin, target, ctx, ops);
-                } else if origin.marks.hammer || origin.marks.direct_slide().is_some() {
-                    ornaments::draw_link(at, target_x, top, origin, target, ctx, ops);
+                } else if is_hammer(origin) {
+                    // A run of hammer-ons and pull-offs on the string is one slur, as on the
+                    // notation staff; the note that starts it draws it.
+                    let continued = previous_on_line(&self.columns, index, origin.line)
+                        .is_some_and(|(_, before)| is_hammer(before));
+                    if !continued {
+                        let mut run = vec![(at, origin)];
+                        let (mut from, mut current) = (index, origin);
+                        while is_hammer(current) {
+                            let Some((next_index, next)) =
+                                next_on_line(&self.columns, from, origin.line)
+                            else {
+                                break;
+                            };
+                            let Some(&next_x) = xs.get(next_index) else {
+                                break;
+                            };
+                            if next.tie_destination {
+                                break;
+                            }
+                            run.push((next_x, next));
+                            (from, current) = (next_index, next);
+                        }
+                        let below = slur_below(self, index, origin.line);
+                        ornaments::draw_hammer_run(&run, top, below, ctx, ops);
+                    }
+                } else if origin.marks.direct_slide().is_some() {
+                    let below = slur_below(self, index, origin.line);
+                    ornaments::draw_link(at, target_x, top, origin, target, below, ctx, ops);
                 }
             }
         }
@@ -918,13 +978,10 @@ impl MeasureLayout {
         self.columns.iter().map(|c| (c.dynamic, c.tempo))
     }
 
-    /// How far the notation reaches above its staff's top line and below its bottom line
-    /// (noteheads, ledger lines and stems), in staff spaces; 0 within the staff.
-    /// How far the tuplet numbers of the notation staff reach above its top line, in staff
-    /// spaces (0 without one above the staff). A group beamed on its own with its stems down
-    /// has its number under the beam; every other group has a bracket and its number above
-    /// the notes (see `notation::tuplets`).
-    pub(crate) fn tuplet_reach(&self) -> f32 {
+    /// How far the tuplet brackets of the notation staff reach above its top line and below
+    /// its bottom line, in staff spaces (0 within the staff): each is on its stems' side,
+    /// beyond their ends (see `notation::tuplets`).
+    pub(crate) fn tuplet_reach(&self) -> (f32, f32) {
         const TOP_LINE: i32 = 8;
         const STEM: f32 = 3.5;
         const HEAD: f32 = 0.5;
@@ -934,21 +991,17 @@ impl MeasureLayout {
             .map(|column| column.notation.len())
             .max()
             .unwrap_or(0);
-        let mut reach = 0.0_f32;
+        let mut above = 0.0_f32;
+        let mut below = 0.0_f32;
         for voice in 0..voices {
-            let items: Vec<(Option<&NotationItem>, u64)> = self
+            let items: Vec<Option<&NotationItem>> = self
                 .columns
                 .iter()
-                .map(|column| {
-                    (
-                        column.notation.get(voice).and_then(Option::as_ref),
-                        column.beat,
-                    )
-                })
+                .map(|column| column.notation.get(voice).and_then(Option::as_ref))
                 .collect();
             let tuplets: Vec<(Option<(u8, u8)>, f64)> = items
                 .iter()
-                .map(|(item, _)| match item {
+                .map(|item| match item {
                     Some(item) => (
                         tuplet_of(item).map(|t| (t.enters, t.times)),
                         notation::written_length(item),
@@ -957,46 +1010,55 @@ impl MeasureLayout {
                 })
                 .collect();
             for (indices, _) in notation::tuplet_groups(&tuplets) {
-                let chords: Vec<(&Chord, u64)> = indices
+                let chords: Vec<&Chord> = indices
                     .iter()
                     .filter_map(|&index| match items.get(index)? {
-                        (Some(NotationItem::Chord(chord)), beat) => Some((chord, *beat)),
+                        Some(NotationItem::Chord(chord)) => Some(chord),
                         _ => None,
                     })
                     .collect();
-                let one_beam = chords.len() == indices.len()
-                    && chords.len() > 1
-                    && chords.iter().all(|(chord, _)| chord.value >= 8)
-                    && chords
-                        .windows(2)
-                        .all(|pair| matches!(pair, [a, b] if a.1 == b.1));
                 let up = chords
                     .iter()
-                    .filter(|(chord, _)| chord.stem_up())
+                    .filter(|chord| chord.stem_up())
                     .count()
                     .saturating_mul(2)
                     >= chords.len();
-                if one_beam && !up {
-                    continue;
+                // The bracket goes beyond the stems' ends on their side, clear of the staff.
+                if up {
+                    let highest = chords
+                        .iter()
+                        .filter_map(|chord| {
+                            let high = chord.heads.last()?;
+                            let stem = chord.stem_up() && chord.value >= 2;
+                            Some(
+                                high.position.saturating_sub(TOP_LINE) as f32 / 2.0
+                                    + if stem { STEM } else { HEAD },
+                            )
+                        })
+                        .fold(0.0_f32, f32::max);
+                    above = above
+                        .max(highest + notation::BRACKET_REACH)
+                        .max(notation::BRACKET_FLOOR);
+                } else {
+                    let lowest = chords
+                        .iter()
+                        .filter_map(|chord| {
+                            let low = chord.heads.first()?;
+                            let stem = !chord.stem_up() && chord.value >= 2;
+                            Some(-(low.position as f32) / 2.0 + if stem { STEM } else { HEAD })
+                        })
+                        .fold(0.0_f32, f32::max);
+                    below = below
+                        .max(lowest + notation::BRACKET_REACH)
+                        .max(notation::BRACKET_FLOOR);
                 }
-                let highest = chords
-                    .iter()
-                    .filter_map(|(chord, _)| {
-                        let high = chord.heads.last()?;
-                        let stem = chord.stem_up() && chord.value >= 2;
-                        Some(
-                            high.position.saturating_sub(TOP_LINE) as f32 / 2.0
-                                + HEAD
-                                + if stem { STEM } else { 0.0 },
-                        )
-                    })
-                    .fold(0.0_f32, f32::max);
-                reach = reach.max((highest + notation::BRACKET_REACH).max(notation::BRACKET_FLOOR));
             }
         }
-        reach
+        (above, below)
     }
 
+    /// How far the notation reaches above its staff's top line and below its bottom line
+    /// (noteheads, ledger lines and stems), in staff spaces; 0 within the staff.
     pub(crate) fn notation_reach(&self) -> (f32, f32) {
         // Staff positions: 0 the bottom line, 8 the top line; a stem is 3.5 spaces long.
         const TOP_LINE: i32 = 8;
@@ -1018,9 +1080,29 @@ impl MeasureLayout {
             };
             let stem_up = chord.stem_up() && chord.value >= 2;
             let stem_down = !chord.stem_up() && chord.value >= 2;
-            let top = high.position.saturating_sub(TOP_LINE) as f32 / 2.0
+            // A bend's bent pitch stands beside the head, higher.
+            let highest = chord
+                .heads
+                .iter()
+                .filter_map(|head| head.bend.map(|bend| bend.peak))
+                .fold(high.position, i32::max);
+            let mut top = highest.saturating_sub(TOP_LINE) as f32 / 2.0
                 + HEAD
                 + if stem_up { STEM } else { 0.0 };
+            // A bend's line rises over a peak above its bent pitch.
+            if chord.heads.iter().any(|head| head.bend.is_some()) {
+                top = top
+                    .max(highest.saturating_sub(TOP_LINE) as f32 / 2.0 + notation::BEND_LINE_REACH);
+            }
+            // A hammer-on's slur and its letter stand above a chord whose stem points down;
+            // with the stem up, the slur is under the notes and the letter above the stem.
+            if chord.heads.iter().any(|head| head.hammer) {
+                top = top.max(if chord.stem_up() {
+                    top.max(0.0) + notation::HAMMER_LETTER_REACH
+                } else {
+                    high.position.saturating_sub(TOP_LINE) as f32 / 2.0 + notation::HAMMER_REACH
+                });
+            }
             let bottom = -(low.position as f32) / 2.0 + HEAD + if stem_down { STEM } else { 0.0 };
             above = above.max(top);
             below = below.max(bottom);
@@ -1161,6 +1243,26 @@ fn draw_dead_slap(x: f32, top: f32, height: f32, ops: &mut Vec<DrawOp>) {
 }
 
 /// The next fret on `line` after column `from`, if there is one in this measure.
+/// A hammer-on or pull-off to the next note on the string (not a slide).
+fn is_hammer(fret: &Fret) -> bool {
+    fret.marks.hammer && fret.marks.direct_slide().is_none() && !fret.tie_destination
+}
+
+/// The fret on `line` in the nearest column before `from`, if any.
+fn previous_on_line(columns: &[Column], from: usize, line: usize) -> Option<(usize, &Fret)> {
+    columns
+        .get(..from)?
+        .iter()
+        .enumerate()
+        .rev()
+        .find_map(|(index, column)| {
+            column.items.iter().find_map(|item| match item {
+                Item::Fret(fret) if fret.line == line => Some((index, fret)),
+                _ => None,
+            })
+        })
+}
+
 fn next_on_line(columns: &[Column], from: usize, line: usize) -> Option<(usize, &Fret)> {
     let mut index = from.saturating_add(1);
     while let Some(column) = columns.get(index) {
