@@ -1034,7 +1034,10 @@ fn a_fretted_note_is_as_stiff_as_its_open_string() {
             let open_b = model.inharmonicity_at(open, open);
             for fret in [1.0_f32, 8.0, 12.0, 15.0] {
                 let fretted = model.inharmonicity_at(open, open * (fret / 12.0).exp2());
-                assert!((fretted / open_b - 1.0).abs() < 1e-6, "{fretted:.2e} {open_b:.2e}");
+                assert!(
+                    (fretted / open_b - 1.0).abs() < 1e-6,
+                    "{fretted:.2e} {open_b:.2e}"
+                );
             }
         }
         // A lower string is still stiffer.
