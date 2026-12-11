@@ -50,6 +50,9 @@ pub fn apply(journal_path: &Path) -> Result<PathBuf> {
     // Before anything moves: a backup left by an earlier update would stop the swap
     // halfway, and the rollback could not tell it from this swap's own.
     no_leftover_backups(&journal)?;
+    // And the staged files are still what was downloaded and checked: a copy interrupted
+    // or damaged since must not become the new build (the swap removes the old one).
+    verify_staged(&journal)?;
     journal.phase = Phase::Swapping;
     journal::write(journal_path, &journal)?;
 
@@ -227,6 +230,44 @@ pub(crate) fn remove_leftover_backups(journal: &Journal) -> Result<()> {
         }
         LayoutKind::AppImage | LayoutKind::MacBundle => remove_path(&with_old(&journal.install)?),
     }
+}
+
+/// Hashes every staged file and compares it with the journal; the first that is missing
+/// or differs refuses the update before anything moves.
+pub(crate) fn verify_staged(journal: &Journal) -> Result<()> {
+    for file in &journal.files {
+        let staged = match journal.layout {
+            LayoutKind::Directory | LayoutKind::MacBundle => {
+                journal.staging.join(Path::new(&file.name))
+            }
+            // The staging path is the staged AppImage itself.
+            LayoutKind::AppImage => journal.staging.clone(),
+        };
+        let actual = sha256_of_file(&staged)?;
+        if !actual.eq_ignore_ascii_case(&file.sha256) {
+            return Err(Error::Journal(format!(
+                "the staged file {} changed after it was checked; download the update again",
+                staged.display()
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// The SHA-256 of the file at `path` as lowercase hex, read in pieces (an AppImage is
+/// large).
+fn sha256_of_file(path: &Path) -> Result<String> {
+    use sha2::{Digest as _, Sha256};
+    let mut file = fs::File::open(path)
+        .map_err(|source| Error::io(format!("cannot read {}", path.display()), source))?;
+    let mut hasher = Sha256::new();
+    std::io::copy(&mut file, &mut hasher)
+        .map_err(|source| Error::io(format!("cannot read {}", path.display()), source))?;
+    Ok(hasher
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect())
 }
 
 fn swap_directory_files(journal: &Journal) -> Result<()> {
@@ -548,18 +589,50 @@ mod tests {
             install: root.to_path_buf(),
             staging: staging.to_path_buf(),
             entry: root.join("guitarscore"),
-            files: vec![
-                JournalFile {
-                    name: "guitarscore".to_owned(),
-                    sha256: "a".repeat(64),
-                },
-                JournalFile {
-                    name: "gscore-cli".to_owned(),
-                    sha256: "b".repeat(64),
-                },
-            ],
+            files: ["guitarscore", "gscore-cli"]
+                .into_iter()
+                .map(|name| JournalFile {
+                    name: name.to_owned(),
+                    sha256: staged_hash(staging, name),
+                })
+                .collect(),
             boots,
         }
+    }
+
+    /// The hash of the staged file `name`, as `prepare` journals it (a placeholder when
+    /// nothing is staged).
+    fn staged_hash(staging: &Path, name: &str) -> String {
+        fs::read(staging.join(name))
+            .map_or_else(|_| "a".repeat(64), |bytes| crate::sha256_hex(&bytes))
+    }
+
+    /// Review U-1: the journal's hashes were never checked, so a staged file damaged after
+    /// it was verified was installed.
+    #[test]
+    fn a_staged_file_changed_after_checking_is_not_installed() {
+        let dir = dir("changed");
+        let root = dir.join("install");
+        let staging = dir.join("staging/new");
+        fs::create_dir_all(&root).unwrap();
+        fs::create_dir_all(&staging).unwrap();
+        fs::write(root.join("guitarscore"), b"old app").unwrap();
+        fs::write(root.join("gscore-cli"), b"old cli").unwrap();
+        fs::write(staging.join("guitarscore"), b"new app").unwrap();
+        fs::write(staging.join("gscore-cli"), b"new cli").unwrap();
+        let journal_path = root.join(".guitarscore-update.json");
+        journal::write(&journal_path, &journal(&root, &staging, Phase::Staged, 0)).unwrap();
+        // Damaged after `prepare` hashed it.
+        fs::write(staging.join("gscore-cli"), b"new cl\0").unwrap();
+
+        let error = apply(&journal_path).unwrap_err().to_string();
+        assert!(error.contains("changed after it was checked"), "{error}");
+        // Nothing moved, and the journal still says staged (not swapping).
+        assert_eq!(fs::read(root.join("guitarscore")).unwrap(), b"old app");
+        assert_eq!(fs::read(root.join("gscore-cli")).unwrap(), b"old cli");
+        assert!(!root.join("guitarscore.old").exists());
+        assert_eq!(journal::read(&journal_path).unwrap().phase, Phase::Staged);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
