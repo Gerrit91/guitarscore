@@ -59,6 +59,39 @@ jobs:
     - name: Run layer check
       run: cargo xtask layers
 
+  # The browser build, as the release and the preview build it, then the smoke test
+  # (AGENTS.md section 6): the page starts, plays, rescues an edit, survives a crash, and a
+  # deploy (complete or missing a file) behaves. Without this job the service worker, the
+  # update path and web/*.js ran for the first time on release day. The runner's Google
+  # Chrome is the headless browser; python3 serves the site.
+  web:
+    name: Browser build and smoke test
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        fetch-depth: 0  # the tags, for the version (`git describe`)
+
+    - name: Install Rust
+      uses: dtolnay/rust-toolchain@stable
+      with:
+        toolchain: "1.100.1"  # keep in sync with rust-toolchain.toml (the latest stable)
+        targets: wasm32-unknown-unknown
+
+    - name: Setup cargo cache
+      uses: swatinem/rust-cache@v2
+
+    # wasm-bindgen must match the crate in Cargo.lock; binaryen gives wasm-opt; ffmpeg
+    # (libvorbis) compresses the site's SoundFont.
+    - name: Install the web tools
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends binaryen ffmpeg
+        cargo install wasm-bindgen-cli --version 0.2.130 --locked
+
+    - name: Build the site and run the smoke test
+      run: cargo xtask web --smoke
+
   # The release builds Windows and macOS binaries (release.yml); these jobs run the same
   # builds on every push and pull request, so a platform-only break (code behind
   # `cfg(windows)` or `cfg(target_os = "macos")`, which the Linux job never compiles) shows
