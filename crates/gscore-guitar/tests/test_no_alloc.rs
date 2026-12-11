@@ -1,6 +1,7 @@
 //! `StringVoice::render` and everything the audio thread calls on a voice (pluck, bend,
 //! release, level) never allocate: the delay line is made once, when the voice is. Nor
-//! does a prepared effect chain while it runs or takes new knob values.
+//! does a prepared effect chain while it runs or takes new knob values, nor choosing a
+//! recorded pluck for a note.
 //!
 //! One test only: the counter sees every thread, so nothing may run beside it.
 //!
@@ -18,7 +19,7 @@ use std::sync::Arc;
 
 use gscore_guitar::{
     Attack, BLOCKS, BlockKind, BlockSettings, ChainSpec, GuitarModel, ImpulseResponse, Pluck,
-    Release, StringVoice, frequency,
+    PluckBank, PluckSet, Release, StringVoice, frequency,
 };
 use stats_alloc::{INSTRUMENTED_SYSTEM, Region, StatsAlloc};
 
@@ -95,7 +96,20 @@ fn playing_strings_and_running_a_chain_never_allocate() {
         .prepare(48_000)
         .instance(&modulation_knobs, 0.0);
 
+    // A recorded set, loaded before: choosing a take for each note start must not
+    // allocate (review A-18: it collected and sorted the frets every time).
+    let bank = PluckBank::load(PluckSet::SteelPick, 48_000).unwrap();
+
     let region = Region::new(GLOBAL);
+    let mut chosen = 0_usize;
+    for fret in 0..=24_u8 {
+        for velocity in [0.2_f32, 0.6, 1.0] {
+            for open in [82.4_f32, 196.0, 329.6] {
+                chosen += usize::from(bank.choose(open, fret, velocity).is_some());
+                chosen += usize::from(bank.choose_strong(open, fret, velocity, 3).is_some());
+            }
+        }
+    }
     for _ in 0..200 {
         let (mut left, mut right) = ([0.0_f32; 64], [0.0_f32; 64]);
         left.copy_from_slice(&loud);
@@ -174,6 +188,7 @@ fn playing_strings_and_running_a_chain_never_allocate() {
         }
     }
     let stats = region.change();
+    assert!(chosen > 0, "the set has takes");
     assert_eq!(stats.allocations, 0, "{stats:?}");
     assert_eq!(stats.reallocations, 0, "{stats:?}");
 }

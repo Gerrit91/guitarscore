@@ -990,9 +990,22 @@ impl PluckBank {
         fret: u8,
         velocity: f32,
     ) -> Option<(u8, &f32, &RecordedPluck)> {
-        let mut frets: Vec<u8> = string.entries.iter().map(|(at, ..)| *at).collect();
-        frets.sort_by_key(|at| (at.abs_diff(fret), *at));
-        frets.dedup();
+        // The frets with takes, nearest first (the lower of two as near), walked outward
+        // from `fret` without collecting them: this runs on the audio thread at every note.
+        let farthest = string
+            .entries
+            .iter()
+            .map(|(at, ..)| at.abs_diff(fret))
+            .max()?;
+        let frets = || {
+            (0..=farthest)
+                .flat_map(move |distance| {
+                    let lower = fret.checked_sub(distance);
+                    let upper = (distance > 0).then(|| fret.checked_add(distance)).flatten();
+                    lower.into_iter().chain(upper)
+                })
+                .filter(|at| string.entries.iter().any(|(entry, ..)| entry == at))
+        };
         let nearest = |at: u8, clean: bool| {
             string
                 .entries
@@ -1002,12 +1015,11 @@ impl PluckBank {
                 .map(|(at, recorded, pluck)| (*at, recorded, pluck))
         };
         let own = |at: u8| nearest(at, false).filter(|(_, _, pluck)| !pluck.rough);
-        frets
-            .iter()
-            .filter(|at| at.abs_diff(fret) <= STAND_IN_FRETS)
-            .find_map(|at| own(*at))
-            .or_else(|| frets.iter().find_map(|at| nearest(*at, true)))
-            .or_else(|| nearest(*frets.first()?, false))
+        frets()
+            .take_while(|at| at.abs_diff(fret) <= STAND_IN_FRETS)
+            .find_map(own)
+            .or_else(|| frets().find_map(|at| nearest(at, true)))
+            .or_else(|| nearest(frets().next()?, false))
     }
 
     /// The amplitude that plays `pluck` (recorded at strength `recorded`) at `velocity`:
