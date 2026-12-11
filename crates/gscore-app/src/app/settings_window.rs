@@ -214,6 +214,8 @@ impl GuitarScoreApp {
             });
         let song_tab = self.tabs.get(self.active).map(|tab| tab.id);
         self.settings_window = Some(SettingsWindow::new(song_tab, info, page));
+        #[cfg(not(target_arch = "wasm32"))]
+        self.forget_file_association();
     }
 
     /// Opens the settings window at the Audio I/O tab (the plugin folders).

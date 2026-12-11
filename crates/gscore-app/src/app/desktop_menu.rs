@@ -21,6 +21,10 @@ pub(super) struct DesktopMenu {
     /// The file association this program would write; `None` where the app does not
     /// offer one (not Linux or Windows, or a build from a source checkout).
     file_types: Option<FileTypes>,
+    /// Whether the association is written, as last asked. Asking runs `reg query` on
+    /// Windows (a process) and reads a file on Linux, so it is asked when the settings
+    /// window opens and after a change, not every frame the switch is drawn.
+    associated: std::cell::Cell<Option<bool>>,
 }
 
 impl GuitarScoreApp {
@@ -106,6 +110,13 @@ impl GuitarScoreApp {
             eprintln!("guitarscore: cannot update the file association: {error}");
         }
         self.desktop_menu.file_types = Some(types);
+        self.forget_file_association();
+    }
+
+    /// Asks the system again the next time the association is shown (the settings window
+    /// opened: another program may have changed it meanwhile).
+    pub(super) fn forget_file_association(&self) {
+        self.desktop_menu.associated.set(None);
     }
 
     /// Whether this build can make the Guitar Pro files open with it.
@@ -115,10 +126,16 @@ impl GuitarScoreApp {
 
     /// Whether the Guitar Pro files open with GuitarScore.
     pub(super) fn has_file_association(&self) -> bool {
-        self.desktop_menu
+        if let Some(known) = self.desktop_menu.associated.get() {
+            return known;
+        }
+        let installed = self
+            .desktop_menu
             .file_types
             .as_ref()
-            .is_some_and(FileTypes::is_installed)
+            .is_some_and(FileTypes::is_installed);
+        self.desktop_menu.associated.set(Some(installed));
+        installed
     }
 
     /// Makes the Guitar Pro files open with GuitarScore, or undoes it, and remembers it.
@@ -127,6 +144,7 @@ impl GuitarScoreApp {
             return;
         };
         let result = if on { types.install() } else { types.remove() };
+        self.forget_file_association();
         match result {
             Ok(()) => {
                 self.status = Some(
@@ -331,6 +349,16 @@ mod tests {
         moved.set_file_association(false);
         assert!(!moved.has_file_association());
         assert!(!moved.settings.file_association);
+
+        // Asked once, not on every frame the switch is drawn (review UI-1: on Windows
+        // each ask is a `reg query` process): a change behind the app's back shows when
+        // the settings window opens again.
+        moved.set_file_association(true);
+        assert!(moved.has_file_association());
+        std::fs::remove_file(home.join("applications/guitarscore-files.desktop")).unwrap();
+        assert!(moved.has_file_association(), "the answer is kept");
+        moved.open_settings_window();
+        assert!(!moved.has_file_association(), "asked again on opening");
         let _ = std::fs::remove_dir_all(home);
     }
 
