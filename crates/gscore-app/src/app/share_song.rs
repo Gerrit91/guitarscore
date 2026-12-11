@@ -112,9 +112,19 @@ pub(crate) fn reduce(
         return Ok((song, None));
     };
     remap_state(&mut state, &moved);
-    if !options.sound {
+    if options.sound {
         for entry in &mut state.tracks {
-            entry.sound = TrackSound::default();
+            strip_local_sound(&mut entry.sound);
+        }
+        strip_local_buses(&mut state.buses);
+    } else {
+        for entry in &mut state.tracks {
+            // The transposition is how the track sounds against the recording, not a
+            // tone: it stays.
+            entry.sound = TrackSound {
+                transpose: entry.sound.transpose,
+                ..TrackSound::default()
+            };
         }
         state.buses = Buses::default();
     }
@@ -127,6 +137,62 @@ pub(crate) fn reduce(
     // link needs no block at all.
     let state = SongState::new(state.tracks, state.buses, state.views, state.media);
     Ok((song, state))
+}
+
+/// Takes out of `sound` what only this computer can use: plugin instruments and Plugin
+/// blocks (a library path and the plugin's own settings, often hundreds of KB), impulse
+/// response files (a path on this disk; a Cab or Room block then plays its built-in
+/// response) and the MIDI output port's name. A track played by a plugin or a MIDI
+/// device plays the General MIDI sound instead. Paths would tell the recipient the
+/// sender's folders, and neither the browser nor another computer could load them.
+fn strip_local_sound(sound: &mut TrackSound) {
+    use super::song_state::SoundEngine;
+    sound.instrument = None;
+    sound.midi_out = None;
+    if matches!(
+        sound.engine,
+        Some(SoundEngine::Plugin | SoundEngine::MidiOut)
+    ) {
+        sound.engine = Some(SoundEngine::SoundFont);
+    }
+    if let Some(tone) = &mut sound.tone {
+        strip_local_chain(&mut tone.chain);
+    }
+    for part in &mut sound.drum_parts {
+        strip_local_chain(&mut part.chain);
+    }
+    if let Some(room) = &mut sound.drum_room {
+        strip_local_block(room);
+    }
+}
+
+/// [`strip_local_sound`] for the mixer's buses.
+fn strip_local_buses(buses: &mut Buses) {
+    if let Some(reverb) = &mut buses.reverb {
+        strip_local_block(&mut reverb.block);
+    }
+    if let Some(compressor) = &mut buses.compressor {
+        strip_local_block(&mut compressor.block);
+    }
+    if let Some(chorus) = &mut buses.chorus {
+        strip_local_block(&mut chorus.block);
+    }
+    if let Some(master) = &mut buses.master {
+        strip_local_chain(master);
+    }
+}
+
+fn strip_local_chain(chain: &mut crate::chain_settings::ChainSetting) {
+    for block in &mut chain.blocks {
+        strip_local_block(block);
+    }
+}
+
+fn strip_local_block(block: &mut crate::chain_settings::BlockSetting) {
+    block.file = None;
+    if block.plugin.take().is_some() || block.choice == crate::chain_settings::BlockChoice::Plugin {
+        *block = crate::chain_settings::BlockSetting::default();
+    }
 }
 
 /// Drops the state's entries for tracks that are not in the reduced song and points the
@@ -264,6 +330,89 @@ mod tests {
         assert!(state.buses.is_default());
         // The view is layout, not sound: it stays.
         assert_eq!(state.views.len(), 1);
+    }
+
+    #[test]
+    fn a_link_never_carries_plugins_files_or_midi_ports() {
+        use crate::app::song_state::{DrumPartSound, SoundEngine};
+        use crate::chain_settings::{BlockChoice, BlockSetting, ChainSetting, PluginBlock};
+        use crate::playback::MidiOutRoute;
+
+        let song = song(2, 1);
+        let mut state = state_of(&song);
+        let plugin = || PluginBlock {
+            library: "/home/someone/.clap/Secret.clap".into(),
+            id: "com.example.secret".to_owned(),
+            state: "c2VjcmV0".repeat(64),
+            ..PluginBlock::default()
+        };
+        let mut chain = ChainSetting::default();
+        chain.blocks[0] = BlockSetting {
+            choice: BlockChoice::Cabinet,
+            file: Some("/home/someone/IRs/cab.wav".into()),
+            ..BlockSetting::default()
+        };
+        chain.blocks[1] = BlockSetting {
+            choice: BlockChoice::Plugin,
+            plugin: Some(Box::new(plugin())),
+            ..BlockSetting::default()
+        };
+        let first = state.tracks.first_mut().expect("a track");
+        first.sound.engine = Some(SoundEngine::Plugin);
+        first.sound.instrument = Some(Box::new(plugin()));
+        first.sound.transpose = -2;
+        first.sound.drum_parts = vec![DrumPartSound {
+            part: "kick".to_owned(),
+            chain: chain.clone(),
+            level: 127,
+            pan: 64,
+            muted: false,
+            room: 0,
+            soloed: false,
+        }];
+        let second = state.tracks.get_mut(1).expect("a track");
+        second.sound.engine = Some(SoundEngine::MidiOut);
+        second.sound.midi_out = Some(MidiOutRoute {
+            port: Some("Someone's synth".to_owned()),
+            channel: Some(3),
+        });
+        state.buses.master = Some(chain);
+
+        for sound in [true, false] {
+            let options = ShareOptions {
+                tracks: vec![true, true],
+                video: false,
+                sound,
+            };
+            let (reduced, state) =
+                reduce(song.clone(), Some(state.clone()), &options).expect("reduced");
+            let text =
+                crate::app::song_state::encode(reduced.notes().map(str::to_owned), state.as_ref())
+                    .join("\n");
+            for secret in [
+                "someone",
+                "Someone",
+                "Secret",
+                "c2VjcmV0",
+                ".wav",
+                "\"plugin\"",
+            ] {
+                assert!(!text.contains(secret), "sound {sound}: {secret} in {text}");
+            }
+            let state = state.expect("a state");
+            let first = state.tracks.first().expect("the first track");
+            // The pitch the recipient hears stays, sound settings or not.
+            assert_eq!(first.sound.transpose, -2);
+            if sound {
+                // The built-in parts stay: the Cab block plays its built-in response.
+                assert_eq!(first.sound.engine, Some(SoundEngine::SoundFont));
+                let kick = first.sound.drum_parts.first().expect("the kick");
+                assert_eq!(kick.chain.blocks[0].choice, BlockChoice::Cabinet);
+                assert_eq!(kick.chain.blocks[1].choice, BlockChoice::Empty);
+                let second = state.tracks.get(1).expect("the second track");
+                assert_eq!(second.sound.engine, Some(SoundEngine::SoundFont));
+            }
+        }
     }
 
     #[test]

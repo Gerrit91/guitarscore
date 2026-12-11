@@ -65,12 +65,17 @@ tracks, our own state), not about the wire format. The payload format is unchang
 
 ## What is deliberately not done (decisions for the maintainer)
 
-- **The song can change while the window is open** (typing in the score, undo). The link is
-  rebuilt on option changes and when a build reports, not on document edits. A "the song
-  changed, make it again?" note or a revision check is the next step.
-- **Default sound settings on** keeps today's link contents, including plugin state (huge
-  and machine-specific). The 2026-12-11 measurement says a plugin blob makes a link of a
-  megabyte; consider defaulting this off, or always stripping plugin state and IR paths.
+- *Done 2026-12-11 (review):* an edit to the song while the window is open (typing, undo,
+  a track added) builds the link again (the editor's revision); when the track list itself
+  changed, the checkboxes are read again and every track is chosen, with a note, instead
+  of pointing at other tracks.
+- *Decided 2026-12-11 (maintainer):* a link never carries plugin instruments, Plugin
+  blocks, impulse-response file paths or MIDI port names, sound settings on or off
+  (`share_song::strip_local_sound`): they are paths and data of this computer, would show
+  the sender's folders, and no recipient can load them. A Cab or Room block then plays its
+  built-in response; a plugin- or MIDI-device-played track plays the General MIDI sound.
+  With the sound settings off, the per-track transposition still travels (it is pitch, not
+  tone). The sound checkbox stays on by default.
 - **GP's own per-track sound data** (`RSE`, `Sounds`, `InstrumentSet`, `MidiConnection`,
   `PlaybackState`, `AudioEngineState`) still travels. Trimming it measured 13–19 % smaller
   links on guitar songs and 46 % on a GP file with a drum kit. It is a writer/share

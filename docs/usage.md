@@ -258,7 +258,9 @@ TuxGuitar file directly (a `.gp`-family file still goes through File › Open).
 
 File › Export › Share Link… asks what the link carries: which tracks (with quick choices
 for all, no drums, or only the track shown), the linked YouTube video and its sync points,
-and GuitarScore's own sound settings (tones, effects, mixer). The window then shows the
+and GuitarScore's own sound settings (tones, effects, mixer; plugins, impulse-response
+files and MIDI ports never travel, as they belong to this computer). The window then
+shows the
 link, its length and a mark per messenger (Instagram, SMS, Discord, Slack, Telegram, email,
 WhatsApp) saying whether the link fits in one message there. The song, the video and the
 sync points travel; a recording never does. In the browser the link is the page's own

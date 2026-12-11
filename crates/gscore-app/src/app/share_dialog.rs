@@ -48,6 +48,11 @@ pub(super) struct ShareMake {
     pub(super) build: ShareBuild,
     /// Which build the result belongs to: an older build's result is ignored.
     pub(super) generation: u64,
+    /// The song's revision the link was last built from: an edit to the song (typing,
+    /// undo, a track added) builds the link again.
+    pub(super) revision: u64,
+    /// The track list was read again because the song's tracks changed.
+    pub(super) tracks_changed: bool,
     /// The options changed while a build ran: build again when it reports.
     pub(super) dirty: bool,
     /// Copy was pressed for the link shown.
@@ -138,14 +143,28 @@ impl GuitarScoreApp {
         let mut open = false;
         let mut changed = false;
         // The track shown in the score, which "Shown track" asks for (it may have moved
-        // since the window opened).
-        let shown = match &dialog {
-            ShareDialog::Make(make) => self
+        // since the window opened), and whether the song changed since the link was built.
+        let mut shown = None;
+        if let ShareDialog::Make(make) = &mut dialog
+            && let Some(tab) = self
                 .tab_index(make.tab)
                 .and_then(|index| self.tabs.get(index))
-                .map(|tab| tab.track),
-            ShareDialog::Open { .. } => None,
-        };
+        {
+            shown = Some(tab.track);
+            let revision = tab.document.editor().revision();
+            if revision != make.revision {
+                make.revision = revision;
+                let tracks = super::share_song::tracks_of(tab.document.song());
+                if tracks != make.tracks {
+                    // The checkboxes would name other tracks now: choose every track
+                    // again rather than guess which is which.
+                    make.options.tracks = vec![true; tracks.len()];
+                    make.tracks = tracks;
+                    make.tracks_changed = true;
+                }
+                changed = true;
+            }
+        }
         let mut pos = Some(style::centered_window_pos(ctx, vec2(520.0, 380.0)));
         egui::Window::new(title)
             .title_bar(false)
@@ -166,7 +185,7 @@ impl GuitarScoreApp {
                                 if let Some(shown) = shown {
                                     make.shown = shown.min(make.tracks.len().saturating_sub(1));
                                 }
-                                changed = make_body(ui, make, &mut close);
+                                changed |= make_body(ui, make, &mut close);
                             }
                             ShareDialog::Open {
                                 text,
@@ -251,6 +270,13 @@ fn make_body(ui: &mut egui::Ui, make: &mut ShareMake, close: &mut bool) -> bool 
     let total = make.tracks.len();
     let included = make.options.track_count();
     ui.label(RichText::new(format!("Tracks ({included} of {total})")).strong());
+    if make.tracks_changed {
+        ui.label(
+            RichText::new("The song's tracks changed: every track is chosen again.")
+                .weak()
+                .small(),
+        );
+    }
     let quick = ui.horizontal(|ui| {
         let mut changed = false;
         if ui
@@ -324,8 +350,9 @@ fn make_body(ui: &mut egui::Ui, make: &mut ShareMake, close: &mut bool) -> bool 
             "Include the sound settings (tones, effects, mixer)",
         )
         .on_hover_text(
-            "GuitarScore's own settings travel with the song. Plugin settings can be large, \
-             and a recipient without the plugin plays the built-in sound.",
+            "GuitarScore's own tones, effects and mixer travel with the song. Plugins, \
+             impulse-response files and MIDI ports never do: they belong to this computer, \
+             and the recipient hears the built-in sound in their place.",
         )
         .changed()
     {

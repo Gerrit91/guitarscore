@@ -319,6 +319,8 @@ impl GuitarScoreApp {
                 has_video,
                 build: super::share_dialog::ShareBuild::Making,
                 generation: 0,
+                revision: tab.document.editor().revision(),
+                tracks_changed: false,
                 dirty: false,
                 copied: false,
             },
@@ -351,6 +353,7 @@ impl GuitarScoreApp {
             self.share_link_problem(generation, "The song was closed.".to_owned());
             return;
         };
+        let revision = tab.document.editor().revision();
         let song = match self.song_to_share(tab, &options) {
             Ok(song) => song,
             Err(error) => {
@@ -358,6 +361,9 @@ impl GuitarScoreApp {
                 return;
             }
         };
+        if let Some(super::share_dialog::ShareDialog::Make(make)) = &mut self.share_dialog {
+            make.revision = revision;
+        }
         if let Err(error) = self.tasks.share(song, generation, ctx) {
             self.share_link_problem(generation, error);
         }
@@ -1918,6 +1924,74 @@ mod tests {
         assert_eq!(media.videos, state.videos);
         assert_eq!(media.points, state.points);
         assert_eq!(read.embedded_sync_points().count(), 2);
+    }
+
+    /// Lets the Share Link window's background build report.
+    fn share_link_of(app: &mut GuitarScoreApp, ctx: &egui::Context) -> Option<String> {
+        use super::super::share_dialog::{ShareBuild, ShareDialog};
+        while app.tasks.busy() {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            app.handle_events(ctx);
+        }
+        match &app.share_dialog {
+            Some(ShareDialog::Make(make)) => match &make.build {
+                ShareBuild::Ready { url, .. } => Some(url.clone()),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn the_share_window_builds_again_for_new_options_and_a_changed_song() {
+        use super::super::share_dialog::ShareDialog;
+
+        let ctx = egui::Context::default();
+        let mut app = app_with_song("song.gp", 4);
+        app.apply_command(
+            gscore_edit::Command::InsertTrack {
+                at: gscore_model::TrackIndex::new(1),
+            },
+            false,
+        );
+        // A note on the first track, so the links of each track differ.
+        app.tabs[0]
+            .document
+            .editor_mut()
+            .perform(gscore_edit::Action::Digit(5), 0)
+            .expect("a note");
+        app.share_link_active(&ctx);
+        let both = share_link_of(&mut app, &ctx).expect("a link of both tracks");
+
+        let Some(ShareDialog::Make(make)) = &mut app.share_dialog else {
+            panic!("the make window");
+        };
+        assert_eq!(make.tracks.len(), 2);
+        make.options.tracks = vec![true, false];
+        app.share_options_changed(&ctx);
+        let one = share_link_of(&mut app, &ctx).expect("a link of one track");
+        assert!(one.len() < both.len(), "{} < {}", one.len(), both.len());
+
+        // A track deleted while the window is open: the checkboxes are read again rather
+        // than pointing at the wrong tracks, and the link is built again.
+        app.apply_command(
+            gscore_edit::Command::DeleteTrack {
+                track: gscore_model::TrackIndex::new(0),
+            },
+            false,
+        );
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            app.show_share_dialog(ui.ctx());
+        });
+        output.textures_delta.clear();
+        let Some(ShareDialog::Make(make)) = &app.share_dialog else {
+            panic!("the make window stays");
+        };
+        assert!(make.tracks_changed);
+        assert_eq!(make.options.tracks, vec![true]);
+        // Only the second track (empty, unticked before) is left, and the link is its.
+        let after = share_link_of(&mut app, &ctx).expect("a link of the remaining track");
+        assert_ne!(after, one);
     }
 
     /// A tab with `measures` empty 4/4 bars on a six-string guitar, opened from `path`.
