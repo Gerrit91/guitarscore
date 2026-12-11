@@ -307,6 +307,30 @@ fn copying_a_measure_takes_every_staff_and_pastes_them_together() {
 }
 
 #[test]
+fn a_piano_bar_pasted_onto_a_one_staff_track_is_refused_not_halved() {
+    let mut song = testing::song_with_two_staves().unwrap();
+    let _ = song.insert_measure(MeasureIndex::new(1)).unwrap();
+    let mut e = TabEditor::new(song, TrackIndex::new(0));
+    // Bar 1 of the piano, both staves with a note.
+    e.set_selection(Some(Selection::Measures {
+        anchor: MeasureIndex::new(0),
+        focus: MeasureIndex::new(0),
+        track: Some(TrackIndex::new(0)),
+    }));
+    plain(&mut e, ActionId::Copy);
+    // Onto the guitar's bar 2: its one staff cannot take the bass staff's music.
+    e.set_selection(Some(Selection::Measures {
+        anchor: MeasureIndex::new(1),
+        focus: MeasureIndex::new(1),
+        track: Some(TrackIndex::new(1)),
+    }));
+    let before = e.song().clone();
+    let error = e.perform(Action::Plain(ActionId::Paste), 0).unwrap_err();
+    assert!(error.to_string().contains("staff 2"), "{error}");
+    assert!(gscore_model::differences(&before, e.song()).is_empty());
+}
+
+#[test]
 fn cutting_a_measure_clears_every_staff() {
     let mut song = testing::song_with_two_staves().unwrap();
     let _ = song.insert_measure(MeasureIndex::new(1)).unwrap();
