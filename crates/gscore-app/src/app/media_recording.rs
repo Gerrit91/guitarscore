@@ -288,7 +288,6 @@ impl GuitarScoreApp {
         // by the song's file and the asset's name (its bytes are read from the song). A
         // linked file is never copied into the song: one that is not there (the song on
         // another computer) is reported, and the strip offers to find it.
-        let song = self.tabs.get(self.active).map(|tab| tab.document.song());
         let folder = self
             .tabs
             .get(self.active)
@@ -313,14 +312,6 @@ impl GuitarScoreApp {
         } else {
             local_wanted(media.as_ref(), folder.as_deref())
         };
-        let embedded = song.filter(|_| from_song).and_then(|song| {
-            let audio = song.embedded_audio()?;
-            let extension = audio
-                .asset_path
-                .and_then(|path| path.rsplit_once('.'))
-                .map(|(_, extension)| extension.to_owned());
-            Some((audio.bytes.to_vec(), extension))
-        });
         let gain = state.as_ref().map_or(1.0, |state| state.recording.volume);
         self.playback.set_media_gain(gain);
         // What is heard, with the media rows' levels already applied. A source that cannot
@@ -368,6 +359,20 @@ impl GuitarScoreApp {
                 ));
                 return;
             }
+            // The song's own recording is copied for the decode only now, when the source
+            // changed: before the check above, every edit copied it (tens of MB a key).
+            let embedded = self
+                .tabs
+                .get(self.active)
+                .filter(|_| from_song)
+                .and_then(|tab| {
+                    let audio = tab.document.song().embedded_audio()?;
+                    let extension = audio
+                        .asset_path
+                        .and_then(|path| path.rsplit_once('.'))
+                        .map(|(_, extension)| extension.to_owned());
+                    Some((audio.bytes.to_vec(), extension))
+                });
             let cancel = Arc::new(AtomicBool::new(false));
             self.recording.decoding = Some(Arc::clone(&cancel));
             let started = match embedded {
