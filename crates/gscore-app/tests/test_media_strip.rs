@@ -693,14 +693,14 @@ fn a_hand_markers_flag_drags_like_its_line() {
 #[test]
 fn a_marker_held_at_the_edge_scrolls_the_zoomed_waveform() {
     let (mut harness, dir) = linked(false);
-    // Zoomed in about five seconds to the view: bar 5 (8.5 s) is out of sight.
+    // Zoomed in about five seconds to the view: bar 5 (8.5 s) is out of sight. The zoom
+    // goes around the playhead on bar 1, which stays where it was on screen.
     for _ in 0..3 {
         harness.get_by_label("Zoom the waveform in").click();
         harness.run_steps(2);
     }
     let y = wave_y(&harness);
-    let scale = FIT * 1.6_f32.powi(3);
-    let from = egui::pos2(x_at(0.5, scale), y);
+    let from = egui::pos2(x_at(0.5, FIT), y);
     let edge = egui::pos2(1085.0, y);
     harness.event(egui::Event::PointerMoved(from));
     harness.step();
@@ -732,6 +732,40 @@ fn a_marker_held_at_the_edge_scrolls_the_zoomed_waveform() {
     harness.run_steps(4);
     let micros = point_micros(&harness, 0);
     assert!(micros > 7_000_000, "bar 1 at {micros} µs");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn zooming_in_goes_to_the_playhead() {
+    let (mut harness, dir) = linked(false);
+    // The cursor on bar 5, pinned at 8.5 s of the take: the playhead is there.
+    {
+        let tab = harness.state_mut().document_mut().unwrap();
+        let mut cursor = tab.editor().cursor();
+        cursor.measure = MeasureIndex::new(4);
+        cursor.beat = BeatIndex::new(0);
+        tab.editor_mut().set_cursor(cursor);
+    }
+    harness.run_steps(2);
+    let fitted = x_at(8.5, FIT);
+    let scale = FIT * 1.6_f32.powi(3);
+    for _ in 0..3 {
+        harness.get_by_label("Zoom the waveform in").click();
+        // The very next frame shows the zoom around the playhead: no scrolling after it.
+        harness.step();
+        harness.step();
+    }
+    harness.run();
+    // Bar 5's marker stayed where it was on screen (at the fitting zoom it was far past
+    // the right edge of the zoomed view's start): dragging it from there moves it.
+    let y = wave_y(&harness);
+    drag(
+        &mut harness,
+        egui::pos2(fitted + 1.0, y),
+        egui::pos2(fitted + 0.5 * scale, y),
+    );
+    let micros = point_micros(&harness, 4);
+    assert!((micros - 9_000_000).abs() < 60_000, "bar 5 at {micros} µs");
     let _ = std::fs::remove_dir_all(dir);
 }
 
