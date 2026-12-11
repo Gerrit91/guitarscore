@@ -987,7 +987,20 @@ pub(crate) const SET_CHORD_DIAGRAM: CommandInfo = CommandInfo {
             name: "frets",
             required: true,
             default: None,
-            help: "A fret or x per string, lowest string first, separated by commas",
+            help: "A fret or x per string, lowest string first, separated by commas; \
+                   string:fret pairs (string 0 the lowest) for a diagram with gaps",
+        },
+        ParamInfo {
+            name: "strings",
+            required: false,
+            default: Some("6"),
+            help: "How many strings the diagram shows",
+        },
+        ParamInfo {
+            name: "shown_frets",
+            required: false,
+            default: Some("5"),
+            help: "How many frets the diagram shows",
         },
     ],
 };

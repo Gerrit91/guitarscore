@@ -443,7 +443,17 @@ fn build(info: &'static CommandInfo, args: &mut Args) -> Result<Command, ParseEr
             let mut diagram = gscore_model::ChordDiagram::new(name);
             diagram.base_fret = base;
             let mut frets = Vec::new();
-            for (string, value) in frets_text.split(',').enumerate() {
+            for (index, value) in frets_text.split(',').enumerate() {
+                // A fret alone belongs to the next string; "string:fret" names its string.
+                let (string, value) = match value.split_once(':') {
+                    Some((string, fret)) => {
+                        let string = string.trim().parse::<u8>().map_err(|_| {
+                            bad(args.command, "frets", value, "string:fret, such as 0:3")
+                        })?;
+                        (string, fret)
+                    }
+                    None => (u8::try_from(index).unwrap_or(u8::MAX), value),
+                };
                 let value = value.trim();
                 let fret: i8 = if value.eq_ignore_ascii_case("x") {
                     -1
@@ -452,9 +462,17 @@ fn build(info: &'static CommandInfo, args: &mut Args) -> Result<Command, ParseEr
                         bad(args.command, "frets", value, "a fret from 0 to 24, or x")
                     })?
                 };
-                frets.push((u8::try_from(string).unwrap_or(0), fret));
+                frets.push((string, fret));
             }
             diagram.frets = frets;
+            let count = |args: &mut Args, name: &'static str, default: u8| match args.take(name) {
+                None => Ok(default),
+                Some(text) => text
+                    .parse::<u8>()
+                    .map_err(|_| bad(args.command, name, &text, "a count from 1 up")),
+            };
+            diagram.string_count = count(args, "strings", diagram.string_count)?;
+            diagram.fret_count = count(args, "shown_frets", diagram.fret_count)?;
             Ok(Command::SetChordDiagram {
                 at,
                 diagram: Some(diagram),

@@ -746,6 +746,28 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
                 frets: vec![(0, -1), (1, 3), (2, 2), (3, 0), (4, 1), (5, 0)],
             }),
         },
+        // A seven-string diagram showing six frets, and one with frets on some strings only
+        // (the journal must replay both exactly).
+        Command::SetChordDiagram {
+            at: at(0, 2, 0, 3),
+            diagram: Some(gscore_model::ChordDiagram {
+                name: "B5".to_owned(),
+                string_count: 7,
+                fret_count: 6,
+                base_fret: 2,
+                frets: vec![(0, 2), (1, 4), (2, 4), (3, -1), (4, -1), (5, -1), (6, -1)],
+            }),
+        },
+        Command::SetChordDiagram {
+            at: at(0, 2, 0, 3),
+            diagram: Some(gscore_model::ChordDiagram {
+                name: "E5".to_owned(),
+                string_count: 6,
+                fret_count: 5,
+                base_fret: 0,
+                frets: vec![(0, 0), (1, 2), (5, 0)],
+            }),
+        },
         Command::SetDeadNote {
             at: at(0, 2, 0, 3),
             string,

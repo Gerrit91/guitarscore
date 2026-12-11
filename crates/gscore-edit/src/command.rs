@@ -813,18 +813,41 @@ impl Command {
                 crate::parse::encode_text(text)
             ),
             Command::SetChordDiagram { at: p, diagram } => match diagram {
-                Some(diagram) => format!(
-                    "{id} {} name={} base={} frets={}",
-                    at(p),
-                    crate::parse::encode_text(&diagram.name),
-                    diagram.base_fret,
-                    diagram
+                Some(diagram) => {
+                    // One fret per string in order is written as a plain list; any other
+                    // shape names each fret's string, so replaying gives the same diagram.
+                    let in_order = diagram
                         .frets
                         .iter()
-                        .map(|(_, fret)| fret.to_string())
-                        .collect::<Vec<_>>()
-                        .join(",")
-                ),
+                        .enumerate()
+                        .all(|(index, (string, _))| usize::from(*string) == index);
+                    let frets: Vec<String> = diagram
+                        .frets
+                        .iter()
+                        .map(|(string, fret)| {
+                            if in_order {
+                                fret.to_string()
+                            } else {
+                                format!("{string}:{fret}")
+                            }
+                        })
+                        .collect();
+                    let default = ChordDiagram::new("");
+                    let mut line = format!(
+                        "{id} {} name={} base={} frets={}",
+                        at(p),
+                        crate::parse::encode_text(&diagram.name),
+                        diagram.base_fret,
+                        frets.join(",")
+                    );
+                    if diagram.string_count != default.string_count {
+                        line.push_str(&format!(" strings={}", diagram.string_count));
+                    }
+                    if diagram.fret_count != default.fret_count {
+                        line.push_str(&format!(" shown_frets={}", diagram.fret_count));
+                    }
+                    line
+                }
                 None => format!("{id} {}", at(p)),
             },
             Command::SetDeadNote {
