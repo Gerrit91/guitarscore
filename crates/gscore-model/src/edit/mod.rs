@@ -431,6 +431,8 @@ enum ChangeKind {
     TrackMix {
         at: TrackIndex,
         previous_channel: usize,
+        /// The track's MIDI port before (it follows the channel it is put on).
+        previous_port: u8,
         previous: GpMidiChannel,
         added: Option<usize>,
         /// How many channels the song had before; undo trims any channel (and padding)
@@ -1326,11 +1328,14 @@ impl Song {
             ChangeKind::TrackMix {
                 at,
                 previous_channel,
+                previous_port,
                 previous,
                 added,
                 previous_channel_count,
             } => self.edit_track_settings(|inner| {
-                track_mut(inner, *at)?.channel_index = *previous_channel;
+                let track = track_mut(inner, *at)?;
+                track.channel_index = *previous_channel;
+                track.port = *previous_port;
                 match added {
                     Some(added) if added.saturating_add(1) == inner.channels.len() => {
                         // The appended channel (and any padding) is the tail: trim it.
