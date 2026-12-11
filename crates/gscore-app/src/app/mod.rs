@@ -61,6 +61,7 @@ mod new_track;
 mod note_tools;
 mod page;
 mod page_menu;
+mod palm_mutes;
 mod paste;
 mod plugin_list;
 mod plugin_view;
@@ -259,6 +260,8 @@ pub struct GuitarScoreApp {
     note_tools: note_tools::NoteTools,
     /// The transpose window, while it is open.
     transpose: Option<transpose::TransposeWindow>,
+    /// Tools › Palm mutes…, while it is open.
+    palm_mutes: Option<palm_mutes::PalmMuteWindow>,
     /// A drum kit's room window, while it is open.
     kit_room: Option<kit_room::KitRoomWindow>,
     /// The Sound chain window, while it is open.
@@ -540,6 +543,7 @@ impl GuitarScoreApp {
             tuner: None,
             note_tools: note_tools::NoteTools::from_settings(&settings.note_tools),
             transpose: None,
+            palm_mutes: None,
             kit_room: None,
             sound_chain: None,
             plugin_list: false,
@@ -1665,6 +1669,7 @@ impl GuitarScoreApp {
         self.show_tuner(&ctx);
         self.show_note_tools(&ctx);
         self.show_transpose(&ctx);
+        self.show_palm_mutes(&ctx);
         self.show_kit_room(&ctx);
         self.show_shape_editors(&ctx);
         self.show_staff_dialogs(&ctx);

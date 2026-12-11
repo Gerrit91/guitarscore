@@ -988,6 +988,60 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
     ] {
         commands.push(Command::SetSongMedia { state });
     }
+    // Palm mutes over bars of every track or one, and over a run of beats (backwards
+    // too), with and without a string and fret filter.
+    let spot = |measure: usize, beat: usize| BeatSpot {
+        measure: MeasureIndex::new(measure),
+        beat: BeatIndex::new(beat),
+    };
+    for (range, filter) in [
+        (
+            Selection::Measures {
+                anchor: MeasureIndex::new(0),
+                focus: MeasureIndex::new(7),
+                track: None,
+            },
+            NoteFilter::default(),
+        ),
+        (
+            Selection::Measures {
+                anchor: MeasureIndex::new(9),
+                focus: MeasureIndex::new(4),
+                track: Some(track),
+            },
+            NoteFilter::new(
+                [StringNumber::new(6).unwrap(), StringNumber::new(5).unwrap()],
+                0,
+                3,
+            ),
+        ),
+        (
+            Selection::Beats {
+                track,
+                staff: gscore_model::StaffIndex::new(1),
+                voice: VoiceIndex::new(1),
+                anchor: spot(3, 2),
+                focus: spot(2, 0),
+            },
+            NoteFilter::new([], 5, 5),
+        ),
+        (
+            Selection::Measures {
+                anchor: MeasureIndex::new(0),
+                focus: MeasureIndex::new(3),
+                track: Some(track),
+            },
+            NoteFilter::new([StringNumber::new(6).unwrap()], 0, 0).single_notes(true),
+        ),
+    ] {
+        for on in [true, false] {
+            commands.push(Command::SetPalmMutes {
+                range,
+                filter: filter.clone(),
+                on,
+            });
+        }
+    }
     // Transposing: the song, a track, the notes (whole song and one track) and the switch.
     for semitones in [-12, -5, -1, 1, 7, 12] {
         commands.push(Command::TransposeSong { semitones });

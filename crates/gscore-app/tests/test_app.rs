@@ -4365,6 +4365,82 @@ fn the_transpose_window_moves_the_notes_when_the_fingerings_change() {
     );
 }
 
+/// Every note of track 1 as (string, palm muted).
+fn palm_mutes_of_track_one(harness: &Harness<'static, GuitarScoreApp>) -> Vec<(u8, bool)> {
+    let song = harness.state().document().unwrap().song();
+    let track = song.track(gscore_model::TrackIndex::new(0)).unwrap();
+    let mut notes = Vec::new();
+    for index in 0..song.measure_count() {
+        let measure = track
+            .measure(gscore_model::MeasureIndex::new(index))
+            .unwrap();
+        for voice in measure.voices() {
+            for beat in voice.beats() {
+                for note in beat.notes() {
+                    notes.push((note.string().unwrap().get(), note.is_palm_muted()));
+                }
+            }
+        }
+    }
+    notes
+}
+
+#[test]
+fn the_palm_mute_window_mutes_the_strings_ticked_in_one_undo_step() {
+    let mut harness = wide_app_with(Some(testdata("basic/note_lengths.gp")));
+    let before = palm_mutes_of_track_one(&harness);
+    assert!(before.iter().all(|(_, muted)| !muted));
+    // The lowest string that has notes.
+    let lowest = before.iter().map(|(string, _)| *string).max().unwrap();
+    harness.get_by_label("Tools").click();
+    harness.run();
+    harness.get_by_label("Palm mutes…").click();
+    harness.run();
+    // Nothing selected: the whole track, the lowest string alone, the open strings.
+    harness.get_by_label("Every fret").click();
+    harness.run();
+    harness.get_by_label_contains("get a palm mute");
+    // The notes it would change are marked in the score and on the fretboard.
+    harness.snapshot("palm_mute_window");
+    harness.get_by_label("Apply the palm mutes").click();
+    harness.run();
+    // The window closed; the notes on that string are muted, no others.
+    assert!(harness.query_by_label("Apply the palm mutes").is_none());
+    let after = palm_mutes_of_track_one(&harness);
+    assert!(after.iter().any(|(_, muted)| *muted));
+    for (string, muted) in &after {
+        assert_eq!(*muted, *string == lowest, "string {string}");
+    }
+    // One undo takes them all off again.
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    harness.run();
+    assert_eq!(palm_mutes_of_track_one(&harness), before);
+    // With no string ticked, no note matches; the button stays, only disabled.
+    harness.get_by_label("Tools").click();
+    harness.run();
+    harness.get_by_label("Palm mutes…").click();
+    harness.run();
+    harness.get_by_label("None").click();
+    harness.run();
+    assert!(
+        harness
+            .query_all_by_value("No notes match.")
+            .next()
+            .is_some()
+    );
+    assert!(harness.query_by_label("Apply the palm mutes").is_some());
+    harness
+        .get_by_label_contains(&format!("String {lowest} ("))
+        .click();
+    harness.run();
+    assert!(
+        harness
+            .query_all_by_value("No notes match.")
+            .next()
+            .is_none()
+    );
+}
+
 #[test]
 fn the_transpose_window_changes_the_tunings_by_default() {
     let mut harness = wide_app_with(Some(testdata("basic/note_lengths.gp")));

@@ -23,10 +23,12 @@ use crate::info::{
     TRANSPOSE_TUNINGS, UNDO,
 };
 use crate::info::{
-    SET_BARS_PER_SYSTEM, SET_BEAT_SPACING, SET_MEASURE_SCALE, SET_PAGE_SETUP, SET_SCORE_LINE_BREAK,
-    SET_SCORE_VIEW, SET_SYSTEM_BREAK, SET_TRACK_SHORT_NAME, SET_TRACK_VISIBLE,
-    SET_TRANSPOSE_ACTIVE, SET_TRANSPOSITION,
+    SET_BARS_PER_SYSTEM, SET_BEAT_SPACING, SET_MEASURE_SCALE, SET_PAGE_SETUP, SET_PALM_MUTES,
+    SET_SCORE_LINE_BREAK, SET_SCORE_VIEW, SET_SYSTEM_BREAK, SET_TRACK_SHORT_NAME,
+    SET_TRACK_VISIBLE, SET_TRANSPOSE_ACTIVE, SET_TRANSPOSITION,
 };
+use crate::palm_mutes::NoteFilter;
+use crate::selection::Selection;
 
 /// One edit, with every parameter already checked for syntax and range.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -559,6 +561,16 @@ pub enum Command {
         /// The effect and its new state.
         effect: NoteEffect,
     },
+    /// Palm mutes on or off for every note of a range that is on the chosen strings and
+    /// within the fret range (Tools › Palm mutes), as one edit.
+    SetPalmMutes {
+        /// The notes' range: a beat selection, or bars of one track or of every track.
+        range: Selection,
+        /// Which notes of it.
+        filter: NoteFilter,
+        /// On or off.
+        on: bool,
+    },
     /// Set or clear one effect of a whole beat.
     SetBeatEffect {
         /// The beat.
@@ -930,6 +942,12 @@ impl Command {
                 one(measure.get()),
                 mark.map_or("none", SimileMark::id)
             ),
+            Command::SetPalmMutes { range, filter, on } => {
+                format!(
+                    "{id} {} on={on}",
+                    crate::palm_mutes::range_text(*range, filter)
+                )
+            }
             Command::SetNoteEffect {
                 at: p,
                 string,
@@ -1062,6 +1080,7 @@ impl Command {
             Command::SetFreeTime { .. } => &SET_FREE_TIME,
             Command::SetSimileMark { .. } => &SET_SIMILE_MARK,
             Command::SetNoteEffect { .. } => &SET_NOTE_EFFECT,
+            Command::SetPalmMutes { .. } => &SET_PALM_MUTES,
             Command::SetBeatEffect { .. } => &SET_BEAT_EFFECT,
             Command::Batch { .. } => &BATCH,
             Command::Undo => &UNDO,
@@ -1220,6 +1239,7 @@ impl Command {
             | Command::SetTimeSignature { .. }
             | Command::SetTimeSignatureHere { .. }
             | Command::SetNoteEffect { .. }
+            | Command::SetPalmMutes { .. }
             | Command::SetBeatEffect { .. }
             | Command::SetDeadNote { .. }
             | Command::SetBeatTie { .. }
@@ -1624,6 +1644,9 @@ impl Command {
                         beat.notes().any(|note| note.string().ok() == Some(*string))
                     })
             }
+            Command::SetPalmMutes { range, filter, on } => {
+                crate::palm_mutes::changed_count(song, *range, filter, *on) > 0
+            }
             Command::SetBeatEffect { at, effect } => {
                 effect.validate().is_ok() && song.beat(*at).is_some()
             }
@@ -1830,6 +1853,9 @@ impl Command {
             } => song.set_simile_mark(*track, *measure, *mark),
             Command::SetNoteEffect { at, string, effect } => {
                 song.set_note_effect(*at, *string, effect.clone())
+            }
+            Command::SetPalmMutes { range, filter, on } => {
+                crate::palm_mutes::set_palm_mutes(song, *range, filter, *on)
             }
             Command::SetBeatEffect { at, effect } => song.set_beat_effect(*at, effect.clone()),
             Command::Batch { commands } => {

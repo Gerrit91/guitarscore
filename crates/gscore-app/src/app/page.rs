@@ -191,6 +191,12 @@ impl GuitarScoreApp {
             }
         };
         let music = self.view.music_font;
+        // The notes Tools › Palm mutes would change, marked while its window is open.
+        let palm_marks: Vec<(gscore_model::BeatPosition, gscore_model::StringNumber)> = self
+            .palm_mutes
+            .as_ref()
+            .map(|window| window.marks().to_vec())
+            .unwrap_or_default();
         // The practice view fits the score to a phone's screen: less paper around it, and
         // fret numbers a little bigger and bold.
         let practice = self.practice.shown;
@@ -531,6 +537,33 @@ impl GuitarScoreApp {
                         Vec2::new(r.width, r.height) * scale,
                     )
                 };
+                // The notes the palm-mute window would change: a ring around each.
+                for (at, string) in &palm_marks {
+                    let places = layout.staff_places(at.track, at.staff).or_else(|| {
+                        // One track shown: the layout's own places are the shown track's.
+                        (layout.tracks.is_empty()
+                            && at.track.get() == tab.track
+                            && at.staff == layout.places.staff)
+                            .then_some(&layout.places)
+                    });
+                    let Some(rect) = places
+                        .and_then(|places| {
+                            places.cursor_rect(at.measure, at.voice, at.beat, string.get())
+                        })
+                        .map(to_screen)
+                    else {
+                        continue;
+                    };
+                    let ink = canvas::color(theme.selection);
+                    let rect = rect.expand(1.5);
+                    painter.rect_filled(rect, 3.0, ink.gamma_multiply(SELECTION_ALPHA));
+                    painter.rect_stroke(
+                        rect,
+                        3.0,
+                        egui::Stroke::new(1.5, ink),
+                        egui::StrokeKind::Outside,
+                    );
+                }
                 // The header's song texts (the title, the artist, the credits) can be clicked
                 // to change them by typing right there.
                 for text in layout.header_texts.iter().filter(|_| !practice) {

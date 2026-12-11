@@ -1196,6 +1196,107 @@ pub(crate) const SET_NOTE_EFFECT: CommandInfo = CommandInfo {
     params: &[TRACK, MEASURE, VOICE, BEAT, STRING, EFFECT, EFFECT_VALUE],
 };
 
+const RANGE_TRACK: ParamInfo = ParamInfo {
+    name: "track",
+    required: false,
+    default: Some("every track"),
+    help: "Track, 1-based; left out, every track (needed with `from_beat`)",
+};
+
+const RANGE_STAFF: ParamInfo = ParamInfo {
+    name: "staff",
+    required: false,
+    default: Some("1"),
+    help: "Staff of the track for a beat range, 1-based",
+};
+
+const RANGE_VOICE: ParamInfo = ParamInfo {
+    name: "voice",
+    required: false,
+    default: Some("1"),
+    help: "Voice for a beat range, 1-based",
+};
+
+const RANGE_FROM: ParamInfo = ParamInfo {
+    name: "from",
+    required: true,
+    default: None,
+    help: "First measure of the range, 1-based",
+};
+
+const RANGE_TO: ParamInfo = ParamInfo {
+    name: "to",
+    required: true,
+    default: None,
+    help: "Last measure of the range, 1-based",
+};
+
+const FROM_BEAT: ParamInfo = ParamInfo {
+    name: "from_beat",
+    required: false,
+    default: Some("whole measures"),
+    help: "First beat in the first measure, 1-based: makes the range a run of beats of one \
+           voice (whole measures without it)",
+};
+
+const TO_BEAT: ParamInfo = ParamInfo {
+    name: "to_beat",
+    required: false,
+    default: Some("whole measures"),
+    help: "Last beat in the last measure, 1-based (with `from_beat`)",
+};
+
+const FILTER_STRINGS: ParamInfo = ParamInfo {
+    name: "strings",
+    required: false,
+    default: Some("every string"),
+    help: "Strings, 1-based (1 the highest), comma-separated such as 5,6; left out, every \
+           string",
+};
+
+const FRETS: ParamInfo = ParamInfo {
+    name: "frets",
+    required: false,
+    default: Some("0-127"),
+    help: "Lowest and highest fret, both included, such as 0-3",
+};
+
+const CHORDS: ParamInfo = ParamInfo {
+    name: "chords",
+    required: false,
+    default: Some("take"),
+    help: "skip to leave chords out (beats with two or more notes), take to include them",
+};
+
+const PALM_MUTE_ON: ParamInfo = ParamInfo {
+    name: "on",
+    required: true,
+    default: None,
+    help: "true to palm mute the notes, false to take their palm mutes off",
+};
+
+pub(crate) const SET_PALM_MUTES: CommandInfo = CommandInfo {
+    id: "set_palm_mutes",
+    aliases: &["palm_mute"],
+    label: "Set palm mutes",
+    help: "Palm mutes every note of a range that is on the given strings and within the \
+           fret range, or takes their palm mutes off: \"the low E and A strings up to fret \
+           3\" in bars 5 to 12, say. Drum tracks are left alone. One undo step.",
+    params: &[
+        RANGE_TRACK,
+        RANGE_STAFF,
+        RANGE_VOICE,
+        RANGE_FROM,
+        FROM_BEAT,
+        RANGE_TO,
+        TO_BEAT,
+        FILTER_STRINGS,
+        FRETS,
+        CHORDS,
+        PALM_MUTE_ON,
+    ],
+};
+
 pub(crate) const SET_BEAT_EFFECT: CommandInfo = CommandInfo {
     id: "set_beat_effect",
     aliases: &[],
@@ -1303,6 +1404,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     SET_FREE_TIME,
     SET_SIMILE_MARK,
     SET_NOTE_EFFECT,
+    SET_PALM_MUTES,
     SET_BEAT_EFFECT,
     BATCH,
     UNDO,
