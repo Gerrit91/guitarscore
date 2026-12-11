@@ -4484,6 +4484,8 @@ fn the_transpose_window_changes_the_tunings_by_default() {
     harness.run();
     harness.get_by_label("A semitone lower").click();
     harness.run();
+    // The keyboard joins the lowest string's note to the new one; the tunings are shown.
+    harness.snapshot("transpose_window");
     harness.get_by_label("Apply the transposition").click();
     harness.run();
     let (after_tuning, after_note) = (tuning(&harness), first(&harness));
