@@ -393,9 +393,10 @@ the notices say so; a keyboard or synth part keeps its own pitches on a notation
 track).
 - **`dump`:** the tablature as ASCII tab.
 - **`convert`:** saves a file (Guitar Pro 3 to 7+ or TuxGuitar 2.x) as Guitar Pro 7+
-  (`.gp`). The song is checked before
-  anything is written, the previous file is kept as `.bak`, and the new file replaces it
-  atomically.
+  (`.gp`), or exports it as Guitar Pro 6, 5, 4 or 3 as File › Export does. The song is
+  checked before anything is written: what the format cannot keep is listed, and nothing is
+  written without `--allow-losses`. A save keeps the previous file as `.bak`; the new file
+  replaces it atomically.
 - **`edit`:** headless editing with every command the app uses (notes, durations,
   effects, bars, tracks, signatures, page setup, ...), from `-c` commands or a script.
   `gscore-cli commands` lists them. Every successful edit still round-trips through the

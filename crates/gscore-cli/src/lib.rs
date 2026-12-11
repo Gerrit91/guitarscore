@@ -210,11 +210,11 @@ enum Command {
     /// Save a Guitar Pro file in another (or the same) format
     ///
     /// Reads <FILE> and writes it to <OUTPUT> in the format given by --to or by the output's
-    /// extension. Only Guitar Pro 7+ (.gp) can be written for now. The song is checked
-    /// before anything is written: if the format would lose something, the differences are
-    /// listed and nothing is written (unless --allow-losses). An existing output file is kept
-    /// as `<OUTPUT>.bak` the first time it is overwritten, and the new file replaces it
-    /// atomically.
+    /// extension. Guitar Pro 7+ (.gp) is saved; the older formats (.gpx, .gp5, .gp4, .gp3)
+    /// are exported as File › Export does. The song is checked before anything is written:
+    /// if the format would lose something, the differences are listed and nothing is
+    /// written (unless --allow-losses). A save keeps an existing output file as
+    /// `<OUTPUT>.bak` the first time it is overwritten; the new file replaces it atomically.
     Convert {
         /// The Guitar Pro file to read
         file: PathBuf,
