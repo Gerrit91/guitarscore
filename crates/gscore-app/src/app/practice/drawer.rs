@@ -1,8 +1,9 @@
 //! The practice view's drawer: everything but the player, as tiles. The loop, the speed
 //! and its trainer, the count-in and the click; the shown track's mute and solo, the
 //! transposition and the score's size; the mixer, the shown track's sound chain and its
-//! staves; the tuner, settings, saving and opening; the song's video, shown or minimized,
-//! and what is heard, its original sound or the score.
+//! staves; the tuner, settings, saving and opening; the song's sections to jump to and
+//! whether Stop goes back; the song's video, shown or minimized, and what is heard, its
+//! original sound or the score.
 //!
 //! A chevron button at the end of the player's row pulls it up and puts it away. On a
 //! phone it sits in the bottom bar above the player; from [`FLOATING`] on it floats in a
@@ -57,13 +58,20 @@ pub(super) enum Item {
     DarkScore,
     Video,
     Hear,
+    Sections,
+    ReturnOnStop,
 }
 
 /// The rows of tiles, each with how many columns it spans; a row is only as wide as the
 /// tiles it shows, and centred.
 const LAYOUT: &[&[(Item, usize)]] = &[
     &[(Item::Loop, 1), (Item::Speed, 3), (Item::Trainer, 1)],
-    &[(Item::Video, 1), (Item::Hear, 1)],
+    &[
+        (Item::Sections, 1),
+        (Item::ReturnOnStop, 1),
+        (Item::Video, 1),
+        (Item::Hear, 1),
+    ],
     &[
         (Item::CountIn, 1),
         (Item::Click, 1),
@@ -150,6 +158,10 @@ impl GuitarScoreApp {
         match item {
             Item::ScreenOn => cfg!(target_arch = "wasm32"),
             Item::Video | Item::Hear => self.linked_video().is_some(),
+            // Only a song with sections has some to jump to.
+            Item::Sections => self.document().is_some_and(|document| {
+                !super::sections::song_sections(document.song()).is_empty()
+            }),
             Item::ByWidth => {
                 cfg!(target_arch = "wasm32")
                     && PracticeChoice::parse(&self.settings.practice_view) != PracticeChoice::Auto
@@ -172,7 +184,8 @@ impl GuitarScoreApp {
             | Item::Open
             | Item::Print
             | Item::FullInterface
-            | Item::DarkScore => true,
+            | Item::DarkScore
+            | Item::ReturnOnStop => true,
         }
     }
 
@@ -426,6 +439,28 @@ impl GuitarScoreApp {
                     self.practice.video_sound_kept = false;
                 }
             }
+            Item::Sections => {
+                let look = Tile::default();
+                if tile_button(ui, rect, Icon::Sections, "Sections", "Sections", &look).clicked() {
+                    self.practice.page = Some(item);
+                }
+            }
+            Item::ReturnOnStop => {
+                let back = self.settings.return_on_stop;
+                let look = Tile::switch(ui, back);
+                if tile_button(
+                    ui,
+                    rect,
+                    Icon::ReturnOnStop,
+                    "Return on Stop",
+                    "Return on Stop: Stop goes back to where playback started",
+                    &look,
+                )
+                .clicked()
+                {
+                    self.set_return_on_stop(!back);
+                }
+            }
             Item::DarkScore => {
                 let dark = self.view.theme.is_dark(self.system_dark());
                 let look = Tile::switch(ui, dark);
@@ -519,6 +554,12 @@ impl GuitarScoreApp {
                     self.settings.practice_zoom = zoomed;
                 }
                 Item::Staves => self.practice_staves(ui),
+                Item::Sections => {
+                    if self.practice_sections(ui) {
+                        // Back to the tiles: the score shows the section chosen.
+                        self.practice.page = None;
+                    }
+                }
                 _ => {
                     self.practice.page = None;
                 }
@@ -695,6 +736,7 @@ fn page_title(item: Item) -> &'static str {
         Item::Transpose => "Transpose",
         Item::Size => "Score size",
         Item::Staves => "Staves",
+        Item::Sections => "Sections",
         _ => "",
     }
 }

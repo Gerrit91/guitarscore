@@ -13,6 +13,7 @@
 mod controls;
 mod drawer;
 mod header;
+mod sections;
 mod tiles;
 mod widgets;
 
