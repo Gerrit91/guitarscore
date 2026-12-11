@@ -124,6 +124,23 @@ fn growing_a_track_adds_lower_strings_in_fourths() {
 }
 
 #[test]
+fn growing_a_low_tuning_below_the_lowest_note_is_refused() {
+    let mut song = from_gp(one_measure(vec![])).unwrap();
+    let at = TrackIndex::new(0);
+    // The lowest string down at MIDI 20: twelve strings in fourths would reach -10.
+    let _ = song
+        .set_track_string_pitch(at, string(6), Pitch::new(20).unwrap())
+        .unwrap();
+    let before = song.clone();
+    assert!(song.check_track_strings(at, 12).is_err());
+    assert!(song.set_track_strings(at, 12).is_err());
+    assert_unchanged(&before, &song);
+    // Nine strings stop at MIDI 5: allowed, and the tuning still reads.
+    let _ = song.set_track_strings(at, 9).unwrap();
+    assert_eq!(pitches(&song).last(), Some(&5));
+}
+
+#[test]
 fn removing_strings_with_notes_on_them_is_refused_but_undo_works() {
     let mut song = from_gp(one_measure(vec![beat(4, &[(6, 3)])])).unwrap();
     let before = song.clone();
