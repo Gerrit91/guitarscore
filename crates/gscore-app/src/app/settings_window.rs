@@ -408,13 +408,17 @@ impl GuitarScoreApp {
         if commands.is_empty() {
             return;
         }
-        // One Apply is one undo step, even when several fields changed.
+        // One Apply is one undo step, even when several fields changed: one batch, which
+        // undoes and redoes every field it changed.
         if let Some(document) = self.document_mut() {
             document.editor_mut().break_merge();
         }
-        for (index, command) in commands.into_iter().enumerate() {
-            self.apply_command(command, index != 0);
-        }
+        let command = if commands.len() == 1 {
+            commands.remove(0)
+        } else {
+            Command::Batch { commands }
+        };
+        self.apply_command(command, false);
         // The draft is now what the song says (unless a command failed).
         let info = self.document().map(|document| document.song().info());
         if let (Some(window), Some(info)) = (&mut self.settings_window, info) {

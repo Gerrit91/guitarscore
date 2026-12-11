@@ -647,31 +647,68 @@ fn song_text_and_tempo_edit_and_undo() {
     editor.execute(Command::SetTempo { tempo: 96 }).unwrap();
     assert_eq!(editor.undo_depth(), 3, "separate edits are separate steps");
 
-    // One Apply in the settings window (a break, then merge) is one step.
-    editor.break_merge();
+    // One Apply in the settings window is one batch: one step, and one undo restores
+    // every field it changed.
+    let before = editor.song().info();
+    editor
+        .execute(Command::Batch {
+            commands: vec![
+                Command::SetSongText {
+                    field: SongTextField::Title,
+                    text: "Changed".to_owned(),
+                },
+                Command::SetSongText {
+                    field: SongTextField::Artist,
+                    text: "Also changed".to_owned(),
+                },
+                Command::SetTempo { tempo: 120 },
+            ],
+        })
+        .unwrap();
+    assert_eq!(editor.undo_depth(), 4, "the Apply batch is one step");
+    assert_eq!(editor.song().info().tempo, 120);
+    editor.undo().unwrap();
+    assert_eq!(
+        editor.song().info(),
+        before,
+        "one undo restores every field"
+    );
+    editor.redo().unwrap();
+
+    // Merging joins typing in one field only: another field starts its own step, so its
+    // undo restores it (a merged step keeps only the first command's undo data).
     editor
         .execute_with_merge(
             Command::SetSongText {
                 field: SongTextField::Title,
-                text: "Changed".to_owned(),
+                text: "Typed".to_owned(),
             },
-            false,
+            true,
+        )
+        .unwrap();
+    editor
+        .execute_with_merge(
+            Command::SetSongText {
+                field: SongTextField::Title,
+                text: "Typed on".to_owned(),
+            },
+            true,
         )
         .unwrap();
     editor
         .execute_with_merge(
             Command::SetSongText {
                 field: SongTextField::Artist,
-                text: "Also changed".to_owned(),
+                text: "Typed artist".to_owned(),
             },
             true,
         )
         .unwrap();
-    editor
-        .execute_with_merge(Command::SetTempo { tempo: 120 }, true)
-        .unwrap();
-    assert_eq!(editor.undo_depth(), 4, "the Apply batch is one step");
-    assert_eq!(editor.song().info().tempo, 120);
+    assert_eq!(editor.undo_depth(), 6);
+    editor.undo().unwrap();
+    assert_eq!(editor.song().info().artist, "Also changed");
+    editor.undo().unwrap();
+    assert_eq!(editor.song().info().title, "Changed");
     assert_roundtrips(editor.song());
 }
 

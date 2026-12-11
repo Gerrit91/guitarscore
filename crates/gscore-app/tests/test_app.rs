@@ -2274,9 +2274,18 @@ fn the_settings_window_edits_song_information_and_undoes_it() {
     harness.run();
     harness.get_by_label("Done");
 
+    let artist = |harness: &Harness<'static, GuitarScoreApp>| {
+        harness.state().document().unwrap().song().info().artist
+    };
+    let artist_before = artist(&harness);
+    // Two fields in one Apply.
     harness.get_by_label("Title field").click();
     harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
     harness.get_by_label("Title field").type_text("New Title");
+    harness.run();
+    harness.get_by_label("Artist field").click();
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    harness.get_by_label("Artist field").type_text("New Artist");
     harness.run();
     harness.get_by_label("Apply").click();
     harness.run();
@@ -2284,7 +2293,9 @@ fn the_settings_window_edits_song_information_and_undoes_it() {
         harness.state().document().unwrap().song().title(),
         "New Title"
     );
+    assert_eq!(artist(&harness), "New Artist");
 
+    // One undo takes both back, one redo brings both again.
     harness.get_by_label("Done").click();
     harness.run();
     harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
@@ -2293,6 +2304,14 @@ fn the_settings_window_edits_song_information_and_undoes_it() {
         harness.state().document().unwrap().song().title(),
         "Note Lengths"
     );
+    assert_eq!(artist(&harness), artist_before);
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Y);
+    harness.run();
+    assert_eq!(
+        harness.state().document().unwrap().song().title(),
+        "New Title"
+    );
+    assert_eq!(artist(&harness), "New Artist");
 }
 
 #[test]

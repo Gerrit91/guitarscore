@@ -1368,11 +1368,13 @@ impl Command {
             (Command::SetSongMedia { .. }, Command::SetSongMedia { .. }) => true,
             (Command::SetMasterVolume { .. }, Command::SetMasterVolume { .. })
             | (Command::SetMasterPan { .. }, Command::SetMasterPan { .. }) => true,
-            // One Apply in the settings window is one undo step for the fields it changed.
+            // Typing in one song field (the Song panel) is one step. Only the same field:
+            // a merged step keeps the first command's undo data, which restores only the
+            // field that command changed (the settings window sends a batch instead).
             (
-                Command::SetSongText { .. } | Command::SetTempo { .. },
-                Command::SetSongText { .. } | Command::SetTempo { .. },
-            ) => true,
+                Command::SetSongText { field: first, .. },
+                Command::SetSongText { field: second, .. },
+            ) => first == second,
             // Typing in the lyrics dialog (shown in the score as it is typed) is one step
             // per line.
             (
