@@ -409,8 +409,9 @@ jobs:
 
       # The commit's time names the service worker's cache, so the preview workflow's
       # rebuild of this release for the site's root is the same build (xtask web.rs).
+      # The smoke test (also run by CI on every push) must pass before the site ships.
       - name: Build the site
-        run: SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) cargo xtask web
+        run: SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) cargo xtask web --smoke
 
       # For the `pages` job. Only the built site goes in: `dist/web` has no dotfiles.
       - name: Upload the site for GitHub Pages
