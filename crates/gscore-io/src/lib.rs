@@ -16,6 +16,8 @@ pub mod export;
 pub mod format;
 pub mod import;
 pub mod share;
+mod share_columns;
+mod share_keys;
 
 pub use error::IoError;
 pub use export::export_to_bytes;

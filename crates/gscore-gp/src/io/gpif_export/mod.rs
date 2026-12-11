@@ -21,6 +21,7 @@ mod instrument;
 mod notes;
 #[cfg(test)]
 mod repeat_tests;
+mod share;
 #[cfg(test)]
 mod text_tests;
 mod ties;

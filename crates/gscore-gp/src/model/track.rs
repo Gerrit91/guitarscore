@@ -6,7 +6,7 @@
 use crate::model::*;
 
 /// Settings of the track.
-#[derive(Debug, Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
 pub struct TrackSettings {
     pub tablature: bool,
     pub notation: bool,
@@ -42,7 +42,7 @@ impl Default for TrackSettings {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
 pub struct Track {
     pub number: i32,
     pub offset: i32,
@@ -219,7 +219,7 @@ impl Track {
 }
 
 /// GuitarScore addition: a staff after a track's first (see [`Track::staves`]).
-#[derive(Debug, Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
 pub struct Staff {
     /// One per measure header, as the track's own.
     pub measures: Vec<Measure>,
@@ -241,7 +241,7 @@ pub struct Staff {
 
 /// GuitarScore addition: a staff's partial-capo string flags, as written: the child
 /// element's name (`Bitset` or `Flags`) and its text.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct PartialCapoFlags {
     pub element: String,
     pub value: String,
@@ -251,7 +251,7 @@ pub struct PartialCapoFlags {
 /// not model, kept so a save writes them back: a partial capo, a tuning shown with flats,
 /// the tuning's name, instrument and label visibility, and the track's whole chord and
 /// diagram libraries (whole `<Property>` elements, verbatim).
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Default, PartialEq)]
 pub struct StaffKept {
     /// `PartialCapoFret`'s `<Fret>`, if the file has one.
     pub partial_capo_fret: Option<i32>,

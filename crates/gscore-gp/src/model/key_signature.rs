@@ -18,7 +18,7 @@ pub const DURATION_SIXTY_FOURTH: u8 = 64;
 pub const DURATION_HUNDRED_TWENTY_EIGHTH: u8 = 128;
 
 /// A time signature
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct TimeSignature {
     pub numerator: i8,
     pub denominator: Duration,
@@ -72,7 +72,7 @@ pub const KEY_SIGNATURES: [&str; 34] = [
     "E# minor",
 ];
 
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Default, PartialEq, Eq)]
 pub struct KeySignature {
     pub key: i8,
     pub is_minor: bool,
@@ -105,7 +105,7 @@ const SUPPORTED_TUPLETS: [(u8, u8); 10] = [
     (13, 8),
 ];
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct Duration {
     pub value: u16,
     pub dotted: bool,

@@ -4,7 +4,7 @@
 // MIT, see crates/gscore-gp/LICENSE-guitarpro). Changes: docs/guitarpro.md.
 
 ///A padding construct
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct Padding {
     pub right: u16,
     pub top: u16,
@@ -13,7 +13,7 @@ pub struct Padding {
 }
 
 /// A point construct using integer coordinates
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct Point {
     pub x: u16,
     pub y: u16,
@@ -49,7 +49,7 @@ pub const HEADER_FOOTER_ALL: u16 = 0x1ff;
 pub const HEADER_FOOTER_RUNNING_HEADER: u16 = 0x200;
 
 /// GuitarScore addition: one value of GP7's style sheet (`Content/BinaryStylesheet`).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq)]
 pub enum StyleValue {
     Bool(bool),
     Int(i32),
@@ -61,7 +61,7 @@ pub enum StyleValue {
 
 /// GuitarScore addition: GP7's style sheet as named values in file order. Kept so that
 /// saving writes back everything that is not edited; the page setup is read from it.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Default)]
 pub struct Stylesheet {
     pub entries: Vec<(String, StyleValue)>,
 }
@@ -99,7 +99,7 @@ impl Stylesheet {
 /// - ``%copyright%``: will be replaced with Song.copyright
 /// - ``%N%``: will be replaced with the current page number (if supported by layout)
 /// - ``%P%``: will be replaced with the number of pages (if supported by layout)
-#[derive(Debug, Clone, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq)]
 pub struct PageSetup {
     pub page_size: Point,
     pub page_margin: Padding,

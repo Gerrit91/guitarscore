@@ -140,3 +140,46 @@ brotli and base64:
 - A designed format of our own should reach about GP5's size: one track then fits Telegram,
   Discord and SMS; a whole band song stays above Telegram but well within email and
   WhatsApp.
+
+## Share format 2 (2026-12-11, branch `share-format-v2`)
+
+Links are now format 2; format 1 links still open (`testdata/share/*.v1` guard that).
+
+- `gscore-io/src/share_columns.rs`: a serde codec of our own. Every field of every type
+  is a column (`Note.fret`, `Beat.notes#` for lengths, `…?` for presence,
+  `Enum::Variant` for payloads); integers are varints, a column of only zeros is left out
+  and reads back as zeros (so a field added later reads old links as its default), and a
+  counting column is written as differences when that compresses smaller. Which columns
+  are present is a bitmap over the append-only name table in `share_keys.rs`;
+  `every_test_songs_stream_has_a_number` lists names to append after a model change.
+- The body is Brotli-compressed against a fixed dictionary,
+  `gscore-io/src/share_dictionary.bin` (171 KB, built once from repository files only:
+  the encoded `multi_staff.gp`, the test songs' Guitar Pro sound data, the writer's drum
+  kit set, GP7's page templates). It is the biggest single gain: GP7's 43 KB drum kit
+  articulation list and the RSE sound data cost a few dozen bytes instead of 2-3 KB.
+  `the_share_dictionary_never_changes` pins its bytes: **a new dictionary is a new
+  format**. It adds 171 KB to the binaries and the web bundle.
+- `gscore_gp::Song::for_sharing` leaves out what a GP7 save computes again (kept written
+  pitches and articulations when the writer works out the same, rest dynamics equal to
+  the running one, instrument sets equal to the default, automatic stem directions, lyrics
+  of a track not in the song). `a_song_for_sharing_saves_the_same_file` checks the GPIF is
+  identical apart from stems; it held on all band songs too.
+- Reading decodes the model, writes it as GPIF and reads that back with the GPIF reader,
+  so a link holds only what a file can; the decoded value count is capped (8 Mi; a
+  25 000-note band song reads 2.3 Mi).
+- A model change that renames or moves a field breaks format 2 links already sent:
+  `a_format_2_link_from_the_first_build_still_opens` (`testdata/share/*.v2`) fails then.
+  Add fields freely; rename with `#[serde(rename = "old")]`.
+
+Measured on 26 band songs (238 tracks), link characters:
+
+| | Format 1 | Format 2 |
+|---|---|---|
+| One track | 3 100-9 000 | all ≤ 3 356 (≤ 3 212 without GP sound data) |
+| Whole song | 5 200-34 000 | 916-13 704 (788-12 048 without GP sound data) |
+
+Every single band track fits a Telegram message (4 096 characters) with room for the URL.
+
+Found on the way, not fixed: deleting a track does not move `Lyrics::track_choice`, so
+the lyrics end up on another track or are lost on save (format 1 and 2 alike, and a GP7
+save after deleting a track in the editor).

@@ -8,7 +8,7 @@ use crate::model::*;
 pub const MAX_VOICES: usize = 2;
 
 /// A measure header contains metadata for measures over multiple tracks.
-#[derive(Debug, Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
 pub struct Measure {
     pub number: usize,
     pub start: i64,
@@ -43,7 +43,7 @@ pub struct Measure {
 /// GuitarScore addition: a track's sound change at some point in a bar (Guitar Pro's
 /// `Sound` automation): the RSE sound it switches to, as written
 /// (`Stringed/Electric Guitars/Overdrive Guitar;Blues;Factory`).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq)]
 pub struct SoundChange {
     /// Where in the bar it happens: Guitar Pro's fraction of the bar (`0.0` to `1.0`).
     pub position: f32,

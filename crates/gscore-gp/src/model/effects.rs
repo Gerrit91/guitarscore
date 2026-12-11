@@ -6,7 +6,7 @@
 use crate::model::*;
 
 /// A single point within the BendEffect
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq, Default)]
 pub struct BendPoint {
     pub position: u8,
     pub value: i8,
@@ -22,7 +22,7 @@ pub const GP_BEND_POSITION: f32 = 60.0;
 pub const GP_BEND_SEMITONE_LENGTH: f32 = 1.0;
 
 /// This effect is used to describe string bends and tremolo bars
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct BendEffect {
     pub kind: BendType,
     pub value: i16,
@@ -55,7 +55,7 @@ pub const FORTE: i16 = MIN_VELOCITY + VELOCITY_INCREMENT * 5;
 pub const DEFAULT_VELOCITY: i16 = FORTE;
 
 /// A grace note effect
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct GraceEffect {
     pub duration: u8,
     pub fret: i8,
@@ -79,7 +79,7 @@ impl Default for GraceEffect {
 }
 
 /// A harmonic note effect
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct HarmonicEffect {
     pub kind: HarmonicType,
     pub pitch: Option<PitchClass>,
@@ -99,13 +99,13 @@ impl Default for HarmonicEffect {
 }
 
 /// A tremolo picking effect.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq, Default)]
 pub struct TremoloPickingEffect {
     pub duration: Duration,
 }
 
 /// A trill effect.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq, Default)]
 pub struct TrillEffect {
     pub fret: i8,
     pub duration: Duration,

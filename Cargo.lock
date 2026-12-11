@@ -2996,6 +2996,7 @@ dependencies = [
  "gscore-model",
  "log",
  "quick-xml 0.42.0",
+ "serde",
 ]
 
 [[package]]
