@@ -736,6 +736,38 @@ fn a_marker_held_at_the_edge_scrolls_the_zoomed_waveform() {
 }
 
 #[test]
+fn a_pinch_on_a_take_that_fits_wider_than_the_closest_zoom_does_not_panic() {
+    let (mut harness, dir) = linked(false);
+    // A take of a fifth of a second: with the 2 s before it the strip shows about 490 points
+    // a second, more than the closest zoom (400).
+    let short = dir.join("short.wav");
+    mono_wav(&short, 22_050, &vec![1000_i16; 22_050 / 5]);
+    let state = serde_json::json!({
+        "source": {"kind": "local", "path": short.to_string_lossy(), "name": "short.wav"},
+        "points": [{"measure": 0, "media_micros": 0}],
+    });
+    harness
+        .state_mut()
+        .document_mut()
+        .unwrap()
+        .editor_mut()
+        .execute_command(Command::SetSongMedia {
+            state: Some(state.to_string()),
+        })
+        .unwrap();
+    settle(&mut harness);
+    let wave = harness.get_by_label("Sync waveform").rect().center();
+    for zoom in [1.5, 0.5, 2.0] {
+        harness.event(egui::Event::PointerMoved(wave));
+        harness.event(egui::Event::Zoom(zoom));
+        harness.run_steps(2);
+    }
+    // Still drawn, nothing panicked.
+    harness.get_by_label("Sync waveform");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn zooming_in_goes_to_the_playhead() {
     let (mut harness, dir) = linked(false);
     // The cursor on bar 5, pinned at 8.5 s of the take: the playhead is there.

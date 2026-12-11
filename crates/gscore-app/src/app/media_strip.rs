@@ -1541,7 +1541,9 @@ impl GuitarScoreApp {
                         && let Some(at) = response.hover_pos()
                     {
                         let into = at.x - rect.left();
-                        let wanted = (scale * zoom_by).clamp(fit, MAX_ZOOM);
+                        // A short take can fit wider than the closest zoom: then it stays
+                        // fitted (clamp panics when its lower end is above the upper).
+                        let wanted = (scale * zoom_by).clamp(fit, MAX_ZOOM.max(fit));
                         view.zoom = if wanted <= fit * 1.01 { 0.0 } else { wanted };
                         view.scroll_to = Some(scrolled + into * (wanted / scale - 1.0));
                     }
