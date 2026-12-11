@@ -51,6 +51,9 @@ pub(super) enum SettingsTab {
 #[derive(Debug)]
 pub(super) struct SettingsWindow {
     tab: SettingsTab,
+    /// The song tab whose information and page setup the drafts hold; another tab coming
+    /// to the front takes them over, so Apply never writes one song's draft to another.
+    song_tab: Option<super::tab::TabId>,
     /// The fields as typed, not yet applied.
     draft: SongInfo,
     /// The document's fields when the draft was last synced, to notice outside edits.
@@ -69,9 +72,14 @@ pub(super) struct SettingsWindow {
 }
 
 impl SettingsWindow {
-    fn new(info: SongInfo, page: gscore_model::PageSetup) -> Self {
+    fn new(
+        song_tab: Option<super::tab::TabId>,
+        info: SongInfo,
+        page: gscore_model::PageSetup,
+    ) -> Self {
         SettingsWindow {
             tab: SettingsTab::default(),
+            song_tab,
             base: info.clone(),
             draft: info,
             page: PageDraft::new(page),
@@ -204,7 +212,8 @@ impl GuitarScoreApp {
             .map_or_else(gscore_model::PageSetup::default, |document| {
                 document.song().page_setup()
             });
-        self.settings_window = Some(SettingsWindow::new(info, page));
+        let song_tab = self.tabs.get(self.active).map(|tab| tab.id);
+        self.settings_window = Some(SettingsWindow::new(song_tab, info, page));
     }
 
     /// Opens the settings window at the Audio I/O tab (the plugin folders).
@@ -246,6 +255,19 @@ impl GuitarScoreApp {
         let Some(mut window) = self.settings_window.take() else {
             return;
         };
+        // Another song came to the front: the drafts are its now (what was typed for the
+        // other song and not applied is dropped, never written here).
+        let front = self.tabs.get(self.active).map(|tab| tab.id);
+        if front != window.song_tab {
+            window.song_tab = front;
+            let (info, page) = self.document().map_or_else(
+                || (SongInfo::default(), gscore_model::PageSetup::default()),
+                |document| (document.song().info(), document.song().page_setup()),
+            );
+            window.base = info.clone();
+            window.draft = info;
+            window.page = PageDraft::new(page);
+        }
         if let Some(document) = self.document() {
             let current = document.song().info();
             if current != window.base {

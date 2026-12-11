@@ -2315,6 +2315,47 @@ fn the_settings_window_edits_song_information_and_undoes_it() {
 }
 
 #[test]
+fn the_settings_window_never_applies_one_songs_draft_to_another() {
+    let mut harness = wide_app_with(Some(testdata("basic/note_lengths.gp")));
+    let ctx = harness.ctx.clone();
+    harness
+        .state_mut()
+        .open(testdata("basic/steel_guitar_dadgad.gp"), &ctx);
+    settle(&mut harness);
+    let title = |harness: &Harness<'static, GuitarScoreApp>| {
+        harness
+            .state()
+            .document()
+            .unwrap()
+            .song()
+            .title()
+            .to_owned()
+    };
+    assert_eq!(title(&harness), "Steel Guitar DADGAD");
+    harness.get_by_label("File").click();
+    harness.run();
+    harness.get_by_label("Settings… Ctrl+,").click();
+    harness.run();
+    // A title typed for the second song, not applied ...
+    harness.get_by_label("Title field").click();
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    harness
+        .get_by_label("Title field")
+        .type_text("Typed for the second");
+    harness.run();
+    // ... then the first song comes to the front, and Apply is clicked.
+    harness.get_by_label_contains("Tab 1:").click();
+    harness.run();
+    assert_eq!(title(&harness), "Note Lengths");
+    harness.get_by_label("Apply").click();
+    harness.run();
+    assert_eq!(title(&harness), "Note Lengths", "the draft of another song");
+    harness.get_by_label_contains("Tab 2:").click();
+    harness.run();
+    assert_eq!(title(&harness), "Steel Guitar DADGAD");
+}
+
+#[test]
 fn recent_files_are_remembered_and_open_from_the_file_menu() {
     let mut harness = app_with(Some(testdata("basic/steel_guitar_dadgad.gp")));
     assert!(
