@@ -1,4 +1,4 @@
-//! Automatic song loudness (Settings › Audio I/O, on by default; desktop only).
+//! Automatic song loudness (Settings › Audio I/O, off by default; desktop only).
 //!
 //! The tones are levelled per instrument, so a song with few instruments (a voice and an
 //! acoustic guitar) plays much quieter than a full band. As streaming services do, each

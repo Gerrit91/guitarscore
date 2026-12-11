@@ -637,6 +637,29 @@ fn a_click_on_the_score_title_edits_it_in_place() {
 }
 
 #[test]
+fn undo_and_redo_with_nothing_left_stay_quiet() {
+    let mut harness = app_with(Some(testdata("basic/note_lengths.gp")));
+    harness.run();
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    harness.run();
+    assert_eq!(
+        harness.state().notice(),
+        None,
+        "nothing to undo is no notice"
+    );
+    harness.key_press_modifiers(
+        egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
+        egui::Key::Z,
+    );
+    harness.run();
+    assert_eq!(
+        harness.state().notice(),
+        None,
+        "nothing to redo is no notice"
+    );
+}
+
+#[test]
 fn files_that_cannot_be_opened_give_a_notice_not_a_crash() {
     for (file, expected) in [
         (testdata("basic/no_such_file.gp"), "cannot read"),
@@ -5536,7 +5559,7 @@ fn the_song_tab_keeps_its_window_size_and_its_buttons_in_view_with_long_notes() 
 }
 
 #[test]
-fn an_open_song_is_measured_plays_levelled_and_the_setting_turns_it_off() {
+fn song_loudness_is_off_by_default_and_the_setting_levels_the_song() {
     let mut harness = app_with(Some(testdata("basic/note_lengths.gp")));
     let dir = std::env::temp_dir().join(format!("gscore-loudness-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
@@ -5544,7 +5567,27 @@ fn an_open_song_is_measured_plays_levelled_and_the_setting_turns_it_off() {
     std::fs::write(&font, gscore_audio::testing::sine_soundfont("Sine")).unwrap();
     harness.state_mut().playback_mut().use_soundfont(font);
     harness.state_mut().measure_song_loudness_in_tests();
-    // Measured in the background; the gain then plays.
+    // Off by default: the song plays as it is, nothing changes its gain.
+    assert!(!harness.state().settings().auto_loudness);
+    for _ in 0..10 {
+        harness.step();
+    }
+    assert_eq!(harness.state().song_loudness_gain(), 0.0);
+    // Turned on, it is measured in the background; the gain then plays.
+    harness.get_by_label("File").click();
+    harness.run();
+    harness.get_by_label("Settings… Ctrl+,").click();
+    harness.run();
+    harness.get_by_label("Audio I/O").click();
+    harness.run();
+    // The last setting of the tab: scrolled to first.
+    harness
+        .get_by_label("Even out song loudness")
+        .scroll_to_me();
+    harness.run();
+    harness.get_by_label("Even out song loudness").click();
+    harness.run();
+    assert!(harness.state().settings().auto_loudness);
     let started = Instant::now();
     while harness.state().song_loudness_gain() == 0.0 {
         assert!(
@@ -5558,18 +5601,8 @@ fn an_open_song_is_measured_plays_levelled_and_the_setting_turns_it_off() {
     let (low, high) = gscore_audio::LOUDNESS_RANGE_DB;
     assert!((low..=high).contains(&gain), "{gain}");
     // The setting says what was measured, and turning it off plays the song as it is.
-    harness.get_by_label("File").click();
-    harness.run();
-    harness.get_by_label("Settings… Ctrl+,").click();
-    harness.run();
-    harness.get_by_label("Audio I/O").click();
     harness.run();
     harness.get_by_label_contains("This song measures");
-    // The last setting of the tab: scrolled to first.
-    harness
-        .get_by_label("Even out song loudness")
-        .scroll_to_me();
-    harness.run();
     harness.get_by_label("Even out song loudness").click();
     harness.run();
     assert!(!harness.state().settings().auto_loudness);

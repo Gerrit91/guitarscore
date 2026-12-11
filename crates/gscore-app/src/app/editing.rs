@@ -608,6 +608,8 @@ impl GuitarScoreApp {
                 }
             }
             Ok(Outcome::Request(request)) => self.request(request, ctx),
+            // Undo with nothing left to undo (or redo) just does nothing: no notice.
+            Err(gscore_edit::EditError::NothingToUndo | gscore_edit::EditError::NothingToRedo) => {}
             Err(error) => self.notice = Some(error.to_string()),
         }
     }

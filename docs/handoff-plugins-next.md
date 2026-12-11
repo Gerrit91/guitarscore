@@ -329,7 +329,7 @@ The maintainer's four requests of 2026-11-29 (all approved, in this order). Done
 for budget before 2-4.
 
 1. **Automatic song loudness** (done). Settings › Audio I/O, last line: "Even out song
-   loudness" (`Settings::auto_loudness`, on by default). Code:
+   loudness" (`Settings::auto_loudness`, off by default since 2026-12-11). Code:
    `crates/gscore-audio/src/loudness.rs` (meter, `measure_loudness`, `RenderChoices`),
    `wav.rs` (`render_part_with`, `BusChoices::loudness_db`), `mixer.rs`
    (`set_loudness_gain`, `LOUDNESS_RANGE_DB`, glide), `Command::LoudnessGain`,
