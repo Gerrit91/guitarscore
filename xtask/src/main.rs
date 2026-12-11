@@ -10,6 +10,7 @@ mod cmd;
 mod gtk;
 mod layers;
 mod mac_app;
+mod release_key;
 mod runner;
 mod source_scan;
 mod tones;
@@ -145,6 +146,24 @@ enum Task {
         #[arg(long, value_name = "FILE")]
         soundfont: Option<PathBuf>,
     },
+    /// Make the key pair that signs releases (the app checks updates with it)
+    ///
+    /// Writes a new minisign (Ed25519) secret key to OUT (never overwriting a file) and
+    /// prints its public key and what to do with both: the secret becomes the
+    /// GSCORE_RELEASE_KEY secret of the release workflow, the public key goes into the app.
+    ReleaseKey {
+        /// Where to write the secret key
+        #[arg(default_value = "guitarscore-release.key")]
+        out: PathBuf,
+    },
+    /// Sign a release's SHA256SUMS with the key in GSCORE_RELEASE_KEY
+    ///
+    /// Writes FILE.minisig. Refuses a key whose public half the app does not list
+    /// (crates/gscore-update/src/signature.rs).
+    Sign {
+        /// The file to sign (the release's SHA256SUMS)
+        file: PathBuf,
+    },
 }
 
 /// Error type of every task: a message for the person running it.
@@ -186,6 +205,8 @@ fn run(cli: Cli) -> TaskResult {
         Task::Tones { args } => tones::run(&root, &args),
         Task::Web { options } => web::run(&root, options),
         Task::Corpus { paths } => corpus(&root, &paths),
+        Task::ReleaseKey { out } => release_key::release_key(&out),
+        Task::Sign { file } => release_key::sign(&root, &file),
         Task::Gtk {
             shot,
             no_gtk,

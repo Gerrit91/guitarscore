@@ -29,8 +29,12 @@ pub struct InstallRequest {
     pub from_version: String,
     /// The release asset's file name.
     pub asset: ReleaseAsset,
-    /// The release's `SHA256SUMS` link.
+    /// The release's `SHA256SUMS` link; its signature is beside it
+    /// (`SHA256SUMS.minisig`).
     pub checksums_url: String,
+    /// The public keys the checksum file's signature must be made with (the app gives
+    /// [`crate::release_keys`]).
+    pub release_keys: Vec<String>,
 }
 
 /// What the window may show while preparing.
@@ -109,6 +113,19 @@ fn prepare_into(
 ) -> Result<Prepared> {
     progress(Progress::Checksums);
     let checksums = download::fetch_text(&request.checksums_url)?;
+    // No checksum is trusted before the file is known to come from the project.
+    let signature = download::fetch_text(&format!(
+        "{}{}",
+        request.checksums_url,
+        crate::SIGNATURE_SUFFIX
+    ))
+    .map_err(|error| {
+        Error::Signature(format!(
+            "the release's signature could not be read ({error}); download the new version \
+             from the release page instead"
+        ))
+    })?;
+    crate::verify_checksums(&checksums, &signature, &request.release_keys)?;
     let expected = crate::release::checksum_for(&checksums, &request.asset.name)?;
     progress(Progress::Downloading(0));
     let bytes = download::fetch(
@@ -507,6 +524,52 @@ mod end_to_end {
         (format!("http://127.0.0.1:{port}"), handle)
     }
 
+    /// Serves `sums`, their signature by a fresh key and `asset`, in the order `prepare`
+    /// asks for them; returns the key the signature checks with.
+    fn serve_signed(
+        sums: Vec<u8>,
+        asset: Vec<u8>,
+    ) -> (String, std::thread::JoinHandle<()>, Vec<String>) {
+        let (key, secret) = crate::signature::tests::key_pair();
+        let signature = crate::signature::tests::sign(&secret, std::str::from_utf8(&sums).unwrap());
+        let (base, server) = serve(vec![
+            ("/SHA256SUMS", sums),
+            ("/SHA256SUMS.minisig", signature.into_bytes()),
+            ("/asset.zip", asset),
+        ]);
+        (base, server, vec![key])
+    }
+
+    /// Review X-2: a checksum file not signed by a release key is refused before the
+    /// archive is downloaded, and the install is left alone.
+    #[test]
+    fn checksums_not_signed_by_a_release_key_are_refused_before_downloading() {
+        let dir = temp("unsigned");
+        let install = dir.join("install");
+        std::fs::create_dir_all(&install).unwrap();
+        std::fs::write(install.join("guitarscore"), b"old app").unwrap();
+        let (mut request, server) = served_release(&install);
+        // Another key than the one the release was signed with.
+        request.release_keys = vec![crate::signature::tests::key_pair().0];
+        let mut phases = Vec::new();
+        let result = prepare(&request, &AtomicBool::new(false), &mut |phase| {
+            phases.push(phase);
+        });
+        assert!(matches!(result, Err(Error::Signature(_))), "{result:?}");
+        assert!(
+            !phases
+                .iter()
+                .any(|phase| matches!(phase, Progress::Downloading(_))),
+            "nothing downloaded: {phases:?}"
+        );
+        assert_eq!(
+            std::fs::read(install.join("guitarscore")).unwrap(),
+            b"old app"
+        );
+        drop(server); // still waiting for the asset request that never came
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn a_fake_release_is_downloaded_installed_and_confirmed() {
         let dir = temp("full");
@@ -524,7 +587,7 @@ mod end_to_end {
         let hash = crate::sha256_hex(&archive);
         let name = "guitarscore-v2-x86_64-unknown-linux-gnu.zip";
         let sums = format!("{hash}  {name}\n").into_bytes();
-        let (base, server) = serve(vec![("/SHA256SUMS", sums), ("/asset.zip", archive.clone())]);
+        let (base, server, keys) = serve_signed(sums, archive.clone());
 
         let request = InstallRequest {
             layout: Layout::Directory {
@@ -539,6 +602,7 @@ mod end_to_end {
                 size: u64::try_from(archive.len()).unwrap(),
             },
             checksums_url: format!("{base}/SHA256SUMS"),
+            release_keys: keys,
         };
         let mut phases = Vec::new();
         let prepared = prepare(&request, &AtomicBool::new(false), &mut |phase| {
@@ -585,7 +649,7 @@ mod end_to_end {
         let name = "guitarscore-v2-x86_64-unknown-linux-gnu.zip";
         let sums = format!("{}  {name}\n", crate::sha256_hex(&archive)).into_bytes();
         let size = u64::try_from(archive.len()).unwrap();
-        let (base, server) = serve(vec![("/SHA256SUMS", sums), ("/asset.zip", archive)]);
+        let (base, server, keys) = serve_signed(sums, archive);
         let request = InstallRequest {
             layout: Layout::Directory {
                 root: install.to_path_buf(),
@@ -599,6 +663,7 @@ mod end_to_end {
                 size,
             },
             checksums_url: format!("{base}/SHA256SUMS"),
+            release_keys: keys,
         };
         (request, server)
     }
@@ -723,7 +788,7 @@ mod end_to_end {
         ]);
         let name = "guitarscore-v2-x86_64-unknown-linux-gnu.zip";
         let sums = format!("{}  {name}\n", "0".repeat(64)).into_bytes();
-        let (base, server) = serve(vec![("/SHA256SUMS", sums), ("/asset.zip", archive.clone())]);
+        let (base, server, keys) = serve_signed(sums, archive.clone());
         let request = InstallRequest {
             layout: Layout::Directory {
                 root: install.clone(),
@@ -737,6 +802,7 @@ mod end_to_end {
                 size: u64::try_from(archive.len()).unwrap(),
             },
             checksums_url: format!("{base}/SHA256SUMS"),
+            release_keys: keys,
         };
         assert!(matches!(
             prepare(&request, &AtomicBool::new(false), &mut |_| {}),

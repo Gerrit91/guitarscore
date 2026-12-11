@@ -460,6 +460,16 @@ jobs:
     needs: [build-linux, build-windows, build-macos]
     runs-on: ubuntu-latest
     steps:
+      # For `cargo xtask sign` (the tag's commit: its app lists the key it must sign with).
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ env.TAG }}
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: "1.100.1"  # keep in sync with rust-toolchain.toml (the latest stable)
+
       - name: Download all build artifacts
         uses: actions/download-artifact@v8
         with:
@@ -475,6 +485,15 @@ jobs:
           set -euo pipefail
           sha256sum -- * > SHA256SUMS
           cat SHA256SUMS
+
+      # The app installs an update only when SHA256SUMS is signed by a key it lists
+      # (crates/gscore-update/src/signature.rs); `cargo xtask release-key` made the key,
+      # whose secret is this repository secret. A missing or unknown key fails here,
+      # before anything is uploaded.
+      - name: Sign the checksums
+        env:
+          GSCORE_RELEASE_KEY: ${{ secrets.GSCORE_RELEASE_KEY }}
+        run: cargo xtask sign dist/SHA256SUMS
 
       - name: Upload to GitHub Release
         uses: softprops/action-gh-release@v3

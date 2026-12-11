@@ -561,7 +561,10 @@ commands. Details of every step are in `docs/devlog.md`; known shortfalls in
   replace" for an AppImage, an extracted folder or a macOS bundle the user owns; it
   downloads nothing before the click, verifies SHA-256, stages beside the install, swaps
   through a journal with `.old` files and one probation start, and refuses package-managed,
-  read-only and unknown copies. Signing/notarization is still open.
+  read-only and unknown copies. *2026-12-11* (maintainer): the release's SHA256SUMS is
+  signed (minisign, Ed25519; the key is the release workflow's `GSCORE_RELEASE_KEY` secret,
+  `cargo xtask release-key` / `sign`), and the app installs only checksums signed by a key
+  in `gscore-update`'s `RELEASE_KEYS`. Signing/notarization of the apps is still open.
 - **M21 backlog** (maintainer, 2026-11-05): native printing, a bracket or brace, rotated names
   on later pages, the bars-per-line limit and the Settings preview for several tracks,
   remembering the shown tracks, moving multitrack breaks when bars are inserted or
