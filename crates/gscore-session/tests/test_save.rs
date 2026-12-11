@@ -217,20 +217,19 @@ fn a_file_too_large_to_back_up_is_refused_not_read_whole() {
         .unwrap()
         .set_len(size)
         .unwrap();
-    let error = save_with_backup(
-        &song("basic/ornaments.gp"),
-        &target,
-        gp7(),
-        Backup::OtherProgram,
-    )
-    .unwrap_err();
-    assert!(
-        error.to_string().contains("larger than a song file"),
-        "{error}"
-    );
-    // Nothing was replaced and no backup was made.
-    assert_eq!(std::fs::metadata(&target).unwrap().len(), size);
-    assert_eq!(file_names(&dir), ["song.gp"]);
+    // The app's rule and the command-line tool's (review R-4: that one copied without a
+    // bound or a sync).
+    for backup in [Backup::OtherProgram, Backup::FirstOverwrite] {
+        let error =
+            save_with_backup(&song("basic/ornaments.gp"), &target, gp7(), backup).unwrap_err();
+        assert!(
+            error.to_string().contains("larger than a song file"),
+            "{error}"
+        );
+        // Nothing was replaced and no backup was made.
+        assert_eq!(std::fs::metadata(&target).unwrap().len(), size);
+        assert_eq!(file_names(&dir), ["song.gp"]);
+    }
     std::fs::remove_dir_all(dir).unwrap();
 }
 

@@ -406,7 +406,8 @@ fn read_to_back_up(path: &Path) -> Result<Vec<u8>, SaveError> {
     Ok(bytes)
 }
 
-/// Copies an existing `path` to its backup, unless a backup already exists. Returns the
+/// Copies an existing `path` to its backup, unless a backup already exists (the
+/// command-line tool's rule). Returns the
 /// backup it created.
 fn back_up_once(path: &Path) -> Result<Option<PathBuf>, SaveError> {
     if !path.is_file() {
@@ -416,7 +417,11 @@ fn back_up_once(path: &Path) -> Result<Option<PathBuf>, SaveError> {
     if backup.exists() {
         return Ok(None);
     }
-    fs::copy(path, &backup).map_err(|source| SaveError::Io {
+    // Through the atomic writer (synced, then renamed), as the file itself: a plain copy
+    // is not synced, so after a power cut the new file could be there and the backup's
+    // data not.
+    let bytes = read_to_back_up(path)?;
+    craft_atomic::atomic_write(&backup, &bytes).map_err(|source| SaveError::Io {
         what: format!("cannot back up {} to {}", path.display(), backup.display()),
         source,
     })?;
