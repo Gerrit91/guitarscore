@@ -11055,3 +11055,23 @@ keeps title, artist and notices through a GP7 save.
   palm mutes". Tests: `an_electric_palm_mute_plays_its_recorded_chug_on_its_beat`,
   `the_palm_mute_knob_blends_the_light_and_heavy_takes`, `two_palm_takes_add_up`, and
   the tuning test over the palm sets.
+
+## 2026-12-11 — Share Link options (draft, worktree)
+
+- Draft of the maintainer's mobile-sharing idea: File › Export › Share Link… opens a window
+  with a checkbox per track (drum kits marked), quick choices (`All`, `No drums`, `Shown
+  track`), "Include the video and its sync points", "Include the sound settings (tones,
+  effects, mixer)", and a ✓/✗ per messenger for the link's length (Instagram 1 000, SMS
+  1 600, Discord 2 000, Slack 4 000, Telegram 4 096, email 32 000, WhatsApp 65 536).
+- The link is built from a reduced copy of the song (`share_song::reduce` deletes the
+  unchecked tracks, remaps sound entries and views, drops the video or the sound state as
+  asked); the open document is never touched. Native builds run in the background with a
+  generation counter (one build at a time, the newest options win); the browser builds in
+  the frame, as before.
+- Why: measured 2026-12-11 on the test songs, a band song's link is 5 500–30 000 characters
+  and most messengers cut well below that. Dropping GP's own per-track sound data would
+  make links 13–19 % shorter (46 % with a drum kit's articulation catalogue); plugin state
+  costs ~1.3 link characters per byte, so "include the sound settings" off removes it.
+- Open: rebuild on song edits, default of the sound checkbox (plugin state is huge and
+  machine-specific), trimming GP sound data, verifying the messenger limits per client,
+  snapshots and the browser smoke test. See `docs/handoff-share-options.md`.

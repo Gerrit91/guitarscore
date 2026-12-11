@@ -61,6 +61,22 @@ pub(super) enum Dialog {
     RecoverCopy(super::web_rescue::FoundCopy),
 }
 
+/// The link for a share payload: the page's own address in the browser, the public
+/// browser version's from the desktop (the link opens the song there).
+fn share_url(payload: &[u8]) -> Result<String, String> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        crate::share_link::url(payload)
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        Ok(format!(
+            "{PUBLIC_SITE}#s={}",
+            crate::base64::encode_url(payload)
+        ))
+    }
+}
+
 /// `song` as opened, with GuitarScore's own state applied. The state travels in the song's
 /// free-text notes ("Notices", which Guitar Pro keeps): it is taken out and put onto the
 /// tracks before the document exists, so every edit (and its undo) carries it from the
@@ -283,42 +299,141 @@ impl GuitarScoreApp {
         }
     }
 
-    /// Puts the active song into a link and copies it (File › Share Link): the page's own
-    /// address in the browser, the public browser version's from the desktop (the link
-    /// opens the song there).
+    /// Opens the Share Link window for the active tab (File › Export › Share Link…): which
+    /// tracks the link carries, its video and sound settings, and the link they make.
     pub(super) fn share_link_active(&mut self, ctx: &egui::Context) {
         let Some(tab) = self.tabs.get(self.active) else {
             return;
         };
-        let song = self.song_to_share(tab);
-        let payload = match gscore_io::share_bytes(&song) {
-            Ok(payload) => payload,
-            Err(error) => {
-                self.notice = Some(format!("The link could not be made: {error}"));
-                return;
-            }
-        };
-        #[cfg(target_arch = "wasm32")]
-        let url = match crate::share_link::url(&payload) {
-            Ok(url) => url,
-            Err(error) => {
-                self.notice = Some(error);
-                return;
-            }
-        };
-        #[cfg(not(target_arch = "wasm32"))]
-        let url = format!("{PUBLIC_SITE}#s={}", crate::base64::encode_url(&payload));
-        log::info!(
-            target: "gscore_app::share",
-            "share link: {} track(s), {} bytes, {} characters",
-            song.track_count(),
-            payload.len(),
-            url.chars().count()
-        );
-        // Shown in a window with a Copy button: a copy alone says nothing when the
-        // clipboard refuses it, and the link can be selected by hand there.
-        self.share_dialog = Some(super::share_dialog::ShareDialog::Made { url, copied: false });
+        let song = tab.document.song();
+        let tracks = super::share_song::tracks_of(song);
+        let has_video =
+            super::media::MediaState::of_song(song).is_some_and(|media| !media.videos.is_empty());
+        let options = super::share_song::ShareOptions::all(tracks.len(), has_video);
+        self.share_dialog = Some(super::share_dialog::ShareDialog::Make(
+            super::share_dialog::ShareMake {
+                tab: tab.id,
+                shown: tab.track.min(song.track_count().saturating_sub(1)),
+                tracks,
+                options,
+                has_video,
+                build: super::share_dialog::ShareBuild::Making,
+                generation: 0,
+                dirty: false,
+                copied: false,
+            },
+        ));
+        self.start_share_build(ctx);
         ctx.request_repaint();
+    }
+
+    /// Builds the link the Share Link window's options ask for (on a background thread;
+    /// the browser has no threads and builds it in this frame).
+    fn start_share_build(&mut self, ctx: &egui::Context) {
+        let Some(super::share_dialog::ShareDialog::Make(make)) = &mut self.share_dialog else {
+            return;
+        };
+        if !make.options.any_track() {
+            make.build =
+                super::share_dialog::ShareBuild::Problem("Choose at least one track.".to_owned());
+            return;
+        }
+        let tab_id = make.tab;
+        let options = make.options.clone();
+        let generation = make.generation;
+        make.build = super::share_dialog::ShareBuild::Making;
+        make.copied = false;
+        let Some(index) = self.tab_index(tab_id) else {
+            self.share_link_problem(generation, "The song was closed.".to_owned());
+            return;
+        };
+        let Some(tab) = self.tabs.get(index) else {
+            self.share_link_problem(generation, "The song was closed.".to_owned());
+            return;
+        };
+        let song = match self.song_to_share(tab, &options) {
+            Ok(song) => song,
+            Err(error) => {
+                self.share_link_problem(generation, error);
+                return;
+            }
+        };
+        if let Err(error) = self.tasks.share(song, generation, ctx) {
+            self.share_link_problem(generation, error);
+        }
+    }
+
+    /// The link's options changed: build the link again, or once the running build reports.
+    pub(super) fn share_options_changed(&mut self, ctx: &egui::Context) {
+        let start = {
+            let Some(super::share_dialog::ShareDialog::Make(make)) = &mut self.share_dialog else {
+                return;
+            };
+            make.copied = false;
+            if matches!(make.build, super::share_dialog::ShareBuild::Making) {
+                make.dirty = true;
+                false
+            } else {
+                make.generation = make.generation.wrapping_add(1);
+                make.dirty = false;
+                true
+            }
+        };
+        if start {
+            self.start_share_build(ctx);
+        }
+    }
+
+    /// A share link's payload was built. Older builds are ignored; options changed while
+    /// one ran make another.
+    fn share_link_built(
+        &mut self,
+        generation: u64,
+        result: Result<Vec<u8>, String>,
+        ctx: &egui::Context,
+    ) {
+        let restart = {
+            let Some(super::share_dialog::ShareDialog::Make(make)) = &mut self.share_dialog else {
+                return;
+            };
+            if make.generation != generation {
+                return;
+            }
+            let built = result.and_then(|payload| share_url(&payload));
+            if make.dirty {
+                // For options the user already changed: make the link for the new ones.
+                make.dirty = false;
+                true
+            } else {
+                match built {
+                    Ok(url) => {
+                        let characters = url.chars().count();
+                        log::info!(
+                            target: "gscore_app::share",
+                            "share link: {characters} characters"
+                        );
+                        make.build = super::share_dialog::ShareBuild::Ready { url, characters };
+                    }
+                    Err(error) => {
+                        make.build = super::share_dialog::ShareBuild::Problem(error);
+                    }
+                }
+                false
+            }
+        };
+        ctx.request_repaint();
+        if restart {
+            self.start_share_build(ctx);
+        }
+    }
+
+    /// The link could not be built for generation `generation`.
+    fn share_link_problem(&mut self, generation: u64, problem: String) {
+        if let Some(super::share_dialog::ShareDialog::Make(make)) = &mut self.share_dialog
+            && make.generation == generation
+        {
+            make.build = super::share_dialog::ShareBuild::Problem(problem);
+        }
     }
 
     /// Shows the MIDI import dialog (File › Import › MIDI).
@@ -344,7 +459,7 @@ impl GuitarScoreApp {
     }
 
     /// The index of the tab `id`, if it is still open.
-    fn tab_index(&self, id: TabId) -> Option<usize> {
+    pub(super) fn tab_index(&self, id: TabId) -> Option<usize> {
         self.tabs.iter().position(|tab| tab.id == id)
     }
 
@@ -606,31 +721,30 @@ impl GuitarScoreApp {
         (song.with_notes(notes), dropped)
     }
 
-    /// `tab`'s song as a share link carries it: our own state as Save writes it (tones,
-    /// mixer, views), the video and its offset with the sync points (see
-    /// [`super::media::shareable`]), and the sync points also as GP8 `SyncPoint`
-    /// automations in the GP XML, without the recording itself.
-    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))] // the browser's File menu
-    pub(super) fn song_to_share(&self, tab: &Tab) -> gscore_model::Song {
+    /// `tab`'s song as a share link with `options` carries it: the chosen tracks, our own
+    /// state (the video and its sync points when asked, the sound settings when asked),
+    /// and the sync points also as GP8 `SyncPoint` automations in the GP XML, without the
+    /// recording itself.
+    pub(super) fn song_to_share(
+        &self,
+        tab: &Tab,
+        options: &super::share_song::ShareOptions,
+    ) -> Result<gscore_model::Song, String> {
         let mut song = tab.document.song().clone();
         // The sync points travel as GP8 automations too, so other readers (and Guitar Pro
         // 8 with the recording) can use them; no audio goes along.
-        if let Some(media) = super::media::MediaState::of_song(&song) {
+        if options.video
+            && let Some(media) = super::media::MediaState::of_song(&song)
+        {
             let padding = song.embedded_audio().map_or(0, |audio| audio.frame_padding);
             if let Some(points) = super::media_gp8::gp8_points(&song, &media, padding) {
                 song = song.with_share_sync_points(&points);
             }
         }
-        let state = self.song_state(tab).and_then(|state| {
-            super::song_state::SongState::new(
-                state.tracks,
-                state.buses,
-                state.views,
-                super::media::shareable(state.media),
-            )
-        });
+        let state = self.song_state(tab);
+        let (song, state) = super::share_song::reduce(song, state, options)?;
         let notes = super::song_state::encode(song.notes().map(str::to_owned), state.as_ref());
-        song.with_notes(notes)
+        Ok(song.with_notes(notes))
     }
 
     /// Saves the tab being saved to `path` in the background.
@@ -820,6 +934,9 @@ impl GuitarScoreApp {
                 Event::Exported(Ok(message)) => self.status = Some(message),
                 Event::Exported(Err(error)) => {
                     self.notice = Some(format!("Not exported: {error}"));
+                }
+                Event::Shared { generation, result } => {
+                    self.share_link_built(generation, result, ctx);
                 }
                 Event::ExportedTone(Some(Ok(path))) => {
                     self.status = Some(format!("Exported the tone to {}", path.display()));
@@ -1781,7 +1898,8 @@ mod tests {
             false,
         );
         let tab = app.tabs.first().expect("a tab");
-        let shared = app.song_to_share(tab);
+        let options = super::super::share_song::ShareOptions::all(1, true);
+        let shared = app.song_to_share(tab, &options).expect("shared");
         // The points travel in the GP XML as GP8 automations...
         let gp8: Vec<_> = shared.embedded_sync_points().collect();
         assert_eq!(gp8.len(), 2);

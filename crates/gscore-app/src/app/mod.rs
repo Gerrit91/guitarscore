@@ -67,6 +67,8 @@ mod plugin_list;
 mod plugin_view;
 mod practice;
 mod share_dialog;
+mod share_song;
+mod share_targets;
 pub mod video_page;
 mod video_placement;
 mod video_player;

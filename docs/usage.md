@@ -256,10 +256,15 @@ files from the command line. File › Export › ASCII tab writes the string tra
 tablature, the same as `gscore-cli dump`. File › Import opens a Standard MIDI File or a
 TuxGuitar file directly (a `.gp`-family file still goes through File › Open).
 
-In the browser, File › Share Link… puts the open song into the page's address (`#s=…`) and
-copies the link. The song, the YouTube link and the sync points travel; a recording never
-does. A link of more than about 32,000 characters may be cut by a messenger, and the page's
-address must be public for the link to open elsewhere.
+File › Export › Share Link… asks what the link carries: which tracks (with quick choices
+for all, no drums, or only the track shown), the linked YouTube video and its sync points,
+and GuitarScore's own sound settings (tones, effects, mixer). The window then shows the
+link, its length and a mark per messenger (Instagram, SMS, Discord, Slack, Telegram, email,
+WhatsApp) saying whether the link fits in one message there. The song, the video and the
+sync points travel; a recording never does. In the browser the link is the page's own
+address (`#s=…`), which must be public for the link to open elsewhere; the desktop uses the
+released browser version's address. Long links are cut by some messengers: leaving tracks
+out makes them shorter, and sending the song as a file (Export › Guitar Pro 7) always works.
 
 The Staff tiles hold Beat text and Lyrics (Shift+L): five lines of syllables, written
 under the notation staff (above the tab when both are shown). Spaces separate syllables,

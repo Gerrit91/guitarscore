@@ -83,6 +83,14 @@ pub(crate) enum Event {
     PickedPluginFolder(Option<PathBuf>),
     /// An export finished (a message for the status bar) or failed (why).
     Exported(Result<String, String>),
+    /// A share link's payload was built, or why it could not be. `generation` says which
+    /// build it is: the window's options may have changed while it ran.
+    Shared {
+        /// The generation the build was started for.
+        generation: u64,
+        /// The payload, or why there is none.
+        result: Result<Vec<u8>, String>,
+    },
     /// A tone file was written (its path) or not (why); `None` if the dialog was cancelled.
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     ExportedTone(Option<Result<PathBuf, String>>),
@@ -1343,6 +1351,20 @@ impl Tasks {
                 Event::Exported(export_audio(&song, &path, format, &audio))
             })
         }
+    }
+
+    /// Builds a share link's payload for `song` in the background, for the Share Link
+    /// window's build `generation`.
+    pub(crate) fn share(
+        &mut self,
+        song: Song,
+        generation: u64,
+        ctx: &egui::Context,
+    ) -> Result<(), String> {
+        self.spawn("share link", ctx, move || Event::Shared {
+            generation,
+            result: gscore_io::share_bytes(&song).map_err(|error| error.to_string()),
+        })
     }
 
     /// Saves `song` (editor `revision`) to `path` as `.gp` in the background, with the
