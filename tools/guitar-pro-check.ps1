@@ -52,6 +52,11 @@
   powershell -ExecutionPolicy Bypass -File guitar-pro-check.ps1 -Folder D:\check -GuitarPro "C:\Program Files\Arobas Music\Guitar Pro 8\GuitarPro.exe" -WaitSeconds 30
 
 .EXAMPLE
+  # Go on with a run that was stopped: the files already in results.csv are skipped
+  # (give the same -Folder and -Out as before):
+  powershell -ExecutionPolicy Bypass -File guitar-pro-check.ps1 -Folder D:\check -Continue
+
+.EXAMPLE
   # GP5 files in Guitar Pro 5 (which Windows opens .gp5 files with), with time to start:
   powershell -ExecutionPolicy Bypass -File guitar-pro-check.ps1 -Folder D:\gp5 -WaitSeconds 40
 #>
@@ -62,7 +67,8 @@ param(
     [int]$CloseSeconds = 20,
     [int]$ListenSeconds = 12,
     [double]$Threshold = 0.001,
-    [string]$Out = ""
+    [string]$Out = "",
+    [switch]$Continue
 )
 
 $ErrorActionPreference = "Stop"
@@ -372,6 +378,14 @@ Write-Host "$($files.Count) file(s) in $Folder"
 [GpCheckWin]::SetThreadExecutionState([uint32]"0x80000003") | Out-Null
 
 $results = @()
+# -Continue: keep the results already in results.csv and check only the files not in it
+# (a run stopped halfway, the PC shut down).
+if ($Continue -and (Test-Path $csv)) {
+    $results = @(Import-Csv -Path $csv)
+    $done = @($results | ForEach-Object { $_.File })
+    $files = @($files | Where-Object { $done -notcontains $_.Name })
+    Write-Host "Continuing: $($done.Count) file(s) already checked, $($files.Count) to go"
+}
 foreach ($file in $files) {
     Close-GuitarPro
     Write-Host -NoNewline "$($file.Name): "
