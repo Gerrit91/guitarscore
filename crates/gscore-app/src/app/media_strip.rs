@@ -1033,6 +1033,20 @@ impl GuitarScoreApp {
                                 "Link a YouTube video\nThis build has no video player (GTK 4 + \
                              WebKitGTK 6.0 on Linux)",
                             );
+                            if video_linked {
+                                let sync = ui
+                                    .add_enabled_ui(video_available, |ui| {
+                                        ui.add(egui::Button::new("Sync Video…"))
+                                    })
+                                    .inner
+                                    .on_hover_text(
+                                        "The video large, searched frame by frame, its frame put \
+                                         at a bar and beat you name",
+                                    );
+                                if sync.clicked() {
+                                    self.open_video_sync();
+                                }
+                            }
                         },
                     );
                 let left_end = left.response.rect.right();

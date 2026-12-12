@@ -154,6 +154,9 @@ pub(crate) enum Icon {
     Notes,
     /// A list of three rows, each a marker block and a line: the song's sections.
     Sections,
+    /// A strip of film (an outline with a row of holes along each edge): the video, frame by
+    /// frame.
+    FilmStrip,
 }
 
 /// The size of the compact icon buttons in the panels and the toolbar.
@@ -1354,6 +1357,23 @@ pub(crate) fn paint(painter: &Painter, rect: Rect, color: Color32, icon: Icon) {
             painter.line_segment([pos2(left.x + head * 0.85, left.y), left_stem], stroke);
             painter.line_segment([pos2(right.x + head * 0.85, right.y), right_stem], stroke);
             painter.line_segment([left_stem, right_stem], stroke);
+        }
+        Icon::FilmStrip => {
+            // The strip's outline and a row of holes along each edge.
+            let strip = Rect::from_center_size(center, vec2(size * 0.84, size * 0.68));
+            painter.rect_stroke(strip, size * 0.05, stroke, egui::StrokeKind::Middle);
+            for y in [strip.top() + size * 0.15, strip.bottom() - size * 0.15] {
+                for column in [-1.0_f32, 0.0, 1.0] {
+                    painter.rect_filled(
+                        Rect::from_center_size(
+                            pos2(center.x + column * size * 0.24, y),
+                            vec2(size * 0.12, size * 0.1),
+                        ),
+                        0.0,
+                        color,
+                    );
+                }
+            }
         }
         Icon::Sections => {
             // The section list: three rows, each a marker block and its name's line.

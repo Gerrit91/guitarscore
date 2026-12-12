@@ -52,6 +52,7 @@ mod media_marks;
 mod media_recording;
 mod media_strip;
 mod media_video;
+mod media_video_sync;
 mod messages;
 mod metronome;
 #[cfg(not(target_arch = "wasm32"))]
