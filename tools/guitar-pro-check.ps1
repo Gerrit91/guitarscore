@@ -35,6 +35,12 @@
   -GuitarPro, the process of that program is watched as well. Guitar Pro 5 starts slowly
   behind its splash screen: give it -WaitSeconds 40.
 
+  Between files Guitar Pro is closed as its close button closes it, and what it asks on
+  the way out is answered (save changes: no; a new version: no / later); only a Guitar
+  Pro still running after -CloseSeconds is ended by force. Ended by force, Guitar Pro 5
+  asks on its next start whether to restore its last backup: the script answers no (the
+  Answered column says so) and goes on to the file.
+
   Keep the PC unlocked while it runs (a locked screen gives black screenshots); the
   script keeps it from going to sleep.
 
@@ -53,6 +59,7 @@ param(
     [Parameter(Mandatory = $true)][string]$Folder,
     [string]$GuitarPro = "",
     [int]$WaitSeconds = 20,
+    [int]$CloseSeconds = 20,
     [int]$ListenSeconds = 12,
     [double]$Threshold = 0.001,
     [string]$Out = ""
@@ -76,21 +83,77 @@ public static class GpCheckWin {
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
     [DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint flags);
     [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
-    // The titles of the visible top-level windows of process `pid`.
-    public static List<string> Titles(uint pid) {
-        var titles = new List<string>();
+    [DllImport("user32.dll")] public static extern bool EnumChildWindows(IntPtr parent, EnumProc proc, IntPtr lParam);
+    [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out Rect rect);
+    [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+    [StructLayout(LayoutKind.Sequential)] public struct Rect { public int Left, Top, Right, Bottom; }
+    const uint WM_CLOSE = 0x0010;
+    const uint BM_CLICK = 0x00F5;
+
+    static string Text(IntPtr hWnd) {
+        var text = new StringBuilder(512);
+        GetWindowText(hWnd, text, 512);
+        return text.ToString();
+    }
+
+    // The visible top-level windows of process `pid` that have a title and a size.
+    // Delphi programs (Guitar Pro 5) keep an application window of no size, titled like
+    // the program: it is no dialog, so it is left out.
+    public static List<IntPtr> Windows(uint pid) {
+        var found = new List<IntPtr>();
         EnumWindows(delegate (IntPtr hWnd, IntPtr lParam) {
             uint owner;
             GetWindowThreadProcessId(hWnd, out owner);
-            if (owner == pid && IsWindowVisible(hWnd)) {
-                var text = new StringBuilder(512);
-                GetWindowText(hWnd, text, 512);
-                if (text.Length > 0) { titles.Add(text.ToString()); }
+            if (owner == pid && IsWindowVisible(hWnd) && Text(hWnd).Length > 0) {
+                Rect rect;
+                if (GetWindowRect(hWnd, out rect) && rect.Right - rect.Left > 1 && rect.Bottom - rect.Top > 1) {
+                    found.Add(hWnd);
+                }
             }
             return true;
         }, IntPtr.Zero);
+        return found;
+    }
+
+    // The titles of those windows.
+    public static List<string> Titles(uint pid) {
+        var titles = new List<string>();
+        foreach (var hWnd in Windows(pid)) { titles.Add(Text(hWnd)); }
         return titles;
     }
+
+    public static string Title(IntPtr hWnd) { return Text(hWnd); }
+
+    // Clicks the first button of `dialog` whose caption (without its & accelerator) is
+    // one of `captions`, trying them in order; returns the caption clicked, or null.
+    public static string Click(IntPtr dialog, string[] captions) {
+        var buttons = new List<KeyValuePair<IntPtr, string>>();
+        EnumChildWindows(dialog, delegate (IntPtr hWnd, IntPtr lParam) {
+            if (IsWindowVisible(hWnd)) {
+                buttons.Add(new KeyValuePair<IntPtr, string>(hWnd, Text(hWnd).Replace("&", "").Trim()));
+            }
+            return true;
+        }, IntPtr.Zero);
+        foreach (var caption in captions) {
+            foreach (var button in buttons) {
+                if (string.Equals(button.Value, caption, StringComparison.OrdinalIgnoreCase)) {
+                    PostMessage(button.Key, BM_CLICK, IntPtr.Zero, IntPtr.Zero);
+                    return button.Value;
+                }
+            }
+        }
+        return null;
+    }
+
+    public static void Close(IntPtr hWnd) { PostMessage(hWnd, WM_CLOSE, IntPtr.Zero, IntPtr.Zero); }
+
+    // What to answer while Guitar Pro closes: not saving, no update, no restore.
+    public static readonly string[] Decline = {
+        "Nein", "No", "Sp\u00e4ter", "Later", "Nicht jetzt", "Not now", "Ignorieren", "Ignore",
+        "Schlie\u00dfen", "Close", "OK" };
+    // What to answer when Guitar Pro starts and asks to restore its last backup (it was
+    // not closed properly the time before).
+    public static readonly string[] NoRestore = { "Nein", "No" };
 }
 "@
 
@@ -212,6 +275,39 @@ function Get-GuitarPro {
 # would ask on the way out (save changes? Guitar Pro 5's "a new version is available")
 # comes up. A window Guitar Pro starts as a program of its own (an update notice, a
 # helper) is ended too: every process a Guitar Pro started, before and after the kill.
+# Closes every Guitar Pro the way its close button does, answering what it asks on the way
+# out (save changes: no; Guitar Pro 5's "a new version is available": no / later), so it
+# ends properly: killed, Guitar Pro 5 asks on its next start to restore a backup and does
+# not load the file. A Guitar Pro still running after -CloseSeconds is ended by force.
+function Close-GuitarPro {
+    $running = @(Get-GuitarPro)
+    if ($running.Count -eq 0) { return }
+    $ids = @($running | ForEach-Object { [uint32]$_.Id })
+    foreach ($id in $ids) { foreach ($window in [GpCheckWin]::Windows($id)) { [GpCheckWin]::Close($window) } }
+    $deadline = (Get-Date).AddSeconds($CloseSeconds)
+    $nextClose = (Get-Date).AddSeconds(5)
+    while ((Get-Date) -lt $deadline) {
+        Start-Sleep -Milliseconds 500
+        $alive = @(Get-GuitarPro)
+        if ($alive.Count -eq 0) { break }
+        # Dialogs of Guitar Pro and of anything it started (an update notice may be its
+        # own program).
+        $owners = @($alive | ForEach-Object { [uint32]$_.Id })
+        $owners += @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
+            Where-Object { $owners -contains [uint32]$_.ParentProcessId } |
+            ForEach-Object { [uint32]$_.ProcessId })
+        $again = (Get-Date) -ge $nextClose
+        foreach ($id in $owners) {
+            foreach ($window in [GpCheckWin]::Windows($id)) {
+                $clicked = [GpCheckWin]::Click($window, [GpCheckWin]::Decline)
+                if (-not $clicked -and $again) { [GpCheckWin]::Close($window) }
+            }
+        }
+        if ($again) { $nextClose = (Get-Date).AddSeconds(5) }
+    }
+    Stop-GuitarPro
+}
+
 function Stop-GuitarPro {
     $ids = @(Get-GuitarPro | ForEach-Object { $_.Id })
     $children = @()
@@ -277,7 +373,7 @@ Write-Host "$($files.Count) file(s) in $Folder"
 
 $results = @()
 foreach ($file in $files) {
-    Stop-GuitarPro
+    Close-GuitarPro
     Write-Host -NoNewline "$($file.Name): "
     $started = Get-Date
     if ($GuitarPro) {
@@ -297,11 +393,23 @@ foreach ($file in $files) {
         $process = Get-GuitarPro | Sort-Object StartTime -Descending | Select-Object -First 1
     }
     if (-not $process) { $result = "crashed"; $deadline = $started }
+    $answered = ""
     while ((Get-Date) -lt $deadline) {
         Start-Sleep -Milliseconds 500
         $process.Refresh()
         if ($process.HasExited) { $result = "crashed"; break }
         if (Test-CrashReporter $process.Id) { $result = "crashed"; break }
+        # Guitar Pro 5, not closed properly the time before, asks first whether to restore
+        # its last backup ("Warnung" with Ja / Nein): no, so it goes on to the file.
+        if (-not $answered) {
+            foreach ($window in [GpCheckWin]::Windows([uint32]$process.Id)) {
+                $title = [GpCheckWin]::Title($window)
+                if ($title -eq "Warnung" -or $title -eq "Warning") {
+                    $clicked = [GpCheckWin]::Click($window, [GpCheckWin]::NoRestore)
+                    if ($clicked) { $answered = "$title`: $clicked" }
+                }
+            }
+        }
     }
     if ($result -eq "opened") {
         $process.Refresh()
@@ -366,7 +474,9 @@ foreach ($file in $files) {
     $seconds = [math]::Round(((Get-Date) - $started).TotalSeconds, 1)
     $heard = ""
     if ($sound) { $heard = ", $sound (peak $peak)" }
-    Write-Host "$result$heard ($seconds s) $($titles -join ' | ')"
+    $note = ""
+    if ($answered) { $note = " [answered $answered]" }
+    Write-Host "$result$heard ($seconds s) $($titles -join ' | ')$note"
     $results += [pscustomobject]@{
         File       = $file.Name
         Result     = $result
@@ -374,11 +484,12 @@ foreach ($file in $files) {
         Peak       = $peak
         Seconds    = $seconds
         Windows    = ($titles -join " | ")
+        Answered   = $answered
         Screenshot = $shot
     }
     $results | Export-Csv -Path $csv -NoTypeInformation -Encoding UTF8
 }
-Stop-GuitarPro
+Close-GuitarPro
 [GpCheckWin]::SetThreadExecutionState([uint32]"0x80000000") | Out-Null
 
 Write-Host ""
