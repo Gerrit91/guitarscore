@@ -49,6 +49,8 @@ pub(super) struct RecentActions {
     pub(super) new_song: bool,
     /// Show the file dialog.
     pub(super) ask_open: bool,
+    /// Open the window to paste a share link into.
+    pub(super) open_link: bool,
     /// Open this recent song.
     pub(super) open: Option<PathBuf>,
     /// Prepare the first page of this song (the row chosen, once).
@@ -181,8 +183,8 @@ fn content(
     ui.add_space(4.0);
     ui.label(
         RichText::new(
-            "Start a new score, open a Guitar Pro file, or pick one of your recent songs. \
-             You can also drop a file here.",
+            "Start a new score, open a Guitar Pro file or a share link, or pick one of your \
+             recent songs. You can also drop a file here.",
         )
         .weak(),
     );
@@ -209,6 +211,15 @@ fn content(
             .clicked()
         {
             actions.ask_open = true;
+        }
+        if ui
+            .add(egui::Button::new("Open a link…").min_size(egui::vec2(130.0, 32.0)))
+            .on_hover_text(
+                "Open the song of a GuitarScore share link: paste it in the window that opens",
+            )
+            .clicked()
+        {
+            actions.open_link = true;
         }
     });
     ui.add_space(20.0);

@@ -70,3 +70,51 @@ fn the_share_window_matches_its_snapshot() {
     open_share_window(&mut harness);
     harness.snapshot("share_link");
 }
+
+/// The README's example link opens `multi_staff.gp`: a share format or dictionary change
+/// that would break it fails here first.
+#[test]
+fn the_readme_example_link_opens_the_example_song() {
+    let readme =
+        std::fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../README.md"))
+            .expect("the README");
+    let links: Vec<&str> = readme
+        .split(['"', '(', ')'])
+        .filter(|part| part.starts_with("https://gerrit91.github.io/guitarscore/#s="))
+        .collect();
+    assert!(links.len() >= 2, "{links:?}");
+    let file =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../testdata/basic/multi_staff.gp");
+    let example = gscore_io::import_guitar_pro_from_bytes(&std::fs::read(file).unwrap())
+        .unwrap()
+        .song;
+    for link in links {
+        let payload = link.split("#s=").nth(1).unwrap();
+        let bytes = base64_url(payload).expect("base64");
+        let song = gscore_io::import_shared_bytes(&bytes)
+            .expect("it opens")
+            .song;
+        assert_eq!(song.title(), example.title());
+        assert_eq!(song.track_count(), example.track_count());
+        assert_eq!(song.measure_count(), example.measure_count());
+    }
+}
+
+/// `text` decoded from unpadded URL-safe base64; `None` for a character outside it.
+fn base64_url(text: &str) -> Option<Vec<u8>> {
+    const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    let mut bits = 0_u32;
+    let mut count = 0;
+    let mut bytes = Vec::new();
+    for character in text.bytes() {
+        let value = ALPHABET.iter().position(|&a| a == character)? as u32;
+        bits = (bits << 6) | value;
+        count += 6;
+        if count >= 8 {
+            count -= 8;
+            bytes.push((bits >> count) as u8);
+            bits &= (1 << count) - 1;
+        }
+    }
+    Some(bytes)
+}
