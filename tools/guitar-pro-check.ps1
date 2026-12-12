@@ -208,8 +208,30 @@ function Get-GuitarPro {
     Get-Process -ErrorAction SilentlyContinue | Where-Object { Test-GuitarProName $_.ProcessName }
 }
 
+# Ends every Guitar Pro at once. Killing skips Guitar Pro's own closing, so nothing it
+# would ask on the way out (save changes? Guitar Pro 5's "a new version is available")
+# comes up. A window Guitar Pro starts as a program of its own (an update notice, a
+# helper) is ended too: every process a Guitar Pro started, before and after the kill.
 function Stop-GuitarPro {
+    $ids = @(Get-GuitarPro | ForEach-Object { $_.Id })
+    $children = @()
+    if ($ids.Count -gt 0) {
+        $children = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
+            Where-Object { $ids -contains [int]$_.ParentProcessId } |
+            ForEach-Object { [int]$_.ProcessId })
+    }
     Get-GuitarPro | ForEach-Object { try { $_.Kill() } catch { } }
+    if ($ids.Count -gt 0) {
+        Start-Sleep -Milliseconds 500
+        # Started while it was being closed: the parent id stays on an orphaned process.
+        $children += @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
+            Where-Object { $ids -contains [int]$_.ParentProcessId } |
+            ForEach-Object { [int]$_.ProcessId })
+        foreach ($child in ($children | Sort-Object -Unique)) {
+            if ($child -eq $PID) { continue }
+            try { Stop-Process -Id $child -Force -ErrorAction SilentlyContinue } catch { }
+        }
+    }
     Get-Process -Name "WerFault" -ErrorAction SilentlyContinue |
         ForEach-Object { try { $_.Kill() } catch { } }
     Start-Sleep -Seconds 2
