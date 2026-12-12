@@ -30,6 +30,9 @@ const MIN_SIZE: Vec2 = vec2(240.0, 135.0);
 const MINI_WIDTH: (f32, f32) = (200.0, 320.0);
 /// The grip above the practice view's video, that moves it.
 const MINI_GRIP: f32 = 16.0;
+/// How far outside the practice view's video frame its edges can be grabbed to resize it
+/// (the picture inside is the player's and takes the pointer itself).
+const MINI_EDGE: f32 = 6.0;
 /// A floating window's frame, top and bottom together (its border is 1 px a side).
 const FRAME_HEIGHT: f32 = 2.0;
 /// One frame at 30 fps, for the video's frame stepping.
@@ -948,11 +951,16 @@ impl GuitarScoreApp {
     /// video follows.
     fn video_mini(&mut self, ctx: &egui::Context, (corner, pivot): (Pos2, Align2)) -> Option<Rect> {
         let screen = ctx.content_rect();
-        let width = (screen.width() * 0.5)
-            .clamp(MINI_WIDTH.0, MINI_WIDTH.1)
-            .min(screen.width() - 24.0)
+        let largest = mini_largest_width(screen);
+        let width = self
+            .practice
+            .video_width
+            .unwrap_or_else(|| (screen.width() * 0.5).clamp(MINI_WIDTH.0, MINI_WIDTH.1))
+            .min(largest)
+            .max(MINI_WIDTH.0.min(largest))
             .floor();
         let picture_size = vec2(width, (width * 9.0 / 16.0).floor());
+        let mut resized: Option<(Vec2, Vec2)> = None;
         let tokens = style::context_tokens(ctx);
         let video_error = self.video.player.as_mut().and_then(|player| {
             let status = player.status();
@@ -969,7 +977,7 @@ impl GuitarScoreApp {
             .fixed_pos(place)
             .constrain(true)
             .show(ctx, |ui| {
-                egui::Frame::new()
+                let frame = egui::Frame::new()
                     .fill(tokens.chrome)
                     .stroke(egui::Stroke::new(1.0, tokens.line))
                     .corner_radius(8.0)
@@ -1007,10 +1015,41 @@ impl GuitarScoreApp {
                         }
                         picture = Some(rect);
                     });
+                resized = mini_resize_edges(ui, frame.response.rect);
             });
         self.video.layer = Some(shown.response.layer_id);
         self.video.window = Some(shown.response.rect);
-        if let Some(delta) = dragged {
+        if let Some((side, delta)) = resized {
+            // The picture keeps its 16:9 shape: the larger of the two changes asked for
+            // decides its width, and the corner or edge across from the one dragged stays.
+            let outer = shown.response.rect;
+            let wider = side.x * delta.x;
+            let taller = side.y * delta.y * 16.0 / 9.0;
+            let change = if wider.abs() >= taller.abs() {
+                wider
+            } else {
+                taller
+            };
+            let new_width = (width + change).clamp(MINI_WIDTH.0.min(largest), largest);
+            let grown = vec2(
+                new_width - width,
+                ((new_width - width) * 9.0 / 16.0).floor(),
+            );
+            let size = outer.size() + grown;
+            let left = if side.x < 0.0 {
+                outer.right() - size.x
+            } else {
+                outer.left()
+            };
+            let top = if side.y < 0.0 {
+                outer.bottom() - size.y
+            } else {
+                outer.top()
+            };
+            self.practice.video_width = Some(new_width);
+            self.practice.video_pos = Some(pos2(left, top));
+            ctx.request_repaint();
+        } else if let Some(delta) = dragged {
             // Kept where it is shown (the area keeps it on screen), moved by the drag.
             self.practice.video_pos = Some(shown.response.rect.min + delta);
             ctx.request_repaint();
@@ -2033,6 +2072,91 @@ mod player {
             }
         }
     }
+}
+
+/// The widest the practice view's video may be on `screen`: it stays inside the screen with
+/// a margin, its height too.
+fn mini_largest_width(screen: Rect) -> f32 {
+    let by_width = screen.width() - 24.0;
+    let by_height = (screen.height() - 24.0 - MINI_GRIP) * 16.0 / 9.0;
+    by_width.min(by_height).max(1.0)
+}
+
+/// The resize zones along the outside of the practice view's video frame `outer`: its four
+/// edges and four corners, each with its resize cursor. Returns the side dragged (-1, 0 or
+/// 1 across and down) and how far, when one is.
+fn mini_resize_edges(ui: &egui::Ui, outer: Rect) -> Option<(Vec2, Vec2)> {
+    let band = MINI_EDGE;
+    let corner = band * 2.0;
+    let mut dragged = None;
+    for (side, label) in [
+        (
+            vec2(-1.0, -1.0),
+            "Resize the video from its top left corner",
+        ),
+        (
+            vec2(1.0, -1.0),
+            "Resize the video from its top right corner",
+        ),
+        (
+            vec2(-1.0, 1.0),
+            "Resize the video from its bottom left corner",
+        ),
+        (
+            vec2(1.0, 1.0),
+            "Resize the video from its bottom right corner",
+        ),
+        (vec2(-1.0, 0.0), "Resize the video from its left edge"),
+        (vec2(1.0, 0.0), "Resize the video from its right edge"),
+        (vec2(0.0, -1.0), "Resize the video from its top edge"),
+        (vec2(0.0, 1.0), "Resize the video from its bottom edge"),
+    ] {
+        let span = |side: f32, low: f32, high: f32| match side {
+            s if s < 0.0 => (low - band, low + corner - band),
+            s if s > 0.0 => (high - corner + band, high + band),
+            _ => (low + corner - band, high - corner + band),
+        };
+        // An edge is the band just outside the frame; a corner reaches along both edges.
+        let across = |side: f32, low: f32, high: f32| match side {
+            s if s < 0.0 => (low - band, low),
+            s if s > 0.0 => (high, high + band),
+            _ => (low, high),
+        };
+        let (x, y) = match (side.x != 0.0, side.y != 0.0) {
+            (true, true) => (
+                span(side.x, outer.left(), outer.right()),
+                span(side.y, outer.top(), outer.bottom()),
+            ),
+            (true, false) => (
+                across(side.x, outer.left(), outer.right()),
+                span(0.0, outer.top(), outer.bottom()),
+            ),
+            _ => (
+                span(0.0, outer.left(), outer.right()),
+                across(side.y, outer.top(), outer.bottom()),
+            ),
+        };
+        let rect = Rect::from_x_y_ranges(x.0..=x.1, y.0..=y.1);
+        let response = ui.interact(
+            rect,
+            ui.scope_id().with(("practice_video_resize", label)),
+            egui::Sense::drag(),
+        );
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
+        if response.hovered() || response.dragged() {
+            ui.ctx()
+                .set_cursor_icon(match (side.x * side.y, side.x, side.y) {
+                    (product, _, _) if product > 0.0 => egui::CursorIcon::ResizeNwSe,
+                    (product, _, _) if product < 0.0 => egui::CursorIcon::ResizeNeSw,
+                    (_, x, _) if x != 0.0 => egui::CursorIcon::ResizeHorizontal,
+                    _ => egui::CursorIcon::ResizeVertical,
+                });
+        }
+        if response.dragged() && dragged.is_none() {
+            dragged = Some((side, response.drag_delta()));
+        }
+    }
+    dragged
 }
 
 #[cfg(test)]

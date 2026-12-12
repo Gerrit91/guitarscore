@@ -11028,3 +11028,50 @@ keeps title, artist and notices through a GP7 save.
   window is that short; egui's raise of the maximum to the fitting height stays), the
   strip leaves the score 110 pt, and a height held by the window is not stored as the
   user's. Test: `the_grid_panel_fits_a_short_window_after_the_practice_view`.
+
+## 2026-12-10 — craft-libs re-check: egui 0.37 only through its fork
+
+- Answered the question around craft-libs PR #199: merged 2026-10-24, reverted the same day
+  (#251, no stated reason), replaced by #268 (2026-10-25) which did the 0.37 migration on the
+  fork. No code changed in GuitarScore.
+- Current `main` (`aa29aa3`): `craft-ui` needs `storytold/egui` `c4550042` (upstream `0.37.0`
+  plus E1-E44 in `PATCHES.md`) and a `storytold/winit` fork. A probe path-dep without the
+  `[patch]` gives 143 errors in `craft-ui-contract` against crates.io `egui 0.37.0`, all on
+  fork-only API. Version numbers match; the toolkit does not. `docs/craft-libs.md` updated.
+- Unchanged: the toolkit-free crates we adopted (`craft-settings`, `craft-keymap`, ...) still
+  build next to crates.io egui; `craft-ui`/`craft-automation` still wait on the maintainer's
+  fork decision.
+
+## 2026-12-10 — v1.0 fixes: browser preview, practice view, recorded palm mutes
+
+- Browser: the recent songs' preview shows the first page from the copy of the song the
+  browser kept (it said a preview needs a file on disk).
+- Practice view: every button and tile has a tooltip; the player's buttons and the Save,
+  Open, Settings and Full interface tiles add their keys from the keymap.
+- Practice view: the video resizes from each edge and corner (a band outside its frame;
+  the picture is the player's). It keeps 16:9 and stays on screen.
+- Electric palm mutes play recorded palm mutes, light and heavy blended by the Palm mute
+  knob, tuned to their written pitch. See guitar-modelling.md, "The electric's recorded
+  palm mutes". Tests: `an_electric_palm_mute_plays_its_recorded_chug_on_its_beat`,
+  `the_palm_mute_knob_blends_the_light_and_heavy_takes`, `two_palm_takes_add_up`, and
+  the tuning test over the palm sets.
+
+## 2026-12-11 — Share Link options (draft, worktree)
+
+- Draft of the maintainer's mobile-sharing idea: File › Export › Share Link… opens a window
+  with a checkbox per track (drum kits marked), quick choices (`All`, `No drums`, `Shown
+  track`), "Include the video and its sync points", "Include the sound settings (tones,
+  effects, mixer)", and a ✓/✗ per messenger for the link's length (Instagram 1 000, SMS
+  1 600, Discord 2 000, Slack 4 000, Telegram 4 096, email 32 000, WhatsApp 65 536).
+- The link is built from a reduced copy of the song (`share_song::reduce` deletes the
+  unchecked tracks, remaps sound entries and views, drops the video or the sound state as
+  asked); the open document is never touched. Native builds run in the background with a
+  generation counter (one build at a time, the newest options win); the browser builds in
+  the frame, as before.
+- Why: measured 2026-12-11 on the test songs, a band song's link is 5 500–30 000 characters
+  and most messengers cut well below that. Dropping GP's own per-track sound data would
+  make links 13–19 % shorter (46 % with a drum kit's articulation catalogue); plugin state
+  costs ~1.3 link characters per byte, so "include the sound settings" off removes it.
+- Open: rebuild on song edits, default of the sound checkbox (plugin state is huge and
+  machine-specific), trimming GP sound data, verifying the messenger limits per client,
+  snapshots and the browser smoke test. See `docs/handoff-share-options.md`.

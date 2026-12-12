@@ -929,6 +929,18 @@ fn a_shared_channel_is_cloned_so_only_one_track_changes() {
 }
 
 #[test]
+fn undoing_a_mix_edit_puts_the_track_back_on_its_port() {
+    // 64 channels: the copy a shared channel gets is appended past port 0 (review R-2).
+    let mut song = two_tracks();
+    let port = |song: &Song| interop::as_gp(song).tracks[0].port;
+    let before = port(&song);
+    let change = song.set_track_volume(TrackIndex::new(0), 20).unwrap();
+    assert_ne!(port(&song), before, "the copied channel is on another port");
+    song.revert(&change).unwrap();
+    assert_eq!(port(&song), before);
+}
+
+#[test]
 fn reverb_and_chorus_sends_change_one_track_and_undo() {
     let mut song = two_tracks();
     let sound = |song: &Song, track| song.track_sound(TrackIndex::new(track)).unwrap();

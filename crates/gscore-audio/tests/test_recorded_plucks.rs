@@ -1,7 +1,7 @@
 //! Recorded plucks in playback: a picked note on an electric or a bass whose strings pluck
 //! with recorded plucks starts its pluck before the note (the pick loading the string), on
-//! time otherwise; a palm-muted note on a magnetic pickup's strings and strings set to the
-//! computed strike start on the note. An acoustic's palm mutes and dead notes take recorded
+//! time otherwise; strings set to the computed strike start on the note. An electric's palm
+//! mutes take its recorded palm mutes, an acoustic's palm mutes and dead notes recorded
 //! plucks too.
 
 #![allow(
@@ -132,21 +132,32 @@ fn a_recorded_pluck_starts_before_its_note() {
 }
 
 #[test]
-fn a_palm_mute_and_the_computed_strike_start_on_the_note() {
-    for (song, style) in [
-        (song(true), PluckStyle::Pick),
-        (song(false), PluckStyle::Computed),
-    ] {
-        let out = play(&song, StringKind::Electric, style);
-        assert!(
-            rms(seconds(&out, 0.0, 0.499)) < 1e-6,
-            "{style:?}: silent before the note"
-        );
-        assert!(
-            rms(seconds(&out, 0.5, 0.6)) > 1e-3,
-            "{style:?}: struck on its beat"
-        );
-    }
+fn the_computed_strike_starts_on_the_note() {
+    let out = play(&song(false), StringKind::Electric, PluckStyle::Computed);
+    assert!(
+        rms(seconds(&out, 0.0, 0.499)) < 1e-6,
+        "silent before the note"
+    );
+    assert!(rms(seconds(&out, 0.5, 0.6)) > 1e-3, "struck on its beat");
+}
+
+#[test]
+fn an_electric_palm_mute_plays_its_recorded_chug_on_its_beat() {
+    let out = play(&song(true), StringKind::Electric, PluckStyle::Pick);
+    let before = rms(seconds(&out, 0.462, 0.5));
+    let chug = rms(seconds(&out, 0.5, 0.7));
+    assert!(
+        rms(seconds(&out, 0.0, 0.44)) < 1e-6 && chug > 2.0 * before && chug > 1e-3,
+        "the build-up before the beat ({before}), the chug on it ({chug})"
+    );
+    // The computed palm mute was 7-11 dB weaker than the recorded ones on the low E, heard
+    // as "pathetic" under high gain (2026-12-10).
+    let computed = play(&song(true), StringKind::Electric, PluckStyle::Computed);
+    let computed = rms(seconds(&computed, 0.5, 0.7));
+    assert!(
+        chug > 2.0 * computed,
+        "the recorded chug {chug} against the computed {computed}"
+    );
 }
 
 #[test]

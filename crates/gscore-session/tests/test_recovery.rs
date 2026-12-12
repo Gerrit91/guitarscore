@@ -244,6 +244,40 @@ fn a_damaged_journal_end_and_a_lost_base_are_survived() {
     assert!(recover(&session).is_err());
 }
 
+#[test]
+fn a_journal_damaged_at_its_start_or_unreadable_keeps_the_work() {
+    let root = temp_dir("damaged-start");
+    let mut journal = Journal::start(&root, None, &base_bytes()).unwrap();
+    let mut editor = TabEditor::new(base_song(), TrackIndex::new(0));
+    edit(&mut editor, &mut journal, 10);
+    journal.snapshot(editor.song());
+    let at_snapshot = editor.song().clone();
+    let dir = journal.dir().to_path_buf();
+    drop(journal);
+
+    // The first line garbled (a power cut): the entries read are none, but the snapshot
+    // still holds the work. It is offered and recovered, not deleted.
+    let journal_path = dir.join("journal");
+    let mut text = std::fs::read(&journal_path).unwrap();
+    text[0] ^= 0x55;
+    std::fs::write(&journal_path, &text).unwrap();
+    let session = only_session(&root);
+    let recovered = recover(&session).unwrap();
+    assert!(recovered.from_snapshot);
+    assert!(differences(&at_snapshot, recovered.editor.song()).is_empty());
+
+    // A journal that cannot be read now (here: a folder in its place) keeps the folder for
+    // a later start instead of looking like "nothing to recover".
+    std::fs::remove_file(&journal_path).unwrap();
+    std::fs::create_dir(&journal_path).unwrap();
+    assert!(find_sessions(&root).is_empty());
+    assert!(
+        dir.join("snapshot.gp").exists(),
+        "the snapshot is still there"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 fn edit_more(editor: &mut TabEditor, journal: &mut Journal) {
     let measures = editor.song().measure_count();
     for i in 20..26 {

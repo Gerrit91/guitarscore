@@ -25,11 +25,15 @@ ureq = { version = "3.5", default-features = false, features = ["rustls"] }
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.149"
 thiserror = "2.0.18"
+# The release signature of SHA256SUMS (minisign, Ed25519); no dependencies of its own.
+minisign-verify = "0.3.2"
 
 [dev-dependencies]
 # CRC-32 for the deliberately malformed ZIP archives in the tests (the version the app
 # already uses for its state block).
 crc32fast = "1.5"
+# Signs the test releases (the app itself only verifies).
+minisign = "0.11.0"
 
 [lints]
 workspace = true

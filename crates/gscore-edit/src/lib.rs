@@ -24,6 +24,7 @@ mod effect_text;
 mod fingering;
 mod info;
 mod keymap;
+mod palm_mutes;
 mod parse;
 mod selection;
 mod step_entry;
@@ -42,6 +43,7 @@ pub use keymap::{
     Chord, ChordKey, DEFAULT_KEYMAP, KeyInput, Keymap, KeymapError, Layout, Matcher, Mods,
     Overrides, Platform, STEP_ENTRY, import_legacy, legacy_chords, overrides_list,
 };
+pub use palm_mutes::{HIGHEST_FRET, MatchedNote, NoteFilter, matching_notes};
 pub use parse::{ParseError, parse_line};
 pub use selection::{BeatSpot, Clipboard, MAX_PASTE_COPIES, PasteOptions, Selection};
 pub use step_entry::StepInput;

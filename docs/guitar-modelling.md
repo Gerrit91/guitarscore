@@ -274,8 +274,10 @@ this: the DI through GuitarScore's own amp and cab sounded right, the strings di
 
 - **Inharmonicity per string** (new `inharmonicity`, B of an open string at 110 Hz, 1e-4
   for the electric): an open string's B follows its pitch as `(110 / f) ^ 1.4` (measured:
-  low E 1.5e-4, high E 0.2e-4; the plain G is stiffer than that), and a fretted note's with
-  the square of how much shorter the string is (fret 12: four times). The voice learns
+  low E 1.5e-4, high E 0.2e-4; the plain G is stiffer than that). A fretted note grew
+  stiffer with the square of how much shorter the string is (fret 12: four times, as
+  measured) until 2026-12-10; now it keeps its open string's (see "Fretted notes no
+  stiffer than their open string" below). The voice learns
   the open string's pitch from the note's fret (`StringVoice::set_open`); the four
   stiffness allpasses' coefficient is fitted per note to the target partials (a golden
   search, at the pluck only). The old `stiffness` knobs still apply when it is 0. The old
@@ -784,6 +786,53 @@ The 12th fret on the low strings was measured too: the model's overtones there l
 about 10 cents of the maintainer's guitars' up to the 12th (the steel's low E at fret 12: real
 +14, +23, +34 cents at the 4th, 6th and 8th, model +12, +27, +43); the real string
 stretches further above. The fretted-stiffness cap (bass) is not reached on a guitar.
+
+### Fretted notes no stiffer than their open string (2026-12-10)
+
+The maintainer heard a bass C2 (E string, 8th fret) and a distorted C power chord sound
+out of tune together, though each alone sounded right. Measured in the render: the
+guitars' overtones lay on the harmonics of C within 2 cents (the distortion's mixing
+products of the chord), the bass's ran sharp, +9 cents at 392 Hz and +17 at 523 Hz, 2.5
+times as stiff as the open E from the fretting. Physical, but heard against distortion as
+beating. A fretted note now keeps its open string's stiffness (`inharmonicity_at`); open
+strings keep theirs, the instrument's character. The same note: +3.8 and +7.3 cents. The
+recorded sets were not rebuilt (their excitations were cut against the stiffer fretted
+string); `test_tuning` holds every note within its limits.
+
+## The electric's recorded palm mutes (2026-12-10)
+
+The maintainer heard the palm mutes on Modern Metal Rhythm as far too weak against records.
+Measured against the reference DI (electric1 `03`), the computed palm mute was 7-11 dB
+weaker in its first half second on the low E, 1-4 dB on the A string. Two tunings of the
+palm shelf had not closed that gap, so palm mutes on the recorded electric now play
+recorded palm mutes.
+
+- **Two sets**, `electric-palm-light` and `electric-palm-heavy` (`PluckSet::palm`): each
+  string open and at fret 5, mf, from `03`. They are separate sets so the bank evens and
+  measures them on their own. They take the ringing set's scale, which keeps the DI's
+  balance between palm-muted and ringing notes: within 2 dB on the low E and A, the chug
+  strings.
+- **Cut against a muted string.** Each take is divided by the string's response with the
+  palm's damping at the take's weight (light 0, heavy 1). It keeps 200 ms of its real
+  attack as its direct part, against 60 ms for a ringing take, so a chug plays almost
+  entirely as recorded and the model's palm damping carries only the tail. The voice's
+  room for a recorded pluck grew to 0.36 s to fit that part played at 0.7 speed.
+- **Played at their own level.** A palm set is not evened out across its takes. Evened,
+  the low E's chug, the loudest on the guitar too, came out up to 7 dB weaker.
+- **Tuned on their attack.** Played as recorded, the chugs started 8-26 cents (light) and
+  19-54 cents (heavy) sharp in their first 0.12 s: the palm pulls the strings sharp.
+  That is half a semitone off a bass playing with them. The builder reads each take's
+  pitch on that attack (partials 1-6) and resamples the take onto its written pitch.
+  Played back, light ones start within 4 cents, heavy ones within 12. The tuning test
+  measures the palm sets palm-muted (`Strike::RecordedPalm`).
+- **The Palm mute knob blends them.** Light end: the light take only. Heavy end: the
+  heavy take only. Between, both, at `1 - knob` and `knob` of their level, played
+  together (`StringVoice::pluck_recorded_onset_palm_pair`). An even mix measured within
+  2 dB of the expected level on every string, so the two do not cancel. The knob still
+  sets the tail's damping as before.
+
+Dead notes and the computed strike keep the computed palm mute. Notes past the recorded
+frets take the nearest take sped up, as ringing notes do.
 
 ## The effect chain (2026-11-06)
 

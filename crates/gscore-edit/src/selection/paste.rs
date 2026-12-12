@@ -257,6 +257,23 @@ pub(super) fn paste_measures(
             "paste measures inside the song; insert empty measures first".to_owned(),
         ));
     }
+    // A copied staff with music on it that the target track does not have (a piano's
+    // second staff pasted onto a guitar) would be dropped without a word: refused instead.
+    for (track_at, staff_at, measures) in staves {
+        let has_music = measures.iter().any(|clip| {
+            clip.voices
+                .iter()
+                .flatten()
+                .any(|beat| !beat.notes.is_empty())
+        });
+        if has_music && song.staff(*track_at, *staff_at).is_none() {
+            return Err(EditError::Unsupported(format!(
+                "the copied bars have music on staff {}, which this track does not have; \
+                 give it that staff first, or copy one staff",
+                staff_at.get().saturating_add(1)
+            )));
+        }
+    }
     let mut commands = Vec::new();
     // The header data is the same in every track's and staff's copy: take the first's. The
     // copied bars repeat `copies` times.

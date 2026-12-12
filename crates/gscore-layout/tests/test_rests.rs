@@ -11,7 +11,7 @@ use gscore_layout::{ColorToken, DrawOp, Fonts, Glyph, Layout, LayoutOptions, lay
 use gscore_model::testing::{self, GUITAR_6};
 use gscore_model::{
     BeatIndex, BeatPosition, Fret, MeasureIndex, Repeat, Song, StaffIndex, StringNumber,
-    SystemBreak, TrackColor, TrackIndex, VoiceIndex,
+    SystemBreak, TrackColor, TrackIndex, TrackStaves, VoiceIndex,
 };
 
 /// A song of `tracks` guitar tracks and `bars` bars, with a note on track `track`'s bar
@@ -190,6 +190,29 @@ fn a_run_of_rests_is_one_bar_with_its_count() {
     }
     // Four bars take the room of one.
     assert!(folded.height <= plain.height);
+}
+
+#[test]
+fn a_run_of_rests_shows_on_staves_without_tablature() {
+    // Bars 2 to 5 rest on a track showing notation only, or slashes only (drum tracks and
+    // keyboards look like this): the run is still one bar with its count and thick bar.
+    for staves in [TrackStaves::NOTATION_ONLY, TrackStaves::SLASH_ONLY] {
+        let mut song = song(1, 6, &[(0, 0), (0, 5)]);
+        let _ = song.set_track_staves(TrackIndex::new(0), staves).unwrap();
+        let folded = layout(&song, true);
+        assert_eq!(
+            counts(&folded).last().map(String::as_str),
+            Some("4"),
+            "{staves:?}"
+        );
+        assert!(
+            folded
+                .ops
+                .iter()
+                .any(|op| matches!(op, DrawOp::Rect { rect, .. } if rect.width > 5.0)),
+            "{staves:?}: the thick bar"
+        );
+    }
 }
 
 #[test]

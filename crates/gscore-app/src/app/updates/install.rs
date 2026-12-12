@@ -176,6 +176,7 @@ impl GuitarScoreApp {
             from_version: gscore_version::VERSION.to_owned(),
             asset,
             checksums_url: checksums.url,
+            release_keys: gscore_update::release_keys(),
         };
         let (sender, events) = sync_channel(16);
         let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));

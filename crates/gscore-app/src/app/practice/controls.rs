@@ -151,12 +151,20 @@ impl GuitarScoreApp {
         let playing = self.playback.state() == gscore_play::PlayState::Playing;
         match control {
             Control::Previous => {
-                if icon_button(ui, rect, Icon::PreviousBar, "Previous bar", None).clicked() {
+                let tip = format!(
+                    "Previous bar{}",
+                    self.key_hint(gscore_edit::ActionId::PreviousMeasure)
+                );
+                if icon_button(ui, rect, Icon::PreviousBar, "Previous bar", &tip, None).clicked() {
                     self.previous_bar();
                 }
             }
             Control::Next => {
-                if icon_button(ui, rect, Icon::NextBar, "Next bar", None).clicked() {
+                let tip = format!(
+                    "Next bar{}",
+                    self.key_hint(gscore_edit::ActionId::NextMeasure)
+                );
+                if icon_button(ui, rect, Icon::NextBar, "Next bar", &tip, None).clicked() {
                     self.next_bar();
                 }
             }
@@ -166,7 +174,8 @@ impl GuitarScoreApp {
                 } else {
                     (Icon::Play, "Play")
                 };
-                if play_button(ui, rect, icon, label).clicked() {
+                let tip = format!("{label}{}", self.key_hint(gscore_edit::ActionId::PlayPause));
+                if play_button(ui, rect, icon, label, &tip).clicked() {
                     self.play_pause();
                 }
             }

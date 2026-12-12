@@ -24,6 +24,9 @@ pub enum Error {
         /// What the bytes actually hash to.
         actual: String,
     },
+    /// The release's checksum file is not signed by a release key.
+    #[error("{0}")]
+    Signature(String),
     /// The archive is malformed or unsafe (traversal, link, duplicate, too large).
     #[error("{0}")]
     Archive(String),

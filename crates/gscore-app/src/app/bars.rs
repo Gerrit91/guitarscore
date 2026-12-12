@@ -457,6 +457,17 @@ impl GuitarScoreApp {
                     self.open_transpose();
                     ui.close();
                 }
+                if ui
+                    .add_enabled(has_document, egui::Button::new("Palm mutes…"))
+                    .on_hover_text(
+                        "Palm mute many notes at once, or take their palm mutes off: those of \
+                         the selection or the track on the strings and frets you choose",
+                    )
+                    .clicked()
+                {
+                    self.open_palm_mutes();
+                    ui.close();
+                }
                 ui.separator();
                 if ui
                     .button("Tuner…")

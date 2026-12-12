@@ -78,9 +78,10 @@ fn the_largest_repeat_count_writes_to_gp5() {
 }
 
 /// A note on string 8 (an 8-string guitar from GP7) overflowed `1 << (7 - string)`. The
-/// binary formats store 7 strings at most, so writing is refused with an error.
+/// binary formats store 7 strings at most: the note is left out (the export's re-read lists
+/// it), and the file stays readable.
 #[test]
-fn notes_beyond_string_seven_are_refused_not_a_panic() {
+fn notes_beyond_string_seven_are_left_out_not_a_panic() {
     let beat = Beat {
         notes: vec![Note {
             string: 8,
@@ -90,8 +91,12 @@ fn notes_beyond_string_seven_are_refused_not_a_panic() {
         }],
         ..Beat::default()
     };
-    let error = song_with(beat).write((5, 1, 0), None).unwrap_err();
-    assert!(error.to_string().contains("string number"), "{error}");
+    let bytes = song_with(beat).write((5, 1, 0), None).expect("written");
+    assert!(
+        read_back(&bytes, 5).tracks[0].measures[0].voices[0].beats[0]
+            .notes
+            .is_empty()
+    );
 }
 
 /// The page setup's copyright is two lines; one without a line break was indexed past

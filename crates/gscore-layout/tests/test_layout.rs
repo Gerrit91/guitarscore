@@ -34,6 +34,7 @@ fn points(op: &DrawOp) -> Vec<Point> {
             control2,
             ..
         } => vec![*from, *to, *control1, *control2],
+        DrawOp::Slur { .. } => op.slur_outline(),
         DrawOp::Polygon { points, .. } => points.clone(),
         DrawOp::Glyph { at, .. } | DrawOp::Text { at, .. } | DrawOp::VerticalText { at, .. } => {
             vec![*at]

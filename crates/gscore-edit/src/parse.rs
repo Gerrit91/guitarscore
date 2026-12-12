@@ -17,6 +17,8 @@ use gscore_model::{
 
 use crate::command::Command;
 use crate::info::{self, CommandInfo};
+use crate::palm_mutes::{HIGHEST_FRET, NoteFilter};
+use crate::selection::{BeatSpot, Selection};
 
 /// Why a command line could not be turned into a [`Command`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -441,7 +443,17 @@ fn build(info: &'static CommandInfo, args: &mut Args) -> Result<Command, ParseEr
             let mut diagram = gscore_model::ChordDiagram::new(name);
             diagram.base_fret = base;
             let mut frets = Vec::new();
-            for (string, value) in frets_text.split(',').enumerate() {
+            for (index, value) in frets_text.split(',').enumerate() {
+                // A fret alone belongs to the next string; "string:fret" names its string.
+                let (string, value) = match value.split_once(':') {
+                    Some((string, fret)) => {
+                        let string = string.trim().parse::<u8>().map_err(|_| {
+                            bad(args.command, "frets", value, "string:fret, such as 0:3")
+                        })?;
+                        (string, fret)
+                    }
+                    None => (u8::try_from(index).unwrap_or(u8::MAX), value),
+                };
                 let value = value.trim();
                 let fret: i8 = if value.eq_ignore_ascii_case("x") {
                     -1
@@ -450,9 +462,17 @@ fn build(info: &'static CommandInfo, args: &mut Args) -> Result<Command, ParseEr
                         bad(args.command, "frets", value, "a fret from 0 to 24, or x")
                     })?
                 };
-                frets.push((u8::try_from(string).unwrap_or(0), fret));
+                frets.push((string, fret));
             }
             diagram.frets = frets;
+            let count = |args: &mut Args, name: &'static str, default: u8| match args.take(name) {
+                None => Ok(default),
+                Some(text) => text
+                    .parse::<u8>()
+                    .map_err(|_| bad(args.command, name, &text, "a count from 1 up")),
+            };
+            diagram.string_count = count(args, "strings", diagram.string_count)?;
+            diagram.fret_count = count(args, "shown_frets", diagram.fret_count)?;
             Ok(Command::SetChordDiagram {
                 at,
                 diagram: Some(diagram),
@@ -650,6 +670,12 @@ fn build(info: &'static CommandInfo, args: &mut Args) -> Result<Command, ParseEr
             let effect = note_effect_arg(args)?;
             Ok(Command::SetNoteEffect { at, string, effect })
         }
+        "set_palm_mutes" => {
+            let range = range_arg(args)?;
+            let filter = note_filter_arg(args)?;
+            let on = bool_arg(args, "on")?;
+            Ok(Command::SetPalmMutes { range, filter, on })
+        }
         "set_beat_effect" => {
             let at = position(args)?;
             let effect = beat_effect_arg(args)?;
@@ -677,6 +703,88 @@ fn position(args: &mut Args) -> Result<BeatPosition, ParseError> {
         voice: VoiceIndex::new(voice),
         beat: BeatIndex::new(beat),
     })
+}
+
+/// A range of notes: `from` and `to` measures (1-based) of one `track` or of every track,
+/// or, with `from_beat` and `to_beat`, a run of beats of one track's `staff` and `voice`.
+fn range_arg(args: &mut Args) -> Result<Selection, ParseError> {
+    let track = optional_position(args, "track")?;
+    let from = MeasureIndex::new(required_position(args, "from")?);
+    let to = MeasureIndex::new(required_position(args, "to")?);
+    let from_beat = optional_position(args, "from_beat")?;
+    let Some(from_beat) = from_beat else {
+        return Ok(Selection::Measures {
+            anchor: from,
+            focus: to,
+            track: track.map(TrackIndex::new),
+        });
+    };
+    let to_beat = required_position(args, "to_beat")?;
+    let track = track.ok_or_else(|| ParseError::MissingParameter {
+        command: args.command.to_owned(),
+        parameter: "track",
+    })?;
+    let staff = optional_position(args, "staff")?.unwrap_or(0);
+    let voice = optional_position(args, "voice")?.unwrap_or(0);
+    Ok(Selection::Beats {
+        track: TrackIndex::new(track),
+        staff: gscore_model::StaffIndex::new(staff),
+        voice: VoiceIndex::new(voice),
+        anchor: BeatSpot {
+            measure: from,
+            beat: BeatIndex::new(from_beat),
+        },
+        focus: BeatSpot {
+            measure: to,
+            beat: BeatIndex::new(to_beat),
+        },
+    })
+}
+
+/// The `strings` (comma-separated, every string when left out) and `frets` (`low-high`,
+/// every fret when left out) of a note filter.
+fn note_filter_arg(args: &mut Args) -> Result<NoteFilter, ParseError> {
+    let mut strings = Vec::new();
+    if let Some(text) = args.take("strings") {
+        let expected = "string numbers from 1 up, comma-separated, such as 5,6";
+        for part in text.split(',') {
+            let string = part
+                .trim()
+                .parse::<u8>()
+                .ok()
+                .and_then(|number| StringNumber::new(number).ok())
+                .ok_or_else(|| bad(args.command, "strings", &text, expected))?;
+            strings.push(string);
+        }
+    }
+    let (lowest, highest) = match args.take("frets") {
+        None => (0, HIGHEST_FRET),
+        Some(text) => {
+            let expected = "the lowest and the highest fret from 0 to 127, such as 0-3";
+            let fret = |part: &str| {
+                part.trim()
+                    .parse::<u8>()
+                    .ok()
+                    .filter(|fret| *fret <= HIGHEST_FRET)
+            };
+            let parsed = match text.split_once('-') {
+                Some((low, high)) => fret(low).zip(fret(high)),
+                None => fret(&text).map(|fret| (fret, fret)),
+            };
+            parsed
+                .filter(|(low, high)| low <= high)
+                .ok_or_else(|| bad(args.command, "frets", &text, expected))?
+        }
+    };
+    let single_notes = match args.take("chords") {
+        None => false,
+        Some(text) => match text.as_str() {
+            "skip" => true,
+            "take" => false,
+            _ => return Err(bad(args.command, "chords", &text, "skip or take")),
+        },
+    };
+    Ok(NoteFilter::new(strings, lowest, highest).single_notes(single_notes))
 }
 
 /// A 1-based position, converted to the model's 0-based index.

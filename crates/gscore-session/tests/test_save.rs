@@ -207,6 +207,33 @@ fn the_app_backs_up_only_what_another_program_wrote() {
 }
 
 #[test]
+fn a_file_too_large_to_back_up_is_refused_not_read_whole() {
+    // Review R-5: the whole file was read into memory, however large.
+    let dir = temp_dir("too-large");
+    let target = dir.join("song.gp");
+    let size = u64::try_from(gscore_io::MAX_INPUT_BYTES).unwrap() + 1;
+    // Sparse: no disk is used for the hole.
+    std::fs::File::create(&target)
+        .unwrap()
+        .set_len(size)
+        .unwrap();
+    // The app's rule and the command-line tool's (review R-4: that one copied without a
+    // bound or a sync).
+    for backup in [Backup::OtherProgram, Backup::FirstOverwrite] {
+        let error =
+            save_with_backup(&song("basic/ornaments.gp"), &target, gp7(), backup).unwrap_err();
+        assert!(
+            error.to_string().contains("larger than a song file"),
+            "{error}"
+        );
+        // Nothing was replaced and no backup was made.
+        assert_eq!(std::fs::metadata(&target).unwrap().len(), size);
+        assert_eq!(file_names(&dir), ["song.gp"]);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn unsupported_formats_are_refused_before_writing() {
     let dir = temp_dir("unsupported");
     let target = dir.join("song.gp5");

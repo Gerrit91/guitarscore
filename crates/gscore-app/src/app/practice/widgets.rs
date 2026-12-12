@@ -217,6 +217,7 @@ pub(super) fn sign_button(
         Sense::click(),
     );
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
+    let response = response.on_hover_text(label);
     let visuals = ui.style().interact(&response);
     if response.hovered() || response.is_pointer_button_down_on() {
         ui.painter()
@@ -235,12 +236,14 @@ pub(super) fn sign_button(
 }
 
 /// A touch-sized icon button: a switch (`Some(on)`, filled, highlighted while on) or a
-/// plain action (`None`, filled only under the finger).
+/// plain action (`None`, filled only under the finger). `tip` is its tooltip: the label,
+/// with the action's keys from the keymap when it has some.
 pub(super) fn icon_button(
     ui: &mut egui::Ui,
     rect: Rect,
     icon: Icon,
     label: &str,
+    tip: &str,
     on: Option<bool>,
 ) -> egui::Response {
     let response = ui.interact(
@@ -252,6 +255,7 @@ pub(super) fn icon_button(
         Some(on) => egui::WidgetInfo::selected(egui::Role::Button, true, on, label),
         None => egui::WidgetInfo::labeled(egui::Role::Button, true, label),
     });
+    let response = response.on_hover_text(tip);
     let visuals = ui.style().interact(&response);
     let fill = match on {
         Some(true) => Some(ui.visuals().selection.bg_fill.gamma_multiply(0.45)),
@@ -267,16 +271,18 @@ pub(super) fn icon_button(
     response
 }
 
-/// The round play/pause button in the accent colour.
+/// The round play/pause button in the accent colour, with `tip` as its tooltip.
 pub(super) fn play_button(
     ui: &mut egui::Ui,
     rect: Rect,
     icon: Icon,
     label: &str,
+    tip: &str,
 ) -> egui::Response {
     let tokens = style::tokens(ui);
     let response = ui.interact(rect, ui.scope_id().with("practice_play"), Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
+    let response = response.on_hover_text(tip);
     let fill = if response.is_pointer_button_down_on() {
         tokens.accent.gamma_multiply(0.8)
     } else {

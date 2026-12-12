@@ -137,13 +137,26 @@ fn overwriting_keeps_a_backup_and_the_message_says_so() {
 }
 
 #[test]
-fn unsupported_targets_and_unknown_extensions_are_refused() {
+fn older_formats_are_exported_and_unknown_extensions_are_refused() {
     let dir = temp_dir("refuse");
     let input: OsString = testdata("basic/ornaments.gp").into();
     let gp5: OsString = dir.join("song.gp5").into();
+    // GP5 is exported as File › Export does; what it cannot keep is listed, and nothing is
+    // written without --allow-losses.
     let err = cli(&[&"convert".into(), &input, &"-o".into(), &gp5]).unwrap_err();
     assert_eq!(err.exit_code(), 1);
-    assert!(err.to_string().contains("not supported yet"), "{err}");
+    assert!(err.to_string().contains("nothing was written"), "{err}");
+    assert!(!dir.join("song.gp5").exists());
+    let exported = cli(&[
+        &"convert".into(),
+        &input,
+        &"-o".into(),
+        &gp5,
+        &"--allow-losses".into(),
+    ])
+    .unwrap();
+    assert!(exported.contains("could not keep"), "{exported}");
+    assert!(dir.join("song.gp5").is_file());
 
     let txt: OsString = dir.join("song.txt").into();
     let err = cli(&[&"convert".into(), &input, &"-o".into(), &txt]).unwrap_err();
@@ -160,6 +173,5 @@ fn unsupported_targets_and_unknown_extensions_are_refused() {
     ]);
     assert!(ok.is_ok(), "{ok:?}");
     assert!(dir.join("song.txt").is_file());
-    assert!(!dir.join("song.gp5").exists());
     std::fs::remove_dir_all(dir).unwrap();
 }

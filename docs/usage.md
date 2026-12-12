@@ -256,10 +256,19 @@ files from the command line. File › Export › ASCII tab writes the string tra
 tablature, the same as `gscore-cli dump`. File › Import opens a Standard MIDI File or a
 TuxGuitar file directly (a `.gp`-family file still goes through File › Open).
 
-In the browser, File › Share Link… puts the open song into the page's address (`#s=…`) and
-copies the link. The song, the YouTube link and the sync points travel; a recording never
-does. A link of more than about 32,000 characters may be cut by a messenger, and the page's
-address must be public for the link to open elsewhere.
+File › Export › Share Link… asks what the link carries: which tracks (with quick choices
+for all, no drums, or only the track shown), the linked YouTube video and its sync points,
+and GuitarScore's own sound settings (tones, effects, mixer; plugins, impulse-response
+files and MIDI ports never travel, as they belong to this computer), and Guitar Pro's own
+sound data (its RSE sounds and playback settings, which GuitarScore does not play from;
+left out, a Guitar Pro save of the song has Guitar Pro's standard sounds). The window
+then shows the
+link, its length and a mark per messenger (Instagram, SMS, Discord, Slack, Telegram, email,
+WhatsApp) saying whether the link fits in one message there. The song, the video and the
+sync points travel; a recording never does. In the browser the link is the page's own
+address (`#s=…`), which must be public for the link to open elsewhere; the desktop uses the
+released browser version's address. Long links are cut by some messengers: leaving tracks
+out makes them shorter, and sending the song as a file (Export › Guitar Pro 7) always works.
 
 The Staff tiles hold Beat text and Lyrics (Shift+L): five lines of syllables, written
 under the notation staff (above the tab when both are shown). Spaces separate syllables,
@@ -384,9 +393,10 @@ the notices say so; a keyboard or synth part keeps its own pitches on a notation
 track).
 - **`dump`:** the tablature as ASCII tab.
 - **`convert`:** saves a file (Guitar Pro 3 to 7+ or TuxGuitar 2.x) as Guitar Pro 7+
-  (`.gp`). The song is checked before
-  anything is written, the previous file is kept as `.bak`, and the new file replaces it
-  atomically.
+  (`.gp`), or exports it as Guitar Pro 6, 5, 4 or 3 as File › Export does. The song is
+  checked before anything is written: what the format cannot keep is listed, and nothing is
+  written without `--allow-losses`. A save keeps the previous file as `.bak`; the new file
+  replaces it atomically.
 - **`edit`:** headless editing with every command the app uses (notes, durations,
   effects, bars, tracks, signatures, page setup, ...), from `-c` commands or a script.
   `gscore-cli commands` lists them. Every successful edit still round-trips through the

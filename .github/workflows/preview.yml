@@ -69,13 +69,19 @@ jobs:
         id: release
         env:
           GH_TOKEN: ${{ github.token }}
+        # The deploy replaces the whole site: without the release there would be no root,
+        # and the public app would 404 until the next run. The repository has releases, so
+        # a lookup that fails (the API, the token, the network) stops the job instead.
         run: |
-          tag=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName 2>/dev/null || true)
+          tag=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
+          if [ -z "$tag" ]; then
+            echo "::error::No latest release found; not deploying a site without its root"
+            exit 1
+          fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "Latest release: ${tag:-none}"
+          echo "Latest release: $tag"
 
       - name: Check out the latest release
-        if: steps.release.outputs.tag != ''
         uses: actions/checkout@v7
         with:
           ref: refs/tags/${{ steps.release.outputs.tag }}
@@ -96,7 +102,6 @@ jobs:
           cargo install wasm-bindgen-cli --version 0.2.130 --locked
 
       - name: Build the release for the root
-        if: steps.release.outputs.tag != ''
         working-directory: release-src
         env:
           GSCORE_VERSION: ${{ steps.release.outputs.tag }}

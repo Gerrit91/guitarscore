@@ -10,7 +10,7 @@ use crate::model::*;
 /// embedded backing track (**GP8** feature). Derived from `<Automation
 /// Type="SyncPoint">` in the GPIF; `frame_offset` is an absolute audio-frame
 /// offset, so `frame_offset / sample_rate` yields a playback timestamp.
-#[derive(Debug, Clone, Default)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Default)]
 pub struct SyncPoint {
     /// The automation's own bar and position in it (the score's side of the anchor).
     pub bar: i32,
@@ -23,7 +23,7 @@ pub struct SyncPoint {
     pub frame_offset: Option<i64>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
 pub struct Song {
     pub version: Version,
     pub clipboard: Option<Clipboard>,
@@ -71,6 +71,8 @@ pub struct Song {
     pub orphan_tempos: Vec<(i32, f32, i16)>,
     /// Embedded backing-track audio (e.g. `Content/Assets/*.mp3`), raw bytes
     /// (GP8 feature).
+    /// Not in a share link: a link never carries audio.
+    #[serde(skip)]
     pub backing_track_audio: Option<Vec<u8>>,
     /// GuitarScore addition: the zip entry the backing-track audio came from
     /// (`Content/Assets/<id>.ogg`), so a save writes it back to the same place.
@@ -113,15 +115,23 @@ pub struct Song {
     pub score_systems_default: Option<String>,
     /// GuitarScore addition: GP7's style sheet, kept so saving writes back what is not
     /// edited (the page setup is read from it and written into it).
+    /// Not in a share link (its own entry of the `.gp` file, not the GPIF).
+    #[serde(skip)]
     pub stylesheet: Option<Stylesheet>,
     /// GuitarScore addition: GP7's `LayoutConfiguration` beside the per-track visibility
     /// (which is [`Track::visible`]), kept as read; `None` for a song that had none.
+    /// Not in a share link (its own entry of the `.gp` file, not the GPIF).
+    #[serde(skip)]
     pub layout_configuration: Option<LayoutConfiguration>,
 
     //Used to read the file
+    #[serde(skip)]
     pub current_measure_number: Option<usize>,
+    #[serde(skip)]
     pub current_track: Option<usize>,
+    #[serde(skip)]
     pub current_voice_number: Option<usize>,
+    #[serde(skip)]
     pub current_beat_number: Option<usize>,
 }
 
@@ -196,7 +206,7 @@ impl Default for Song {
 /// the id names the effect, `<ByPass/>` switches it off, `<Parameters>` holds its values,
 /// and it may carry bypassed automations and automation points). Kept so a save writes back
 /// what GuitarScore does not edit.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq)]
 pub struct MasterEffectInfo {
     pub id: String,
     pub by_pass: bool,
@@ -210,7 +220,7 @@ pub struct MasterEffectInfo {
 
 /// GuitarScore addition: one automation point of a master effect (Guitar Pro's
 /// `<Automation>`), kept so a mid-song master volume change is not lost.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq)]
 pub struct MasterAutomation {
     pub automation_type: String,
     pub linear: bool,
@@ -227,7 +237,7 @@ pub struct MasterAutomation {
 
 /// GuitarScore addition: the parts of GP7's `Content/LayoutConfiguration` beside each
 /// track's visibility, whose meaning is not known; kept so saving writes them back.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct LayoutConfiguration {
     /// The leading big-endian number (4 to 7 in the files seen).
     pub kind: u32,

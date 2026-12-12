@@ -95,6 +95,11 @@ pub(super) struct StripView {
     /// the place under the pointer).
     scrolled: f32,
     scroll_to: Option<f32>,
+    /// A zoom button was pressed: the next frame zooms around the playhead, so zooming
+    /// goes to where the audio is (not to the start).
+    zoom_to_playhead: bool,
+    /// The scale (points per second) the waveform was drawn at in the last frame.
+    drawn_scale: f32,
     /// The song's sequence, synchronized to its points, for the song and revision it was
     /// built for (playback has none before the song is first played).
     sequence: Option<(SongRevision, Option<Arc<Sequence>>)>,
@@ -1053,6 +1058,7 @@ impl GuitarScoreApp {
                             })
                             .inner;
                         if zoom_in.clicked() {
+                            self.recording.view.zoom_to_playhead = true;
                             *zoom = if *zoom == 0.0 {
                                 -1.0
                             } else {
@@ -1088,6 +1094,7 @@ impl GuitarScoreApp {
                             })
                             .inner;
                         if zoom_out.clicked() {
+                            self.recording.view.zoom_to_playhead = true;
                             *zoom = -(*zoom / ZOOM_STEP);
                         }
                         zoom_out.on_disabled_hover_text(if recording_loaded {
@@ -1477,6 +1484,24 @@ impl GuitarScoreApp {
                 let scale = if *zoom == 0.0 { fit } else { zoom.max(fit) };
                 let width = (seconds * scale).max(ui.available_width());
                 let view = &mut self.recording.view;
+                // After a zoom button: zoomed around the playhead, which stays where it was
+                // on screen (out of sight, it comes to the middle). Set in the same frame as
+                // the new scale, so the view never shows the zoom anywhere else first.
+                let viewport = ui.available_width();
+                if std::mem::take(&mut view.zoom_to_playhead)
+                    && view.drawn_scale > 0.0
+                    && let Some(now) = now
+                {
+                    let seconds_in = (now - from) as f32 / 1e6;
+                    let on_screen = seconds_in * view.drawn_scale - view.scrolled;
+                    let keep = if (0.0..=viewport).contains(&on_screen) {
+                        on_screen
+                    } else {
+                        viewport / 2.0
+                    };
+                    view.scroll_to = Some((seconds_in * scale - keep).max(0.0));
+                }
+                view.drawn_scale = scale;
                 let mut area = egui::ScrollArea::horizontal()
                     .id_salt("media_strip")
                     .auto_shrink([false, true]);
@@ -1484,6 +1509,10 @@ impl GuitarScoreApp {
                     area = area.horizontal_scroll_offset(offset.max(0.0));
                 }
                 let scrolled = view.scrolled;
+                // No rubber band at the ends: it measures against the last frame's width,
+                // so right after zooming in it would pull a correct offset back.
+                let rubber_band = ui.spacing().scroll.kinetic.rubber_band;
+                ui.spacing_mut().scroll.kinetic.rubber_band = false;
                 let shown = area.show(ui, |ui| {
                     let (rect, response) =
                         ui.allocate_exact_size(vec2(width, wave_height), Sense::click_and_drag());
@@ -1512,7 +1541,9 @@ impl GuitarScoreApp {
                         && let Some(at) = response.hover_pos()
                     {
                         let into = at.x - rect.left();
-                        let wanted = (scale * zoom_by).clamp(fit, MAX_ZOOM);
+                        // A short take can fit wider than the closest zoom: then it stays
+                        // fitted (clamp panics when its lower end is above the upper).
+                        let wanted = (scale * zoom_by).clamp(fit, MAX_ZOOM.max(fit));
                         view.zoom = if wanted <= fit * 1.01 { 0.0 } else { wanted };
                         view.scroll_to = Some(scrolled + into * (wanted / scale - 1.0));
                     }
@@ -1985,6 +2016,7 @@ impl GuitarScoreApp {
                         });
                     }
                 });
+                ui.spacing_mut().scroll.kinetic.rubber_band = rubber_band;
                 self.recording.view.scrolled = shown.state.clamped_offset().x;
             }
         }

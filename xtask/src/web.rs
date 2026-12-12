@@ -525,6 +525,15 @@ fn run_headless(browser: &std::ffi::OsString, out: &Path, port: u16) -> TaskResu
     })?;
     println!("web: the next visit restored the crashed page's copy");
 
+    // A broken deploy (a file of the new build missing) must leave the running build.
+    page_checks::a_broken_deploy_keeps_the_running_build(&mut browser, out, &url).map_err(|e| {
+        format!(
+            "a broken deploy in the browser: {e}{}",
+            console_log(browser.events())
+        )
+    })?;
+    println!("web: a deploy missing a file leaves the running build in charge");
+
     // A deploy: the next visit must run the new build, not the cached one. (Last on the
     // app page: putting the built files back looks like one more deploy to the page.)
     page_checks::new_build_takes_over(&mut browser, out, &url).map_err(|e| {

@@ -1,0 +1,629 @@
+//! Tools › Palm mutes…: palm mutes set on (or taken off) many notes at once. The notes are
+//! those of the selection (or the whole track) on the strings ticked and within a fret
+//! range, say "the low E and A strings up to fret 3". While the window is open the score
+//! marks the notes it would change, and a line says how many; Apply makes it one
+//! `set_palm_mutes` edit, one undo step.
+
+use egui::{
+    Align, CornerRadius, FontId, Layout, Margin, Pos2, Rect, RichText, Sense, Stroke, StrokeKind,
+    pos2, vec2,
+};
+use gscore_edit::{Command, NoteFilter, Selection, matching_notes, pitch_name};
+use gscore_model::{BeatPosition, MeasureIndex, Song, StringNumber};
+
+use super::GuitarScoreApp;
+use super::shape_editor::Outcome;
+use super::style;
+
+/// The window's content width.
+const WIDTH: f32 = 440.0;
+
+/// Which notes the window works on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Scope {
+    /// The selected beats or bars.
+    Selection,
+    /// Every bar of the track the cursor is on.
+    Track,
+}
+
+/// What the filter takes now, worked out once per change of the song or the window.
+#[derive(Debug, Clone)]
+struct Found {
+    /// What it was worked out for: the song's revision, the range, the filter (`None`
+    /// with no string ticked), on or off.
+    key: (u64, Selection, Option<NoteFilter>, bool),
+    /// The notes the filter takes.
+    matched: usize,
+    /// The ones of them the edit changes, for the score to mark.
+    changed: Vec<(BeatPosition, StringNumber)>,
+}
+
+/// The open palm-mute window.
+#[derive(Debug)]
+pub(super) struct PalmMuteWindow {
+    /// Where the window is; `None` until it is centered on its first frame.
+    pos: Option<Pos2>,
+    /// The fret a drag across the fretboard started on, while it lasts.
+    fret_drag: Option<u8>,
+    scope: Scope,
+    /// Which strings are ticked, string 1 (the highest) first; sized to the track's
+    /// strings on the first frame, with only the lowest ticked.
+    strings: Vec<bool>,
+    /// The lowest and the highest fret, both included: the open strings at first, the
+    /// palm-muted chug.
+    frets: (u8, u8),
+    /// Whether chords (beats with two or more notes) are left out.
+    skip_chords: bool,
+    /// Palm mutes on (`true`) or off.
+    on: bool,
+    /// Why the last Apply did nothing, if it did nothing.
+    error: Option<String>,
+    found: Option<Found>,
+}
+
+impl PalmMuteWindow {
+    /// The notes the window would change, for the score to mark while it is open.
+    pub(super) fn marks(&self) -> &[(BeatPosition, StringNumber)] {
+        self.found.as_ref().map_or(&[], |found| &found.changed)
+    }
+
+    /// The filter as ticked: every string ticked is every string (on any track); `None`
+    /// with no string ticked, which takes no note.
+    fn filter(&self) -> Option<NoteFilter> {
+        if !self.strings.iter().any(|ticked| *ticked) {
+            return None;
+        }
+        let strings = if self.strings.iter().all(|ticked| *ticked) {
+            Vec::new()
+        } else {
+            self.strings
+                .iter()
+                .enumerate()
+                .filter(|(_, ticked)| **ticked)
+                .filter_map(|(index, _)| {
+                    u8::try_from(index + 1)
+                        .ok()
+                        .and_then(|number| StringNumber::new(number).ok())
+                })
+                .collect()
+        };
+        Some(NoteFilter::new(strings, self.frets.0, self.frets.1).single_notes(self.skip_chords))
+    }
+
+    /// What the filter takes in `range` of `song` (at `revision`), worked out again only
+    /// when something changed.
+    fn update_found(&mut self, song: &Song, revision: u64, range: Selection) -> &Found {
+        let key = (revision, range, self.filter(), self.on);
+        if self.found.as_ref().is_none_or(|found| found.key != key) {
+            let notes = key
+                .2
+                .as_ref()
+                .map(|filter| matching_notes(song, range, filter))
+                .unwrap_or_default();
+            let changed = notes
+                .iter()
+                .filter(|note| note.palm_muted != self.on)
+                .map(|note| (note.at, note.string))
+                .collect();
+            self.found = Some(Found {
+                key: key.clone(),
+                matched: notes.len(),
+                changed,
+            });
+        }
+        self.found.get_or_insert_with(|| Found {
+            key,
+            matched: 0,
+            changed: Vec::new(),
+        })
+    }
+}
+
+impl GuitarScoreApp {
+    /// Opens the palm-mute window (or brings it up again).
+    pub(super) fn open_palm_mutes(&mut self) {
+        if self.palm_mutes.is_some() {
+            return;
+        }
+        let selected = self
+            .document()
+            .is_some_and(|document| document.editor().selection().is_some());
+        self.palm_mutes = Some(PalmMuteWindow {
+            pos: None,
+            fret_drag: None,
+            scope: if selected {
+                Scope::Selection
+            } else {
+                Scope::Track
+            },
+            strings: Vec::new(),
+            frets: (0, 0),
+            skip_chords: false,
+            on: true,
+            error: None,
+            found: None,
+        });
+    }
+
+    /// The palm-mute window, while it is open.
+    pub(super) fn show_palm_mutes(&mut self, ctx: &egui::Context) {
+        let Some(mut window) = self.palm_mutes.take() else {
+            return;
+        };
+        let Some(document) = self.document() else {
+            // The song was closed: the window goes with it.
+            return;
+        };
+        let song = document.song();
+        let editor = document.editor();
+        let selection = editor.selection();
+        let track = editor.cursor().track;
+        let view = song.track(track);
+        let track_name = view
+            .map(|view| view.name().trim().to_owned())
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| format!("track {}", track.get() + 1));
+        // The track's open strings, string 1 first, to name the string buttons.
+        let open: Vec<Option<u8>> = match view {
+            Some(view) => {
+                let tuning = view.note_tuning().ok().flatten().unwrap_or_default();
+                (1..=view.string_count())
+                    .map(|number| {
+                        tuning
+                            .iter()
+                            .find(|string| usize::from(string.string.get()) == number)
+                            .map(|string| string.pitch.get())
+                    })
+                    .collect()
+            }
+            None => Vec::new(),
+        };
+        if window.strings.len() != open.len() {
+            // The lowest string alone, as most palm mutes go.
+            window.strings = vec![false; open.len()];
+            if let Some(lowest) = window.strings.last_mut() {
+                *lowest = true;
+            }
+        }
+        let last_fret = view.map_or(24, |view| view.fret_count());
+        if window.frets.1 > last_fret {
+            window.frets.1 = last_fret;
+            window.frets.0 = window.frets.0.min(last_fret);
+        }
+        if selection.is_none() {
+            window.scope = Scope::Track;
+        }
+        let whole_track = Selection::Measures {
+            anchor: MeasureIndex::new(0),
+            focus: MeasureIndex::new(song.measure_count().saturating_sub(1)),
+            track: Some(track),
+        };
+        let range = match (window.scope, selection) {
+            (Scope::Selection, Some(selection)) => selection,
+            _ => whole_track,
+        };
+        let selection_text = selection.map(|selection| {
+            let first = selection.first_measure().get() + 1;
+            let last = selection.last_measure().get() + 1;
+            let bars = if first == last {
+                format!("bar {first}")
+            } else {
+                format!("bars {first} to {last}")
+            };
+            match selection {
+                Selection::Beats { .. } => format!("The selected notes ({bars})"),
+                Selection::Measures { track: None, .. } => {
+                    format!("The selection ({bars}, every track)")
+                }
+                Selection::Measures { .. } => format!("The selection ({bars})"),
+            }
+        });
+        let revision = editor.revision();
+        let (matched, changing) = {
+            let found = window.update_found(song, revision, range);
+            (found.matched, found.changed.len())
+        };
+
+        // What was chosen before this frame: a change is counted (and marked) again at once.
+        let chosen = (
+            window.scope,
+            window.strings.clone(),
+            window.frets,
+            window.skip_chords,
+            window.on,
+        );
+        let title = "Palm mutes";
+        let size = vec2(WIDTH + 32.0, 500.0);
+        let pos = *window
+            .pos
+            .get_or_insert_with(|| style::centered_window_pos(ctx, size));
+        let mut outcome = Outcome::Open;
+        let mut apply = false;
+        egui::Window::new(title)
+            .title_bar(false)
+            .collapsible(false)
+            .resizable(false)
+            .current_pos(pos)
+            .frame(style::window_frame(ctx))
+            .show(ctx, |ui| {
+                if style::window_title_bar(ui, title, &mut window.pos) {
+                    outcome = Outcome::Cancel;
+                }
+                style::dialog_body(ui, Margin::symmetric(16, 12), |ui| {
+                    ui.set_width(WIDTH);
+                    let tokens = style::tokens(ui);
+                    let heading = |ui: &mut egui::Ui, text: &str| {
+                        ui.label(RichText::new(text).color(tokens.text_weak).size(12.0));
+                    };
+                    heading(ui, "Notes in");
+                    ui.add_enabled_ui(selection.is_some(), |ui| {
+                        ui.radio_value(
+                            &mut window.scope,
+                            Scope::Selection,
+                            selection_text
+                                .clone()
+                                .unwrap_or_else(|| "The selection (nothing selected)".to_owned()),
+                        );
+                    });
+                    ui.radio_value(
+                        &mut window.scope,
+                        Scope::Track,
+                        format!("The whole of {track_name}"),
+                    );
+                    ui.add_space(6.0);
+                    heading(ui, "On the strings");
+                    ui.horizontal_wrapped(|ui| {
+                        // Lowest string first, as the strings lie under the hand.
+                        for index in (0..window.strings.len()).rev() {
+                            let number = index + 1;
+                            let name = open
+                                .get(index)
+                                .copied()
+                                .flatten()
+                                .map_or_else(|| number.to_string(), pitch_name);
+                            let Some(ticked) = window.strings.get_mut(index) else {
+                                continue;
+                            };
+                            let button = ui
+                                .add(
+                                    egui::Button::selectable(*ticked, name.as_str())
+                                        .min_size(vec2(44.0, 26.0)),
+                                )
+                                .on_hover_text(format!("String {number} ({name})"));
+                            ui.ctx().accesskit_node_builder(button.id, |node| {
+                                node.set_label(format!("String {number} ({name})"));
+                            });
+                            if button.clicked() {
+                                *ticked = !*ticked;
+                            }
+                        }
+                        ui.add_space(6.0);
+                        if ui.small_button("All").clicked() {
+                            window.strings.iter_mut().for_each(|ticked| *ticked = true);
+                        }
+                        if ui.small_button("None").clicked() {
+                            window.strings.iter_mut().for_each(|ticked| *ticked = false);
+                        }
+                    });
+                    ui.add_space(6.0);
+                    heading(ui, "Frets");
+                    ui.horizontal(|ui| {
+                        ui.label("From");
+                        let (mut lowest, mut highest) = window.frets;
+                        let from = ui.add(egui::DragValue::new(&mut lowest).range(0..=last_fret));
+                        ui.ctx().accesskit_node_builder(from.id, |node| {
+                            node.set_label("Lowest fret");
+                        });
+                        ui.label("to");
+                        let to = ui.add(egui::DragValue::new(&mut highest).range(0..=last_fret));
+                        ui.ctx().accesskit_node_builder(to.id, |node| {
+                            node.set_label("Highest fret");
+                        });
+                        // The other end follows, so the range never turns inside out.
+                        if from.changed() {
+                            highest = highest.max(lowest);
+                        }
+                        if to.changed() {
+                            lowest = lowest.min(highest);
+                        }
+                        window.frets = (lowest, highest);
+                        ui.label(
+                            RichText::new("both included")
+                                .color(tokens.text_weak)
+                                .size(12.0),
+                        );
+                        if ui.small_button("Every fret").clicked() {
+                            window.frets = (0, last_fret);
+                        }
+                    });
+                    ui.add_space(8.0);
+                    fretboard(ui, &mut window, &open, last_fret);
+                    ui.add_space(4.0);
+                    ui.checkbox(&mut window.skip_chords, "Skip chords")
+                        .on_hover_text("Leave out beats with two or more notes, so only notes played alone get the change");
+                    ui.add_space(6.0);
+                    heading(ui, "Palm mutes");
+                    ui.horizontal(|ui| {
+                        ui.radio_value(&mut window.on, true, "Add");
+                        ui.radio_value(&mut window.on, false, "Remove");
+                    });
+                    ui.add_space(8.0);
+                    let already = matched - changing;
+                    let summary = match (window.on, matched, changing) {
+                        (_, 0, _) => "No notes match.".to_owned(),
+                        (true, _, 0) => {
+                            format!(
+                                "{} palm muted already.",
+                                count(matched, "matching note is", "matching notes are")
+                            )
+                        }
+                        (false, _, 0) => format!(
+                            "None of the {} is palm muted.",
+                            count(matched, "matching note", "matching notes")
+                        ),
+                        (true, _, _) if already > 0 => format!(
+                            "{} get a palm mute ({already} {} one already). They are \
+                             marked in the score.",
+                            count(changing, "note", "notes"),
+                            if already == 1 { "has" } else { "have" }
+                        ),
+                        (true, _, _) => format!(
+                            "{} get a palm mute. They are marked in the score.",
+                            count(changing, "note", "notes")
+                        ),
+                        (false, _, _) => format!(
+                            "{} lose their palm mute. They are marked in the score.",
+                            count(changing, "note", "notes")
+                        ),
+                    };
+                    ui.label(RichText::new(summary).strong());
+                    if let Some(error) = &window.error {
+                        ui.add_space(4.0);
+                        ui.colored_label(ui.visuals().error_fg_color, error);
+                    }
+                    ui.add_space(8.0);
+                    ui.allocate_ui_with_layout(
+                        vec2(ui.available_width(), 30.0),
+                        Layout::right_to_left(Align::Center),
+                        |ui| {
+                            if ui
+                                .add(egui::Button::new("Cancel").min_size(vec2(96.0, 28.0)))
+                                .clicked()
+                            {
+                                outcome = Outcome::Cancel;
+                            }
+                            let tokens = style::tokens(ui);
+                            let label = if window.on { "Palm mute" } else { "Remove" };
+                            let button =
+                                egui::Button::new(RichText::new(label).color(tokens.on_accent))
+                                    .fill(tokens.accent)
+                                    .min_size(vec2(96.0, 28.0));
+                            let button = ui
+                                .add_enabled(changing > 0, button)
+                                .on_disabled_hover_text("No note would change");
+                            ui.ctx().accesskit_node_builder(button.id, |node| {
+                                node.set_label("Apply the palm mutes");
+                            });
+                            if button.clicked() {
+                                apply = true;
+                            }
+                        },
+                    );
+                    if outcome == Outcome::Open {
+                        ui.input(|input| {
+                            if input.key_pressed(egui::Key::Escape) {
+                                outcome = Outcome::Cancel;
+                            }
+                        });
+                    }
+                });
+            });
+        if chosen
+            != (
+                window.scope,
+                window.strings.clone(),
+                window.frets,
+                window.skip_chords,
+                window.on,
+            )
+        {
+            ctx.request_repaint();
+        }
+        if apply && let Some(filter) = window.filter() {
+            let command = Command::SetPalmMutes {
+                range,
+                filter,
+                on: window.on,
+            };
+            match self.run_command_from_window(command) {
+                Ok(()) => {
+                    let notes = count(changing, "note", "notes");
+                    self.status = Some(if window.on {
+                        format!("Palm muted {notes}")
+                    } else {
+                        format!("Took the palm mute off {notes}")
+                    });
+                    outcome = Outcome::Apply;
+                }
+                Err(error) => window.error = Some(error),
+            }
+        }
+        if outcome == Outcome::Open {
+            self.palm_mutes = Some(window);
+        }
+    }
+}
+
+/// "1 note", "18 notes".
+fn count(number: usize, one: &str, many: &str) -> String {
+    if number == 1 {
+        format!("1 {one}")
+    } else {
+        format!("{number} {many}")
+    }
+}
+
+/// The height of one string's row on the fretboard.
+const ROW: f32 = 15.0;
+/// The width of the string names left of the fretboard.
+const NAMES: f32 = 30.0;
+/// The frets with an inlay dot; 12 and 24 have two.
+const INLAYS: [u8; 10] = [3, 5, 7, 9, 12, 15, 17, 19, 21, 24];
+
+/// The strings and frets chosen, drawn on a fretboard: string 1 on top as in the tab, the
+/// open strings left of the nut, the chosen spots filled. A drag across the frets chooses
+/// them, a click on a string's name ticks it.
+fn fretboard(ui: &mut egui::Ui, window: &mut PalmMuteWindow, open: &[Option<u8>], last_fret: u8) {
+    let tokens = style::tokens(ui);
+    let rows = window.strings.len();
+    if rows == 0 {
+        return;
+    }
+    let numbers = 14.0;
+    let size = vec2(ui.available_width(), ROW * rows as f32 + numbers + 4.0);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
+    ui.ctx().accesskit_node_builder(response.id, |node| {
+        node.set_label("Fretboard with the strings and frets chosen");
+    });
+    let response = response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text("Drag across the frets to choose them, click a string's name to tick it");
+    let top = rect.top() + 2.0;
+    let board_left = rect.left() + NAMES;
+    // The open strings take one column left of the nut, as wide as a fret.
+    let cell = (rect.right() - board_left) / (f32::from(last_fret) + 1.0);
+    let nut = board_left + cell;
+    let bottom = top + ROW * rows as f32;
+    let row_y = |row: usize| top + ROW * (row as f32 + 0.5);
+    // Fret 0 is the open column; fret n the space before fret wire n.
+    let column = |fret: u8| {
+        let left = board_left + cell * f32::from(fret);
+        (left, left + cell)
+    };
+    let fret_at = |x: f32| -> u8 {
+        let fret = ((x - board_left) / cell).floor().max(0.0);
+        // Within 0..=last_fret, so the cast is exact.
+        (fret.min(f32::from(last_fret))) as u8
+    };
+
+    // Choosing.
+    if let Some(pointer) = response.interact_pointer_pos()
+        && pointer.x >= board_left
+    {
+        let fret = fret_at(pointer.x);
+        let from = *window.fret_drag.get_or_insert(fret);
+        window.frets = (from.min(fret), from.max(fret));
+    }
+    if !response.is_pointer_button_down_on() {
+        window.fret_drag = None;
+    }
+    if response.clicked()
+        && let Some(pointer) = response.interact_pointer_pos()
+        && pointer.x < board_left
+        && pointer.y >= top
+        && pointer.y < bottom
+    {
+        // Within 0..rows, so the cast is exact.
+        let row = ((pointer.y - top) / ROW) as usize;
+        if let Some(ticked) = window.strings.get_mut(row) {
+            *ticked = !*ticked;
+        }
+    }
+
+    // Drawing.
+    let painter = ui.painter_at(rect);
+    painter.rect_filled(
+        Rect::from_min_max(pos2(nut, top), pos2(rect.right(), bottom)),
+        CornerRadius::same(2),
+        tokens.control_hover,
+    );
+    for fret in INLAYS.iter().copied().filter(|fret| *fret <= last_fret) {
+        let (left, right) = column(fret);
+        let x = (left + right) / 2.0;
+        let middle = (top + bottom) / 2.0;
+        let dots: &[f32] = if fret % 12 == 0 {
+            &[middle - ROW, middle + ROW]
+        } else {
+            &[middle]
+        };
+        for y in dots {
+            painter.circle_filled(pos2(x, *y), 2.5, tokens.text_weak.gamma_multiply(0.6));
+        }
+    }
+    // The chosen spots, under the strings.
+    let (lowest, highest) = window.frets;
+    let fill = tokens.accent.gamma_multiply(0.45);
+    for (row, ticked) in window.strings.iter().enumerate() {
+        if !*ticked {
+            continue;
+        }
+        let y = row_y(row);
+        let left = column(lowest).0 + 1.5;
+        let right = column(highest.min(last_fret)).1 - 1.5;
+        let spot = Rect::from_min_max(
+            pos2(left, y - ROW / 2.0 + 2.0),
+            pos2(right, y + ROW / 2.0 - 2.0),
+        );
+        painter.rect(
+            spot,
+            CornerRadius::same(5),
+            fill,
+            Stroke::new(1.0, tokens.accent),
+            StrokeKind::Inside,
+        );
+    }
+    for fret in 1..=last_fret {
+        let x = column(fret).1;
+        painter.line_segment(
+            [pos2(x, top), pos2(x, bottom)],
+            Stroke::new(1.0, tokens.line),
+        );
+    }
+    painter.line_segment(
+        [pos2(nut, top), pos2(nut, bottom)],
+        Stroke::new(3.0, tokens.text_weak),
+    );
+    for row in 0..rows {
+        let y = row_y(row);
+        // The low strings thicker, as they are.
+        let width = 0.6 + 1.2 * row as f32 / rows.saturating_sub(1).max(1) as f32;
+        painter.line_segment(
+            [pos2(board_left + 2.0, y), pos2(rect.right(), y)],
+            Stroke::new(width, tokens.text_weak),
+        );
+        let ticked = window.strings.get(row).copied().unwrap_or(false);
+        let name = open
+            .get(row)
+            .copied()
+            .flatten()
+            .map_or_else(|| (row + 1).to_string(), pitch_name);
+        painter.text(
+            pos2(rect.left() + 2.0, y),
+            egui::Align2::LEFT_CENTER,
+            name,
+            FontId::proportional(11.0),
+            if ticked {
+                tokens.accent
+            } else {
+                tokens.text_weak
+            },
+        );
+    }
+    // The fret numbers under the inlays, and under the open strings.
+    for fret in std::iter::once(0).chain(INLAYS.iter().copied().filter(|fret| *fret <= last_fret)) {
+        let (left, right) = column(fret);
+        let chosen = (lowest..=highest).contains(&fret);
+        painter.text(
+            pos2((left + right) / 2.0, bottom + 3.0),
+            egui::Align2::CENTER_TOP,
+            fret.to_string(),
+            FontId::proportional(10.0),
+            if chosen {
+                tokens.accent
+            } else {
+                tokens.text_weak
+            },
+        );
+    }
+}

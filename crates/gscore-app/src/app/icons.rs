@@ -152,6 +152,8 @@ pub(crate) enum Icon {
     Camera,
     /// Beamed notes: the score.
     Notes,
+    /// A list of three rows, each a marker block and a line: the song's sections.
+    Sections,
 }
 
 /// The size of the compact icon buttons in the panels and the toolbar.
@@ -1352,6 +1354,23 @@ pub(crate) fn paint(painter: &Painter, rect: Rect, color: Color32, icon: Icon) {
             painter.line_segment([pos2(left.x + head * 0.85, left.y), left_stem], stroke);
             painter.line_segment([pos2(right.x + head * 0.85, right.y), right_stem], stroke);
             painter.line_segment([left_stem, right_stem], stroke);
+        }
+        Icon::Sections => {
+            // The section list: three rows, each a marker block and its name's line.
+            let left = center.x - size * 0.38;
+            for (row, length) in [(-1.0_f32, 0.5), (0.0, 0.38), (1.0, 0.46)] {
+                let y = center.y + row * size * 0.27;
+                painter.rect_filled(
+                    Rect::from_center_size(
+                        pos2(left + size * 0.06, y),
+                        vec2(size * 0.12, size * 0.16),
+                    ),
+                    1.0,
+                    color,
+                );
+                let start = left + size * 0.22;
+                painter.line_segment([pos2(start, y), pos2(start + size * length, y)], stroke);
+            }
         }
         Icon::Link => {
             // Two rounded links, overlapping on the diagonal.

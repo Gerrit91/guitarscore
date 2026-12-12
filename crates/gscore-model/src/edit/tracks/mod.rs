@@ -351,6 +351,8 @@ fn set_mix(
 ) -> Result<Change, ModelError> {
     song.edit_track_settings(|inner| {
         let previous_channel_count = inner.channels.len();
+        // Taking a channel of its own moves the track's port with it: undo puts it back.
+        let previous_port = track_mut(inner, at)?.port;
         let (previous_channel, added) = own_channel(inner, at)?;
         let channel_index = added.unwrap_or(previous_channel);
         let channel = inner
@@ -363,6 +365,7 @@ fn set_mix(
             kind: ChangeKind::TrackMix {
                 at,
                 previous_channel,
+                previous_port,
                 previous,
                 added,
                 previous_channel_count,

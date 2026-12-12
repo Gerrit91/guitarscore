@@ -484,7 +484,14 @@ impl Mixer {
                 .take(old_count)
                 .find(|old| old.song_track == song_track);
             *strip = match kept {
-                Some(kept) => *kept,
+                // The levels and meters stay with the track, but its channel may have
+                // moved: muting or soloing another track renumbers the channels of the
+                // ones after it, and a drum strip finds its kit's parts by channel.
+                Some(kept) => Strip {
+                    channel,
+                    drums: track.sound.percussion,
+                    ..*kept
+                },
                 None => Strip {
                     song_track,
                     channel,

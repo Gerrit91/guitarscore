@@ -252,7 +252,9 @@ impl Ids {
 /// The page an operation belongs to: the one its anchor lies on (or the nearest).
 fn page_of(pages: &[Rect], op: &DrawOp) -> usize {
     let y = match op {
-        DrawOp::Line { from, .. } | DrawOp::Curve { from, .. } => from.y,
+        DrawOp::Line { from, .. } | DrawOp::Curve { from, .. } | DrawOp::Slur { from, .. } => {
+            from.y
+        }
         DrawOp::Rect { rect, .. } => rect.origin.y,
         DrawOp::Polygon { points, .. } => points.first().map_or(0.0, |point| point.y),
         DrawOp::Glyph { at, .. } | DrawOp::Text { at, .. } | DrawOp::VerticalText { at, .. } => {
@@ -360,6 +362,18 @@ pub fn to_pdf(
             }
             DrawOp::Polygon { points, color } => {
                 let mut corners = points.iter().map(|point| at(*point));
+                if let Some((x, y)) = corners.next() {
+                    fill(content, theme.color(*color));
+                    content.move_to(x, y);
+                    for (x, y) in corners {
+                        content.line_to(x, y);
+                    }
+                    content.close_path().fill_nonzero();
+                }
+            }
+            DrawOp::Slur { color, .. } => {
+                let outline = op.slur_outline();
+                let mut corners = outline.iter().map(|point| at(*point));
                 if let Some((x, y)) = corners.next() {
                     fill(content, theme.color(*color));
                     content.move_to(x, y);

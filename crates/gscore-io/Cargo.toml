@@ -17,6 +17,9 @@ log = "0.4"
 # the sharing pass. Both build for wasm.
 brotli = "9"
 quick-xml = "0.42"
+# Share format 2 writes the song model through serde in its own columnar encoding
+# (`share_columns.rs`); the model derives it in gscore-gp.
+serde = "1.0.228"
 
 [dev-dependencies]
 # Hostile-input sweeps with a time limit per case, so a reader that hangs fails the test

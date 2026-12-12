@@ -319,19 +319,36 @@ pub(super) fn write_note_effects(
                 GpError::WriteError("Trill flag set but no trill data".to_string())
             })?;
         write_signed_byte(data, t.fret);
-        let duration_val = t.duration.value.to_u8_gp("trill duration")?;
-        let encoded = match duration_val {
-            DURATION_SIXTEENTH => 1,
-            DURATION_THIRTY_SECOND => 2,
-            DURATION_SIXTY_FOURTH => 3,
-            _ => {
-                return Err(GpError::WriteError(format!(
-                    "Invalid trill duration: {}",
-                    duration_val
-                )));
-            }
-        };
+        // GP3-5 know three trill speeds. A slower one (GP6/GP7 write quarter and eighth
+        // trills) is written as the slowest, a faster one as the fastest; the save's re-read
+        // reports the change. Refusing the whole export for it lost the song.
+        let encoded = trill_speed(t.duration.value);
         write_signed_byte(data, encoded);
     }
     Ok(())
+}
+
+/// A trill's speed as GP3-5 store it: 1 for sixteenths, 2 for thirty-seconds, 3 for
+/// sixty-fourths, the nearest of them for any other note value.
+fn trill_speed(value: u16) -> i8 {
+    match value {
+        0..=16 => 1,
+        17..=32 => 2,
+        _ => 3,
+    }
+}
+
+#[cfg(test)]
+mod trill_tests {
+    use super::trill_speed;
+
+    #[test]
+    fn a_trill_speed_gp5_lacks_is_written_as_the_nearest() {
+        assert_eq!(trill_speed(4), 1, "a quarter trill as sixteenths");
+        assert_eq!(trill_speed(8), 1);
+        assert_eq!(trill_speed(16), 1);
+        assert_eq!(trill_speed(32), 2);
+        assert_eq!(trill_speed(64), 3);
+        assert_eq!(trill_speed(128), 3);
+    }
 }

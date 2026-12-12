@@ -408,7 +408,7 @@ impl Playback {
             || path.display().to_string(),
             |name| name.to_string_lossy().into_owned(),
         );
-        let bytes = std::fs::read(path).map_err(|e| format!("cannot read {name}: {e}"))?;
+        let bytes = read_impulse_file(path).map_err(|e| format!("cannot read {name}: {e}"))?;
         let response =
             Arc::new(ImpulseResponse::from_wav(&bytes).map_err(|e| format!("{name}: {e}"))?);
         self.impulses
@@ -1533,6 +1533,38 @@ fn chain_failed(notices: &mut Vec<String>, error: &gscore_play::PlayError) {
     }
 }
 
+/// The most bytes an impulse response file may have: a ten-second stereo room at 96 kHz in
+/// 32-bit floats is under 8 MB.
+const MAX_IMPULSE_BYTES: u64 = 32 * 1024 * 1024;
+
+/// The bytes of the impulse response file at `path`. The path comes from a song, so it may
+/// name anything: only a regular file of at most [`MAX_IMPULSE_BYTES`] is read (a FIFO or
+/// `/dev/zero` would block or fill the memory), and the read is capped as well, in case
+/// the file grows meanwhile.
+fn read_impulse_file(path: &Path) -> Result<Vec<u8>, String> {
+    use std::io::Read as _;
+
+    let too_large = || format!("it is larger than {} MB", MAX_IMPULSE_BYTES / (1024 * 1024));
+    let metadata = std::fs::metadata(path).map_err(|e| e.to_string())?;
+    if !metadata.is_file() {
+        return Err("it is not a file".to_owned());
+    }
+    if metadata.len() > MAX_IMPULSE_BYTES {
+        return Err(too_large());
+    }
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)
+        .and_then(|file| {
+            file.take(MAX_IMPULSE_BYTES.saturating_add(1))
+                .read_to_end(&mut bytes)
+        })
+        .map_err(|e| e.to_string())?;
+    if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > MAX_IMPULSE_BYTES {
+        return Err(too_large());
+    }
+    Ok(bytes)
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
@@ -1817,6 +1849,31 @@ mod tests {
                 "bass program {program}"
             );
         }
+    }
+
+    /// Review UI-2: a song's tone may name any path, and it was read whole on the UI
+    /// thread; a device or a huge file is refused at once.
+    #[test]
+    fn an_impulse_path_to_a_device_or_a_huge_file_is_refused_fast() {
+        let dir = std::env::temp_dir().join(format!("gscore-chains-big-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let huge = dir.join("huge.wav");
+        // Sparse: a gigabyte that takes no disk.
+        std::fs::File::create(&huge)
+            .unwrap()
+            .set_len(1024 * 1024 * 1024)
+            .unwrap();
+        let mut playback = Playback::default();
+        let error = playback.impulse(&huge).unwrap_err();
+        assert!(error.contains("larger than"), "{error}");
+        #[cfg(unix)]
+        {
+            let error = playback.impulse(Path::new("/dev/zero")).unwrap_err();
+            assert!(error.contains("not a file"), "{error}");
+        }
+        let error = playback.impulse(&dir).unwrap_err();
+        assert!(error.contains("not a file"), "{error}");
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

@@ -4,7 +4,7 @@
 // MIT, see crates/gscore-gp/LICENSE-guitarpro). Changes: docs/guitarpro.md.
 
 /// A mix table item describes a mix parameter, e.g. volume or reverb
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq, Default)]
 pub struct MixTableItem {
     /// The value: 0-127 for volume, balance and effects; beats per minute for tempo (which
     /// can exceed 255, hence `u16`).
@@ -18,7 +18,7 @@ pub const WAH_EFFECT_OFF: i8 = -2;
 
 pub const WAH_EFFECT_NONE: i8 = -1;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct WahEffect {
     pub value: i8,
     pub display: bool,
@@ -34,7 +34,7 @@ impl Default for WahEffect {
 }
 
 /// A MixTableChange describes a change in mix parameters
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct MixTableChange {
     pub instrument: Option<MixTableItem>,
     pub rse: crate::model::RseInstrument,

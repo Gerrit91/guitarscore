@@ -1,7 +1,9 @@
 //! A release's notes, Markdown as written on GitHub, drawn in the update window: read by
 //! craft-markdown into craft-flow's model, then headings, (nested, numbered) lists, block
 //! quotes, code, emphasis, strikethrough, inline code and links drawn with egui. Links
-//! open only when they are `https://`; tables and pictures show their text.
+//! open only when they are `https://`; a bare `https://` address in the text is a link too,
+//! as GitHub shows it (its generated notes name pull requests and the changelog so); tables
+//! and pictures show their text.
 
 use craft_flow::{FBlock, Fmt, Inline, Kind, Para};
 use egui::{FontFamily, RichText};
@@ -114,17 +116,81 @@ fn inlines(ui: &mut egui::Ui, inlines: &[Inline], quote: bool) {
             if text.is_empty() {
                 continue;
             }
-            let rich = styled(ui, text, fmt, quote);
-            match fmt.and_then(|fmt| fmt.link.as_deref()) {
-                Some(url) if url.starts_with("https://") => {
+            if let Some(url) = fmt.and_then(|fmt| fmt.link.as_deref()) {
+                let rich = styled(ui, text, fmt, quote);
+                if url.starts_with("https://") {
                     ui.hyperlink_to(rich, url);
-                }
-                _ => {
+                } else {
                     ui.label(rich);
+                }
+                continue;
+            }
+            // Code is shown as written; elsewhere a bare address is a link.
+            if fmt.is_some_and(|fmt| fmt.code) {
+                ui.label(styled(ui, text, fmt, quote));
+                continue;
+            }
+            for (part, url) in bare_links(text) {
+                match url {
+                    Some(url) => {
+                        let linked = Fmt {
+                            link: Some(url.into()),
+                            ..fmt.cloned().unwrap_or_default()
+                        };
+                        ui.hyperlink_to(styled(ui, part, Some(&linked), quote), url);
+                    }
+                    None => {
+                        ui.label(styled(ui, part, fmt, quote));
+                    }
                 }
             }
         }
     });
+}
+
+/// `text` cut where it holds bare `https://` addresses: each part, and the address when the
+/// part is one. As GitHub reads them, an address runs to the next space or `<`, without the
+/// punctuation that ends a sentence after it (`.`, `,`, `:`, `;`, `!`, `?`, quotes) or a
+/// closing bracket it did not open.
+fn bare_links(text: &str) -> Vec<(&str, Option<&str>)> {
+    const SCHEME: &str = "https://";
+    let mut parts = Vec::new();
+    let mut rest = text;
+    while let Some(start) = rest.find(SCHEME) {
+        let after = rest.get(start..).unwrap_or_default();
+        let mut end = after
+            .find(|c: char| c.is_whitespace() || c == '<')
+            .unwrap_or(after.len());
+        loop {
+            let url = after.get(..end).unwrap_or_default();
+            let Some(last) = url.chars().last() else {
+                break;
+            };
+            let unopened = last == ')' && url.matches('(').count() < url.matches(')').count();
+            if ".,:;!?'\"*_".contains(last) || unopened {
+                end = end.saturating_sub(last.len_utf8());
+            } else {
+                break;
+            }
+        }
+        let url = after.get(..end).unwrap_or_default();
+        if url.len() <= SCHEME.len() {
+            // Only the scheme: text, and look on after it.
+            let skip = start.saturating_add(SCHEME.len());
+            parts.push((rest.get(..skip).unwrap_or_default(), None));
+            rest = rest.get(skip..).unwrap_or_default();
+            continue;
+        }
+        if start > 0 {
+            parts.push((rest.get(..start).unwrap_or_default(), None));
+        }
+        parts.push((url, Some(url)));
+        rest = after.get(end..).unwrap_or_default();
+    }
+    if !rest.is_empty() {
+        parts.push((rest, None));
+    }
+    parts
 }
 
 /// `text` in the look its formatting asks for. Body text is weak, as before; bold text is
@@ -165,4 +231,39 @@ fn plain_text(blocks: &[FBlock]) -> String {
         })
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::bare_links;
+
+    #[test]
+    fn bare_addresses_are_cut_out_as_github_reads_them() {
+        assert_eq!(
+            bare_links("Fix by @someone in https://github.com/x/y/pull/58"),
+            [
+                ("Fix by @someone in ", None),
+                (
+                    "https://github.com/x/y/pull/58",
+                    Some("https://github.com/x/y/pull/58")
+                ),
+            ]
+        );
+        // The full stop, a closing bracket it did not open, and the text after stay text.
+        assert_eq!(
+            bare_links("(see https://a.example/b_(c).) and https://d.example."),
+            [
+                ("(see ", None),
+                ("https://a.example/b_(c)", Some("https://a.example/b_(c)")),
+                (".) and ", None),
+                ("https://d.example", Some("https://d.example")),
+                (".", None),
+            ]
+        );
+        // No address, or a scheme with nothing after it: all text.
+        assert_eq!(bare_links("no link"), [("no link", None)]);
+        assert_eq!(bare_links("https:// x"), [("https://", None), (" x", None)]);
+        // Plain http is not linked.
+        assert_eq!(bare_links("http://a.example"), [("http://a.example", None)]);
+    }
 }

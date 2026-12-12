@@ -188,8 +188,22 @@ impl SongMeasureOps for Song {
         if version.0 < 5 {
             self.write_voice(data, track, measure, 0, version)?;
         } else {
-            for v in 0..the_measure.voices.len() {
-                self.write_voice(data, track, measure, v, version)?;
+            // Guitar Pro 5 always has two voices per bar, and readers read two: a bar with
+            // fewer (one voice, as GP6/GP7 and GP3/GP4 store it) gets the voice Guitar Pro
+            // writes for an unused one, a single empty quarter beat. Voices past the second
+            // are not written (the save's re-read reports them).
+            for v in 0..MAX_VOICES {
+                if v < the_measure.voices.len() {
+                    self.write_voice(data, track, measure, v, version)?;
+                } else {
+                    let strings = &item(&self.tracks, track, "track")?.strings;
+                    let empty = Beat {
+                        status: BeatStatus::Empty,
+                        ..Beat::default()
+                    };
+                    write_i32(data, 1);
+                    self.write_beat(data, &empty, strings, version)?;
+                }
             }
             if version.0 == 5 {
                 write_byte(data, from_line_break(&the_measure.line_break));
@@ -214,6 +228,8 @@ impl SongMeasureOps for Song {
         .beats;
         write_i32(data, beats.len().to_i32_gp("beats count")?);
         for beat in beats {
+            let fitted = notes_on_own_strings(beat, the_track);
+            let beat = fitted.as_ref().unwrap_or(beat);
             if version.0 == 3 {
                 self.write_beat_v3(data, beat)?;
             } else {
@@ -221,5 +237,196 @@ impl SongMeasureOps for Song {
             }
         }
         Ok(())
+    }
+}
+
+/// `beat` with every note on a string of its own from 1 to 7, as GP3-5 store a beat's notes
+/// (one bit per string, then the notes in string order); `None` when it already is.
+///
+/// Two notes on one string set one bit but wrote two notes, and the reader then took the
+/// second note's bytes for whatever came next: every bar after it was garbage (a drum beat
+/// from a GP7 file, whose kit has no real strings, made Guitar Pro 5 exports of band songs
+/// unreadable). A drum note sounds its MIDI note on any string, so it moves to a free one,
+/// the track's own strings first. A fretted note would change pitch on another string, so
+/// a second one on the same string is left out, as is a drum note with no string left (the
+/// save's re-read reports what is missing).
+fn notes_on_own_strings(beat: &Beat, track: &Track) -> Option<Beat> {
+    let fits = |string: i8| (1..=7).contains(&string);
+    let mut taken = [false; 8];
+    let mut clash = false;
+    for note in &beat.notes {
+        let slot = usize::try_from(note.string)
+            .ok()
+            .filter(|_| fits(note.string));
+        match slot.and_then(|slot| taken.get_mut(slot)) {
+            Some(used) if !*used => *used = true,
+            _ => clash = true,
+        }
+    }
+    if !clash {
+        return None;
+    }
+    let own = i8::try_from(track.strings.len()).unwrap_or(7).clamp(1, 7);
+    let order: Vec<i8> = (1..=own).chain(own.saturating_add(1)..=7).collect();
+    let mut taken = [false; 8];
+    let mut notes = Vec::with_capacity(beat.notes.len());
+    let mut moved = Vec::new();
+    for note in &beat.notes {
+        let slot = usize::try_from(note.string)
+            .ok()
+            .filter(|_| fits(note.string));
+        match slot.and_then(|slot| taken.get_mut(slot)) {
+            Some(used) if !*used => {
+                *used = true;
+                notes.push(note.clone());
+            }
+            _ if track.percussion_track => moved.push(note.clone()),
+            _ => {}
+        }
+    }
+    for mut note in moved {
+        let free = order.iter().copied().find(|string| {
+            usize::try_from(*string)
+                .ok()
+                .and_then(|slot| taken.get(slot))
+                .is_some_and(|used| !*used)
+        });
+        if let Some(string) = free {
+            if let Some(used) = usize::try_from(string)
+                .ok()
+                .and_then(|slot| taken.get_mut(slot))
+            {
+                *used = true;
+            }
+            note.string = string;
+            notes.push(note);
+        }
+    }
+    Some(Beat {
+        notes,
+        ..beat.clone()
+    })
+}
+
+#[cfg(test)]
+mod own_string_tests {
+    #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+
+    use super::*;
+
+    fn beat_with(strings_values: &[(i8, i16)]) -> Beat {
+        Beat {
+            notes: strings_values
+                .iter()
+                .map(|(string, value)| Note {
+                    string: *string,
+                    value: *value,
+                    ..Note::default()
+                })
+                .collect(),
+            ..Beat::default()
+        }
+    }
+
+    fn track(percussion: bool) -> Track {
+        Track {
+            percussion_track: percussion,
+            strings: vec![(1, 64), (2, 59), (3, 55), (4, 50), (5, 45), (6, 40)],
+            ..Track::default()
+        }
+    }
+
+    #[test]
+    fn notes_on_their_own_strings_are_written_as_they_are() {
+        assert!(notes_on_own_strings(&beat_with(&[(1, 3), (6, 5)]), &track(false)).is_none());
+        assert!(notes_on_own_strings(&beat_with(&[(6, 35), (5, 38)]), &track(true)).is_none());
+    }
+
+    #[test]
+    fn drum_notes_sharing_a_string_move_to_free_ones() {
+        let fitted = notes_on_own_strings(&beat_with(&[(6, 35), (6, 93), (9, 42)]), &track(true))
+            .expect("moved");
+        let mut strings: Vec<i8> = fitted.notes.iter().map(|note| note.string).collect();
+        strings.sort_unstable();
+        strings.dedup();
+        assert_eq!(strings.len(), 3, "{:?}", fitted.notes);
+        // Every drum keeps its sound (its MIDI note), on strings the track has.
+        let mut values: Vec<i16> = fitted.notes.iter().map(|note| note.value).collect();
+        values.sort_unstable();
+        assert_eq!(values, vec![35, 42, 93]);
+        assert!(strings.iter().all(|string| (1..=6).contains(string)));
+    }
+
+    #[test]
+    fn a_second_fretted_note_on_a_string_is_left_out() {
+        let fitted =
+            notes_on_own_strings(&beat_with(&[(2, 3), (2, 5)]), &track(false)).expect("fitted");
+        assert_eq!(fitted.notes.len(), 1);
+        assert_eq!(fitted.notes[0].value, 3);
+    }
+
+    /// A GP5 save of a drum beat whose notes share a string reads back with every note, and
+    /// the bars after it are intact.
+    #[test]
+    fn a_gp5_save_of_drums_sharing_a_string_reads_back_whole() {
+        let mut song = Song::default();
+        let bytes = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../testdata/basic/multi_staff.gp"
+        ));
+        song.read_gp(bytes).unwrap();
+        let drums = song
+            .tracks
+            .iter()
+            .position(|track| track.percussion_track)
+            .expect("a drum track");
+        // Every note of the drum track's first beat with a note onto one string, plus one.
+        let (measure, voice, beat) = song.tracks[drums]
+            .measures
+            .iter()
+            .enumerate()
+            .find_map(|(m, measure)| {
+                measure.voices.iter().enumerate().find_map(|(v, voice)| {
+                    voice
+                        .beats
+                        .iter()
+                        .position(|beat| !beat.notes.is_empty())
+                        .map(|b| (m, v, b))
+                })
+            })
+            .expect("a drum beat");
+        let target = &mut song.tracks[drums].measures[measure].voices[voice].beats[beat];
+        let mut extra = target.notes[0].clone();
+        extra.value = 93;
+        target.notes.push(extra);
+        for note in &mut target.notes {
+            note.string = 6;
+        }
+        let count = target.notes.len();
+        let data = song.write((5, 1, 0), None).unwrap();
+        let mut back = Song::default();
+        back.read_gp5(&data).unwrap();
+        let read = &back.tracks[drums].measures[measure].voices[voice].beats[beat];
+        assert_eq!(read.notes.len(), count);
+        // The bars after it read back with the original's beats.
+        for (track, (before, after)) in song.tracks.iter().zip(&back.tracks).enumerate() {
+            for (m, (a, b)) in before.measures.iter().zip(&after.measures).enumerate() {
+                let beats = |measure: &Measure| {
+                    measure
+                        .voices
+                        .iter()
+                        .take(2)
+                        .map(|voice| {
+                            voice
+                                .beats
+                                .iter()
+                                .filter(|beat| beat.status != BeatStatus::Empty)
+                                .count()
+                        })
+                        .sum::<usize>()
+                };
+                assert_eq!(beats(a), beats(b), "track {track}, bar {m}");
+            }
+        }
     }
 }

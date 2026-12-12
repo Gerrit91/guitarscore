@@ -18,6 +18,12 @@ clap = { version = "4.6.7", features = ["derive"] }
 # so none of it ships. Maintainer approval 2026-12-03; the craft-libs commit the other
 # craft crates use.
 craft-xtask = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a", features = ["fetch"] }
+# The release key and the signature of SHA256SUMS (`release-key`, `sign`).
+minisign = "0.11.0"
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+# Checks a signature as the app does.
+minisign-verify = "0.3.2"

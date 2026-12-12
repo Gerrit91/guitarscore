@@ -693,14 +693,14 @@ fn a_hand_markers_flag_drags_like_its_line() {
 #[test]
 fn a_marker_held_at_the_edge_scrolls_the_zoomed_waveform() {
     let (mut harness, dir) = linked(false);
-    // Zoomed in about five seconds to the view: bar 5 (8.5 s) is out of sight.
+    // Zoomed in about five seconds to the view: bar 5 (8.5 s) is out of sight. The zoom
+    // goes around the playhead on bar 1, which stays where it was on screen.
     for _ in 0..3 {
         harness.get_by_label("Zoom the waveform in").click();
         harness.run_steps(2);
     }
     let y = wave_y(&harness);
-    let scale = FIT * 1.6_f32.powi(3);
-    let from = egui::pos2(x_at(0.5, scale), y);
+    let from = egui::pos2(x_at(0.5, FIT), y);
     let edge = egui::pos2(1085.0, y);
     harness.event(egui::Event::PointerMoved(from));
     harness.step();
@@ -732,6 +732,72 @@ fn a_marker_held_at_the_edge_scrolls_the_zoomed_waveform() {
     harness.run_steps(4);
     let micros = point_micros(&harness, 0);
     assert!(micros > 7_000_000, "bar 1 at {micros} µs");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_pinch_on_a_take_that_fits_wider_than_the_closest_zoom_does_not_panic() {
+    let (mut harness, dir) = linked(false);
+    // A take of a fifth of a second: with the 2 s before it the strip shows about 490 points
+    // a second, more than the closest zoom (400).
+    let short = dir.join("short.wav");
+    mono_wav(&short, 22_050, &vec![1000_i16; 22_050 / 5]);
+    let state = serde_json::json!({
+        "source": {"kind": "local", "path": short.to_string_lossy(), "name": "short.wav"},
+        "points": [{"measure": 0, "media_micros": 0}],
+    });
+    harness
+        .state_mut()
+        .document_mut()
+        .unwrap()
+        .editor_mut()
+        .execute_command(Command::SetSongMedia {
+            state: Some(state.to_string()),
+        })
+        .unwrap();
+    settle(&mut harness);
+    let wave = harness.get_by_label("Sync waveform").rect().center();
+    for zoom in [1.5, 0.5, 2.0] {
+        harness.event(egui::Event::PointerMoved(wave));
+        harness.event(egui::Event::Zoom(zoom));
+        harness.run_steps(2);
+    }
+    // Still drawn, nothing panicked.
+    harness.get_by_label("Sync waveform");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn zooming_in_goes_to_the_playhead() {
+    let (mut harness, dir) = linked(false);
+    // The cursor on bar 5, pinned at 8.5 s of the take: the playhead is there.
+    {
+        let tab = harness.state_mut().document_mut().unwrap();
+        let mut cursor = tab.editor().cursor();
+        cursor.measure = MeasureIndex::new(4);
+        cursor.beat = BeatIndex::new(0);
+        tab.editor_mut().set_cursor(cursor);
+    }
+    harness.run_steps(2);
+    let fitted = x_at(8.5, FIT);
+    let scale = FIT * 1.6_f32.powi(3);
+    for _ in 0..3 {
+        harness.get_by_label("Zoom the waveform in").click();
+        // The very next frame shows the zoom around the playhead: no scrolling after it.
+        harness.step();
+        harness.step();
+    }
+    harness.run();
+    // Bar 5's marker stayed where it was on screen (at the fitting zoom it was far past
+    // the right edge of the zoomed view's start): dragging it from there moves it.
+    let y = wave_y(&harness);
+    drag(
+        &mut harness,
+        egui::pos2(fitted + 1.0, y),
+        egui::pos2(fitted + 0.5 * scale, y),
+    );
+    let micros = point_micros(&harness, 4);
+    assert!((micros - 9_000_000).abs() < 60_000, "bar 5 at {micros} µs");
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -3235,6 +3301,63 @@ fn the_practice_video_sits_bottom_right_and_its_grip_moves_it() {
     assert!(
         (picture.center() - moved.center() - egui::vec2(500.0, 300.0)).length() < 2.0,
         "{picture:?} -> {moved:?}"
+    );
+    assert!(state.lock().unwrap().shown);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The practice view's video grows and shrinks by its edges and corners, keeping 16:9,
+/// with the corner across from the one dragged staying put.
+#[test]
+fn the_practice_video_resizes_by_its_edges() {
+    let (mut harness, dir) = linked(false);
+    let fake = FakeVideo::new(5_000_000);
+    let state = fake.state.clone();
+    harness.state_mut().set_video_player(Some(Box::new(fake)));
+    link_video(&mut harness);
+    harness.set_size(egui::vec2(1024.0, 768.0));
+    harness
+        .state_mut()
+        .set_practice_view(gscore_app::PracticeChoice::On);
+    harness.run_steps(6);
+    let before = state.lock().unwrap().picture.expect("the video is shown");
+
+    // The top left corner, dragged up and left: wider and taller, the bottom right stays.
+    let corner = harness
+        .get_by_label("Resize the video from its top left corner")
+        .rect()
+        .center();
+    drag(&mut harness, corner, corner - egui::vec2(160.0, 90.0));
+    harness.run_steps(4);
+    let grown = state.lock().unwrap().picture.expect("the video is shown");
+    assert!(
+        (grown.width() - before.width() - 160.0).abs() < 2.0,
+        "{before:?} -> {grown:?}"
+    );
+    assert!(
+        (grown.width() / grown.height() - 16.0 / 9.0).abs() < 0.02,
+        "not 16:9: {grown:?}"
+    );
+    assert!(
+        (grown.max - before.max).length() < 2.0,
+        "the bottom right moved: {before:?} -> {grown:?}"
+    );
+
+    // The right edge, dragged left: narrower again, the left side stays.
+    let edge = harness
+        .get_by_label("Resize the video from its right edge")
+        .rect()
+        .center();
+    drag(&mut harness, edge, edge - egui::vec2(100.0, 0.0));
+    harness.run_steps(4);
+    let shrunk = state.lock().unwrap().picture.expect("the video is shown");
+    assert!(
+        (grown.width() - shrunk.width() - 100.0).abs() < 2.0,
+        "{grown:?} -> {shrunk:?}"
+    );
+    assert!(
+        (shrunk.left() - grown.left()).abs() < 2.0,
+        "the left side moved: {grown:?} -> {shrunk:?}"
     );
     assert!(state.lock().unwrap().shown);
     let _ = std::fs::remove_dir_all(dir);

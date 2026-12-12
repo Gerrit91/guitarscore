@@ -264,6 +264,26 @@ pub(crate) fn paint(
                     ));
                 }
             }
+            DrawOp::Slur { color: token, .. } => {
+                // Pieces of the center line, each as thick as the slur is there; drawn
+                // opaque, so their overlaps do not show.
+                let pieces = op.slur_pieces();
+                let bounds = Rect::from_points(
+                    &pieces
+                        .iter()
+                        .flat_map(|(a, b, _)| [to_screen(*a), to_screen(*b)])
+                        .collect::<Vec<_>>(),
+                );
+                if visible.intersects(bounds.expand(4.0)) {
+                    let color = color(theme.color(*token));
+                    for (a, b, width) in pieces {
+                        painter.line_segment(
+                            [to_screen(a), to_screen(b)],
+                            Stroke::new(width * scale, color),
+                        );
+                    }
+                }
+            }
             DrawOp::Curve {
                 from,
                 to,

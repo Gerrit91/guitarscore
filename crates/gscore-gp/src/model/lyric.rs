@@ -11,7 +11,7 @@
 ///   * " " (spaces or carry returns): separates the syllables of a word
 ///   * "+": merge two syllables for the same beat
 ///   * "\[lorem ipsum...\]": hidden text
-#[derive(Debug, Clone, Default)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Default)]
 pub struct Lyrics {
     pub track_choice: u8,
     pub lines: Vec<(u8, u16, String)>,

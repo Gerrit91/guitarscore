@@ -57,7 +57,9 @@ pub struct Recovered {
 
 /// Recovery folders in `root` that no running GuitarScore holds and that have edits to
 /// recover, newest first. Folders with nothing to recover (closed right after a save) are
-/// removed. A missing `root` has none.
+/// removed; one whose journal cannot be read now is kept for a later start, and one whose
+/// journal is damaged before the snapshot's entries is recovered from the snapshot. A
+/// missing `root` has none.
 pub fn find_sessions(root: &Path) -> Vec<FoundSession> {
     let Ok(entries) = std::fs::read_dir(root) else {
         return Vec::new();
@@ -73,8 +75,21 @@ pub fn find_sessions(root: &Path) -> Vec<FoundSession> {
         .filter_map(|dir| {
             // Held by a running GuitarScore (or unreadable): not ours to touch.
             let _lock = lock(&dir)?;
-            let (entries, _) = read_journal(&dir);
-            let edits = edits_since_save(&entries);
+            let (entries, damaged) = match read_journal(&dir) {
+                Ok(journal) => journal,
+                Err(error) => {
+                    // A disk or permission problem, maybe passing: the folder may hold the
+                    // only copy of the work, so it stays for the next start.
+                    log::warn!(
+                        target: "gscore_session::recovery",
+                        "cannot read the journal in {}, kept: {error}",
+                        dir.display()
+                    );
+                    return None;
+                }
+            };
+            let edits =
+                edits_since_save(&entries).max(snapshot_beyond(&dir, entries.len(), damaged));
             if edits == 0 {
                 let _ = std::fs::remove_dir_all(&dir);
                 return None;
@@ -115,7 +130,9 @@ pub fn recover(session: &FoundSession) -> Result<Recovered, String> {
         .ok()
         .or_else(|| source.as_deref().and_then(format_of_name))
         .unwrap_or(FileFormat::Gpx);
-    let (entries, damaged) = read_journal(dir);
+    let (entries, damaged) = read_journal(dir).unwrap_or_default();
+    // The journal is damaged before entries the snapshot holds: only the snapshot has them.
+    let snapshot_ahead = snapshot_beyond(dir, entries.len(), damaged) > 0;
     let commands: Vec<&String> = entries.iter().filter(|e| e.as_str() != SAVED).collect();
     let damaged_count = usize::from(damaged);
 
@@ -134,7 +151,7 @@ pub fn recover(session: &FoundSession) -> Result<Recovered, String> {
     let total = commands.len();
     let place = read_place(dir);
     let recovered = match (from_base, from_snapshot) {
-        (Ok((editor, replayed)), _) if replayed == total => Ok(Recovered {
+        (Ok((editor, replayed)), _) if replayed == total && !snapshot_ahead => Ok(Recovered {
             editor,
             source: source.clone(),
             format,
@@ -145,9 +162,10 @@ pub fn recover(session: &FoundSession) -> Result<Recovered, String> {
             place: place.clone(),
         }),
         (base_result, Some((Ok((editor, replayed)), bytes, skip)))
-            if base_result.as_ref().map_or(true, |(_, from_base)| {
-                skip.saturating_add(replayed) > *from_base
-            }) =>
+            if snapshot_ahead
+                || base_result.as_ref().map_or(true, |(_, from_base)| {
+                    skip.saturating_add(replayed) > *from_base
+                }) =>
         {
             let replayed = skip.saturating_add(replayed);
             Ok(Recovered {
@@ -246,12 +264,24 @@ fn lock(dir: &Path) -> Option<Option<File>> {
     }
 }
 
-/// The journal's entries, and whether its end was damaged.
-fn read_journal(dir: &Path) -> (Vec<String>, bool) {
+/// The journal's entries, and whether its end was damaged; an error when it cannot be read
+/// (which is not the same as a journal with nothing in it). A missing journal has nothing.
+fn read_journal(dir: &Path) -> std::io::Result<(Vec<String>, bool)> {
     match std::fs::read(dir.join(JOURNAL)) {
-        Ok(bytes) => journal_entries(&String::from_utf8_lossy(&bytes)),
-        Err(_) => (Vec::new(), false),
+        Ok(bytes) => Ok(journal_entries(&String::from_utf8_lossy(&bytes))),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok((Vec::new(), false)),
+        Err(error) => Err(error),
     }
+}
+
+/// How many entries a whole snapshot holds beyond the `read` entries of a `damaged`
+/// journal: entries the damage cut off that only the snapshot still has. 0 for an undamaged
+/// journal (the snapshot's entries are all in it) or without a snapshot.
+fn snapshot_beyond(dir: &Path, read: usize, damaged: bool) -> usize {
+    if !damaged {
+        return 0;
+    }
+    read_snapshot(dir).map_or(0, |(_, covered)| covered.saturating_sub(read))
 }
 
 /// Commands after the last save.

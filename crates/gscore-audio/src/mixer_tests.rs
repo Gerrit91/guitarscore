@@ -42,6 +42,46 @@ fn a_soloed_track_keeps_its_sends_in_the_buses() {
     assert!(Bus::ALL.iter().all(|bus| !mixer.buses[bus.index()].mix.1));
 }
 
+/// Review A-2: muting a track rebuilds the sequence without it, and the later tracks may
+/// get other channels; a kept strip went on looking for its old one (a drum kit then fell
+/// silent, or played through another track's strip).
+#[test]
+fn a_kept_strip_follows_its_track_to_a_new_channel() {
+    use gscore_model::TrackIndex;
+
+    let mut song = testing::song(
+        &[testing::GUITAR_6, testing::GUITAR_6, testing::GUITAR_6],
+        1,
+    )
+    .unwrap();
+    let all = Arc::new(Sequence::new(&song, None).unwrap());
+    let mut mixer = Mixer::new(48_000);
+    mixer.follow(&all);
+    let _ = song.set_track_mute(TrackIndex::new(0), true).unwrap();
+    let muted = Arc::new(Sequence::new(&song, None).unwrap());
+    assert_eq!(muted.tracks.len(), 2);
+    let moved = muted
+        .tracks
+        .iter()
+        .zip(all.tracks.iter().skip(1))
+        .any(|(now, before)| now.channel != before.channel);
+    assert!(
+        moved,
+        "muting the first track renumbers the others' channels"
+    );
+    mixer.follow(&muted);
+    for (position, track) in muted.tracks.iter().enumerate() {
+        let strip = &mixer.strips[position];
+        assert_eq!(strip.song_track, track.track.get());
+        assert_eq!(
+            strip.channel,
+            usize::from(track.channel.get()),
+            "{position}"
+        );
+        assert_eq!(strip.drums, track.sound.percussion);
+    }
+}
+
 #[test]
 fn a_borrowed_channels_setup_never_moves_another_strip() {
     // Two tracks; a bent note of the first borrows channel 6, and the second's next bend

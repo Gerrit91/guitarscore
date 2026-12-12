@@ -637,6 +637,29 @@ fn a_click_on_the_score_title_edits_it_in_place() {
 }
 
 #[test]
+fn undo_and_redo_with_nothing_left_stay_quiet() {
+    let mut harness = app_with(Some(testdata("basic/note_lengths.gp")));
+    harness.run();
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    harness.run();
+    assert_eq!(
+        harness.state().notice(),
+        None,
+        "nothing to undo is no notice"
+    );
+    harness.key_press_modifiers(
+        egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
+        egui::Key::Z,
+    );
+    harness.run();
+    assert_eq!(
+        harness.state().notice(),
+        None,
+        "nothing to redo is no notice"
+    );
+}
+
+#[test]
 fn files_that_cannot_be_opened_give_a_notice_not_a_crash() {
     for (file, expected) in [
         (testdata("basic/no_such_file.gp"), "cannot read"),
@@ -2251,9 +2274,18 @@ fn the_settings_window_edits_song_information_and_undoes_it() {
     harness.run();
     harness.get_by_label("Done");
 
+    let artist = |harness: &Harness<'static, GuitarScoreApp>| {
+        harness.state().document().unwrap().song().info().artist
+    };
+    let artist_before = artist(&harness);
+    // Two fields in one Apply.
     harness.get_by_label("Title field").click();
     harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
     harness.get_by_label("Title field").type_text("New Title");
+    harness.run();
+    harness.get_by_label("Artist field").click();
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    harness.get_by_label("Artist field").type_text("New Artist");
     harness.run();
     harness.get_by_label("Apply").click();
     harness.run();
@@ -2261,7 +2293,9 @@ fn the_settings_window_edits_song_information_and_undoes_it() {
         harness.state().document().unwrap().song().title(),
         "New Title"
     );
+    assert_eq!(artist(&harness), "New Artist");
 
+    // One undo takes both back, one redo brings both again.
     harness.get_by_label("Done").click();
     harness.run();
     harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
@@ -2270,6 +2304,55 @@ fn the_settings_window_edits_song_information_and_undoes_it() {
         harness.state().document().unwrap().song().title(),
         "Note Lengths"
     );
+    assert_eq!(artist(&harness), artist_before);
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Y);
+    harness.run();
+    assert_eq!(
+        harness.state().document().unwrap().song().title(),
+        "New Title"
+    );
+    assert_eq!(artist(&harness), "New Artist");
+}
+
+#[test]
+fn the_settings_window_never_applies_one_songs_draft_to_another() {
+    let mut harness = wide_app_with(Some(testdata("basic/note_lengths.gp")));
+    let ctx = harness.ctx.clone();
+    harness
+        .state_mut()
+        .open(testdata("basic/steel_guitar_dadgad.gp"), &ctx);
+    settle(&mut harness);
+    let title = |harness: &Harness<'static, GuitarScoreApp>| {
+        harness
+            .state()
+            .document()
+            .unwrap()
+            .song()
+            .title()
+            .to_owned()
+    };
+    assert_eq!(title(&harness), "Steel Guitar DADGAD");
+    harness.get_by_label("File").click();
+    harness.run();
+    harness.get_by_label("Settings… Ctrl+,").click();
+    harness.run();
+    // A title typed for the second song, not applied ...
+    harness.get_by_label("Title field").click();
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    harness
+        .get_by_label("Title field")
+        .type_text("Typed for the second");
+    harness.run();
+    // ... then the first song comes to the front, and Apply is clicked.
+    harness.get_by_label_contains("Tab 1:").click();
+    harness.run();
+    assert_eq!(title(&harness), "Note Lengths");
+    harness.get_by_label("Apply").click();
+    harness.run();
+    assert_eq!(title(&harness), "Note Lengths", "the draft of another song");
+    harness.get_by_label_contains("Tab 2:").click();
+    harness.run();
+    assert_eq!(title(&harness), "Steel Guitar DADGAD");
 }
 
 #[test]
@@ -4342,6 +4425,82 @@ fn the_transpose_window_moves_the_notes_when_the_fingerings_change() {
     );
 }
 
+/// Every note of track 1 as (string, palm muted).
+fn palm_mutes_of_track_one(harness: &Harness<'static, GuitarScoreApp>) -> Vec<(u8, bool)> {
+    let song = harness.state().document().unwrap().song();
+    let track = song.track(gscore_model::TrackIndex::new(0)).unwrap();
+    let mut notes = Vec::new();
+    for index in 0..song.measure_count() {
+        let measure = track
+            .measure(gscore_model::MeasureIndex::new(index))
+            .unwrap();
+        for voice in measure.voices() {
+            for beat in voice.beats() {
+                for note in beat.notes() {
+                    notes.push((note.string().unwrap().get(), note.is_palm_muted()));
+                }
+            }
+        }
+    }
+    notes
+}
+
+#[test]
+fn the_palm_mute_window_mutes_the_strings_ticked_in_one_undo_step() {
+    let mut harness = wide_app_with(Some(testdata("basic/note_lengths.gp")));
+    let before = palm_mutes_of_track_one(&harness);
+    assert!(before.iter().all(|(_, muted)| !muted));
+    // The lowest string that has notes.
+    let lowest = before.iter().map(|(string, _)| *string).max().unwrap();
+    harness.get_by_label("Tools").click();
+    harness.run();
+    harness.get_by_label("Palm mutes…").click();
+    harness.run();
+    // Nothing selected: the whole track, the lowest string alone, the open strings.
+    harness.get_by_label("Every fret").click();
+    harness.run();
+    harness.get_by_label_contains("get a palm mute");
+    // The notes it would change are marked in the score and on the fretboard.
+    harness.snapshot("palm_mute_window");
+    harness.get_by_label("Apply the palm mutes").click();
+    harness.run();
+    // The window closed; the notes on that string are muted, no others.
+    assert!(harness.query_by_label("Apply the palm mutes").is_none());
+    let after = palm_mutes_of_track_one(&harness);
+    assert!(after.iter().any(|(_, muted)| *muted));
+    for (string, muted) in &after {
+        assert_eq!(*muted, *string == lowest, "string {string}");
+    }
+    // One undo takes them all off again.
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    harness.run();
+    assert_eq!(palm_mutes_of_track_one(&harness), before);
+    // With no string ticked, no note matches; the button stays, only disabled.
+    harness.get_by_label("Tools").click();
+    harness.run();
+    harness.get_by_label("Palm mutes…").click();
+    harness.run();
+    harness.get_by_label("None").click();
+    harness.run();
+    assert!(
+        harness
+            .query_all_by_value("No notes match.")
+            .next()
+            .is_some()
+    );
+    assert!(harness.query_by_label("Apply the palm mutes").is_some());
+    harness
+        .get_by_label_contains(&format!("String {lowest} ("))
+        .click();
+    harness.run();
+    assert!(
+        harness
+            .query_all_by_value("No notes match.")
+            .next()
+            .is_none()
+    );
+}
+
 #[test]
 fn the_transpose_window_changes_the_tunings_by_default() {
     let mut harness = wide_app_with(Some(testdata("basic/note_lengths.gp")));
@@ -4385,6 +4544,8 @@ fn the_transpose_window_changes_the_tunings_by_default() {
     harness.run();
     harness.get_by_label("A semitone lower").click();
     harness.run();
+    // The keyboard joins the lowest string's note to the new one; the tunings are shown.
+    harness.snapshot("transpose_window");
     harness.get_by_label("Apply the transposition").click();
     harness.run();
     let (after_tuning, after_note) = (tuning(&harness), first(&harness));
@@ -5536,7 +5697,7 @@ fn the_song_tab_keeps_its_window_size_and_its_buttons_in_view_with_long_notes() 
 }
 
 #[test]
-fn an_open_song_is_measured_plays_levelled_and_the_setting_turns_it_off() {
+fn song_loudness_is_off_by_default_and_the_setting_levels_the_song() {
     let mut harness = app_with(Some(testdata("basic/note_lengths.gp")));
     let dir = std::env::temp_dir().join(format!("gscore-loudness-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
@@ -5544,7 +5705,27 @@ fn an_open_song_is_measured_plays_levelled_and_the_setting_turns_it_off() {
     std::fs::write(&font, gscore_audio::testing::sine_soundfont("Sine")).unwrap();
     harness.state_mut().playback_mut().use_soundfont(font);
     harness.state_mut().measure_song_loudness_in_tests();
-    // Measured in the background; the gain then plays.
+    // Off by default: the song plays as it is, nothing changes its gain.
+    assert!(!harness.state().settings().auto_loudness);
+    for _ in 0..10 {
+        harness.step();
+    }
+    assert_eq!(harness.state().song_loudness_gain(), 0.0);
+    // Turned on, it is measured in the background; the gain then plays.
+    harness.get_by_label("File").click();
+    harness.run();
+    harness.get_by_label("Settings… Ctrl+,").click();
+    harness.run();
+    harness.get_by_label("Audio I/O").click();
+    harness.run();
+    // The last setting of the tab: scrolled to first.
+    harness
+        .get_by_label("Even out song loudness")
+        .scroll_to_me();
+    harness.run();
+    harness.get_by_label("Even out song loudness").click();
+    harness.run();
+    assert!(harness.state().settings().auto_loudness);
     let started = Instant::now();
     while harness.state().song_loudness_gain() == 0.0 {
         assert!(
@@ -5558,18 +5739,8 @@ fn an_open_song_is_measured_plays_levelled_and_the_setting_turns_it_off() {
     let (low, high) = gscore_audio::LOUDNESS_RANGE_DB;
     assert!((low..=high).contains(&gain), "{gain}");
     // The setting says what was measured, and turning it off plays the song as it is.
-    harness.get_by_label("File").click();
-    harness.run();
-    harness.get_by_label("Settings… Ctrl+,").click();
-    harness.run();
-    harness.get_by_label("Audio I/O").click();
     harness.run();
     harness.get_by_label_contains("This song measures");
-    // The last setting of the tab: scrolled to first.
-    harness
-        .get_by_label("Even out song loudness")
-        .scroll_to_me();
-    harness.run();
     harness.get_by_label("Even out song loudness").click();
     harness.run();
     assert!(!harness.state().settings().auto_loudness);

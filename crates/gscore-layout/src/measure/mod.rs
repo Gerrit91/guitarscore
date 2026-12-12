@@ -43,6 +43,10 @@ const FREE_TIME_PAD: f32 = 0.55;
 const TIME_SIG_HEIGHT_RATIO: f32 = 0.7;
 /// Smallest space between the start of a measure and its first beat.
 const MIN_LEAD: f32 = 1.5;
+/// The lowest notehead (a staff position: 9 is the space over the top line) that reaches
+/// the measure number at the bar's start, and the gap a first note keeps from the number.
+const NUMBER_CLASH_POSITION: i32 = 9;
+const NUMBER_GAP: f32 = 0.6;
 
 /// The width of fret text (a number, a tie's parentheses, a dead note's `x`) at `size`,
 /// measured in the font the options set fret numbers in.
@@ -115,6 +119,10 @@ pub(crate) struct MeasureLayout {
     signature_pad: f32,
     /// Fixed space from the measure start (after the signature changes) to the first column.
     lead: f32,
+    /// A high first note that would stand on the measure number: a digit's width and the
+    /// room the note takes left of its center, so the lead keeps the number free (worked
+    /// out from the measure's number when it is laid out, which moves with inserted bars).
+    number_room: Option<(f32, f32)>,
     columns: Vec<Column>,
     /// When the measure ends: the time signature's length, or the longest voice.
     end: Duration,
@@ -169,8 +177,8 @@ struct Column {
     /// How far the main note reaches left of the column's center (its accidentals
     /// included): the grace notes end there.
     main_left: f32,
-    /// The beat this column starts in (beams join notes within one beat).
-    beat: u64,
+    /// Where this column starts, for beaming.
+    beat: notation::BeatSpot,
     /// The tuplet this column belongs to (`enters:times`), if any. The tab staff shows it
     /// when no notation staff is there to carry it.
     tuplet: Option<(u8, u8)>,
@@ -200,7 +208,7 @@ struct ColumnData {
     slash: Vec<Option<NotationItem>>,
     graces: Vec<Grace>,
     grace_width: f32,
-    beat: u64,
+    beat: notation::BeatSpot,
     tuplet: Option<(u8, u8)>,
     octave: Option<gscore_model::OctaveSign>,
     chord: Option<gscore_model::ChordDiagram>,
@@ -413,10 +421,14 @@ impl MeasureLayout {
             }
             data.grace_width = graces::width(&data.graces, ctx);
             // A tiny epsilon keeps exact beat starts (computed in floats) in their beat.
-            data.beat = if beat_length > 0.0 {
-                (as_f64(*onset) / beat_length + 1e-9).floor() as u64
-            } else {
-                0
+            data.beat = notation::BeatSpot {
+                index: if beat_length > 0.0 {
+                    (as_f64(*onset) / beat_length + 1e-9).floor() as u64
+                } else {
+                    0
+                },
+                onset: as_f64(*onset),
+                length: beat_length,
             };
             data.beats = beats
                 .iter()
@@ -439,7 +451,7 @@ impl MeasureLayout {
                     slash: Vec::new(),
                     graces: Vec::new(),
                     grace_width: 0.0,
-                    beat: 0,
+                    beat: notation::BeatSpot::START,
                     tuplet: None,
                     octave: None,
                     chord: None,
@@ -595,6 +607,28 @@ impl MeasureLayout {
         let lead = extents
             .first()
             .map_or(MIN_LEAD, |(_, left, _)| (left + edge_padding).max(MIN_LEAD));
+        // A high first note (from the space over the staff up) would stand on the measure
+        // number at the bar's start: it moves right, clear of the number. After a
+        // signature or clef change the note is clear of it anyway.
+        let high_first = columns.first().is_some_and(|(data, _, _, _)| {
+            data.notation.iter().flatten().any(|item| match item {
+                NotationItem::Chord(chord) => chord
+                    .heads
+                    .last()
+                    .is_some_and(|head| head.position >= NUMBER_CLASH_POSITION),
+                NotationItem::Rest { .. } => false,
+            })
+        });
+        let plain_start = !show_time_signature
+            && key_signature.is_none()
+            && !previous_clef.is_some_and(|previous| previous != clef);
+        let number_room = match extents.first() {
+            Some(&(_, left, _)) if high_first && plain_start => {
+                let digit = fret_text_width("0", ctx.options.measure_number_size, ctx);
+                Some((digit, left))
+            }
+            _ => None,
+        };
         let columns: Vec<Column> = columns
             .into_iter()
             .enumerate()
@@ -670,6 +704,7 @@ impl MeasureLayout {
             simile: measure.simile_mark(),
             signature_pad: 0.0,
             lead,
+            number_room,
             columns,
             end: starts.end,
             scale,
@@ -776,7 +811,19 @@ impl MeasureLayout {
             + self.key_width()
             + self.signature_pad
             + self.time_signature.as_ref().map_or(0.0, |t| t.width)
-            + self.lead
+            + self.lead()
+    }
+
+    /// Fixed space from the measure start (after the signature changes) to the first
+    /// column: wider before a high first note, to keep the measure number free.
+    pub(super) fn lead(&self) -> f32 {
+        match self.number_room {
+            Some((digit, left)) => {
+                let digits = self.index.get().saturating_add(1).to_string().len() as f32;
+                self.lead.max(digits * digit + NUMBER_GAP + left)
+            }
+            None => self.lead,
+        }
     }
 
     /// The width that stretches when a system is justified.

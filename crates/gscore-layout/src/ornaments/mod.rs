@@ -20,11 +20,11 @@ pub(crate) use beat::{
 };
 
 pub(crate) use lines::{
-    draw_legato_run, draw_link, draw_pick_slide, draw_slide_fragment, draw_tie, draw_tie_fragment,
-    draw_under_staff_run, draw_whammy, under_staff_baseline,
+    draw_hammer_run, draw_legato_run, draw_link, draw_pick_slide, draw_slide_fragment, draw_tie,
+    draw_tie_fragment, draw_under_staff_run, draw_whammy, under_staff_baseline,
 };
 pub(crate) use notes::{
-    BEND_REACH, BENT_VIBRATO_REACH, LANE_REACH, VIBRATO_OVER_BEND, draw_vibrato,
+    BEND_REACH, BENT_VIBRATO_REACH, LANE_REACH, VIBRATO_OVER_BEND, WIGGLE_INSET, draw_vibrato_span,
 };
 pub(crate) use symbols::{
     CIRCLE_RADIUS, draw_arrowhead, draw_circled_symbol, draw_slanted_wiggle, draw_vertical_wiggle,

@@ -28,12 +28,15 @@ use gscore_model::{
     TrackView, TremoloSpeed,
 };
 
+pub(crate) use beams::BeatSpot;
 pub(crate) use draw::{
     BeamPlan, KEY_GAPS, KeySigLayout, SLASH_HALF, SLASH_PREFIX, clef_change_width,
-    draw_clef_change, draw_measure, draw_staff_start, draw_tab_staff_start, draw_tie_curve,
-    key_start_width, ledger_positions, prefix_width, tab_prefix_width, y_of,
+    draw_clef_change, draw_measure, draw_round_slur, draw_staff_start, draw_tab_staff_start,
+    draw_tie_curve, key_start_width, ledger_positions, prefix_width, tab_prefix_width, y_of,
 };
-pub(crate) use marks::{BarlineEnd, draw_arrow, draw_barline_link};
+pub(crate) use marks::{
+    BEND_LINE_REACH, BarlineEnd, HAMMER_LETTER_REACH, HAMMER_REACH, draw_arrow, draw_barline_link,
+};
 pub(crate) use pitch::{Alter, Clef};
 pub(crate) use rhythm::{draw_tab_rhythm, rhythm_depth};
 pub(crate) use tuplets::{BRACKET_FLOOR, BRACKET_REACH, tuplet_groups, written_length};
@@ -215,6 +218,27 @@ pub(crate) struct Head {
     pub(crate) string_number: Option<u8>,
     /// The note starts a pick slide along the string.
     pub(crate) pick_slide: bool,
+    /// The note's bend, written as Guitar Pro writes it (see `marks::draw_bends`).
+    pub(crate) bend: Option<HeadBend>,
+    /// A tied note that starts bent (a bend held into it): written at the bent pitch, in
+    /// parentheses, as Guitar Pro writes it.
+    pub(crate) bent_tie: bool,
+    /// The MIDI pitch it sounds at (0 when unknown): whether a slur's step goes up (a
+    /// hammer-on) or down (a pull-off).
+    pub(crate) pitch: u8,
+}
+
+/// A bend on the notation staff.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct HeadBend {
+    /// The staff position of the bent pitch (the bend's highest point).
+    pub(crate) peak: i32,
+    /// The staff position of the note's own (unbent) pitch.
+    pub(crate) own: i32,
+    /// The note starts at its own pitch (a bend up), else bent (a release or a held bend).
+    pub(crate) from_own: bool,
+    /// The note ends at its own pitch (a release, or a bend released within the note).
+    pub(crate) ends_own: bool,
 }
 
 impl Head {
@@ -237,6 +261,9 @@ impl Head {
             finger_right: None,
             string_number: None,
             pick_slide: false,
+            bend: None,
+            bent_tie: false,
+            pitch: 0,
         }
     }
 }
@@ -620,7 +647,22 @@ fn beat_item(
                         ..Head::plain()
                     }
                 };
-                let head = link(head);
+                let mut head = link(head);
+                head.pitch = pitch.get();
+                if pitched && let Some((bend, start)) = head_bend(&note, pitch.get(), notation, key)
+                {
+                    head.bend = Some(bend);
+                    // A bend held into a tied note: the note is written where it sounds.
+                    if tie && !bend.from_own {
+                        let (spelled, position) =
+                            notation.clef.place(start, key, notation.octave_up);
+                        head.position = position;
+                        head.step = spelled.step;
+                        head.alter = spelled.alter;
+                        head.bent_tie = true;
+                        head.pitch = start;
+                    }
+                }
                 // Two sounds on one place share a head only when they look the same.
                 if heads
                     .iter()
@@ -677,27 +719,66 @@ pub(crate) fn assign_accidentals<'i>(items: impl Iterator<Item = &'i mut Notatio
     }
 }
 
-/// Which columns' chords are beamed (a beamable chord with a beamable neighbour in the
-/// same beat), from each column's item and beat. Beamed chords need no room for a flag.
+/// Which columns' chords are beamed (see [`beams::beam_runs`]), from each column's item
+/// and where it starts. Beamed chords need no room for a flag.
 pub(crate) fn beamed_columns<'i>(
-    columns: impl Iterator<Item = (Option<&'i NotationItem>, u64)>,
+    columns: impl Iterator<Item = (Option<&'i NotationItem>, BeatSpot)>,
 ) -> Vec<bool> {
-    let beamable: Vec<Option<u64>> = columns
-        .map(|(item, beat)| match item {
-            Some(NotationItem::Chord(chord)) if chord.beams() > 0 => Some(beat),
-            _ => None,
-        })
-        .collect();
-    (0..beamable.len())
-        .map(|i| {
-            let Some(beat) = beamable.get(i).copied().flatten() else {
-                return false;
-            };
-            let same =
-                |j: Option<usize>| j.and_then(|j| beamable.get(j).copied().flatten()) == Some(beat);
-            same(i.checked_sub(1)) || same(i.checked_add(1))
-        })
-        .collect()
+    // A column where the voice has no beat (its note still sounds) is left out, as the
+    // drawing leaves it out.
+    let columns: Vec<(Option<&NotationItem>, BeatSpot)> = columns.collect();
+    let (indices, items): (Vec<usize>, Vec<(&NotationItem, BeatSpot)>) = columns
+        .iter()
+        .enumerate()
+        .filter_map(|(index, (item, spot))| Some((index, ((*item)?, *spot))))
+        .unzip();
+    let mut beamed = vec![false; columns.len()];
+    for run in beams::beam_runs(&items) {
+        for at in run {
+            if let Some(slot) = indices.get(at).and_then(|&index| beamed.get_mut(index)) {
+                *slot = true;
+            }
+        }
+    }
+    beamed
+}
+
+/// A note's bend on the notation staff: up (or down) to the bend's furthest point, a
+/// quarter tone rounded up to the next half step; with the pitch it starts at. `None`
+/// without a bend that moves the pitch.
+fn head_bend(
+    note: &gscore_model::NoteView<'_>,
+    midi: u8,
+    notation: &Notation<'_>,
+    key: i8,
+) -> Option<(HeadBend, u8)> {
+    let shape = note.bend_shape()?;
+    let first = shape.points.first()?.value;
+    let last = shape.points.last()?.value;
+    let peak = shape
+        .points
+        .iter()
+        .map(|point| point.value)
+        .max_by_key(|value| value.unsigned_abs())?;
+    if peak == 0 {
+        return None;
+    }
+    let bent = |value: i8| {
+        // Quarter tones to half steps, a quarter tone rounded away from the note.
+        let semitones = i32::from(value).saturating_add(i32::from(value.signum())) / 2;
+        u8::try_from(i32::from(midi).saturating_add(semitones)).ok()
+    };
+    let place = |pitch: u8| notation.clef.place(pitch, key, notation.octave_up).1;
+    let start = bent(first)?;
+    Some((
+        HeadBend {
+            peak: place(bent(peak)?),
+            own: place(midi),
+            from_own: first == 0,
+            ends_own: last == 0,
+        },
+        start,
+    ))
 }
 
 /// The faster of two tremolo speeds.
@@ -733,7 +814,7 @@ pub(crate) fn extent(item: &NotationItem, beamed: bool, ctx: &Context<'_>) -> (f
             } else {
                 0.0
             };
-            let paren = if chord.heads.iter().any(|h| h.ghost) {
+            let paren = if chord.heads.iter().any(|h| h.ghost || h.bent_tie) {
                 draw::paren_room(font)
             } else {
                 0.0
@@ -771,13 +852,27 @@ pub(crate) fn extent(item: &NotationItem, beamed: bool, ctx: &Context<'_>) -> (f
                 .iter()
                 .map(|head| finger(head.finger_left) + finger(head.finger_right))
                 .fold(0.0, f32::max);
+            // A bend writes its bent pitch beside the head (see `marks::draw_bends`).
+            let bends = chord.heads.iter().filter_map(|head| head.bend);
+            let (bend_left, bend_right) = bends.fold((0.0_f32, 0.0_f32), |(left, right), bend| {
+                match (bend.from_own, bend.ends_own) {
+                    (true, false) => (left, right.max(marks::BEND_ROOM)),
+                    (true, true) => (left, right.max(marks::BEND_RELEASE_ROOM)),
+                    // A tied release goes on from the note (written at the bent pitch, in
+                    // parentheses) to its small note at the own pitch.
+                    (false, true) if chord.heads.iter().any(|h| h.bent_tie) => {
+                        (left, right.max(marks::BEND_ROOM + 0.4))
+                    }
+                    (false, true) => (left.max(marks::RELEASE_ROOM), right),
+                    _ => (left, right),
+                }
+            });
             (
                 half + second_left
                     + paren
                     + accidental
-                    + slide_in.max(brush).max(arpeggio)
-                    + fingers,
-                half + second + paren + dots.max(flag) + slide_out,
+                    + (slide_in.max(brush).max(arpeggio) + fingers).max(bend_left),
+                half + second + paren + (dots.max(flag) + slide_out).max(bend_right),
             )
         }
     }

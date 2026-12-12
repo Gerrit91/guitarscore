@@ -304,7 +304,7 @@ fn a_legato_beat_run_gets_a_slur_on_the_notation_staff() {
         layout_with(song, TrackStaves::NOTATION_ONLY)
             .ops
             .iter()
-            .filter(|op| matches!(op, DrawOp::Curve { .. }))
+            .filter(|op| matches!(op, DrawOp::Curve { .. } | DrawOp::Slur { .. }))
             .count()
     };
     let before = curves(&song);
@@ -373,7 +373,7 @@ fn a_hammer_on_crosses_the_barline() {
     let layout = layout_with(&song, TrackStaves::TAB_ONLY);
     let boundary = layout.places.measures[1].left;
     let crossing = layout.ops.iter().any(|op| {
-        matches!(op, DrawOp::Curve { from, to, .. }
+        matches!(op, DrawOp::Curve { from, to, .. } | DrawOp::Slur { from, to, .. }
             if from.x < boundary && to.x > boundary)
     });
     assert!(crossing, "the hammer's slur is drawn across the barline");
@@ -468,4 +468,344 @@ fn a_vibrato_over_a_bend_stands_above_the_bends_label() {
         lowest_wiggle < label - 0.8,
         "vibrato down to {lowest_wiggle}, label at {label}"
     );
+}
+
+/// A run of hammer-ons and pull-offs is one slur on the tab too, bowing the way the
+/// notation staff's slur does (away from the stems), as Guitar Pro writes it: above high
+/// notes, whose stems point down, and below low ones.
+#[test]
+fn the_tab_slur_of_a_hammer_run_follows_the_notation_staff() {
+    for (string_number, fret, above) in [(1, 5, true), (5, 3, false)] {
+        let notes = [
+            [TestNote::new(string_number, fret)],
+            [TestNote::new(string_number, fret + 2)],
+            [TestNote::new(string_number, fret)],
+        ];
+        let beats: Vec<(u16, &[TestNote<'_>])> = notes.iter().map(|n| (4, &n[..])).collect();
+        let mut song = song_with_notes(&beats).unwrap();
+        for index in 0..2 {
+            let _change = song
+                .set_note_effect(at(index), string(string_number), NoteEffect::Hammer(true))
+                .unwrap();
+        }
+        let layout = layout_with(&song, TrackStaves::NOTATION_AND_TAB);
+        // How each slur bows: negative up, positive down.
+        let bows: Vec<f32> = layout
+            .ops
+            .iter()
+            .filter_map(|op| match op {
+                DrawOp::Slur { from, control1, .. } => Some(control1.y - from.y),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(bows.len(), 2, "one slur on each staff: {bows:?}");
+        assert!(
+            bows.iter().all(|&bow| (bow < 0.0) == above),
+            "string {string_number}: {bows:?}"
+        );
+    }
+}
+
+/// The H and P letters stand clear above a slur that bows up, on the notation staff and on
+/// the tab (where a slur on the top string rises into the letters' row), over each letter's
+/// whole width.
+#[test]
+fn hammer_letters_stand_clear_of_their_slurs() {
+    let notes = [
+        [TestNote::new(1, 17)],
+        [TestNote::new(1, 15)],
+        [TestNote::new(1, 12)],
+    ];
+    let beats: Vec<(u16, &[TestNote<'_>])> = notes.iter().map(|n| (8, &n[..])).collect();
+    let mut song = song_with_notes(&beats).unwrap();
+    for index in 0..2 {
+        let _change = song
+            .set_note_effect(at(index), string(1), NoteEffect::Hammer(true))
+            .unwrap();
+    }
+    let layout = layout_with(&song, TrackStaves::NOTATION_AND_TAB);
+    let outline: Vec<gscore_layout::Point> = layout
+        .ops
+        .iter()
+        .filter(|op| matches!(op, DrawOp::Slur { .. }))
+        .flat_map(DrawOp::slur_outline)
+        .collect();
+    let letters: Vec<gscore_layout::Point> = layout
+        .ops
+        .iter()
+        .filter_map(|op| match op {
+            DrawOp::Text { text, at, .. } if text == "P" => Some(*at),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(letters.len(), 4, "two letters on each staff");
+    for letter in &letters {
+        // The slur's ink under the letter lies below its baseline, with air.
+        let under: Vec<_> = outline
+            .iter()
+            .filter(|point| (point.x - letter.x).abs() < 0.45 && (point.y - letter.y).abs() < 3.0)
+            .collect();
+        assert!(!under.is_empty(), "a slur under the letter at {letter:?}");
+        for point in under {
+            assert!(
+                point.y > letter.y + 0.2,
+                "letter at {letter:?}, slur at {point:?}"
+            );
+        }
+    }
+}
+
+/// A vibrato held over tied notes is one wiggle from the struck note over its ties, as in
+/// Guitar Pro, not a short piece per note (or none over the ties).
+#[test]
+fn a_vibrato_reaches_over_the_tied_notes() {
+    let note = [TestNote::new(1, 12)];
+    let beats: Vec<(u16, &[TestNote<'_>])> = vec![(4, &note), (4, &note), (4, &note), (4, &note)];
+    let mut song = song_with_notes(&beats).unwrap();
+    for index in 1..4 {
+        let _change = song.set_note_tie(at(index), string(1), true).unwrap();
+    }
+    for index in 0..4 {
+        let _change = song
+            .set_note_effect(
+                at(index),
+                string(1),
+                NoteEffect::Vibrato(Some(gscore_model::Vibrato::Slight)),
+            )
+            .unwrap();
+    }
+    let layout = layout_with(&song, TrackStaves::NOTATION_AND_TAB);
+    // The wiggle's pieces, in order: each starts where the one before ends.
+    let mut pieces: Vec<(f32, f32)> = layout
+        .ops
+        .iter()
+        .filter_map(|op| match op {
+            DrawOp::Curve {
+                from,
+                to,
+                thickness,
+                ..
+            } if (*thickness - 0.22).abs() < 1e-3 => Some((from.x, to.x)),
+            _ => None,
+        })
+        .collect();
+    pieces.sort_by(|a, b| a.0.total_cmp(&b.0));
+    assert!(!pieces.is_empty(), "a vibrato is drawn");
+    for pair in pieces.windows(2) {
+        assert!(
+            (pair[1].0 - pair[0].1).abs() < 1e-3,
+            "one unbroken wiggle: {pair:?}"
+        );
+    }
+    let last_head = layout
+        .ops
+        .iter()
+        .filter_map(|op| match op {
+            DrawOp::Glyph { glyph, at, .. } if *glyph == Glyph::NoteheadBlack => Some(at.x),
+            _ => None,
+        })
+        .fold(f32::MIN, f32::max);
+    let end = pieces.last().map_or(0.0, |piece| piece.1);
+    assert!(
+        end > last_head,
+        "over the last tied note: ends {end}, note at {last_head}"
+    );
+}
+
+/// A high first note of a bar stands right of the bar's number, so the number stays
+/// readable (a three-digit one too).
+#[test]
+fn a_high_first_note_leaves_the_bar_number_free() {
+    let mut song = gscore_model::testing::song(&[gscore_model::testing::GUITAR_6], 101).unwrap();
+    let second = BeatPosition {
+        measure: MeasureIndex::new(100),
+        ..at(0)
+    };
+    // A high A, on a ledger line over the staff.
+    let _change = song
+        .set_note(second, string(1), gscore_model::Fret::new(17).unwrap())
+        .unwrap();
+    let layout = layout_with(&song, TrackStaves::NOTATION_ONLY);
+    let number = layout
+        .ops
+        .iter()
+        .find_map(|op| match op {
+            DrawOp::Text { text, at, size, .. } if text == "101" => Some((*at, *size)),
+            _ => None,
+        })
+        .expect("the bar's number");
+    let head = layout
+        .ops
+        .iter()
+        .find_map(|op| match op {
+            DrawOp::Glyph {
+                glyph: Glyph::NoteheadWhole | Glyph::NoteheadBlack,
+                at,
+                ..
+            } => Some(*at),
+            _ => None,
+        })
+        .expect("the note");
+    // A digit is about 0.6 of the size wide; the head starts after the number, with air.
+    let number_right = number.0.x + 3.0 * 0.6 * number.1;
+    assert!(
+        head.x > number_right + 0.3,
+        "number ends {number_right}, head at {head:?}"
+    );
+}
+
+/// Bends as Guitar Pro writes them on the notation staff: a bend held into a tied note
+/// writes that note at the bent pitch in parentheses, its release ends on a small note at
+/// the note's own pitch, and a plain bend ends on a small note at the bent pitch before
+/// the next note.
+#[test]
+fn bends_are_written_as_guitar_pro_writes_them() {
+    let note = [TestNote::new(1, 12)];
+    let beats: Vec<(u16, &[TestNote<'_>])> = vec![(4, &note), (4, &note), (4, &note), (4, &note)];
+    let mut song = song_with_notes(&beats).unwrap();
+    let effect = |song: &mut Song, index: usize, effect: NoteEffect| {
+        let _change = song.set_note_effect(at(index), string(1), effect).unwrap();
+    };
+    let up = || NoteEffect::Bend(Some(gscore_model::BendShape::up(4).unwrap()));
+    effect(&mut song, 0, up());
+    let _change = song.set_note_tie(at(1), string(1), true).unwrap();
+    let release = gscore_model::BendShape::new(
+        gscore_model::BendKind::Release,
+        vec![
+            gscore_model::BendPoint {
+                position: 0,
+                value: 4,
+            },
+            gscore_model::BendPoint {
+                position: gscore_model::BEND_MAX_POSITION,
+                value: 0,
+            },
+        ],
+    )
+    .unwrap();
+    effect(&mut song, 1, NoteEffect::Bend(Some(release)));
+    effect(&mut song, 2, up());
+    let notation = layout_with(&song, TrackStaves::NOTATION_ONLY);
+    // Only the tied note is in parentheses.
+    assert_eq!(glyph_count(&notation, Glyph::ParenthesisLeft), 1);
+    assert_eq!(glyph_count(&notation, Glyph::ParenthesisRight), 1);
+    // Each head's x, y and scale.
+    type Head = (f32, f32, f32);
+    let heads: Vec<Head> = notation
+        .ops
+        .iter()
+        .filter_map(|op| match op {
+            DrawOp::Glyph {
+                glyph, at, scale, ..
+            } if *glyph == Glyph::NoteheadBlack => Some((at.x, at.y, *scale)),
+            _ => None,
+        })
+        .collect();
+    let (mut normal, mut small): (Vec<Head>, Vec<Head>) =
+        heads.iter().partition(|(_, _, scale)| *scale >= 1.0);
+    assert_eq!(normal.len(), 4, "the four notes: {heads:?}");
+    assert_eq!(
+        small.len(),
+        2,
+        "the release's and the plain bend's: {heads:?}"
+    );
+    normal.sort_by(|a, b| a.0.total_cmp(&b.0));
+    // The tied note stands a whole step (one staff step here) above the note bent into it.
+    assert!(
+        normal[1].1 < normal[0].1,
+        "the tied note at the bent pitch: {normal:?}"
+    );
+    // The release's small note is at the note's own pitch, before the plain bend's note;
+    // the plain bend's is at the bent pitch, before the last note.
+    small.sort_by(|a, b| a.0.total_cmp(&b.0));
+    assert!(
+        (small[0].1 - normal[0].1).abs() < 0.01,
+        "{small:?} {normal:?}"
+    );
+    assert!(small[0].0 > normal[1].0 && small[0].0 < normal[2].0);
+    assert!(small[1].1 < normal[2].1 && small[1].0 > normal[2].0 && small[1].0 < normal[3].0);
+    // The tab keeps its own bend arrows and has no parentheses.
+    let tab = layout_with(&song, TrackStaves::TAB_ONLY);
+    assert_eq!(glyph_count(&tab, Glyph::ParenthesisLeft), 0);
+}
+
+/// A run of hammer-ons and pull-offs on one string is one slur on the notation staff, with
+/// an H or a P over each step, as Guitar Pro writes it.
+#[test]
+fn a_hammer_and_pull_run_is_one_slur_with_its_letters() {
+    let notes = [
+        [TestNote::new(1, 5)],
+        [TestNote::new(1, 7)],
+        [TestNote::new(1, 5)],
+        [TestNote::new(1, 3)],
+    ];
+    let beats: Vec<(u16, &[TestNote<'_>])> = notes.iter().map(|n| (4, &n[..])).collect();
+    let mut song = song_with_notes(&beats).unwrap();
+    for index in 0..3 {
+        let _change = song
+            .set_note_effect(at(index), string(1), NoteEffect::Hammer(true))
+            .unwrap();
+    }
+    let layout = layout_with(&song, TrackStaves::NOTATION_ONLY);
+    let slurs = layout
+        .ops
+        .iter()
+        .filter(|op| matches!(op, DrawOp::Slur { .. }))
+        .count();
+    assert_eq!(slurs, 1, "one slur over the run");
+    let letters: Vec<String> = texts(&layout)
+        .into_iter()
+        .filter(|text| text == "H" || text == "P")
+        .collect();
+    assert_eq!(letters, ["H", "P", "P"]);
+}
+
+/// A shift slide whose next note on the string is not on the next bar's first beat goes
+/// nowhere there: across a system break only the fragment leaving the note is drawn, not
+/// one before the far note.
+#[test]
+fn a_slide_to_a_far_note_after_a_system_break_only_leaves_its_note() {
+    let mut song = gscore_model::testing::song(&[gscore_model::testing::GUITAR_6], 2).unwrap();
+    let place = |measure: usize, beat: usize| BeatPosition {
+        staff: gscore_model::StaffIndex::new(0),
+        track: TrackIndex::new(0),
+        measure: MeasureIndex::new(measure),
+        voice: VoiceIndex::new(0),
+        beat: BeatIndex::new(beat),
+    };
+    let fret = |value: u8| gscore_model::Fret::new(value).unwrap();
+    let _change = song.set_note(place(0, 3), string(1), fret(5)).unwrap();
+    // The next bar starts on another string; string 1 plays again on its third beat.
+    let _change = song.set_note(place(1, 0), string(3), fret(2)).unwrap();
+    let _change = song.set_note(place(1, 2), string(1), fret(7)).unwrap();
+    let _change = song
+        .set_note_effect(
+            place(0, 3),
+            string(1),
+            NoteEffect::Slide(SlideKind::ShiftSlideTo, true),
+        )
+        .unwrap();
+    let _change = song
+        .set_system_break(TrackIndex::new(0), MeasureIndex::new(1), SystemBreak::Line)
+        .unwrap();
+    for staves in [TrackStaves::TAB_ONLY, TrackStaves::NOTATION_ONLY] {
+        let layout = layout_with(&song, staves);
+        assert_eq!(layout.places.systems.len(), 2);
+        let second_top = layout.places.systems[1].top - 4.0;
+        let slanted = |op: &&DrawOp| {
+            matches!(op, DrawOp::Line { from, to, .. }
+                if (to.x - from.x).abs() > 0.1
+                    && (to.x - from.x).abs() < 1.5
+                    && (to.y - from.y).abs() > 0.05)
+        };
+        let after = layout
+            .ops
+            .iter()
+            .filter(slanted)
+            .filter(|op| matches!(op, DrawOp::Line { from, .. } if from.y > second_top))
+            .count();
+        let before = layout.ops.iter().filter(slanted).count() - after;
+        assert_eq!(before, 1, "the fragment leaving the note on {staves:?}");
+        assert_eq!(after, 0, "nothing before the far note on {staves:?}");
+    }
 }

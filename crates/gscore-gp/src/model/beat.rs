@@ -6,7 +6,7 @@
 use crate::model::*;
 
 /// Parameters of beat display
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct BeatDisplay {
     pub break_beam: bool,
     pub force_beam: bool,
@@ -32,7 +32,7 @@ impl Default for BeatDisplay {
 }
 
 /// A stroke effect for beats.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct BeatStroke {
     pub direction: BeatStrokeDirection,
     pub value: u16,
@@ -65,7 +65,7 @@ impl BeatStroke {
 }
 
 /// A voice contains multiple beats
-#[derive(Debug, Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
 pub struct Voice {
     pub measure_index: i16,
     pub beats: Vec<Beat>,
@@ -86,7 +86,7 @@ impl Default for Voice {
 ///
 /// The origin and destination flags overlap in the middle of a run: every beat between
 /// the first and the last one carries both.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct LegatoEffect {
     /// This beat starts a legato group.
     pub origin: bool,
@@ -95,7 +95,7 @@ pub struct LegatoEffect {
 }
 
 /// This class contains all beat effects
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct BeatEffects {
     pub stroke: BeatStroke,
     pub has_rasgueado: bool,
@@ -187,7 +187,7 @@ impl BeatEffects {
 }
 
 /// A beat contains multiple notes
-#[derive(Debug, Clone, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq)]
 pub struct Beat {
     pub notes: Vec<Note>,
     pub duration: Duration,
@@ -220,7 +220,7 @@ pub struct Beat {
 
 /// GuitarScore addition: a GP6/GP7 beat's elements that are kept as written (see
 /// [`Beat::kept`]); each is `None` (or `false`) when the beat had none.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Default, PartialEq, Eq)]
 pub struct GpifBeatKept {
     /// `<Hairpin>`: `Crescendo` or `Decrescendo`.
     pub hairpin: Option<String>,

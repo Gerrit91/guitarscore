@@ -25,7 +25,9 @@ pub(super) fn write_beat_v3(song: &Song, data: &mut Vec<u8>, beat: &Beat) -> GpR
     {
         flags |= 0x10;
     }
-    if !beat.duration.is_default_tuplet() {
+    // Only a tuplet GP3-5 can write: a flag without its value would shift the rest of the
+    // file. Another (a 2:3 duplet) is written as a plain note; the save's re-read reports it.
+    if !beat.duration.is_default_tuplet() && beat.duration.is_supported() {
         flags |= 0x20;
     }
     if beat.status != BeatStatus::Normal {
@@ -79,7 +81,9 @@ pub(super) fn write_beat(
     {
         flags |= 0x10;
     }
-    if !beat.duration.is_default_tuplet() {
+    // Only a tuplet GP3-5 can write: a flag without its value would shift the rest of the
+    // file. Another (a 2:3 duplet) is written as a plain note; the save's re-read reports it.
+    if !beat.duration.is_default_tuplet() && beat.duration.is_supported() {
         flags |= 0x20;
     }
     if beat.status != BeatStatus::Normal {

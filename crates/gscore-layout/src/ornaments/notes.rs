@@ -20,7 +20,7 @@ const ORNAMENT_LANE: f32 = ACCENT_LANE;
 /// Middle of a vibrato wiggle.
 const WIGGLE_CENTER: f32 = 3.0;
 /// Where a vibrato starts before its note and stops before the next one.
-const WIGGLE_INSET: (f32, f32) = (0.3, 1.0);
+pub(crate) const WIGGLE_INSET: (f32, f32) = (0.3, 1.0);
 /// Shortest vibrato line.
 const WIGGLE_MIN: f32 = 1.2;
 /// Length of one slight-vibrato half wave and one wide-vibrato stroke.
@@ -122,6 +122,9 @@ impl Fret {
         ops: &mut Vec<DrawOp>,
     ) {
         if self.tie_destination {
+            if let Some(bend) = self.marks.bend {
+                draw_tied_release(x, span_end, top, self, bend, ctx, ops);
+            }
             return;
         }
         if ctx.notation.is_none() {
@@ -218,10 +221,14 @@ fn draw_staccato(x: f32, top: f32, ctx: &Context<'_>, ops: &mut Vec<DrawOp>) {
     });
 }
 
-/// Draws a vibrato above the note at `x`, along the note's space up to `span_end`.
-pub(crate) fn draw_vibrato(
+/// Draws a vibrato above the notes from the one at `x` to the end of their space,
+/// `span_end`: from just before the note, or from `from`, to just before the next note,
+/// or to `to` (a barline it goes on over).
+pub(crate) fn draw_vibrato_span(
     x: f32,
+    from: Option<f32>,
     span_end: f32,
+    to: Option<f32>,
     top: f32,
     vibrato: Vibrato,
     ops: &mut Vec<DrawOp>,
@@ -229,8 +236,9 @@ pub(crate) fn draw_vibrato(
     // Drawn as vector strokes rather than SMuFL wiggle glyphs, so the golden SVG shows
     // them even where the music font is not installed.
     let center_y = top - WIGGLE_CENTER;
-    let start = x - WIGGLE_INSET.0;
-    let width = (span_end - WIGGLE_INSET.1 - start).max(WIGGLE_MIN);
+    let start = from.unwrap_or(x - WIGGLE_INSET.0);
+    let end = to.unwrap_or(span_end - WIGGLE_INSET.1);
+    let width = (end - start).max(WIGGLE_MIN);
     let (step_length, amplitude) = match vibrato {
         Vibrato::Slight => (WIGGLE_STEP.0, 0.2),
         Vibrato::Wide => (WIGGLE_STEP.1, 0.42),
@@ -313,6 +321,48 @@ fn draw_bend(
         anchor: TextAnchor::Middle,
         color: ColorToken::Annotation,
     });
+}
+
+/// Draws the release of a bend held into a tied note, as Guitar Pro does: from the bend's
+/// arrow before it (or from above the number carried into a measure), level and then down
+/// into an arrow above the string, before `span_end`.
+fn draw_tied_release(
+    x: f32,
+    span_end: f32,
+    top: f32,
+    fret: &Fret,
+    bend: Bend,
+    ctx: &Context<'_>,
+    ops: &mut Vec<DrawOp>,
+) {
+    if bend.kind != BendKind::Release {
+        return;
+    }
+    let size = ctx.options.fret_size;
+    let line_y = top + ctx.staff.line_y(fret.line);
+    let cap = ctx.fonts.text.cap_height * size;
+    let start_x = if fret.text.is_empty() {
+        x - BEND_END_GAP
+    } else {
+        x
+    };
+    let start = Point::new(start_x, top - 2.2);
+    let right = ctx.options.page_width - ctx.options.margin_right;
+    let end_x = (span_end - BEND_END_GAP).max(start.x + BEND_MIN).min(right);
+    if end_x <= start.x {
+        return;
+    }
+    let tip = Point::new(end_x, line_y - cap / 2.0 - 0.3);
+    let base = arrow_base(tip, false);
+    ops.push(DrawOp::Curve {
+        from: start,
+        to: base,
+        control1: Point::new(start.x + (base.x - start.x) * QUARTER_ELLIPSE, start.y),
+        control2: Point::new(base.x, base.y + (start.y - base.y) * QUARTER_ELLIPSE),
+        thickness: LINE_THICKNESS,
+        color: ColorToken::Notation,
+    });
+    draw_arrowhead(tip, false, ops);
 }
 
 /// A short human-readable name for how far a bend reaches.

@@ -5,7 +5,7 @@
 
 use crate::model::*;
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq)]
 pub struct Note {
     pub value: i16,
     pub velocity: i16,
@@ -43,7 +43,7 @@ pub struct Note {
 }
 
 /// GuitarScore addition: a note's written pitch, as Guitar Pro spells it (`C`, `#`, 4).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct SpelledPitch {
     pub step: String,
     pub accidental: String,
@@ -54,7 +54,7 @@ pub struct SpelledPitch {
 /// they were read against. Guitar Pro 7 shows a bar without them as empty, so every note
 /// is written with a pitch; the file's own spelling is kept while the note's string,
 /// fret, open-string pitch and the track's transposition are unchanged.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct KeptPitch {
     /// The note's string, counted as GPIF counts it (1 is the lowest string).
     pub string: i8,
@@ -90,7 +90,7 @@ impl Default for Note {
 }
 
 /// Contains all effects which can be applied to one note.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct NoteEffect {
     pub accentuated_note: bool,
     pub bend: Option<BendEffect>,

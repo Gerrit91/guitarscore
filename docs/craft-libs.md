@@ -14,6 +14,20 @@ Repository: <https://github.com/storytold/craft-libs>. Licence: **MIT OR Apache-
 on crates.io. The v0.1.0 tag (2026-10-12, egui 0.36) is far behind `main`: pin a commit
 (`rev = "..."`), as `craft-audio` already is (adopted 2026-12-02 in `gscore-audio`).
 
+**Re-checked 2026-12-10** (`main` `aa29aa3`), after PR #199 ("update egui to 0.37"): that PR
+was merged on 2026-10-24 and reverted the same day (#251, no reason given in the PRs); #268
+("Migrate shared UI to egui 0.37 and preserve current docking and printing fixes") replaced
+it on 2026-10-25. The result is what constraint 1 below describes, and it still holds:
+craft-libs is on **egui 0.37 only through the fork** `storytold/egui` (`c4550042`, base
+upstream `0.37.0`, plus E1-E44 in the fork's `PATCHES.md`, and a `storytold/winit` fork).
+A path dependency on `craft-ui` in a workspace **without** the `[patch]` fails against
+crates.io `egui 0.37.0`: 143 errors in `craft-ui-contract` alone, all on fork-only API
+(`RecordShift`/pass records, IME reset events and `ime_context`, AccessKit focus and parents,
+`RawInput::latin_layout_chars`, RTL `LayoutJob::direction`/`TextDirection`, `FontFeatures`,
+`Key::Numpad*`, `ViewportBuilder::with_tool_window`). So the UI crates are no closer than
+before: matching version numbers, not a matching egui. The toolkit-free crates we use are
+unaffected by the fork. Probe: a path dependency outside the tree; nothing added.
+
 ## What decides most answers
 
 1. **The egui fork.** The first note said "craft-libs is on egui 0.36, we are on 0.37". That

@@ -746,6 +746,28 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
                 frets: vec![(0, -1), (1, 3), (2, 2), (3, 0), (4, 1), (5, 0)],
             }),
         },
+        // A seven-string diagram showing six frets, and one with frets on some strings only
+        // (the journal must replay both exactly).
+        Command::SetChordDiagram {
+            at: at(0, 2, 0, 3),
+            diagram: Some(gscore_model::ChordDiagram {
+                name: "B5".to_owned(),
+                string_count: 7,
+                fret_count: 6,
+                base_fret: 2,
+                frets: vec![(0, 2), (1, 4), (2, 4), (3, -1), (4, -1), (5, -1), (6, -1)],
+            }),
+        },
+        Command::SetChordDiagram {
+            at: at(0, 2, 0, 3),
+            diagram: Some(gscore_model::ChordDiagram {
+                name: "E5".to_owned(),
+                string_count: 6,
+                fret_count: 5,
+                base_fret: 0,
+                frets: vec![(0, 0), (1, 2), (5, 0)],
+            }),
+        },
         Command::SetDeadNote {
             at: at(0, 2, 0, 3),
             string,
@@ -987,6 +1009,60 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
         Some("none".to_owned()),
     ] {
         commands.push(Command::SetSongMedia { state });
+    }
+    // Palm mutes over bars of every track or one, and over a run of beats (backwards
+    // too), with and without a string and fret filter.
+    let spot = |measure: usize, beat: usize| BeatSpot {
+        measure: MeasureIndex::new(measure),
+        beat: BeatIndex::new(beat),
+    };
+    for (range, filter) in [
+        (
+            Selection::Measures {
+                anchor: MeasureIndex::new(0),
+                focus: MeasureIndex::new(7),
+                track: None,
+            },
+            NoteFilter::default(),
+        ),
+        (
+            Selection::Measures {
+                anchor: MeasureIndex::new(9),
+                focus: MeasureIndex::new(4),
+                track: Some(track),
+            },
+            NoteFilter::new(
+                [StringNumber::new(6).unwrap(), StringNumber::new(5).unwrap()],
+                0,
+                3,
+            ),
+        ),
+        (
+            Selection::Beats {
+                track,
+                staff: gscore_model::StaffIndex::new(1),
+                voice: VoiceIndex::new(1),
+                anchor: spot(3, 2),
+                focus: spot(2, 0),
+            },
+            NoteFilter::new([], 5, 5),
+        ),
+        (
+            Selection::Measures {
+                anchor: MeasureIndex::new(0),
+                focus: MeasureIndex::new(3),
+                track: Some(track),
+            },
+            NoteFilter::new([StringNumber::new(6).unwrap()], 0, 0).single_notes(true),
+        ),
+    ] {
+        for on in [true, false] {
+            commands.push(Command::SetPalmMutes {
+                range,
+                filter: filter.clone(),
+                on,
+            });
+        }
     }
     // Transposing: the song, a track, the notes (whole song and one track) and the switch.
     for semitones in [-12, -5, -1, 1, 7, 12] {

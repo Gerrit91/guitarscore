@@ -141,12 +141,19 @@ pub(super) fn column_items(
                 NoteKind::Rest | NoteKind::Unknown => continue,
             };
             if tie_destination {
+                // A tied note's vibrato goes on over it (the wiggle reaches over the ties).
+                marks.add_vibrato(note.vibrato());
                 let width = super::fret_text_width(&base, ctx.options.fret_size, ctx);
+                // A tied note that releases a bend draws the release (see `Fret::draw_above`).
+                let mut marks = NoteMarks::new();
+                marks.bend = note
+                    .bend()
+                    .filter(|bend| bend.kind == gscore_model::BendKind::Release);
                 items.push(Item::Fret(Fret {
                     line,
                     text: base,
                     width,
-                    marks: NoteMarks::new(),
+                    marks,
                     fret: fret_value,
                     tie_destination: true,
                 }));
@@ -216,7 +223,7 @@ pub(super) fn column_items(
         slash: Vec::new(),
         graces: Vec::new(),
         grace_width: 0.0,
-        beat: 0,
+        beat: crate::notation::BeatSpot::START,
         tuplet: None,
         octave: None,
         chord: None,

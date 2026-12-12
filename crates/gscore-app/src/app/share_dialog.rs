@@ -1,14 +1,19 @@
 //! The Share Link window (File › Export › Share Link… and File › Import › Share Link…).
 //!
-//! Made, the link is shown in a field (selectable, for a clipboard that refuses) with a
-//! Copy button; opened, a pasted link's song opens in a new unsaved tab. Only the link's
-//! `#s=` payload is read: the address in front of it may be any copy of the browser
-//! version, or none.
+//! Export asks what the link carries — which tracks, the linked video and its sync points,
+//! and GuitarScore's sound settings — and shows the link with the messengers whose message
+//! limits it fits. A link longer than a messenger's limit is cut there, so the window says
+//! which ones it works in instead of leaving it to the recipient. Opened, a pasted link's
+//! song opens in a new unsaved tab. Only the link's `#s=` payload is read: the address in
+//! front of it may be any copy of the browser version, or none.
 
 use egui::{Margin, RichText, vec2};
 
 use super::GuitarScoreApp;
+use super::share_song::{ShareOptions, ShareTrack};
+use super::share_targets;
 use super::style;
+use super::tab::TabId;
 
 /// A link longer than this is cut by some messengers.
 const LONG_LINK: usize = 32_000;
@@ -16,12 +21,8 @@ const LONG_LINK: usize = 32_000;
 /// What the window shows.
 #[derive(Debug)]
 pub(super) enum ShareDialog {
-    /// A link made from the open song.
-    Made {
-        url: String,
-        /// Copy was pressed.
-        copied: bool,
-    },
+    /// The link being made from the open song, with what it carries.
+    Make(ShareMake),
     /// A link to open, as pasted.
     Open {
         text: String,
@@ -29,6 +30,46 @@ pub(super) enum ShareDialog {
         /// The field was given the keys (once).
         focused: bool,
     },
+}
+
+/// Making a link: the song it comes from, what it carries, and the link (or why there is
+/// none).
+#[derive(Debug)]
+pub(super) struct ShareMake {
+    /// The tab the link is made from. Its song is read again for every build.
+    pub(super) tab: TabId,
+    /// Every track of the song, as the list shows them.
+    pub(super) tracks: Vec<ShareTrack>,
+    /// What the link carries.
+    pub(super) options: ShareOptions,
+    /// The song links a video (so the video checkbox means something).
+    pub(super) has_video: bool,
+    /// The link as built, being built, or the problem that stopped it.
+    pub(super) build: ShareBuild,
+    /// Which build the result belongs to: an older build's result is ignored.
+    pub(super) generation: u64,
+    /// The song's revision the link was last built from: an edit to the song (typing,
+    /// undo, a track added) builds the link again.
+    pub(super) revision: u64,
+    /// The track list was read again because the song's tracks changed.
+    pub(super) tracks_changed: bool,
+    /// The options changed while a build ran: build again when it reports.
+    pub(super) dirty: bool,
+    /// Copy was pressed for the link shown.
+    pub(super) copied: bool,
+    /// The track shown in the score, for "Shown track".
+    pub(super) shown: usize,
+}
+
+/// The state of the link being made.
+#[derive(Debug)]
+pub(super) enum ShareBuild {
+    /// A background build is running.
+    Making,
+    /// The link, and how many characters it has.
+    Ready { url: String, characters: usize },
+    /// There is no link (no track chosen, or the song was closed).
+    Problem(String),
 }
 
 /// The payload of a share link: the URL-safe base64 after `#s=` (or `s=` alone), up to
@@ -100,7 +141,34 @@ impl GuitarScoreApp {
         let title = "Share Link";
         let mut close = false;
         let mut open = false;
-        let mut pos = Some(style::centered_window_pos(ctx, vec2(460.0, 170.0)));
+        let mut changed = false;
+        // The track shown in the score, which "Shown track" asks for (it may have moved
+        // since the window opened), and whether the song changed since the link was built.
+        let mut shown = None;
+        if let ShareDialog::Make(make) = &mut dialog
+            && let Some(tab) = self
+                .tab_index(make.tab)
+                .and_then(|index| self.tabs.get(index))
+        {
+            shown = Some(tab.track);
+            let revision = tab.document.editor().revision();
+            if revision != make.revision {
+                make.revision = revision;
+                let tracks = super::share_song::tracks_of(tab.document.song());
+                if tracks != make.tracks {
+                    // The checkboxes would name other tracks now: choose every track
+                    // again rather than guess which is which.
+                    make.options.tracks = vec![true; tracks.len()];
+                    make.tracks = tracks;
+                    make.tracks_changed = true;
+                }
+                changed = true;
+            }
+        }
+        let mut pos = Some(style::centered_window_pos(
+            ctx,
+            vec2(CONTENT_WIDTH + 32.0, 420.0),
+        ));
         egui::Window::new(title)
             .title_bar(false)
             .collapsible(false)
@@ -114,50 +182,13 @@ impl GuitarScoreApp {
                 egui::Frame::new()
                     .inner_margin(Margin::symmetric(16, 12))
                     .show(ui, |ui| {
-                        ui.set_width(440.0);
+                        ui.set_width(CONTENT_WIDTH);
                         match &mut dialog {
-                            ShareDialog::Made { url, copied } => {
-                                let characters = url.chars().count();
-                                ui.label(
-                                    "This link opens the song in GuitarScore in the browser \
-                                     (or File › Import › Share Link… in the app), with its \
-                                     video and sync points. The song is in the link itself; \
-                                     nothing is uploaded.",
-                                );
-                                ui.add_space(6.0);
-                                let mut shown = url.as_str();
-                                ui.add(
-                                    egui::TextEdit::singleline(&mut shown)
-                                        .desired_width(f32::INFINITY),
-                                );
-                                ui.add_space(4.0);
-                                let note = if characters > LONG_LINK {
-                                    format!(
-                                        "{characters} characters: some messengers cut long \
-                                         links. Send the song as a file instead."
-                                    )
-                                } else {
-                                    format!("{characters} characters")
-                                };
-                                ui.label(RichText::new(note).weak().small());
-                                ui.add_space(8.0);
-                                let row = vec2(ui.available_width(), ui.spacing().interact_size.y);
-                                let buttons = egui::Layout::right_to_left(egui::Align::Center);
-                                ui.allocate_ui_with_layout(row, buttons, |ui| {
-                                    if ui.button("Close").clicked() {
-                                        close = true;
-                                    }
-                                    let label = if *copied { "Copied" } else { "Copy" };
-                                    if ui.button(label).clicked() {
-                                        #[cfg(target_arch = "wasm32")]
-                                        if let Err(error) = crate::share_link::copy(url) {
-                                            log::warn!(target: "gscore_app::share", "{error}");
-                                        }
-                                        #[cfg(not(target_arch = "wasm32"))]
-                                        super::copy_text(ui.ctx(), url.clone());
-                                        *copied = true;
-                                    }
-                                });
+                            ShareDialog::Make(make) => {
+                                if let Some(shown) = shown {
+                                    make.shown = shown.min(make.tracks.len().saturating_sub(1));
+                                }
+                                changed |= make_body(ui, make, &mut close);
                             }
                             ShareDialog::Open {
                                 text,
@@ -222,34 +253,294 @@ impl GuitarScoreApp {
         }
         if !close {
             self.share_dialog = Some(dialog);
+            if changed {
+                self.share_options_changed(ctx);
+            }
         }
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+/// The width of the window's content.
+const CONTENT_WIDTH: f32 = 600.0;
 
-    #[test]
-    fn only_the_links_payload_is_read() {
-        let payload = b"song bytes";
-        let encoded = crate::base64::encode_url(payload);
-        for text in [
-            format!("https://example.org/guitarscore/#s={encoded}"),
-            format!("  http://localhost:8080/?x=1#s={encoded}&other=2 "),
-            format!("#s={encoded}"),
-            format!("s={encoded}"),
-        ] {
-            assert_eq!(link_payload(&text).as_deref(), Some(&payload[..]), "{text}");
+/// The body of the "make a link" window; `true` when its options changed.
+fn make_body(ui: &mut egui::Ui, make: &mut ShareMake, close: &mut bool) -> bool {
+    let mut changed = false;
+    ui.label(
+        "The song travels in the link itself; nothing is uploaded. It opens in GuitarScore \
+         in the browser (or File › Import › Share Link… in the app). Leave tracks out to \
+         make it shorter.",
+    );
+    ui.add_space(8.0);
+    changed |= tracks_table(ui, make);
+    ui.add_space(6.0);
+    if make.has_video
+        && ui
+            .checkbox(
+                &mut make.options.video,
+                "Include the video and its sync points",
+            )
+            .on_hover_text(
+                "A YouTube video linked to the song, so the score follows it in the browser",
+            )
+            .changed()
+    {
+        changed = true;
+    }
+    if ui
+        .checkbox(
+            &mut make.options.sound,
+            "Include GuitarScore's sound settings (tones, effects, mixer)",
+        )
+        .on_hover_text(
+            "GuitarScore's own tones, effects and mixer travel with the song. Plugins, \
+             impulse-response files and MIDI ports never do: they belong to this computer, \
+             and the recipient hears the built-in sound in their place.",
+        )
+        .changed()
+    {
+        changed = true;
+    }
+    if ui
+        .checkbox(
+            &mut make.options.gp_sound,
+            "Include Guitar Pro's sound data",
+        )
+        .on_hover_text(
+            "What Guitar Pro keeps for each track to play it: its RSE sound and effects, \
+             its mixer strip, playback settings such as palm-mute strength and auto-brush, \
+             and its articulation table. GuitarScore does not play from it.\n\n\
+             Left out, the link is a little shorter. The notes, drums, instruments, tuning, \
+             volume and pan stay; saved as a Guitar Pro file, every track then has Guitar \
+             Pro's standard sound for its instrument, and sound changes during the song \
+             are gone.",
+        )
+        .changed()
+    {
+        changed = true;
+    }
+    ui.add_space(8.0);
+    let copy = link_box(ui, make);
+    if copy && let ShareBuild::Ready { url, .. } = &make.build {
+        #[cfg(target_arch = "wasm32")]
+        if let Err(error) = crate::share_link::copy(url) {
+            log::warn!(target: "gscore_app::share", "{error}");
         }
-        assert_eq!(link_payload("https://example.org/guitarscore/"), None);
-        assert_eq!(link_payload("https://example.org/#s="), None);
-        assert_eq!(link_payload("#s=!!!"), None);
+        #[cfg(not(target_arch = "wasm32"))]
+        super::copy_text(ui.ctx(), url.clone());
+        make.copied = true;
     }
+    ui.add_space(10.0);
+    let row = vec2(ui.available_width(), ui.spacing().interact_size.y);
+    let buttons = egui::Layout::right_to_left(egui::Align::Center);
+    ui.allocate_ui_with_layout(row, buttons, |ui| {
+        if ui.button("Close").clicked() {
+            *close = true;
+        }
+    });
+    changed
+}
 
-    #[test]
-    fn a_shared_song_is_named_after_its_title() {
-        assert_eq!(shared_name("  "), "Shared song.gp");
-        assert_eq!(shared_name("AC/DC: Thunder"), "AC-DC- Thunder.gp");
+/// The tracks the link carries, as a table of rows to tick (with the quick choices above
+/// it); `true` when the choice changed.
+fn tracks_table(ui: &mut egui::Ui, make: &mut ShareMake) -> bool {
+    let mut changed = false;
+    let total = make.tracks.len();
+    let included = make.options.track_count();
+    ui.horizontal(|ui| {
+        ui.label(RichText::new(format!("Tracks ({included} of {total})")).strong());
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if ui
+                .small_button("Shown track")
+                .on_hover_text("Only the track shown in the score")
+                .clicked()
+            {
+                for (index, keep) in make.options.tracks.iter_mut().enumerate() {
+                    *keep = index == make.shown;
+                }
+                changed = true;
+            }
+            if ui
+                .small_button("No drums")
+                .on_hover_text("Every track but the drum kits")
+                .clicked()
+            {
+                for (index, track) in make.tracks.iter().enumerate() {
+                    if let Some(keep) = make.options.tracks.get_mut(index) {
+                        *keep = !track.drums;
+                    }
+                }
+                changed = true;
+            }
+            if ui
+                .small_button("All")
+                .on_hover_text("Every track")
+                .clicked()
+            {
+                make.options.tracks.fill(true);
+                changed = true;
+            }
+        });
+    });
+    if make.tracks_changed {
+        ui.label(
+            RichText::new("The song's tracks changed: every track is chosen again.")
+                .weak()
+                .small(),
+        );
     }
+    ui.add_space(2.0);
+    let visible = total.clamp(1, 6);
+    super::table::surface(ui, "share_tracks", visible, |ui| {
+        // Rows touch (each has its line under it), so `visible` rows fit without a scroll.
+        ui.spacing_mut().item_spacing.y = 0.0;
+        for (index, track) in make.tracks.iter().enumerate() {
+            let on = make.options.tracks.get(index).copied().unwrap_or(true);
+            let accessible = format!(
+                "{} track {}",
+                if on { "Leave out" } else { "Include" },
+                track.name
+            );
+            let (_, response) = super::table::row(
+                ui,
+                &super::table::Row {
+                    label: &track.name,
+                    detail: track.drums.then_some("drums"),
+                    swatch: None,
+                    selected: false,
+                    draggable: false,
+                    accessible: &accessible,
+                    hint: if on {
+                        "In the link: click to leave it out"
+                    } else {
+                        "Not in the link: click to include it"
+                    },
+                    reserve_right: 0.0,
+                    check: Some(on),
+                },
+            );
+            if response.clicked()
+                && let Some(keep) = make.options.tracks.get_mut(index)
+            {
+                *keep = !on;
+                changed = true;
+            }
+        }
+    });
+    changed
+}
+
+/// The link in a dark box with a copy button, its size and the messengers it fits;
+/// `true` when Copy was pressed.
+fn link_box(ui: &mut egui::Ui, make: &ShareMake) -> bool {
+    let tokens = style::tokens(ui);
+    let mut copy = false;
+    let ready = matches!(make.build, ShareBuild::Ready { .. });
+    egui::Frame::new()
+        .fill(ui.visuals().extreme_bg_color)
+        .corner_radius(4.0)
+        .inner_margin(Margin::symmetric(10, 8))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal_top(|ui| {
+                let button = vec2(26.0, 26.0);
+                let text_width = ui.available_width() - button.x - 8.0;
+                ui.allocate_ui_with_layout(
+                    vec2(text_width, 0.0),
+                    egui::Layout::top_down(egui::Align::Min),
+                    |ui| {
+                        ui.set_width(text_width);
+                        match &make.build {
+                            ShareBuild::Making => {
+                                ui.horizontal(|ui| {
+                                    ui.spinner();
+                                    ui.label(RichText::new("Making the link…").weak());
+                                });
+                            }
+                            ShareBuild::Problem(problem) => {
+                                ui.colored_label(ui.visuals().error_fg_color, problem.as_str());
+                            }
+                            ShareBuild::Ready { url, .. } => {
+                                // The start of the link, three lines at most: the whole
+                                // link is what Copy takes.
+                                egui::ScrollArea::vertical()
+                                    .id_salt("share_link_text")
+                                    .max_height(3.0 * 14.0)
+                                    .show(ui, |ui| {
+                                        ui.add(
+                                            egui::Label::new(
+                                                RichText::new(url.as_str())
+                                                    .monospace()
+                                                    .size(11.0)
+                                                    .color(tokens.text_weak),
+                                            )
+                                            .wrap_mode(egui::TextWrapMode::Wrap)
+                                            .selectable(true),
+                                        );
+                                    });
+                            }
+                        }
+                    },
+                );
+                let (rect, response) = ui.allocate_exact_size(button, egui::Sense::click());
+                let response = response.on_hover_text(if make.copied {
+                    "Copied to the clipboard"
+                } else {
+                    "Copy the link"
+                });
+                ui.ctx().accesskit_node_builder(response.id, |node| {
+                    node.set_role(egui::Role::Button);
+                    node.set_label("Copy the link");
+                    if !ready {
+                        node.set_disabled();
+                    }
+                });
+                if ready && (response.hovered() || response.has_focus()) {
+                    ui.painter().rect_filled(rect, 4.0, tokens.control_hover);
+                }
+                let color = if !ready {
+                    tokens.text_weak.gamma_multiply(0.5)
+                } else if make.copied {
+                    share_targets::FITS
+                } else if response.hovered() {
+                    tokens.text
+                } else {
+                    tokens.text_weak
+                };
+                super::icons::paint(
+                    ui.painter(),
+                    rect.shrink(4.0),
+                    color,
+                    super::icons::Icon::Copy,
+                );
+                copy = ready && response.clicked();
+            });
+        });
+    if let ShareBuild::Ready { characters, .. } = &make.build {
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(share_targets::human_size(*characters)).strong());
+            ui.label(
+                RichText::new(format!(
+                    "{} characters",
+                    share_targets::thousands(*characters)
+                ))
+                .weak()
+                .small(),
+            );
+            if make.copied {
+                ui.label(RichText::new("Copied").small().color(share_targets::FITS));
+            }
+        });
+        ui.add_space(2.0);
+        share_targets::marks(ui, *characters);
+        if *characters > LONG_LINK {
+            ui.label(
+                RichText::new("Send the song as a file below this length: Export › Guitar Pro 7.")
+                    .weak()
+                    .small(),
+            );
+        }
+    }
+    copy
 }

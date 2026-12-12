@@ -18,7 +18,7 @@
 use stats_alloc as _;
 
 use gscore_guitar::tuning::{NoteTuning, Strike, measure};
-use gscore_guitar::{GuitarModel, PluckBank, PluckSet, frequency};
+use gscore_guitar::{GuitarModel, PluckBank, PluckSet, StringModel, frequency};
 
 const RATE: f32 = 48_000.0;
 const FRETS: [u8; 7] = [0, 3, 5, 8, 10, 12, 15];
@@ -54,7 +54,12 @@ fn opens(instrument: GuitarModel) -> &'static [u8] {
 
 /// Every note of `set` (or the computed strike on `instrument`), labelled.
 fn notes(set: Option<PluckSet>, instrument: GuitarModel) -> Vec<(String, NoteTuning)> {
-    let model = instrument.strings();
+    // A palm-mute set's takes play palm-muted, as hard as they were muted.
+    let palm = set.and_then(PluckSet::palm_weight);
+    let model = StringModel {
+        palm_mute: palm.unwrap_or(instrument.strings().palm_mute),
+        ..instrument.strings()
+    };
     let bank = set.map(|set| PluckBank::shared(set, RATE as u32).unwrap());
     let mut out = Vec::new();
     for &key in opens(instrument) {
@@ -65,7 +70,11 @@ fn notes(set: Option<PluckSet>, instrument: GuitarModel) -> Vec<(String, NoteTun
                 let strike = match &bank {
                     Some(bank) => {
                         let (pluck, amplitude, speed) = bank.choose(open, fret, velocity).unwrap();
-                        Strike::Recorded(pluck, amplitude, speed)
+                        if palm.is_some() {
+                            Strike::RecordedPalm(pluck, amplitude, speed)
+                        } else {
+                            Strike::Recorded(pluck, amplitude, speed)
+                        }
                     }
                     None => Strike::Computed(velocity),
                 };

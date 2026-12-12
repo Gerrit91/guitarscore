@@ -665,7 +665,7 @@ impl GuitarScoreApp {
     /// Moves the cursor to the first beat of `track`, `measure`. While playing, choosing a
     /// track (or the measure that is already playing) keeps playback going where it is; only
     /// a different measure seeks.
-    fn move_cursor_to(&mut self, track: usize, measure: usize) {
+    pub(super) fn move_cursor_to(&mut self, track: usize, measure: usize) {
         let sync_mode = self.sync_mode_active();
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;

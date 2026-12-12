@@ -51,7 +51,9 @@ fn crossing_curves(layout: &Layout, x: f32) -> usize {
         .ops
         .iter()
         .filter(|op| match op {
-            DrawOp::Curve { from, to, .. } => from.x < x && to.x > x,
+            DrawOp::Curve { from, to, .. } | DrawOp::Slur { from, to, .. } => {
+                from.x < x && to.x > x
+            }
             _ => false,
         })
         .count()
@@ -138,13 +140,10 @@ fn a_tie_across_a_system_break_is_split_into_fragments() {
     assert_eq!(laid.places.systems.len(), 2);
     // No curve runs from one system to the other (down to the next line).
     let second_top = laid.places.systems[1].top;
-    assert!(
-        !laid
-            .ops
-            .iter()
-            .any(|op| matches!(op, DrawOp::Curve { from, to, .. }
-        if from.y.min(to.y) < second_top - 10.0 && from.y.max(to.y) > second_top - 2.0))
-    );
+    assert!(!laid.ops.iter().any(
+        |op| matches!(op, DrawOp::Curve { from, to, .. } | DrawOp::Slur { from, to, .. }
+        if from.y.min(to.y) < second_top - 10.0 && from.y.max(to.y) > second_top - 2.0)
+    ));
     // Each staff has an outgoing fragment on the first system and an incoming one on the
     // second.
     let first = &laid.places.measures[0];
@@ -153,7 +152,7 @@ fn a_tie_across_a_system_break_is_split_into_fragments() {
         .ops
         .iter()
         .filter(|op| {
-            matches!(op, DrawOp::Curve { from, to, .. }
+            matches!(op, DrawOp::Curve { from, to, .. } | DrawOp::Slur { from, to, .. }
                 if from.x >= first.content && to.x <= first.right)
         })
         .count();
@@ -162,7 +161,7 @@ fn a_tie_across_a_system_break_is_split_into_fragments() {
         .iter()
         .filter(|op| {
             // The incoming arc starts in the room before the bar (the tie's own).
-            matches!(op, DrawOp::Curve { from, to, .. }
+            matches!(op, DrawOp::Curve { from, to, .. } | DrawOp::Slur { from, to, .. }
                 if from.x >= second.left - 2.0 && to.x <= second.content + 2.0
                     && from.y > laid.places.systems[1].top - 2.0)
         })
@@ -206,7 +205,9 @@ fn a_tie_into_a_new_line_gets_room_before_the_note() {
         .ops
         .iter()
         .filter_map(|op| match op {
-            DrawOp::Curve { from, to, .. } if to.x > second.left - 2.0 && to.x < second.right => {
+            DrawOp::Curve { from, to, .. } | DrawOp::Slur { from, to, .. }
+                if to.x > second.left - 2.0 && to.x < second.right =>
+            {
                 Some(to.x.max(from.x))
             }
             _ => None,

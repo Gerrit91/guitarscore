@@ -36,12 +36,14 @@ impl Tile {
 }
 
 /// One tile: its icon in the middle, filled while it is on, and its badge on the top
-/// right corner.
+/// right corner. `tip` is its tooltip: the label, with the action's keys from the keymap
+/// when it has some.
 pub(super) fn tile_button(
     ui: &mut egui::Ui,
     rect: Rect,
     icon: Icon,
     label: &str,
+    tip: &str,
     look: &Tile,
 ) -> egui::Response {
     let response = ui.interact(
@@ -52,6 +54,7 @@ pub(super) fn tile_button(
     response.widget_info(|| {
         egui::WidgetInfo::selected(egui::Role::Button, true, look.on.is_some(), label)
     });
+    let response = response.on_hover_text(tip);
     let tokens = style::tokens(ui);
     let ink = ui.style().interact(&response).fg_stroke.color;
     let (fill, ink) = match look.on {
@@ -107,6 +110,7 @@ pub(super) fn split_tile(
             Sense::click(),
         );
         response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, label));
+        let response = response.on_hover_text(label);
         let ink = ui.style().interact(&response).fg_stroke.color;
         let corners = if at == 0 {
             egui::CornerRadius {
@@ -168,6 +172,7 @@ pub(super) fn handle(ui: &mut egui::Ui, rect: Rect, open: bool) -> bool {
         "More controls"
     };
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, open, label));
+    let response = response.on_hover_text(label);
     let mut now = open;
     if response.clicked() {
         now = !open;
@@ -201,6 +206,7 @@ pub(super) fn handle(ui: &mut egui::Ui, rect: Rect, open: bool) -> bool {
 pub(super) fn back_button(ui: &mut egui::Ui, rect: Rect) -> egui::Response {
     let response = ui.interact(rect, ui.scope_id().with("practice_back"), Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Back"));
+    let response = response.on_hover_text("Back");
     let visuals = ui.style().interact(&response);
     if response.hovered() || response.is_pointer_button_down_on() {
         ui.painter().rect_filled(rect, 8.0, visuals.weak_bg_fill);

@@ -72,6 +72,66 @@ pub(super) fn new_build_takes_over(
     result
 }
 
+/// Plays a broken deploy: a new `sw.js` whose build is missing its wasm (a transient
+/// error, a half-uploaded site). The new worker's install must fail, so the running build
+/// and its cache stay in charge (review W-1: the install ignored failed files, and the
+/// incomplete build replaced the working one, deleting its cache). The built files are
+/// restored afterwards.
+pub(super) fn a_broken_deploy_keeps_the_running_build(
+    browser: &mut Browser,
+    out: &Path,
+    url: &str,
+) -> Result<(), String> {
+    let worker = out.join("sw.js");
+    let wasm = out.join("guitarscore_bg.wasm");
+    let hidden = out.join("guitarscore_bg.wasm.hidden");
+    let old_worker = std::fs::read_to_string(&worker)
+        .map_err(|e| format!("cannot read {}: {e}", worker.display()))?;
+    let broken_worker = old_worker.replacen(
+        "const CACHE = `${PREFIX}",
+        "const CACHE = `${PREFIX}broken-",
+        1,
+    );
+    if broken_worker == old_worker {
+        return Err("cannot make a broken build from sw.js".to_owned());
+    }
+    std::fs::write(&worker, &broken_worker)
+        .map_err(|e| format!("cannot write {}: {e}", worker.display()))?;
+    std::fs::rename(&wasm, &hidden).map_err(|e| format!("cannot hide the wasm: {e}"))?;
+    // The new worker starts installing on this visit; once it is done installing, it must
+    // be neither waiting nor active (an untouched page would reload into a waiting one).
+    // The new worker starts installing on this visit. Once it is done (and a moment more,
+    // for an activation to follow), it must be neither waiting nor active: the running
+    // build's own cache, which an activated new worker deletes, must still be there.
+    let outcome = "new Promise((resolve) => { const started = Date.now(); \
+         const running = (keys) => keys.some((key) => key.startsWith('guitarscore-') && \
+           !key.includes('broken-') && !key.startsWith('guitarscore-soundfonts-')); \
+         const poll = async () => { \
+           const reg = await navigator.serviceWorker.getRegistration(); \
+           const tried = (await caches.keys()).some((key) => key.includes('broken-')); \
+           if (reg && tried && !reg.installing) { \
+             await new Promise((wait) => setTimeout(wait, 2000)); \
+             const now = await navigator.serviceWorker.getRegistration(); \
+             if (now?.waiting) return resolve('the broken build is waiting to take over'); \
+             if (!running(await caches.keys())) \
+               return resolve('the broken build took over and deleted the running build'); \
+             return resolve('kept'); } \
+           if (Date.now() - started > 20000) return resolve('the broken build was never \
+             tried (installing: ' + !!reg?.installing + ')'); \
+           setTimeout(poll, 200); }; poll(); })";
+    let result = browser
+        .evaluate(url, "'visited'")
+        .and_then(|_| browser.eval(outcome))
+        .map_err(|e| format!("the page went away (the broken build took over?): {e}"));
+    std::fs::rename(&hidden, &wasm).map_err(|e| format!("cannot restore the wasm: {e}"))?;
+    std::fs::write(&worker, &old_worker)
+        .map_err(|e| format!("cannot write {}: {e}", worker.display()))?;
+    match result? {
+        kept if kept == "kept" => Ok(()),
+        other => Err(other),
+    }
+}
+
 /// After [`new_build_takes_over`] the page runs the test's "next" build while the files on
 /// disk are the real build again: one more deploy. A page in use (a key was pressed) must
 /// not be reloaded under the user: the app offers the update in its Notifications, and

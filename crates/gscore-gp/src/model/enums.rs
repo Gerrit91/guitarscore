@@ -4,7 +4,7 @@
 // MIT, see crates/gscore-gp/LICENSE-guitarpro). Changes: docs/guitarpro.md.
 
 #[repr(u8)]
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub enum BeatStatus {
     Empty,
     Normal,
@@ -12,7 +12,7 @@ pub enum BeatStatus {
 }
 
 #[repr(u8)]
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub enum TupletBracket {
     None,
     Start,
@@ -21,7 +21,7 @@ pub enum TupletBracket {
 
 /// Octave signs
 #[repr(u8)]
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub enum Octave {
     None,
     Ottava,
@@ -32,7 +32,7 @@ pub enum Octave {
 
 /// All beat stroke directions
 #[repr(u8)]
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub enum BeatStrokeDirection {
     None,
     Up,
@@ -41,7 +41,7 @@ pub enum BeatStrokeDirection {
 
 /// Characteristic of articulation
 #[repr(u8)]
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub enum SlapEffect {
     None,
     Tapping,
@@ -51,7 +51,7 @@ pub enum SlapEffect {
 
 /// Voice directions indicating the direction of beams
 #[repr(u8)]
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub enum VoiceDirection {
     None,
     Up,
@@ -60,7 +60,7 @@ pub enum VoiceDirection {
 
 /// Type of the chord.
 #[repr(u8)]
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub enum ChordType {
     /// Major chord.
     Major,
@@ -98,7 +98,7 @@ pub enum ChordType {
 
 /// Tonality of the chord
 #[repr(u8)]
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub enum ChordAlteration {
     /// Perfect.
     Perfect,
@@ -110,7 +110,7 @@ pub enum ChordAlteration {
 
 /// Extension type of the chord
 #[repr(u8)]
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub enum ChordExtension {
     None,
     /// Ninth chord.
@@ -124,7 +124,7 @@ pub enum ChordExtension {
 
 /// All Bend presets
 #[repr(u8)]
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub enum BendType {
     /// No Preset.
     None,
@@ -158,7 +158,7 @@ pub enum BendType {
 
 /// All transition types for grace notes.
 #[repr(i8)]
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub enum GraceEffectTransition {
     /// No transition
     None = 0,
@@ -171,7 +171,7 @@ pub enum GraceEffectTransition {
 }
 
 #[repr(u8)]
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub enum HarmonicType {
     Natural = 1,
     Artificial,
@@ -182,7 +182,7 @@ pub enum HarmonicType {
 
 /// An enumeration of different triplet feels.
 #[repr(u8)]
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub enum TripletFeel {
     None,
     Eighth,
@@ -228,7 +228,7 @@ impl TripletFeel {
 /// An enumeration of available clefs
 #[allow(dead_code)]
 #[repr(u8)]
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub enum MeasureClef {
     Treble,
     Bass,
@@ -238,7 +238,7 @@ pub enum MeasureClef {
 
 /// A line break directive: `NONE: no line break`, `BREAK: break line`, `Protect the line from breaking`.
 #[repr(u8)]
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub enum LineBreak {
     None,
     Break,
@@ -250,7 +250,7 @@ pub enum LineBreak {
 
 /// A navigation sign like *Coda* (𝄌: U+1D10C) or *Segno* (𝄋 or 𝄉: U+1D10B or U+1D109).
 #[repr(u8)]
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq, Hash)]
 pub enum DirectionSign {
     Coda,
     DoubleCoda,
@@ -290,7 +290,7 @@ impl DirectionSign {
 
 /// An enumeration of all supported slide types.
 #[repr(i8)]
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub enum SlideType {
     IntoFromAbove = -2,
     IntoFromBelow = -1,
@@ -307,7 +307,7 @@ pub enum SlideType {
 
 /// An enumeration of all supported note types.
 #[repr(u8)]
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub enum NoteType {
     Rest,
     Normal,
@@ -318,7 +318,7 @@ pub enum NoteType {
 
 /// Left and right hand fingering used in tabs and chord diagram editor.
 #[repr(i8)]
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub enum Fingering {
     /// Open or muted.
     Open = -1,
@@ -341,7 +341,7 @@ pub enum Fingering {
 
 /// Values of auto-accentuation on the beat found in track RSE settings
 #[repr(u8)]
-#[derive(Debug, Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
 pub enum Accentuation {
     None,
     VerySoft,

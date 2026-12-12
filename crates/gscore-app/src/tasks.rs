@@ -83,6 +83,14 @@ pub(crate) enum Event {
     PickedPluginFolder(Option<PathBuf>),
     /// An export finished (a message for the status bar) or failed (why).
     Exported(Result<String, String>),
+    /// A share link's payload was built, or why it could not be. `generation` says which
+    /// build it is: the window's options may have changed while it ran.
+    Shared {
+        /// The generation the build was started for.
+        generation: u64,
+        /// The payload, or why there is none.
+        result: Result<Vec<u8>, String>,
+    },
     /// A tone file was written (its path) or not (why); `None` if the dialog was cancelled.
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     ExportedTone(Option<Result<PathBuf, String>>),
@@ -110,7 +118,6 @@ pub(crate) enum Event {
     },
     /// A recent song's first page was laid out for the empty workspace's preview, or why
     /// it could not be.
-    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     Previewed {
         /// The file.
         path: PathBuf,
@@ -619,37 +626,44 @@ impl Tasks {
         ctx: &egui::Context,
     ) -> Result<(), String> {
         self.spawn("preview", ctx, move || {
-            // A panic still reports as this preview's failure, so the row stops waiting.
-            let result = catch_unwind(AssertUnwindSafe(
-                || -> Result<Arc<gscore_layout::Layout>, String> {
-                    let imported =
-                        gscore_session::open(&path).map_err(|error| error.to_string())?;
-                    let song = imported.song;
-                    let fonts = gscore_layout::Fonts::with_music(music)
-                        .map_err(|error| error.to_string())?;
-                    let options = gscore_layout::LayoutOptions::default()
-                        .with_page_setup(&song.page_setup())
-                        .on_pages();
-                    let layout = gscore_layout::LayoutCache::default()
-                        .layout(&song, gscore_model::TrackIndex::new(0), &options, &fonts)
-                        .map_err(|error| error.to_string())?;
-                    Ok(Arc::new(layout))
-                },
-            ))
-            .unwrap_or_else(|_| Err("the preview failed unexpectedly".to_owned()));
+            let result = first_page(
+                || gscore_session::open(&path).map_err(|error| error.to_string()),
+                music,
+            );
             Event::Previewed { path, result }
         })
     }
 
-    /// The browser build cannot read a recent file's path: there is nothing to preview.
+    /// The browser build: the preview is made from the copy of the song the browser kept
+    /// (the one a click on the row opens). A wasm instance cannot block on a thread, so the
+    /// layout runs here, as an open's import does.
     #[cfg(target_arch = "wasm32")]
     pub(crate) fn preview(
         &mut self,
-        _path: PathBuf,
-        _music: gscore_layout::MusicFontChoice,
-        _ctx: &egui::Context,
+        path: PathBuf,
+        music: gscore_layout::MusicFontChoice,
+        ctx: &egui::Context,
     ) -> Result<(), String> {
-        Err("a preview needs a file on disk, which the browser build cannot read".to_owned())
+        let bytes = self.picked_bytes.get(&path).cloned().or_else(|| {
+            path.file_name()
+                .and_then(|name| crate::song_store::load(&name.to_string_lossy()))
+        });
+        let Some(bytes) = bytes else {
+            return Err(format!(
+                "the browser kept no copy of {}: open the file again to see it",
+                path.display()
+            ));
+        };
+        let result = first_page(
+            || {
+                gscore_session::open_bytes(&path, bytes)
+                    .map(|(imported, _)| imported)
+                    .map_err(|error| error.to_string())
+            },
+            music,
+        );
+        self.deliver(Event::Previewed { path, result }, ctx);
+        Ok(())
     }
 
     /// Remembers a picked file's bytes until the open starts (a browser picker always
@@ -1339,6 +1353,20 @@ impl Tasks {
         }
     }
 
+    /// Builds a share link's payload for `song` in the background, for the Share Link
+    /// window's build `generation`.
+    pub(crate) fn share(
+        &mut self,
+        song: Song,
+        generation: u64,
+        ctx: &egui::Context,
+    ) -> Result<(), String> {
+        self.spawn("share link", ctx, move || Event::Shared {
+            generation,
+            result: gscore_io::share_bytes(&song).map_err(|error| error.to_string()),
+        })
+    }
+
     /// Saves `song` (editor `revision`) to `path` as `.gp` in the background, with the
     /// safe-save procedure of `gscore-session`.
     #[cfg(not(target_arch = "wasm32"))]
@@ -1548,6 +1576,29 @@ impl Tasks {
         self.deliver(event, ctx);
         Ok(())
     }
+}
+
+/// The first page of the first track of the song `import` reads, for the empty
+/// workspace's preview. A panic reports as the preview's failure, so the row stops waiting.
+fn first_page(
+    import: impl FnOnce() -> Result<gscore_io::Imported, String>,
+    music: gscore_layout::MusicFontChoice,
+) -> Result<Arc<gscore_layout::Layout>, String> {
+    catch_unwind(AssertUnwindSafe(
+        || -> Result<Arc<gscore_layout::Layout>, String> {
+            let song = import()?.song;
+            let fonts =
+                gscore_layout::Fonts::with_music(music).map_err(|error| error.to_string())?;
+            let options = gscore_layout::LayoutOptions::default()
+                .with_page_setup(&song.page_setup())
+                .on_pages();
+            let layout = gscore_layout::LayoutCache::default()
+                .layout(&song, gscore_model::TrackIndex::new(0), &options, &fonts)
+                .map_err(|error| error.to_string())?;
+            Ok(Arc::new(layout))
+        },
+    ))
+    .unwrap_or_else(|_| Err("the preview failed unexpectedly".to_owned()))
 }
 
 /// Keeps a browser copy of the song opened from `path` (its file name), for the recent

@@ -553,3 +553,61 @@ fn stroke_air_is_heard_once_beside_the_pluck() {
     assert!(peak > 0.5, "heard: {peak}");
     assert!(rms(&difference[9_600..]) < 1e-6, "once");
 }
+
+/// A palm mute between two takes (the palm-mute knob's blend): each take plays at its
+/// amplitude, lined up on its own attack, and the two add up. With one take's amplitude 0
+/// the other plays as it does alone.
+#[test]
+fn two_palm_takes_add_up() {
+    let take = |excitation: Vec<f32>, direct: Vec<f32>| gscore_guitar::RecordedPluck {
+        excitation,
+        direct,
+        onset: gscore_guitar::PRE_SECONDS * RATE,
+        loop_top: gscore_guitar::LOOP_TOP,
+        ..gscore_guitar::RecordedPluck::default()
+    };
+    let at = (gscore_guitar::PRE_SECONDS * RATE) as usize;
+    let a = take(click_at(at), smooth_pluck(4_000));
+    let b = take(click_at(at + 10), click_at(at + 300));
+    let render = |strike: &dyn Fn(&mut StringVoice)| {
+        let mut voice = StringVoice::new(RATE, 25.0, model());
+        voice.set_open(LOW_E);
+        strike(&mut voice);
+        let mut out = vec![0.0_f32; 24_000];
+        for block in out.chunks_mut(BLOCK) {
+            voice.render(block);
+        }
+        out
+    };
+    let colour = gscore_guitar::PluckColour::default();
+    let one = |pluck: &gscore_guitar::RecordedPluck, amplitude: f32| {
+        render(&|voice: &mut StringVoice| {
+            voice.pluck_recorded_onset_palm(LOW_E, amplitude, 1.0, pluck, colour);
+        })
+    };
+    let pair = |first: f32, second: f32| {
+        render(&|voice: &mut StringVoice| {
+            voice.pluck_recorded_onset_palm_pair(LOW_E, 1.0, [(&a, first), (&b, second)], colour);
+        })
+    };
+    let alone = one(&a, 0.8);
+    let only_a = pair(0.8, 0.0);
+    assert!(alone.iter().zip(&only_a).all(|(x, y)| (x - y).abs() < 1e-6));
+    let alone = one(&b, 0.6);
+    let only_b = pair(0.0, 0.6);
+    assert!(alone.iter().zip(&only_b).all(|(x, y)| (x - y).abs() < 1e-6));
+    // Both: the sum of each alone (the string and the direct parts are linear).
+    let both = pair(0.8, 0.6);
+    let sum: Vec<f32> = one(&a, 0.8)
+        .iter()
+        .zip(&one(&b, 0.6))
+        .map(|(x, y)| x + y)
+        .collect();
+    let error = both
+        .iter()
+        .zip(&sum)
+        .map(|(x, y)| (x - y).abs())
+        .fold(0.0_f32, f32::max);
+    let peak = sum.iter().map(|x| x.abs()).fold(0.0_f32, f32::max);
+    assert!(peak > 1e-3 && error < 1e-3 * peak, "{error} of {peak}");
+}

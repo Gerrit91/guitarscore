@@ -23,7 +23,7 @@ pub const SPACING_RANGE: (f32, f32) = (-4.0, 4.0);
 pub const MAX_XPROPERTIES: usize = 64;
 
 /// One opaque layout property, kept as the file had it.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq, Default)]
 pub struct XProperty {
     /// Guitar Pro's numeric id, as written.
     pub id: String,

@@ -417,3 +417,105 @@ fn a_message_does_not_pop_up_over_the_practice_view() {
     harness.run_steps(4);
     assert!(harness.query_by_label_contains(text).is_some());
 }
+
+#[test]
+fn the_practice_buttons_name_themselves_on_hover() {
+    let mut harness = practice(egui::vec2(1180.0, 820.0));
+    // The player's buttons give their keys from the keymap; a tile its name.
+    for (button, tip) in [
+        ("Next bar", "Next bar ("),
+        ("Play", "Play ("),
+        ("Metronome", "Metronome"),
+    ] {
+        let at = harness.get_by_label(button).rect().center();
+        harness.hover_at(at);
+        harness.run_steps(4);
+        let shown = harness
+            .query_all_by(|node| {
+                node.role() == Role::Label
+                    && [node.label(), node.value()]
+                        .into_iter()
+                        .flatten()
+                        .any(|text| text.starts_with(tip))
+            })
+            .next()
+            .is_some();
+        assert!(shown, "no tooltip starting {tip:?} over {button}");
+    }
+}
+
+/// The practice view (a phone) of `note_lengths.gp`, nine bars, with sections at bars 1, 3
+/// and 6, and the drawer pulled up.
+#[allow(clippy::expect_used)] // a test's setup
+fn practice_with_sections() -> Harness<'static, GuitarScoreApp> {
+    let mut harness =
+        practice_stepping_file(egui::vec2(390.0, 760.0), 0.25, "basic/note_lengths.gp");
+    {
+        let editor = harness
+            .state_mut()
+            .document_mut()
+            .expect("a document")
+            .editor_mut();
+        for (measure, title) in [(0, "Intro"), (2, "Verse"), (5, "Chorus")] {
+            editor
+                .execute_command(gscore_edit::Command::SetSection {
+                    measure: gscore_model::MeasureIndex::new(measure),
+                    title: title.to_owned(),
+                    color: gscore_model::Section::DEFAULT_COLOR,
+                })
+                .expect("the section is set");
+        }
+    }
+    harness.run_steps(4);
+    harness
+}
+
+#[test]
+fn the_sections_tile_goes_to_a_section_and_selects_it() {
+    let mut harness = practice_with_sections();
+    harness.get_by_label("Sections").click();
+    harness.run_steps(4);
+    assert!(
+        harness.query_by_label("Loop").is_none(),
+        "a page of its own"
+    );
+    harness.get_by_label("Verse").click();
+    harness.run_steps(4);
+    // Its bars are selected in every track and the cursor is at its start, as a click in
+    // the Song panel's list does; the drawer is back at its tiles.
+    let selection = harness.state().selection().expect("a selection");
+    assert_eq!(
+        (selection.start(), selection.end(), selection.track),
+        (2, 4, None)
+    );
+    let cursor = harness
+        .state()
+        .document()
+        .expect("a song")
+        .editor()
+        .cursor();
+    assert_eq!(cursor.measure.get(), 2);
+    assert!(
+        harness.query_by_label("Loop").is_some(),
+        "back to the tiles"
+    );
+}
+
+#[test]
+fn a_song_without_sections_has_no_sections_tile() {
+    // Nine bars, no section.
+    let harness = practice_stepping_file(egui::vec2(390.0, 760.0), 0.25, "basic/note_lengths.gp");
+    assert!(harness.query_by_label("Sections").is_none());
+    assert!(harness.query_by_label("Return on Stop").is_some());
+}
+
+#[test]
+fn the_return_on_stop_tile_switches_it() {
+    let mut harness = practice(egui::vec2(390.0, 760.0));
+    let before = harness.state().settings().return_on_stop;
+    for expected in [!before, before] {
+        harness.get_by_label("Return on Stop").click();
+        harness.run_steps(4);
+        assert_eq!(harness.state().settings().return_on_stop, expected);
+    }
+}

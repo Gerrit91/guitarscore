@@ -52,6 +52,24 @@ impl Song {
                 "the track already has {current} strings"
             )));
         }
+        if count > current {
+            // New strings go down in fourths from the lowest; none may fall below MIDI's
+            // lowest note, or the song could no longer be saved.
+            let lowest = track
+                .staff_data()
+                .strings
+                .last()
+                .map_or(FALLBACK_LOWEST, |(_, pitch)| *pitch);
+            let added = i32::try_from(count.saturating_sub(current)).unwrap_or(i32::MAX);
+            let new_lowest =
+                i32::from(lowest).saturating_sub(added.saturating_mul(i32::from(FOURTH)));
+            if new_lowest < 0 {
+                return Err(ModelError::Invalid(format!(
+                    "{count} strings tuned down in fourths would go below the lowest note \
+                     there is; tune the lowest string higher first"
+                )));
+            }
+        }
         if count < current {
             let notes = track
                 .measures()

@@ -95,7 +95,7 @@ fn slash_notation_shows_a_tie_within_the_measure() {
     let curves = laid
         .ops
         .iter()
-        .filter(|op| matches!(op, DrawOp::Curve { .. }))
+        .filter(|op| matches!(op, DrawOp::Curve { .. } | DrawOp::Slur { .. }))
         .count();
     assert!(curves >= 1, "the tied slashes are joined by a curve");
 }
@@ -135,7 +135,9 @@ fn slash_notation_shows_a_tie_across_a_barline() {
         .ops
         .iter()
         .filter(|op| match op {
-            DrawOp::Curve { from, to, .. } => from.x < boundary && to.x > boundary,
+            DrawOp::Curve { from, to, .. } | DrawOp::Slur { from, to, .. } => {
+                from.x < boundary && to.x > boundary
+            }
             _ => false,
         })
         .count();

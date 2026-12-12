@@ -6,7 +6,7 @@
 use crate::model::*;
 
 /// A chord annotation for beats
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq, Default)]
 pub struct Chord {
     pub length: u8,
     pub sharp: Option<bool>,
@@ -30,7 +30,7 @@ pub struct Chord {
 }
 
 /// A single barre
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct Barre {
     pub fret: i8,
     /// First string from the bottom of the barre
@@ -40,7 +40,7 @@ pub struct Barre {
 }
 
 /// A chord diagram (a chord shape with its frets) as Guitar Pro stores it beside a beat.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq, Default)]
 pub struct ChordDiagram {
     /// The chord's name ("Gb7/#11").
     pub name: String,
@@ -62,7 +62,7 @@ pub const FLAT_NOTES: [&str; 12] = [
     "C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B",
 ];
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct PitchClass {
     pub note: String,
     pub just: i8,

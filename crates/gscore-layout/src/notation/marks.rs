@@ -5,10 +5,10 @@
 
 use gscore_model::{AccentKind, SlideKind, StrokeDirection};
 
-use super::draw::{Stem, draw_tie_curve, y_of};
+use super::draw::{Stem, draw_bent_head, draw_slur_arc, draw_tie_curve, y_of};
 use super::{BeamPlan, Chord, Head, NotationItem};
 use crate::Context;
-use crate::draw::{ColorToken, DrawOp, Point};
+use crate::draw::{ColorToken, DrawOp, Point, TextAnchor, TextFont};
 use crate::glyph::Glyph;
 use crate::ornaments::{CIRCLE_RADIUS, draw_arrowhead, draw_circled_symbol, draw_vertical_wiggle};
 
@@ -273,14 +273,16 @@ pub(crate) fn draw_arrow(x: f32, high: f32, low: f32, down: bool, ops: &mut Vec<
 
 /// Slurs and slide lines from each head to the same string's head in the voice's next
 /// chord, slides into and out of single heads, and one slur over each beat-level legato run.
+/// A run of hammer-ons and pull-offs on one string is one slur, as Guitar Pro writes it,
+/// with an H or a P over the middle of each step.
 pub(super) fn draw_links(
     placed: &[BeamPlan<'_>],
     stems: &[Option<Stem>],
     top: f32,
+    right: f32,
     ctx: &Context<'_>,
     ops: &mut Vec<DrawOp>,
 ) {
-    let thickness = ctx.fonts.music.engraving().stem_thickness;
     let chords: Vec<(usize, f32, &Chord)> = placed
         .iter()
         .enumerate()
@@ -289,50 +291,315 @@ pub(super) fn draw_links(
             NotationItem::Rest { .. } => None,
         })
         .collect();
+    // The next head on `string` after chord `n`: its chord's index, x, chord and head.
+    let next_on = |n: usize, string: u8| {
+        chords
+            .iter()
+            .enumerate()
+            .skip(n.saturating_add(1))
+            .find_map(|(m, &(_, tx, tc))| {
+                tc.heads
+                    .iter()
+                    .find(|h| h.string == Some(string))
+                    .map(|h| (m, tx, tc, h))
+            })
+    };
+    // Whether the head on `string` before chord `n` hammers on to it (so a run started
+    // there already covers it).
+    let continued = |n: usize, string: u8| {
+        chords
+            .get(..n)
+            .unwrap_or_default()
+            .iter()
+            .rev()
+            .find_map(|&(_, _, before)| before.heads.iter().find(|h| h.string == Some(string)))
+            .is_some_and(|h| h.hammer)
+    };
     for (n, &(i, x, chord)) in chords.iter().enumerate() {
         let up = stems.get(i).copied().flatten().is_none_or(|s| s.up);
         for head in &chord.heads {
             draw_slides_in_out(chord, head, x, top, ctx, ops);
+            let Some(string) = head.string else { continue };
+            if head.hammer && !continued(n, string) {
+                // The run: this head and each next one it hammers or pulls on to.
+                let mut run = vec![(x, head)];
+                // The highest up-stem end (or beam) over the run: its letters stand above it.
+                let stem_end = |placed_index: usize| {
+                    stems
+                        .get(placed_index)
+                        .copied()
+                        .flatten()
+                        .filter(|stem| stem.up)
+                        .map_or(f32::MAX, |stem| stem.to)
+                };
+                let mut stem_top = stem_end(i);
+                let mut at = n;
+                let mut current = head;
+                while current.hammer {
+                    let Some((m, tx, _, next)) = next_on(at, string) else {
+                        break;
+                    };
+                    run.push((tx, next));
+                    if let Some(&(placed_index, _, _)) = chords.get(m) {
+                        stem_top = stem_top.min(stem_end(placed_index));
+                    }
+                    at = m;
+                    current = next;
+                }
+                draw_hammer_run(&run, up, top, stem_top, ops);
+            }
             let slide = head
                 .slides
                 .iter()
                 .copied()
                 .find(|s| matches!(s, SlideKind::ShiftSlideTo | SlideKind::LegatoSlideTo));
-            if !head.hammer && slide.is_none() {
-                continue;
-            }
-            let Some(string) = head.string else { continue };
-            let target = chords
-                .iter()
-                .skip(n.saturating_add(1))
-                .find_map(|&(_, tx, tc)| {
-                    tc.heads
-                        .iter()
-                        .find(|h| h.string == Some(string))
-                        .map(|h| (tx, tc, h))
-                });
-            let Some((target_x, target_chord, target_head)) = target else {
+            let Some(slide) = slide else { continue };
+            let Some((_, target_x, target_chord, target_head)) = next_on(n, string) else {
                 continue;
             };
             let from_y = y_of(top, head.position);
             let to_y = y_of(top, target_head.position);
-            if head.hammer || slide == Some(SlideKind::LegatoSlideTo) {
-                draw_tie_curve(x + 0.15, from_y, target_x - 0.15, to_y, up, thickness, ops);
+            if slide == SlideKind::LegatoSlideTo && !head.hammer {
+                let _ = draw_slur_arc(&[(x, from_y), (target_x, to_y)], &[], up, ops);
             }
-            if slide.is_some() {
-                let from_x = x + head_width(chord, head, ctx) / 2.0 + SLIDE_GAP;
-                let to_x = target_x
-                    - head_width(target_chord, target_head, ctx) / 2.0
-                    - accidental_room(target_chord, ctx)
-                    - SLIDE_GAP;
-                if to_x > from_x {
-                    let rise = (to_y - from_y).clamp(-0.4, 0.4);
-                    line(from_x, from_y - rise / 2.0, to_x, to_y + rise / 2.0, ops);
-                }
+            let from_x = x + head_width(chord, head, ctx) / 2.0 + SLIDE_GAP;
+            let to_x = target_x
+                - head_width(target_chord, target_head, ctx) / 2.0
+                - accidental_room(target_chord, ctx)
+                - SLIDE_GAP;
+            if to_x > from_x {
+                let rise = (to_y - from_y).clamp(-0.4, 0.4);
+                line(from_x, from_y - rise / 2.0, to_x, to_y + rise / 2.0, ops);
             }
         }
     }
     draw_legato_runs(&chords, stems, top, ops);
+    draw_bends(&chords, top, right, ctx, ops);
+}
+
+/// Size of the H and P letters over a slur, and their gap to it.
+const HAMMER_LETTER_SIZE: f32 = 0.9;
+const HAMMER_LETTER_GAP: f32 = 0.4;
+/// Half a letter's width, with a little air.
+const HAMMER_LETTER_HALF: f32 = 0.45;
+/// How far above the staff (or the higher note, or the stems' ends) the letter of a slur
+/// under the notes stands.
+const HAMMER_LETTER_ABOVE: f32 = 0.8;
+/// How far that letter reaches above what it stands over: its gap and its height.
+pub(crate) const HAMMER_LETTER_REACH: f32 = HAMMER_LETTER_ABOVE + HAMMER_LETTER_SIZE * 0.75;
+/// How far a run's slur and its letters usually reach beyond its highest head: the slur's
+/// offset and a usual arch, the letters' gap and their height.
+pub(crate) const HAMMER_REACH: f32 = 1.0 + 1.4 + HAMMER_LETTER_GAP + HAMMER_LETTER_SIZE * 0.75;
+
+/// One slur over a run of hammer-ons and pull-offs (each head at its x, in order), with an
+/// H (up) or a P (down) over the middle of each step: beyond a slur above the notes, and
+/// above the notes, the staff and the stems' ends (`stem_top`, the highest up-stem end or
+/// beam over the run) when the slur is under them, as Guitar Pro writes it.
+fn draw_hammer_run(run: &[(f32, &Head)], up: bool, top: f32, stem_top: f32, ops: &mut Vec<DrawOp>) {
+    let heads: Vec<(f32, f32)> = run
+        .iter()
+        .map(|&(x, head)| (x, y_of(top, head.position)))
+        .collect();
+    // The accidentals' outer tips, so the slur passes clear of them (left of their heads).
+    let direction = if up { 1.0 } else { -1.0 };
+    let accidentals: Vec<(f32, f32)> = run
+        .iter()
+        .filter_map(|&(x, head)| {
+            let glyph = head.accidental?;
+            let (above, below) = match glyph {
+                Glyph::Flat => (1.75, 0.5),
+                _ => (1.4, 1.4),
+            };
+            let reach = if up { below } else { above };
+            let y = y_of(top, head.position) + direction * reach;
+            // Its right and left edge.
+            Some([(x - 0.8, y), (x - 1.6, y)])
+        })
+        .flatten()
+        .collect();
+    let Some(arc) = draw_slur_arc(&heads, &accidentals, up, ops) else {
+        return;
+    };
+    for pair in run.windows(2) {
+        let [(from_x, from), (to_x, to)] = pair else {
+            continue;
+        };
+        let x = (from_x + to_x) / 2.0;
+        // Over the slur; with the slur under the notes, over the notes and the staff, as
+        // Guitar Pro writes it.
+        let baseline = if arc.direction() < 0.0 {
+            // Clear of the slur over the letter's whole width.
+            arc.outermost(x - HAMMER_LETTER_HALF, x + HAMMER_LETTER_HALF) - HAMMER_LETTER_GAP
+        } else {
+            let highest = y_of(top, from.position.max(to.position)) - 0.5;
+            highest.min(top).min(stem_top) - HAMMER_LETTER_ABOVE
+        };
+        let letter = if to.pitch < from.pitch { "P" } else { "H" };
+        ops.push(DrawOp::Text {
+            text: letter.to_owned(),
+            at: Point::new(x, baseline),
+            size: HAMMER_LETTER_SIZE,
+            font: TextFont::Regular,
+            anchor: TextAnchor::Middle,
+            color: ColorToken::Notation,
+        });
+    }
+}
+
+/// How far before a note a release without a bend before it writes the bent pitch.
+const RELEASE_REACH: f32 = 1.8;
+/// The least distance from a bent note to its bend's small note.
+const BEND_REACH: f32 = 3.0;
+/// How far before the next note (or the end of the note's room) a bend's small note goes.
+const BEND_TARGET_LEAD: f32 = 1.2;
+/// How far a bend line keeps from the heads it joins.
+const BEND_LINE_GAP: f32 = 0.3;
+/// A bend's small note: its size against a normal head.
+const BEND_TARGET_SCALE: f32 = 0.7;
+/// A bend line: how far its peak rises above the higher of its ends, and where the peak
+/// lies, as a share of the way from the lower end.
+const BEND_PEAK_RISE: f32 = 1.3;
+const BEND_PEAK_AT: f32 = 0.25;
+/// Room a bend takes right of its head, up to the next note (its small note before that,
+/// with the line); a bend released within its note writes two small notes; a release
+/// without a bend before it writes its bent pitch left of its head.
+pub(super) const BEND_ROOM: f32 = 3.8;
+pub(super) const BEND_RELEASE_ROOM: f32 = 5.0;
+pub(super) const RELEASE_ROOM: f32 = RELEASE_REACH + 1.1;
+/// How far a bend line and its peak reach above the bent pitch.
+pub(crate) const BEND_LINE_REACH: f32 = BEND_PEAK_RISE + 0.5;
+
+/// Bends as Guitar Pro writes them on the notation staff: a line from the head over a peak
+/// to a small note at the bent pitch just before the next note; a bend held into a tied note
+/// goes to that note (written at the bent pitch, in parentheses, see `Head::bent_tie`), and
+/// its release goes from there to a small note at the note's own pitch; a bend released
+/// within one note goes up to the bent pitch and down to its own pitch again.
+fn draw_bends(
+    chords: &[(usize, f32, &Chord)],
+    top: f32,
+    right: f32,
+    ctx: &Context<'_>,
+    ops: &mut Vec<DrawOp>,
+) {
+    let font = &ctx.fonts.music;
+    let half = |chord: &Chord, head: &Head| font.advance(chord.head_glyph(head)) / 2.0;
+    let small_half = font.advance(Glyph::NoteheadBlack) / 2.0 * BEND_TARGET_SCALE;
+    for (n, &(_, x, chord)) in chords.iter().enumerate() {
+        for head in &chord.heads {
+            let Some(bend) = head.bend else { continue };
+            let y = y_of(top, head.position);
+            let next = chords
+                .iter()
+                .skip(n.saturating_add(1))
+                .find_map(|&(_, next_x, next)| {
+                    let found = next
+                        .heads
+                        .iter()
+                        .find(|h| h.string.is_some() && h.string == head.string)?;
+                    Some((next_x, next, found))
+                });
+            // Just before the next note on the string, else before the measure's end.
+            let end_x = (next.map_or(right, |(next_x, _, _)| next_x) - BEND_TARGET_LEAD)
+                .max(x + BEND_REACH);
+            // Where a line leaves a head (its upper right) and reaches one (its upper left).
+            // Clear of the heads, with air, so the line never touches them.
+            let leave = |x: f32, y: f32, half: f32| (x + half + BEND_LINE_GAP, y - 0.4);
+            let reach = |x: f32, y: f32, half: f32| (x - half - BEND_LINE_GAP, y - 0.55);
+            let here = leave(
+                x,
+                y,
+                half(chord, head) + if head.bent_tie { 0.4 } else { 0.0 },
+            );
+            match (bend.from_own, bend.ends_own, head.bent_tie) {
+                // A bend up held to the end of the note.
+                (true, false, _) => {
+                    if let Some((next_x, next_chord, next_head)) =
+                        next.filter(|(_, _, h)| h.bent_tie)
+                    {
+                        let there = reach(
+                            next_x,
+                            y_of(top, next_head.position),
+                            half(next_chord, next_head) + 0.4,
+                        );
+                        draw_bend_line(here, there, ops);
+                    } else {
+                        let peak_y = y_of(top, bend.peak);
+                        draw_bend_target(end_x, bend.peak, top, ctx, ops);
+                        draw_bend_line(here, reach(end_x, peak_y, small_half), ops);
+                    }
+                }
+                // Up and down again within the note.
+                (true, true, _) => {
+                    let peak_x = x + (end_x - x) / 2.0;
+                    let peak_y = y_of(top, bend.peak);
+                    draw_bend_target(peak_x, bend.peak, top, ctx, ops);
+                    draw_bend_line(here, reach(peak_x, peak_y, small_half), ops);
+                    draw_bend_target(end_x, bend.own, top, ctx, ops);
+                    draw_bend_line(
+                        leave(peak_x, peak_y, small_half),
+                        reach(end_x, y_of(top, bend.own), small_half),
+                        ops,
+                    );
+                }
+                // The release of a bend held into this tied note.
+                (false, true, true) => {
+                    draw_bend_target(end_x, bend.own, top, ctx, ops);
+                    draw_bend_line(here, reach(end_x, y_of(top, bend.own), small_half), ops);
+                }
+                // A struck note that starts bent and releases: its bent pitch before it.
+                (false, true, false) => {
+                    let at = x - RELEASE_REACH;
+                    let paren = draw_bent_head(at, bend.peak, top, ctx, ops);
+                    let left = x - half(chord, head) - accidental_room(chord, ctx) - 0.15;
+                    line(at + paren + 0.15, y_of(top, bend.peak), left, y, ops);
+                }
+                // A bend held on (the parentheses say so), or a prebend.
+                (false, false, _) => {}
+            }
+        }
+    }
+}
+
+/// A bend's line from `from` to `to` over a peak above both: steep at the lower end,
+/// gentle towards the higher one, as Guitar Pro draws it.
+fn draw_bend_line(from: (f32, f32), to: (f32, f32), ops: &mut Vec<DrawOp>) {
+    if to.0 <= from.0 {
+        return;
+    }
+    let peak_y = from.1.min(to.1) - BEND_PEAK_RISE;
+    let peak_x = if from.1 >= to.1 {
+        from.0 + (to.0 - from.0) * BEND_PEAK_AT
+    } else {
+        to.0 - (to.0 - from.0) * BEND_PEAK_AT
+    };
+    line(from.0, from.1, peak_x, peak_y, ops);
+    line(peak_x, peak_y, to.0, to.1, ops);
+}
+
+/// A bend's small note at staff position `position`, centered on `x`, with its ledger
+/// lines and no stem.
+fn draw_bend_target(x: f32, position: i32, top: f32, ctx: &Context<'_>, ops: &mut Vec<DrawOp>) {
+    let font = &ctx.fonts.music;
+    let engraving = font.engraving();
+    let glyph = Glyph::NoteheadBlack;
+    let width = font.advance(glyph) * BEND_TARGET_SCALE;
+    let left = x - width / 2.0;
+    for ledger in super::ledger_positions(position) {
+        let ly = y_of(top, ledger);
+        let reach = engraving.leger_line_extension * BEND_TARGET_SCALE;
+        ops.push(DrawOp::Line {
+            from: Point::new(left - reach, ly),
+            to: Point::new(left + width + reach, ly),
+            thickness: engraving.leger_line_thickness,
+            color: ColorToken::Staff,
+        });
+    }
+    ops.push(DrawOp::Glyph {
+        glyph,
+        at: Point::new(left, y_of(top, position)),
+        scale: BEND_TARGET_SCALE,
+        color: ColorToken::Notation,
+    });
 }
 
 /// One end of a link that crosses a barline: a notehead in a measure.
@@ -353,9 +620,9 @@ pub(crate) fn draw_barline_link(
     origin: BarlineEnd<'_>,
     target: BarlineEnd<'_>,
     same_system: bool,
+    next_beat: bool,
     origin_right: f32,
     target_room: f32,
-    thickness: f32,
     ctx: &Context<'_>,
     ops: &mut Vec<DrawOp>,
 ) {
@@ -372,17 +639,9 @@ pub(crate) fn draw_barline_link(
     let half = head_width(origin.chord, origin.head, ctx) / 2.0;
     let target_half =
         head_width(target.chord, target.head, ctx) / 2.0 + accidental_room(target.chord, ctx);
-    if same_system {
+    if same_system && next_beat {
         if slur {
-            draw_tie_curve(
-                origin.x + 0.15,
-                from_y,
-                target.x - 0.15,
-                to_y,
-                up,
-                thickness,
-                ops,
-            );
+            let _ = draw_slur_arc(&[(origin.x, from_y), (target.x, to_y)], &[], up, ops);
         }
         if slide.is_some() {
             let from_x = origin.x + half + SLIDE_GAP;
@@ -395,12 +654,15 @@ pub(crate) fn draw_barline_link(
         return;
     }
     // At a system break, a fragment points out at the end of a line and in at the start of
-    // the next; nothing runs across the gap between them.
+    // the next; nothing runs across the gap between them. A target further on than the
+    // next measure's first beat is not where the link goes: only the fragment out.
     let out = (origin.x + half + 1.2).min(origin_right - 0.2);
     let into = (target.x - target_half - 1.2).max(target_room);
     if slur {
-        draw_tie_curve(origin.x + 0.15, from_y, out, from_y, up, thickness, ops);
-        draw_tie_curve(into, to_y, target.x - 0.15, to_y, up, thickness, ops);
+        draw_tie_curve(origin.x + 0.15, from_y, out, from_y, up, ops);
+        if next_beat {
+            draw_tie_curve(into, to_y, target.x - 0.15, to_y, up, ops);
+        }
     }
     if slide.is_some() {
         let rise = if to_y >= from_y {
@@ -413,7 +675,7 @@ pub(crate) fn draw_barline_link(
             line(from_x, from_y - rise, out, from_y + rise, ops);
         }
         let to_x = target.x - target_half - SLIDE_GAP;
-        if to_x > into {
+        if next_beat && to_x > into {
             line(into, to_y - rise, to_x, to_y + rise, ops);
         }
     }
@@ -510,12 +772,13 @@ fn draw_legato_runs(
             if let (Some(&(_, from_x, first)), Some(&(_, to_x, last))) = (run.first(), run.last()) {
                 let arch = if below { LEGATO_ARCH } else { -LEGATO_ARCH };
                 let handle = (to_x - from_x) / 3.0;
-                ops.push(DrawOp::Curve {
+                ops.push(DrawOp::Slur {
                     from: Point::new(from_x, edge(first)),
                     to: Point::new(to_x, edge(last)),
                     control1: Point::new(from_x + handle, outer + arch),
                     control2: Point::new(to_x - handle, outer + arch),
-                    thickness: 0.15,
+                    thickness: 0.2,
+                    end_thickness: 0.05,
                     color: ColorToken::Notation,
                 });
             }

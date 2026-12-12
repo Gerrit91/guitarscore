@@ -5,14 +5,14 @@
 
 use crate::model::*;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct Version {
     pub data: String,
     pub number: (u8, u8, u8),
     pub clipboard: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct Clipboard {
     pub start_measure: i32,
     pub stop_measure: i32,
@@ -37,7 +37,7 @@ impl Default for Clipboard {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
 pub struct MeasureHeader {
     pub number: u16,
     pub start: i64,
@@ -114,7 +114,7 @@ impl Default for MeasureHeader {
 }
 
 /// A marker annotation for beats.
-#[derive(Debug, Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
 pub struct Marker {
     pub title: String,
     pub color: i32,
@@ -140,7 +140,7 @@ impl Default for Marker {
 }
 
 /// This class can store the information about a group of measures which are repeated.
-#[derive(Debug, Clone, Default)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Default)]
 pub struct RepeatGroup {
     pub measure_headers: Vec<usize>,
     pub closings: Vec<usize>,

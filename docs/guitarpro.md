@@ -517,3 +517,16 @@ Code comments mark changed spots with "GuitarScore". Each fix could be offered u
     Pro's own conversion of the same file in all 0-8 strip values (verified on the
     `megadeth-a_tout_le_monde_5` source); the app's volume/pan still differ when its mixer
     has different levels.
+57. GP3-5 writer: every note on a string of its own, trills at any speed
+    (`src/io/measure.rs`, `src/io/note/write.rs`, 2026-12-11). A beat's notes are stored as
+    one bit per string followed by the notes; two notes on one string (drum notes from a GP7
+    kit, which has no real strings) set one bit but wrote two notes, so the reader fell out
+    of step and every later bar was garbage (GP5 exports of band songs did not reopen). A
+    drum note now moves to a free string (its sound is its MIDI note), the track's own
+    strings first; a second fretted note on one string, a note beyond string 7 and a drum
+    note with no string left are left out, and the export's re-read lists them (string 8
+    used to refuse the export). A trill slower than sixteenths (GP6/GP7 write quarter and
+    eighth trills) is written as sixteenths and a faster one as sixty-fourths, instead of
+    refusing the export. Tests: `own_string_tests`, `trill_tests`, `crash_tests`, and
+    `gscore-io`'s `test_gp5_exports.rs` (every test song exports to GP5 and reads back with
+    every beat).

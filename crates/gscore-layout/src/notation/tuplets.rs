@@ -1,5 +1,5 @@
 //! Tuplet brackets and labels: a group of notes (and rests) that share a tuplet is written
-//! with a number over its beam, or with a bracketed `n:m` when the group is not one beam.
+//! with a bracket and its number (`n`, or `n:m`) on its stems' side.
 
 use super::draw::{BeamPlan, Stem, y_of};
 use super::{NotationItem, Tuplet};
@@ -8,16 +8,6 @@ use crate::glyph::Glyph;
 
 /// Size of a tuplet label.
 const LABEL_SIZE: f32 = 1.3;
-/// How far a bracketed tuplet's number reaches above the highest note under it (the
-/// bracket's rise, the label's gap and its digits), and the least height above the staff
-/// it takes.
-pub(crate) const BRACKET_REACH: f32 = BRACKET_RISE + LABEL_RISE + LABEL_SIZE * 0.75;
-pub(crate) const BRACKET_FLOOR: f32 = 2.5 + LABEL_RISE + LABEL_SIZE * 0.75;
-/// How far above the notes a bracket runs, and how long its end hooks are.
-const BRACKET_RISE: f32 = 1.0;
-const HOOK: f32 = 0.7;
-/// How far the label sits above its bracket.
-const LABEL_RISE: f32 = 0.4;
 /// Bracket line thickness.
 const THICKNESS: f32 = 0.15;
 
@@ -37,7 +27,7 @@ impl Group {
     }
 }
 
-fn item_tuplet(item: &NotationItem) -> Option<Tuplet> {
+pub(super) fn item_tuplet(item: &NotationItem) -> Option<Tuplet> {
     match item {
         NotationItem::Chord(chord) => chord.tuplet,
         NotationItem::Rest { tuplet, .. } => *tuplet,
@@ -126,61 +116,35 @@ fn groups(placed: &[BeamPlan<'_>]) -> Vec<Group> {
         .collect()
 }
 
-/// Draws each tuplet group's number over its beam, or a bracketed label when the group is
-/// not exactly one beam group.
+/// Draws each tuplet group's bracket on its stems' side, as Guitar Pro does: beyond the
+/// beam or the stems' ends, clear of the staff, so it never runs through the notes or the
+/// marks over them.
 pub(super) fn draw_tuplets(
     placed: &[BeamPlan<'_>],
     stems: &[Option<Stem>],
-    beams: &[Vec<usize>],
     top: f32,
     ops: &mut Vec<DrawOp>,
 ) {
     for group in groups(placed) {
-        let beamed = beams
-            .iter()
-            .any(|beam| beam.as_slice() == group.indices.as_slice());
         let label = tuplet_label(group.tuplet);
-        if beamed {
-            draw_beam_label(&group, placed, stems, &label, ops);
-        } else {
-            draw_bracket(&group, placed, stems, top, &label, ops);
-        }
+        draw_bracket(&group, placed, stems, top, &label, ops);
     }
 }
 
-/// The number over a beamed tuplet, just beyond the beam's free end.
-fn draw_beam_label(
-    group: &Group,
-    placed: &[BeamPlan<'_>],
-    stems: &[Option<Stem>],
-    label: &str,
-    ops: &mut Vec<DrawOp>,
-) {
-    let Some(stem) = stems.get(group.start()).copied().flatten() else {
-        return;
-    };
-    let Some(first) = placed.get(group.start()) else {
-        return;
-    };
-    let Some(last) = placed.get(group.end()) else {
-        return;
-    };
-    let y = if stem.up {
-        stem.to - 0.6
-    } else {
-        stem.to + 1.6
-    };
-    ops.push(DrawOp::Text {
-        text: label.to_owned(),
-        at: Point::new((first.x + last.x) / 2.0, y),
-        size: LABEL_SIZE,
-        font: TextFont::Regular,
-        anchor: TextAnchor::Middle,
-        color: ColorToken::Notation,
-    });
-}
+/// How far a tuplet's bracket lies beyond its stems' ends (or its beam), how long its hooks
+/// towards the notes are, and how far its ink (the number) reaches beyond the stems' ends.
+const BRACKET_GAP: f32 = 1.1;
+const BRACKET_HOOK: f32 = 0.5;
+pub(crate) const BRACKET_REACH: f32 = 1.6;
+/// The least distance from a tuplet's bracket to the staff (it never lies on it), and how
+/// far its ink then reaches beyond the staff.
+const BRACKET_CLEARANCE: f32 = 1.1;
+pub(crate) const BRACKET_FLOOR: f32 = BRACKET_CLEARANCE + 0.5;
+/// How far a tuplet's bracket reaches past the outer heads' centers.
+const BRACKET_OVERHANG: f32 = 0.55;
 
-/// A bracket over a tuplet group that the beams do not already label.
+/// A tuplet's bracket: a line beyond the stems' ends (the beam) with hooks pointing back to
+/// the notes and the number in a gap in its middle, on the side most of its stems point to.
 fn draw_bracket(
     group: &Group,
     placed: &[BeamPlan<'_>],
@@ -192,51 +156,76 @@ fn draw_bracket(
     let (Some(first), Some(last)) = (placed.get(group.start()), placed.get(group.end())) else {
         return;
     };
-    // The bracket sits a fixed distance above the staff unless a note (or the end of an
-    // up-stem) is higher.
-    let highest = group
+    let group_stems: Vec<Stem> = group
+        .indices
+        .iter()
+        .filter_map(|&index| stems.get(index).copied().flatten())
+        .collect();
+    let ups = group_stems.iter().filter(|stem| stem.up).count();
+    let up = group_stems.is_empty() || ups.saturating_mul(2) >= group_stems.len();
+    // The outermost ink on that side: stems' ends, else the heads (a whole note, or a stem
+    // the other way), else a rest's middle.
+    let outer = group
         .indices
         .iter()
         .filter_map(|&index| {
-            let p = placed.get(index)?;
-            let head = match p.item {
-                NotationItem::Chord(chord) => {
-                    chord.heads.last().map(|head| y_of(top, head.position))
-                }
-                NotationItem::Rest { .. } => None,
-            }?;
             let stem = stems
                 .get(index)
                 .copied()
                 .flatten()
-                .filter(|stem| stem.up)
-                .map_or(head, |stem| stem.to.min(head));
-            Some(stem)
+                .filter(|stem| stem.up == up)
+                .map(|stem| stem.to);
+            let head = match placed.get(index)?.item {
+                NotationItem::Chord(chord) => {
+                    let head = if up {
+                        chord.heads.last()
+                    } else {
+                        chord.heads.first()
+                    }?;
+                    let y = y_of(top, head.position);
+                    Some(if up { y - 0.5 } else { y + 0.5 })
+                }
+                NotationItem::Rest { .. } => Some(top + 2.0 + if up { -1.5 } else { 1.5 }),
+            };
+            match (stem, head) {
+                (Some(stem), Some(head)) => Some(if up { stem.min(head) } else { stem.max(head) }),
+                (stem, head) => stem.or(head),
+            }
         })
-        .fold(f32::MAX, f32::min);
-    let y = if highest == f32::MAX {
-        top - 2.5
+        .fold(if up { f32::MAX } else { f32::MIN }, |a, b| {
+            if up { a.min(b) } else { a.max(b) }
+        });
+    let (y, hook) = if up {
+        (
+            (outer - BRACKET_GAP).min(top - BRACKET_CLEARANCE),
+            BRACKET_HOOK,
+        )
     } else {
-        (highest - BRACKET_RISE).min(top - 2.5)
+        (
+            (outer + BRACKET_GAP).max(top + 4.0 + BRACKET_CLEARANCE),
+            -BRACKET_HOOK,
+        )
     };
-    let (start, end) = (first.x - 0.25, last.x + 0.25);
-    ops.push(DrawOp::Line {
-        from: Point::new(start, y),
-        to: Point::new(end, y),
-        thickness: THICKNESS,
-        color: ColorToken::Notation,
-    });
-    for x in [start, end] {
+    let (start, end) = (first.x - BRACKET_OVERHANG, last.x + BRACKET_OVERHANG);
+    let middle = (start + end) / 2.0;
+    // Room for the digits: about 0.6 of the size per digit, with a little air.
+    let gap = (label.chars().count() as f32 * LABEL_SIZE * 0.3 + 0.25).min((end - start) / 2.0);
+    let mut line = |from: Point, to: Point| {
         ops.push(DrawOp::Line {
-            from: Point::new(x, y),
-            to: Point::new(x, y + HOOK),
+            from,
+            to,
             thickness: THICKNESS,
             color: ColorToken::Notation,
         });
-    }
+    };
+    line(Point::new(start, y + hook), Point::new(start, y));
+    line(Point::new(start, y), Point::new(middle - gap, y));
+    line(Point::new(middle + gap, y), Point::new(end, y));
+    line(Point::new(end, y), Point::new(end, y + hook));
     ops.push(DrawOp::Text {
         text: label.to_owned(),
-        at: Point::new((start + end) / 2.0, y - LABEL_RISE),
+        // The line runs through the middle of the digits.
+        at: Point::new(middle, y + LABEL_SIZE * 0.35),
         size: LABEL_SIZE,
         font: TextFont::Regular,
         anchor: TextAnchor::Middle,
