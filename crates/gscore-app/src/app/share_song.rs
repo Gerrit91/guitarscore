@@ -136,7 +136,7 @@ pub(crate) fn reduce(
         state.buses = Buses::default();
     }
     state.media = if options.video {
-        media::shareable(state.media.take())
+        media::shareable(state.media.take(), &song)
     } else {
         None
     };

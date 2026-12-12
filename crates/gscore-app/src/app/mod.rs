@@ -47,6 +47,7 @@ mod media;
 pub(crate) use media::Heard;
 pub(crate) use media::MediaState;
 mod media_gp8;
+mod media_link;
 mod media_marks;
 mod media_recording;
 mod media_strip;

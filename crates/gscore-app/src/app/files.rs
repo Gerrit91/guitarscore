@@ -78,10 +78,19 @@ fn share_url(payload: &[u8]) -> Result<String, String> {
 }
 
 /// `song`, read from a share link, with the GP8 sync points of the sync its state carries
-/// (a link sends them only there), so Guitar Pro 8 can use them in a file saved from it.
-/// The notes are left as they are.
-fn with_link_sync_points(song: gscore_model::Song) -> gscore_model::Song {
-    let (_, state) = super::song_state::split(song.notes().map(str::to_owned));
+/// (a link sends them only there), so Guitar Pro 8 can use them in a file saved from it,
+/// and the sync points the link left out rebuilt in that state.
+pub(super) fn with_link_sync_points(mut song: gscore_model::Song) -> gscore_model::Song {
+    let (notes, mut state) = super::song_state::split(song.notes().map(str::to_owned));
+    // The automatic points the link left out (they lie where the steady timing puts them)
+    // are rebuilt first.
+    if let Some(state) = state.as_mut()
+        && let Some(json) = state.media.as_deref()
+        && let Some(rebuilt) = super::media::with_rebuilt_link_points(json, &song)
+    {
+        state.media = Some(rebuilt);
+        song = song.with_notes(super::song_state::encode_for_link(notes, Some(state)));
+    }
     let media = state
         .and_then(|state| state.media)
         .and_then(|json| super::media::MediaState::from_json(&json));
