@@ -1728,22 +1728,38 @@ impl GuitarScoreApp {
                             continue;
                         };
                         let resolved = ticks.get(*index).copied().flatten().is_some();
+                        // With steady tempo an automatic point is only worked out from the
+                        // ones placed by hand: drawn pale and thin, it reads as such.
+                        let worked_out = state.steady && point.auto;
                         let color = marker_color(point.auto).gamma_multiply(dim);
                         let color = if resolved {
                             color
                         } else {
                             color.gamma_multiply(0.5)
                         };
-                        let line = if on_top(*index) {
-                            Stroke::new(2.0, tokens.text)
+                        let hollow = worked_out && !on_top(*index);
+                        if on_top(*index) {
+                            painter.line_segment(
+                                [pos2(*x, rect.top()), pos2(*x, rect.bottom())],
+                                Stroke::new(2.0, tokens.text),
+                            );
+                        } else if hollow {
+                            painter.extend(egui::Shape::dashed_line(
+                                &[pos2(*x, rect.top()), pos2(*x, rect.bottom())],
+                                Stroke::new(1.0, color),
+                                3.0,
+                                3.0,
+                            ));
                         } else {
-                            Stroke::new(1.5, color)
-                        };
-                        painter.line_segment([pos2(*x, rect.top()), pos2(*x, rect.bottom())], line);
+                            painter.line_segment(
+                                [pos2(*x, rect.top()), pos2(*x, rect.bottom())],
+                                Stroke::new(1.5, color),
+                            );
+                        }
                         let galley = painter.layout_no_wrap(
                             marker_label(point),
                             FontId::proportional(11.0),
-                            tokens.on_accent,
+                            if hollow { color } else { tokens.on_accent },
                         );
                         let size = galley.size() + vec2(6.0, 2.0);
                         if on_top(*index) || *x >= free_from {
@@ -1755,7 +1771,15 @@ impl GuitarScoreApp {
                                 galley,
                                 color,
                                 on_top(*index),
+                                hollow,
                             ));
+                        } else if hollow {
+                            painter.rect_stroke(
+                                Rect::from_center_size(pos2(*x, rect.top() + 3.0), vec2(5.0, 6.0)),
+                                1.0,
+                                Stroke::new(1.0, color),
+                                egui::StrokeKind::Inside,
+                            );
                         } else {
                             painter.rect_filled(
                                 Rect::from_center_size(pos2(*x, rect.top() + 3.0), vec2(5.0, 6.0)),
@@ -1766,7 +1790,19 @@ impl GuitarScoreApp {
                     }
                     // The hovered flag last, on top of the others.
                     flags.sort_by_key(|flag| flag.3);
-                    for (flag, galley, color, on_top) in flags {
+                    for (flag, galley, color, on_top, hollow) in flags {
+                        if hollow {
+                            // Worked out, not placed: an outline on the strip's ground.
+                            painter.rect_filled(flag, 2.0, tokens.chrome.gamma_multiply(dim));
+                            painter.rect_stroke(
+                                flag,
+                                2.0,
+                                Stroke::new(1.0, color),
+                                egui::StrokeKind::Inside,
+                            );
+                            painter.galley(flag.min + vec2(3.0, 1.0), galley, color);
+                            continue;
+                        }
                         let fill = if on_top {
                             tokens.text.gamma_multiply(dim)
                         } else {
