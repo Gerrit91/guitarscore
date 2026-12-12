@@ -400,6 +400,78 @@ fn a_band_to_a_click_has_its_bars_spaced_evenly_between_bars_placed_by_hand() {
 }
 
 #[test]
+fn a_band_to_a_click_follows_the_line_beyond_the_first_and_last_bar_placed() {
+    // A steady 10 % slower, 1 s in; the first six bars and the last eight sound nothing like
+    // the score (noise). Only bars 10 and 30 are placed by hand: the bars before and after
+    // them go on at the tempo between the two, as do the ones the music cannot tell.
+    let sequence = long_melody();
+    let anchors: Vec<TickAnchor> = sequence
+        .measures
+        .iter()
+        .enumerate()
+        .map(|(index, span)| TickAnchor {
+            tick: span.start,
+            media_micros: 1_000_000 + index as u64 * 2_200_000,
+        })
+        .collect();
+    let warped = MediaSync::from_ticks(&sequence, &anchors)
+        .unwrap()
+        .synchronize(&sequence);
+    let expected = |index: usize| 1_000_000 + index as i64 * 2_200_000;
+    let mut samples = played(&warped, &warped.tempo, 1.0 + 48.0 * 2.2 + 3.0);
+    let sample_at = |micros: i64| (micros as f64 / 1e6 * f64::from(RATE)) as usize;
+    let mut state = 7_u32;
+    for range in [
+        0..sample_at(expected(6)),
+        sample_at(expected(40))..samples.len(),
+    ] {
+        for sample in &mut samples[range] {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            *sample = ((state >> 16) as i16).wrapping_sub(i16::MAX / 2) / 3;
+        }
+    }
+    let guides = [(10, expected(10)), (30, expected(30))];
+    let found = align_recording_near(
+        &sequence,
+        &samples,
+        1,
+        RATE,
+        &guides,
+        Timing::Steady,
+        &never,
+    )
+    .unwrap();
+    assert_eq!(found.bars.len(), 48, "every bar: {:?}", found.bars);
+    let worst = found
+        .bars
+        .iter()
+        .map(|&(index, micros)| (micros - expected(index)).abs())
+        .max();
+    assert!(worst.is_some_and(|worst| worst < 5_000), "{worst:?}");
+
+    // One bar placed: the line goes on at the overall tempo the search found.
+    let found = align_recording_near(
+        &sequence,
+        &samples,
+        1,
+        RATE,
+        &guides[..1],
+        Timing::Steady,
+        &never,
+    )
+    .unwrap();
+    let steps: Vec<i64> = found
+        .bars
+        .windows(2)
+        .map(|pair| pair[1].1 - pair[0].1)
+        .collect();
+    assert!(
+        steps.windows(2).all(|pair| (pair[1] - pair[0]).abs() <= 1),
+        "evenly spaced: {steps:?}"
+    );
+}
+
+#[test]
 fn a_band_whose_tempo_against_the_tab_changes_by_section_is_followed_past_the_bars_placed() {
     // The first 24 bars 5 % faster than written, the last 24 bars 3 % slower, under noise;
     // only the first two bars placed by hand. The bars are found in both halves. (A clean

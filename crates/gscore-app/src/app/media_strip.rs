@@ -1273,10 +1273,12 @@ impl GuitarScoreApp {
                             ui,
                             Icon::Metronome,
                             "Steady tempo",
-                            "Steady tempo: the band played to a click, so Sync Automatically \
-                             spaces the bars between the ones you placed evenly, by the \
-                             written tempo. Off: they go where the music puts them (a band \
-                             without a click speeds up and slows down)",
+                            "Steady tempo: the band played to a click. Place two bars by hand, \
+                             best the first and the last (double-click a bar's marker, or \
+                             press T on its downbeat), then Sync Automatically: every bar is \
+                             spaced by the written tempo along the line through them, before \
+                             and after them too. Off: the bars go where the music puts them \
+                             (a band without a click speeds up and slows down)",
                             state.steady,
                         )
                         .clicked()
@@ -1292,7 +1294,14 @@ impl GuitarScoreApp {
                                 egui::Button::new("Clear Sync Points")
                                     .min_size(vec2(0.0, icons::BUTTON.y)),
                             )
-                            .on_hover_text("Clear sync points")
+                            .on_hover_text({
+                                let hand = state.points.iter().filter(|point| !point.auto).count();
+                                format!(
+                                    "Clear sync points: {hand} placed by hand, {} placed by \
+                                     Sync Automatically",
+                                    state.points.len().saturating_sub(hand)
+                                )
+                            })
                             .on_disabled_hover_text(
                                 "Clear sync points\nNo sync points yet. Press T on a downbeat \
                                  while the song plays along, double-click a bar's marker, or \

@@ -531,6 +531,31 @@ impl GuitarScoreApp {
             },
             false,
         );
+        // Every sync says what it did (a sync again changes little on the strip); steady
+        // timing without two bars placed by hand says what it needs.
+        let steady = state.steady;
+        let summary = match (steady, kept) {
+            (true, 0) => format!(
+                "Synced {count} bars by listening. Steady tempo needs bars placed by hand: \
+                 place the first and the last bar, then sync again."
+            ),
+            (true, 1) => format!(
+                "Synced {count} bars at the recording's overall tempo from the one bar you \
+                 placed. For the exact tempo, place a second bar by hand far from it (the \
+                 last bar), then sync again."
+            ),
+            (true, _) => format!(
+                "Synced {count} bars, spaced by the written tempo along the {kept} bars you \
+                 placed by hand."
+            ),
+            (false, 0) => format!("Synced {count} bars by listening."),
+            (false, _) => format!("Synced {count} bars around the {kept} you placed by hand."),
+        };
+        self.status = Some(summary.clone());
+        if steady && kept < 2 {
+            self.inform(summary);
+            return;
+        }
         if origin != Some(SyncOrigin::Automatic) || !first {
             return;
         }
@@ -659,6 +684,63 @@ mod tests {
         let before = count(&app);
         app.auto_synced(path, Ok(vec![(0, 0, 1_100_000, true)]));
         assert_eq!(count(&app), before, "a manual sync stays quiet");
+        assert_eq!(
+            app.status.as_deref(),
+            Some("Synced 1 bars by listening."),
+            "but the status line says what it did"
+        );
+    }
+
+    #[test]
+    fn a_steady_sync_says_how_many_bars_it_needs_placed_by_hand() {
+        let (_ctx, mut app) = app();
+        let path = PathBuf::from("/x/take.wav");
+        let linked = MediaState {
+            source: Some(MediaSource::Local {
+                path: "/x/take.wav".to_owned(),
+                name: "take.wav".to_owned(),
+            }),
+            steady: true,
+            ..MediaState::default()
+        };
+        app.apply_command(
+            Command::SetSongMedia {
+                state: Some(linked.to_json()),
+            },
+            false,
+        );
+        app.recording.path = Some(path.clone());
+        let last = |app: &GuitarScoreApp| app.inbox.messages().last().map(|m| m.text.clone());
+        // One bar placed: a second one is asked for, even on a sync again.
+        app.recording.sync_origin = Some(SyncOrigin::Manual);
+        app.auto_synced(
+            path.clone(),
+            Ok(vec![(0, 0, 1_000_000, false), (1, 0, 3_000_000, true)]),
+        );
+        assert!(
+            last(&app).is_some_and(|text| text.contains("place a second bar")),
+            "{:?}",
+            last(&app)
+        );
+        // Two: all is well, the status line says so.
+        let before = app.inbox.messages().count();
+        app.recording.sync_origin = Some(SyncOrigin::Manual);
+        app.auto_synced(
+            path,
+            Ok(vec![
+                (0, 0, 1_000_000, false),
+                (1, 0, 3_000_000, true),
+                (2, 0, 5_000_000, false),
+            ]),
+        );
+        assert_eq!(app.inbox.messages().count(), before);
+        assert!(
+            app.status
+                .as_deref()
+                .is_some_and(|status| status.contains("along the 2 bars you placed")),
+            "{:?}",
+            app.status
+        );
     }
 
     #[test]
