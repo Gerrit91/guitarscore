@@ -6,8 +6,8 @@
 .DESCRIPTION
   For checking GuitarScore's saves in the real Guitar Pro (Windows). For each file:
   every running Guitar Pro is closed, the file is opened as a double-click opens it (with
-  the program Windows opens .gp files with; or with -GuitarPro), the script waits, then
-  notes:
+  the program Windows opens that file type with; or with -GuitarPro), the script waits,
+  then notes:
     crashed     Guitar Pro exited, or Windows' crash reporter (WerFault) came up for it
     hung        Guitar Pro stopped responding
     dialog      Guitar Pro shows a window besides its main one (an error, a warning, ...)
@@ -30,6 +30,11 @@
   the meter reads after Windows' volume. A song that starts with a long rest may need a
   longer -ListenSeconds. -ListenSeconds 0 skips the sound check.
 
+  Guitar Pro 5 works too: by default Windows opens .gp5 files with it when it is
+  installed. Its process (GP5.exe) is found like Guitar Pro 6-8's (GuitarPro*.exe); with
+  -GuitarPro, the process of that program is watched as well. Guitar Pro 5 starts slowly
+  behind its splash screen: give it -WaitSeconds 40.
+
   Keep the PC unlocked while it runs (a locked screen gives black screenshots); the
   script keeps it from going to sleep.
 
@@ -39,6 +44,10 @@
 .EXAMPLE
   # A given Guitar Pro instead of the one Windows opens .gp files with, a longer wait:
   powershell -ExecutionPolicy Bypass -File guitar-pro-check.ps1 -Folder D:\check -GuitarPro "C:\Program Files\Arobas Music\Guitar Pro 8\GuitarPro.exe" -WaitSeconds 30
+
+.EXAMPLE
+  # GP5 files in Guitar Pro 5 (which Windows opens .gp5 files with), with time to start:
+  powershell -ExecutionPolicy Bypass -File guitar-pro-check.ps1 -Folder D:\gp5 -WaitSeconds 40
 #>
 param(
     [Parameter(Mandatory = $true)][string]$Folder,
@@ -187,14 +196,20 @@ public static class GpCheckAudio {
 }
 "@
 
+# Process names of Guitar Pro: 6-8 run as GuitarPro*.exe, 5 as GP5.exe (4 as GP4.exe).
+$script:Names = @("GuitarPro*", "GP5*", "GP4*")
+
+function Test-GuitarProName([string]$name) {
+    foreach ($pattern in $script:Names) { if ($name -like $pattern) { return $true } }
+    return $false
+}
+
 function Get-GuitarPro {
-    Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -like "GuitarPro*" }
+    Get-Process -ErrorAction SilentlyContinue | Where-Object { Test-GuitarProName $_.ProcessName }
 }
 
 function Stop-GuitarPro {
-    Get-Process -ErrorAction SilentlyContinue |
-        Where-Object { $_.ProcessName -like "GuitarPro*" } |
-        ForEach-Object { try { $_.Kill() } catch { } }
+    Get-GuitarPro | ForEach-Object { try { $_.Kill() } catch { } }
     Get-Process -Name "WerFault" -ErrorAction SilentlyContinue |
         ForEach-Object { try { $_.Kill() } catch { } }
     Start-Sleep -Seconds 2
@@ -222,6 +237,7 @@ function Save-Screenshot([string]$path) {
 # Screenshots of the whole screen also with display scaling above 100 %.
 [GpCheckWin]::SetProcessDPIAware() | Out-Null
 if ($GuitarPro -and -not (Test-Path $GuitarPro)) { throw "No such file: $GuitarPro" }
+if ($GuitarPro) { $script:Names += [System.IO.Path]::GetFileNameWithoutExtension($GuitarPro) }
 $Folder = (Resolve-Path $Folder).Path
 if (-not $Out) { $Out = Join-Path $Folder "guitar-pro-check" }
 $shots = Join-Path $Out "screenshots"
@@ -282,7 +298,7 @@ foreach ($file in $files) {
     if ($result -eq "opened" -and $ListenSeconds -gt 0) {
         # Play, read the meter while it plays, take the screenshot halfway, stop.
         $meters = @()
-        try { $meters = @([GpCheckAudio]::SessionMeters("GuitarPro")) } catch { $meters = @() }
+        try { $meters = @([GpCheckAudio]::SessionMeters($process.ProcessName)) } catch { $meters = @() }
         [System.Windows.Forms.SendKeys]::SendWait(" ")
         $highest = 0.0
         $listenStarted = Get-Date
@@ -291,7 +307,7 @@ foreach ($file in $files) {
             Start-Sleep -Milliseconds 100
             # Guitar Pro may open its audio session only when it starts playing.
             if ($meters.Count -eq 0) {
-                try { $meters = @([GpCheckAudio]::SessionMeters("GuitarPro")) } catch { $meters = @() }
+                try { $meters = @([GpCheckAudio]::SessionMeters($process.ProcessName)) } catch { $meters = @() }
             }
             if ($meters.Count -gt 0) {
                 $now = [GpCheckAudio]::Peak($meters)
