@@ -1160,6 +1160,37 @@ impl GuitarScoreApp {
             self.open_shortcut_editor();
         }
 
+        // The browser saves by downloading: there is no file to save to automatically.
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            ui.separator();
+            ui.heading("Saving");
+            ui.horizontal(|ui| {
+                ui.add(style::switch(
+                    &mut self.settings.save_automatically,
+                    "Save songs automatically after",
+                ));
+                let minutes = ui.add_enabled(
+                    self.settings.save_automatically,
+                    egui::DragValue::new(&mut self.settings.save_automatically_minutes)
+                        .range(super::autosave::MINUTES)
+                        .suffix(" min"),
+                );
+                ui.ctx().accesskit_node_builder(minutes.id, |node| {
+                    node.set_label("Minutes before saving automatically");
+                });
+            });
+            ui.label(
+                RichText::new(
+                    "A song with a .gp file is saved to it once it has had unsaved changes \
+                     this long. A song another program changed, or one with details Guitar \
+                     Pro 7 cannot store, is skipped with a message (Save asks about it); a \
+                     new song waits for Save.",
+                )
+                .weak(),
+            );
+        }
+
         ui.separator();
         ui.heading("Startup");
         ui.add(style::switch(

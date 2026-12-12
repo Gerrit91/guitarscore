@@ -508,7 +508,11 @@ impl GuitarScoreApp {
         }
         self.saving_tab = Some(id);
         self.after_save = then;
-        if tab.document.saves_in_place() {
+        // On the desktop a song must have a real file to be saved to: a shared or new one
+        // (its path only a name) asks where. The browser downloads either way.
+        if tab.document.saves_in_place()
+            && (cfg!(target_arch = "wasm32") || tab.document.reopen_path().is_some())
+        {
             let path = tab.document.path().to_path_buf();
             // Another program (Guitar Pro, a sync folder) changed the file since it was
             // opened or saved here: ask before overwriting it.
@@ -769,7 +773,7 @@ impl GuitarScoreApp {
     }
 
     /// Saves the tab being saved to `path` in the background.
-    fn start_save(&mut self, path: PathBuf, allow_losses: bool, ctx: &egui::Context) {
+    pub(super) fn start_save(&mut self, path: PathBuf, allow_losses: bool, ctx: &egui::Context) {
         // What the plugins' open editors changed is in the song first.
         self.take_plugin_states_before_saving();
         // The tab may have been closed meanwhile (while the file dialog was open).
@@ -785,6 +789,10 @@ impl GuitarScoreApp {
         // GuitarScore's own settings for the song do not fit in the file: asked first, as
         // for any detail the file cannot keep.
         if state_dropped && !allow_losses {
+            if self.auto_saving.saving.is_some() {
+                self.auto_save_skipped("has GuitarScore settings too large for the file");
+                return;
+            }
             self.dialog = Some(Dialog::Losses {
                 path,
                 details: vec![STATE_TOO_LARGE.to_owned()],
@@ -807,8 +815,9 @@ impl GuitarScoreApp {
     /// either, and a window close or a multi-tab close (Close All, Close Others) that
     /// waited for it is called off (a fresh close asks again). Left queued, the other tabs
     /// would close later, after some unrelated tab's question.
-    fn abandon_save(&mut self) {
+    pub(super) fn abandon_save(&mut self) {
         self.after_save = None;
+        self.auto_saving.saving = None;
         self.saving_tab = None;
         self.closing_window = false;
         self.pending_saves.clear();
@@ -985,10 +994,17 @@ impl GuitarScoreApp {
                             tab.document.mark_saved(path, revision);
                             tab.disk = disk;
                         }
-                        self.status = Some(message);
+                        self.status = Some(if self.auto_saving.saving.take().is_some() {
+                            format!("{message} automatically")
+                        } else {
+                            message
+                        });
                         if let Some(then) = self.after_save.take() {
                             self.go_on(then, ctx);
                         }
+                    }
+                    Err(SaveFailure::Losses(_)) if self.auto_saving.saving.is_some() => {
+                        self.auto_save_skipped("has details Guitar Pro 7 cannot store as they are");
                     }
                     Err(SaveFailure::Losses(details)) => {
                         self.dialog = Some(Dialog::Losses { path, details });
@@ -1002,7 +1018,11 @@ impl GuitarScoreApp {
                             path.display(),
                             details.join("; ")
                         );
-                        self.dialog = Some(Dialog::ReadBack { path, details });
+                        if self.auto_saving.saving.is_some() {
+                            self.auto_save_skipped("would not read back exactly as it is");
+                        } else {
+                            self.dialog = Some(Dialog::ReadBack { path, details });
+                        }
                     }
                     Err(SaveFailure::Other(error)) => {
                         self.notice = Some(format!("Not saved: {error}"));
