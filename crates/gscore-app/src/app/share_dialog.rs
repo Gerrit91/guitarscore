@@ -165,10 +165,10 @@ impl GuitarScoreApp {
                 changed = true;
             }
         }
-        let mut pos = Some(style::centered_window_pos(
-            ctx,
-            vec2(CONTENT_WIDTH + 32.0, 420.0),
-        ));
+        // As wide as it is meant to be, or as the screen leaves (a phone): 8 points to each
+        // side of the window, 16 inside it.
+        let width = CONTENT_WIDTH.min(ctx.content_rect().width() - 2.0 * 8.0 - 2.0 * 16.0 - 2.0);
+        let mut pos = Some(style::centered_window_pos(ctx, vec2(width + 32.0, 420.0)));
         egui::Window::new(title)
             .title_bar(false)
             .collapsible(false)
@@ -182,7 +182,7 @@ impl GuitarScoreApp {
                 egui::Frame::new()
                     .inner_margin(Margin::symmetric(16, 12))
                     .show(ui, |ui| {
-                        ui.set_width(CONTENT_WIDTH);
+                        ui.set_width(width);
                         match &mut dialog {
                             ShareDialog::Make(make) => {
                                 if let Some(shown) = shown {
