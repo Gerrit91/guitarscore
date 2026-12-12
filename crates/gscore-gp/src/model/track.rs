@@ -57,7 +57,11 @@ pub struct Track {
     pub layout_second: u8,
     /// GuitarScore addition: what tells this track apart from the others while the song is
     /// open (GuitarScore's score views refer to tracks by it); never saved, 0 until the
-    /// model gives the track one.
+    /// model gives the track one. Not written to a share link either: it numbers the
+    /// tracks opened in this run, so a link of the same song would differ from run to run.
+    /// Still read, so links written before (which carry it) open: a share link's reader
+    /// refuses a stream nobody reads.
+    #[serde(skip_serializing, default)]
     pub session_key: u64,
     pub name: String,
     pub short_name: String,
