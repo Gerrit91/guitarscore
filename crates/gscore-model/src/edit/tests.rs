@@ -1095,3 +1095,56 @@ fn another_instrument_drops_the_gp7_sound_and_undo_brings_it_back() {
     song.revert(&change).unwrap();
     assert_eq!(rse_sounds(&song), [kept.clone(), kept]);
 }
+
+/// `two_tracks` with a lyric line on track `on`.
+fn two_tracks_with_lyrics(on: usize) -> Song {
+    let mut song = two_tracks();
+    song.inner_mut().lyrics.track_choice = u8::try_from(on).unwrap();
+    let _ = song
+        .set_lyric_line(0, MeasureIndex::new(0), "la la")
+        .unwrap();
+    assert_eq!(song.lyric_track(), TrackIndex::new(on));
+    song
+}
+
+#[test]
+fn lyrics_go_with_their_deleted_track_and_come_back_on_undo() {
+    // On the deleted track: dropped, as in Guitar Pro.
+    let mut song = two_tracks_with_lyrics(1);
+    let before = song.clone();
+    let change = song.delete_track(TrackIndex::new(1)).unwrap();
+    assert!(song.lyric_lines().is_empty());
+    song.revert(&change).unwrap();
+    assert_unchanged(&before, &song);
+    assert_eq!(song.lyric_track(), TrackIndex::new(1));
+
+    // On a later track: they move down with it.
+    let mut song = two_tracks_with_lyrics(1);
+    let change = song.delete_track(TrackIndex::new(0)).unwrap();
+    assert_eq!(song.inner().lyrics.track_choice, 0);
+    assert_eq!(song.lyric_lines().len(), 1);
+    song.revert(&change).unwrap();
+    assert_eq!(song.inner().lyrics.track_choice, 1);
+}
+
+#[test]
+fn lyrics_follow_their_track_when_tracks_are_inserted_moved_or_copied() {
+    let mut song = two_tracks_with_lyrics(1);
+    let change = song.insert_track(TrackIndex::new(0)).unwrap();
+    assert_eq!(song.inner().lyrics.track_choice, 2);
+    song.revert(&change).unwrap();
+    assert_eq!(song.inner().lyrics.track_choice, 1);
+
+    let change = song
+        .move_track(TrackIndex::new(1), TrackIndex::new(0))
+        .unwrap();
+    assert_eq!(song.inner().lyrics.track_choice, 0);
+    song.revert(&change).unwrap();
+    assert_eq!(song.inner().lyrics.track_choice, 1);
+
+    let change = song.duplicate_track(TrackIndex::new(0)).unwrap();
+    assert_eq!(song.inner().lyrics.track_choice, 2);
+    song.revert(&change).unwrap();
+    assert_eq!(song.inner().lyrics.track_choice, 1);
+    assert_eq!(song.lyric_lines().len(), 1);
+}
