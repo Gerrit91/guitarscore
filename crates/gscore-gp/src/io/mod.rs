@@ -28,6 +28,8 @@ mod midi;
 mod mix_table;
 mod note;
 mod page;
+#[cfg(test)]
+mod page_tests;
 mod rse;
 mod smf;
 mod song;

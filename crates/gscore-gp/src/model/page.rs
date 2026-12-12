@@ -88,15 +88,16 @@ impl Stylesheet {
 ///
 /// Page setup contains page size, margins, paddings, and how the title elements are rendered.
 ///
-/// Following template vars are available for defining the page texts:
-/// * ``%title%``: will be replaced with Song.title
-/// - ``%subtitle%``: will be replaced with Song.subtitle
-/// - ``%artist%``: will be replaced with Song.artist
-/// - ``%album%``: will be replaced with Song.album
-/// - ``%words%``: will be replaced with Song.words
-/// - ``%music%``: will be replaced with Song.music
-/// - ``%WORDSANDMUSIC%``: will be replaced with the according word and music values
-/// - ``%copyright%``: will be replaced with Song.copyright
+/// Following template vars are available for defining the page texts (Guitar Pro 5 writes
+/// them in capitals):
+/// * ``%TITLE%``: will be replaced with Song.title
+/// - ``%SUBTITLE%``: will be replaced with Song.subtitle
+/// - ``%ARTIST%``: will be replaced with Song.artist
+/// - ``%ALBUM%``: will be replaced with Song.album
+/// - ``%WORDS%``: will be replaced with Song.words
+/// - ``%MUSIC%``: will be replaced with Song.music
+/// - ``%WORDSMUSIC%``: will be replaced with the according word and music values
+/// - ``%COPYRIGHT%``: will be replaced with Song.copyright
 /// - ``%N%``: will be replaced with the current page number (if supported by layout)
 /// - ``%P%``: will be replaced with the number of pages (if supported by layout)
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq)]
@@ -128,15 +129,17 @@ impl Default for PageSetup {
             },
             score_size_proportion: 1.0,
             header_and_footer: HEADER_FOOTER_ALL,
-            title: String::from("%title%"),
-            subtitle: String::from("%subtitle%"),
-            artist: String::from("%artist%"),
-            album: String::from("%album%"),
-            words: String::from("Words by %words%"),
-            music: String::from("Music by %music%"),
+            // GuitarScore fix: Guitar Pro 5's own texts, placeholders in capitals (it
+            // printed the lowercase ones as they were).
+            title: String::from("%TITLE%"),
+            subtitle: String::from("%SUBTITLE%"),
+            artist: String::from("%ARTIST%"),
+            album: String::from("%ALBUM%"),
+            words: String::from("Words by %WORDS%"),
+            music: String::from("Music by %MUSIC%"),
             word_and_music: String::from("Words & Music by %WORDSMUSIC%"),
             copyright: String::from(
-                "Copyright %copyright%\nAll Rights Reserved - International Copyright Secured",
+                "Copyright %COPYRIGHT%\nAll Rights Reserved - International Copyright Secured",
             ),
             page_number: String::from("Page %N%/%P%"),
         }

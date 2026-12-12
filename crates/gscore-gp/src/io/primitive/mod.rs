@@ -209,7 +209,9 @@ pub(crate) fn read_byte_size_string(
     seek: &mut usize,
     size: usize,
 ) -> GpResult<String> {
-    let length = usize::from(read_byte(data, seek)?);
+    // GuitarScore fix: a length byte beyond its field (a file written without it) reads
+    // only the field, so what follows stays in place.
+    let length = usize::from(read_byte(data, seek)?).min(size);
     read_string(data, seek, size, Some(length))
 }
 

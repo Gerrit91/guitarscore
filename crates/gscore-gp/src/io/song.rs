@@ -116,7 +116,9 @@ impl Song {
         self.lyrics = self.read_lyrics(data, &mut seek)?; //read lyrics
         self.master_effect = self.read_rse_master_effect(data, &mut seek)?;
         self.read_page_setup(data, &mut seek)?;
-        self.tempo_name = read_int_size_string(data, &mut seek)?;
+        // GuitarScore fix: like the page texts, a length byte follows the size (it was
+        // read as part of the name, and written without it, which Guitar Pro 5 misread).
+        self.tempo_name = read_int_byte_size_string(data, &mut seek)?;
         // Tempo is written as `int` but semantically fits `i16` (real BPM).
         // Garbage in this slot (e.g. GP2 files loaded via the GP3 reader) is
         // truncated rather than rejected.
@@ -354,7 +356,7 @@ impl Song {
         }
         if version.0 >= 5 {
             self.write_page_setup(&mut data)?;
-            write_int_size_string(&mut data, &self.tempo_name);
+            write_int_byte_size_string(&mut data, &self.tempo_name);
         }
         write_i32(&mut data, self.tempo.to_i32_gp("tempo")?);
         if version > (5, 0, 0) {
