@@ -519,3 +519,13 @@ fn the_return_on_stop_tile_switches_it() {
         assert_eq!(harness.state().settings().return_on_stop, expected);
     }
 }
+
+#[test]
+fn the_open_a_link_tile_opens_the_window_to_paste_a_share_link_into() {
+    let mut harness = practice(egui::vec2(390.0, 760.0));
+    harness.get_by_label("Open a link").click();
+    harness.run_steps(4);
+    // The drawer is put away and the paste window is open, its field ready.
+    assert!(harness.query_by_label("Open a link").is_none());
+    assert!(harness.query_by_label("Share Link").is_some());
+}

@@ -327,9 +327,6 @@ pub fn align_recording_near(
             .filter(|bar| guides.iter().any(|guide| guide.0 == bar.0))
             .collect();
         keep_guides(&mut bars, &snapped);
-        if timing == Timing::Steady {
-            space_between(sequence, &mut bars, &snapped);
-        }
     }
     // A bar placed by hand corrects its neighbourhood only: up to the nearest landmark or
     // other placed bar on each side, the bars are where the search near it puts them;
@@ -346,6 +343,19 @@ pub fn align_recording_near(
         )
     {
         bars = near_placed(&bars, &without.bars, guides, placed);
+    }
+    // To a click, every bar is on the line through the bars placed by hand (as they
+    // snapped), before the first and after the last too: what was heard only placed them.
+    if timing == Timing::Steady {
+        let snapped: Vec<(usize, i64)> = bars
+            .iter()
+            .copied()
+            .filter(|bar| placed.iter().any(|guide| guide.0 == bar.0))
+            .collect();
+        let end = (mono.len() as f64 / f64::from(analysis.rate) * 1e6) as i64;
+        if let Some(line) = steady_line(sequence, &snapped, guess, end) {
+            bars = line;
+        }
     }
     if bars.len() < 2 {
         return Err(AlignError::NoMatch);
@@ -693,32 +703,57 @@ impl Guide {
     }
 }
 
-/// Every bar between two guides at the written tempo between them: their times in the
-/// recording in the proportion of their written times. Bars left out of `bars` (no note
-/// starts in them) stay out.
-fn space_between(sequence: &Sequence, bars: &mut [(usize, i64)], guides: &[(usize, i64)]) {
+/// A band that kept to a click ([`Timing::Steady`]): every heard bar of `sequence` on the
+/// line through the bars placed by hand (`placed`, index and recording time), by the
+/// written tempo. Between two placed bars the line joins them; before the first and after
+/// the last it goes on at the tempo of the nearest two, or with one placed bar at `ratio`
+/// (the recording's overall tempo against the score). Bars past the recording's `end` are
+/// left out. `None` without a placed bar.
+fn steady_line(
+    sequence: &Sequence,
+    placed: &[(usize, i64)],
+    ratio: f64,
+    end: i64,
+) -> Option<Vec<(usize, i64)>> {
     let written = |index: usize| {
         sequence
             .measures
             .get(index)
             .map(|span| sequence.tempo.micros_at(span.start) as f64)
     };
-    let mut guides: Vec<(f64, f64)> = guides
+    let mut points: Vec<(f64, f64)> = placed
         .iter()
         .filter_map(|&(index, micros)| Some((written(index)?, micros as f64)))
         .collect();
-    guides.sort_by(|a, b| a.0.total_cmp(&b.0));
-    for bar in bars.iter_mut() {
-        let Some(at) = written(bar.0) else { continue };
-        let after = guides.partition_point(|guide| guide.0 <= at);
-        if let (Some(a), Some(b)) = (
-            after.checked_sub(1).and_then(|i| guides.get(i)),
-            guides.get(after),
-        ) && a.0 < at
-        {
-            bar.1 = (a.1 + (b.1 - a.1) * (at - a.0) / (b.0 - a.0)).round() as i64;
-        }
-    }
+    points.sort_by(|a, b| a.0.total_cmp(&b.0));
+    points.dedup_by(|b, a| b.0 <= a.0);
+    let first = *points.first()?;
+    let slope = |a: (f64, f64), b: (f64, f64)| (b.1 - a.1) / (b.0 - a.0);
+    let at = |time: f64| {
+        let after = points.partition_point(|point| point.0 <= time);
+        let (a, b) = match (after.checked_sub(1), points.get(after)) {
+            // Between two placed bars, or before the first: the line of the first two.
+            (Some(before), Some(&b)) => (points.get(before).copied().unwrap_or(first), b),
+            (None, Some(&b)) => (b, points.get(1).copied().unwrap_or(b)),
+            // After the last: the line of the last two.
+            (Some(last), None) => (
+                last.checked_sub(1)
+                    .and_then(|i| points.get(i))
+                    .copied()
+                    .unwrap_or(first),
+                points.get(last).copied().unwrap_or(first),
+            ),
+            (None, None) => (first, first),
+        };
+        let rate = if b.0 > a.0 { slope(a, b) } else { ratio };
+        a.1 + rate * (time - a.0)
+    };
+    let mut bars: Vec<(usize, i64)> = (0..sequence.measures.len())
+        .filter_map(|index| Some((index, at(written(index)?).round() as i64)))
+        .collect();
+    keep_heard_bars(sequence, &mut bars);
+    bars.retain(|bar| bar.1 <= end);
+    Some(bars)
 }
 
 /// The bars placed by hand replace what was found for them, and found bars that would now

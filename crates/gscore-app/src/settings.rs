@@ -902,6 +902,13 @@ pub struct Settings {
     pub recent_files: Vec<PathBuf>,
     /// Reopen the tabs that were open last time at startup (on by default).
     pub reopen_last_file: bool,
+    /// Save each song that has a `.gp` file to it once it has had unsaved changes for
+    /// [`Self::save_automatically_minutes`] (off by default; the desktop only).
+    pub save_automatically: bool,
+    /// After how many minutes of unsaved changes a song is saved automatically (1 to 120).
+    /// Not the crash recovery's [`Self::autosave_seconds`], which never writes the song's
+    /// file.
+    pub save_automatically_minutes: u32,
     /// The files of the tabs that were open, in order (reopened at startup).
     pub open_files: Vec<PathBuf>,
     /// The file of the tab that was active when they were saved, if any.
@@ -1079,6 +1086,8 @@ impl Default for Settings {
             window: None,
             recent_files: Vec::new(),
             reopen_last_file: true,
+            save_automatically: false,
+            save_automatically_minutes: 10,
             open_files: Vec::new(),
             active_file: None,
             file_positions: Vec::new(),
@@ -1319,6 +1328,7 @@ impl Settings {
         if self.window.is_some_and(|window| !window.is_valid()) {
             self.window = None;
         }
+        self.save_automatically_minutes = self.save_automatically_minutes.clamp(1, 120);
         if self.autosave_seconds > 24 * 60 * 60 {
             self.autosave_seconds = DEFAULT_AUTOSAVE_SECONDS;
         }

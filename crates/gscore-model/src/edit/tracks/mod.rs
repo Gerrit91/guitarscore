@@ -184,6 +184,13 @@ pub(super) fn insert(song: &mut Song, at: TrackIndex) -> Result<Change, ModelErr
         let mut track = fresh_track(inner, template.as_ref(), name, channel)?;
         place_on_channel(&mut track, channel);
         inner.tracks.insert(at.get(), track);
+        lyrics_follow(inner, |track| {
+            Some(if track >= at.get() {
+                track.saturating_add(1)
+            } else {
+                track
+            })
+        });
         renumber(inner)?;
         Ok(Change {
             kind: ChangeKind::TrackInserted {
@@ -208,11 +215,20 @@ pub(super) fn delete(song: &mut Song, at: TrackIndex) -> Result<Change, ModelErr
             )));
         }
         let track = inner.tracks.remove(at.get());
+        // Lyrics on the track go with it (as in Guitar Pro); on a later track they move
+        // down with it.
+        let before = inner.lyrics.clone();
+        let changed = lyrics_follow(inner, |track| match track.cmp(&at.get()) {
+            std::cmp::Ordering::Less => Some(track),
+            std::cmp::Ordering::Equal => None,
+            std::cmp::Ordering::Greater => Some(track.saturating_sub(1)),
+        });
         renumber(inner)?;
         Ok(Change {
             kind: ChangeKind::TrackRemoved {
                 at,
                 track: Box::new(track),
+                lyrics: changed.then(|| Box::new(before)),
             },
         })
     })
@@ -240,6 +256,13 @@ pub(super) fn duplicate(song: &mut Song, at: TrackIndex) -> Result<Change, Model
         copy.session_key = crate::score_views::new_track_key();
         let to = TrackIndex::new(at.get().saturating_add(1));
         inner.tracks.insert(to.get(), copy);
+        lyrics_follow(inner, |track| {
+            Some(if track >= to.get() {
+                track.saturating_add(1)
+            } else {
+                track
+            })
+        });
         renumber(inner)?;
         Ok(Change {
             kind: ChangeKind::TrackInserted {
@@ -274,6 +297,7 @@ pub(super) fn move_to(
         }
         let track = inner.tracks.remove(from.get());
         inner.tracks.insert(to.get(), track);
+        lyrics_follow(inner, |track| Some(moved(track, from, to)));
         renumber(inner)?;
         Ok(Change {
             kind: ChangeKind::TrackMoved { from, to },
@@ -438,6 +462,39 @@ fn own_channel(song: &mut GpSong, at: TrackIndex) -> Result<(usize, Option<usize
 }
 
 /// Numbers tracks and their measures again after the order changed.
+/// Where track `track` is after the track at `from` moved to `to`.
+pub(super) fn moved(track: usize, from: TrackIndex, to: TrackIndex) -> usize {
+    let (from, to) = (from.get(), to.get());
+    if track == from {
+        to
+    } else if from < to && (from..=to).contains(&track) {
+        track.saturating_sub(1)
+    } else if to < from && (to..=from).contains(&track) {
+        track.saturating_add(1)
+    } else {
+        track
+    }
+}
+
+/// Moves the song's lyrics to the track `place` gives for theirs, or drops them when it
+/// gives none (their track was removed); whether they changed. The track counts also
+/// without stored lines: GP6/GP7 keep the syllables on that track's beats.
+pub(super) fn lyrics_follow(song: &mut GpSong, place: impl Fn(usize) -> Option<usize>) -> bool {
+    let track = usize::from(song.lyrics.track_choice);
+    match place(track).and_then(|to| u8::try_from(to).ok()) {
+        Some(to) if usize::from(to) == track => false,
+        Some(to) => {
+            song.lyrics.track_choice = to;
+            true
+        }
+        None => {
+            let had = song.lyrics.track_choice != 0 || !song.lyrics.lines.is_empty();
+            song.lyrics = gscore_gp::Lyrics::default();
+            had
+        }
+    }
+}
+
 pub(super) fn renumber(song: &mut GpSong) -> Result<(), ModelError> {
     for (index, track) in song.tracks.iter_mut().enumerate() {
         track.number = i32::try_from(index.saturating_add(1))

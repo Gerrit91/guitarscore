@@ -3396,3 +3396,205 @@ fn the_grid_panel_fits_a_short_window_after_the_practice_view() {
     );
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// The video's offset in the open song.
+fn video_offset(harness: &Harness<'static, GuitarScoreApp>, index: usize) -> i64 {
+    let json = harness
+        .state()
+        .document()
+        .unwrap()
+        .song()
+        .media_state()
+        .unwrap();
+    let state: serde_json::Value = serde_json::from_str(json).unwrap();
+    state["videos"][index]["offset_micros"]
+        .as_i64()
+        .unwrap_or(0)
+}
+
+/// Opens the Sync Video window from the dock (the notification closed first).
+fn open_sync_video(harness: &mut Harness<'static, GuitarScoreApp>) {
+    if harness.query_by_label("Close Notifications").is_some() {
+        harness.get_by_label("Close Notifications").click();
+        harness.run();
+    }
+    harness.get_by_label("Sync Video").click();
+    harness.run_steps(3);
+}
+
+#[test]
+fn the_sync_video_window_takes_the_picture_and_steps_the_video() {
+    let (mut harness, dir) = linked(false);
+    let fake = FakeVideo::new(5_000_000);
+    let fake_state = fake.state.clone();
+    harness.state_mut().set_video_player(Some(Box::new(fake)));
+    link_video(&mut harness);
+    let docked = fake_state
+        .lock()
+        .unwrap()
+        .picture
+        .expect("the docked picture");
+    open_sync_video(&mut harness);
+    // The picture moved into the window, large.
+    let picture = fake_state.lock().unwrap().picture.expect("the picture");
+    assert!(picture.width() >= 500.0, "{picture:?}");
+    assert_ne!(picture, docked);
+    let frame = 1_000_000 / 30;
+    let step = |harness: &mut Harness<'static, GuitarScoreApp>, label: &str| {
+        fake_state.lock().unwrap().calls.clear();
+        harness.get_by_label(label).click();
+        harness.run();
+        // What moved the video (the level and rate are sent every frame).
+        fake_state
+            .lock()
+            .unwrap()
+            .calls
+            .iter()
+            .filter(|call| !call.starts_with("volume:") && !call.starts_with("rate:"))
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        step(&mut harness, "Forward five frames"),
+        vec![format!("seek:{}", 5_000_000 + 5 * frame)]
+    );
+    assert_eq!(
+        step(&mut harness, "Back one second"),
+        vec![format!("seek:{}", 4_000_000 + 5 * frame)]
+    );
+    assert_eq!(
+        step(&mut harness, "Back one frame"),
+        vec![format!("seek:{}", 4_000_000 + 4 * frame)]
+    );
+    // Play, the video runs on, Pause: it is back where Play started it.
+    let start = 4_000_000 + 4 * frame;
+    assert_eq!(
+        step(&mut harness, "Play the video"),
+        vec!["play:[]".to_owned()]
+    );
+    fake_state.lock().unwrap().status.micros = 6_200_000;
+    assert_eq!(
+        step(&mut harness, "Pause the video"),
+        vec!["pause:[]".to_owned(), format!("seek:{start}")]
+    );
+    // Without Back on pause, Pause leaves it where it is.
+    harness.get_by_label("Back on pause").click();
+    harness.run();
+    step(&mut harness, "Play the video");
+    fake_state.lock().unwrap().status.micros = 6_200_000;
+    assert_eq!(
+        step(&mut harness, "Pause the video"),
+        vec!["pause:[]".to_owned()]
+    );
+    // Closed, the picture goes back to the dock.
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    assert!(harness.query_by_label("Back on pause").is_none());
+    assert_eq!(fake_state.lock().unwrap().picture, Some(docked));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn the_sync_video_window_puts_the_frame_at_the_bar_and_beat() {
+    let (mut harness, dir) = linked(false);
+    let fake = FakeVideo::new(5_000_000);
+    harness.state_mut().set_video_player(Some(Box::new(fake)));
+    link_video(&mut harness);
+    // The fixture pins bar 1 at 0.5 s and bar 5 at 8.5 s: two seconds a bar.
+    {
+        let tab = harness.state_mut().document_mut().unwrap();
+        let mut cursor = tab.editor().cursor();
+        cursor.measure = MeasureIndex::new(4);
+        cursor.beat = BeatIndex::new(0);
+        tab.editor_mut().set_cursor(cursor);
+    }
+    open_sync_video(&mut harness);
+    // The window starts at the cursor's bar, on its first beat.
+    harness
+        .get_by_label("Sync the video to this bar and beat")
+        .click();
+    harness.run_steps(2);
+    assert_eq!(video_offset(&harness, 0), 5_000_000 - 8_500_000);
+    // Beat 3 of bar 5 (4/4): a second later in the recording.
+    harness.get_by_label("Beat").click();
+    harness.run();
+    harness.key_press(egui::Key::A);
+    harness.run();
+    let beat = harness.get_by_label("Beat");
+    beat.type_text("3");
+    harness.run();
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(2);
+    harness
+        .get_by_label("Sync the video to this bar and beat")
+        .click();
+    harness.run_steps(2);
+    assert_eq!(video_offset(&harness, 0), 5_000_000 - 9_500_000);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn the_video_is_chosen_beside_its_picture_too() {
+    let (mut harness, dir) = linked(false);
+    let fake = FakeVideo::new(5_000_000);
+    harness.state_mut().set_video_player(Some(Box::new(fake)));
+    link_video(&mut harness);
+    // A second upload of the take.
+    let json = harness
+        .state()
+        .document()
+        .unwrap()
+        .song()
+        .media_state()
+        .unwrap()
+        .to_owned();
+    let mut state: serde_json::Value = serde_json::from_str(&json).unwrap();
+    state["videos"] = serde_json::json!([
+        {"video": "dQw4w9WgXcQ", "offset_micros": 0},
+        {"video": "aB3_dE5-gH7", "title": "Live take", "offset_micros": 1_000_000},
+    ]);
+    harness
+        .state_mut()
+        .document_mut()
+        .unwrap()
+        .editor_mut()
+        .execute_command(Command::SetSongMedia {
+            state: Some(state.to_string()),
+        })
+        .unwrap();
+    harness.run_steps(2);
+    if harness.query_by_label("Close Notifications").is_some() {
+        harness.get_by_label("Close Notifications").click();
+        harness.run();
+    }
+    let active = |harness: &Harness<'static, GuitarScoreApp>| {
+        let json = harness
+            .state()
+            .document()
+            .unwrap()
+            .song()
+            .media_state()
+            .unwrap();
+        serde_json::from_str::<serde_json::Value>(json).unwrap()["active_video"]
+            .as_u64()
+            .unwrap_or(0)
+    };
+    // The dock's menu.
+    harness.get_by_label("Choose the video").click();
+    harness.run();
+    harness.get_by_label("2. Live take").click();
+    harness.run_steps(2);
+    assert_eq!(active(&harness), 1);
+    // The Sync Video window's list.
+    open_sync_video(&mut harness);
+    let list = harness
+        .query_all_by_label("Choose the video")
+        .max_by(|a, b| a.rect().width().total_cmp(&b.rect().width()))
+        .expect("the window's list");
+    list.click();
+    harness.run();
+    harness.get_by_label("1. youtu.be/dQw4w9WgXcQ").click();
+    harness.run_steps(2);
+    assert_eq!(active(&harness), 0);
+    let _ = std::fs::remove_dir_all(dir);
+}

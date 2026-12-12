@@ -51,6 +51,7 @@ pub(super) enum Item {
     Settings,
     Save,
     Open,
+    OpenLink,
     Print,
     ScreenOn,
     FullInterface,
@@ -90,10 +91,11 @@ const LAYOUT: &[&[(Item, usize)]] = &[
         (Item::Settings, 1),
         (Item::Save, 1),
         (Item::Open, 1),
-        (Item::Print, 1),
+        (Item::OpenLink, 1),
         (Item::FullInterface, 1),
     ],
     &[
+        (Item::Print, 1),
         (Item::DarkScore, 1),
         (Item::ScreenOn, 1),
         (Item::ByWidth, 1),
@@ -182,6 +184,7 @@ impl GuitarScoreApp {
             | Item::Settings
             | Item::Save
             | Item::Open
+            | Item::OpenLink
             | Item::Print
             | Item::FullInterface
             | Item::DarkScore
@@ -384,6 +387,21 @@ impl GuitarScoreApp {
                 {
                     self.practice.drawer = false;
                     self.ask_open(&ctx);
+                }
+            }
+            Item::OpenLink => {
+                if tile_button(
+                    ui,
+                    rect,
+                    Icon::Link,
+                    "Open a link",
+                    "Open the song of a share link: paste it in the window that opens",
+                    &Tile::default(),
+                )
+                .clicked()
+                {
+                    self.practice.drawer = false;
+                    self.ask_open_share_link();
                 }
             }
             Item::Print => {

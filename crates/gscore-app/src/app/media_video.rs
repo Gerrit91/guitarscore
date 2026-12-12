@@ -36,11 +36,11 @@ const MINI_EDGE: f32 = 6.0;
 /// A floating window's frame, top and bottom together (its border is 1 px a side).
 const FRAME_HEIGHT: f32 = 2.0;
 /// One frame at 30 fps, for the video's frame stepping.
-const FRAME_MICROS: i64 = 1_000_000 / 30;
+pub(super) const FRAME_MICROS: i64 = 1_000_000 / 30;
 /// How far the left and right arrows seek, as in YouTube.
 const SEEK_MICROS: i64 = 5_000_000;
 /// How far `j` and `l` jump, as in YouTube.
-const SEEK_JUMP_MICROS: i64 = 10_000_000;
+pub(super) const SEEK_JUMP_MICROS: i64 = 10_000_000;
 /// The score is moved to the video when they are further apart than this.
 const DRIFT_MICROS: i64 = 250_000;
 /// A score that moved this much more (or less) than its clock between two frames
@@ -53,7 +53,7 @@ const SETTLE: f64 = 1.0;
 const IN_PLACE_MICROS: i64 = 150_000;
 
 /// The video's one offset, as the Video pane shows it.
-fn offset_text(micros: i64) -> String {
+pub(super) fn offset_text(micros: i64) -> String {
     let seconds = micros as f64 / 1_000_000.0;
     if micros == 0 {
         "offset 0.00 s".to_owned()
@@ -69,6 +69,83 @@ fn offset_text(micros: i64) -> String {
 /// content a hair taller than the window, which the window grows to hold, frame after frame.
 fn window_picture_size(room: Vec2) -> Vec2 {
     vec2(room.x.max(0.0), room.y.max(0.0).floor())
+}
+
+/// How a choice of videos names the song's video `index`: its title once known, else its
+/// link.
+pub(super) fn video_name(index: usize, video: &VideoLink) -> String {
+    let name = if video.title.is_empty() {
+        format!("youtu.be/{}", video.video)
+    } else {
+        video.title.clone()
+    };
+    format!("{}. {name}", index.saturating_add(1))
+}
+
+/// A list to choose the video from, `width` wide, when the song has more than one; the
+/// index chosen.
+pub(super) fn video_picker(ui: &mut egui::Ui, state: &MediaState, width: f32) -> Option<usize> {
+    if state.videos.len() < 2 {
+        return None;
+    }
+    let mut chosen = None;
+    let current = state
+        .videos
+        .get(state.active_video)
+        .map(|video| video_name(state.active_video, video))
+        .unwrap_or_default();
+    ui.horizontal(|ui| {
+        ui.label("Video");
+        let combo = egui::ComboBox::from_id_salt("video choice")
+            .selected_text(current)
+            .width((width - 60.0).max(80.0))
+            .truncate()
+            .show_ui(ui, |ui| {
+                for (index, video) in state.videos.iter().enumerate() {
+                    let selected = index == state.active_video;
+                    if ui
+                        .selectable_label(selected, video_name(index, video))
+                        .clicked()
+                        && !selected
+                    {
+                        chosen = Some(index);
+                    }
+                }
+            });
+        ui.ctx().accesskit_node_builder(combo.response.id, |node| {
+            node.set_label("Choose the video");
+        });
+    });
+    ui.add_space(4.0);
+    chosen
+}
+
+/// A button whose menu chooses the video, when the song has more than one; the index
+/// chosen.
+fn video_menu(ui: &mut egui::Ui, state: &MediaState) -> Option<usize> {
+    if state.videos.len() < 2 {
+        return None;
+    }
+    let response = icons::toolbar_button(
+        ui,
+        Icon::Video,
+        "Choose the video",
+        "Choose which of the song's videos plays (each keeps its own offset)",
+    );
+    let mut chosen = None;
+    egui::Popup::menu(&response).show(|ui| {
+        for (index, video) in state.videos.iter().enumerate() {
+            let selected = index == state.active_video;
+            if ui
+                .selectable_label(selected, video_name(index, video))
+                .clicked()
+                && !selected
+            {
+                chosen = Some(index);
+            }
+        }
+    });
+    chosen
 }
 
 /// One row of controls in a bottom-up layout, laid out at the height it measured the
@@ -115,7 +192,7 @@ fn tooltip_covers(ctx: &egui::Context, rect: Rect) -> bool {
 }
 
 /// What the Video window says when this window backend has no web view.
-fn missing_web_view_text() -> &'static str {
+pub(super) fn missing_web_view_text() -> &'static str {
     #[cfg(target_os = "linux")]
     return "The video needs a web view.\nLinux: GTK 4 and WebKitGTK 6.0.\n\
             The recording or the song plays instead.";
@@ -148,7 +225,7 @@ pub(super) struct VideoView {
     pub(super) window: Option<Rect>,
     /// The window's egui layer while shown: the native picture hides while another window
     /// (Settings, a dialog) is above it.
-    layer: Option<egui::LayerId>,
+    pub(super) layer: Option<egui::LayerId>,
     /// The Video window has the keyboard (a press inside it gave it; a press elsewhere
     /// takes it), for the egui shortcuts the YouTube page does not see.
     pub(super) keys: bool,
@@ -156,6 +233,10 @@ pub(super) struct VideoView {
     pub(super) key_volume: Option<f32>,
     /// The window was closed: the strip's button shows it again.
     pub(super) hidden: bool,
+    /// The Sync Video window, while it is open (it has the picture then).
+    pub(super) sync: Option<super::media_video_sync::VideoSync>,
+    /// Whether the Sync Video window's Pause returns the video to where Play started it.
+    pub(super) sync_back_on_pause: bool,
     /// The link dialog's text, while it is open.
     link_text: Option<String>,
     /// Why the text is not a video, after Link was pressed.
@@ -205,6 +286,8 @@ impl Default for VideoView {
             keys: false,
             key_volume: None,
             hidden: false,
+            sync: None,
+            sync_back_on_pause: true,
             link_text: None,
             link_problem: None,
             link_focused: false,
@@ -393,6 +476,26 @@ impl GuitarScoreApp {
     }
 
     /// The link dialog, while it is open.
+    /// Makes the song's video `index` the one that plays (the score's sync stays; that
+    /// video's offset applies), as one undo step.
+    pub(super) fn choose_video(&mut self, index: usize) {
+        let Some(mut media) = self.document().and_then(|d| MediaState::of_song(d.song())) else {
+            return;
+        };
+        if index >= media.videos.len() || index == media.active_video {
+            return;
+        }
+        media.active_video = index;
+        self.video.follow = Follow::default();
+        self.video.hidden = false;
+        self.apply_command(
+            Command::SetSongMedia {
+                state: Some(media.to_json()),
+            },
+            false,
+        );
+    }
+
     pub(super) fn show_video_link_dialog(&mut self, ctx: &egui::Context) {
         let Some(mut text) = self.video.link_text.take() else {
             return;
@@ -561,19 +664,8 @@ impl GuitarScoreApp {
         if ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
             close = true;
         }
-        if let Some(index) = choose
-            && let Some(mut media) = state.clone()
-            && index < media.videos.len()
-        {
-            media.active_video = index;
-            self.video.follow = Follow::default();
-            self.video.hidden = false;
-            self.apply_command(
-                Command::SetSongMedia {
-                    state: Some(media.to_json()),
-                },
-                false,
-            );
+        if let Some(index) = choose {
+            self.choose_video(index);
         }
         if let Some(index) = remove
             && let Some(mut media) = state.clone()
@@ -807,7 +899,7 @@ impl GuitarScoreApp {
     }
 
     /// Seeks the video `delta` microseconds from its time now (when it is ready).
-    fn seek_video(&mut self, delta: i64) {
+    pub(super) fn seek_video(&mut self, delta: i64) {
         let Some(player) = self.video.player.as_mut() else {
             return;
         };
@@ -858,7 +950,9 @@ impl GuitarScoreApp {
             self.video.follow = Follow::default();
             return;
         };
-        let picture = if self.video.hidden {
+        let picture = if self.video.sync.is_some() {
+            self.video_sync_window(ctx, &state)
+        } else if self.video.hidden {
             self.video.keys = false;
             self.video.layer = None;
             None
@@ -1108,6 +1202,8 @@ impl GuitarScoreApp {
         let mut play_pause = false;
         let mut video_play = false;
         let mut pin_here = false;
+        let mut open_sync = false;
+        let mut chosen = None;
         let mut dock_here = false;
         let mut volume = self.video.key_volume.unwrap_or(state.video_level.volume) * 100.0;
         let mut volume_done = false;
@@ -1130,7 +1226,11 @@ impl GuitarScoreApp {
             .current_pos(pos)
             .frame(style::window_frame(ctx))
             .show(ctx, |ui| {
-                if style::window_title_bar_with(ui, title, &mut moved, |_ui| {}) {
+                if style::window_title_bar_with(ui, title, &mut moved, |ui| {
+                    if let Some(index) = video_menu(ui, state) {
+                        chosen = Some(index);
+                    }
+                }) {
                     closed = true;
                 }
                 // Bottom-up: the control rows take their real height first, then
@@ -1217,6 +1317,17 @@ impl GuitarScoreApp {
                         .clicked()
                         {
                             pin_here = true;
+                        }
+                        if icons::toolbar_button(
+                            ui,
+                            Icon::FilmStrip,
+                            "Sync Video",
+                            "Open Sync Video: the video large, searched frame by frame, its \
+                             frame put at a bar and beat you name",
+                        )
+                        .clicked()
+                        {
+                            open_sync = true;
                         }
                         if icons::toolbar_button(
                             ui,
@@ -1314,6 +1425,12 @@ impl GuitarScoreApp {
         if pin_here {
             self.pin_video_here();
         }
+        if open_sync {
+            self.open_video_sync();
+        }
+        if let Some(index) = chosen {
+            self.choose_video(index);
+        }
         if play_pause {
             self.play_pause();
         }
@@ -1373,6 +1490,8 @@ impl GuitarScoreApp {
         let mut play_pause = false;
         let mut video_play = false;
         let mut pin_here = false;
+        let mut open_sync = false;
+        let mut chosen = None;
         let mut float_here = false;
 
         // One row below the picture: frame step, Play, Sync Video Here, the offset. The
@@ -1399,6 +1518,14 @@ impl GuitarScoreApp {
                 FontId::proportional(12.0),
                 Color32::LIGHT_GRAY,
             );
+        } else if self.video.sync.is_some() {
+            ui.painter().text(
+                rect.center(),
+                Align2::CENTER_CENTER,
+                "In Sync Video",
+                FontId::proportional(12.0),
+                Color32::LIGHT_GRAY,
+            );
         } else if let Some(error) = &video_error {
             ui.painter().text(
                 rect.center(),
@@ -1408,9 +1535,12 @@ impl GuitarScoreApp {
                 Color32::LIGHT_GRAY,
             );
         }
-        self.video.dock_picture = Some(rect);
-        self.video.dock_clip = Some(ui.clip_rect().intersect(ui.max_rect()));
-        self.video.window = Some(rect);
+        // While Sync Video is open, the picture is there.
+        if self.video.sync.is_none() {
+            self.video.dock_picture = Some(rect);
+            self.video.dock_clip = Some(ui.clip_rect().intersect(ui.max_rect()));
+            self.video.window = Some(rect);
+        }
         self.video.layer = None;
 
         // The row: -10 s, frame back, Play, frame forward, +10 s on the left; the offset,
@@ -1438,6 +1568,20 @@ impl GuitarScoreApp {
             .clicked()
             {
                 pin_here = true;
+            }
+            if icons::toolbar_button(
+                ui,
+                Icon::FilmStrip,
+                "Sync Video",
+                "Open Sync Video: the video large, searched frame by frame, its frame put at \
+                 a bar and beat you name",
+            )
+            .clicked()
+            {
+                open_sync = true;
+            }
+            if let Some(index) = video_menu(ui, &state) {
+                chosen = Some(index);
             }
             let text = RichText::new(offset_text(offset)).small().weak();
             let galley = egui::WidgetText::from(text.clone()).into_galley(
@@ -1530,6 +1674,12 @@ impl GuitarScoreApp {
         }
         if pin_here {
             self.pin_video_here();
+        }
+        if open_sync {
+            self.open_video_sync();
+        }
+        if let Some(index) = chosen {
+            self.choose_video(index);
         }
         if play_pause {
             self.play_pause();

@@ -1117,6 +1117,9 @@ impl GuitarScoreApp {
         if actions.ask_open {
             self.ask_open(&ctx);
         }
+        if actions.open_link {
+            self.ask_open_share_link();
+        }
         if let Some(path) = actions.open {
             self.open(path, &ctx);
         }

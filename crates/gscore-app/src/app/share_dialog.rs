@@ -42,8 +42,9 @@ pub(super) struct ShareMake {
     pub(super) tracks: Vec<ShareTrack>,
     /// What the link carries.
     pub(super) options: ShareOptions,
-    /// The song links a video (so the video checkbox means something).
-    pub(super) has_video: bool,
+    /// The YouTube videos the song links, named as the video lists name them (none: the
+    /// link has no video to offer).
+    pub(super) videos: Vec<String>,
     /// The link as built, being built, or the problem that stopped it.
     pub(super) build: ShareBuild,
     /// Which build the result belongs to: an older build's result is ignored.
@@ -162,13 +163,18 @@ impl GuitarScoreApp {
                     make.tracks = tracks;
                     make.tracks_changed = true;
                 }
+                let videos = video_names(tab.document.song());
+                if videos != make.videos {
+                    make.options.videos = vec![true; videos.len()];
+                    make.videos = videos;
+                }
                 changed = true;
             }
         }
-        let mut pos = Some(style::centered_window_pos(
-            ctx,
-            vec2(CONTENT_WIDTH + 32.0, 420.0),
-        ));
+        // As wide as it is meant to be, or as the screen leaves (a phone): 8 points to each
+        // side of the window, 16 inside it.
+        let width = CONTENT_WIDTH.min(ctx.content_rect().width() - 2.0 * 8.0 - 2.0 * 16.0 - 2.0);
+        let mut pos = Some(style::centered_window_pos(ctx, vec2(width + 32.0, 420.0)));
         egui::Window::new(title)
             .title_bar(false)
             .collapsible(false)
@@ -182,7 +188,7 @@ impl GuitarScoreApp {
                 egui::Frame::new()
                     .inner_margin(Margin::symmetric(16, 12))
                     .show(ui, |ui| {
-                        ui.set_width(CONTENT_WIDTH);
+                        ui.set_width(width);
                         match &mut dialog {
                             ShareDialog::Make(make) => {
                                 if let Some(shown) = shown {
@@ -260,6 +266,52 @@ impl GuitarScoreApp {
     }
 }
 
+/// The names of the YouTube videos `song` links, as the Share Link window lists them.
+pub(super) fn video_names(song: &gscore_model::Song) -> Vec<String> {
+    super::media::MediaState::of_song(song).map_or_else(Vec::new, |media| {
+        media
+            .videos
+            .iter()
+            .enumerate()
+            .map(|(index, video)| super::media_video::video_name(index, video))
+            .collect()
+    })
+}
+
+/// The video checkboxes: one when the song links one video, one per video under a heading
+/// when it links several; `true` when a choice changed.
+fn videos_choice(ui: &mut egui::Ui, make: &mut ShareMake) -> bool {
+    const HINT: &str = "A YouTube video linked to the song, so the score follows it in the browser";
+    let mut changed = false;
+    match make.videos.len() {
+        0 => {}
+        1 => {
+            if let Some(on) = make.options.videos.first_mut() {
+                changed |= ui
+                    .checkbox(on, "Include the video and its sync points")
+                    .on_hover_text(HINT)
+                    .changed();
+            }
+        }
+        _ => {
+            ui.label("Include the videos (the sync points come with any of them):");
+            ui.indent("share_videos", |ui| {
+                for (name, on) in make.videos.iter().zip(make.options.videos.iter_mut()) {
+                    changed |= ui
+                        .checkbox(on, name.as_str())
+                        .on_hover_text(
+                            "In the link, the recipient can switch to this video. The video \
+                             played now plays first; when it is left out, the first one \
+                             chosen does.",
+                        )
+                        .changed();
+                }
+            });
+        }
+    }
+    changed
+}
+
 /// The width of the window's content.
 const CONTENT_WIDTH: f32 = 600.0;
 
@@ -274,19 +326,7 @@ fn make_body(ui: &mut egui::Ui, make: &mut ShareMake, close: &mut bool) -> bool 
     ui.add_space(8.0);
     changed |= tracks_table(ui, make);
     ui.add_space(6.0);
-    if make.has_video
-        && ui
-            .checkbox(
-                &mut make.options.video,
-                "Include the video and its sync points",
-            )
-            .on_hover_text(
-                "A YouTube video linked to the song, so the score follows it in the browser",
-            )
-            .changed()
-    {
-        changed = true;
-    }
+    changed |= videos_choice(ui, make);
     if ui
         .checkbox(
             &mut make.options.sound,

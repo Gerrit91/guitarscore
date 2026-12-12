@@ -17,8 +17,9 @@ use super::song_state::{Buses, SongState, TrackSound};
 pub(crate) struct ShareOptions {
     /// One flag per track of the song, in its order: `true` when the track is in the link.
     pub(crate) tracks: Vec<bool>,
-    /// Carry the linked YouTube video and its sync points.
-    pub(crate) video: bool,
+    /// One flag per YouTube video the song links, in its order: `true` when the video is in
+    /// the link. The sync points come along when any video does.
+    pub(crate) videos: Vec<bool>,
     /// Carry GuitarScore's own sound settings (tones, effects, mixer).
     pub(crate) sound: bool,
     /// Carry Guitar Pro's own sound data (RSE sounds, channel strips, playback settings,
@@ -27,11 +28,11 @@ pub(crate) struct ShareOptions {
 }
 
 impl ShareOptions {
-    /// Every track, the video (when the song has one) and the sound settings.
-    pub(crate) fn all(track_count: usize, video: bool) -> Self {
+    /// Every track, every video and the sound settings.
+    pub(crate) fn all(track_count: usize, video_count: usize) -> Self {
         ShareOptions {
             tracks: vec![true; track_count],
-            video,
+            videos: vec![true; video_count],
             sound: true,
             gp_sound: true,
         }
@@ -40,6 +41,11 @@ impl ShareOptions {
     /// Whether any track is in the link (a link without one has no song to open).
     pub(crate) fn any_track(&self) -> bool {
         self.tracks.iter().any(|keep| *keep)
+    }
+
+    /// Whether any video (and so the sync points) is in the link.
+    pub(crate) fn any_video(&self) -> bool {
+        self.videos.iter().any(|keep| *keep)
     }
 
     /// How many tracks are in the link.
@@ -109,7 +115,7 @@ pub(crate) fn reduce(
     if !options.gp_sound {
         song = song.without_guitar_pro_sound();
     }
-    if !options.video {
+    if !options.any_video() {
         // The model's own media state is not written to a GPIF; clearing it keeps every
         // reader of this copy from finding a video the link does not carry.
         let _ = song.set_media_state(None);
@@ -135,8 +141,12 @@ pub(crate) fn reduce(
         }
         state.buses = Buses::default();
     }
-    state.media = if options.video {
-        media::shareable(state.media.take())
+    state.media = if options.any_video() {
+        let media = state
+            .media
+            .take()
+            .map(|json| media::with_videos(&json, &options.videos).unwrap_or(json));
+        media::shareable(media, &song)
     } else {
         None
     };
@@ -282,7 +292,7 @@ mod tests {
         state.media = Some(video_state().to_json());
         let options = ShareOptions {
             tracks: vec![true, false, true],
-            video: true,
+            videos: vec![true],
             sound: true,
             gp_sound: true,
         };
@@ -327,7 +337,7 @@ mod tests {
         state.media = Some(video_state().to_json());
         let options = ShareOptions {
             tracks: vec![true, true],
-            video: false,
+            videos: vec![false],
             sound: false,
             gp_sound: true,
         };
@@ -339,6 +349,55 @@ mod tests {
         assert!(state.buses.is_default());
         // The view is layout, not sound: it stays.
         assert_eq!(state.views.len(), 1);
+    }
+
+    #[test]
+    fn a_link_carries_only_the_videos_chosen() {
+        let second = VideoLink {
+            video: "zY9_xW8-vU6".to_owned(),
+            title: String::new(),
+            offset_micros: 2_000_000,
+        };
+        let third = VideoLink {
+            video: "qR7_sT6-uV5".to_owned(),
+            title: String::new(),
+            offset_micros: -1_000_000,
+        };
+        let media = |active_video| MediaState {
+            videos: vec![
+                video_state().videos[0].clone(),
+                second.clone(),
+                third.clone(),
+            ],
+            active_video,
+            ..MediaState::default()
+        };
+        let shared = |active, videos: Vec<bool>| {
+            let song = song(1, 1);
+            let mut state = state_of(&song);
+            state.media = Some(media(active).to_json());
+            let options = ShareOptions {
+                tracks: vec![true],
+                videos,
+                sound: true,
+                gp_sound: true,
+            };
+            let (_, state) = reduce(song, Some(state), &options).expect("reduced");
+            state
+                .and_then(|state| state.media)
+                .and_then(|json| MediaState::from_json(&json))
+        };
+
+        // The video played now is kept and stays the one played.
+        let read = shared(2, vec![false, true, true]).expect("videos");
+        assert_eq!(read.videos, [second.clone(), third.clone()]);
+        assert_eq!(read.active_video, 1);
+        // Left out: the first one chosen plays.
+        let read = shared(0, vec![false, true, true]).expect("videos");
+        assert_eq!(read.active_video, 0);
+        assert_eq!(read.videos, [second.clone(), third.clone()]);
+        // None chosen: no video at all.
+        assert!(shared(0, vec![false, false, false]).is_none());
     }
 
     #[test]
@@ -390,7 +449,7 @@ mod tests {
         for sound in [true, false] {
             let options = ShareOptions {
                 tracks: vec![true, true],
-                video: false,
+                videos: Vec::new(),
                 sound,
                 gp_sound: true,
             };
@@ -430,7 +489,7 @@ mod tests {
         let song = song(2, 1);
         let options = ShareOptions {
             tracks: vec![false, false],
-            video: false,
+            videos: Vec::new(),
             sound: true,
             gp_sound: true,
         };
@@ -462,7 +521,7 @@ mod tests {
         let state = state_of(&song);
         let options = ShareOptions {
             tracks: vec![false, true, true],
-            video: false,
+            videos: Vec::new(),
             sound: true,
             gp_sound: true,
         };

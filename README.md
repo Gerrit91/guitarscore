@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://gerrit91.github.io/guitarscore/"><img src="https://img.shields.io/badge/%E2%96%B6%20Open%20in%20your%20browser-nothing%20to%20install-2f81f7?style=for-the-badge" alt="Open GuitarScore in your browser, nothing to install"></a>
+  <a href="https://gerrit91.github.io/guitarscore/#s=Al9iHAHekTr1oeX1wBK0uTK4yAXTeGjJiVmEaZCgtt0e5MFDRjCtKuL9mGyeU8obLqBgALjFnW5Np8dfbfXTKzqxEcdpGwAxUlQLAOAiBQ"><img src="https://img.shields.io/badge/%E2%96%B6%20Open%20in%20your%20browser-nothing%20to%20install-2f81f7?style=for-the-badge" alt="Open GuitarScore in your browser with an example song, nothing to install"></a>
   <a href="https://github.com/Gerrit91/guitarscore/releases/latest"><img src="https://img.shields.io/badge/Download-Linux%20%C2%B7%20Windows%20%C2%B7%20macOS-555?style=for-the-badge" alt="Download for Linux, Windows and macOS"></a>
 </p>
 
@@ -39,7 +39,8 @@ GuitarScore has a practice view for phones and tablets.
 ## Installation
 
 **Try it in your browser:** [gerrit91.github.io/guitarscore](https://gerrit91.github.io/guitarscore/)
-runs the latest release, nothing to install. Your songs stay on your disk; the first visit
+runs the latest release, nothing to install. [Open it with an example song](https://gerrit91.github.io/guitarscore/#s=Al9iHAHekTr1oeX1wBK0uTK4yAXTeGjJiVmEaZCgtt0e5MFDRjCtKuL9mGyeU8obLqBgALjFnW5Np8dfbfXTKzqxEcdpGwAxUlQLAOAiBQ) to hear
+something right away. Your songs stay on your disk; the first visit
 downloads about 10 MB (the editor and its sounds), later visits start from the cache and
 work offline.
 

@@ -8,6 +8,7 @@
 mod about;
 mod alert;
 mod amp_knobs;
+mod autosave;
 mod bars;
 mod beat_text_editor;
 mod block_icons;
@@ -47,10 +48,12 @@ mod media;
 pub(crate) use media::Heard;
 pub(crate) use media::MediaState;
 mod media_gp8;
+mod media_link;
 mod media_marks;
 mod media_recording;
 mod media_strip;
 mod media_video;
+mod media_video_sync;
 mod messages;
 mod metronome;
 #[cfg(not(target_arch = "wasm32"))]
@@ -199,6 +202,8 @@ pub struct GuitarScoreApp {
     /// Which tab the save that is running belongs to (to mark it saved). Only one save
     /// runs at a time: its result does not say which tab it was for.
     saving_tab: Option<tab::TabId>,
+    /// Auto save's clocks, and whether the running save is its own.
+    auto_saving: autosave::AutoSave,
     /// The id number the next tab gets.
     next_tab_id: u64,
     /// A window close was deferred: each dirty tab is asked about in turn, then the window
@@ -515,6 +520,7 @@ impl GuitarScoreApp {
             dialog: None,
             after_save: None,
             saving_tab: None,
+            auto_saving: autosave::AutoSave::default(),
             next_tab_id: 0,
             closing_window: false,
             pending_close: Vec::new(),
@@ -1507,6 +1513,8 @@ impl GuitarScoreApp {
             self.last_window = Some(window);
         }
         self.handle_events(&ctx);
+        #[cfg(not(target_arch = "wasm32"))]
+        self.auto_save(ctx.input(|input| input.time), &ctx);
         self.track_pointer(&ctx);
         // Requests from the automation channel (M26): drained before anything is drawn,
         // so what they change shows in this frame.

@@ -162,7 +162,13 @@ enum ChangeKind {
         channel: Option<usize>,
     },
     /// The track at `at` was removed.
-    TrackRemoved { at: TrackIndex, track: Box<GpTrack> },
+    TrackRemoved {
+        at: TrackIndex,
+        track: Box<GpTrack>,
+        /// The song's lyrics before, when the removal changed them (they were on the
+        /// track and went with it, or on a later one and moved down).
+        lyrics: Option<Box<gscore_gp::Lyrics>>,
+    },
     /// The track at `from` moved to `to`.
     TrackMoved { from: TrackIndex, to: TrackIndex },
     /// `count` measures moved from `from` to start at `to`, in every track.
@@ -471,7 +477,11 @@ impl Change {
             ChangeKind::TrackSoundState { previous, .. }
             | ChangeKind::SongSoundState { previous }
             | ChangeKind::SongMediaState { previous } => previous.as_ref().map_or(0, String::len),
-            ChangeKind::TrackRemoved { track, .. } => track_size(track),
+            ChangeKind::TrackRemoved { track, lyrics, .. } => {
+                track_size(track).saturating_add(lyrics.as_ref().map_or(0, |lyrics| {
+                    lyrics.lines.iter().map(|line| line.2.len()).sum()
+                }))
+            }
             ChangeKind::TrackProgram {
                 previous,
                 previous_rse,
@@ -784,6 +794,11 @@ impl Song {
                     )));
                 }
                 inner.tracks.remove(at.get());
+                tracks::lyrics_follow(inner, |track| match track.cmp(&at.get()) {
+                    std::cmp::Ordering::Less => Some(track),
+                    std::cmp::Ordering::Equal => None,
+                    std::cmp::Ordering::Greater => Some(track.saturating_sub(1)),
+                });
                 if let Some(channel) = channel
                     && channel.saturating_add(1) == inner.channels.len()
                 {
@@ -791,7 +806,7 @@ impl Song {
                 }
                 tracks::renumber(inner)
             }),
-            ChangeKind::TrackRemoved { at, track } => self.edit_tracks(|inner| {
+            ChangeKind::TrackRemoved { at, track, lyrics } => self.edit_tracks(|inner| {
                 if at.get() > inner.tracks.len() {
                     return Err(ModelError::Invalid(format!(
                         "{at}: the song has {} track(s)",
@@ -799,6 +814,9 @@ impl Song {
                     )));
                 }
                 inner.tracks.insert(at.get(), track.as_ref().clone());
+                if let Some(lyrics) = lyrics {
+                    inner.lyrics = lyrics.as_ref().clone();
+                }
                 tracks::renumber(inner)
             }),
             ChangeKind::TrackMoved { from, to } => self.edit_tracks(|inner| {
@@ -810,6 +828,7 @@ impl Song {
                 }
                 let track = inner.tracks.remove(to.get());
                 inner.tracks.insert(from.get(), track);
+                tracks::lyrics_follow(inner, |track| Some(tracks::moved(track, *to, *from)));
                 tracks::renumber(inner)
             }),
             ChangeKind::TrackShortName { at, previous } => self.edit_track_settings(|inner| {

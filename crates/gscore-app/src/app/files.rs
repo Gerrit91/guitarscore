@@ -78,10 +78,19 @@ fn share_url(payload: &[u8]) -> Result<String, String> {
 }
 
 /// `song`, read from a share link, with the GP8 sync points of the sync its state carries
-/// (a link sends them only there), so Guitar Pro 8 can use them in a file saved from it.
-/// The notes are left as they are.
-fn with_link_sync_points(song: gscore_model::Song) -> gscore_model::Song {
-    let (_, state) = super::song_state::split(song.notes().map(str::to_owned));
+/// (a link sends them only there), so Guitar Pro 8 can use them in a file saved from it,
+/// and the sync points the link left out rebuilt in that state.
+pub(super) fn with_link_sync_points(mut song: gscore_model::Song) -> gscore_model::Song {
+    let (notes, mut state) = super::song_state::split(song.notes().map(str::to_owned));
+    // The automatic points the link left out (they lie where the steady timing puts them)
+    // are rebuilt first.
+    if let Some(state) = state.as_mut()
+        && let Some(json) = state.media.as_deref()
+        && let Some(rebuilt) = super::media::with_rebuilt_link_points(json, &song)
+    {
+        state.media = Some(rebuilt);
+        song = song.with_notes(super::song_state::encode_for_link(notes, Some(state)));
+    }
     let media = state
         .and_then(|state| state.media)
         .and_then(|json| super::media::MediaState::from_json(&json));
@@ -322,16 +331,15 @@ impl GuitarScoreApp {
         };
         let song = tab.document.song();
         let tracks = super::share_song::tracks_of(song);
-        let has_video =
-            super::media::MediaState::of_song(song).is_some_and(|media| !media.videos.is_empty());
-        let options = super::share_song::ShareOptions::all(tracks.len(), has_video);
+        let videos = super::share_dialog::video_names(song);
+        let options = super::share_song::ShareOptions::all(tracks.len(), videos.len());
         self.share_dialog = Some(super::share_dialog::ShareDialog::Make(
             super::share_dialog::ShareMake {
                 tab: tab.id,
                 shown: tab.track.min(song.track_count().saturating_sub(1)),
                 tracks,
                 options,
-                has_video,
+                videos,
                 build: super::share_dialog::ShareBuild::Making,
                 generation: 0,
                 revision: tab.document.editor().revision(),
@@ -499,7 +507,11 @@ impl GuitarScoreApp {
         }
         self.saving_tab = Some(id);
         self.after_save = then;
-        if tab.document.saves_in_place() {
+        // On the desktop a song must have a real file to be saved to: a shared or new one
+        // (its path only a name) asks where. The browser downloads either way.
+        if tab.document.saves_in_place()
+            && (cfg!(target_arch = "wasm32") || tab.document.reopen_path().is_some())
+        {
             let path = tab.document.path().to_path_buf();
             // Another program (Guitar Pro, a sync folder) changed the file since it was
             // opened or saved here: ask before overwriting it.
@@ -760,7 +772,7 @@ impl GuitarScoreApp {
     }
 
     /// Saves the tab being saved to `path` in the background.
-    fn start_save(&mut self, path: PathBuf, allow_losses: bool, ctx: &egui::Context) {
+    pub(super) fn start_save(&mut self, path: PathBuf, allow_losses: bool, ctx: &egui::Context) {
         // What the plugins' open editors changed is in the song first.
         self.take_plugin_states_before_saving();
         // The tab may have been closed meanwhile (while the file dialog was open).
@@ -776,6 +788,10 @@ impl GuitarScoreApp {
         // GuitarScore's own settings for the song do not fit in the file: asked first, as
         // for any detail the file cannot keep.
         if state_dropped && !allow_losses {
+            if self.auto_saving.saving.is_some() {
+                self.auto_save_skipped("has GuitarScore settings too large for the file");
+                return;
+            }
             self.dialog = Some(Dialog::Losses {
                 path,
                 details: vec![STATE_TOO_LARGE.to_owned()],
@@ -798,8 +814,9 @@ impl GuitarScoreApp {
     /// either, and a window close or a multi-tab close (Close All, Close Others) that
     /// waited for it is called off (a fresh close asks again). Left queued, the other tabs
     /// would close later, after some unrelated tab's question.
-    fn abandon_save(&mut self) {
+    pub(super) fn abandon_save(&mut self) {
         self.after_save = None;
+        self.auto_saving.saving = None;
         self.saving_tab = None;
         self.closing_window = false;
         self.pending_saves.clear();
@@ -976,10 +993,17 @@ impl GuitarScoreApp {
                             tab.document.mark_saved(path, revision);
                             tab.disk = disk;
                         }
-                        self.status = Some(message);
+                        self.status = Some(if self.auto_saving.saving.take().is_some() {
+                            format!("{message} automatically")
+                        } else {
+                            message
+                        });
                         if let Some(then) = self.after_save.take() {
                             self.go_on(then, ctx);
                         }
+                    }
+                    Err(SaveFailure::Losses(_)) if self.auto_saving.saving.is_some() => {
+                        self.auto_save_skipped("has details Guitar Pro 7 cannot store as they are");
                     }
                     Err(SaveFailure::Losses(details)) => {
                         self.dialog = Some(Dialog::Losses { path, details });
@@ -993,7 +1017,11 @@ impl GuitarScoreApp {
                             path.display(),
                             details.join("; ")
                         );
-                        self.dialog = Some(Dialog::ReadBack { path, details });
+                        if self.auto_saving.saving.is_some() {
+                            self.auto_save_skipped("would not read back exactly as it is");
+                        } else {
+                            self.dialog = Some(Dialog::ReadBack { path, details });
+                        }
                     }
                     Err(SaveFailure::Other(error)) => {
                         self.notice = Some(format!("Not saved: {error}"));
@@ -1910,7 +1938,7 @@ mod tests {
             false,
         );
         let tab = app.tabs.first().expect("a tab");
-        let options = super::super::share_song::ShareOptions::all(1, true);
+        let options = super::super::share_song::ShareOptions::all(1, 1);
         let shared = app.song_to_share(tab, &options).expect("shared");
         // The link sends the points once, in the state...
         assert_eq!(shared.embedded_sync_points().count(), 0);
