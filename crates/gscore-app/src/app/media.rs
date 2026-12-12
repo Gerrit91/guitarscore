@@ -824,6 +824,12 @@ impl MediaState {
             if self.enabled {
                 let _ = object.remove("enabled");
             }
+            // The player reports a video's title once it loads it: the link needs only ids.
+            if let Some(videos) = object.get_mut("videos").and_then(|v| v.as_array_mut()) {
+                for video in videos.iter_mut().filter_map(|video| video.as_object_mut()) {
+                    let _ = video.remove("title");
+                }
+            }
             let _ = object.remove("points");
             if !self.points.is_empty() {
                 let _ = object.insert(
@@ -2164,6 +2170,24 @@ mod alternative_video_tests {
         assert_eq!(read.active_video, 1);
         assert_eq!(read.points, state.points);
         assert_eq!(read.heard(), Heard::video_and_song());
+    }
+
+    #[test]
+    fn a_share_link_leaves_the_video_titles_to_the_player() {
+        let state = MediaState {
+            videos: vec![VideoLink {
+                video: "zY9_xW8-vU6".to_owned(),
+                title: "Some Band - Some Song (Official Video)".to_owned(),
+                offset_micros: 2_000_000,
+            }],
+            ..MediaState::default()
+        };
+        let shared = shareable(Some(state.to_json()), &test_song()).expect("shared");
+        assert!(!shared.contains("Official"), "{shared}");
+        let read = MediaState::from_json(&shared).expect("a state");
+        assert_eq!(read.videos[0].video, "zY9_xW8-vU6");
+        assert_eq!(read.videos[0].offset_micros, 2_000_000);
+        assert!(read.videos[0].title.is_empty());
     }
 
     #[test]
