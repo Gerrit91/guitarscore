@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{self, Queryable};
 use gscore_app::GuitarScoreApp;
 
 mod common;
@@ -117,4 +117,74 @@ fn base64_url(text: &str) -> Option<Vec<u8>> {
         }
     }
     Some(bytes)
+}
+
+/// Gives the open song two linked videos, the second one played.
+#[allow(clippy::unwrap_used, clippy::expect_used)] // A test helper.
+fn link_two_videos(harness: &mut Harness<'static, GuitarScoreApp>) {
+    let state = serde_json::json!({
+        "rows": true,
+        "videos": [
+            {"video": "aB3_dE5-gH7", "title": "Studio version"},
+            {"video": "zY9_xW8-vU6", "title": "Live", "offset_micros": 2_000_000},
+        ],
+        "active_video": 1,
+        "points": [{"measure": 0, "beat": 0, "media_micros": 1_000_000}],
+    });
+    harness
+        .state_mut()
+        .document_mut()
+        .unwrap()
+        .editor_mut()
+        .execute_command(gscore_edit::Command::SetSongMedia {
+            state: Some(state.to_string()),
+        })
+        .unwrap();
+    settle(harness);
+}
+
+#[test]
+fn each_video_can_be_left_out_of_the_link() {
+    let mut harness = open_song(false);
+    link_two_videos(&mut harness);
+    open_share_window(&mut harness);
+    let both = link_characters(&harness);
+    harness.get_by_label("2. Live").click();
+    settle(&mut harness);
+    let studio = link_characters(&harness);
+    assert!(studio < both, "{studio} < {both}");
+    harness.get_by_label("1. Studio version").click();
+    settle(&mut harness);
+    let none = link_characters(&harness);
+    assert!(none < studio, "{none} < {studio}: no video, no sync points");
+}
+
+/// The length of the link the window shows.
+#[allow(clippy::unwrap_used, clippy::expect_used)] // A test helper.
+fn link_characters(harness: &Harness<'static, GuitarScoreApp>) -> usize {
+    let label = harness
+        .query_all_by(|node| {
+            [node.label(), node.value()]
+                .into_iter()
+                .flatten()
+                .any(|text| text.ends_with(" characters"))
+        })
+        .find_map(|node| {
+            let node = kittest::NodeT::accesskit_node(&node);
+            [node.label(), node.value()]
+                .into_iter()
+                .flatten()
+                .find(|text| text.ends_with(" characters"))
+        })
+        .expect("the link's length");
+    label
+        .split_whitespace()
+        .next()
+        .and_then(|count| {
+            count
+                .replace([',', '.', '\u{202f}', '\u{a0}'], "")
+                .parse()
+                .ok()
+        })
+        .expect("a count")
 }

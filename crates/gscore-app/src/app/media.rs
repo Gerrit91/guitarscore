@@ -727,6 +727,25 @@ pub(crate) fn shareable(json: Option<String>, song: &Song) -> Option<String> {
     Some(state.to_share_json(song))
 }
 
+/// `json` with only the videos `keep` flags (one per video; a video past its end is kept);
+/// the active video stays active when kept, else the first video kept is. `None` when
+/// `json` is no media state.
+pub(crate) fn with_videos(json: &str, keep: &[bool]) -> Option<String> {
+    let mut state = MediaState::from_json(json)?;
+    let active = state.active_video;
+    let kept: Vec<(usize, VideoLink)> = std::mem::take(&mut state.videos)
+        .into_iter()
+        .enumerate()
+        .filter(|(index, _)| keep.get(*index).copied().unwrap_or(true))
+        .collect();
+    state.active_video = kept
+        .iter()
+        .position(|(index, _)| *index == active)
+        .unwrap_or(0);
+    state.videos = kept.into_iter().map(|(_, video)| video).collect();
+    Some(state.to_json())
+}
+
 /// The media payload of a song opened from a link, with the sync points the link left out
 /// rebuilt from `song`; `None` when it left none out (or `json` is no link's payload).
 pub(crate) fn with_rebuilt_link_points(json: &str, song: &Song) -> Option<String> {
@@ -798,6 +817,13 @@ impl MediaState {
             return "{}".to_owned();
         };
         if let Some(object) = value.as_object_mut() {
+            // No recording travels, so its level means nothing to the recipient; following
+            // the media is what a reader assumes when `enabled` is missing.
+            let _ = object.remove("volume");
+            let _ = object.remove("mute");
+            if self.enabled {
+                let _ = object.remove("enabled");
+            }
             let _ = object.remove("points");
             if !self.points.is_empty() {
                 let _ = object.insert(

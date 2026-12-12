@@ -73,7 +73,7 @@ fn window_picture_size(room: Vec2) -> Vec2 {
 
 /// How a choice of videos names the song's video `index`: its title once known, else its
 /// link.
-fn video_name(index: usize, video: &VideoLink) -> String {
+pub(super) fn video_name(index: usize, video: &VideoLink) -> String {
     let name = if video.title.is_empty() {
         format!("youtu.be/{}", video.video)
     } else {

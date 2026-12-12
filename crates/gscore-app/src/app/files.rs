@@ -331,16 +331,15 @@ impl GuitarScoreApp {
         };
         let song = tab.document.song();
         let tracks = super::share_song::tracks_of(song);
-        let has_video =
-            super::media::MediaState::of_song(song).is_some_and(|media| !media.videos.is_empty());
-        let options = super::share_song::ShareOptions::all(tracks.len(), has_video);
+        let videos = super::share_dialog::video_names(song);
+        let options = super::share_song::ShareOptions::all(tracks.len(), videos.len());
         self.share_dialog = Some(super::share_dialog::ShareDialog::Make(
             super::share_dialog::ShareMake {
                 tab: tab.id,
                 shown: tab.track.min(song.track_count().saturating_sub(1)),
                 tracks,
                 options,
-                has_video,
+                videos,
                 build: super::share_dialog::ShareBuild::Making,
                 generation: 0,
                 revision: tab.document.editor().revision(),
@@ -1939,7 +1938,7 @@ mod tests {
             false,
         );
         let tab = app.tabs.first().expect("a tab");
-        let options = super::super::share_song::ShareOptions::all(1, true);
+        let options = super::super::share_song::ShareOptions::all(1, 1);
         let shared = app.song_to_share(tab, &options).expect("shared");
         // The link sends the points once, in the state...
         assert_eq!(shared.embedded_sync_points().count(), 0);
