@@ -321,3 +321,19 @@ fn an_edited_tempo_change_inside_a_bar_is_saved_with_its_edit() {
         "the kept change is written back"
     );
 }
+
+#[test]
+fn a_midi_number_beyond_i32_leaves_the_note_readable() {
+    // Guitar Pro 7.6 writes 2^31 as a note's MIDI number when it has none; the whole file
+    // could not be opened.
+    let properties: crate::io::gpif::NoteProperties = quick_xml::de::from_str(
+        "<Properties>\
+            <Property name=\"Fret\"><Fret>2</Fret></Property>\
+            <Property name=\"Midi\"><Number>2147483648</Number></Property>\
+            <Property name=\"String\"><String>3</String></Property></Properties>",
+    )
+    .expect("the note's properties parse");
+    assert_eq!(properties.properties.len(), 3);
+    assert_eq!(properties.properties[0].fret, Some(2));
+    assert_eq!(properties.properties[1].number, None);
+}

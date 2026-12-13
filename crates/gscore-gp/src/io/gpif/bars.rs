@@ -5,7 +5,7 @@
 
 use serde::Deserialize;
 
-use super::lenient_integer;
+use super::{lenient_integer, optional_i32};
 use crate::model::{MAX_XPROPERTIES, XProperty};
 
 // ---------------------------------------------------------------------------
@@ -457,7 +457,7 @@ pub(crate) struct Property {
     #[serde(rename = "Pitch", default)]
     pub pitch: Option<Pitch>,
     /// A plain number (GuitarScore uses it for the channel's reverb and chorus sends).
-    #[serde(rename = "Number", default)]
+    #[serde(rename = "Number", default, deserialize_with = "optional_i32")]
     pub number: Option<i32>,
     #[serde(rename = "Enable", default)]
     pub enable: Option<EnableTag>,
