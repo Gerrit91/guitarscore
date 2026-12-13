@@ -368,6 +368,11 @@ impl TabEditor {
             ActionId::SelectHome => Ok(self.extend_selection_to(true)),
             ActionId::SelectEnd => Ok(self.extend_selection_to(false)),
             ActionId::SelectBeat => Ok(self.select_beat()),
+            // With nothing selected, the first Shift+Up/Down selects the cursor's whole
+            // beat; only the next ones go a line up or down.
+            ActionId::SelectLineUp | ActionId::SelectLineDown if self.selection.is_none() => {
+                Ok(self.select_beat())
+            }
             ActionId::SelectLineUp => Ok(Outcome::Request(Request::SelectLine { down: false })),
             ActionId::SelectLineDown => Ok(Outcome::Request(Request::SelectLine { down: true })),
             ActionId::EnterFret => Ok(Outcome::Nothing),

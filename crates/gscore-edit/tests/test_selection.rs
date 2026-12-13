@@ -692,6 +692,21 @@ fn shift_up_and_down_ask_the_page_for_the_neighbouring_line() {
         Some(Action::Plain(ActionId::SelectLineUp))
     );
     let mut e = editor(4);
+    plain(&mut e, ActionId::CursorRight);
+    // With nothing selected, the first press selects the cursor's whole beat...
+    assert_eq!(plain(&mut e, ActionId::SelectLineDown), Outcome::Moved);
+    assert_eq!(
+        e.selection(),
+        Some(Selection::Beats {
+            staff: gscore_model::StaffIndex::new(0),
+            track: TrackIndex::new(0),
+            voice: VoiceIndex::new(0),
+            anchor: spot(0, 1),
+            focus: spot(0, 1),
+        })
+    );
+    assert_eq!(e.cursor().measure, MeasureIndex::new(0));
+    // ...and only the next ones go a line down or up.
     assert_eq!(
         plain(&mut e, ActionId::SelectLineDown),
         Outcome::Request(Request::SelectLine { down: true })
@@ -700,10 +715,16 @@ fn shift_up_and_down_ask_the_page_for_the_neighbouring_line() {
         plain(&mut e, ActionId::SelectLineUp),
         Outcome::Request(Request::SelectLine { down: false })
     );
-    assert!(e.selection().is_none(), "nothing changes before the answer");
+    // The same from Shift+Up.
+    plain(&mut e, ActionId::CursorRight);
+    plain(&mut e, ActionId::CursorLeft);
+    assert!(e.selection().is_none());
+    assert_eq!(plain(&mut e, ActionId::SelectLineUp), Outcome::Moved);
+    assert!(e.selection().is_some());
+    plain(&mut e, ActionId::CursorRight);
+    plain(&mut e, ActionId::CursorLeft);
 
     // The answer extends the selection from the cursor's beat and moves the cursor.
-    plain(&mut e, ActionId::CursorRight);
     assert_eq!(e.extend_selection_to_spot(spot(2, 1)), Outcome::Moved);
     assert_eq!(
         e.selection(),

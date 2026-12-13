@@ -104,6 +104,7 @@ pub enum ActionId {
     SelectBeat,
     /// Extend the beat selection to the line above: the beat at the same place on the
     /// system before (the page's layout decides; see [`crate::Request::SelectLine`]).
+    /// With nothing selected, it first selects the cursor's whole beat.
     SelectLineUp,
     /// Extend the beat selection to the line below.
     SelectLineDown,

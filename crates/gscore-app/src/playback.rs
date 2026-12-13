@@ -61,7 +61,10 @@ const AUDITION_CHANNEL: u8 = 15;
 #[derive(Debug, Clone)]
 struct Audition {
     channel: Channel,
+    /// The entered note's key.
     key: u8,
+    /// Every key sounding: the entered note's and the other notes of its beat.
+    keys: Vec<u8>,
     until: Instant,
     /// The MIDI-out port that plays it (`None`: the main output).
     port: Option<Option<String>>,
@@ -1086,8 +1089,9 @@ impl Playback {
         Ok(())
     }
 
-    /// Sounds the note on `string` of the beat at `at`, as just entered: briefly, with the
-    /// track's sound, on its own channel. Nothing happens while the song plays, is paused
+    /// Sounds the note on `string` of the beat at `at`, as just entered, together with the
+    /// beat's other notes (a chord is heard whole): briefly, with the track's sound, on its
+    /// own channel. Nothing happens while the song plays, is paused
     /// or counts in (the music is not interrupted), for a muted track, or while the
     /// synthesizer is still loading (a note queued behind the SoundFont would sound late);
     /// the first entered note starts the output, so the next ones are heard.
@@ -1120,7 +1124,23 @@ impl Playback {
         else {
             return Ok(());
         };
-        let velocity = note.velocity();
+        // The beat's other notes sound with it (a chord is heard as a chord); a tied note
+        // only holds on, so it is not struck again.
+        let chord: Vec<(u8, u8)> = track
+            .measure(at.measure)
+            .and_then(|measure| measure.voice(at.voice))
+            .and_then(|voice| voice.beat(at.beat))
+            .map(|beat| {
+                beat.notes()
+                    .filter(|other| matches!(other.kind(), NoteKind::Normal | NoteKind::Dead))
+                    .filter_map(|other| {
+                        let key = track.sounding_pitch(&other).ok()?.get();
+                        Some((key, other.velocity()))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let keys: Vec<u8> = chord.iter().map(|&(key, _)| key).collect();
         // Auditioning is a convenience: an output that cannot be started (no MIDI port,
         // no usable device) leaves the note silent instead of raising the same error on
         // every typed note. Pressing Play reports it.
@@ -1140,8 +1160,7 @@ impl Playback {
         // channel: an edited chain was never heard.)
         if route.is_none()
             && matches!(self.output, Output::Synth(_))
-            && let Some(excerpt) =
-                Sequence::note_excerpt(song, at, string).map_err(|e| e.to_string())?
+            && let Some(excerpt) = Sequence::beat_excerpt(song, at).map_err(|e| e.to_string())?
             && self
                 .engines(excerpt.clone())
                 .performance
@@ -1155,6 +1174,7 @@ impl Playback {
             self.audition = Some(Audition {
                 channel: Channel::new(AUDITION_CHANNEL).unwrap_or(Channel::PERCUSSION),
                 key: pitch.get(),
+                keys: Vec::new(),
                 until: Instant::now() + AUDITION_LENGTH,
                 port: None,
             });
@@ -1171,11 +1191,11 @@ impl Playback {
         };
         let events = sound_events(channel, sound)
             .into_iter()
-            .chain([MidiEvent::NoteOn {
+            .chain(chord.iter().map(|&(key, velocity)| MidiEvent::NoteOn {
                 channel,
-                key: pitch.get(),
+                key,
                 velocity,
-            }]);
+            }));
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(port) = &port {
             let Some(player) = self.midi_player_mut(port) else {
@@ -1187,6 +1207,7 @@ impl Playback {
             self.audition = Some(Audition {
                 channel,
                 key: pitch.get(),
+                keys,
                 until: Instant::now() + AUDITION_LENGTH,
                 port: Some(port.clone()),
             });
@@ -1199,6 +1220,7 @@ impl Playback {
         self.audition = Some(Audition {
             channel,
             key: pitch.get(),
+            keys,
             until: Instant::now() + AUDITION_LENGTH,
             port,
         });
@@ -1227,21 +1249,26 @@ impl Playback {
         let Some(audition) = self.audition.take() else {
             return;
         };
-        let event = MidiEvent::NoteOff {
+        let events = audition.keys.iter().map(|&key| MidiEvent::NoteOff {
             channel: audition.channel,
-            key: audition.key,
-        };
+            key,
+        });
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(port) = &audition.port {
             if let Some(player) = self.midi_player_mut(port) {
-                // A failed note-off only means the output is gone; nothing is left sounding.
-                let _ = player.send_event(event);
+                for event in events {
+                    // A failed note-off only means the output is gone; nothing is left
+                    // sounding.
+                    let _ = player.send_event(event);
+                }
             }
             return;
         }
         if let Some(active) = &mut self.player {
-            // A failed note-off only means the output is gone; nothing is left sounding.
-            let _ = active.player_mut().send_event(event);
+            for event in events {
+                // A failed note-off only means the output is gone; nothing is left sounding.
+                let _ = active.player_mut().send_event(event);
+            }
         }
     }
 
