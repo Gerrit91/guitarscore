@@ -190,22 +190,29 @@ impl GuitarScoreApp {
             })
             .collect();
         let measures = song.measure_count();
-        // Where the add row puts a change: in the bar after the last change, or for the
-        // first change at the cursor (the first bar when the cursor is elsewhere).
+        // Where the add row puts a change: at the start of the selected bars, else in the
+        // bar after the last change, or for the first change at the cursor (the first bar
+        // when the cursor is elsewhere).
+        let selected = tab
+            .document
+            .editor()
+            .selection()
+            .map(|selection| selection.first_measure().get());
         let new_switch = {
             let taken = |measure: usize, place: u16| {
                 switches
                     .iter()
                     .any(|switch| switch.measure == measure && switch.place == place)
             };
-            let mut target = match switches.last() {
-                Some(last) => (
+            let mut target = match (selected, switches.last()) {
+                (Some(measure), _) => (measure.min(measures.saturating_sub(1)), 0),
+                (None, Some(last)) => (
                     last.measure
                         .saturating_add(1)
                         .min(measures.saturating_sub(1)),
                     0,
                 ),
-                None => self.cursor_switch(track).unwrap_or((0, 0)),
+                (None, None) => self.cursor_switch(track).unwrap_or((0, 0)),
             };
             while taken(target.0, target.1) && target.0.saturating_add(1) < measures {
                 target = (target.0.saturating_add(1), 0);
@@ -218,7 +225,11 @@ impl GuitarScoreApp {
             let sound = before.saturating_add(1) % names.len().max(1);
             (!taken(target.0, target.1) && names.len() > 1).then_some((target, sound))
         };
-        let title = "Sound automation";
+        let title = match song.track(at).map(|view| view.name().trim().to_owned()) {
+            Some(name) if !name.is_empty() => format!("Sound automation – {name}"),
+            _ => "Sound automation".to_owned(),
+        };
+        let title = title.as_str();
         if window.pos.is_none() {
             window.pos = Some(style::centered_window_pos(ctx, DIALOG_SIZE));
         }
@@ -227,6 +238,7 @@ impl GuitarScoreApp {
             .unwrap_or_else(|| style::centered_window_pos(ctx, DIALOG_SIZE));
         let mut close = false;
         let mut commands: Vec<Command> = Vec::new();
+        let mut go_to: Option<usize> = None;
         egui::Window::new(title)
             .id(egui::Id::unique(WINDOW_ID))
             .title_bar(false)
@@ -265,6 +277,7 @@ impl GuitarScoreApp {
                                     measures,
                                     &mut window.editing,
                                     &mut commands,
+                                    &mut go_to,
                                 );
                             }
                             if add_row(ui, &names, new_switch.is_some(), tokens)
@@ -282,6 +295,9 @@ impl GuitarScoreApp {
                     });
             });
         self.apply_commands(commands);
+        if let Some(measure) = go_to {
+            self.move_cursor_to(track, measure);
+        }
         if close {
             return;
         }
@@ -344,6 +360,7 @@ fn switch_row(
     measures: usize,
     editing: &mut Option<Editing>,
     commands: &mut Vec<Command>,
+    go_to: &mut Option<usize>,
 ) {
     let tokens = style::tokens(ui);
     let (rect, response) = ui.allocate_exact_size(
@@ -364,7 +381,32 @@ fn switch_row(
             color,
         );
     };
-    text(ui, number_cell, &number.to_string(), tokens.text_weak);
+    // The number takes the score to the change's bar.
+    let jump = ui.interact(
+        number_cell,
+        ui.scope_id().with(("sound_switch_number", row)),
+        Sense::click(),
+    );
+    ui.ctx().accesskit_node_builder(jump.id, |node| {
+        node.set_role(egui::Role::Button);
+        node.set_label(format!("Go to change {number}"));
+    });
+    let number_color = if jump.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        tokens.text
+    } else {
+        tokens.text_weak
+    };
+    if jump
+        .on_hover_text(format!(
+            "Show bar {} in the score",
+            switch.measure.saturating_add(1)
+        ))
+        .clicked()
+    {
+        *go_to = Some(switch.measure);
+    }
+    text(ui, number_cell, &number.to_string(), number_color);
     let bar_text = switch.measure.saturating_add(1).to_string();
     let beat_text = beat_text(f32::from(switch.place) / 1000.0, switch.beats);
     for (cell, field, shown) in [

@@ -1209,6 +1209,40 @@ fn the_sound_section_lists_the_chain_blocks_and_opens_one() {
 }
 
 #[test]
+fn a_click_on_a_sound_cards_chain_opens_the_sound_chain_window_at_that_block() {
+    use gscore_app::chain_settings::BlockChoice;
+    use gscore_play::StringKind;
+
+    let mut harness = app_with("basic/note_lengths.gp");
+    let blocks = harness
+        .state()
+        .playback()
+        .tone(0, 26, StringKind::Electric)
+        .chain
+        .blocks;
+    let title = blocks
+        .iter()
+        .find(|block| block.choice != BlockChoice::Empty)
+        .map(|block| block.choice.label())
+        .expect("a block in the tone's chain");
+    assert!(
+        harness.query_all_by_label(title).next().is_none(),
+        "no block editor before the click"
+    );
+    harness
+        .query_all_by_label(&format!("{title}: open the Sound chain window"))
+        .next()
+        .expect("the card's chain shows the block")
+        .click();
+    harness.run();
+    harness.run();
+    assert!(
+        harness.query_all_by_label(title).next().is_some(),
+        "the block's editor is shown"
+    );
+}
+
+#[test]
 fn a_chain_block_is_muted_removed_and_added_from_the_sound_section() {
     use gscore_app::chain_settings::BlockChoice;
     use gscore_play::StringKind;
@@ -2917,4 +2951,84 @@ fn the_sound_automation_window_opens_with_the_a_key() {
     harness.run();
     // The window's table is drawn with its row that adds a change.
     harness.get_by_label("Add a sound change");
+}
+
+#[test]
+fn a_sound_change_goes_at_the_selected_bar_and_its_number_shows_its_bar() {
+    use gscore_edit::{Command, Selection};
+    use gscore_model::MeasureIndex;
+
+    let mut harness = app_with("basic/note_lengths.gp");
+    let _ = harness
+        .state_mut()
+        .document_mut()
+        .unwrap()
+        .editor_mut()
+        .execute_command(Command::AddTrackSound {
+            track: TrackIndex::new(0),
+            name: "Lead".to_owned(),
+            program: None,
+            path: None,
+        })
+        .unwrap();
+    harness.key_press(egui::Key::A);
+    harness.run();
+    // The title names the track.
+    let track = harness
+        .state()
+        .document()
+        .unwrap()
+        .song()
+        .track(TrackIndex::new(0))
+        .unwrap()
+        .name()
+        .to_owned();
+    assert!(
+        harness
+            .query_all_by_label_contains(&format!("Sound automation – {track}"))
+            .next()
+            .is_some(),
+        "the title bar names the track"
+    );
+    // With bar 5 selected, the new change goes at its start.
+    harness
+        .state_mut()
+        .document_mut()
+        .unwrap()
+        .editor_mut()
+        .set_selection(Some(Selection::Measures {
+            anchor: MeasureIndex::new(4),
+            focus: MeasureIndex::new(5),
+            track: None,
+        }));
+    harness.get_by_label("Add a sound change").click();
+    harness.run();
+    let song = harness.state().document().unwrap().song();
+    assert_eq!(
+        song.sound_switches(TrackIndex::new(0), MeasureIndex::new(4))
+            .len(),
+        1,
+        "the change is in the selected bar"
+    );
+    // A click on its number (2: adding a sound put change 1 in bar 1) takes the cursor,
+    // and the page, to that bar.
+    harness
+        .state_mut()
+        .document_mut()
+        .unwrap()
+        .editor_mut()
+        .set_selection(None);
+    harness.get_by_label("Go to change 2").click();
+    harness.run();
+    assert_eq!(
+        harness
+            .state()
+            .document()
+            .unwrap()
+            .editor()
+            .cursor()
+            .measure
+            .get(),
+        4
+    );
 }
