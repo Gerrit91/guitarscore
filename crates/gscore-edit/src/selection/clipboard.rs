@@ -915,6 +915,7 @@ fn note_effects(note: &NoteView<'_>) -> Vec<NoteEffect> {
         NoteEffect::Vibrato(note.vibrato()),
         NoteEffect::Harmonic(note.harmonic()),
         NoteEffect::Bend(note.bend_shape()),
+        NoteEffect::Grace(note.grace()),
     ];
     let present: Vec<SlideKind> = note.slides().collect();
     for kind in SLIDES {

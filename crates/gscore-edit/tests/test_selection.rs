@@ -1573,3 +1573,31 @@ fn pasting_a_bar_with_an_inherited_tempo_brings_it_along() {
     assert_eq!(plain(&mut e, ActionId::Paste), Outcome::Edited);
     assert_eq!(e.song().tempo_at(MeasureIndex::new(4)), 90);
 }
+
+#[test]
+fn a_copied_note_keeps_its_grace_note() {
+    let mut e = editor(1);
+    let string = StringNumber::new(3).unwrap();
+    e.execute_command(Command::SetFret {
+        at: at(0, 0),
+        string,
+        fret: gscore_model::Fret::new(7).unwrap(),
+    })
+    .unwrap();
+    let grace = gscore_model::Grace::before(gscore_model::Fret::new(5).unwrap());
+    e.execute_command(Command::SetNoteEffect {
+        at: at(0, 0),
+        string,
+        effect: NoteEffect::Grace(Some(grace)),
+    })
+    .unwrap();
+    go(&mut e, 0, 0);
+    assert_eq!(plain(&mut e, ActionId::Copy), Outcome::Nothing);
+    go(&mut e, 0, 1);
+    assert_eq!(plain(&mut e, ActionId::Paste), Outcome::Edited);
+    let pasted = e
+        .song()
+        .beat(at(0, 1))
+        .and_then(|beat| beat.notes().next().and_then(|note| note.grace()));
+    assert_eq!(pasted, Some(grace), "the grace note came along");
+}
