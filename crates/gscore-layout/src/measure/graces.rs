@@ -26,7 +26,7 @@ const SLASH_RIGHT: f32 = 0.6;
 /// Space between a grace accidental and its head, before scaling.
 const ACCIDENTAL_GAP: f32 = 0.2;
 /// Stem length of a grace note, before scaling (a normal stem is 3.5 spaces).
-const STEM_LENGTH: f32 = 3.5;
+pub(super) const STEM_LENGTH: f32 = 3.5;
 /// Paper kept clear around a grace fret number, so the string line does not cross it.
 const TAB_PAD: f32 = 0.1;
 

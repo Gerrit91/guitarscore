@@ -148,6 +148,48 @@ fn select_beat_takes_the_whole_beat_and_delete_clears_its_notes() {
     assert_eq!(plain(&mut e, ActionId::SelectBeat), Outcome::Nothing);
 }
 
+/// Delete on a selection of rests deletes those beats, as Delete on one rest does; with
+/// notes in it, the first press makes them rests and the second deletes them.
+#[test]
+fn delete_on_selected_rests_deletes_the_beats() {
+    let mut e = editor(2);
+    go(&mut e, 0, 1);
+    e.perform(Action::Digit(5), 0).unwrap();
+    for _ in 0..2 {
+        plain(&mut e, ActionId::SelectRight);
+    }
+    assert_eq!(selected(&e), vec![(0, 1), (0, 2), (0, 3)]);
+    let beats = |e: &TabEditor| {
+        e.song()
+            .track(TrackIndex::new(0))
+            .unwrap()
+            .measure(MeasureIndex::new(0))
+            .unwrap()
+            .voice(VoiceIndex::new(0))
+            .unwrap()
+            .beats()
+            .len()
+    };
+    let before = e.song().clone();
+    // The note becomes a rest first; the beats stay.
+    assert_eq!(plain(&mut e, ActionId::Delete), Outcome::Edited);
+    assert!(notes_at(&e, at(0, 1)).is_empty());
+    assert_eq!(beats(&e), 4);
+    // Now only rests are selected: they go, as one undo step.
+    let depth = e.undo_depth();
+    assert_eq!(plain(&mut e, ActionId::Delete), Outcome::Edited);
+    assert_eq!(beats(&e), 1);
+    assert_eq!(e.undo_depth(), depth + 1);
+    assert_eq!(e.selection(), None);
+    // The cursor stays in the bar, on the beat left there.
+    assert_eq!((e.cursor().measure.get(), e.cursor().beat.get()), (0, 0));
+    // The other bar is untouched.
+    assert_eq!(e.song().measure_count(), 2);
+    plain(&mut e, ActionId::Undo);
+    plain(&mut e, ActionId::Undo);
+    assert!(differences(&before, e.song()).is_empty());
+}
+
 #[test]
 fn select_all_takes_every_bar_and_delete_clears_them_all() {
     let mut e = TabEditor::new(

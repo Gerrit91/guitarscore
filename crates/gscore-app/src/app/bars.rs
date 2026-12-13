@@ -402,8 +402,8 @@ impl GuitarScoreApp {
                     ui.separator();
                     self.score_view_menu(ui);
                     ui.separator();
-                    // The score's zoom and the interface's size, each one row of controls that
-                    // leaves the menu open, so a few steps can be taken in a row.
+                    // The score's zoom: one row of controls that leaves the menu open, so a few
+                    // steps can be taken in a row.
                     // Each with its first key, as the menu entries show one.
                     let hint = |action: ActionId| {
                         let key = super::toolbar::menu_shortcut(&self.keymap, action);
@@ -436,36 +436,39 @@ impl GuitarScoreApp {
                             self.view.zoom_out();
                         }
                     });
-                    // The whole interface: Ctrl+Shift with +, - and 0 (read in
-                    // `interface_zoom_keys`, not from the keymap).
-                    let (larger, smaller, normal) = (
-                        format!(
-                            "Menus, panels and icons larger ({})",
-                            self.chord_label("Cmd+Shift++")
-                        ),
-                        format!(
-                            "Menus, panels and icons smaller ({})",
-                            self.chord_label("Cmd+Shift+-")
-                        ),
-                        format!(
-                            "Normal interface size ({})",
-                            self.chord_label("Cmd+Shift+0")
-                        ),
-                    );
-                    let size = self.view.interface_zoom();
-                    paged_menu::inline_row(ui, "Interface", |ui| {
-                        if paged_menu::inline_button(ui, "+", &larger).clicked() {
-                            self.view.interface_larger();
-                        }
-                        if paged_menu::inline_button(ui, &format!("{:.0} %", size * 100.0), &normal)
-                            .clicked()
-                        {
-                            self.view.set_interface_zoom(1.0);
-                        }
-                        if paged_menu::inline_button(ui, "−", &smaller).clicked() {
-                            self.view.interface_smaller();
-                        }
-                    });
+                    // The whole interface: plain entries that close the menu (the open menu
+                    // would grow or shrink under the pointer, so no buttons that keep it
+                    // open). Ctrl+Shift with +, - and 0 (read in `interface_zoom_keys`, not
+                    // from the keymap).
+                    if ui
+                        .add(
+                            egui::Button::new("Larger interface")
+                                .shortcut_text(self.chord_label("Cmd+Shift++")),
+                        )
+                        .on_hover_text("Menus, panels and icons larger")
+                        .clicked()
+                    {
+                        self.view.interface_larger();
+                    }
+                    if ui
+                        .add(
+                            egui::Button::new("Smaller interface")
+                                .shortcut_text(self.chord_label("Cmd+Shift+-")),
+                        )
+                        .on_hover_text("Menus, panels and icons smaller")
+                        .clicked()
+                    {
+                        self.view.interface_smaller();
+                    }
+                    if ui
+                        .add(
+                            egui::Button::new("Normal interface size")
+                                .shortcut_text(self.chord_label("Cmd+Shift+0")),
+                        )
+                        .clicked()
+                    {
+                        self.view.set_interface_zoom(1.0);
+                    }
                     ui.separator();
                     if self.action_button(ui, ActionId::ToggleFullscreen, true) {
                         self.perform_action(

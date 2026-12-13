@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use gscore_model::{
-    BeatKind, BeatView, Duration, Hand, MeasureView, NoteKind, SlideKind, TimeSignature,
+    BeatKind, BeatView, Duration, Hand, MeasureView, NoteKind, NoteView, SlideKind, TimeSignature,
 };
 
 use super::{ColumnData, Item, UNREADABLE};
@@ -145,10 +145,13 @@ pub(super) fn column_items(
                 marks.add_vibrato(note.vibrato());
                 let width = super::fret_text_width(&base, ctx.options.fret_size, ctx);
                 // A tied note that releases a bend draws the release (see `Fret::draw_above`).
+                // So does one that starts a bend of its own while it rings on.
                 let mut marks = NoteMarks::new();
-                marks.bend = note
-                    .bend()
-                    .filter(|bend| bend.kind == gscore_model::BendKind::Release);
+                marks.bend_from = bend_from(note);
+                marks.bend = note.bend().filter(|bend| {
+                    bend.kind == gscore_model::BendKind::Release
+                        || (bend.kind == gscore_model::BendKind::Up && marks.bend_from == 0)
+                });
                 items.push(Item::Fret(Fret {
                     line,
                     text: base,
@@ -162,6 +165,7 @@ pub(super) fn column_items(
             let mut note_marks = NoteMarks::new();
             note_marks.hammer = note.is_hammer();
             note_marks.bend = note.bend();
+            note_marks.bend_from = bend_from(note);
             note_marks.slides = note.slides().collect();
             note_marks.harmonic = note.harmonic();
             marks.add_vibrato(note.vibrato());
@@ -255,4 +259,11 @@ pub(super) fn as_f64(duration: Duration) -> f64 {
     } else {
         0.0
     }
+}
+
+/// How far `note`'s bend is bent at the note's start, in quarter tones (0 without a bend).
+fn bend_from(note: NoteView<'_>) -> i16 {
+    note.bend_shape()
+        .and_then(|shape| shape.points.first().map(|point| i16::from(point.value)))
+        .unwrap_or(0)
 }
