@@ -59,12 +59,9 @@ pub(super) fn read_note(
     }
     if (flags & 0x20) == 0x20 {
         let fret = read_signed_byte(data, seek)?;
-        let value = if note.kind == NoteType::Tie {
-            song.get_tied_note_value(guitar_string.0, track_index)
-        } else {
-            fret.to_i16_gp("fret value")?
-        };
-        note.value = value.clamp(0, 99);
+        // A tied note's fret is the note it continues: set once the whole track is read
+        // (`resolve_tied_frets`), as GP3/4 store none and GP5's may be anything.
+        note.value = fret.to_i16_gp("fret value")?.clamp(0, 99);
     }
     if (flags & 0x80) == 0x80 {
         note.effect.left_hand_finger = get_fingering(read_signed_byte(data, seek)?);
@@ -129,12 +126,9 @@ pub(super) fn read_note_v5(
     }
     if (flags & 0x20) == 0x20 {
         let fret = read_signed_byte(data, seek)?;
-        let value = if note.kind == NoteType::Tie {
-            song.get_tied_note_value(guitar_string.0, track_index)
-        } else {
-            fret.to_i16_gp("fret value")?
-        };
-        note.value = value.clamp(0, 99);
+        // A tied note's fret is the note it continues: set once the whole track is read
+        // (`resolve_tied_frets`), as GP3/4 store none and GP5's may be anything.
+        note.value = fret.to_i16_gp("fret value")?.clamp(0, 99);
     }
     if (flags & 0x80) == 0x80 {
         note.effect.left_hand_finger = get_fingering(read_signed_byte(data, seek)?);
@@ -220,27 +214,4 @@ pub(super) fn read_note_effects_v4(
         note.effect.trill = Some(song.read_trill(data, seek)?);
     }
     Ok(())
-}
-
-/// The fret of the last note on `string_index` before this one: GP3/4 store tied notes
-/// without a fret. -1 if there is none.
-pub(super) fn get_tied_note_value(song: &Song, string_index: i8, track_index: usize) -> i16 {
-    let Some(track) = song.tracks.get(track_index) else {
-        return -1;
-    };
-    track
-        .measures
-        .iter()
-        .rev()
-        .flat_map(|measure| measure.voices.iter().rev())
-        .find_map(|voice| {
-            voice
-                .beats
-                .iter()
-                .filter(|beat| beat.status != BeatStatus::Empty)
-                .flat_map(|beat| &beat.notes)
-                .find(|note| note.string == string_index)
-                .map(|note| note.value)
-        })
-        .unwrap_or(-1)
 }

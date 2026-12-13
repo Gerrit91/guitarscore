@@ -67,7 +67,6 @@ pub(crate) trait SongNoteOps {
         seek: &mut usize,
         note: &mut Note,
     ) -> GpResult<()>;
-    fn get_tied_note_value(&self, string_index: i8, track_index: usize) -> i16;
     fn write_notes(
         &self,
         data: &mut Vec<u8>,
@@ -142,9 +141,6 @@ impl SongNoteOps for Song {
         note: &mut Note,
     ) -> GpResult<()> {
         read::read_note_effects_v4(self, data, seek, note)
-    }
-    fn get_tied_note_value(&self, string_index: i8, track_index: usize) -> i16 {
-        read::get_tied_note_value(self, string_index, track_index)
     }
     fn write_notes(
         &self,

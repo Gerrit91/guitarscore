@@ -974,7 +974,14 @@ impl NoteView<'_> {
             HarmonicType::Pinch => HarmonicKind::Pinch,
             HarmonicType::Semi => HarmonicKind::Semi,
         };
-        let node = harmonic.fret.and_then(|offset| {
+        // Without a stored harmonic fret Guitar Pro takes the octave, 12 frets above the
+        // fretted note, for the harmonics that are touched or tapped at a node (a pinch
+        // harmonic has no node of its own; a natural one is the fret itself).
+        let offset = harmonic.fret.or(match kind {
+            HarmonicKind::Artificial | HarmonicKind::Tapped | HarmonicKind::Semi => Some(12),
+            HarmonicKind::Natural | HarmonicKind::Pinch => None,
+        });
+        let node = offset.and_then(|offset| {
             i32::from(self.inner.value)
                 .checked_add(i32::from(offset))
                 .and_then(|node| u8::try_from(node).ok())

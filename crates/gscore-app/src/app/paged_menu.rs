@@ -43,6 +43,10 @@ struct Pages {
     slide: Option<Slide>,
     /// The panel's width: the widest page seen since the menu opened.
     width: f32,
+    /// The panel's height: the highest page seen since the menu opened.
+    height: f32,
+    /// The height before the page sliding in was seen, to grow from while it slides.
+    grown_from: f32,
     /// Each page's height last frame, by its depth (0: the first page).
     heights: Vec<f32>,
     /// The pass the menu was last shown in: a menu not shown in the pass before opens on
@@ -189,14 +193,6 @@ pub(super) fn body(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
         pos2(origin.x + pages.width, ui.clip_rect().bottom()),
     )
     .intersect(ui.clip_rect());
-    let shown_before = pages.path.len();
-    let other_before = pages.slide.map(|slide| {
-        if slide.deeper {
-            shown_before.saturating_sub(1)
-        } else {
-            shown_before + 1
-        }
-    });
     RUNS.with(|runs| {
         runs.borrow_mut().push(Run {
             ctx: ctx.clone(),
@@ -234,13 +230,15 @@ pub(super) fn body(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
             *slot = *height;
         }
     }
-    let height_of = |depth: usize| run.pages.heights.get(depth).copied().unwrap_or(0.0);
-    let shown_height = height_of(shown_before);
-    let height = match other_before {
-        Some(other) if run.pages.slide.is_some() => {
-            egui::lerp(height_of(other)..=shown_height, run.t)
-        }
-        _ => shown_height,
+    // As high as the highest page seen since the menu opened, as the width: a shorter page
+    // leaves room below its rows, so the panel keeps one size (a browser's menu does).
+    // Growing for a higher page slides with the page.
+    let tallest = run.pages.heights.iter().copied().fold(0.0, f32::max);
+    run.pages.height = run.pages.height.max(tallest);
+    let height = if run.pages.slide.is_some() && run.pages.height > run.pages.grown_from {
+        egui::lerp(run.pages.grown_from..=run.pages.height, run.t)
+    } else {
+        run.pages.height
     };
     let (rect, _) = ui.allocate_exact_size(vec2(run.pages.width, height), Sense::hover());
 
@@ -249,6 +247,7 @@ pub(super) fn body(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
     }
     match run.nav {
         Some(Nav::Into { depth, id }) => {
+            run.pages.grown_from = run.pages.height;
             run.pages.path.truncate(depth);
             run.pages.path.push(id);
             run.pages.slide = Some(Slide {

@@ -680,6 +680,25 @@ fn harmonics_name_their_node() {
         (harmonic.kind, harmonic.node),
         (HarmonicKind::Natural, None)
     );
+
+    // An artificial harmonic stored without its fret takes the octave, as Guitar Pro does
+    // (it used to print a "?"); a pinch harmonic without one has no node.
+    for (kind, expected) in [
+        (HarmonicType::Artificial, Some(26)),
+        (HarmonicType::Tapped, Some(26)),
+        (HarmonicType::Pinch, None),
+    ] {
+        let song = song_with_note(|note| {
+            note.value = 14;
+            note.effect.harmonic = Some(HarmonicEffect {
+                kind: kind.clone(),
+                fret: None,
+                ..HarmonicEffect::default()
+            });
+        });
+        let harmonic = first_note(&song, |note| note.harmonic()).unwrap();
+        assert_eq!(harmonic.node, expected, "{kind:?}");
+    }
 }
 
 #[test]

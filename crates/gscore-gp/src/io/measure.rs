@@ -88,6 +88,7 @@ impl SongMeasureOps for Song {
         }
         self.current_track = None;
         self.current_measure_number = None;
+        resolve_tied_frets(&mut self.tracks);
         Ok(())
     }
 
@@ -308,6 +309,41 @@ fn notes_on_own_strings(beat: &Beat, track: &Track) -> Option<Beat> {
     })
 }
 
+/// Gives every tied note the fret of the note it continues: the last note before it on its
+/// string, in its voice (another voice's when its own has none yet), in the order the
+/// music plays. GP3/4 store a tied note without a fret and GP5's may be anything; the
+/// lookup used to run while reading, before the bar being read was part of the track,
+/// and took the first note of a bar instead of the last.
+fn resolve_tied_frets(tracks: &mut [Track]) {
+    use std::collections::HashMap;
+    for track in tracks {
+        // The last fret on each string, by voice and over all voices.
+        let mut by_voice: HashMap<(usize, i8), i16> = HashMap::new();
+        let mut any_voice: HashMap<i8, i16> = HashMap::new();
+        for measure in &mut track.measures {
+            for (voice_index, voice) in measure.voices.iter_mut().enumerate() {
+                for beat in voice
+                    .beats
+                    .iter_mut()
+                    .filter(|beat| beat.status != BeatStatus::Empty)
+                {
+                    for note in &mut beat.notes {
+                        if note.kind == NoteType::Tie
+                            && let Some(&fret) = by_voice
+                                .get(&(voice_index, note.string))
+                                .or_else(|| any_voice.get(&note.string))
+                        {
+                            note.value = fret;
+                        }
+                        by_voice.insert((voice_index, note.string), note.value);
+                        any_voice.insert(note.string, note.value);
+                    }
+                }
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod own_string_tests {
     #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
@@ -334,6 +370,55 @@ mod own_string_tests {
             strings: vec![(1, 64), (2, 59), (3, 55), (4, 50), (5, 45), (6, 40)],
             ..Track::default()
         }
+    }
+
+    #[test]
+    fn a_tied_note_continues_the_last_note_on_its_string() {
+        let note = |string: i8, value: i16, kind: NoteType| Note {
+            string,
+            value,
+            kind,
+            ..Note::default()
+        };
+        let beat = |notes: Vec<Note>| Beat {
+            notes,
+            ..Beat::default()
+        };
+        let bar = |beats: Vec<Beat>| Measure {
+            voices: vec![Voice {
+                beats,
+                ..Voice::default()
+            }],
+            ..Measure::default()
+        };
+        // Bar 1 starts with 12 and ends with 15 on the high string; bar 2 holds it, then
+        // plays 12 and 15 and holds the 15 again within the bar.
+        let mut tracks = vec![Track {
+            measures: vec![
+                bar(vec![
+                    beat(vec![note(1, 12, NoteType::Normal)]),
+                    beat(vec![note(1, 15, NoteType::Normal)]),
+                ]),
+                bar(vec![
+                    beat(vec![note(1, 0, NoteType::Tie)]),
+                    beat(vec![note(1, 12, NoteType::Normal)]),
+                    beat(vec![note(1, 15, NoteType::Normal)]),
+                    beat(vec![note(1, 3, NoteType::Tie)]),
+                ]),
+            ],
+            ..track(false)
+        }];
+        resolve_tied_frets(&mut tracks);
+        let frets: Vec<i16> = tracks[0].measures[1].voices[0]
+            .beats
+            .iter()
+            .map(|beat| beat.notes[0].value)
+            .collect();
+        assert_eq!(
+            frets,
+            [15, 12, 15, 15],
+            "each tie holds the note just before it"
+        );
     }
 
     #[test]
