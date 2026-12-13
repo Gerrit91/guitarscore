@@ -814,7 +814,8 @@ impl GuitarScoreApp {
         // A beat heard on a click is a convenience: skipping it needs no message.
     }
 
-    /// Sounds a note that was just entered, if the setting is on.
+    /// Sounds a note that was just entered, with the other notes of its beat, if the
+    /// setting is on.
     pub(super) fn audition(
         &mut self,
         at: BeatPosition,

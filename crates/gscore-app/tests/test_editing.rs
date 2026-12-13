@@ -968,15 +968,29 @@ fn an_entered_fret_is_heard_and_undo_is_not() {
     assert!(expected.is_some());
     assert_eq!(harness.state().playback().auditioning(), expected);
     // On the modelled strings it is played as the song plays it (its string, its tone's
-    // strike and the chain the track has now), the entered note alone.
+    // strike and the chain the track has now), with the beat's other note: the 5 typed
+    // first on the string above sounds with it, and the rest of the chord it now is.
     let excerpt = harness.state().playback().preview_sequence().cloned();
     let excerpt = excerpt.expect("the note plays through the strings");
     assert!(matches!(
         excerpt.performance.tracks[0].engine,
         gscore_play::TrackEngine::Modelled(_)
     ));
-    assert_eq!(excerpt.performance.notes.len(), 1);
-    assert_eq!(Some(excerpt.performance.notes[0].key), expected);
+    let mut keys: Vec<u8> = excerpt
+        .performance
+        .notes
+        .iter()
+        .map(|note| note.key)
+        .collect();
+    keys.sort_unstable();
+    // Every note of the beat: the two typed and whatever it held already.
+    let mut chord: Vec<u8> = (1..=6)
+        .filter_map(|string| pitch_at_cursor(harness.state(), string))
+        .collect();
+    chord.sort_unstable();
+    let above = pitch_at_cursor(harness.state(), string.saturating_sub(1));
+    assert!(above.is_some_and(|key| chord.contains(&key)) && chord.len() >= 2);
+    assert_eq!(keys, chord);
     let ended = step_until(&mut harness, Duration::from_secs(2), |app| {
         app.playback().auditioning().is_none()
     });
