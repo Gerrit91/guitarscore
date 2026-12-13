@@ -2943,6 +2943,39 @@ fn drag_page(
     harness.run();
 }
 
+/// A drag selects from the beat pressed: egui calls it a drag only once the pointer has
+/// moved, and the beat under the pointer then (the next one, pressed near a beat's right
+/// edge) must not be where the selection starts.
+#[test]
+fn a_drag_selects_from_the_beat_pressed() {
+    let mut harness = app_with(&testdata("basic/note_lengths.gp"));
+    let spot = |harness: &Harness<'static, GuitarScoreApp>| {
+        let cursor = harness.state().document().unwrap().editor().cursor();
+        (cursor.measure, cursor.beat)
+    };
+    let page = harness.get_by_label("Score page").rect();
+    let at = |dx: f32| egui::pos2(page.left() + dx, page.top() + 300.0);
+    click_page(&mut harness, at(250.0), Modifiers::NONE);
+    let pressed = spot(&harness);
+    click_page(&mut harness, at(450.0), Modifiers::NONE);
+    let released = spot(&harness);
+    assert!(released > pressed);
+    // Clicked once, then pressed again and dragged right.
+    click_page(&mut harness, at(250.0), Modifiers::NONE);
+    drag_page(&mut harness, at(250.0), at(450.0), Modifiers::NONE);
+    let Some(gscore_edit::Selection::Beats { anchor, focus, .. }) =
+        harness.state().document().unwrap().editor().selection()
+    else {
+        panic!("a drag makes a beat selection");
+    };
+    assert_eq!(
+        (anchor.measure, anchor.beat),
+        pressed,
+        "the beat pressed is in it"
+    );
+    assert_eq!((focus.measure, focus.beat), released);
+}
+
 /// B3: a shift-press that moves a few points — enough that egui (and the GTK window) call it
 /// a drag — must grow the selection from the cursor, not start a free drag selection at the
 /// beat pressed (which dropped everything selected before).
