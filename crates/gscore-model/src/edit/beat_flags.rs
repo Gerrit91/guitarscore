@@ -139,6 +139,15 @@ impl Song {
         }
         let mut found = false;
         let mut all_tied = true;
+        // A string of the last chord the beat does not hold yet: tying makes it a tie.
+        if let Some((_, chord)) = last_notes_before(self, at, None)
+            && chord
+                .iter()
+                .any(|(string, _)| !beat.notes().any(|note| note.string().ok() == Some(*string)))
+        {
+            found = true;
+            all_tied = false;
+        }
         for note in beat.notes() {
             if note.kind() == NoteKind::Tie {
                 found = true;
@@ -156,23 +165,26 @@ impl Song {
         found.then_some(all_tied)
     }
 
-    /// Ties the beat's notes to the last note on each of their strings (across rests and
-    /// barlines), or removes those ties. An empty beat gets the notes of the last chord,
-    /// each reaching back to its own string's last note.
+    /// Holds the last chord through the beat: every string of that chord gets a tie note
+    /// (a note the beat has on it becomes the tie), and the beat's notes on other strings
+    /// are tied to their own strings' last notes, all across rests and barlines. Untying
+    /// removes those ties.
     pub fn set_beat_tie(&mut self, at: BeatPosition, tie: bool) -> Result<Change, ModelError> {
         if !tie {
             return self.remove_beat_tie(at);
         }
-        // The notes the beat is to tie: its own, or for an empty beat the last chord's
-        // strings (each may reach further back than that chord).
-        let strings: Vec<StringNumber> = match self.beat(at) {
-            Some(beat) if beat.notes().next().is_some() => {
-                beat.notes().filter_map(|note| note.string().ok()).collect()
+        // The notes the beat is to tie: every string of the last chord (each may reach
+        // further back than that chord), and the beat's own notes on other strings.
+        let mut strings: Vec<StringNumber> = last_notes_before(self, at, None)
+            .map(|(_, notes)| notes.iter().map(|(string, _)| *string).collect())
+            .unwrap_or_default();
+        if let Some(beat) = self.beat(at) {
+            for string in beat.notes().filter_map(|note| note.string().ok()) {
+                if !strings.contains(&string) {
+                    strings.push(string);
+                }
             }
-            _ => last_notes_before(self, at, None)
-                .map(|(_, notes)| notes.iter().map(|(string, _)| *string).collect())
-                .unwrap_or_default(),
-        };
+        }
         let chain = new_tie_chain();
         let mut changes = Vec::new();
         let mut any = false;

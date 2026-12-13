@@ -211,6 +211,29 @@ pub(crate) fn collect(
         if let Some(track) = tracks.get_mut(number) {
             let plan = track_sound_plan(song, track_index, measures);
             track.lanes = lanes_of(&plan, track, &mut used_lanes);
+            // Every further sound has its lane too, though the played bars do not switch
+            // to it: its engine is ready, and a tone chosen for it is heard on it.
+            let master = song.master_mix();
+            for index in 1..song.sound_count(track_index) {
+                if track.lanes.iter().any(|lane| lane.sound_index == index) {
+                    continue;
+                }
+                let (Some(sound), Some(free)) = (
+                    song.track_sound_at(track_index, index),
+                    used_lanes.iter().position(|taken| !taken),
+                ) else {
+                    continue;
+                };
+                if let Some(slot) = used_lanes.get_mut(free) {
+                    *slot = true;
+                }
+                track.lanes.push(PerformanceLane {
+                    id: free,
+                    sound_index: index,
+                    engine: TrackEngine::SoundFont,
+                    sound: master.apply(sound),
+                });
+            }
             if let Some(sound) = plan.1 {
                 track.sound = sound;
             }

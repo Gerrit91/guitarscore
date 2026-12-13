@@ -108,6 +108,39 @@ fn a_whole_beat_ties_every_note_of_a_chord() {
 }
 
 #[test]
+fn a_beat_with_one_note_holds_the_whole_chord_before_it() {
+    // A chord, then a beat with one of its notes: tying the beat holds the whole chord.
+    let mut song = from_gp(test_song(vec![track(
+        "Guitar",
+        GUITAR_6,
+        vec![measure(
+            (4, 4),
+            vec![vec![beat(4, &[(1, 3), (2, 5), (3, 2)]), beat(4, &[(2, 5)])]],
+        )],
+    )]))
+    .unwrap();
+    let before = song.clone();
+    assert_eq!(song.beat_tie_state(at(1)), Some(false));
+    let change = song.set_beat_tie(at(1), true).unwrap();
+    assert_eq!(song.beat_tie_state(at(1)), Some(true));
+    let held: Vec<(u8, u8)> = song
+        .beat(at(1))
+        .unwrap()
+        .notes()
+        .inspect(|note| assert_eq!(note.kind(), crate::NoteKind::Tie))
+        .map(|note| (note.string().unwrap().get(), note.fret().unwrap().get()))
+        .collect();
+    assert_eq!(held.len(), 3, "{held:?}");
+    assert!(held.contains(&(1, 3)) && held.contains(&(2, 5)) && held.contains(&(3, 2)));
+    song.revert(&change).unwrap();
+    assert_unchanged(&before, &song);
+    // Untying takes back the notes the tie added and leaves the beat's own note.
+    let _ = song.set_beat_tie(at(1), true).unwrap();
+    let _ = song.set_beat_tie(at(1), false).unwrap();
+    assert_eq!(song.beat(at(1)).unwrap().notes().len(), 1);
+}
+
+#[test]
 fn a_beat_text_is_set_changed_and_removed() {
     let mut song = from_gp(test_song(vec![track(
         "Guitar",

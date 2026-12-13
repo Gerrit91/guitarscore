@@ -188,7 +188,11 @@ impl GuitarScoreApp {
         // before it starts, not on the next frame.
         self.sync_track_tones();
         if player.strings {
-            match self.playback.play_string_demo(track, tone.kind) {
+            let sound = self
+                .tabs
+                .get(self.active)
+                .map_or(0, |tab| tab.selected_sound(track));
+            match self.playback.play_string_demo(track, sound, tone.kind) {
                 Ok(Heard::Skipped(why)) if why == "the song is playing" => {}
                 Ok(Heard::Skipped(why)) => self.notice = Some(format!("Not played: {why}")),
                 Ok(_) => {}

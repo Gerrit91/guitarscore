@@ -190,22 +190,23 @@ impl GuitarScoreApp {
             })
             .collect();
         let measures = song.measure_count();
-        // Where the add row puts a change: at the cursor, else in the bar after the last.
+        // Where the add row puts a change: in the bar after the last change, or for the
+        // first change at the cursor (the first bar when the cursor is elsewhere).
         let new_switch = {
             let taken = |measure: usize, place: u16| {
                 switches
                     .iter()
                     .any(|switch| switch.measure == measure && switch.place == place)
             };
-            let mut target = self
-                .cursor_switch(track)
-                .filter(|&(measure, place)| !taken(measure, place))
-                .unwrap_or_else(|| {
-                    let after = switches
-                        .last()
-                        .map_or(0, |switch| switch.measure.saturating_add(1));
-                    (after.min(measures.saturating_sub(1)), 0)
-                });
+            let mut target = match switches.last() {
+                Some(last) => (
+                    last.measure
+                        .saturating_add(1)
+                        .min(measures.saturating_sub(1)),
+                    0,
+                ),
+                None => self.cursor_switch(track).unwrap_or((0, 0)),
+            };
             while taken(target.0, target.1) && target.0.saturating_add(1) < measures {
                 target = (target.0.saturating_add(1), 0);
             }
@@ -530,7 +531,7 @@ fn moved_to(edit: &Editing, switch: Switch, measures: usize) -> Option<(usize, u
     }
 }
 
-/// The last row: adds a change (at the cursor, else after the last change). A track with
+/// The last row: adds a change in the bar after the last one (the first at the cursor). A track with
 /// one sound has nothing to switch to: the row says how to add one. Returns whether it was
 /// clicked.
 fn add_row(ui: &mut egui::Ui, names: &[String], enabled: bool, tokens: &style::Tokens) -> bool {
@@ -566,7 +567,7 @@ fn add_row(ui: &mut egui::Ui, names: &[String], enabled: bool, tokens: &style::T
         color,
     );
     response
-        .on_hover_text("Add a change at the cursor, or after the last one")
+        .on_hover_text("Add a change in the bar after the last one (the first at the cursor)")
         .clicked()
 }
 
