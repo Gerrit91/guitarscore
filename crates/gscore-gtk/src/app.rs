@@ -329,7 +329,7 @@ fn build(
     area.connect_resize(|area, _width, _height| area.queue_render());
     area.connect_notify_local(Some("scale-factor"), |area, _property| area.queue_render());
 
-    input::install_keys(&area, &input, &im, &im_commit, display_is_x11(&window));
+    input::install_keys(&area, &input, &im, &im_commit);
     input::install_pointer(&area, &input);
     input::install_drops(&area, &input);
     input::install_focus(&window, &input);
@@ -786,13 +786,6 @@ fn pointer_device(window: &gtk4::ApplicationWindow) -> Option<gdk::Device> {
     let display = WidgetExt::display(window);
     let seat = DisplayExt::default_seat(&display)?;
     SeatExt::pointer(&seat)
-}
-
-/// Whether GTK runs on X11 (or XWayland), where keycodes are X11 keycodes and the window
-/// has an id plugin editors can be kept above.
-fn display_is_x11(window: &gtk4::ApplicationWindow) -> bool {
-    use glib::prelude::ObjectExt;
-    WidgetExt::display(window).type_().name() == "GdkX11Display"
 }
 
 fn toplevel(window: &gtk4::ApplicationWindow) -> Option<gdk::Toplevel> {

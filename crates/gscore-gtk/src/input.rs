@@ -27,7 +27,6 @@ pub(crate) fn install_keys(
     input: &Rc<RefCell<Input>>,
     im: &gtk4::IMMulticontext,
     im_commit: &Rc<RefCell<Option<String>>>,
-    x11: bool,
 ) {
     // Capture phase: the IM sees the key first and may emit `commit`/`preedit`, but it
     // cannot stop the key controller below from reporting the key.
@@ -58,7 +57,7 @@ pub(crate) fn install_keys(
         let im_commit = Rc::clone(im_commit);
         move |_controller, key, keycode, state| {
             let modifiers = gdk_modifiers(state);
-            let physical = physical_key(x11, keycode);
+            let physical = physical_key(keycode);
             // A non-Latin logical key falls back to its physical position, as egui asks
             // (the keyboard-first shortcuts keep working on every layout).
             let logical = logical_key(key.into_glib()).or(physical);
@@ -703,13 +702,11 @@ fn f_key(index: u32) -> Option<egui::Key> {
 
 /// The egui key at a US QWERTY position, from a GDK hardware keycode.
 ///
-/// GDK's keycode is an X11 keycode on X11 (evdev + 8) and an evdev code on Wayland.
-pub(crate) fn physical_key(x11: bool, keycode: u32) -> Option<egui::Key> {
-    let evdev = if x11 {
-        keycode.saturating_sub(8)
-    } else {
-        keycode
-    };
+/// GDK's keycode is an XKB keycode (the evdev code + 8) on X11 and on Wayland alike: GDK
+/// adds the 8 on Wayland too. (Reading Wayland's as bare evdev codes put every position 8
+/// codes off, so Ctrl+Shift with + and - found no key on a layout whose Shift types `*`.)
+pub(crate) fn physical_key(keycode: u32) -> Option<egui::Key> {
+    let evdev = keycode.checked_sub(8)?;
     use egui::Key;
     let key = match evdev {
         1 => Key::Escape,
@@ -868,14 +865,18 @@ mod tests {
 
     #[test]
     fn physical_keys_follow_qwerty_on_x11_and_wayland() {
-        assert_eq!(physical_key(false, 30), Some(egui::Key::A));
-        assert_eq!(physical_key(true, 38), Some(egui::Key::A));
-        assert_eq!(physical_key(false, 16), Some(egui::Key::Q));
-        assert_eq!(physical_key(true, 24), Some(egui::Key::Q));
-        assert_eq!(physical_key(false, 59), Some(egui::Key::F1));
-        assert_eq!(physical_key(false, 105), Some(egui::Key::ArrowLeft));
-        assert_eq!(physical_key(false, 79), Some(egui::Key::Num1));
-        assert_eq!(physical_key(false, 999), None);
+        // XKB keycodes (evdev + 8) on both.
+        assert_eq!(physical_key(38), Some(egui::Key::A));
+        assert_eq!(physical_key(24), Some(egui::Key::Q));
+        assert_eq!(physical_key(67), Some(egui::Key::F1));
+        assert_eq!(physical_key(113), Some(egui::Key::ArrowLeft));
+        assert_eq!(physical_key(87), Some(egui::Key::Num1));
+        // A German layout's + and - keys (the US `]` and `/`), and the 0.
+        assert_eq!(physical_key(35), Some(egui::Key::CloseBracket));
+        assert_eq!(physical_key(61), Some(egui::Key::Slash));
+        assert_eq!(physical_key(19), Some(egui::Key::Num0));
+        assert_eq!(physical_key(3), None);
+        assert_eq!(physical_key(999), None);
     }
 
     #[test]
