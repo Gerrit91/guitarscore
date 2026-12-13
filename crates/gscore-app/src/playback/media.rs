@@ -132,8 +132,13 @@ impl Playback {
         self.send_recording_mix();
     }
 
-    /// Whether the tracks are silent: only while the recording or the video is heard.
+    /// Whether the tracks are silent: only while the recording or the video is heard, and
+    /// never for a beat excerpt (an entered note, a palette click): that is the score's
+    /// own sound, heard on its own.
     fn tracks_silent(&self) -> bool {
+        if self.preview.is_some() {
+            return false;
+        }
         // A recording that is heard but not loaded leaves the song playing.
         if self.media.heard.recording && self.media.clip.is_none() {
             return false;
@@ -141,9 +146,10 @@ impl Playback {
         !self.media.heard.song
     }
 
-    /// The recording's level: its own level while it is heard, else silence.
+    /// The recording's level: its own level while it is heard, else silence. A beat
+    /// excerpt plays without it (it would start the recording from its first second).
     fn recording_gain(&self) -> f32 {
-        if self.media.heard.recording {
+        if self.media.heard.recording && self.preview.is_none() {
             self.media.gain
         } else {
             0.0
@@ -179,7 +185,7 @@ impl Playback {
 
     /// Gives the synthesizer how the recording is heard: its level, its lead, and whether
     /// the tracks are silent meanwhile.
-    fn send_recording_mix(&self) {
+    pub(super) fn send_recording_mix(&self) {
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(super::Active::Synth(player)) = &self.player {
             let _ = player.set_recording_gain(self.recording_gain());
@@ -265,6 +271,29 @@ mod tests {
             !playback.tracks_silent(),
             "a recording with nothing loaded leaves the song playing"
         );
+    }
+
+    #[test]
+    fn a_beat_excerpt_plays_without_the_recording() {
+        let mut playback = Playback::default();
+        playback.set_heard(Heard::video());
+        playback.set_media_gain(0.8);
+        playback.set_heard(Heard::recording());
+        assert!(playback.recording_gain() > 0.0);
+        playback.set_heard(Heard::video());
+        assert!(playback.tracks_silent());
+        // An entered note or a palette click: the score's sound alone, no recording.
+        playback.preview = Some(0);
+        assert!(!playback.tracks_silent(), "the entered note is heard");
+        playback.set_heard(Heard::recording());
+        assert_eq!(
+            playback.recording_gain(),
+            0.0,
+            "the recording does not start"
+        );
+        // Once the excerpt is done, the recording is heard again.
+        playback.preview = None;
+        assert!(playback.recording_gain() > 0.0);
     }
 
     use gscore_model::{BeatIndex, MeasureIndex};
