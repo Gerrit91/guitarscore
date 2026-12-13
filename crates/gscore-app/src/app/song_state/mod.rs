@@ -473,6 +473,23 @@ impl TrackSound {
         Some(self.sounds.get(index.saturating_sub(1))?.to_track_sound())
     }
 
+    /// The state with its sounds in `order` (their old indices; one missing is dropped):
+    /// what a sound moved or deleted leaves. The track's own settings that belong to no
+    /// sound (its transposition) stay.
+    pub(crate) fn reordered(&self, order: &[usize]) -> TrackSound {
+        let sounds: Vec<TrackSound> = order
+            .iter()
+            .filter_map(|&index| self.sound(index))
+            .collect();
+        let mut out = self.clone();
+        out.sounds.clear();
+        for (index, sound) in sounds.iter().enumerate() {
+            out.set_sound(index, sound);
+        }
+        out.transpose = self.transpose;
+        out
+    }
+
     /// Replaces the settings of one of the track's sounds (see [`Self::sound`]).
     pub(crate) fn set_sound(&mut self, index: usize, sound: &TrackSound) {
         if index == 0 {

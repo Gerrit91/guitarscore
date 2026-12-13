@@ -2915,8 +2915,6 @@ fn the_sound_automation_window_opens_with_the_a_key() {
     let mut harness = app_with("basic/note_lengths.gp");
     harness.key_press(egui::Key::A);
     harness.run();
-    // The title bar and the window's own controls are drawn and labelled.
-    harness.get_by_label("Sound automation");
-    harness.get_by_label("Sound to switch to");
-    harness.get_by_label("Add switch");
+    // The window's table is drawn with its row that adds a change.
+    harness.get_by_label("Add a sound change");
 }

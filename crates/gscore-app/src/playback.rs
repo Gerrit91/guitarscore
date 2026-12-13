@@ -347,6 +347,9 @@ pub struct Playback {
     track_engines: Vec<(usize, gscore_play::TrackEngine)>,
     /// Each sound's engine choice: (track, sound index, engine).
     lane_engines: Vec<(usize, usize, gscore_play::TrackEngine)>,
+    /// Tracks pinned to one of their sounds (track, sound index): they play only that
+    /// sound, ignoring the song's switches (the Sound section's speaker).
+    pinned_sounds: Vec<(usize, usize)>,
     /// The linked media's sync points, its map once built and why it could not be (M27;
     /// see `playback/media.rs`).
     media: media::MediaLink,
@@ -484,6 +487,7 @@ impl Default for Playback {
             modelled_guitars: true,
             track_engines: Vec::new(),
             lane_engines: Vec::new(),
+            pinned_sounds: Vec::new(),
             media: media::MediaLink::default(),
             midi_routes: Vec::new(),
             primary_sequence: None,
@@ -1684,6 +1688,19 @@ impl Playback {
     /// MIDI-out tracks are split off: the main output gets the others, each MIDI port its
     /// own tracks.
     fn build_sequence(&mut self, song: &Song) -> Result<Arc<Sequence>, String> {
+        // A pinned track plays only its pinned sound.
+        let pinned;
+        let song = if self.pinned_sounds.is_empty() {
+            song
+        } else {
+            let pins: Vec<(TrackIndex, usize)> = self
+                .pinned_sounds
+                .iter()
+                .map(|&(track, sound)| (TrackIndex::new(track), sound))
+                .collect();
+            pinned = song.with_sounds_pinned(&pins);
+            &pinned
+        };
         let silent = Self::score_silent(song);
         self.score_silent = silent;
         let tracks = silent.then(Vec::new);
@@ -1788,6 +1805,20 @@ impl Playback {
         if self.player.is_some() {
             self.connect_midi_outs();
         }
+        self.rebuild_sequence(song)
+    }
+
+    /// Pins tracks to one of their sounds, `(track, sound index)`: each plays only that
+    /// sound, ignoring the song's switches. A change is heard at once.
+    pub(crate) fn set_pinned_sounds(
+        &mut self,
+        song: &Song,
+        pins: Vec<(usize, usize)>,
+    ) -> Result<(), String> {
+        if self.pinned_sounds == pins {
+            return Ok(());
+        }
+        self.pinned_sounds = pins;
         self.rebuild_sequence(song)
     }
 

@@ -200,6 +200,8 @@ enum ChangeKind {
         at: TrackIndex,
         previous_entries: Vec<crate::sound::SoundEntry>,
         previous_switches: Vec<(MeasureIndex, Vec<gscore_gp::SoundSwitch>)>,
+        /// The track's GP7 program before (sound 0's).
+        previous_program: Option<i32>,
     },
     /// One bar's sound switches changed; `previous` is the bar's switches before.
     SoundSwitchChanged {
@@ -293,6 +295,8 @@ enum ChangeKind {
     },
     /// A beat's text changed; `previous` is the text before.
     BeatText { at: BeatPosition, previous: String },
+    /// A beat became a grace beat or an ordinary one; `previous` is what it was.
+    GraceBeat { at: BeatPosition, previous: bool },
     /// A bar's width scale changed (Guitar Pro's design mode); `previous` is the scale the
     /// file had, `None` for the natural width.
     MeasureScale {
@@ -473,6 +477,7 @@ impl Change {
             }
             ChangeKind::NoteCleared { .. } => size_of::<GpNote>(),
             ChangeKind::DurationSet { .. }
+            | ChangeKind::GraceBeat { .. }
             | ChangeKind::BeatInserted { .. }
             | ChangeKind::MeasureInserted { .. }
             | ChangeKind::MeasuresMoved { .. }
@@ -897,12 +902,18 @@ impl Song {
                 at,
                 previous_entries,
                 previous_switches,
+                previous_program,
             } => self.edit_tracks(|inner| {
                 let track = track_mut(inner, *at)?;
                 track.sound_entries = previous_entries
                     .iter()
                     .map(sound_automation::to_gp_entry)
                     .collect();
+                track.midi_program_gpif = *previous_program;
+                // Every bar as it was, also one the edit gave its first switch.
+                for measure in &mut track.measures {
+                    measure.sound_switches.clear();
+                }
                 for (measure, switches) in previous_switches {
                     if let Some(measure) = track.measures.get_mut(measure.get()) {
                         measure.sound_switches.clone_from(switches);
@@ -1118,6 +1129,10 @@ impl Song {
             }),
             ChangeKind::BeatText { at, previous } => self.edit_measure_at(*at, |measure| {
                 beat_in(measure, *at)?.text = previous.clone();
+                Ok(())
+            }),
+            ChangeKind::GraceBeat { at, previous } => self.edit_measure_at(*at, |measure| {
+                beat_in(measure, *at)?.grace = *previous;
                 Ok(())
             }),
             ChangeKind::MeasureScale {

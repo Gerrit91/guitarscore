@@ -37,6 +37,8 @@ pub(crate) struct BeatClip {
     pub(super) dynamic: Option<Dynamic>,
     /// The text written above the beat.
     pub(super) text: String,
+    /// A grace beat: its notes ornament the next beat and take no time.
+    pub(super) grace: bool,
 }
 
 /// The beats copied from one measure, with the bar's time signature and tempo, so a
@@ -861,7 +863,7 @@ impl TabEditor {
 /// The copyable content of one beat; `None` for a placeholder beat (no length, dropped
 /// when saving), which a paste must not turn into a rest.
 fn beat_clip(beat: &BeatView<'_>) -> Result<Option<BeatClip>, EditError> {
-    if beat.kind() == BeatKind::Empty || beat.is_grace() {
+    if beat.kind() == BeatKind::Empty {
         return Ok(None);
     }
     let duration = beat.note_value().map_err(EditError::Model)?;
@@ -882,6 +884,7 @@ fn beat_clip(beat: &BeatView<'_>) -> Result<Option<BeatClip>, EditError> {
         effects: beat_effects(beat),
         dynamic: beat.dynamic(),
         text: beat.text().to_owned(),
+        grace: beat.is_grace(),
     }))
 }
 
@@ -917,9 +920,15 @@ fn note_effects(note: &NoteView<'_>) -> Vec<NoteEffect> {
         NoteEffect::Bend(note.bend_shape()),
         NoteEffect::Grace(note.grace()),
     ];
+    // The slides it lacks first, then its own in their order, so a paste keeps the order.
     let present: Vec<SlideKind> = note.slides().collect();
     for kind in SLIDES {
-        effects.push(NoteEffect::Slide(kind, present.contains(&kind)));
+        if !present.contains(&kind) {
+            effects.push(NoteEffect::Slide(kind, false));
+        }
+    }
+    for kind in present {
+        effects.push(NoteEffect::Slide(kind, true));
     }
     effects
 }

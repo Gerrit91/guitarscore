@@ -246,6 +246,33 @@ impl Song {
             .unwrap_or(0)
     }
 
+    /// A copy of the song in which each `(track, sound)` of `pins` plays only that sound:
+    /// its switches are dropped and one at the start of the first bar names the sound. A
+    /// pin naming no track or sound is left out. Playback uses it when the user pins a
+    /// track to one of its sounds; the song itself is untouched.
+    pub fn with_sounds_pinned(&self, pins: &[(TrackIndex, usize)]) -> Song {
+        let mut song = self.clone();
+        for &(track, sound) in pins {
+            if sound >= self.sound_count(track) {
+                continue;
+            }
+            let Some(inner) = song.inner_mut().tracks.get_mut(track.get()) else {
+                continue;
+            };
+            for measure in &mut inner.measures {
+                measure.sound_switches.clear();
+            }
+            if let Some(first) = inner.measures.first_mut() {
+                first.sound_switches.push(gscore_gp::SoundSwitch {
+                    position: 0.0,
+                    sound,
+                    value: None,
+                });
+            }
+        }
+        song
+    }
+
     /// The switches in `measure` of `track`, in bar order.
     pub fn sound_switches(&self, track: TrackIndex, measure: MeasureIndex) -> Vec<SoundSwitch> {
         self.inner()

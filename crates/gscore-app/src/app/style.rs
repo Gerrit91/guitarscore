@@ -434,6 +434,58 @@ pub(crate) fn section<R>(
     result
 }
 
+/// A [`section`] with small buttons at the right end of its title row (`actions`, drawn
+/// right to left), so they take no row of their own.
+pub(crate) fn section_with_actions<R>(
+    ui: &mut egui::Ui,
+    id: &str,
+    title: &str,
+    actions: impl FnOnce(&mut egui::Ui),
+    add_contents: impl FnOnce(&mut egui::Ui) -> R,
+) -> Option<R> {
+    let tokens = tokens(ui);
+    let heading = RichText::new(title.to_uppercase())
+        .font(FontId::new(11.0, FontFamily::Name(BOLD.into())))
+        .color(tokens.text_weak);
+    let result = Frame::new()
+        .inner_margin(Margin {
+            left: 12,
+            right: 12,
+            top: 4,
+            bottom: 8,
+        })
+        .show(ui, |ui| {
+            let shown = egui::CollapsingHeader::new(heading)
+                .id_salt(id)
+                .default_open(true)
+                .show_unindented(ui, |ui| {
+                    ui.add_space(2.0);
+                    add_contents(ui)
+                });
+            // Drawn after the header, so the buttons take the clicks over it.
+            let header = shown.header_response.rect;
+            let row = egui::Rect::from_min_max(
+                egui::pos2(header.center().x, header.center().y - 11.0),
+                egui::pos2(ui.max_rect().right(), header.center().y + 11.0),
+            );
+            ui.scope_builder(
+                egui::UiBuilder::new()
+                    .max_rect(row)
+                    .layout(egui::Layout::right_to_left(egui::Align::Center)),
+                actions,
+            );
+            shown.body_returned
+        })
+        .inner;
+    let rect = ui.max_rect();
+    ui.painter().hline(
+        rect.x_range(),
+        ui.cursor().top(),
+        Stroke::new(1.0, tokens.line),
+    );
+    result
+}
+
 /// A rounded group of toolbar controls on a slightly raised surface.
 pub(crate) fn toolbar_group<R>(
     ui: &mut egui::Ui,

@@ -115,6 +115,13 @@ fn write_beat(
             text: clip.text.clone(),
         });
     }
+    // A grace beat stays one; an overwritten grace beat becomes an ordinary one.
+    if clip.grace || !inserted {
+        commands.push(Command::SetGraceBeat {
+            at,
+            grace: clip.grace,
+        });
+    }
     // An overwritten beat keeps its own effects unless every one is set.
     for effect in clip
         .effects

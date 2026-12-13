@@ -174,8 +174,80 @@ fn deleting_a_sound_removes_its_switches_and_moves_the_later_ones_down() {
     );
 }
 
+/// The sound each bar starts with and the program it plays, bar by bar.
+fn played(song: &crate::Song) -> Vec<(String, u8)> {
+    let at = TrackIndex::new(0);
+    let entries = song.sound_entries(at);
+    (0..song.measure_count())
+        .map(|bar| {
+            let sound = song.sound_at(at, MeasureIndex::new(bar), 0.5);
+            (
+                entries[sound].name.clone(),
+                song.track_sound_at(at, sound).unwrap().program,
+            )
+        })
+        .collect()
+}
+
+/// The test song with "Clean" added and switched to in bar 2.
+fn two_sounds() -> crate::Song {
+    let mut song = song();
+    let _ = song
+        .add_track_sound(TrackIndex::new(0), clean())
+        .expect("added");
+    let _ = song
+        .set_sound_switch(
+            TrackIndex::new(0),
+            MeasureIndex::new(1),
+            SoundSwitch::new(0.0, 1, None),
+        )
+        .expect("set");
+    song
+}
+
+#[test]
+fn moving_a_sound_first_keeps_what_every_bar_plays() {
+    let mut song = two_sounds();
+    let before = song.clone();
+    let heard = played(&song);
+    let change = song
+        .move_track_sound(TrackIndex::new(0), 1, 0)
+        .expect("moved");
+    let entries = song.sound_entries(TrackIndex::new(0));
+    assert_eq!(entries[0].name, "Clean");
+    // The track's own program is the new first sound's.
+    assert_eq!(song.track_sound(TrackIndex::new(0)).unwrap().program, 27);
+    assert_eq!(played(&song), heard);
+
+    song.revert(&change).expect("undone");
+    assert!(crate::differences(&before, &song).is_empty());
+    assert_eq!(played(&song), heard);
+}
+
+#[test]
+fn deleting_the_first_sound_makes_the_next_one_the_tracks_own() {
+    let mut song = two_sounds();
+    let before = song.clone();
+    let change = song
+        .delete_track_sound(TrackIndex::new(0), 0)
+        .expect("deleted");
+    assert_eq!(song.sound_count(TrackIndex::new(0)), 1);
+    assert_eq!(song.sound_entries(TrackIndex::new(0))[0].name, "Clean");
+    assert_eq!(song.track_sound(TrackIndex::new(0)).unwrap().program, 27);
+    // Its switch went with nothing left to switch from.
+    assert!((0..song.measure_count()).all(|bar| {
+        song.sound_switches(TrackIndex::new(0), MeasureIndex::new(bar))
+            .iter()
+            .all(|switch| switch.sound == 0)
+    }));
+
+    song.revert(&change).expect("undone");
+    assert!(crate::differences(&before, &song).is_empty());
+}
+
 #[test]
 fn a_track_keeps_its_own_sound() {
+    // Its only sound.
     let mut song = song();
     assert!(song.delete_track_sound(TrackIndex::new(0), 0).is_err());
     assert!(
@@ -185,5 +257,42 @@ fn a_track_keeps_its_own_sound() {
             SoundSwitch::new(0.0, 3, None),
         )
         .is_err()
+    );
+}
+
+#[test]
+fn a_pinned_track_plays_only_its_pinned_sound() {
+    let mut song = song();
+    let _ = song
+        .add_track_sound(TrackIndex::new(0), clean())
+        .expect("added");
+    let _ = song
+        .set_sound_switch(
+            TrackIndex::new(0),
+            MeasureIndex::new(1),
+            SoundSwitch::new(0.0, 1, None),
+        )
+        .expect("switched");
+    // Pinned to its own sound, the switch is ignored.
+    let own = song.with_sounds_pinned(&[(TrackIndex::new(0), 0)]);
+    assert_eq!(
+        own.sound_at(TrackIndex::new(0), MeasureIndex::new(2), 0.0),
+        0
+    );
+    // Pinned to the second, it plays from the start.
+    let second = song.with_sounds_pinned(&[(TrackIndex::new(0), 1)]);
+    assert_eq!(
+        second.sound_at(TrackIndex::new(0), MeasureIndex::new(0), 0.0),
+        1
+    );
+    // The song itself keeps its switch; a pin to no such sound changes nothing.
+    assert_eq!(
+        song.sound_at(TrackIndex::new(0), MeasureIndex::new(2), 0.0),
+        1
+    );
+    let none = song.with_sounds_pinned(&[(TrackIndex::new(0), 7)]);
+    assert_eq!(
+        none.sound_at(TrackIndex::new(0), MeasureIndex::new(2), 0.0),
+        1
     );
 }

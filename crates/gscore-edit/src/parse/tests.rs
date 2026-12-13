@@ -727,6 +727,10 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
             at: at(0, 2, 0, 3),
             tie: true,
         },
+        Command::SetGraceBeat {
+            at: at(0, 2, 0, 3),
+            grace: true,
+        },
         Command::SetBeatText {
             at: at(0, 2, 0, 3),
             text: "let ring".to_owned(),
@@ -1130,6 +1134,11 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
         track,
         sound: 2,
         program: 30,
+    });
+    commands.push(Command::MoveTrackSound {
+        track,
+        sound: 2,
+        to: 1,
     });
     commands.push(Command::DeleteTrackSound { track, sound: 2 });
     commands.push(Command::SetSoundSwitch {

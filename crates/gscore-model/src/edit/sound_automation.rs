@@ -92,6 +92,23 @@ fn entry_mut(
         .ok_or_else(|| ModelError::Invalid(format!("{at} has no sound {sound}")))
 }
 
+/// Writes the program of every stored sound, sound 0's from what the track plays
+/// (`playing`), so a sound keeps its program when its place changes.
+fn pin_programs(track: &mut gscore_gp::Track, playing: Option<u8>) {
+    if let Some(first) = track.sound_entries.first_mut()
+        && first.program.is_none()
+    {
+        first.program = playing.map(i32::from);
+    }
+}
+
+/// Makes the track's program the program of its sound 0.
+fn own_program(track: &mut gscore_gp::Track) {
+    if let Some(program) = track.sound_entries.first().and_then(|entry| entry.program) {
+        track.midi_program_gpif = Some(program);
+    }
+}
+
 impl Song {
     /// Runs `edit` on `track` with its sound 0 stored, keeping its sounds and switches as
     /// they were for undo.
@@ -104,6 +121,7 @@ impl Song {
             let track = track_mut(inner, at)?;
             let previous_entries = entries(track);
             let previous_switches = switches(track);
+            let previous_program = track.midi_program_gpif;
             materialise(track);
             edit(track)?;
             Ok(Change {
@@ -111,6 +129,7 @@ impl Song {
                     at,
                     previous_entries,
                     previous_switches,
+                    previous_program,
                 },
             })
         })
@@ -186,22 +205,24 @@ impl Song {
         })
     }
 
-    /// Deletes `sound` from `track` (not its own sound 0) and every switch that names it;
-    /// switches to later sounds move down with them.
+    /// Deletes `sound` from `track` and every switch that names it; switches to later
+    /// sounds move down with them. The track keeps at least one sound: when its own sound 0
+    /// goes, the next one becomes its own (the track's program becomes that sound's, and it
+    /// plays before the first switch).
     pub fn delete_track_sound(
         &mut self,
         at: TrackIndex,
         sound: usize,
     ) -> Result<Change, ModelError> {
-        if sound == 0 {
-            return Err(ModelError::Invalid(
-                "a track keeps its own sound (sound 1)".to_owned(),
-            ));
-        }
+        let playing = self.track_sound(at).map(|sound| sound.program);
         self.edit_sounds(at, |track| {
             if sound >= track.sound_entries.len() {
                 return Err(ModelError::Invalid(format!("{at} has no sound {sound}")));
             }
+            if track.sound_entries.len() < 2 {
+                return Err(ModelError::Invalid(format!("{at} keeps its only sound")));
+            }
+            pin_programs(track, playing);
             track.sound_entries.remove(sound);
             for measure in &mut track.measures {
                 measure
@@ -213,6 +234,73 @@ impl Song {
                     }
                 }
             }
+            own_program(track);
+            Ok(())
+        })
+    }
+
+    /// Moves `sound` of `track` to place `to`, the sounds between moving up or down; the
+    /// switches follow their sounds, so the song plays as before. The sound at place 0 is
+    /// the track's own: its program is the track's, and a bar-1 switch keeps what played
+    /// before the first switch when another sound takes place 0.
+    pub fn move_track_sound(
+        &mut self,
+        at: TrackIndex,
+        sound: usize,
+        to: usize,
+    ) -> Result<Change, ModelError> {
+        let playing = self.track_sound(at).map(|sound| sound.program);
+        self.edit_sounds(at, |track| {
+            let count = track.sound_entries.len();
+            if sound >= count || to >= count {
+                return Err(ModelError::Invalid(format!(
+                    "{at} has {count} sound(s): cannot move sound {} to place {}",
+                    sound.saturating_add(1),
+                    to.saturating_add(1)
+                )));
+            }
+            if sound == to {
+                return Ok(());
+            }
+            pin_programs(track, playing);
+            let entry = track.sound_entries.remove(sound);
+            track.sound_entries.insert(to, entry);
+            // Where each old place is now.
+            let moved = |old: usize| -> usize {
+                if old == sound {
+                    to
+                } else if sound < to && old > sound && old <= to {
+                    old.saturating_sub(1)
+                } else if to < sound && old >= to && old < sound {
+                    old.saturating_add(1)
+                } else {
+                    old
+                }
+            };
+            for measure in &mut track.measures {
+                for switch in &mut measure.sound_switches {
+                    switch.sound = moved(switch.sound);
+                }
+            }
+            // The old sound 0 still plays from the start.
+            let opening = moved(0);
+            if opening != 0
+                && let Some(first) = track.measures.first_mut()
+                && !first
+                    .sound_switches
+                    .iter()
+                    .any(|switch| switch.position <= 1e-4)
+            {
+                first.sound_switches.insert(
+                    0,
+                    GpSwitch {
+                        position: 0.0,
+                        sound: opening,
+                        value: None,
+                    },
+                );
+            }
+            own_program(track);
             Ok(())
         })
     }

@@ -454,6 +454,39 @@ impl GuitarScoreApp {
         tone
     }
 
+    /// The chain sound `index` of `track` runs, played by `player`, for its card in the
+    /// Sounds section: its own tone's chain, else the one playback gives it (its program's
+    /// default tone, the drum bus for a kit, the SoundFont's built-in chain for a track the
+    /// synth plays).
+    pub(super) fn sound_chain_in(
+        &self,
+        tab: &Tab,
+        track: usize,
+        index: usize,
+        player: &TrackPlayer,
+    ) -> ChainSetting {
+        let kind = match player.engine {
+            TrackEngine::Modelled(kind) => kind,
+            _ => player.preset_kind.unwrap_or(StringKind::Steel),
+        };
+        let own = tab
+            .track_sounds(track)
+            .sound(index)
+            .and_then(|sound| sound.tone)
+            .and_then(|preset| preset.tone())
+            .filter(|tone| tone.kind == kind);
+        if let Some(tone) = own {
+            return tone.chain;
+        }
+        if player.drums {
+            return self.playback.drum_bus_chain();
+        }
+        if !matches!(player.engine, TrackEngine::Modelled(_)) {
+            return crate::chain_settings::default_soundfont_chain(player.program);
+        }
+        self.playback.tone(track, player.program, kind).chain
+    }
+
     /// [`Self::track_tone`] for `track` of `tab`'s document.
     pub(super) fn track_tone_in(&self, tab: &Tab, track: usize, kind: StringKind) -> Tone {
         let own = tab
@@ -864,11 +897,44 @@ impl GuitarScoreApp {
         }
     }
 
+    /// Pins `track` to its sound `sound` (it plays only that one, whatever the switches
+    /// say), or unpins it when it is pinned to that sound already.
+    pub(super) fn toggle_sound_pin(&mut self, track: usize, sound: usize) {
+        let Some(tab) = self.tabs.get_mut(self.active) else {
+            return;
+        };
+        if tab.sound_pins.get(&track) == Some(&sound) {
+            let _ = tab.sound_pins.remove(&track);
+        } else {
+            let _ = tab.sound_pins.insert(track, sound);
+        }
+        self.sync_sound_pins();
+        // What each sound's trim is keyed by follows the lanes the pin leaves.
+        self.sync_trims();
+        self.sync_track_tones();
+    }
+
+    /// Hands the open document's pinned sounds to playback.
+    pub(super) fn sync_sound_pins(&mut self) {
+        let Some(tab) = self.tabs.get(self.active) else {
+            return;
+        };
+        let song = tab.document.song();
+        let pins: Vec<(usize, usize)> = (0..song.track_count())
+            .filter_map(|track| Some((track, tab.pinned_sound(track)?)))
+            .collect();
+        if let Err(error) = self.playback.set_pinned_sounds(song, pins) {
+            self.notice = Some(error);
+        }
+    }
+
     /// Hands everything the song says about its sound to playback: what plays each track,
     /// its MIDI route, its tone, its compressor send, its input trim, the drum parts it
     /// gives its own tones, and the mixer's buses. Called after every edit; the player drops what did not
     /// change.
     pub(super) fn sync_song_sound(&mut self) {
+        // First: the lanes the pins leave are what the trims and tones are keyed by.
+        self.sync_sound_pins();
         self.sync_track_engines();
         self.sync_midi_routes();
         self.sync_track_instruments();

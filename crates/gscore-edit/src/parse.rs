@@ -307,6 +307,11 @@ fn build(info: &'static CommandInfo, args: &mut Args) -> Result<Command, ParseEr
             sound: sound_arg(args)?,
             program: midi_value_arg(args, "program")?,
         }),
+        "move_track_sound" => Ok(Command::MoveTrackSound {
+            track: TrackIndex::new(optional_position(args, "track")?.unwrap_or(0)),
+            sound: sound_arg(args)?,
+            to: required_position(args, "to")?.saturating_add(1),
+        }),
         "delete_track_sound" => Ok(Command::DeleteTrackSound {
             track: TrackIndex::new(optional_position(args, "track")?.unwrap_or(0)),
             sound: sound_arg(args)?,
@@ -484,6 +489,11 @@ fn build(info: &'static CommandInfo, args: &mut Args) -> Result<Command, ParseEr
             let at = position(args)?;
             let tie = bool_arg(args, "tie")?;
             Ok(Command::SetBeatTie { at, tie })
+        }
+        "set_grace_beat" => {
+            let at = position(args)?;
+            let grace = bool_arg(args, "grace")?;
+            Ok(Command::SetGraceBeat { at, grace })
         }
         "set_beat_text" => Ok(Command::SetBeatText {
             at: position(args)?,

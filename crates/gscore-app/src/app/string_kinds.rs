@@ -137,7 +137,7 @@ impl Draw<'_> {
 }
 
 /// Draws `kind`'s icon in `rect` in `ink`, its cut-outs in `paper`.
-fn paint(painter: &Painter, rect: Rect, kind: StringKind, ink: Color32, paper: Color32) {
+pub(super) fn paint(painter: &Painter, rect: Rect, kind: StringKind, ink: Color32, paper: Color32) {
     let d = Draw {
         painter,
         center: rect.center(),
