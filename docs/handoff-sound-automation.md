@@ -18,8 +18,8 @@ a beat text.
   the song opens, or when a sound is added or changed), so a switch only changes which
   of the already running instruments and chains gets the notes.
 - **A** opens the Sound automation window, as in Guitar Pro. The accent moves to
-  **Shift+A**; in step entry **A** still enters the note A. The heavy accent (Shift+A
-  today) needs a new key (open question).
+  **Shift+A**, the heavy accent to **Alt+Shift+A**; in step entry **A** still enters the
+  note A (and Shift+A a chord note).
 - A note still ringing at a switch **rings on in the old sound** (spill-over). A sound
   costs no more than a track of its own does today: a song with one guitar track and
   three sounds needs what a song with three guitar tracks needs now.
@@ -117,14 +117,9 @@ a beat text.
 Each step ends with `cargo xtask ci` green; the look of 6 and 7 is checked by the owner
 before snapshots.
 
-## Open question for the owner
-
-1. The heavy accent is Shift+A today, which now goes to the accent. Which key does the
-   heavy accent get? (Step entry's Shift+A, a chord note, stays in step entry.)
-
 ## Answered (owner, 2026-12-13)
 
-- Accent: Shift+A; A stays the note A in step entry.
+- Accent: Shift+A; heavy accent: Alt+Shift+A; A stays the note A in step entry.
 - A note ringing at a switch rings on in the old sound (spill-over), at no more cost than
   separate tracks.
 - The Sound section edits the selected (focused) sound.
