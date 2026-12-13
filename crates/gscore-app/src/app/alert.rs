@@ -88,8 +88,12 @@ pub(super) fn alert_with_width(
                     let (rect, _) = ui.allocate_exact_size(vec2(ICON, ICON), egui::Sense::hover());
                     paint_icon(ui.painter(), rect, icon, style::tokens(ui).accent);
                     ui.add_space(14.0);
+                    // The text column takes what the icon, the gap, the margins and the
+                    // spacing before and after the gap leave: wider, it pushed the window
+                    // past the title bar's width.
+                    let column = width - ICON - 14.0 - 40.0 - 2.0 * ui.spacing().item_spacing.x;
                     ui.vertical(|ui| {
-                        ui.set_width(width - ICON - 14.0 - 40.0);
+                        ui.set_width(column);
                         ui.label(RichText::new(headline).strong().size(16.0));
                         ui.add_space(4.0);
                         body(ui);

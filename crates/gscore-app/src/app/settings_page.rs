@@ -93,10 +93,13 @@ fn fields(ui: &mut Ui, setup: &mut PageSetup) {
             ui.end_row();
             ui.label("Orientation");
             ui.horizontal(|ui| {
-                if ui.selectable_label(!landscape, "Portrait").clicked() && landscape {
+                let tokens = super::style::tokens(ui);
+                let portrait = super::style::choice_button(!landscape, "Portrait", tokens);
+                if ui.add(portrait).clicked() && landscape {
                     *setup = setup.turned();
                 }
-                if ui.selectable_label(landscape, "Landscape").clicked() && !landscape {
+                let turned = super::style::choice_button(landscape, "Landscape", tokens);
+                if ui.add(turned).clicked() && !landscape {
                     *setup = setup.turned();
                 }
             });

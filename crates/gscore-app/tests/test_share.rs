@@ -37,7 +37,8 @@ fn settle(harness: &mut Harness<'static, GuitarScoreApp>) {
 fn open_share_window(harness: &mut Harness<'static, GuitarScoreApp>) {
     harness.get_by_label("File").click();
     harness.run_steps(2);
-    harness.get_by_label("Export").hover();
+    // Export opens its page in the File menu's panel.
+    harness.get_by_label("Export").click();
     harness.run_steps(2);
     harness.get_by_label("Share Link…").click();
     settle(harness);

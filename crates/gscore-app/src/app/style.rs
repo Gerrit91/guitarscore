@@ -609,3 +609,19 @@ impl egui::Widget for Switch<'_> {
         response
     }
 }
+
+/// A button of a row of choices (tabs, Portrait | Landscape): the chosen one in the
+/// selection colour, the others with a control's fill, so every choice reads as a button
+/// (a frameless one has the panel's colour and cannot be seen).
+pub(crate) fn choice_button<'a>(
+    selected: bool,
+    label: &'a str,
+    tokens: &Tokens,
+) -> egui::Button<'a> {
+    let button = egui::Button::selectable(selected, label);
+    if selected {
+        button
+    } else {
+        button.frame_when_inactive(true).fill(tokens.control)
+    }
+}

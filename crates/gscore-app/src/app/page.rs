@@ -813,11 +813,23 @@ impl GuitarScoreApp {
                 }
                 let several = shown.len() > 1;
                 if !practice {
-                    response.context_menu(|ui| {
-                        page_menu::with_target(document, several, |target| {
-                            page_menu::show(ui, target, &self.keymap, &mut self.view, &mut choices);
+                    // Its submenus open in its own panel (see `paged_menu`), so a click inside
+                    // closes it only on an entry.
+                    egui::Popup::context_menu(&response)
+                        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+                        .show(|ui| {
+                            super::paged_menu::body(ui, |ui| {
+                                page_menu::with_target(document, several, |target| {
+                                    page_menu::show(
+                                        ui,
+                                        target,
+                                        &self.keymap,
+                                        &mut self.view,
+                                        &mut choices,
+                                    );
+                                });
+                            });
                         });
-                    });
                 }
                 // A drag selects beats of the voice it started in, across bar lines and system
                 // lines; the cursor follows the drag so the keyboard can go on from there. In

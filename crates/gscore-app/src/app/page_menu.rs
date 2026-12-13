@@ -195,14 +195,14 @@ pub(super) fn show(
         ("Bar", Section::Bar),
         ("Track", Section::Track),
     ] {
-        ui.menu_button(title, |ui| match section {
+        super::paged_menu::submenu(ui, title, |ui| match section {
             Section::Note => menu.note(ui),
             Section::Bar => menu.bar(ui, target),
             Section::Track => menu.track(ui, target),
         });
     }
     ui.separator();
-    ui.menu_button("Panels", |ui| {
+    super::paged_menu::submenu(ui, "Panels", |ui| {
         ui.checkbox(&mut view.show_track_grid, "Track grid");
         ui.checkbox(&mut view.show_track_panel, "Track panel");
         ui.checkbox(&mut view.show_edit_panel, "Edit palette");
@@ -293,17 +293,17 @@ impl Menu<'_> {
         self.action(ui, ActionId::ToggleBend, Some("Bend…"), notes);
         self.action(ui, ActionId::ToggleWhammy, Some("Whammy bar…"), beats);
         self.action(ui, ActionId::GraceNote, Some("Grace note…"), notes);
-        ui.menu_button("Techniques", |ui| {
+        super::paged_menu::submenu(ui, "Techniques", |ui| {
             for &action in TECHNIQUES {
                 self.action(ui, action, None, notes);
             }
         });
-        ui.menu_button("Slides", |ui| {
+        super::paged_menu::submenu(ui, "Slides", |ui| {
             for &action in SLIDES {
                 self.action(ui, action, None, notes);
             }
         });
-        ui.menu_button("Harmonics", |ui| {
+        super::paged_menu::submenu(ui, "Harmonics", |ui| {
             for &action in HARMONICS {
                 self.action(ui, action, None, notes);
             }
@@ -417,7 +417,7 @@ impl Menu<'_> {
                 at: track.saturating_add(1),
             },
         );
-        ui.menu_button("Bars per line", |ui| {
+        super::paged_menu::submenu(ui, "Bars per line", |ui| {
             for bars in BARS_PER_LINE {
                 let label =
                     bars.map_or_else(|| "As many as fit".to_owned(), |bars| bars.to_string());

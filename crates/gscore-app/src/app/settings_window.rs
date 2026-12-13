@@ -341,7 +341,13 @@ impl GuitarScoreApp {
                         (SettingsTab::Metronome, "Metronome"),
                         (SettingsTab::Audio, "Audio I/O"),
                     ] {
-                        ui.selectable_value(&mut window.tab, tab, label);
+                        let tokens = style::tokens(ui);
+                        if ui
+                            .add(style::choice_button(window.tab == tab, label, tokens))
+                            .clicked()
+                        {
+                            window.tab = tab;
+                        }
                     }
                 });
                 ui.separator();

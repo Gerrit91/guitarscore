@@ -5229,10 +5229,11 @@ fn the_view_menu_shows_one_key_per_entry() {
     let mut harness = app_with(Some(testdata("basic/note_lengths.gp")));
     harness.get_by_label("View").click();
     harness.run();
-    // Zoom in has two keys (ctrl++ and ctrl+=); the menu shows the first.
-    harness.get_by_label("Zoom in Ctrl++");
-    harness.get_by_label("Zoom out Ctrl+-");
-    harness.get_by_label("Actual size Ctrl+0");
+    // The zoom is one row of controls, each named with its keys. Zoom in has two keys
+    // (ctrl++ and ctrl+=); the name shows the first.
+    harness.get_by_label("Zoom");
+    harness.get_by_label("Zoom in (Ctrl++)");
+    harness.get_by_label("Zoom out (Ctrl+-)");
     harness.key_press(egui::Key::Escape);
     harness.run();
     harness.get_by_label("File").click();

@@ -64,6 +64,7 @@ mod new_track;
 mod note_tools;
 mod page;
 mod page_menu;
+mod paged_menu;
 mod palm_mutes;
 mod paste;
 mod plugin_list;

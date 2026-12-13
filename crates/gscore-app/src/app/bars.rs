@@ -5,6 +5,7 @@ use gscore_edit::{ActionId, Request};
 
 use super::GuitarScoreApp;
 use super::page_menu::{self, Section};
+use super::paged_menu;
 use crate::state::ThemeChoice;
 
 impl GuitarScoreApp {
@@ -35,135 +36,143 @@ impl GuitarScoreApp {
             egui::containers::menu::menu_style(style);
             style.spacing.button_padding = egui::vec2(6.0, 2.0);
         };
-        egui::MenuBar::new().style(menu_style).ui(ui, |ui| {
-            ui.menu_button("File", |ui| {
-                if self.action_button(ui, ActionId::NewSong, true) {
-                    self.new_song(ui.ctx());
-                    ui.close();
-                }
-                if self.action_button(ui, ActionId::OpenFile, true) {
-                    self.ask_open(ui.ctx());
-                }
-                let mut chosen = None;
-                let mut clear = false;
-                ui.menu_button("Open Recent", |ui| {
-                    if self.settings.recent_files.is_empty() {
-                        ui.label("No recent files");
+        // Clicks inside a menu are the pages' to handle: a row with a chevron opens its page
+        // in the same panel and leaves the menu open (see `paged_menu`).
+        let config = egui::containers::menu::MenuConfig::new()
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+        egui::MenuBar::new()
+            .style(menu_style)
+            .config(config)
+            .ui(ui, |ui| {
+                top_menu(ui, "File", |ui| {
+                    if self.action_button(ui, ActionId::NewSong, true) {
+                        self.new_song(ui.ctx());
+                        ui.close();
                     }
-                    for path in &self.settings.recent_files {
-                        let name = path.file_name().map_or_else(
-                            || path.display().to_string(),
-                            |name| name.to_string_lossy().into_owned(),
-                        );
-                        if ui
-                            .button(name)
-                            .on_hover_text(path.display().to_string())
-                            .clicked()
-                        {
-                            chosen = Some(path.clone());
-                            ui.close();
+                    if self.action_button(ui, ActionId::OpenFile, true) {
+                        self.ask_open(ui.ctx());
+                    }
+                    let mut chosen = None;
+                    let mut clear = false;
+                    paged_menu::submenu(ui, "Open Recent", |ui| {
+                        if self.settings.recent_files.is_empty() {
+                            ui.label("No recent files");
                         }
-                    }
-                    ui.separator();
-                    if ui
-                        .add_enabled(
-                            !self.settings.recent_files.is_empty(),
-                            egui::Button::new("Clear recent files"),
-                        )
-                        .clicked()
-                    {
-                        clear = true;
-                        ui.close();
-                    }
-                });
-                if clear {
-                    self.settings.recent_files.clear();
-                    self.save_settings();
-                }
-                if let Some(path) = chosen {
-                    self.open(path, ui.ctx());
-                }
-                let has_document = self.document().is_some();
-                if self.action_button(ui, ActionId::Save, has_document) {
-                    self.request(Request::Save, ui.ctx());
-                }
-                if self.action_button(ui, ActionId::SaveAs, has_document) {
-                    self.save_as_active(ui.ctx());
-                }
-                let any_dirty = self.tabs.iter().any(|tab| tab.document.is_dirty());
-                if self.action_button(ui, ActionId::SaveAll, any_dirty) {
-                    self.save_all(ui.ctx());
-                    ui.close();
-                }
-                ui.menu_button("Import", |ui| {
-                    if ui.button("MIDI…").clicked() {
-                        self.ask_import_midi(ui.ctx());
-                        ui.close();
-                    }
-                    if ui.button("TuxGuitar…").clicked() {
-                        self.ask_import_tuxguitar(ui.ctx());
-                        ui.close();
-                    }
-                    if ui
-                        .button("Share Link…")
-                        .on_hover_text("Open the song of a GuitarScore share link")
-                        .clicked()
-                    {
-                        self.ask_open_share_link();
-                        ui.close();
-                    }
-                });
-                let mut export = None;
-                let mut stems = false;
-                let mut share = false;
-                ui.add_enabled_ui(has_document, |ui| {
-                    ui.menu_button("Export", |ui| {
-                        use crate::export::ExportFormat;
-                        let formats = ExportFormat::ALL.into_iter();
-                        for format in formats.filter(|format| format.available()) {
-                            // The audio formats are one submenu, where the first of them is.
-                            if let ExportFormat::Audio(audio) = format {
-                                if audio == gscore_audio::AudioFileFormat::Wav {
-                                    ui.menu_button("Audio", |ui| {
-                                        for format in ExportFormat::ALL {
-                                            if matches!(format, ExportFormat::Audio(_))
-                                                && ui.button(format.short_label()).clicked()
-                                            {
-                                                export = Some(format);
-                                                ui.close();
-                                            }
-                                        }
-                                    });
-                                }
-                                continue;
-                            }
-                            let mut entry = ui.button(format.label());
-                            if let Some(tip) = format.loses_details() {
-                                entry = entry.on_hover_text(tip);
-                            }
-                            if entry.clicked() {
-                                export = Some(format);
+                        for path in &self.settings.recent_files {
+                            let name = path.file_name().map_or_else(
+                                || path.display().to_string(),
+                                |name| name.to_string_lossy().into_owned(),
+                            );
+                            if ui
+                                .button(name)
+                                .on_hover_text(path.display().to_string())
+                                .clicked()
+                            {
+                                chosen = Some(path.clone());
                                 ui.close();
                             }
                         }
                         ui.separator();
                         if ui
-                            .button("Share Link…")
-                            .on_hover_text(
-                                "A link that opens this song in the browser version, with its \
-                                 video and sync points",
+                            .add_enabled(
+                                !self.settings.recent_files.is_empty(),
+                                egui::Button::new("Clear recent files"),
                             )
                             .clicked()
                         {
-                            share = true;
+                            clear = true;
                             ui.close();
                         }
-                        // Audio export is not in the browser build yet.
-                        if !ExportFormat::Audio(gscore_audio::AudioFileFormat::Wav).available() {
-                            return;
+                    });
+                    if clear {
+                        self.settings.recent_files.clear();
+                        self.save_settings();
+                    }
+                    if let Some(path) = chosen {
+                        self.open(path, ui.ctx());
+                    }
+                    let has_document = self.document().is_some();
+                    if self.action_button(ui, ActionId::Save, has_document) {
+                        self.request(Request::Save, ui.ctx());
+                    }
+                    if self.action_button(ui, ActionId::SaveAs, has_document) {
+                        self.save_as_active(ui.ctx());
+                    }
+                    let any_dirty = self.tabs.iter().any(|tab| tab.document.is_dirty());
+                    if self.action_button(ui, ActionId::SaveAll, any_dirty) {
+                        self.save_all(ui.ctx());
+                        ui.close();
+                    }
+                    paged_menu::submenu(ui, "Import", |ui| {
+                        if ui.button("MIDI…").clicked() {
+                            self.ask_import_midi(ui.ctx());
+                            ui.close();
                         }
-                        ui.separator();
+                        if ui.button("TuxGuitar…").clicked() {
+                            self.ask_import_tuxguitar(ui.ctx());
+                            ui.close();
+                        }
                         if ui
+                            .button("Share Link…")
+                            .on_hover_text("Open the song of a GuitarScore share link")
+                            .clicked()
+                        {
+                            self.ask_open_share_link();
+                            ui.close();
+                        }
+                    });
+                    let mut export = None;
+                    let mut stems = false;
+                    let mut share = false;
+                    ui.add_enabled_ui(has_document, |ui| {
+                        paged_menu::submenu(ui, "Export", |ui| {
+                            use crate::export::ExportFormat;
+                            let formats = ExportFormat::ALL.into_iter();
+                            for format in formats.filter(|format| format.available()) {
+                                // The audio formats are one submenu, where the first of them is.
+                                if let ExportFormat::Audio(audio) = format {
+                                    if audio == gscore_audio::AudioFileFormat::Wav {
+                                        paged_menu::submenu(ui, "Audio", |ui| {
+                                            for format in ExportFormat::ALL {
+                                                if matches!(format, ExportFormat::Audio(_))
+                                                    && ui.button(format.short_label()).clicked()
+                                                {
+                                                    export = Some(format);
+                                                    ui.close();
+                                                }
+                                            }
+                                        });
+                                    }
+                                    continue;
+                                }
+                                let mut entry = ui.button(format.label());
+                                if let Some(tip) = format.loses_details() {
+                                    entry = entry.on_hover_text(tip);
+                                }
+                                if entry.clicked() {
+                                    export = Some(format);
+                                    ui.close();
+                                }
+                            }
+                            ui.separator();
+                            if ui
+                                .button("Share Link…")
+                                .on_hover_text(
+                                    "A link that opens this song in the browser version, with its \
+                                 video and sync points",
+                                )
+                                .clicked()
+                            {
+                                share = true;
+                                ui.close();
+                            }
+                            // Audio export is not in the browser build yet.
+                            if !ExportFormat::Audio(gscore_audio::AudioFileFormat::Wav).available()
+                            {
+                                return;
+                            }
+                            ui.separator();
+                            if ui
                             .button("Stems (WAV)…")
                             .on_hover_text(
                                 "One WAV per track (through its chain and fader) and one per mixer \
@@ -174,52 +183,52 @@ impl GuitarScoreApp {
                             stems = true;
                             ui.close();
                         }
+                        });
                     });
-                });
-                if stems {
-                    self.ask_export_stems(ui.ctx());
-                }
-                if let Some(format) = export {
-                    self.ask_export(format, ui.ctx());
-                }
-                if share {
-                    self.share_link_active(ui.ctx());
-                }
-                // Syncing the song to a recording and an optional video (M27).
-                ui.separator();
-                ui.add_enabled_ui(has_document, |ui| {
-                    let has_audio = self.links_recording();
-                    let has_video = self.links_video();
-                    let video_available = self.video.available();
-                    ui.menu_button("Sync Audio…", |ui| {
-                        if ui
-                            .button("Link Audio…")
-                            .on_hover_text(if cfg!(target_arch = "wasm32") {
-                                "Play the song along with a recording of it (WAV, MP3, M4A, \
+                    if stems {
+                        self.ask_export_stems(ui.ctx());
+                    }
+                    if let Some(format) = export {
+                        self.ask_export(format, ui.ctx());
+                    }
+                    if share {
+                        self.share_link_active(ui.ctx());
+                    }
+                    // Syncing the song to a recording and an optional video (M27).
+                    ui.separator();
+                    ui.add_enabled_ui(has_document, |ui| {
+                        let has_audio = self.links_recording();
+                        let has_video = self.links_video();
+                        let video_available = self.video.available();
+                        paged_menu::submenu(ui, "Sync Audio…", |ui| {
+                            if ui
+                                .button("Link Audio…")
+                                .on_hover_text(if cfg!(target_arch = "wasm32") {
+                                    "Play the song along with a recording of it (WAV, MP3, M4A, \
                                  …); the browser keeps a copy, so it plays again after a reload"
-                            } else {
-                                "Play the song along with a recording of it (WAV, FLAC, MP3, \
+                                } else {
+                                    "Play the song along with a recording of it (WAV, FLAC, MP3, \
                                  Ogg, M4A, …); the recording is kept with the song as a path"
-                            })
-                            .clicked()
-                        {
-                            self.link_recording(ui.ctx());
-                            ui.close();
-                        }
-                        if ui
-                            .add_enabled(has_audio, egui::Button::new("Unlink Audio"))
-                            .on_hover_text(
-                                "Take the recording and its sync points away from the song \
+                                })
+                                .clicked()
+                            {
+                                self.link_recording(ui.ctx());
+                                ui.close();
+                            }
+                            if ui
+                                .add_enabled(has_audio, egui::Button::new("Unlink Audio"))
+                                .on_hover_text(
+                                    "Take the recording and its sync points away from the song \
                                  (one undo step); a linked YouTube video stays",
-                            )
-                            .on_disabled_hover_text("No audio is linked to this song")
-                            .clicked()
-                        {
-                            self.ask_unlink_recording();
-                            ui.close();
-                        }
-                        ui.separator();
-                        if ui
+                                )
+                                .on_disabled_hover_text("No audio is linked to this song")
+                                .clicked()
+                            {
+                                self.ask_unlink_recording();
+                                ui.close();
+                            }
+                            ui.separator();
+                            if ui
                             .add_enabled(
                                 has_audio && video_available,
                                 egui::Button::new("Link YouTube Video…"),
@@ -238,316 +247,364 @@ impl GuitarScoreApp {
                             self.ask_for_video();
                             ui.close();
                         }
-                        if has_video {
-                            let label = if self.video.hidden {
-                                "Show the Video Window"
-                            } else {
-                                "Hide the Video Window"
-                            };
-                            if ui.button(label).clicked() {
-                                self.video.hidden = !self.video.hidden;
-                                ui.close();
+                            if has_video {
+                                let label = if self.video.hidden {
+                                    "Show the Video Window"
+                                } else {
+                                    "Hide the Video Window"
+                                };
+                                if ui.button(label).clicked() {
+                                    self.video.hidden = !self.video.hidden;
+                                    ui.close();
+                                }
+                                if ui.button("Unlink YouTube Video").clicked() {
+                                    self.unlink_video();
+                                    ui.close();
+                                }
                             }
-                            if ui.button("Unlink YouTube Video").clicked() {
-                                self.unlink_video();
-                                ui.close();
-                            }
-                        }
+                        });
                     });
-                });
-                ui.separator();
-                if self.action_button(ui, ActionId::OpenSettings, true) {
-                    self.open_settings_window();
-                    ui.close();
-                }
-                ui.separator();
-                if self.action_button(ui, ActionId::CloseTab, self.tabs.get(self.active).is_some())
-                {
-                    self.close_tab(self.active);
-                    ui.close();
-                }
-                if self.action_button(ui, ActionId::CloseAll, !self.tabs.is_empty()) {
-                    self.close_all(ui.ctx());
-                    ui.close();
-                }
-                // A browser tab is closed by the browser, not from the page.
-                if cfg!(not(target_arch = "wasm32")) && self.action_button(ui, ActionId::Quit, true)
-                {
-                    // Asks about unsaved changes first, like the window's close button.
-                    self.request_close(ui.ctx());
-                }
-            });
-            ui.menu_button("Edit", |ui| {
-                let (can_undo, can_redo) = self.document().map_or((false, false), |d| {
-                    (d.editor().can_undo(), d.editor().can_redo())
-                });
-                for (action, enabled) in [(ActionId::Undo, can_undo), (ActionId::Redo, can_redo)] {
-                    if self.action_button(ui, action, enabled) {
-                        self.perform_action(gscore_edit::Action::Plain(action), ui.ctx());
-                    }
-                }
-                ui.separator();
-                let has_document = self.document().is_some();
-                for action in [
-                    ActionId::Cut,
-                    ActionId::Copy,
-                    ActionId::CopyAllTracks,
-                    ActionId::Paste,
-                    ActionId::PasteAround,
-                    ActionId::SelectAll,
-                ] {
-                    if self.action_button(ui, action, has_document) {
-                        self.perform_action(gscore_edit::Action::Plain(action), ui.ctx());
-                    }
-                }
-                ui.separator();
-                if self.action_button(ui, ActionId::ShowHistory, true) {
-                    self.open_history();
-                    ui.close();
-                }
-                ui.separator();
-                let has_document = self.document().is_some();
-                for action in [
-                    ActionId::InsertBeat,
-                    ActionId::DeleteBeat,
-                    ActionId::InsertMeasure,
-                    ActionId::DeleteMeasure,
-                    ActionId::ClearNote,
-                    ActionId::DurationShorter,
-                    ActionId::DurationLonger,
-                ] {
-                    if self.action_button(ui, action, has_document) {
-                        self.perform_action(gscore_edit::Action::Plain(action), ui.ctx());
-                    }
-                }
-            });
-            ui.menu_button("View", |ui| {
-                ui.checkbox(&mut self.view.show_track_grid, "Track grid");
-                ui.checkbox(&mut self.view.show_track_panel, "Track panel");
-                ui.checkbox(&mut self.view.show_edit_panel, "Edit palette");
-                // The strip can open without a recording: it then offers the recording picker.
-                if self.document().is_some()
-                    && ui
-                        .checkbox(&mut self.view.show_sync_strip, "Sync strip")
-                        .on_hover_text("The strip with the recording and the sync points")
-                        .changed()
-                {
-                    self.save_settings();
-                }
-                let key = super::toolbar::menu_shortcut(&self.keymap, ActionId::TogglePracticeView);
-                if ui
-                    .add(egui::Button::new("Practice view").shortcut_text(key))
-                    .on_hover_text(
-                        "For phones and tablets: the score, play, loop and speed, sized for a \
-                         finger; its menu leads back here",
-                    )
-                    .clicked()
-                {
-                    self.toggle_practice_view();
-                    ui.close();
-                }
-                // The bottom panel shows the measure grid or the mixer (F3 switches them).
-                let key = super::toolbar::menu_shortcut(&self.keymap, ActionId::ToggleMixer);
-                if ui
-                    .add(egui::Button::selectable(self.view.grid_mixer, "Mixer").shortcut_text(key))
-                    .on_hover_text(
-                        "The mixer strips in the bottom panel, instead of the measure grid",
-                    )
-                    .clicked()
-                {
-                    self.toggle_mixer();
-                    ui.close();
-                }
-                if ui
-                    .button("Reset panel sizes")
-                    .on_hover_text("The side panels and the song grid go back to their usual sizes")
-                    .clicked()
-                {
-                    self.reset_panel_sizes();
-                    ui.close();
-                }
-                ui.separator();
-                ui.radio_value(&mut self.view.theme, ThemeChoice::Light, "Light score");
-                ui.radio_value(&mut self.view.theme, ThemeChoice::Dark, "Dark score");
-                ui.radio_value(
-                    &mut self.view.theme,
-                    ThemeChoice::System,
-                    "Score like the system",
-                );
-                ui.separator();
-                for view in crate::state::ScoreView::ALL {
-                    ui.radio_value(&mut self.view.score_view, view, view.label());
-                }
-                ui.separator();
-                self.score_view_menu(ui);
-                ui.separator();
-                for action in [ActionId::ZoomIn, ActionId::ZoomOut, ActionId::ZoomReset] {
-                    if self.action_button(ui, action, true) {
-                        self.perform_action(gscore_edit::Action::Plain(action), ui.ctx());
-                    }
-                }
-                ui.separator();
-                // The whole interface: Ctrl+Shift with +, - and 0 (read in
-                // `interface_zoom_keys`, not from the keymap).
-                if ui
-                    .add(
-                        egui::Button::new("Larger interface")
-                            .shortcut_text(self.chord_label("Cmd+Shift++")),
-                    )
-                    .on_hover_text("Menus, panels and icons larger")
-                    .clicked()
-                {
-                    self.view.interface_larger();
-                }
-                if ui
-                    .add(
-                        egui::Button::new("Smaller interface")
-                            .shortcut_text(self.chord_label("Cmd+Shift+-")),
-                    )
-                    .on_hover_text("Menus, panels and icons smaller")
-                    .clicked()
-                {
-                    self.view.interface_smaller();
-                }
-                if ui
-                    .add(
-                        egui::Button::new("Normal interface size")
-                            .shortcut_text(self.chord_label("Cmd+Shift+0")),
-                    )
-                    .clicked()
-                {
-                    self.view.set_interface_zoom(1.0);
-                }
-                ui.separator();
-                if self.action_button(ui, ActionId::ToggleFullscreen, true) {
-                    self.perform_action(
-                        gscore_edit::Action::Plain(ActionId::ToggleFullscreen),
-                        ui.ctx(),
-                    );
-                    ui.close();
-                }
-            });
-            // Guitar Pro's order: the track, its bars, their notes.
-            for (title, section) in [
-                ("Track", Section::Track),
-                ("Bar", Section::Bar),
-                ("Note", Section::Note),
-            ] {
-                ui.add_enabled_ui(self.document().is_some(), |ui| {
-                    ui.menu_button(title, |ui| {
-                        if let Some(tab) = self.tabs.get(self.active) {
-                            let several = tab.shown_tracks().len() > 1;
-                            page_menu::with_target(&tab.document, several, |target| {
-                                page_menu::section(ui, section, target, &self.keymap, &mut choices);
-                            });
-                        }
-                    });
-                });
-            }
-            ui.menu_button("Tools", |ui| {
-                let has_document = self.document().is_some();
-                if ui
-                    .add_enabled(has_document, egui::Button::new("Transpose…"))
-                    .on_hover_text(
-                        "Transpose the whole song or the shown track, its sound or the notes \
-                         themselves",
-                    )
-                    .clicked()
-                {
-                    self.open_transpose();
-                    ui.close();
-                }
-                if ui
-                    .add_enabled(has_document, egui::Button::new("Palm mutes…"))
-                    .on_hover_text(
-                        "Palm mute many notes at once, or take their palm mutes off: those of \
-                         the selection or the track on the strings and frets you choose",
-                    )
-                    .clicked()
-                {
-                    self.open_palm_mutes();
-                    ui.close();
-                }
-                if self.action_button(ui, ActionId::SoundAutomation, has_document) {
-                    let track = self.tabs.get(self.active).map_or(0, |tab| tab.track);
-                    self.open_sound_automation(track);
-                    ui.close();
-                }
-                ui.separator();
-                if ui
-                    .button("Tuner…")
-                    .on_hover_text("A reference tone for tuning by ear")
-                    .clicked()
-                {
-                    self.open_tuner();
-                    ui.close();
-                }
-                ui.separator();
-                if let Some(on) = self.document().map(|d| d.editor().step_entry())
-                    && ui
-                        .add(egui::Button::selectable(on, "Step entry").shortcut_text(
-                            super::toolbar::menu_shortcut(&self.keymap, ActionId::ToggleStepEntry),
-                        ))
-                        .on_hover_text("Each note, chord or rest entered moves the cursor on")
-                        .clicked()
-                {
-                    self.perform_action(
-                        gscore_edit::Action::Plain(ActionId::ToggleStepEntry),
-                        ui.ctx(),
-                    );
-                    ui.close();
-                }
-                // The note tools: each entry opens its window, or closes it again.
-                for tool in super::note_tools::NoteTool::ALL {
-                    let mut open = self.note_tools.is_open(tool);
-                    if ui
-                        .checkbox(&mut open, tool.title())
-                        .on_hover_text(tool.tip())
-                        .clicked()
-                    {
-                        self.toggle_note_tool(tool);
+                    ui.separator();
+                    if self.action_button(ui, ActionId::OpenSettings, true) {
+                        self.open_settings_window();
                         ui.close();
                     }
+                    ui.separator();
+                    if self.action_button(
+                        ui,
+                        ActionId::CloseTab,
+                        self.tabs.get(self.active).is_some(),
+                    ) {
+                        self.close_tab(self.active);
+                        ui.close();
+                    }
+                    if self.action_button(ui, ActionId::CloseAll, !self.tabs.is_empty()) {
+                        self.close_all(ui.ctx());
+                        ui.close();
+                    }
+                    // A browser tab is closed by the browser, not from the page.
+                    if cfg!(not(target_arch = "wasm32"))
+                        && self.action_button(ui, ActionId::Quit, true)
+                    {
+                        // Asks about unsaved changes first, like the window's close button.
+                        self.request_close(ui.ctx());
+                    }
+                });
+                top_menu(ui, "Edit", |ui| {
+                    let (can_undo, can_redo) = self.document().map_or((false, false), |d| {
+                        (d.editor().can_undo(), d.editor().can_redo())
+                    });
+                    for (action, enabled) in
+                        [(ActionId::Undo, can_undo), (ActionId::Redo, can_redo)]
+                    {
+                        if self.action_button(ui, action, enabled) {
+                            self.perform_action(gscore_edit::Action::Plain(action), ui.ctx());
+                        }
+                    }
+                    ui.separator();
+                    let has_document = self.document().is_some();
+                    for action in [
+                        ActionId::Cut,
+                        ActionId::Copy,
+                        ActionId::CopyAllTracks,
+                        ActionId::Paste,
+                        ActionId::PasteAround,
+                        ActionId::SelectAll,
+                    ] {
+                        if self.action_button(ui, action, has_document) {
+                            self.perform_action(gscore_edit::Action::Plain(action), ui.ctx());
+                        }
+                    }
+                    ui.separator();
+                    if self.action_button(ui, ActionId::ShowHistory, true) {
+                        self.open_history();
+                        ui.close();
+                    }
+                    ui.separator();
+                    let has_document = self.document().is_some();
+                    for action in [
+                        ActionId::InsertBeat,
+                        ActionId::DeleteBeat,
+                        ActionId::InsertMeasure,
+                        ActionId::DeleteMeasure,
+                        ActionId::ClearNote,
+                        ActionId::DurationShorter,
+                        ActionId::DurationLonger,
+                    ] {
+                        if self.action_button(ui, action, has_document) {
+                            self.perform_action(gscore_edit::Action::Plain(action), ui.ctx());
+                        }
+                    }
+                });
+                top_menu(ui, "View", |ui| {
+                    ui.checkbox(&mut self.view.show_track_grid, "Track grid");
+                    ui.checkbox(&mut self.view.show_track_panel, "Track panel");
+                    ui.checkbox(&mut self.view.show_edit_panel, "Edit palette");
+                    // The strip can open without a recording: it then offers the recording picker.
+                    if self.document().is_some()
+                        && ui
+                            .checkbox(&mut self.view.show_sync_strip, "Sync strip")
+                            .on_hover_text("The strip with the recording and the sync points")
+                            .changed()
+                    {
+                        self.save_settings();
+                    }
+                    let key =
+                        super::toolbar::menu_shortcut(&self.keymap, ActionId::TogglePracticeView);
+                    if ui
+                        .add(egui::Button::new("Practice view").shortcut_text(key))
+                        .on_hover_text(
+                            "For phones and tablets: the score, play, loop and speed, sized for a \
+                         finger; its menu leads back here",
+                        )
+                        .clicked()
+                    {
+                        self.toggle_practice_view();
+                        ui.close();
+                    }
+                    // The bottom panel shows the measure grid or the mixer (F3 switches them).
+                    let key = super::toolbar::menu_shortcut(&self.keymap, ActionId::ToggleMixer);
+                    if ui
+                        .add(
+                            egui::Button::selectable(self.view.grid_mixer, "Mixer")
+                                .shortcut_text(key),
+                        )
+                        .on_hover_text(
+                            "The mixer strips in the bottom panel, instead of the measure grid",
+                        )
+                        .clicked()
+                    {
+                        self.toggle_mixer();
+                        ui.close();
+                    }
+                    if ui
+                        .button("Reset panel sizes")
+                        .on_hover_text(
+                            "The side panels and the song grid go back to their usual sizes",
+                        )
+                        .clicked()
+                    {
+                        self.reset_panel_sizes();
+                        ui.close();
+                    }
+                    ui.separator();
+                    ui.radio_value(&mut self.view.theme, ThemeChoice::Light, "Light score");
+                    ui.radio_value(&mut self.view.theme, ThemeChoice::Dark, "Dark score");
+                    ui.radio_value(
+                        &mut self.view.theme,
+                        ThemeChoice::System,
+                        "Score like the system",
+                    );
+                    ui.separator();
+                    for view in crate::state::ScoreView::ALL {
+                        ui.radio_value(&mut self.view.score_view, view, view.label());
+                    }
+                    ui.separator();
+                    self.score_view_menu(ui);
+                    ui.separator();
+                    // The score's zoom and the interface's size, each one row of controls that
+                    // leaves the menu open, so a few steps can be taken in a row.
+                    // Each with its first key, as the menu entries show one.
+                    let hint = |action: ActionId| {
+                        let key = super::toolbar::menu_shortcut(&self.keymap, action);
+                        if key.is_empty() {
+                            action.label().to_owned()
+                        } else {
+                            format!("{} ({key})", action.label())
+                        }
+                    };
+                    let (zoom_in, zoom_out, zoom_reset) = (
+                        hint(ActionId::ZoomIn),
+                        hint(ActionId::ZoomOut),
+                        hint(ActionId::ZoomReset),
+                    );
+                    let zoom = self.view.zoom();
+                    paged_menu::inline_row(ui, "Zoom", |ui| {
+                        if paged_menu::inline_button(ui, "+", &zoom_in).clicked() {
+                            self.view.zoom_in();
+                        }
+                        if paged_menu::inline_button(
+                            ui,
+                            &format!("{:.0} %", zoom * 100.0),
+                            &zoom_reset,
+                        )
+                        .clicked()
+                        {
+                            self.view.set_zoom(1.0);
+                        }
+                        if paged_menu::inline_button(ui, "−", &zoom_out).clicked() {
+                            self.view.zoom_out();
+                        }
+                    });
+                    // The whole interface: Ctrl+Shift with +, - and 0 (read in
+                    // `interface_zoom_keys`, not from the keymap).
+                    let (larger, smaller, normal) = (
+                        format!(
+                            "Menus, panels and icons larger ({})",
+                            self.chord_label("Cmd+Shift++")
+                        ),
+                        format!(
+                            "Menus, panels and icons smaller ({})",
+                            self.chord_label("Cmd+Shift+-")
+                        ),
+                        format!(
+                            "Normal interface size ({})",
+                            self.chord_label("Cmd+Shift+0")
+                        ),
+                    );
+                    let size = self.view.interface_zoom();
+                    paged_menu::inline_row(ui, "Interface", |ui| {
+                        if paged_menu::inline_button(ui, "+", &larger).clicked() {
+                            self.view.interface_larger();
+                        }
+                        if paged_menu::inline_button(ui, &format!("{:.0} %", size * 100.0), &normal)
+                            .clicked()
+                        {
+                            self.view.set_interface_zoom(1.0);
+                        }
+                        if paged_menu::inline_button(ui, "−", &smaller).clicked() {
+                            self.view.interface_smaller();
+                        }
+                    });
+                    ui.separator();
+                    if self.action_button(ui, ActionId::ToggleFullscreen, true) {
+                        self.perform_action(
+                            gscore_edit::Action::Plain(ActionId::ToggleFullscreen),
+                            ui.ctx(),
+                        );
+                        ui.close();
+                    }
+                });
+                // Guitar Pro's order: the track, its bars, their notes.
+                for (title, section) in [
+                    ("Track", Section::Track),
+                    ("Bar", Section::Bar),
+                    ("Note", Section::Note),
+                ] {
+                    ui.add_enabled_ui(self.document().is_some(), |ui| {
+                        top_menu(ui, title, |ui| {
+                            if let Some(tab) = self.tabs.get(self.active) {
+                                let several = tab.shown_tracks().len() > 1;
+                                page_menu::with_target(&tab.document, several, |target| {
+                                    page_menu::section(
+                                        ui,
+                                        section,
+                                        target,
+                                        &self.keymap,
+                                        &mut choices,
+                                    );
+                                });
+                            }
+                        });
+                    });
                 }
-            });
-            ui.menu_button("Help", |ui| {
-                let checking = self.checking_for_updates();
-                let label = if checking {
-                    "Checking for updates…"
-                } else {
-                    "Check for updates…"
-                };
-                if ui
-                    .add_enabled(!checking, egui::Button::new(label))
-                    .clicked()
-                {
-                    self.check_for_updates(ui.ctx());
-                    ui.close();
-                }
-                // The last resort when the browser keeps serving an old build.
-                #[cfg(target_arch = "wasm32")]
-                if ui
-                    .button("Clear cached app files")
-                    .on_hover_text(
-                        "Removes this site's cached copy of the app and its service worker, \
+                top_menu(ui, "Tools", |ui| {
+                    let has_document = self.document().is_some();
+                    if ui
+                        .add_enabled(has_document, egui::Button::new("Transpose…"))
+                        .on_hover_text(
+                            "Transpose the whole song or the shown track, its sound or the notes \
+                         themselves",
+                        )
+                        .clicked()
+                    {
+                        self.open_transpose();
+                        ui.close();
+                    }
+                    if ui
+                        .add_enabled(has_document, egui::Button::new("Palm mutes…"))
+                        .on_hover_text(
+                            "Palm mute many notes at once, or take their palm mutes off: those of \
+                         the selection or the track on the strings and frets you choose",
+                        )
+                        .clicked()
+                    {
+                        self.open_palm_mutes();
+                        ui.close();
+                    }
+                    if self.action_button(ui, ActionId::SoundAutomation, has_document) {
+                        let track = self.tabs.get(self.active).map_or(0, |tab| tab.track);
+                        self.open_sound_automation(track);
+                        ui.close();
+                    }
+                    ui.separator();
+                    if ui
+                        .button("Tuner…")
+                        .on_hover_text("A reference tone for tuning by ear")
+                        .clicked()
+                    {
+                        self.open_tuner();
+                        ui.close();
+                    }
+                    ui.separator();
+                    if let Some(on) = self.document().map(|d| d.editor().step_entry())
+                        && ui
+                            .add(egui::Button::selectable(on, "Step entry").shortcut_text(
+                                super::toolbar::menu_shortcut(
+                                    &self.keymap,
+                                    ActionId::ToggleStepEntry,
+                                ),
+                            ))
+                            .on_hover_text("Each note, chord or rest entered moves the cursor on")
+                            .clicked()
+                    {
+                        self.perform_action(
+                            gscore_edit::Action::Plain(ActionId::ToggleStepEntry),
+                            ui.ctx(),
+                        );
+                        ui.close();
+                    }
+                    // The note tools: each entry opens its window, or closes it again.
+                    for tool in super::note_tools::NoteTool::ALL {
+                        let mut open = self.note_tools.is_open(tool);
+                        if ui
+                            .checkbox(&mut open, tool.title())
+                            .on_hover_text(tool.tip())
+                            .clicked()
+                        {
+                            self.toggle_note_tool(tool);
+                            ui.close();
+                        }
+                    }
+                });
+                top_menu(ui, "Help", |ui| {
+                    let checking = self.checking_for_updates();
+                    let label = if checking {
+                        "Checking for updates…"
+                    } else {
+                        "Check for updates…"
+                    };
+                    if ui
+                        .add_enabled(!checking, egui::Button::new(label))
+                        .clicked()
+                    {
+                        self.check_for_updates(ui.ctx());
+                        ui.close();
+                    }
+                    // The last resort when the browser keeps serving an old build.
+                    #[cfg(target_arch = "wasm32")]
+                    if ui
+                        .button("Clear cached app files")
+                        .on_hover_text(
+                            "Removes this site's cached copy of the app and its service worker, \
                          then reloads from the network. Songs and settings are kept.",
-                    )
-                    .clicked()
-                {
-                    super::about::clear_cached_app_files();
-                    ui.close();
-                }
-                if ui.button("Show app logs…").clicked() {
-                    self.open_logs();
-                    ui.close();
-                }
-                if ui.button("About GuitarScore").clicked() {
-                    self.open_about();
-                    ui.close();
-                }
+                        )
+                        .clicked()
+                    {
+                        super::about::clear_cached_app_files();
+                        ui.close();
+                    }
+                    if ui.button("Show app logs…").clicked() {
+                        self.open_logs();
+                        ui.close();
+                    }
+                    if ui.button("About GuitarScore").clicked() {
+                        self.open_about();
+                        ui.close();
+                    }
+                });
+                end = ui.cursor().left();
             });
-            end = ui.cursor().left();
-        });
         let ctx = ui.ctx().clone();
         self.run_menu_choices(choices, &ctx);
         end
@@ -767,4 +824,9 @@ fn audio_load(ui: &mut egui::Ui, load: Option<f32>, rate: Option<u32>) -> bool {
     ui.ctx()
         .request_repaint_after(std::time::Duration::from_millis(500));
     true
+}
+
+/// A menu of the menu bar whose submenus open in its own panel (see [`paged_menu`]).
+fn top_menu(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui)) {
+    ui.menu_button(title, |ui| paged_menu::body(ui, add));
 }

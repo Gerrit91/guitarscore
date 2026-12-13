@@ -136,22 +136,30 @@ fn panel_tabs(ui: &mut egui::Ui, chosen: &mut PanelTab) {
     egui::Frame::new()
         .inner_margin(egui::Margin::symmetric(8, 6))
         .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 4.0;
-                let width = ((ui.available_width() - 4.0) / 2.0).max(1.0);
-                for (tab, label) in [(PanelTab::Song, "Song"), (PanelTab::Track, "Track")] {
-                    let response = ui.add_sized(
-                        egui::vec2(width, 24.0),
-                        egui::Button::selectable(*chosen == tab, label),
-                    );
-                    ui.ctx().accesskit_node_builder(response.id, |node| {
-                        node.set_label(format!("{label} tab"));
-                    });
-                    if response.clicked() {
-                        *chosen = tab;
-                    }
+            // One row, cut in two exact halves, so both tabs are the same box (laid out one
+            // after the other, the two ended a pixel apart in height).
+            let gap = 4.0;
+            let (row, _) = ui
+                .allocate_exact_size(egui::vec2(ui.available_width(), 26.0), egui::Sense::hover());
+            let width = ((row.width() - gap) / 2.0).max(1.0);
+            for (index, (tab, label)) in [(PanelTab::Song, "Song"), (PanelTab::Track, "Track")]
+                .into_iter()
+                .enumerate()
+            {
+                let left = row.left() + index as f32 * (width + gap);
+                let rect = egui::Rect::from_min_size(
+                    egui::pos2(left, row.top()),
+                    egui::vec2(width, row.height()),
+                );
+                let button = style::choice_button(*chosen == tab, label, tokens);
+                let response = ui.put(rect, button);
+                ui.ctx().accesskit_node_builder(response.id, |node| {
+                    node.set_label(format!("{label} tab"));
+                });
+                if response.clicked() {
+                    *chosen = tab;
                 }
-            });
+            }
         });
     let rect = ui.max_rect();
     ui.painter().hline(
