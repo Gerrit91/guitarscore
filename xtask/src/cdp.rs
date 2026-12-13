@@ -27,30 +27,44 @@ struct Page {
 }
 
 impl Browser {
-    /// Starts a headless browser on `port` and connects to its first page.
+    /// Starts a headless browser on `port` and connects to its first page. A browser on a
+    /// busy CI runner can be slow to open its debug port, or quit while starting: it is
+    /// started a second time before giving up.
     pub(crate) fn start(program: &std::ffi::OsString, port: u16) -> Result<Self, String> {
-        let child = Command::new(program)
-            .args([
-                "--headless=new",
-                "--no-sandbox",
-                "--disable-dev-shm-usage",
-                "--enable-unsafe-swiftshader",
-                "--use-angle=swiftshader",
-                "--autoplay-policy=no-user-gesture-required",
-                "--window-size=1280,900",
-                &format!("--remote-debugging-port={port}"),
-                "about:blank",
-            ])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|e| format!("cannot start the browser: {e}"))?;
-        let mut page = wait_for_page(port, Duration::from_secs(20))
-            .map_err(|e| format!("the browser did not open its debug port: {e}"))?;
-        let _ = page.call("Runtime.enable", "{}");
-        let _ = page.call("Log.enable", "{}");
-        let _ = page.call("Page.enable", "{}");
-        Ok(Browser { child, port, page })
+        let mut last = String::new();
+        for attempt in 1..=2 {
+            let mut child = Command::new(program)
+                .args([
+                    "--headless=new",
+                    "--no-sandbox",
+                    "--disable-dev-shm-usage",
+                    "--enable-unsafe-swiftshader",
+                    "--use-angle=swiftshader",
+                    "--autoplay-policy=no-user-gesture-required",
+                    "--window-size=1280,900",
+                    &format!("--remote-debugging-port={port}"),
+                    "about:blank",
+                ])
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .map_err(|e| format!("cannot start the browser: {e}"))?;
+            match wait_for_page(port, &mut child, Duration::from_secs(60)) {
+                Ok(mut page) => {
+                    let _ = page.call("Runtime.enable", "{}");
+                    let _ = page.call("Log.enable", "{}");
+                    let _ = page.call("Page.enable", "{}");
+                    return Ok(Browser { child, port, page });
+                }
+                Err(error) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    eprintln!("xtask: browser start {attempt} failed: {error}");
+                    last = error;
+                }
+            }
+        }
+        Err(format!("the browser did not open its debug port: {last}"))
     }
 
     /// Opens `url` and evaluates `expression` until its promise resolves, returning the
@@ -257,10 +271,13 @@ impl Page {
 }
 
 /// Finds the first page's WebSocket endpoint through the browser's HTTP API.
-fn wait_for_page(port: u16, timeout: Duration) -> Result<Page, String> {
+fn wait_for_page(port: u16, child: &mut Child, timeout: Duration) -> Result<Page, String> {
     let started = Instant::now();
     let mut last = String::new();
     while started.elapsed() < timeout {
+        if let Ok(Some(status)) = child.try_wait() {
+            return Err(format!("the browser quit while starting ({status})"));
+        }
         match http_get(port, "/json/list") {
             Ok(list) => {
                 if let Some(url) = page_socket(&list) {
