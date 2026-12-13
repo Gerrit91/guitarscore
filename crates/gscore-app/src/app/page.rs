@@ -853,6 +853,13 @@ impl GuitarScoreApp {
                         }
                         tab.drag_anchor = None;
                     } else {
+                        // The beat pressed, not the one under the pointer once it moved far
+                        // enough to count as a drag (pressed near a beat's right edge, that
+                        // is the next one, and the beat pressed was left out).
+                        let press = ui.input(|input| input.pointer.press_origin());
+                        let (track, hit) = press
+                            .and_then(|pos| layout.hit(to_layout(pos)))
+                            .unwrap_or((track, hit));
                         tab.track = track.get();
                         let anchor = Cursor {
                             staff: hit.staff,
