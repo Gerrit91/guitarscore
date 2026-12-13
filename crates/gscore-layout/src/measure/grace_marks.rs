@@ -45,10 +45,15 @@ pub(super) fn draw_hammer(
         });
     };
     if let Some(top) = tops.notation {
-        label(top - 2.2, ops);
+        // Above the staff, and above the grace note's stem and flag when it stands high.
+        let highest = notes.iter().filter_map(|grace| grace.position).max();
+        let stem_end = highest.map_or(f32::INFINITY, |position| {
+            notation::y_of(top, position) - super::graces::STEM_LENGTH * super::graces::GRACE_SCALE
+        });
+        label((top - 2.2).min(stem_end - LETTER_GAP), ops);
         // The slur dips from the grace head to the main note's head.
         let grace_position = notes.iter().find_map(|grace| grace.position);
-        let main_position = column
+        let main_head = column
             .notation
             .iter()
             .flatten()
@@ -57,17 +62,26 @@ pub(super) fn draw_hammer(
                     .heads
                     .iter()
                     .find(|head| head.string == u8::try_from(line.saturating_add(1)).ok())
-                    .map(|head| head.position),
+                    .map(|head| (head.position, head.accidental.is_some())),
                 NotationItem::Rest { .. } => None,
             });
-        if let (Some(grace_position), Some(main_position)) = (grace_position, main_position) {
+        if let (Some(grace_position), Some((main_position, accidental))) =
+            (grace_position, main_head)
+        {
             // Under both heads (a grace note's stem points up), from the middle of the small
             // head to the middle of the main one, as Guitar Pro writes it.
             let from = Point::new(
                 center,
                 notation::y_of(top, grace_position) + GRACE_SLUR_OFFSET,
             );
-            let to = Point::new(main_x, notation::y_of(top, main_position) + SLUR_OFFSET);
+            let main_y = notation::y_of(top, main_position);
+            // With an accidental before the main head the slur ends under the accidental,
+            // instead of running through it.
+            let to = if accidental {
+                Point::new(main_x - ACCIDENTAL_X, main_y + ACCIDENTAL_BELOW)
+            } else {
+                Point::new(main_x, main_y + SLUR_OFFSET)
+            };
             let depth = ((to.x - from.x) * 0.2).clamp(0.3, 0.8);
             let _ = notation::draw_round_slur(from, to, depth, 1.0, ColorToken::Notation, ops);
         }
@@ -87,6 +101,12 @@ pub(super) fn draw_hammer(
 /// middles its ends stand.
 const GRACE_SLUR_OFFSET: f32 = 0.6;
 const SLUR_OFFSET: f32 = 0.85;
+/// A slur ending under the main note's accidental: how far left of the head it ends (the
+/// accidental's middle) and how far below the head's middle (clear of a sharp's foot).
+const ACCIDENTAL_X: f32 = 1.1;
+const ACCIDENTAL_BELOW: f32 = 2.1;
+/// Room between a high grace note's stem end and its H/P above it.
+pub(super) const LETTER_GAP: f32 = 0.4;
 /// How far above the string line a grace slur on the tab starts (a share of the fret
 /// number's size: clear of the digits).
 const TAB_SLUR_REACH: f32 = 0.7;

@@ -596,7 +596,7 @@ impl MeasureLayout {
         if tops.numbers {
             ops.push(DrawOp::Text {
                 text: self.index.get().saturating_add(1).to_string(),
-                at: Point::new(x, tops.top_line() - MEASURE_NUMBER_RISE),
+                at: Point::new(x, self.measure_number_baseline(tops)),
                 size: ctx.options.measure_number_size,
                 font: TextFont::Regular,
                 anchor: TextAnchor::Start,
@@ -1061,6 +1061,42 @@ impl MeasureLayout {
         (above, below)
     }
 
+    /// The baseline of the measure number: just above the top staff, and above the heads
+    /// of the first column (its grace notes too) where they stand over the staff, so the
+    /// number never runs into a high note at the bar's start.
+    fn measure_number_baseline(&self, tops: Tops) -> f32 {
+        const GAP: f32 = 0.3;
+        const HEAD: f32 = 0.5;
+        let normal = tops.top_line() - MEASURE_NUMBER_RISE;
+        let (Some(notation_top), None) = (tops.notation, tops.slash) else {
+            return normal;
+        };
+        let Some(first) = self.columns.first() else {
+            return normal;
+        };
+        // A tie coming in from the bar before arcs over its head.
+        const TIE: f32 = 0.9;
+        let heads = first
+            .notation
+            .iter()
+            .flatten()
+            .filter_map(|item| match item {
+                NotationItem::Chord(chord) => chord.heads.last(),
+                NotationItem::Rest { .. } => None,
+            })
+            .map(|head| (head.position, if head.tied { TIE } else { 0.0 }));
+        let graces = first
+            .graces
+            .iter()
+            .filter_map(|grace| grace.position)
+            .map(|position| (position, 0.0));
+        heads
+            .chain(graces)
+            .fold(normal, |baseline, (position, extra)| {
+                baseline.min(notation::y_of(notation_top, position) - HEAD - extra - GAP)
+            })
+    }
+
     /// How far the notation reaches above its staff's top line and below its bottom line
     /// (noteheads, ledger lines and stems), in staff spaces; 0 within the staff.
     pub(crate) fn notation_reach(&self) -> (f32, f32) {
@@ -1068,6 +1104,8 @@ impl MeasureLayout {
         const TOP_LINE: i32 = 8;
         const STEM: f32 = 3.5;
         const HEAD: f32 = 0.5;
+        // A grace note's H/P: its gap over the stem and its letters' height.
+        const GRACE_LETTER: f32 = 0.4 + 0.75;
         let mut above = 0.0_f32;
         let mut below = 0.0_f32;
         let chords = self
@@ -1110,6 +1148,24 @@ impl MeasureLayout {
             let bottom = -(low.position as f32) / 2.0 + HEAD + if stem_down { STEM } else { 0.0 };
             above = above.max(top);
             below = below.max(bottom);
+        }
+        // Grace notes: their up stems and flags, and the H/P of a hammered one above them
+        // (see `grace_marks::draw_hammer`), so the marks above stand clear of them.
+        for column in &self.columns {
+            let Some(high) = column
+                .graces
+                .iter()
+                .filter_map(|grace| grace.position)
+                .max()
+            else {
+                continue;
+            };
+            let stem = high.saturating_sub(TOP_LINE) as f32 / 2.0
+                + super::graces::STEM_LENGTH * super::graces::GRACE_SCALE;
+            above = above.max(stem);
+            if column.graces.iter().any(|grace| grace.hammer) {
+                above = above.max(stem.max(2.2 - super::grace_marks::LETTER_GAP) + GRACE_LETTER);
+            }
         }
         (above, below)
     }

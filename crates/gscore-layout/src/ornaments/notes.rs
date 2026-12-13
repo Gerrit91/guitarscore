@@ -124,8 +124,13 @@ impl Fret {
         ops: &mut Vec<DrawOp>,
     ) {
         if self.tie_destination {
-            if let Some(bend) = self.marks.bend {
-                draw_tied_release(x, span_end, top, self, bend, ctx, ops);
+            match self.marks.bend {
+                // A bend that starts while the tied note rings on.
+                Some(bend) if bend.kind == BendKind::Up => {
+                    draw_bend(x, span_end, top, self, bend, ctx, ops);
+                }
+                Some(bend) => draw_tied_release(x, span_end, top, self, bend, ctx, ops),
+                None => {}
             }
             return;
         }
@@ -157,7 +162,11 @@ impl Fret {
             });
         }
         if let Some(bend) = self.marks.bend {
-            draw_bend(x, span_end, top, self, bend, ctx, ops);
+            if bend.kind == BendKind::Up && self.marks.bend_from > 0 {
+                draw_prebend(x, top, self, bend, ctx, ops);
+            } else {
+                draw_bend(x, span_end, top, self, bend, ctx, ops);
+            }
         }
     }
 
@@ -318,6 +327,41 @@ fn draw_bend(
     ops.push(DrawOp::Text {
         text: label,
         at: Point::new(end.x, if up { end.y - 0.5 } else { end.y + 1.0 }),
+        size: 0.9,
+        font: TextFont::Regular,
+        anchor: TextAnchor::Middle,
+        color: ColorToken::Annotation,
+    });
+}
+
+/// Draws a pre-bend, as Guitar Pro does: the string is bent before it is picked, so the
+/// arrow rises straight up from the number, with how far it is bent above it.
+fn draw_prebend(
+    x: f32,
+    top: f32,
+    fret: &Fret,
+    bend: Bend,
+    ctx: &Context<'_>,
+    ops: &mut Vec<DrawOp>,
+) {
+    let size = ctx.options.fret_size;
+    let line_y = top + ctx.staff.line_y(fret.line);
+    let cap = ctx.fonts.text.cap_height * size;
+    let tip = Point::new(x, top - 2.2);
+    let base = arrow_base(tip, true);
+    let from_y = line_y - cap / 2.0 - 0.3;
+    if from_y > base.y {
+        ops.push(DrawOp::Line {
+            from: Point::new(x, from_y),
+            to: base,
+            thickness: LINE_THICKNESS,
+            color: ColorToken::Notation,
+        });
+    }
+    draw_arrowhead(tip, true, ops);
+    ops.push(DrawOp::Text {
+        text: bend_label(bend.quarter_tones),
+        at: Point::new(tip.x, tip.y - 0.5),
         size: 0.9,
         font: TextFont::Regular,
         anchor: TextAnchor::Middle,

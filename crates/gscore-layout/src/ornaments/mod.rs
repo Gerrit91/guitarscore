@@ -45,6 +45,9 @@ pub(crate) struct NoteMarks {
     pub(crate) hammer: bool,
     /// The note's bend, if any.
     pub(crate) bend: Option<Bend>,
+    /// How far the bend is already bent when the note starts, in quarter tones: above 0
+    /// for a pre-bend (picked bent) or a held bend.
+    pub(crate) bend_from: i16,
     /// All slides, in file order.
     pub(crate) slides: Vec<SlideKind>,
     /// The harmonic and its node.
@@ -78,6 +81,7 @@ impl NoteMarks {
         NoteMarks {
             hammer: false,
             bend: None,
+            bend_from: 0,
             slides: Vec::new(),
             harmonic: None,
             accent: None,

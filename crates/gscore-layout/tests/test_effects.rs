@@ -809,3 +809,90 @@ fn a_slide_to_a_far_note_after_a_system_break_only_leaves_its_note() {
         assert_eq!(after, 0, "nothing before the far note on {staves:?}");
     }
 }
+
+/// On the tab, a bend that starts while a tied note rings on gets its arrow from that note,
+/// and a pre-bend (picked already bent) rises straight up from its number, as Guitar Pro
+/// writes them.
+#[test]
+fn a_bend_on_a_tied_note_and_a_pre_bend_get_their_arrows() {
+    let note = [TestNote::new(2, 10)];
+    let beats: Vec<(u16, &[TestNote<'_>])> = vec![(4, &note), (4, &note), (4, &note)];
+    let mut song = song_with_notes(&beats).unwrap();
+    let _change = song.set_note_tie(at(1), string(2), true).unwrap();
+    let up = gscore_model::BendShape::up(4).unwrap();
+    let _change = song
+        .set_note_effect(at(1), string(2), NoteEffect::Bend(Some(up)))
+        .unwrap();
+    let held = gscore_model::BendShape::new(
+        gscore_model::BendKind::Up,
+        vec![
+            gscore_model::BendPoint {
+                position: 0,
+                value: 4,
+            },
+            gscore_model::BendPoint {
+                position: gscore_model::BEND_MAX_POSITION,
+                value: 4,
+            },
+        ],
+    )
+    .unwrap();
+    let _change = song
+        .set_note_effect(at(2), string(2), NoteEffect::Bend(Some(held)))
+        .unwrap();
+    let tab = layout_with(&song, TrackStaves::TAB_ONLY);
+    let labels = texts(&tab).iter().filter(|text| *text == "full").count();
+    assert_eq!(labels, 2, "{:?}", texts(&tab));
+    // The tied note's bend is a curve; the pre-bend a straight line up.
+    let curves = tab
+        .ops
+        .iter()
+        .filter(|op| matches!(op, DrawOp::Curve { .. }))
+        .count();
+    assert!(curves >= 1, "the tied note's bend");
+    let upright = tab.ops.iter().any(|op| {
+        matches!(op, DrawOp::Line { from, to, .. }
+            if (from.x - to.x).abs() < 0.01 && from.y - to.y > 1.0)
+    });
+    assert!(upright, "the pre-bend's arrow rises straight up");
+}
+
+/// A bar that starts on a note high over the staff writes its number above that note, so
+/// the two never touch.
+#[test]
+fn the_bar_number_stands_over_a_high_first_note() {
+    let mut song = gscore_model::testing::song(&[gscore_model::testing::GUITAR_6], 2).unwrap();
+    let second = BeatPosition {
+        measure: MeasureIndex::new(1),
+        ..at(0)
+    };
+    // A high C, two ledger lines over the staff.
+    let _change = song
+        .set_note(second, string(1), gscore_model::Fret::new(20).unwrap())
+        .unwrap();
+    let layout = layout_with(&song, TrackStaves::NOTATION_ONLY);
+    let number = layout
+        .ops
+        .iter()
+        .find_map(|op| match op {
+            DrawOp::Text { text, at, .. } if text == "2" => Some(*at),
+            _ => None,
+        })
+        .expect("the bar's number");
+    let head = layout
+        .ops
+        .iter()
+        .find_map(|op| match op {
+            DrawOp::Glyph {
+                glyph: Glyph::NoteheadWhole | Glyph::NoteheadBlack,
+                at,
+                ..
+            } => Some(*at),
+            _ => None,
+        })
+        .expect("the note");
+    assert!(
+        number.y < head.y - 0.5,
+        "number at {number:?}, head at {head:?}"
+    );
+}
