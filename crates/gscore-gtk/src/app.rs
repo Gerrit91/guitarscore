@@ -446,6 +446,7 @@ fn render(area: &gtk4::GLArea, window: &gtk4::ApplicationWindow, state: &Rc<RefC
             window,
             &state.input,
             scale,
+            ctx.zoom_factor(),
             size,
             true,
         );
@@ -504,19 +505,35 @@ fn render(area: &gtk4::GLArea, window: &gtk4::ApplicationWindow, state: &Rc<RefC
 }
 
 /// Builds this frame's [`egui::RawInput`] from the window and the collected events.
+///
+/// GTK measures in its own (logical) pixels; egui in points, which the interface size
+/// (`zoom`, egui's zoom factor) makes larger: a point is `zoom` GTK pixels. The window's
+/// size and every position are divided by it, or clicks miss what they aim at once the
+/// interface is not at 100 %.
+#[allow(clippy::too_many_arguments)]
 fn build_raw_input(
     start: Instant,
     max_texture_side: usize,
     window: &gtk4::ApplicationWindow,
     input: &Rc<RefCell<Input>>,
     scale: f32,
+    zoom: f32,
     size: egui::Vec2,
     take_input: bool,
 ) -> egui::RawInput {
+    let zoom = if zoom.is_finite() && zoom > 0.0 {
+        zoom
+    } else {
+        1.0
+    };
+    let size = size / zoom;
     let mut input = input.borrow_mut();
     let (events, dropped) = if take_input {
         (
-            std::mem::take(&mut input.events),
+            std::mem::take(&mut input.events)
+                .into_iter()
+                .map(|event| in_points(event, zoom))
+                .collect(),
             std::mem::take(&mut input.dropped)
                 .into_iter()
                 .map(|path| Arc::new(NativeFile { path }) as egui::DroppedFileHandle)
@@ -551,6 +568,40 @@ fn build_raw_input(
         focused: window.is_active(),
         viewports: std::iter::once((egui::ViewportId::ROOT, viewport)).collect(),
         ..egui::RawInput::default()
+    }
+}
+
+/// `event` with its positions (and a wheel's scroll in points) from GTK pixels into egui
+/// points at interface size `zoom`.
+fn in_points(event: egui::Event, zoom: f32) -> egui::Event {
+    let point = |pos: egui::Pos2| (pos.to_vec2() / zoom).to_pos2();
+    match event {
+        egui::Event::PointerMoved(pos) => egui::Event::PointerMoved(point(pos)),
+        egui::Event::PointerButton {
+            pos,
+            button,
+            pressed,
+            modifiers,
+        } => egui::Event::PointerButton {
+            pos: point(pos),
+            button,
+            pressed,
+            modifiers,
+        },
+        egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta,
+            phase,
+            modifiers,
+            source,
+        } => egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: delta / zoom,
+            phase,
+            modifiers,
+            source,
+        },
+        other => other,
     }
 }
 
@@ -596,10 +647,13 @@ fn apply_platform_output(
     if let Some(ime_output) = &output.ime {
         let ime = state.borrow().im.clone();
         let rect = ime_output.cursor_rect;
-        let x = (rect.min.x * pixels_per_point).round() as i32;
-        let y = (rect.min.y * pixels_per_point).round() as i32;
-        let width = ((rect.max.x - rect.min.x) * pixels_per_point).ceil() as i32;
-        let height = ((rect.max.y - rect.min.y) * pixels_per_point).ceil() as i32;
+        // Points into GTK's widget pixels: the interface size, not the screen's scale
+        // (GTK scales its own pixels).
+        let zoom = pixels_per_point / (area.scale_factor() as f32).max(1.0);
+        let x = (rect.min.x * zoom).round() as i32;
+        let y = (rect.min.y * zoom).round() as i32;
+        let width = ((rect.max.x - rect.min.x) * zoom).ceil() as i32;
+        let height = ((rect.max.y - rect.min.y) * zoom).ceil() as i32;
         ime.set_cursor_location(&gdk::Rectangle::new(x, y, width, height));
     }
 }
@@ -735,6 +789,7 @@ fn run_logic_only(
         window,
         input,
         1.0,
+        ctx.zoom_factor(),
         egui::vec2(window.width().max(1) as f32, window.height().max(1) as f32),
         false,
     );
@@ -877,4 +932,30 @@ fn shot_mode(window: &gtk4::ApplicationWindow) {
             glib::ControlFlow::Break
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::in_points;
+
+    /// At 125 % interface size a GTK pixel is 0.8 points: a click at GTK (250, 100) is at
+    /// (200, 80) in egui, where the widget it aims at is.
+    #[test]
+    fn positions_follow_the_interface_size() {
+        let click = egui::Event::PointerButton {
+            pos: egui::pos2(250.0, 100.0),
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let egui::Event::PointerButton { pos, .. } = in_points(click, 1.25) else {
+            panic!("still a click");
+        };
+        assert_eq!(pos, egui::pos2(200.0, 80.0));
+        let moved = in_points(egui::Event::PointerMoved(egui::pos2(50.0, 25.0)), 0.5);
+        assert_eq!(moved, egui::Event::PointerMoved(egui::pos2(100.0, 50.0)));
+        // At 100 % nothing changes; key events never do.
+        let key = egui::Event::Text("a".to_owned());
+        assert_eq!(in_points(key.clone(), 1.25), key);
+    }
 }
