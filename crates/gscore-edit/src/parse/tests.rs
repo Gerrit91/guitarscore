@@ -727,6 +727,10 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
             at: at(0, 2, 0, 3),
             tie: true,
         },
+        Command::SetGraceBeat {
+            at: at(0, 2, 0, 3),
+            grace: true,
+        },
         Command::SetBeatText {
             at: at(0, 2, 0, 3),
             text: "let ring".to_owned(),
@@ -1115,6 +1119,40 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
         });
     }
     // Every command id is covered.
+    commands.push(Command::AddTrackSound {
+        track,
+        name: "Clean".to_owned(),
+        program: Some(27),
+        path: Some("Stringed/Clean".to_owned()),
+    });
+    commands.push(Command::RenameTrackSound {
+        track,
+        sound: 2,
+        name: "Lead".to_owned(),
+    });
+    commands.push(Command::SetTrackSoundProgram {
+        track,
+        sound: 2,
+        program: 30,
+    });
+    commands.push(Command::MoveTrackSound {
+        track,
+        sound: 2,
+        to: 1,
+    });
+    commands.push(Command::DeleteTrackSound { track, sound: 2 });
+    commands.push(Command::SetSoundSwitch {
+        track,
+        measure: MeasureIndex::new(1),
+        position: 500,
+        sound: 2,
+        value: Some("Stringed/Lead".to_owned()),
+    });
+    commands.push(Command::RemoveSoundSwitch {
+        track,
+        measure: MeasureIndex::new(1),
+        position: 500,
+    });
     for info in crate::COMMANDS {
         assert!(
             commands.iter().any(|c| c.info().id == info.id),

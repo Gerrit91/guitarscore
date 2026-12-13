@@ -70,6 +70,15 @@ fn mark_name(kind: ScoreMarkKind) -> String {
         ScoreMarkKind::Tuning { track } => {
             format!("tuning of track {}", track.get().saturating_add(1))
         }
+        ScoreMarkKind::SoundSwitch {
+            track,
+            measure,
+            position,
+        } => format!(
+            "sound switch of track {} at bar {}, place {position}",
+            track.get().saturating_add(1),
+            bar(measure)
+        ),
     }
 }
 
@@ -1047,6 +1056,13 @@ impl GuitarScoreApp {
         let (dialog, measure) = match kind {
             ScoreMarkKind::Tuning { track } => {
                 self.open_tuning_dialog(track.get());
+                return;
+            }
+            ScoreMarkKind::SoundSwitch { track, .. } => {
+                if let Some(tab) = self.tabs.get_mut(self.active) {
+                    tab.track = track.get();
+                }
+                self.open_sound_automation(track.get());
                 return;
             }
             ScoreMarkKind::Tempo { measure } => (Dialog::Tempo, measure),

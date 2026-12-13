@@ -125,6 +125,7 @@ impl Sounding {
     pub(super) fn played(&self) -> PlayedNote {
         PlayedNote {
             track: self.track,
+            lane: 0,
             string: self.string,
             fret: self.fret,
             key: self.key,

@@ -131,6 +131,9 @@ pub(crate) enum Icon {
     Power,
     /// A video (a screen with a play triangle): link a YouTube video.
     Video,
+    /// A linked YouTube video: YouTube's red rounded screen with a white play triangle, in
+    /// its own colours whatever the theme, so a song's video catches the eye.
+    YouTube,
     /// One sync marker (a flag on a stem, no waveform line): add a sync point.
     SyncMarker,
     /// A sync marker whose flag is a video screen: put the video's frame at a sync point.
@@ -157,6 +160,8 @@ pub(crate) enum Icon {
     /// A strip of film (an outline with a row of holes along each edge): the video, frame by
     /// frame.
     FilmStrip,
+    /// Choose from a list (a chevron up over a chevron down).
+    Choose,
 }
 
 /// The size of the compact icon buttons in the panels and the toolbar.
@@ -192,6 +197,28 @@ pub(crate) fn toolbar_button_tinted(
 /// track's sound chain).
 pub(crate) fn large_button(ui: &mut egui::Ui, icon: Icon, label: &str, tip: &str) -> Response {
     sized_button(ui, icon, label, tip, vec2(38.0, 32.0), 4.0)
+}
+
+/// The size of the buttons on a track's sound cards: larger than the compact ones, so the
+/// drawings read at a glance beside the sound's name.
+pub(crate) const CARD_BUTTON: Vec2 = vec2(30.0, 28.0);
+/// How much a card button's icon is shrunk inside it.
+const CARD_SHRINK: f32 = 5.0;
+
+/// A [`button`] for a sound card, with a larger drawing.
+pub(crate) fn card_button(ui: &mut egui::Ui, icon: Icon, label: &str, tip: &str) -> Response {
+    sized_button(ui, icon, label, tip, CARD_BUTTON, CARD_SHRINK)
+}
+
+/// An [`accent_button`] for a sound card, with a larger drawing.
+pub(crate) fn card_accent_button(
+    ui: &mut egui::Ui,
+    icon: Icon,
+    label: &str,
+    tip: &str,
+    active: bool,
+) -> Response {
+    sized_accent_button(ui, icon, label, tip, active, CARD_BUTTON, CARD_SHRINK)
 }
 
 fn sized_button(
@@ -299,7 +326,19 @@ pub(crate) fn accent_button(
     tip: &str,
     active: bool,
 ) -> Response {
-    let (rect, response) = ui.allocate_exact_size(BUTTON, Sense::click());
+    sized_accent_button(ui, icon, label, tip, active, BUTTON, 6.0)
+}
+
+fn sized_accent_button(
+    ui: &mut egui::Ui,
+    icon: Icon,
+    label: &str,
+    tip: &str,
+    active: bool,
+    size: Vec2,
+    shrink: f32,
+) -> Response {
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     ui.ctx().accesskit_node_builder(response.id, |node| {
         node.set_label(label);
         node.set_role(egui::Role::Button);
@@ -318,7 +357,7 @@ pub(crate) fn accent_button(
     } else {
         ui.style().interact(&response).fg_stroke.color
     };
-    paint(ui.painter(), rect.shrink(6.0), color, icon);
+    paint(ui.painter(), rect.shrink(shrink), color, icon);
     response.on_hover_text(tip)
 }
 
@@ -366,6 +405,9 @@ fn sized_toggle(
 }
 
 /// Draws `icon` inside `rect` in `color`.
+/// YouTube's red, for [`Icon::YouTube`].
+const YOUTUBE_RED: Color32 = Color32::from_rgb(0xFF, 0x00, 0x00);
+
 pub(crate) fn paint(painter: &Painter, rect: Rect, color: Color32, icon: Icon) {
     let stroke = Stroke::new(1.5, color);
     let center = rect.center();
@@ -926,6 +968,14 @@ pub(crate) fn paint(painter: &Painter, rect: Rect, color: Color32, icon: Icon) {
                 ));
             }
         }
+        Icon::Choose => {
+            let half = size * 0.24;
+            for (dy, tip) in [(-size * 0.12, -half), (size * 0.12, half)] {
+                let base = center + vec2(0.0, dy);
+                painter.line_segment([base + vec2(-half, 0.0), base + vec2(0.0, tip)], stroke);
+                painter.line_segment([base + vec2(0.0, tip), base + vec2(half, 0.0)], stroke);
+            }
+        }
         Icon::Add => {
             let half = size * 0.42;
             painter.line_segment([center - vec2(half, 0.0), center + vec2(half, 0.0)], stroke);
@@ -1437,6 +1487,22 @@ pub(crate) fn paint(painter: &Painter, rect: Rect, color: Color32, icon: Icon) {
                     center + vec2(-half * 0.6, half),
                 ],
                 color,
+                Stroke::NONE,
+            ));
+        }
+        Icon::YouTube => {
+            // YouTube's colours on the Video icon's shape, filled: a red rounded screen
+            // and a white play triangle (`color` is not used).
+            let screen = Rect::from_center_size(center, vec2(size * 0.9, size * 0.64));
+            painter.rect_filled(screen, size * 0.16, YOUTUBE_RED);
+            let half = size * 0.19;
+            painter.add(Shape::convex_polygon(
+                vec![
+                    center + vec2(-half * 0.7, -half),
+                    center + vec2(half, 0.0),
+                    center + vec2(-half * 0.7, half),
+                ],
+                Color32::WHITE,
                 Stroke::NONE,
             ));
         }

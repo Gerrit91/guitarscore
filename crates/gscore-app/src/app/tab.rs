@@ -133,6 +133,12 @@ pub(super) struct Tab {
     /// payload each time would be wasted work, and the revision changes with every edit
     /// and undo.
     sound: RefCell<Option<(u64, Rc<SongSound>)>>,
+    /// By track: the sound the track panel and sound chain window edit (0 is the track's
+    /// own). Choosing one does not change what plays where.
+    pub(super) sound_selection: std::collections::BTreeMap<usize, usize>,
+    /// By track: the sound it is pinned to (the Sound section's speaker), so it plays only
+    /// that sound and ignores the song's switches. For this session only, not the file.
+    pub(super) sound_pins: std::collections::BTreeMap<usize, usize>,
 }
 
 impl Tab {
@@ -284,6 +290,8 @@ impl Tab {
             score: super::score_view::ScoreTracks::default(),
             had_loop_selection: false,
             sound: RefCell::new(None),
+            sound_selection: std::collections::BTreeMap::new(),
+            sound_pins: std::collections::BTreeMap::new(),
         }
     }
 
@@ -308,7 +316,41 @@ impl Tab {
 
     /// The sound state of `track` (its defaults when it has none or does not exist).
     pub(super) fn track_sound(&self, track: usize) -> TrackSound {
+        self.track_sounds(track)
+            .sound(self.selected_sound(track))
+            .unwrap_or_default()
+    }
+
+    /// All of `track`'s sounds (its further sounds included).
+    pub(super) fn track_sounds(&self, track: usize) -> TrackSound {
         self.sound().tracks.get(track).cloned().unwrap_or_default()
+    }
+
+    /// The sound of `track` the sound controls edit (0 is the track's own).
+    pub(super) fn selected_sound(&self, track: usize) -> usize {
+        let count = self.track_sounds(track).sound_count();
+        self.sound_selection
+            .get(&track)
+            .copied()
+            .unwrap_or(0)
+            .min(count.saturating_sub(1))
+    }
+
+    /// The sound `track` is pinned to, if it is pinned to one the song still has.
+    pub(super) fn pinned_sound(&self, track: usize) -> Option<usize> {
+        let count = self
+            .document
+            .song()
+            .sound_count(gscore_model::TrackIndex::new(track));
+        self.sound_pins
+            .get(&track)
+            .copied()
+            .filter(|&sound| sound < count)
+    }
+
+    /// Chooses the sound of `track` the sound controls edit.
+    pub(super) fn set_selected_sound(&mut self, track: usize, sound: usize) {
+        self.sound_selection.insert(track, sound);
     }
 
     /// Whether more than one beat is selected (beats in the score, or bars in the grid or

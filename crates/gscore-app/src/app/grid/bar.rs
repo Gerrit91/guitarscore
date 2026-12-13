@@ -139,6 +139,28 @@ pub(super) fn header(
             });
         },
     );
+    // A sound switch and the sounds it names (when the header has room for it).
+    bar.scope_builder(
+        egui::UiBuilder::new()
+            .max_rect(button_at(5.0))
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        |ui| {
+            let tip = format!(
+                "Sound automation: where the shown track switches sounds{}",
+                crate::app::toolbar::key_hint(keymap, ActionId::SoundAutomation)
+            );
+            if ui
+                .add_sized(
+                    vec2(26.0, rect.height()),
+                    egui::Button::new(RichText::new("A").strong()),
+                )
+                .on_hover_text(tip)
+                .clicked()
+            {
+                actions.push(GridAction::SoundAutomation);
+            }
+        },
+    );
     // The right end of the header in the grid view: the sync strip's toggle, the video's
     // show/hide eye, and the grid's zoom (the score's magnifier buttons and its 100 %
     // reset). The mixer view's columns are the faders instead.
@@ -183,9 +205,16 @@ pub(super) fn header(
             |ui| {
                 let eye = ui
                     .add_enabled_ui(view.video_linked, |ui| {
+                        // A linked video shows YouTube's red icon, so the user sees the
+                        // song has one (instead of a notification each time it opens).
+                        let icon = if view.video_linked {
+                            Icon::YouTube
+                        } else {
+                            Icon::Video
+                        };
                         icons::toggle_button(
                             ui,
-                            Icon::Video,
+                            icon,
                             "Video",
                             "Show or hide the video window",
                             view.video_shown,

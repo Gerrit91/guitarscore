@@ -4202,6 +4202,43 @@ fn a_new_track_asks_for_name_color_and_symbol() {
 }
 
 #[test]
+fn a_new_tracks_symbol_and_sound_name_it_until_a_name_is_typed() {
+    let mut harness = app_with(Some(testdata("basic/steel_guitar_dadgad.gp")));
+    harness.get_by_label("New track").click();
+    harness.run();
+    // The bass brings its sound and its name.
+    harness
+        .get_all_by_role_and_label(egui::Role::Button, "Bass")
+        .last()
+        .expect("the Bass symbol")
+        .click();
+    harness.run();
+    // The electric guitar's clean sound, then a distorted one from the list: the name
+    // follows the sound.
+    harness
+        .get_all_by_role_and_label(egui::Role::Button, "Electric guitar")
+        .last()
+        .expect("the electric guitar symbol")
+        .click();
+    harness.run();
+    harness
+        .get_by_role_and_label(egui::Role::ComboBox, "Sound")
+        .click();
+    harness.run();
+    harness.get_by_label("30: Distortion Guitar").click();
+    harness.run();
+    harness.get_by_label("Create track").click();
+    harness.run();
+    let song = harness.state().document().unwrap().song();
+    let track = gscore_model::TrackIndex::new(1);
+    assert_eq!(
+        song.track(track).expect("the new track").name(),
+        "Distortion Guitar"
+    );
+    assert_eq!(song.track_sound(track).expect("a sound").program, 30);
+}
+
+#[test]
 fn the_loop_button_works_without_a_selection() {
     let mut harness = app_with(Some(testdata("basic/note_lengths.gp")));
     assert!(!harness.state().playback().loop_selection());
@@ -4238,6 +4275,31 @@ fn the_loop_button_works_without_a_selection() {
     harness.get_by_label("Loop selection").click();
     harness.run();
     assert!(harness.state().playback().loop_selection());
+}
+
+#[test]
+fn the_mixer_makes_room_and_the_strip_and_video_come_back_with_the_grid() {
+    let mut harness = app_with(Some(testdata("basic/steel_guitar_dadgad.gp")));
+    harness.state_mut().view_mut().show_sync_strip = true;
+    harness.run();
+    assert!(harness.state().shows_media_strip());
+    assert!(harness.state().video_shown(), "the video starts shown");
+    harness.get_by_label("Mixer view").click();
+    harness.run();
+    assert!(!harness.state().shows_media_strip(), "the strip makes room");
+    assert!(!harness.state().video_shown(), "the video makes room");
+    // Back in the grid both are open again, as they were.
+    harness.get_by_label("Grid view").click();
+    harness.run();
+    assert!(harness.state().shows_media_strip());
+    assert!(harness.state().video_shown());
+    // One closed before the mixer stays closed after it.
+    harness.get_by_label("Sync strip").click();
+    harness.get_by_label("Mixer view").click();
+    harness.run();
+    harness.get_by_label("Grid view").click();
+    harness.run();
+    assert!(!harness.state().shows_media_strip());
 }
 
 #[test]

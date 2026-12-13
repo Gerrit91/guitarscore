@@ -682,6 +682,7 @@ impl SynthEngine {
                     &mut self.guitars,
                     &mut self.instruments,
                     &mut self.mixer,
+                    &[],
                 ),
             )
             .map(Retired::Sequence)
@@ -696,6 +697,7 @@ impl SynthEngine {
             &mut self.guitars,
             &mut self.instruments,
             &mut self.mixer,
+            &[],
         ));
     }
 
@@ -752,6 +754,10 @@ impl SynthEngine {
                 }
             }
         }
+        let sequence = self.transport.sequence().cloned();
+        let engine_notes = sequence.as_ref().map_or(&[][..], |sequence| {
+            sequence.performance.engine_notes.as_slice()
+        });
         self.transport.advance(
             now,
             &mut SynthSink(
@@ -760,6 +766,7 @@ impl SynthEngine {
                 &mut self.guitars,
                 &mut self.instruments,
                 &mut self.mixer,
+                engine_notes,
             ),
         );
         // Synced delays and plugins follow the song as played (kept when nothing is
@@ -869,6 +876,7 @@ struct SynthSink<'a>(
     &'a mut Guitars,
     &'a mut Instruments,
     &'a mut Mixer,
+    &'a [(usize, u64, u8)],
 );
 
 /// What plays a track besides the SoundFont: the modelled strings and the plugin
@@ -879,20 +887,28 @@ struct Sources<'a> {
 }
 
 impl crate::mixer::Strings for Sources<'_> {
-    fn slot_of(&self, position: usize) -> Option<usize> {
-        self.guitars.slot_of(position)
+    fn separate_lanes(&self, position: usize) -> bool {
+        self.guitars.separate_lanes(position) || !self.instruments.lanes_of(position).is_empty()
+    }
+
+    fn slots_of(&self, position: usize) -> &[(usize, usize)] {
+        self.guitars.slots_of(position)
     }
 
     fn output(&self, slot: usize) -> &[f32] {
         self.guitars.output(slot)
     }
 
-    fn stereo(&self, position: usize) -> Option<(&[f32], &[f32])> {
-        self.instruments.output(position)
+    fn instrument_lanes(&self, position: usize) -> &[usize] {
+        self.instruments.lanes_of(position)
     }
 
-    fn latency(&self, track: usize) -> u32 {
-        self.instruments.latency(track)
+    fn instrument_output(&self, lane: usize) -> Option<(&[f32], &[f32])> {
+        self.instruments.output(lane)
+    }
+
+    fn lane_latency(&self, lane: usize) -> u32 {
+        self.instruments.latency(lane)
     }
 }
 
@@ -922,7 +938,13 @@ impl Sink for SynthSink<'_> {
             event.event,
             MidiEvent::NoteOn { .. } | MidiEvent::PitchBend { .. }
         );
-        if note && (self.2.plays(event.track) || self.3.plays(event.track)) {
+        if note
+            && (self.2.plays(event.track) || self.3.plays(event.track))
+            && self
+                .5
+                .binary_search(&(event.track, event.tick, key_of(&event.event)))
+                .is_ok()
+        {
             return;
         }
         if self.4.take(&event.event, Some(event.track)) {
@@ -946,6 +968,14 @@ impl Sink for SynthSink<'_> {
             self.0
                 .process_midi_message(i32::from(channel), 0xE0, BEND_CENTER.0, BEND_CENTER.1);
         }
+    }
+}
+
+/// The key of a note event (0 for another message).
+fn key_of(event: &MidiEvent) -> u8 {
+    match event {
+        MidiEvent::NoteOn { key, .. } | MidiEvent::NoteOff { key, .. } => *key,
+        _ => 0,
     }
 }
 

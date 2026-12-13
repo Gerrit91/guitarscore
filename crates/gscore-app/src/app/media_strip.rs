@@ -735,10 +735,11 @@ impl GuitarScoreApp {
     }
 
     /// Whether the strip shows: it is on (View › Sync Strip or the grid's waveform icon) and
-    /// a song is open. A song without a recording shows "no audio linked" and offers the
-    /// recording picker there.
-    pub(super) fn shows_media_strip(&self) -> bool {
-        self.view.show_sync_strip && self.document().is_some()
+    /// a song is open, and the mixer is not in the bottom panel (it comes back with the
+    /// grid). A song without a recording shows "no audio linked" and offers the recording
+    /// picker there.
+    pub fn shows_media_strip(&self) -> bool {
+        self.view.show_sync_strip && self.document().is_some() && !self.mixer_on_screen()
     }
 
     /// The strip's top border: a drag sets its height, with the resize cursor and the

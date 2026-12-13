@@ -206,6 +206,92 @@ pub(crate) struct TrackSound {
     /// The kit's own send into that room (0-127, 0: dry).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub drum_room_send: u8,
+    /// The settings of the track's further sounds (sound 1 is the track's own; each entry
+    /// here is the next one). Their names, programs and RSE paths live on the track in the
+    /// document; this is what plays them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sounds: Vec<SoundSettings>,
+}
+
+/// Everything that plays one of a track's further sounds. The same fields as
+/// [`TrackSound`] except the transposition, which is the track's, and the sound list.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct SoundSettings {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub engine: Option<SoundEngine>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub midi_out: Option<MidiOutRoute>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub instrument: Option<Box<crate::chain_settings::PluginBlock>>,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub comp_send: u8,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tone: Option<PresetTone>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub drum_parts: Vec<DrumPartSound>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trim_db: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drum_room: Option<BlockSetting>,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub drum_room_send: u8,
+}
+
+impl SoundSettings {
+    /// The settings of `sound` as one of a track's further sounds.
+    pub(crate) fn of(sound: &TrackSound) -> Self {
+        SoundSettings {
+            engine: sound.engine,
+            midi_out: sound.midi_out.clone(),
+            instrument: sound.instrument.clone(),
+            comp_send: sound.comp_send,
+            tone: sound.tone.clone(),
+            drum_parts: sound.drum_parts.clone(),
+            trim_db: sound.trim_db,
+            drum_room: sound.drum_room.clone(),
+            drum_room_send: sound.drum_room_send,
+        }
+    }
+
+    /// The sound these settings play (with the track's transposition and no further
+    /// sounds).
+    pub(crate) fn to_track_sound(&self) -> TrackSound {
+        TrackSound {
+            engine: self.engine,
+            midi_out: self.midi_out.clone(),
+            instrument: self.instrument.clone(),
+            comp_send: self.comp_send,
+            tone: self.tone.clone(),
+            drum_parts: self.drum_parts.clone(),
+            transpose: 0,
+            trim_db: self.trim_db,
+            drum_room: self.drum_room.clone(),
+            drum_room_send: self.drum_room_send,
+            sounds: Vec::new(),
+        }
+    }
+
+    /// A copy with values the rest of the program can rely on.
+    fn sanitized(mut self) -> Self {
+        self.comp_send = self.comp_send.min(127);
+        self.midi_out = self.midi_out.map(MidiOutRoute::sanitized);
+        self.trim_db = self
+            .trim_db
+            .filter(|db| db.is_finite())
+            .map(|db| db.clamp(-24.0, 24.0));
+        if let Some(room) = &mut self.drum_room {
+            if room.choice != BlockChoice::Reverb {
+                *room = default_drum_room();
+            }
+            room.mix = 1.0;
+        }
+        self.drum_room_send = self.drum_room_send.min(127);
+        for part in &mut self.drum_parts {
+            part.level = part.level.min(127);
+        }
+        self
+    }
 }
 
 /// One drum part's own tone in a song: its chain and its mixing level in the drum track.
@@ -364,7 +450,73 @@ impl TrackSound {
         state.transpose = song
             .track(TrackIndex::new(track))
             .map_or(0, |view| view.transposition());
+        // A GP7 file's sounds that the block has no settings for keep their defaults.
+        let count = song.sound_count(TrackIndex::new(track));
+        if count > 1 {
+            state
+                .sounds
+                .resize(count.saturating_sub(1), SoundSettings::default());
+        } else {
+            state.sounds.clear();
+        }
         state
+    }
+
+    /// A copy of one of the track's sounds: sound 0 is its own, further ones come from the
+    /// sound list. `None` when the song has no such sound.
+    pub(crate) fn sound(&self, index: usize) -> Option<TrackSound> {
+        if index == 0 {
+            let mut sound = self.clone();
+            sound.sounds = Vec::new();
+            return Some(sound);
+        }
+        Some(self.sounds.get(index.saturating_sub(1))?.to_track_sound())
+    }
+
+    /// The state with its sounds in `order` (their old indices; one missing is dropped):
+    /// what a sound moved or deleted leaves. The track's own settings that belong to no
+    /// sound (its transposition) stay.
+    pub(crate) fn reordered(&self, order: &[usize]) -> TrackSound {
+        let sounds: Vec<TrackSound> = order
+            .iter()
+            .filter_map(|&index| self.sound(index))
+            .collect();
+        let mut out = self.clone();
+        out.sounds.clear();
+        for (index, sound) in sounds.iter().enumerate() {
+            out.set_sound(index, sound);
+        }
+        out.transpose = self.transpose;
+        out
+    }
+
+    /// Replaces the settings of one of the track's sounds (see [`Self::sound`]).
+    pub(crate) fn set_sound(&mut self, index: usize, sound: &TrackSound) {
+        if index == 0 {
+            self.engine = sound.engine;
+            self.midi_out.clone_from(&sound.midi_out);
+            self.instrument.clone_from(&sound.instrument);
+            self.comp_send = sound.comp_send;
+            self.tone.clone_from(&sound.tone);
+            self.drum_parts.clone_from(&sound.drum_parts);
+            self.transpose = sound.transpose;
+            self.trim_db = sound.trim_db;
+            self.drum_room.clone_from(&sound.drum_room);
+            self.drum_room_send = sound.drum_room_send;
+            return;
+        }
+        let settings = SoundSettings::of(sound);
+        let at = index.saturating_sub(1);
+        if let Some(slot) = self.sounds.get_mut(at) {
+            *slot = settings;
+        } else if at == self.sounds.len() {
+            self.sounds.push(settings);
+        }
+    }
+
+    /// The number of sounds the song gives this track's state (at least one).
+    pub(crate) fn sound_count(&self) -> usize {
+        self.sounds.len().saturating_add(1)
     }
 
     /// A copy with values the rest of the program can rely on (a broken file may hold
@@ -390,6 +542,9 @@ impl TrackSound {
         self.drum_room_send = self.drum_room_send.min(127);
         for part in &mut self.drum_parts {
             part.level = part.level.min(127);
+        }
+        for sound in &mut self.sounds {
+            *sound = std::mem::take(sound).sanitized();
         }
         self
     }

@@ -5,6 +5,7 @@
 
 pub(super) mod look;
 mod song;
+mod sound_cards;
 mod tuning;
 
 use egui::RichText;
@@ -50,6 +51,13 @@ pub(super) struct TrackPanelState {
     pub(super) tone_picker: super::tone_picker::TonePickerState,
     /// The Song tab's text fields as typed.
     pub(super) song: song::SongPanelState,
+    /// Whether the edited sound's card is folded.
+    sound_folded: bool,
+    /// The sound being renamed and the name typed so far.
+    renaming_sound: Option<(usize, String)>,
+    /// The track and the sound in force at the cursor when last looked: when the cursor
+    /// moves to where another sound plays, that sound becomes the one edited.
+    cursor_sound: Option<(usize, usize)>,
 }
 
 impl TrackPanelState {
@@ -176,7 +184,94 @@ impl GuitarScoreApp {
         // The sound's player, tone and picker rows are app state: read them before the
         // document is borrowed for the widgets.
         let plugin_offer = self.plugin_offer();
+        self.follow_cursor_sound(index);
         let sound_panel = self.sound_panel(index);
+        let automation_keys = self.key_hint(gscore_edit::ActionId::SoundAutomation);
+        let (sound_cards, selected_sound, pinned_sound) = self
+            .tabs
+            .get(self.active)
+            .map(|tab| {
+                let selected = tab.selected_sound(index);
+                let cards: Vec<sound_cards::SoundCard> = tab
+                    .document
+                    .song()
+                    .sound_entries(TrackIndex::new(index))
+                    .into_iter()
+                    .enumerate()
+                    .map(|(number, entry)| {
+                        let player = self.track_player_for(tab, index, number);
+                        // The edited sound's chain is the one its rows show; the others'
+                        // are what playback runs for them.
+                        let chain = if number == selected {
+                            sound_panel.as_ref().map(|panel| panel.chain.clone())
+                        } else {
+                            player
+                                .as_ref()
+                                .map(|player| self.sound_chain_in(tab, index, number, player))
+                        };
+                        let current = (number == selected)
+                            .then(|| {
+                                sound_panel
+                                    .as_ref()
+                                    .and_then(|panel| panel.current.as_ref())
+                            })
+                            .flatten();
+                        let default_tone = (number == selected)
+                            .then(|| {
+                                sound_panel
+                                    .as_ref()
+                                    .and_then(|panel| panel.default_tone.as_deref())
+                            })
+                            .flatten();
+                        let tones = match player.as_ref().map(|player| player.engine) {
+                            Some(gscore_play::TrackEngine::Modelled(_)) => {
+                                super::tone_picker::tone_rows(
+                                    current,
+                                    default_tone,
+                                    &self.settings.string_presets,
+                                )
+                            }
+                            Some(
+                                gscore_play::TrackEngine::SoundFont
+                                | gscore_play::TrackEngine::MidiOut,
+                            ) => player.as_ref().map_or_else(Vec::new, |player| {
+                                super::tone_picker::general_midi_rows(player.program, player.drums)
+                            }),
+                            Some(gscore_play::TrackEngine::Plugin) | None => Vec::new(),
+                        };
+                        sound_cards::SoundCard {
+                            name: if entry.name.trim().is_empty() {
+                                format!("Sound {}", number.saturating_add(1))
+                            } else {
+                                entry.name
+                            },
+                            source: player
+                                .as_ref()
+                                .map_or((sound_cards::Source::Synth, String::new()), |player| {
+                                    (source_of(player), source_label(player))
+                                }),
+                            blocks: chain
+                                .filter(|_| {
+                                    player.as_ref().is_some_and(|player| {
+                                        player.engine != gscore_play::TrackEngine::MidiOut
+                                    })
+                                })
+                                .map(|chain| {
+                                    chain
+                                        .blocks
+                                        .iter()
+                                        .filter(|block| block.choice != BlockChoice::Empty)
+                                        .map(|block| (block.choice, block.bypass))
+                                        .collect()
+                                })
+                                .unwrap_or_default(),
+                            tones,
+                        }
+                    })
+                    .collect();
+                (cards, selected, tab.pinned_sound(index))
+            })
+            .unwrap_or_default();
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
         };
@@ -193,6 +288,9 @@ impl GuitarScoreApp {
         // Taken out so the widgets (which borrow the app for their commands) do not hold
         // the tab; it goes back below.
         let mut tone_picker = std::mem::take(&mut tab.track_panel.tone_picker);
+        let mut renaming_sound = tab.track_panel.renaming_sound.take();
+        let folded = tab.track_panel.sound_folded;
+        let mut card_actions: Vec<sound_cards::CardAction> = Vec::new();
 
         let mut commands: Vec<(Command, bool)> = Vec::new();
         let mut open_tuning = false;
@@ -227,6 +325,7 @@ impl GuitarScoreApp {
                         tone_presets_section(
                             ui,
                             index,
+                            selected_sound,
                             sound_panel.as_ref(),
                             &mut commands,
                             &mut tone_picker,
@@ -234,15 +333,47 @@ impl GuitarScoreApp {
                         );
                     });
                 }
-                style::section(ui, "track_sound", "Sound", |ui| {
-                    sound(
-                        ui,
-                        sound_panel.as_ref(),
-                        &plugin_offer,
-                        &mut open_sound,
-                        &mut sound_actions,
-                    );
-                });
+                let mut header_actions = Vec::new();
+                style::section_with_actions(
+                    ui,
+                    "track_sound",
+                    "Sounds",
+                    |ui| {
+                        // A new sound starts on a tone of the kind the edited one plays.
+                        let tones = sound_cards
+                            .get(selected_sound)
+                            .map_or(&[][..], |card| card.tones.as_slice());
+                        sound_cards::header_actions(
+                            ui,
+                            &automation_keys,
+                            tones,
+                            &mut header_actions,
+                        );
+                    },
+                    |ui| {
+                        card_actions = sound_cards::cards(
+                            ui,
+                            &sound_cards,
+                            sound_cards::CardsState {
+                                selected: selected_sound,
+                                unfolded: !folded,
+                                pinned: pinned_sound,
+                                renaming: &mut renaming_sound,
+                                count: sound_cards.len(),
+                            },
+                            |ui| {
+                                sound(
+                                    ui,
+                                    sound_panel.as_ref(),
+                                    &plugin_offer,
+                                    &mut open_sound,
+                                    &mut sound_actions,
+                                );
+                            },
+                        );
+                    },
+                );
+                card_actions.extend(header_actions);
             });
         for (command, merge) in commands {
             self.apply_command(command, merge);
@@ -326,7 +457,9 @@ impl GuitarScoreApp {
         }
         if let Some(tab) = self.tabs.get_mut(self.active) {
             tab.track_panel.tone_picker = tone_picker;
+            tab.track_panel.renaming_sound = renaming_sound;
         }
+        self.sound_card_actions(index, card_actions);
         if open_sound {
             self.open_sound_chain(index);
         }
@@ -926,6 +1059,7 @@ fn chain_row(ui: &mut egui::Ui, place: usize, block: &BlockSetting, actions: &mu
 fn tone_presets_section(
     ui: &mut egui::Ui,
     index: usize,
+    sound: usize,
     panel: Option<&super::track_engine::SoundPanel>,
     commands: &mut Vec<(Command, bool)>,
     picker: &mut super::tone_picker::TonePickerState,
@@ -960,26 +1094,23 @@ fn tone_presets_section(
             let picked =
                 super::tone_picker::picker(ui, "track_program_picker", "programs", &rows, picker);
             if let Some(choice) = picked.choice
-                && let Some(program) = choice_program(&choice)
+                && let Some(program) = super::tone_picker::choice_program(&choice)
             {
-                commands.push((
+                let command = if sound == 0 {
                     Command::SetTrackProgram {
                         track: TrackIndex::new(index),
                         program,
-                    },
-                    false,
-                ));
+                    }
+                } else {
+                    Command::SetTrackSoundProgram {
+                        track: TrackIndex::new(index),
+                        sound: sound.saturating_add(1),
+                        program,
+                    }
+                };
+                commands.push((command, false));
             }
         }
-    }
-}
-
-/// The program a General MIDI or drum-kit row chooses.
-fn choice_program(choice: &super::tone_picker::PickerChoice) -> Option<u8> {
-    use super::tone_picker::PickerChoice;
-    match choice {
-        PickerChoice::Program(program) | PickerChoice::DrumKit(program) => Some(*program),
-        PickerChoice::BuiltIn(_) | PickerChoice::Saved { .. } => None,
     }
 }
 
@@ -998,5 +1129,236 @@ fn tone_of_choice(
             .find(|preset| preset.kind == *kind && preset.name == *name)
             .and_then(super::tone_picker::saved_tone),
         PickerChoice::Program(_) | PickerChoice::DrumKit(_) => None,
+    }
+}
+
+/// What a sound's card draws at the start of its chain.
+fn source_of(player: &super::track_engine::TrackPlayer) -> sound_cards::Source {
+    match player.engine {
+        gscore_play::TrackEngine::Modelled(kind) => sound_cards::Source::Strings(kind),
+        _ => sound_cards::Source::Synth,
+    }
+}
+
+/// What plays a sound, for its folded card: the kind of modelled string, the General MIDI
+/// program on the MIDI synth, a plugin's name or the MIDI output.
+fn source_label(player: &super::track_engine::TrackPlayer) -> String {
+    match player.engine {
+        gscore_play::TrackEngine::Modelled(kind) => match kind {
+            gscore_play::StringKind::Nylon => "Nylon strings",
+            gscore_play::StringKind::Steel => "Steel strings",
+            gscore_play::StringKind::Electric => "Electric strings",
+            gscore_play::StringKind::Bass => "Bass strings",
+        }
+        .to_owned(),
+        gscore_play::TrackEngine::SoundFont if player.drums => "Drum kit".to_owned(),
+        gscore_play::TrackEngine::SoundFont => {
+            gscore_model::program_name(player.program).to_owned()
+        }
+        gscore_play::TrackEngine::MidiOut => "MIDI output".to_owned(),
+        gscore_play::TrackEngine::Plugin => player
+            .instrument
+            .as_ref()
+            .map_or_else(|| "Plugin".to_owned(), |plugin| plugin.name.clone()),
+    }
+}
+
+impl GuitarScoreApp {
+    /// The sound in force at the cursor, when the cursor is in `track`: the Tone presets
+    /// list and the Sounds section edit it, so a tone chosen changes what plays there.
+    fn cursor_sound(&self, track: usize) -> Option<usize> {
+        let tab = self.tabs.get(self.active)?;
+        let cursor = tab.document.editor().cursor();
+        if cursor.track.get() != track {
+            return None;
+        }
+        let song = tab.document.song();
+        let measure = song
+            .staff(cursor.track, cursor.staff)?
+            .measure(cursor.measure)?;
+        let length = measure.time_signature().ok()?.measure_length();
+        let mut onset = 0.0_f64;
+        if let Some(voice) = measure.voice(cursor.voice) {
+            for beat in voice.beats().take(cursor.beat.get()) {
+                if beat.is_grace() {
+                    continue;
+                }
+                if let Ok(duration) = beat.duration() {
+                    onset += duration.numerator() as f64 / duration.denominator().max(1) as f64;
+                }
+            }
+        }
+        let whole = length.numerator() as f64 / length.denominator().max(1) as f64;
+        let place = if whole > 0.0 { onset / whole } else { 0.0 };
+        Some(song.sound_at(cursor.track, cursor.measure, place as f32))
+    }
+
+    /// Makes the sound in force at the cursor the one edited when the cursor has moved to
+    /// where another sound plays (a sound chosen by hand stays until then).
+    fn follow_cursor_sound(&mut self, track: usize) {
+        let Some(sound) = self.cursor_sound(track) else {
+            return;
+        };
+        let Some(tab) = self.tabs.get_mut(self.active) else {
+            return;
+        };
+        if tab.track_panel.cursor_sound == Some((track, sound)) {
+            return;
+        }
+        tab.track_panel.cursor_sound = Some((track, sound));
+        if tab.selected_sound(track) != sound {
+            tab.set_selected_sound(track, sound);
+            tab.track_panel.sound_folded = false;
+        }
+    }
+
+    /// Gives sound `sound` of `track` (the one edited now) the tone or program chosen in its
+    /// card's drop-down, as the Tone presets list would.
+    fn choose_sound_tone(
+        &mut self,
+        track: usize,
+        sound: usize,
+        choice: super::tone_picker::PickerChoice,
+    ) {
+        if let Some(program) = super::tone_picker::choice_program(&choice) {
+            let command = if sound == 0 {
+                Command::SetTrackProgram {
+                    track: TrackIndex::new(track),
+                    program,
+                }
+            } else {
+                Command::SetTrackSoundProgram {
+                    track: TrackIndex::new(track),
+                    sound: sound.saturating_add(1),
+                    program,
+                }
+            };
+            self.apply_command(command, false);
+            return;
+        }
+        if let Some(tone) = tone_of_choice(&choice, &self.settings.string_presets) {
+            self.choose_track_tone(track, choice, tone);
+        }
+    }
+
+    /// Carries out what the sound cards asked for.
+    fn sound_card_actions(&mut self, track: usize, actions: Vec<sound_cards::CardAction>) {
+        use sound_cards::CardAction;
+        for action in actions {
+            match action {
+                CardAction::Select(sound) => {
+                    if let Some(tab) = self.tabs.get_mut(self.active) {
+                        tab.set_selected_sound(track, sound);
+                        tab.track_panel.sound_folded = false;
+                    }
+                }
+                CardAction::ToggleFold => {
+                    if let Some(tab) = self.tabs.get_mut(self.active) {
+                        tab.track_panel.sound_folded = !tab.track_panel.sound_folded;
+                    }
+                }
+                CardAction::ChooseTone(sound, choice) => {
+                    if let Some(tab) = self.tabs.get_mut(self.active) {
+                        tab.set_selected_sound(track, sound);
+                    }
+                    self.choose_sound_tone(track, sound, choice);
+                }
+                CardAction::Pin(sound) => self.toggle_sound_pin(track, sound),
+                CardAction::Delete(sound) => {
+                    let commands = self.tabs.get(self.active).map(|tab| {
+                        super::sound_automation::delete_sound_commands(tab, track, sound)
+                    });
+                    let Some(commands) = commands.filter(|commands| !commands.is_empty()) else {
+                        continue;
+                    };
+                    self.apply_commands(commands);
+                    // The edited and pinned sounds keep pointing at the same sounds.
+                    let shift = |old: usize| {
+                        if old > sound {
+                            old.saturating_sub(1)
+                        } else {
+                            old
+                        }
+                    };
+                    if let Some(tab) = self.tabs.get_mut(self.active) {
+                        let selected = tab.selected_sound(track);
+                        tab.set_selected_sound(track, shift(selected));
+                        if tab.sound_pins.get(&track) == Some(&sound) {
+                            let _ = tab.sound_pins.remove(&track);
+                        } else if let Some(pin) = tab.sound_pins.get_mut(&track) {
+                            *pin = shift(*pin);
+                        }
+                        tab.track_panel.cursor_sound = tab
+                            .track_panel
+                            .cursor_sound
+                            .filter(|&(at, old)| at != track || old != sound)
+                            .map(|(at, old)| (at, if at == track { shift(old) } else { old }));
+                    }
+                    self.sync_sound_pins();
+                }
+                CardAction::Move(from, to) => {
+                    let commands = self.tabs.get(self.active).map(|tab| {
+                        super::sound_automation::move_sound_commands(tab, track, from, to)
+                    });
+                    let Some(commands) = commands.filter(|commands| !commands.is_empty()) else {
+                        continue;
+                    };
+                    self.apply_commands(commands);
+                    let moved = |old| super::sound_automation::moved_sound(old, from, to);
+                    if let Some(tab) = self.tabs.get_mut(self.active) {
+                        let selected = tab.selected_sound(track);
+                        tab.set_selected_sound(track, moved(selected));
+                        if let Some(pin) = tab.sound_pins.get_mut(&track) {
+                            *pin = moved(*pin);
+                        }
+                        tab.track_panel.cursor_sound = tab
+                            .track_panel
+                            .cursor_sound
+                            .map(|(at, old)| (at, if at == track { moved(old) } else { old }));
+                    }
+                    self.sync_sound_pins();
+                }
+                CardAction::StartRename(sound) => {
+                    if let Some(tab) = self.tabs.get_mut(self.active) {
+                        let name = tab
+                            .document
+                            .song()
+                            .sound_entries(TrackIndex::new(track))
+                            .get(sound)
+                            .map(|entry| entry.name.clone())
+                            .unwrap_or_default();
+                        tab.track_panel.renaming_sound = Some((sound, name));
+                    }
+                }
+                CardAction::Rename(sound, name) => {
+                    if let Some(tab) = self.tabs.get_mut(self.active) {
+                        tab.track_panel.renaming_sound = None;
+                    }
+                    self.apply_command(
+                        Command::RenameTrackSound {
+                            track: TrackIndex::new(track),
+                            sound: sound.saturating_add(1),
+                            name,
+                        },
+                        false,
+                    );
+                }
+                CardAction::CancelRename => {
+                    if let Some(tab) = self.tabs.get_mut(self.active) {
+                        tab.track_panel.renaming_sound = None;
+                    }
+                }
+                CardAction::Add(None) => self.add_track_sound(track, None),
+                CardAction::Add(Some((choice, name))) => {
+                    self.add_track_sound(track, Some(&name));
+                    let added = self
+                        .tabs
+                        .get(self.active)
+                        .map_or(0, |tab| tab.selected_sound(track));
+                    self.choose_sound_tone(track, added, choice);
+                }
+                CardAction::OpenAutomation => self.open_sound_automation(track),
+            }
+        }
     }
 }

@@ -408,13 +408,15 @@ fn a_beat_selection_copies_and_pastes_in_one_undo_step() {
     }));
     plain(&mut e, ActionId::Copy);
     let before_paste = e.song().clone();
-    // With only the cursor (on beat 2), the copy goes in after it.
+    // With only the cursor (on the rest of beat 3), the copy overwrites from there.
     e.set_selection(None);
     e.set_cursor(Cursor {
-        beat: BeatIndex::new(1),
+        beat: BeatIndex::new(2),
         ..e.cursor()
     });
+    assert!(e.song().beat(at(0, 4)).is_none(), "a bar of four beats");
     assert_eq!(plain(&mut e, ActionId::Paste), Outcome::Edited);
+    assert!(e.song().beat(at(0, 4)).is_none(), "no beat added");
     assert_eq!(fret_of(e.song(), at(0, 2), 1), Some(3));
     assert_eq!(fret_of(e.song(), at(0, 3), 1), Some(5));
     assert_eq!(e.undo_depth(), 3, "one entry for the paste");
@@ -478,8 +480,12 @@ fn a_pasted_note_keeps_its_effects() {
         focus: spot(0, 0),
     }));
     plain(&mut e, ActionId::Copy);
-    // With only the cursor, the copy goes in after its beat.
+    // With only the cursor (on the rest of beat 2), the copy overwrites it.
     e.set_selection(None);
+    e.set_cursor(Cursor {
+        beat: BeatIndex::new(1),
+        ..e.cursor()
+    });
     plain(&mut e, ActionId::Paste);
     let pasted = e.song().beat(at(0, 1)).unwrap();
     let note = pasted.notes().next().unwrap();

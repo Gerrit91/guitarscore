@@ -93,6 +93,11 @@ pub(crate) struct MeasureMarks {
     pub(crate) beat_text: bool,
     /// Whether a column carries a chord diagram.
     pub(crate) chord_diagram: bool,
+    /// The bar's sound switches: where in the bar (0 to 1) and the sound's name, shown in
+    /// the beat-text lane.
+    pub(crate) sound_switches: Vec<(f32, String)>,
+    /// The track this measure belongs to, for a sound switch's click.
+    pub(crate) track: usize,
 }
 
 /// A measure of an alternative-ending bracket.
@@ -131,8 +136,16 @@ impl MeasureMarks {
 /// Decides every measure's marks, in order: a tempo or dynamic is written only where it
 /// differs from the one in effect (the song's tempo and mezzo-forte at the start, which
 /// Guitar Pro does not print either).
-pub(crate) fn plan(song: &Song, measures: &[Arc<MeasureLayout>]) -> Vec<MeasureMarks> {
+pub(crate) fn plan(
+    song: &Song,
+    measures: &[Arc<MeasureLayout>],
+    track: gscore_model::TrackIndex,
+    staff: gscore_model::StaffIndex,
+) -> Vec<MeasureMarks> {
     let brackets = ending_brackets(song);
+    let sounds = song.sound_entries(track);
+    // The sound in force: the track's own at the start.
+    let mut sound = 0_usize;
     let mut tempo = song.tempo();
     let mut dynamic = Dynamic::DEFAULT;
     let mut previous_feel = Feel::None;
@@ -141,6 +154,21 @@ pub(crate) fn plan(song: &Song, measures: &[Arc<MeasureLayout>]) -> Vec<MeasureM
         .iter()
         .map(|measure| {
             let index = measure.index();
+            // Like a tempo, a switch is labelled only where it changes the sound in force
+            // (the opening switch to the track's own sound every GP7 file has is not).
+            let mut sound_switches = Vec::new();
+            for switch in song.sound_switches(track, index) {
+                if switch.sound == sound {
+                    continue;
+                }
+                sound = switch.sound;
+                if staff.get() == 0
+                    && let Some(entry) = sounds.get(switch.sound)
+                    && !entry.name.trim().is_empty()
+                {
+                    sound_switches.push((switch.position, entry.name.clone()));
+                }
+            }
             let mut marks = MeasureMarks {
                 section: song
                     .section(index)
@@ -156,6 +184,8 @@ pub(crate) fn plan(song: &Song, measures: &[Arc<MeasureLayout>]) -> Vec<MeasureM
                 lane_ornaments: measure.has_lane_ornaments(),
                 beat_text: measure.has_beat_text(),
                 chord_diagram: measure.has_chord_diagram(),
+                sound_switches,
+                track: track.get(),
                 ..MeasureMarks::default()
             };
             marks.free_time_starts = marks.free_time && !previous_free;
@@ -434,6 +464,16 @@ pub(crate) struct Placed<'a> {
     pub(crate) stretch: f32,
 }
 
+/// A place in a bar (0 to 1) in thousandths, clamped.
+#[allow(clippy::cast_possible_truncation)]
+fn thousandths(position: f32) -> u16 {
+    if position.is_finite() {
+        (position.clamp(0.0, 1.0) * 1000.0).round() as u16
+    } else {
+        0
+    }
+}
+
 /// Draws a measure's marks above its top staff (`top`) and its dynamics.
 pub(crate) fn draw(
     placed: Placed<'_>,
@@ -462,6 +502,44 @@ pub(crate) fn draw(
             anchor: TextAnchor::Start,
             color: ColorToken::Annotation,
         });
+    }
+    // A sound switch, in the beat-text lane: the sound's name from its place in the bar.
+    for (position, name) in &marks.sound_switches {
+        let Some(&last) = xs.last() else {
+            continue;
+        };
+        let at = if xs.is_empty() {
+            placed.content
+        } else {
+            let share = if position.is_finite() {
+                position.clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let span = (last - placed.content).max(0.0);
+            placed.content + span * share
+        };
+        let baseline = rows.baseline(rows.beat_text_row(), top);
+        ops.push(DrawOp::Text {
+            text: name.clone(),
+            at: Point::new(at, baseline),
+            size: 1.0,
+            font: TextFont::Regular,
+            anchor: TextAnchor::Start,
+            color: ColorToken::Annotation,
+        });
+        let width = ctx.fonts.text.width(name, 1.0);
+        clickable.push(ScoreMark::new(
+            ScoreMarkKind::SoundSwitch {
+                track: gscore_model::TrackIndex::new(marks.track),
+                measure,
+                position: thousandths(*position),
+            },
+            at,
+            baseline - 1.0,
+            at + width,
+            baseline + 0.3,
+        ));
     }
     // Chord diagrams, centered over their column, in the topmost row.
     for (column, diagram) in placed.layout.chord_diagrams() {

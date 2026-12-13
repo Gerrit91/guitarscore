@@ -225,6 +225,9 @@ pub(crate) fn fret_text(base: &str, marks: &NoteMarks) -> String {
         text = match harmonic.kind {
             HarmonicKind::Natural => format!("<{text}>"),
             HarmonicKind::Tapped => format!("{text} ({})", node_text(harmonic.node)),
+            // A pinch harmonic is labelled "PH" above the staff; without a node there is
+            // nothing to add to the fret.
+            HarmonicKind::Pinch if harmonic.node.is_none() => text,
             HarmonicKind::Artificial | HarmonicKind::Pinch | HarmonicKind::Semi => {
                 format!("{text} <{}>", node_text(harmonic.node))
             }
@@ -239,4 +242,27 @@ pub(crate) fn fret_text(base: &str, marks: &NoteMarks) -> String {
 
 fn node_text(node: Option<u8>) -> String {
     node.map_or_else(|| "?".to_owned(), |node| node.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use gscore_model::{Harmonic, HarmonicKind};
+
+    use super::{NoteMarks, fret_text};
+
+    fn with(kind: HarmonicKind, node: Option<u8>) -> String {
+        let mut marks = NoteMarks::new();
+        marks.harmonic = Some(Harmonic { kind, node });
+        fret_text("14", &marks)
+    }
+
+    #[test]
+    fn a_harmonic_writes_its_node_after_the_fret() {
+        assert_eq!(with(HarmonicKind::Natural, None), "<14>");
+        assert_eq!(with(HarmonicKind::Artificial, Some(26)), "14 <26>");
+        assert_eq!(with(HarmonicKind::Pinch, Some(26)), "14 <26>");
+        assert_eq!(with(HarmonicKind::Tapped, Some(26)), "14 (26)");
+        // A pinch harmonic without a node is labelled "PH" above the staff alone.
+        assert_eq!(with(HarmonicKind::Pinch, None), "14");
+    }
 }

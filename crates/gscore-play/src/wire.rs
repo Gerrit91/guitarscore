@@ -132,9 +132,18 @@ pub fn decode_sequence(bytes: &[u8]) -> Result<Sequence, String> {
                 chorus,
                 percussion: percussion != 0,
             },
+            engine_only: false,
         });
     }
     let performance = crate::wire_notes::decode_performance(&mut reader, &tempo, end)?;
+    for (index, track) in tracks.iter_mut().enumerate() {
+        track.engine_only = performance.tracks.get(index).is_some_and(|entry| {
+            entry
+                .lanes
+                .iter()
+                .all(|lane| lane.engine != crate::TrackEngine::SoundFont)
+        });
+    }
     Ok(Sequence {
         tracks,
         events,
@@ -354,12 +363,14 @@ mod tests {
                 name: "Kick".to_owned(),
                 channel: Channel::PERCUSSION,
                 sound: sound(0, true),
+                engine_only: false,
             },
             SequenceTrack {
                 track: TrackIndex::new(2),
                 name: "Snare".to_owned(),
                 channel: Channel::new(3).unwrap(),
                 sound: sound(0, true),
+                engine_only: false,
             },
         ];
         let decoded = decode_sequence(&encode_sequence(&original)).unwrap();

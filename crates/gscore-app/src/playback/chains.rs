@@ -39,7 +39,12 @@ impl ChainOwner {
 /// synthesizer knows its tone), its preset and its kind of string.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct ToneTarget {
+    /// The engine key (a lane's, or the song track for its own sound).
     track: usize,
+    /// The song track it belongs to (for its tone and mixer settings).
+    song_track: usize,
+    /// The sound's index in the track's sounds (0 is the track's own).
+    sound_index: usize,
     /// The kind of string that plays it; `None`: the SoundFont plays it (the mixer runs
     /// its chain too).
     kind: Option<StringKind>,
@@ -71,15 +76,28 @@ fn targets(sequence: &Sequence) -> Vec<ToneTarget> {
         .performance
         .tracks
         .iter()
-        .map(|track| ToneTarget {
-            track: track.track.get(),
-            kind: match track.engine {
-                TrackEngine::Modelled(kind) => Some(kind),
-                // A MIDI-out track's sound is made by the device, not the mixer.
-                TrackEngine::SoundFont | TrackEngine::MidiOut | TrackEngine::Plugin => None,
-            },
-            program: track.sound.program,
-            drums: track.sound.percussion,
+        .flat_map(|track| {
+            let song_track = track.track.get();
+            track.lanes.iter().filter_map(move |lane| {
+                let kind = match lane.engine {
+                    TrackEngine::Modelled(kind) => Some(kind),
+                    // A MIDI-out track's sound is made by the device, not the mixer.
+                    TrackEngine::SoundFont | TrackEngine::MidiOut | TrackEngine::Plugin => None,
+                };
+                // A SoundFont lane past the track's own has no chain of its own: the
+                // track's strip runs its chain.
+                if lane.engine == TrackEngine::SoundFont && lane.sound_index != 0 {
+                    return None;
+                }
+                Some(ToneTarget {
+                    track: lane.id,
+                    song_track,
+                    sound_index: lane.sound_index,
+                    kind,
+                    program: lane.sound.program,
+                    drums: track.sound.percussion,
+                })
+            })
         })
         .collect()
 }
@@ -308,6 +326,15 @@ impl Playback {
             return;
         }
         self.tones = tones.clone();
+        self.send_tones();
+    }
+
+    /// The tones of further sounds, by `(track, sound index)`.
+    pub fn set_lane_tones(&mut self, tones: std::collections::BTreeMap<(usize, usize), Tone>) {
+        if self.lane_tones == tones {
+            return;
+        }
+        self.lane_tones = tones;
         self.send_tones();
     }
 
@@ -833,36 +860,42 @@ impl Playback {
         }
         for target in self.tone_targets.clone() {
             // The tone that came with the song, if it is for the strings that play it.
-            let own = self
-                .tones
-                .get(&target.track)
-                .filter(|tone| Some(tone.kind) == target.kind)
-                .cloned();
+            let own = if target.sound_index == 0 {
+                self.tones.get(&target.song_track)
+            } else {
+                self.lane_tones
+                    .get(&(target.song_track, target.sound_index))
+            }
+            .filter(|tone| Some(tone.kind) == target.kind)
+            .cloned();
             let wanted = match target.kind {
                 // The SoundFont plays it: only the chain the song gave it (the defaults
                 // are the modelled strings'); no string sound.
                 None => SentTone {
                     sound: None,
-                    chain: self
-                        .tones
-                        .get(&target.track)
-                        .map(|tone| tone.chain.clone())
-                        .unwrap_or_else(|| {
-                            // A drum track with no tone of its own runs the drum bus: a
-                            // light compressor that glues the kit together.
-                            // Any other track the SoundFont plays runs its program's
-                            // built-in chain.
-                            if target.drums {
-                                self.drum_bus_chain()
-                            } else {
-                                crate::chain_settings::default_soundfont_chain(target.program)
-                            }
-                        }),
+                    chain: if target.sound_index == 0 {
+                        self.tones.get(&target.song_track)
+                    } else {
+                        self.lane_tones
+                            .get(&(target.song_track, target.sound_index))
+                    }
+                    .map(|tone| tone.chain.clone())
+                    .unwrap_or_else(|| {
+                        // A drum track with no tone of its own runs the drum bus: a
+                        // light compressor that glues the kit together.
+                        // Any other track the SoundFont plays runs its program's
+                        // built-in chain.
+                        if target.drums {
+                            self.drum_bus_chain()
+                        } else {
+                            crate::chain_settings::default_soundfont_chain(target.program)
+                        }
+                    }),
                 },
                 Some(kind) => {
                     let default = own.is_none();
                     let mut tone = own.unwrap_or_else(|| {
-                        self.track_default_tone(target.track, target.program, kind)
+                        self.track_default_tone(target.song_track, target.program, kind)
                     });
                     if default {
                         // The tone's loudness is part of the tone (its output level was
@@ -1947,6 +1980,9 @@ mod tests {
             for (index, track) in performance.tracks.iter_mut().enumerate() {
                 // Programs without a built-in tone (a piano, say): plain strings.
                 track.sound.program = u8::try_from(index).unwrap_or(0);
+                for lane in &mut track.lanes {
+                    lane.sound.program = u8::try_from(index).unwrap_or(0);
+                }
             }
         }
         let sequence = super::super::with_engines(

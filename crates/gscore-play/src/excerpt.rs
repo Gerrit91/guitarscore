@@ -37,8 +37,10 @@ impl Sequence {
             end: 0,
             skipped_notes: 0,
             by_start: Vec::new(),
+            engine_notes: Vec::new(),
         };
         performance.index_by_start();
+        performance.index_engine_notes();
         let midi = crate::midi::derive(&performance);
         Ok(Some(Sequence {
             tracks: midi.tracks,
@@ -117,17 +119,33 @@ impl Sequence {
             note.end = note.end.saturating_sub(origin).min(MAX_TICKS);
             note.onset = note.onset.saturating_sub(origin);
         }
+        // The beat plays in the sound in force where it starts; the switches around it
+        // are not part of the excerpt (their ticks are the song's, not the excerpt's).
+        let mut tracks = collected.tracks;
+        for track in &mut tracks {
+            if let Some(change) = track
+                .sound_changes
+                .iter()
+                .rev()
+                .find(|change| change.tick <= origin)
+            {
+                track.sound = change.sound;
+            }
+            track.sound_changes.clear();
+        }
         let bpm = crate::timeline::tempo_at(song, at.measure);
         let mut performance = Performance {
-            tracks: collected.tracks,
+            tracks,
             notes,
             tempo: TempoMap::new(bpm),
             measures: Vec::new(),
             end: 0,
             skipped_notes: collected.skipped_notes,
             by_start: Vec::new(),
+            engine_notes: Vec::new(),
         };
         performance.index_by_start();
+        performance.index_engine_notes();
         let midi = crate::midi::derive(&performance);
         let mut events = midi.events;
         events.retain(|event| event.tick <= MAX_TICKS);

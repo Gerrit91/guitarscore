@@ -23,7 +23,7 @@ use crate::model::{
     midi::MidiChannel,
     note::Note as SongNote,
     song::*,
-    track::Track as SongTrack,
+    track::{SoundEntry, Track as SongTrack},
 };
 
 /// A section's text: Guitar Pro puts it in a CDATA block on its own lines, whose newlines
@@ -708,6 +708,25 @@ impl SongGpifOps for Song {
                     .and_then(|midi| midi.program);
             }
 
+            // GuitarScore addition: the track's sounds, as GP7 keeps them. The first is
+            // the track's own sound; the others are the ones the song switches to.
+            if let Some(sounds) = &g_track.sounds {
+                track.sound_entries = sounds
+                    .sounds
+                    .iter()
+                    .map(|sound| SoundEntry {
+                        name: sound.name.clone().unwrap_or_default().trim().to_owned(),
+                        path: sound.path.clone().unwrap_or_default().trim().to_owned(),
+                        role: sound
+                            .role
+                            .clone()
+                            .map(|role| role.trim().to_owned())
+                            .filter(|role| !role.is_empty()),
+                        program: sound.midi.as_ref().and_then(|midi| midi.program),
+                    })
+                    .collect();
+            }
+
             // GuitarScore: instrument type and name (GP7). Drum kits are percussion even
             // when their MIDI channel is not 10 (GP7 stores channels elsewhere).
             if let Some(set) = &g_track.instrument_set {
@@ -771,10 +790,27 @@ impl SongGpifOps for Song {
                 g_track.page_breaks.as_deref(),
             );
             // GuitarScore addition: a track's sound changes during the song are kept on
-            // their bar.
+            // their bar. Those that name one of the track's sounds become switches, the
+            // edited form the app shows, the score labels and a save writes; the rest stay
+            // as raw changes, written back as read.
             for (bar, changes) in track_sound_changes(g_track) {
+                let (switches, raw): (Vec<_>, Vec<_>) = changes
+                    .into_iter()
+                    .map(|change| {
+                        match crate::model::sound_of_automation(&track.sound_entries, &change.value)
+                        {
+                            Some(sound) => Ok(crate::model::SoundSwitch {
+                                position: change.position,
+                                sound,
+                                value: Some(change.value),
+                            }),
+                            None => Err(change),
+                        }
+                    })
+                    .partition(Result::is_ok);
                 if let Some(measure) = track.measures.get_mut(bar) {
-                    measure.sound_changes = changes;
+                    measure.sound_changes = raw.into_iter().filter_map(Result::err).collect();
+                    measure.sound_switches = switches.into_iter().filter_map(Result::ok).collect();
                 }
             }
             self.tracks.push(track);
@@ -783,6 +819,7 @@ impl SongGpifOps for Song {
         // is the highest (as its tuning list is, see `extract_tuning`).
         keep_read_against(&mut self.tracks);
         flip_note_strings(&mut self.tracks);
+        spread_shared_strings(&mut self.tracks);
         convert_trills(&mut self.tracks, false);
         // GuitarScore addition: tempo changes inside a bar go on their beats.
         let mid_bar: Vec<(usize, f64, u16)> = gpif
@@ -1033,4 +1070,225 @@ pub(crate) fn gpif_open_pitch(strings: &[(i8, i8)], string: i8) -> Option<i16> {
         .rev()
         .nth(index)
         .map(|(_, pitch)| i16::from(*pitch))
+}
+
+/// GuitarScore fix: Guitar Pro lets two notes of one beat share a string: drum hits, whose
+/// string means nothing, and a keyboard staff's held (tied) note beside a new one. The
+/// model keeps one note per string (copy, paste and every edit find a note by its string),
+/// so such a note moves to a free string: a drum hit to the lowest one, a pitched note to
+/// one where it has the same pitch (its fret worked out again, its kept spelling with it).
+/// A tied note keeps the string its pitch had in the beat before, so its tie holds. A beat
+/// with more notes than free strings keeps the rest as they are.
+fn spread_shared_strings(tracks: &mut [SongTrack]) {
+    for track in tracks.iter_mut() {
+        let drums = track.percussion_track;
+        for staff in track.staves_mut() {
+            let strings = staff.strings.to_vec();
+            for voice in 0..staff
+                .measures
+                .iter()
+                .map(|measure| measure.voices.len())
+                .max()
+                .unwrap_or(0)
+            {
+                // Each pitch of the voice's last beat and its string, for ties.
+                let mut before: Vec<(i32, i8)> = Vec::new();
+                for measure in staff.measures.iter_mut() {
+                    let Some(voice) = measure.voices.get_mut(voice) else {
+                        continue;
+                    };
+                    for beat in &mut voice.beats {
+                        if drums {
+                            spread_hits(&mut beat.notes, &strings);
+                        } else {
+                            before = spread_pitched(&mut beat.notes, &strings, &before);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The open pitch of string `number` (1 is the highest).
+fn open_of(strings: &[(i8, i8)], number: i8) -> Option<i32> {
+    strings
+        .iter()
+        .find(|(string, _)| *string == number)
+        .map(|(_, pitch)| i32::from(*pitch))
+}
+
+/// [`spread_shared_strings`] for a drum beat: a hit on a string an earlier hit holds moves
+/// to the lowest string no other hit of the beat uses.
+fn spread_hits(notes: &mut [crate::model::note::Note], strings: &[(i8, i8)]) {
+    let count = i8::try_from(strings.len()).unwrap_or(i8::MAX).max(1);
+    let read: Vec<i8> = notes.iter().map(|note| note.string).collect();
+    let mut held: Vec<i8> = Vec::with_capacity(read.len());
+    for (index, note) in notes.iter_mut().enumerate() {
+        if held.contains(&note.string) {
+            let later = read.get(index.saturating_add(1)..).unwrap_or_default();
+            if let Some(free) =
+                (1..=count).find(|string| !held.contains(string) && !later.contains(string))
+            {
+                note.string = free;
+            }
+        }
+        held.push(note.string);
+    }
+}
+
+/// [`spread_shared_strings`] for a pitched beat; `before` holds the pitches and strings of
+/// the voice's beat before. Returns this beat's.
+fn spread_pitched(
+    notes: &mut [crate::model::note::Note],
+    strings: &[(i8, i8)],
+    before: &[(i32, i8)],
+) -> Vec<(i32, i8)> {
+    // Each note's pitch and the string it gets.
+    let mut plan: Vec<(Option<i32>, Option<i8>)> = notes
+        .iter()
+        .map(|note| {
+            let pitch = open_of(strings, note.string)
+                .map(|open| open.saturating_add(i32::from(note.value)));
+            (pitch, None)
+        })
+        .collect();
+    let taken = |plan: &[(Option<i32>, Option<i8>)], string: i8| {
+        plan.iter().any(|(_, placed)| *placed == Some(string))
+    };
+    // Tied notes first, on the string their pitch had: their own when it had it there.
+    for (index, note) in notes.iter().enumerate() {
+        let Some(pitch) = plan
+            .get(index)
+            .and_then(|(pitch, _)| *pitch)
+            .filter(|_| note.kind == NoteType::Tie)
+        else {
+            continue;
+        };
+        let want = if before.contains(&(pitch, note.string)) {
+            Some(note.string)
+        } else {
+            before
+                .iter()
+                .find(|(was, _)| *was == pitch)
+                .map(|(_, string)| *string)
+        };
+        if let Some(want) = want
+            && !taken(&plan, want)
+            && let Some(slot) = plan.get_mut(index)
+        {
+            slot.1 = Some(want);
+        }
+    }
+    // The others on their own string while it is free.
+    for (index, note) in notes.iter().enumerate() {
+        let free = !taken(&plan, note.string);
+        if let Some(slot) = plan.get_mut(index)
+            && slot.1.is_none()
+            && free
+        {
+            slot.1 = Some(note.string);
+        }
+    }
+    // The rest on a free string where they keep their pitch, nearest their own.
+    for (index, note) in notes.iter().enumerate() {
+        let Some((Some(pitch), None)) = plan.get(index).copied() else {
+            continue;
+        };
+        let own = note.string;
+        let free = strings
+            .iter()
+            .filter(|(string, open)| {
+                !taken(&plan, *string) && (0..=36).contains(&pitch.saturating_sub(i32::from(*open)))
+            })
+            .min_by_key(|(string, _)| i32::from(*string).saturating_sub(i32::from(own)).abs())
+            .map_or(own, |(string, _)| *string);
+        if let Some(slot) = plan.get_mut(index) {
+            slot.1 = Some(free);
+        }
+    }
+    let count = i8::try_from(strings.len()).unwrap_or(i8::MAX);
+    for (note, plan) in notes.iter_mut().zip(&plan) {
+        let (Some(pitch), Some(string)) = *plan else {
+            continue;
+        };
+        if string == note.string {
+            continue;
+        }
+        let Some(open) = open_of(strings, string) else {
+            continue;
+        };
+        note.string = string;
+        note.value = i16::try_from(pitch.saturating_sub(open)).unwrap_or(note.value);
+        if let Some(kept) = note.gpif_pitch.as_deref_mut() {
+            // GPIF counts strings from the lowest.
+            kept.string = count.saturating_add(1).saturating_sub(string);
+            kept.fret = note.value;
+            kept.open = i16::try_from(open).ok();
+        }
+    }
+    notes
+        .iter()
+        .zip(&plan)
+        .filter_map(|(note, (pitch, _))| Some(((*pitch)?, note.string)))
+        .collect()
+}
+
+#[cfg(test)]
+mod shared_string_tests {
+    use super::spread_pitched;
+    use crate::model::NoteType;
+    use crate::model::note::Note;
+
+    /// A bass-like staff: strings 1 (G2, 43) to 4 (E1, 28).
+    const STRINGS: [(i8, i8); 4] = [(1, 43), (2, 38), (3, 33), (4, 28)];
+
+    fn note(string: i8, fret: i16, kind: NoteType) -> Note {
+        Note {
+            string,
+            value: fret,
+            kind,
+            ..Note::default()
+        }
+    }
+
+    fn pitch(note: &Note) -> i32 {
+        let open = STRINGS
+            .iter()
+            .find(|(string, _)| *string == note.string)
+            .map_or(0, |(_, open)| i32::from(*open));
+        open.saturating_add(i32::from(note.value))
+    }
+
+    #[test]
+    fn a_held_note_beside_new_ones_on_its_string_keeps_its_pitch_and_its_tie() {
+        // As a keyboard staff written by Guitar Pro: a held A (string 3, fret 2) tied over
+        // three beats while new notes come on the same string.
+        let mut beats = vec![
+            vec![note(3, 2, NoteType::Normal)],
+            vec![note(3, 4, NoteType::Normal), note(3, 2, NoteType::Tie)],
+            vec![note(3, 5, NoteType::Normal), note(3, 2, NoteType::Tie)],
+            vec![note(3, 2, NoteType::Tie), note(3, 9, NoteType::Normal)],
+        ];
+        let heard: Vec<Vec<i32>> = beats
+            .iter()
+            .map(|beat| beat.iter().map(pitch).collect())
+            .collect();
+        let mut before = Vec::new();
+        for beat in &mut beats {
+            before = spread_pitched(beat, &STRINGS, &before);
+        }
+        for (beat, pitches) in beats.iter().zip(&heard) {
+            // Every pitch stays, one note per string.
+            assert_eq!(&beat.iter().map(pitch).collect::<Vec<_>>(), pitches);
+            let mut strings: Vec<i8> = beat.iter().map(|note| note.string).collect();
+            strings.dedup();
+            assert_eq!(strings.len(), beat.len(), "{beat:?}");
+        }
+        // The held A stays on string 3 throughout, so its tie holds.
+        for beat in &beats {
+            let held = beat.iter().find(|note| pitch(note) == 35).expect("the A");
+            assert_eq!(held.string, 3);
+        }
+    }
 }

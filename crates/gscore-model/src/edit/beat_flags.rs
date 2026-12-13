@@ -51,6 +51,27 @@ impl Song {
         })
     }
 
+    /// Makes the beat a grace beat (its notes are ornaments for the next beat and take no
+    /// time, Guitar Pro's `<GraceNotes>`), or an ordinary beat again. A placeholder beat
+    /// cannot be one.
+    pub fn set_grace_beat(&mut self, at: BeatPosition, grace: bool) -> Result<Change, ModelError> {
+        let beat = self
+            .beat(at)
+            .ok_or_else(|| ModelError::Invalid(format!("{at}: no such beat")))?;
+        if beat.kind() == crate::views::BeatKind::Empty {
+            return Err(ModelError::Invalid(format!(
+                "{at}: a placeholder beat cannot be a grace beat"
+            )));
+        }
+        let previous = beat.is_grace();
+        self.edit_measure_at(at, |measure| {
+            beat_mut(measure, at)?.grace = grace;
+            Ok(Change {
+                kind: ChangeKind::GraceBeat { at, previous },
+            })
+        })
+    }
+
     /// Makes the beat a rest: its notes go and its status becomes a rest. The length and
     /// the beat's own effects stay. Undo puts the notes back.
     pub fn set_beat_rest(&mut self, at: BeatPosition) -> Result<Change, ModelError> {

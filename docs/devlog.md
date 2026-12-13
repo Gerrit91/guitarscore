@@ -11075,3 +11075,48 @@ keeps title, artist and notices through a GP7 save.
 - Open: rebuild on song edits, default of the sound checkbox (plugin state is huge and
   machine-specific), trimming GP sound data, verifying the messenger limits per client,
   snapshots and the browser smoke test. See `docs/handoff-share-options.md`.
+
+## 2026-12-13 — Sound automation (several sounds per track)
+
+- A track keeps a list of sounds: sound 1 is its own (the existing state, so old songs
+  read unchanged), further sounds carry their name, RSE path and General MIDI program on
+  the track (`gscore-gp::SoundEntry`) and their engine, tone/chain, plugin instrument,
+  compressor send and trim in the notes block (`song_state::SoundSettings`). Switches
+  (bar, place as Guitar Pro's fraction, sound) live on the measure (`SoundSwitch`), so
+  inserting, moving and deleting bars carries them.
+- Model and commands: add, rename, delete (with its switches, later ones moving down),
+  set a sound's program/path, and set/remove a switch; each is one undo step. `gscore-edit`
+  commands (`add_track_sound`, `rename_track_sound`, `set_track_sound_program`,
+  `delete_track_sound`, `set_sound_switch`, `remove_sound_switch`) have the CLI grammar
+  and are covered by `panic_hunt`. Tests: `sound_tests` (undo, bar edits, deletion) and
+  `track_sounds_and_switches_round_trip_through_gpif`.
+- GP7/GP8: `<Sounds>` is read into the sound entries and `Sound` automations become
+  switches; a saved file writes them back (kept sounds verbatim, the first one replaced
+  only when the app renamed it or changed its program, and new ones generated). GP3-5:
+  a mix-table instrument change becomes a sound named after its program and a switch, and
+  a switch is written back as the nearest beat's instrument change.
+- Playback: `PerformanceTrack::sound_changes` carries each switch's tick and sound;
+  `midi` emits the program change, volume, pan and sends there, so the SoundFont and MIDI
+  out play a track's clean verse and distorted chorus without a new track. A note already
+  sounding keeps its old sound (no cut). The score writes each switch's sound name in the
+  beat-text lane.
+- UI: the track panel's Sound section lists the sounds (edits the selected one), with `+`
+  and `A`; the grid header has an `A`; `A` opens the Sound automation window (sounds,
+  switches, add at the cursor or a typed bar/place); a click on a sound's name in the score
+  opens it on that track. The accent moved to `Shift+A`, the heavy accent to
+  `Alt+Shift+A`; in step entry `A` still enters the note A.
+- Lanes: every distinct sound a track plays is a `PerformanceLane` with its own engine,
+  sound and engine key; a note is fixed to the lane in force when it starts, so a switch
+  never cuts a ringing note. The modelled strings get a slot per lane (own string model
+  and chain by its key); plugin instruments get one instance per lane; the synth drops
+  only the engine lanes' notes from the SoundFont (MIDI output and export keep every note).
+  The mixer sums a multi-lane track's lanes, each through its own chain, trim and latency
+  line, into the track's one strip (fader, pan, sends and meters apply once).
+- The Sound automation window follows the established window shell: owned id, custom title
+  bar, remembered centered position, fixed width, scrolling body, accessible labels for
+  the fields and the sound chooser, and a Tools menu entry whose shortcut comes from the
+  keymap.
+- Open: a lane's own volume/pan still applies through the track strip (the program and
+  sends change on the SoundFont/MIDI path); the window's look and the new score label need
+  the owner's check; snapshots were updated for the new Sound row. GP5 RSE effect changes
+  (not only the program) are still not read (gaps #34). `cargo xtask ci` green.

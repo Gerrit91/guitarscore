@@ -63,7 +63,10 @@ pub use order::playback_order;
 // The model's types in a performance's public fields, so engines need not depend on the
 // model.
 pub use gscore_model::{Fade, HarmonicKind, InstrumentKind, StrokeDirection};
-pub use performance::{Attack, Performance, PerformanceTrack, PlayedNote, StringKind, TrackEngine};
+pub use performance::{
+    Attack, MAX_LANES, Performance, PerformanceLane, PerformanceSoundChange, PerformanceTrack,
+    PlayedNote, StringKind, TrackEngine,
+};
 pub use pitch::PitchShape;
 pub use player::{LiveNote, PlayError, PlayState, Player, Scheduler, TEMPO_SCALE_RANGE};
 pub use sequence::{BeatSpan, MeasureSpan, Sequence, SequenceTrack, TimedEvent, sound_events};

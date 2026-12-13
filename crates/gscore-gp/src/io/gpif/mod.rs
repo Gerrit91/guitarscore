@@ -801,9 +801,18 @@ pub(crate) struct SoundsWrapper {
     pub sounds: Vec<Sound>,
 }
 
-/// GuitarScore addition: one `<Sound>` of a GP7 track (only the MIDI part).
+/// GuitarScore addition: one `<Sound>` of a GP7 track.
 #[derive(Debug, Deserialize)]
 pub(crate) struct Sound {
+    /// The sound's name (Guitar Pro's `<Name>`, often CDATA).
+    #[serde(rename = "Name", default)]
+    pub name: Option<String>,
+    /// Its RSE path, which a `Sound` automation quotes.
+    #[serde(rename = "Path", default)]
+    pub path: Option<String>,
+    /// Its role (`Factory`, `User`, ...).
+    #[serde(rename = "Role", default)]
+    pub role: Option<String>,
     #[serde(rename = "MIDI", default)]
     pub midi: Option<SoundMidi>,
 }

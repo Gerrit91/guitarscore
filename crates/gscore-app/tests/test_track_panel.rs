@@ -170,7 +170,13 @@ fn the_action_bar_adds_moves_mutes_and_solos_tracks() {
     harness.get_by_label("New track").click();
     harness.run();
     assert_eq!(song(&harness).track_count(), 1, "the popup comes first");
-    harness.get_by_label("Track name");
+    // Nothing is chosen at first: a symbol gives the track its name.
+    harness
+        .get_all_by_role_and_label(egui::Role::Button, "Bass")
+        .last()
+        .expect("the Bass symbol")
+        .click();
+    harness.run();
     harness.get_by_label("Create track").click();
     harness.run();
     assert_eq!(song(&harness).track_count(), 2);
@@ -2902,4 +2908,13 @@ fn a_cab_starts_on_its_built_in_response_and_offers_the_others_in_a_dropdown() {
     harness.hover_at(egui::pos2(600.0, 1090.0));
     harness.run();
     harness.snapshot("sound_chain_cab");
+}
+
+#[test]
+fn the_sound_automation_window_opens_with_the_a_key() {
+    let mut harness = app_with("basic/note_lengths.gp");
+    harness.key_press(egui::Key::A);
+    harness.run();
+    // The window's table is drawn with its row that adds a change.
+    harness.get_by_label("Add a sound change");
 }

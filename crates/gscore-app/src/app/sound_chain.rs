@@ -3966,13 +3966,7 @@ impl GuitarScoreApp {
         }
         // Another instrument: the track's program, an edit like the track panel's choice.
         if let Some(program) = actions.program {
-            self.apply_command(
-                gscore_edit::Command::SetTrackProgram {
-                    track: gscore_model::TrackIndex::new(track),
-                    program,
-                },
-                false,
-            );
+            self.set_selected_sound_program(track, program);
         }
         // A saved tone: it carries both a string sound and a chain (and what plays them).
         if let Some(preset) = actions.preset {

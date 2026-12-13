@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Makes a folder of GuitarScore's Guitar Pro 5 exports to check in Guitar Pro 7.
+# Makes a folder of GuitarScore's Guitar Pro 5 exports to check in Guitar Pro 5 and 7.
 #
 #   tools/gp5-export-set.sh <output folder> <file or folder>...
 #
@@ -9,8 +9,9 @@
 # export refuses gets <output>/losses/<name>.REFUSED.txt instead. It copies
 # guitar-pro-check.ps1 and writes README.txt with the steps for the Guitar Pro side:
 #
-# 1. guitar-pro-check.ps1 opens each export in a fresh Guitar Pro 7 and notes crashed /
-#    hung / dialog / opened / plays (results.csv, screenshots).
+# 1. guitar-pro-check.ps1 opens each export in a fresh Guitar Pro 5 (the program the
+#    files are for), then in a fresh Guitar Pro 7, and notes crashed / hung / dialog /
+#    opened / plays (results.csv, screenshots), one output folder per program.
 # 2. Each export is saved as .gp in Guitar Pro 7 into guitar-pro-saved/ (by hand).
 # 3. GSCORE_GP5_EXPORT_DIR=<output> cargo test -p gscore-io --test test_gp5_exports --
 #    --ignored --nocapture lists everything Guitar Pro 7 reads otherwise than we do.
@@ -68,18 +69,21 @@ done
 
 cp "$repo/tools/guitar-pro-check.ps1" "$out/"
 cat >"$out/README.txt" <<'README'
-GuitarScore: Guitar Pro 5 exports to check in Guitar Pro 7
+GuitarScore: Guitar Pro 5 exports to check in Guitar Pro 5 and Guitar Pro 7
 
 *.gp5              GuitarScore's Guitar Pro 5 export of each song.
 losses\            what each export could not keep (GP5 has no place for it), as
                    GuitarScore reported it. Guitar Pro should show everything else.
 guitar-pro-saved\  empty: for Guitar Pro 7's own save of each export.
 
-1. Does Guitar Pro open and play them? (automatic, about 30 s a file)
-   In Guitar Pro, switch the metronome and the count-in off. Keep the PC unlocked and
-   quiet. Open PowerShell in this folder and run
-     powershell -ExecutionPolicy Bypass -File guitar-pro-check.ps1 -Folder .
-   Results: guitar-pro-check\results.csv and guitar-pro-check\screenshots\.
+1. Do Guitar Pro 5 and Guitar Pro 7 open and play them? (automatic, 30-60 s a file)
+   In both, switch the metronome and the count-in off. Keep the PC unlocked and quiet.
+   Open PowerShell in this folder and run, first for Guitar Pro 5 (the program these
+   files are for; Windows opens .gp5 files with it, and it starts slowly):
+     powershell -ExecutionPolicy Bypass -File guitar-pro-check.ps1 -Folder . -Out guitar-pro-check-gp5 -WaitSeconds 40
+   then for Guitar Pro 7 (the path to your GuitarPro7.exe):
+     powershell -ExecutionPolicy Bypass -File guitar-pro-check.ps1 -Folder . -Out guitar-pro-check-gp7 -GuitarPro "C:\Program Files\Arobas Music\Guitar Pro 7\GuitarPro7.exe"
+   Results: results.csv and screenshots\ in each of the two folders.
    Look at the screenshots too: "opened" says nothing about empty bars or wrong notes.
 
 2. Guitar Pro's reading (by hand):

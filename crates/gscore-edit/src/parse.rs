@@ -258,6 +258,88 @@ fn build(info: &'static CommandInfo, args: &mut Args) -> Result<Command, ParseEr
             };
             Ok(Command::SetTrackSound { track, state })
         }
+        "add_track_sound" => {
+            let track = TrackIndex::new(optional_position(args, "track")?.unwrap_or(0));
+            let name = text_arg(args, "name")?;
+            let program = match args.take("program") {
+                Some(text) if text == "none" => None,
+                Some(text) => {
+                    let value: u8 = text.parse().map_err(|_| {
+                        bad(
+                            args.command,
+                            "program",
+                            &text,
+                            "a whole number from 0 to 127, or none",
+                        )
+                    })?;
+                    if value > 127 {
+                        return Err(bad(
+                            args.command,
+                            "program",
+                            &text,
+                            "a whole number from 0 to 127, or none",
+                        ));
+                    }
+                    Some(value)
+                }
+                None => None,
+            };
+            let path = match args.take("path") {
+                Some(text) if text != "none" => {
+                    Some(decode_text_value(args.command, "path", &text)?)
+                }
+                _ => None,
+            };
+            Ok(Command::AddTrackSound {
+                track,
+                name,
+                program,
+                path,
+            })
+        }
+        "rename_track_sound" => Ok(Command::RenameTrackSound {
+            track: TrackIndex::new(optional_position(args, "track")?.unwrap_or(0)),
+            sound: sound_arg(args)?,
+            name: text_arg(args, "name")?,
+        }),
+        "set_track_sound_program" => Ok(Command::SetTrackSoundProgram {
+            track: TrackIndex::new(optional_position(args, "track")?.unwrap_or(0)),
+            sound: sound_arg(args)?,
+            program: midi_value_arg(args, "program")?,
+        }),
+        "move_track_sound" => Ok(Command::MoveTrackSound {
+            track: TrackIndex::new(optional_position(args, "track")?.unwrap_or(0)),
+            sound: sound_arg(args)?,
+            to: required_position(args, "to")?.saturating_add(1),
+        }),
+        "delete_track_sound" => Ok(Command::DeleteTrackSound {
+            track: TrackIndex::new(optional_position(args, "track")?.unwrap_or(0)),
+            sound: sound_arg(args)?,
+        }),
+        "set_sound_switch" => {
+            let track = TrackIndex::new(optional_position(args, "track")?.unwrap_or(0));
+            let measure = MeasureIndex::new(required_position(args, "measure")?);
+            let position = position_arg(args)?;
+            let sound = sound_arg(args)?;
+            let value = match args.take("value") {
+                Some(text) if text != "none" => {
+                    Some(decode_text_value(args.command, "value", &text)?)
+                }
+                _ => None,
+            };
+            Ok(Command::SetSoundSwitch {
+                track,
+                measure,
+                position,
+                sound,
+                value,
+            })
+        }
+        "remove_sound_switch" => Ok(Command::RemoveSoundSwitch {
+            track: TrackIndex::new(optional_position(args, "track")?.unwrap_or(0)),
+            measure: MeasureIndex::new(required_position(args, "measure")?),
+            position: position_arg(args)?,
+        }),
         "set_song_sound" => {
             let raw = args.required("state")?;
             let state = if raw == "none" {
@@ -407,6 +489,11 @@ fn build(info: &'static CommandInfo, args: &mut Args) -> Result<Command, ParseEr
             let at = position(args)?;
             let tie = bool_arg(args, "tie")?;
             Ok(Command::SetBeatTie { at, tie })
+        }
+        "set_grace_beat" => {
+            let at = position(args)?;
+            let grace = bool_arg(args, "grace")?;
+            Ok(Command::SetGraceBeat { at, grace })
         }
         "set_beat_text" => Ok(Command::SetBeatText {
             at: position(args)?,
@@ -1219,6 +1306,41 @@ fn semitones_arg(args: &mut Args) -> Result<i32, ParseError> {
 }
 
 /// A 0-127 parameter (volume, pan).
+/// A sound number, 1-based (sound 1 is the track's own).
+fn sound_arg(args: &mut Args) -> Result<usize, ParseError> {
+    let text = args.required("sound")?;
+    let value: usize = text.parse().map_err(|_| {
+        bad(
+            args.command,
+            "sound",
+            &text,
+            "a whole number from 1 up (sound 1 is the track's own)",
+        )
+    })?;
+    if value == 0 {
+        return Err(bad(
+            args.command,
+            "sound",
+            &text,
+            "a whole number from 1 up (sound 1 is the track's own)",
+        ));
+    }
+    Ok(value)
+}
+
+/// A place in a bar, in thousandths (0 to 1000).
+fn position_arg(args: &mut Args) -> Result<u16, ParseError> {
+    let text = args.required("position")?;
+    let expected = "a whole number from 0 to 1000 (thousandths of the bar)";
+    let value: u16 = text
+        .parse()
+        .map_err(|_| bad(args.command, "position", &text, expected))?;
+    if value > 1000 {
+        return Err(bad(args.command, "position", &text, expected));
+    }
+    Ok(value)
+}
+
 fn midi_value_arg(args: &mut Args, name: &'static str) -> Result<u8, ParseError> {
     let text = args.required(name)?;
     let expected = "a whole number from 0 to 127";

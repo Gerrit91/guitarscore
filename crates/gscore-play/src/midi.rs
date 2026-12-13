@@ -7,7 +7,7 @@ use std::collections::{BinaryHeap, VecDeque};
 
 use crate::channels::ChannelAllocator;
 use crate::event::{Channel, MidiEvent, controller};
-use crate::performance::{Performance, PlayedNote};
+use crate::performance::{Performance, PlayedNote, TrackEngine};
 use crate::pitch;
 use crate::sequence::{SequenceTrack, TimedEvent, sound_events};
 use crate::strokes;
@@ -47,11 +47,26 @@ pub(crate) fn derive(performance: &Performance) -> Midi {
                 event,
             });
         }
+        // A sound change: the new program, volume, pan and sends from its tick on. A note
+        // already sounding goes on in the old sound.
+        for change in &track.sound_changes {
+            for event in sound_events(channel, change.sound) {
+                events.push(TimedEvent {
+                    tick: change.tick,
+                    track: number,
+                    event,
+                });
+            }
+        }
         tracks.push(SequenceTrack {
             track: track.track,
             name: track.name.clone(),
             channel,
             sound: track.sound,
+            engine_only: track
+                .lanes
+                .iter()
+                .all(|lane| lane.engine != TrackEngine::SoundFont),
         });
     }
     let drums: Vec<bool> = performance
@@ -59,6 +74,9 @@ pub(crate) fn derive(performance: &Performance) -> Midi {
         .iter()
         .map(|track| track.sound.percussion)
         .collect();
+    // The notes the SoundFont plays: every note. The notes of a modelled or plugin lane are
+    // played by that engine too; the synthesizer drops them from its own SoundFont by the
+    // lane keys in [`SyncEngine`](crate) (MIDI output and export keep them).
     let notes: Vec<PlayedNote> = performance
         .notes
         .iter()

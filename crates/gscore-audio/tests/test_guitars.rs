@@ -305,11 +305,18 @@ fn drums_and_other_tracks_stay_on_the_soundfont() {
     let song = testing::song_with_notes_on_tracks(2, &[(1, &[TestNote::new(3, 2)])]).unwrap();
     let mut sequence = Sequence::new(&song, None).unwrap().with_modelled_guitars();
     // Only the first track is modelled: the second plays the sine.
-    Arc::make_mut(&mut sequence.performance).tracks[1].engine = TrackEngine::SoundFont;
+    let performance = Arc::make_mut(&mut sequence.performance);
+    performance.tracks[1].engine = TrackEngine::SoundFont;
+    for lane in &mut performance.tracks[1].lanes {
+        lane.engine = TrackEngine::SoundFont;
+    }
+    performance.index_engine_notes();
     let mixed = play(sequence.clone(), 1.0);
     let mut strings_only = sequence.clone();
     let performance = Arc::make_mut(&mut strings_only.performance);
     performance.tracks[1].engine = TrackEngine::Modelled(StringKind::Steel);
+    performance.tracks[1].lanes[0].engine = TrackEngine::Modelled(StringKind::Steel);
+    performance.index_engine_notes();
     let both_modelled = play(strings_only, 1.0);
     let window = |out: &[f32]| seconds(out, 0.2, 0.9).to_vec();
     let a = 220.0;

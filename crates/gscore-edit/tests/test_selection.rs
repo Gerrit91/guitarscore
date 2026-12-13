@@ -329,9 +329,9 @@ fn beat_count(e: &TabEditor, measure: usize) -> usize {
 }
 
 #[test]
-fn copy_with_only_the_cursor_takes_its_beat_and_paste_inserts_it_after() {
-    // As Guitar Pro: with no selection Ctrl+C copies the cursor's whole beat and Ctrl+V
-    // puts a copy after it; nothing is overwritten.
+fn copy_with_only_the_cursor_takes_its_beat_and_paste_overwrites_from_the_cursor() {
+    // With no selection Ctrl+C copies the cursor's whole beat, and Ctrl+V writes the copy
+    // over the beat at the cursor (a rest there is replaced, not pushed along).
     let mut e = editor(1);
     let string = |string: u8| StringNumber::new(string).unwrap();
     for (string_number, fret) in [(1, 2), (2, 4)] {
@@ -349,7 +349,7 @@ fn copy_with_only_the_cursor_takes_its_beat_and_paste_inserts_it_after() {
     })
     .unwrap();
     e.execute_command(Command::SetFret {
-        at: at(0, 1),
+        at: at(0, 2),
         string: string(1),
         fret: gscore_model::Fret::new(7).unwrap(),
     })
@@ -360,8 +360,15 @@ fn copy_with_only_the_cursor_takes_its_beat_and_paste_inserts_it_after() {
     let before = e.song().clone();
     let beats = beat_count(&e, 0);
     let depth = e.undo_depth();
+    // The cursor on the rest of beat 2.
+    go(&mut e, 0, 1);
+    assert!(notes_at(&e, at(0, 1)).is_empty());
     assert_eq!(plain(&mut e, ActionId::Paste), Outcome::Edited);
-    assert_eq!(beat_count(&e, 0), beats + 1, "a beat was added");
+    assert_eq!(
+        beat_count(&e, 0),
+        beats,
+        "the rest was replaced, no beat added"
+    );
     assert_eq!(
         notes_at(&e, at(0, 1)),
         vec![(1, 2), (2, 4)],
@@ -377,15 +384,60 @@ fn copy_with_only_the_cursor_takes_its_beat_and_paste_inserts_it_after() {
             .is_palm_muted(),
         "the note effect came along"
     );
-    assert_eq!(
-        notes_at(&e, at(0, 2)),
-        vec![(1, 7)],
-        "the next beat moved on"
-    );
+    assert_eq!(notes_at(&e, at(0, 2)), vec![(1, 7)], "the next beat stays");
     assert_eq!(selected(&e), vec![(0, 1)], "the pasted beat is selected");
     assert_eq!(e.undo_depth(), depth + 1, "one undo step");
     plain(&mut e, ActionId::Undo);
     assert!(differences(&before, e.song()).is_empty());
+}
+
+#[test]
+fn copied_beats_pasted_at_the_cursor_overwrite_as_many_beats_up_to_the_bar_end() {
+    let mut e = editor(2);
+    for (beat, fret) in [(0, 1), (1, 2), (2, 3), (3, 4)] {
+        go(&mut e, 0, beat);
+        e.perform(Action::Digit(fret), 0).unwrap();
+    }
+    let frets = |e: &TabEditor| -> Vec<Vec<(u8, u8)>> {
+        (0..beat_count(e, 0))
+            .map(|beat| notes_at(e, at(0, beat)))
+            .collect()
+    };
+    // Beats 1 and 2 copied, then only the cursor left.
+    e.set_selection(Some(Selection::Beats {
+        staff: gscore_model::StaffIndex::new(0),
+        track: TrackIndex::new(0),
+        voice: VoiceIndex::new(0),
+        anchor: spot(0, 0),
+        focus: spot(0, 1),
+    }));
+    plain(&mut e, ActionId::Copy);
+    e.set_selection(None);
+    // At beat 2: beats 2 and 3 are overwritten.
+    go(&mut e, 0, 1);
+    plain(&mut e, ActionId::Paste);
+    assert_eq!(
+        frets(&e),
+        vec![vec![(1, 1)], vec![(1, 1)], vec![(1, 2)], vec![(1, 4)]]
+    );
+    assert_eq!(selected(&e), vec![(0, 1), (0, 2)]);
+    // At the last beat: it is overwritten and the second copied beat added, the next bar
+    // untouched.
+    e.set_selection(None);
+    go(&mut e, 0, 3);
+    let next_bar = notes_at(&e, at(1, 0));
+    plain(&mut e, ActionId::Paste);
+    assert_eq!(
+        frets(&e),
+        vec![
+            vec![(1, 1)],
+            vec![(1, 1)],
+            vec![(1, 2)],
+            vec![(1, 1)],
+            vec![(1, 2)]
+        ]
+    );
+    assert_eq!(notes_at(&e, at(1, 0)), next_bar);
 }
 
 #[test]
@@ -1520,4 +1572,180 @@ fn pasting_a_bar_with_an_inherited_tempo_brings_it_along() {
     go(&mut e, 4, 0);
     assert_eq!(plain(&mut e, ActionId::Paste), Outcome::Edited);
     assert_eq!(e.song().tempo_at(MeasureIndex::new(4)), 90);
+}
+
+#[test]
+fn a_copied_note_keeps_its_grace_note() {
+    let mut e = editor(1);
+    let string = StringNumber::new(3).unwrap();
+    e.execute_command(Command::SetFret {
+        at: at(0, 0),
+        string,
+        fret: gscore_model::Fret::new(7).unwrap(),
+    })
+    .unwrap();
+    let grace = gscore_model::Grace::before(gscore_model::Fret::new(5).unwrap());
+    e.execute_command(Command::SetNoteEffect {
+        at: at(0, 0),
+        string,
+        effect: NoteEffect::Grace(Some(grace)),
+    })
+    .unwrap();
+    go(&mut e, 0, 0);
+    assert_eq!(plain(&mut e, ActionId::Copy), Outcome::Nothing);
+    go(&mut e, 0, 1);
+    assert_eq!(plain(&mut e, ActionId::Paste), Outcome::Edited);
+    let pasted = e
+        .song()
+        .beat(at(0, 1))
+        .and_then(|beat| beat.notes().next().and_then(|note| note.grace()));
+    assert_eq!(pasted, Some(grace), "the grace note came along");
+}
+
+/// The test files, read as the app reads them.
+fn test_files() -> Vec<(String, gscore_model::Song)> {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/basic");
+    let mut files: Vec<_> = std::fs::read_dir(&dir)
+        .unwrap()
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.extension()
+                .and_then(|ext| ext.to_str())
+                .is_some_and(|ext| matches!(ext, "gp" | "gp5" | "gpx"))
+        })
+        .collect();
+    files.sort();
+    files
+        .into_iter()
+        .map(|path| {
+            let bytes = std::fs::read(&path).unwrap();
+            let song = gscore_io::import_guitar_pro_from_bytes(&bytes)
+                .unwrap()
+                .song;
+            (
+                path.file_name().unwrap().to_string_lossy().into_owned(),
+                song,
+            )
+        })
+        .collect()
+}
+
+/// What copying `song`'s music and pasting it back over itself changed (nothing, when copy
+/// and paste keep everything): whole bars of every track, the bars of each track, and each
+/// beat at the cursor.
+fn copy_paste_losses(name: &str, song: &gscore_model::Song) -> Vec<String> {
+    let mut problems = Vec::new();
+    let last = MeasureIndex::new(song.measure_count().saturating_sub(1));
+    let mut tracks: Vec<Option<TrackIndex>> = vec![None];
+    tracks.extend((0..song.track_count()).map(|track| Some(TrackIndex::new(track))));
+    for track in tracks {
+        let selection = Selection::Measures {
+            anchor: MeasureIndex::new(0),
+            focus: last,
+            track,
+        };
+        let mut copied = TabEditor::new(song.clone(), track.unwrap_or(TrackIndex::new(0)));
+        copied.set_selection(Some(selection));
+        if copied.perform(Action::Plain(ActionId::Copy), 0).is_err() {
+            continue;
+        }
+        // Pasted as into another open song: over the selection, not after it.
+        let mut e = TabEditor::new(song.clone(), track.unwrap_or(TrackIndex::new(0)));
+        e.set_clipboard(copied.clipboard());
+        e.set_selection(Some(selection));
+        let _ = e.perform(Action::Plain(ActionId::Paste), 0);
+        let found = differences(song, e.song());
+        if !found.is_empty() {
+            problems.push(format!("{name}, bars of {track:?}: {found:?}"));
+        }
+    }
+    // Each beat of each track's first voice, copied at the cursor and pasted on itself.
+    for track in 0..song.track_count() {
+        let mut e = TabEditor::new(song.clone(), TrackIndex::new(track));
+        for measure in 0..song.measure_count() {
+            let beats = song
+                .track(TrackIndex::new(track))
+                .and_then(|view| view.measure(MeasureIndex::new(measure)))
+                .and_then(|view| view.voice(VoiceIndex::new(0)))
+                .map_or(0, |voice| voice.beats().len());
+            for beat in 0..beats {
+                go(&mut e, measure, beat);
+                if e.perform(Action::Plain(ActionId::Copy), 0).is_err() {
+                    continue;
+                }
+                let _ = e.perform(Action::Plain(ActionId::Paste), 0);
+            }
+        }
+        let found = differences(song, e.song());
+        if !found.is_empty() {
+            problems.push(format!("{name}, beats of track {track}: {found:?}"));
+        }
+    }
+    problems
+}
+
+/// Copying music and pasting it back over itself changes nothing: whatever copy and paste
+/// drop (an effect, a grace note, a text, ...) shows up here as a difference.
+#[test]
+fn copy_and_paste_over_the_same_music_changes_nothing() {
+    let problems: Vec<String> = test_files()
+        .iter()
+        .flat_map(|(name, song)| copy_paste_losses(name, song))
+        .collect();
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+/// The same over a folder of the user's own files (`GSCORE_COPY_AUDIT_DIR`, at most
+/// `GSCORE_COPY_AUDIT_LIMIT` files): run by hand, never with files in the repository.
+#[test]
+#[ignore = "needs GSCORE_COPY_AUDIT_DIR"]
+fn copy_and_paste_keep_everything_in_a_folder_of_files() {
+    let Ok(dir) = std::env::var("GSCORE_COPY_AUDIT_DIR") else {
+        return;
+    };
+    let limit: usize = std::env::var("GSCORE_COPY_AUDIT_LIMIT")
+        .ok()
+        .and_then(|limit| limit.parse().ok())
+        .unwrap_or(200);
+    let mut files: Vec<std::path::PathBuf> = Vec::new();
+    let mut folders = vec![std::path::PathBuf::from(dir)];
+    while let Some(folder) = folders.pop() {
+        let Ok(entries) = std::fs::read_dir(&folder) else {
+            continue;
+        };
+        for path in entries.filter_map(Result::ok).map(|entry| entry.path()) {
+            if path.is_dir() {
+                folders.push(path);
+            } else if path
+                .extension()
+                .and_then(|ext| ext.to_str())
+                .is_some_and(|ext| {
+                    matches!(
+                        ext.to_ascii_lowercase().as_str(),
+                        "gp" | "gp3" | "gp4" | "gp5" | "gpx"
+                    )
+                })
+            {
+                files.push(path);
+            }
+        }
+    }
+    files.sort();
+    let mut problems = Vec::new();
+    let mut checked = 0;
+    for path in files.iter().take(limit) {
+        let Ok(bytes) = std::fs::read(path) else {
+            continue;
+        };
+        let Ok(imported) = gscore_io::import_guitar_pro_from_bytes(&bytes) else {
+            continue;
+        };
+        checked += 1;
+        let name = path.display().to_string();
+        problems.extend(copy_paste_losses(&name, &imported.song));
+    }
+    eprintln!("{checked} files checked, {} with losses", problems.len());
+    assert!(checked > 0, "no Guitar Pro file could be read there");
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
 }

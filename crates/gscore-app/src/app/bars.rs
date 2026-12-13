@@ -468,6 +468,11 @@ impl GuitarScoreApp {
                     self.open_palm_mutes();
                     ui.close();
                 }
+                if self.action_button(ui, ActionId::SoundAutomation, has_document) {
+                    let track = self.tabs.get(self.active).map_or(0, |tab| tab.track);
+                    self.open_sound_automation(track);
+                    ui.close();
+                }
                 ui.separator();
                 if ui
                     .button("Tuner…")

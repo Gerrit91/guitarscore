@@ -78,6 +78,7 @@ pub(super) fn phrase(kind: StringKind, track: usize) -> Sequence {
                 .unwrap_or(40);
             PlayedNote {
                 track: 0,
+                lane: 0,
                 string: step.string,
                 fret: Some(step.fret),
                 key: open.saturating_add(step.fret),
@@ -126,6 +127,20 @@ pub(super) fn phrase(kind: StringKind, track: usize) -> Sequence {
             kind: InstrumentKind::Strings,
             strings: strings.to_vec(),
             engine: TrackEngine::Modelled(kind),
+            lanes: vec![gscore_play::PerformanceLane {
+                id: track,
+                sound_index: 0,
+                engine: TrackEngine::Modelled(kind),
+                sound: TrackSound {
+                    program,
+                    volume: 100,
+                    pan: 64,
+                    reverb: 0,
+                    chorus: 0,
+                    percussion: false,
+                },
+            }],
+            sound_changes: Vec::new(),
         }],
         notes,
         tempo: TempoMap::new(BPM),
@@ -133,6 +148,7 @@ pub(super) fn phrase(kind: StringKind, track: usize) -> Sequence {
         end,
         skipped_notes: 0,
         by_start: Vec::new(),
+        engine_notes: Vec::new(),
     };
     performance.index_by_start();
     Sequence::from_performance(Arc::new(performance))

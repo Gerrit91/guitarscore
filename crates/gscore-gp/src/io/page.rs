@@ -24,7 +24,7 @@ impl SongPageOps for Song {
     ///   * words
     ///   * music
     ///   * wordsAndMusic
-    ///   * copyright1, e.g. *"Copyright %copyright%"*
+    ///   * copyright1, e.g. *"Copyright %COPYRIGHT%"*
     ///   * copyright2, e.g. *"All Rights Reserved - International Copyright Secured"*
     ///   * pageNumber
     fn read_page_setup(&mut self, data: &[u8], seek: &mut usize) -> GpResult<()> {
@@ -38,18 +38,18 @@ impl SongPageOps for Song {
             read_int(data, seek)?.to_f32_gp("score size proportion")? / 100.0;
         self.page_setup.header_and_footer =
             read_short(data, seek)?.to_u16_gp("header and footer")?;
-        self.page_setup.title = read_int_size_string(data, seek)?;
-        self.page_setup.subtitle = read_int_size_string(data, seek)?;
-        self.page_setup.artist = read_int_size_string(data, seek)?;
-        self.page_setup.album = read_int_size_string(data, seek)?;
-        self.page_setup.words = read_int_size_string(data, seek)?;
-        self.page_setup.music = read_int_size_string(data, seek)?;
-        self.page_setup.word_and_music = read_int_size_string(data, seek)?;
-        let mut c = read_int_size_string(data, seek)?;
+        self.page_setup.title = read_int_byte_size_string(data, seek)?;
+        self.page_setup.subtitle = read_int_byte_size_string(data, seek)?;
+        self.page_setup.artist = read_int_byte_size_string(data, seek)?;
+        self.page_setup.album = read_int_byte_size_string(data, seek)?;
+        self.page_setup.words = read_int_byte_size_string(data, seek)?;
+        self.page_setup.music = read_int_byte_size_string(data, seek)?;
+        self.page_setup.word_and_music = read_int_byte_size_string(data, seek)?;
+        let mut c = read_int_byte_size_string(data, seek)?;
         c.push('\n');
-        c.push_str(&read_int_size_string(data, seek)?);
+        c.push_str(&read_int_byte_size_string(data, seek)?);
         self.page_setup.copyright = c;
-        self.page_setup.page_number = read_int_size_string(data, seek)?;
+        self.page_setup.page_number = read_int_byte_size_string(data, seek)?;
         Ok(())
     }
 
@@ -93,18 +93,18 @@ impl SongPageOps for Song {
                 (self.page_setup.header_and_footer & HEADER_FOOTER_ALL).to_le_bytes(),
             ),
         );
-        write_int_size_string(data, &self.page_setup.title);
-        write_int_size_string(data, &self.page_setup.subtitle);
-        write_int_size_string(data, &self.page_setup.artist);
-        write_int_size_string(data, &self.page_setup.album);
-        write_int_size_string(data, &self.page_setup.words);
-        write_int_size_string(data, &self.page_setup.music);
-        write_int_size_string(data, &self.page_setup.word_and_music);
+        write_int_byte_size_string(data, &self.page_setup.title);
+        write_int_byte_size_string(data, &self.page_setup.subtitle);
+        write_int_byte_size_string(data, &self.page_setup.artist);
+        write_int_byte_size_string(data, &self.page_setup.album);
+        write_int_byte_size_string(data, &self.page_setup.words);
+        write_int_byte_size_string(data, &self.page_setup.music);
+        write_int_byte_size_string(data, &self.page_setup.word_and_music);
         // Two lines; GuitarScore fix: a copyright without a line break used to panic.
         let mut lines = self.page_setup.copyright.split('\n');
-        write_int_size_string(data, lines.next().unwrap_or_default());
-        write_int_size_string(data, lines.next().unwrap_or_default());
-        write_int_size_string(data, &self.page_setup.page_number);
+        write_int_byte_size_string(data, lines.next().unwrap_or_default());
+        write_int_byte_size_string(data, lines.next().unwrap_or_default());
+        write_int_byte_size_string(data, &self.page_setup.page_number);
         Ok(())
     }
 }

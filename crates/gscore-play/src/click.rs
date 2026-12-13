@@ -302,8 +302,10 @@ pub fn lead_in(sequence: &Sequence, clicks: &Sequence, start: u64) -> Sequence {
         end,
         skipped_notes: source.skipped_notes,
         by_start: Vec::new(),
+        engine_notes: Vec::new(),
     };
     performance.index_by_start();
+    performance.index_engine_notes();
     Sequence {
         tracks: sequence.tracks.clone(),
         events,

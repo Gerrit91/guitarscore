@@ -14,10 +14,13 @@
 
 use std::sync::Arc;
 
-use gscore_play::{Performance, PlayedNote, Sequence, TrackEngine};
+use gscore_play::{MAX_LANES, Performance, PlayedNote, Sequence, TrackEngine};
 
 use crate::chains::MAX_TONES;
 use crate::synth::BLOCK;
+
+/// Most performance tracks the mixer can play (each needs a strip).
+const MAX_TRACKS: usize = 128;
 
 /// What happens to a note an instrument plays.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -223,12 +226,15 @@ fn tuning_at(note: &PlayedNote, tick: u64) -> f32 {
     })
 }
 
-/// The instruments of one synth engine, by the song's track index.
+/// The instruments of one synth engine, by the lane's engine key.
 pub(crate) struct Instruments {
     players: Vec<Option<Box<Player>>>,
-    /// The song's track each of the sequence's tracks is, when an instrument plays it.
-    playing: [Option<usize>; MAX_TONES],
-    /// The sequence `playing` was set up for (by address).
+    /// The lane keys of each performance track that an instrument plays, for the mixer.
+    lanes_by_track: [[usize; MAX_LANES]; MAX_TRACKS],
+    lane_counts: [u8; MAX_TRACKS],
+    /// The lane a live note on each performance track goes to (its first plugin lane).
+    live_lane: [usize; MAX_TRACKS],
+    /// The sequence the lanes were set up for (by address).
     sequence: usize,
     /// The next entry of the performance's `by_start` to start.
     cursor: usize,
@@ -238,7 +244,7 @@ pub(crate) struct Instruments {
 impl std::fmt::Debug for Instruments {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Instruments")
-            .field("playing", &self.playing)
+            .field("lane_counts", &self.lane_counts)
             .finish_non_exhaustive()
     }
 }
@@ -247,7 +253,9 @@ impl Instruments {
     pub(crate) fn new() -> Self {
         Self {
             players: (0..MAX_TONES).map(|_| None).collect(),
-            playing: [None; MAX_TONES],
+            lanes_by_track: [[usize::MAX; MAX_LANES]; MAX_TRACKS],
+            lane_counts: [0; MAX_TRACKS],
+            live_lane: [usize::MAX; MAX_TRACKS],
             sequence: 0,
             cursor: 0,
             resync: true,
@@ -269,10 +277,18 @@ impl Instruments {
         old
     }
 
-    /// Whether an instrument plays the sequence's track `position`: then its notes must
-    /// not reach the SoundFont.
+    /// Whether an instrument plays any lane of the sequence's track `position`.
     pub(crate) fn plays(&self, position: usize) -> bool {
-        self.playing.get(position).copied().flatten().is_some()
+        self.lane_counts.get(position).copied().unwrap_or(0) > 0
+    }
+
+    /// The lane keys of the performance track `position` that instruments play.
+    pub(crate) fn lanes_of(&self, position: usize) -> &[usize] {
+        let count = usize::from(self.lane_counts.get(position).copied().unwrap_or(0));
+        self.lanes_by_track
+            .get(position)
+            .and_then(|lanes| lanes.get(..count))
+            .unwrap_or_default()
     }
 
     /// The frames the instrument of the song's track `track` is late.
@@ -307,14 +323,30 @@ impl Instruments {
         }
         self.sequence = address;
         self.resync = true;
-        self.playing = [None; MAX_TONES];
+        self.lane_counts = [0; MAX_TRACKS];
+        self.live_lane = [usize::MAX; MAX_TRACKS];
         for (position, entry) in sequence.performance.tracks.iter().enumerate() {
-            let track = entry.track.get();
-            if entry.engine == TrackEngine::Plugin
-                && self.players.get(track).is_some_and(Option::is_some)
-                && let Some(place) = self.playing.get_mut(position)
-            {
-                *place = Some(track);
+            for (index, lane) in entry.lanes.iter().enumerate() {
+                if lane.engine != TrackEngine::Plugin
+                    || !self.players.get(lane.id).is_some_and(Option::is_some)
+                {
+                    continue;
+                }
+                let count = usize::from(self.lane_counts.get(position).copied().unwrap_or(0));
+                if let Some(list) = self.lanes_by_track.get_mut(position)
+                    && let Some(place) = list.get_mut(count)
+                {
+                    *place = lane.id;
+                    if let Some(total) = self.lane_counts.get_mut(position) {
+                        *total = u8::try_from(count.saturating_add(1)).unwrap_or(u8::MAX);
+                    }
+                }
+                if let Some(live) = self.live_lane.get_mut(position)
+                    && *live == usize::MAX
+                {
+                    *live = lane.id;
+                    let _ = index;
+                }
             }
         }
     }
@@ -330,7 +362,7 @@ impl Instruments {
     ) {
         if let Some(sequence) = sequence
             && playing
-            && self.playing.iter().any(Option::is_some)
+            && self.lane_counts.iter().any(|count| *count > 0)
         {
             self.advance(&sequence.performance, tick);
         }
@@ -366,22 +398,29 @@ impl Instruments {
             if note.end <= tick {
                 continue;
             }
-            let Some(track) = self.playing.get(note.track).copied().flatten() else {
+            let Some(lane) = performance
+                .tracks
+                .get(note.track)
+                .and_then(|track| track.lanes.get(note.lane))
+            else {
                 continue;
             };
-            if let Some(player) = self.players.get_mut(track).and_then(Option::as_deref_mut) {
+            if lane.engine != TrackEngine::Plugin {
+                continue;
+            }
+            if let Some(player) = self.players.get_mut(lane.id).and_then(Option::as_deref_mut) {
                 player.start(note, tick);
             }
         }
     }
 
     /// Starts or ends a note played live (a monitored MIDI input) on the instrument of the
-    /// sequence's track `note.track`.
+    /// sequence's track `note.track` (its first plugin lane).
     pub(crate) fn live(&mut self, note: gscore_play::LiveNote) {
-        let Some(track) = self.playing.get(note.track).copied().flatten() else {
+        let Some(&lane) = self.live_lane.get(note.track) else {
             return;
         };
-        let Some(player) = self.players.get_mut(track).and_then(Option::as_deref_mut) else {
+        let Some(player) = self.players.get_mut(lane).and_then(Option::as_deref_mut) else {
             return;
         };
         let key = note.key.min(127);
@@ -402,10 +441,9 @@ impl Instruments {
         );
     }
 
-    /// The stereo sound of the instrument playing the sequence's track `position`.
-    pub(crate) fn output(&self, position: usize) -> Option<(&[f32], &[f32])> {
-        let track = self.playing.get(position).copied().flatten()?;
-        let player = self.players.get(track)?.as_deref()?;
+    /// The stereo sound of the instrument playing the lane key `lane`.
+    pub(crate) fn output(&self, lane: usize) -> Option<(&[f32], &[f32])> {
+        let player = self.players.get(lane)?.as_deref()?;
         let [left, right] = &player.output;
         Some((&left[..], &right[..]))
     }

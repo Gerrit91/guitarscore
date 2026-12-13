@@ -86,10 +86,21 @@ impl GuitarScoreApp {
     /// What plays `track` of `tab`'s document (which need not be the open one: a save may
     /// run for another tab).
     pub(super) fn track_player_in(&self, tab: &Tab, track: usize) -> Option<TrackPlayer> {
+        let selected = tab.selected_sound(track);
+        self.track_player_for(tab, track, selected)
+    }
+
+    /// What plays sound `sound` of `track` in `tab`'s document.
+    pub(super) fn track_player_for(
+        &self,
+        tab: &Tab,
+        track: usize,
+        index: usize,
+    ) -> Option<TrackPlayer> {
         let song = tab.document.song();
         let view = song.track(TrackIndex::new(track))?;
-        let sound = song.track_sound(TrackIndex::new(track))?;
-        let own = tab.track_sound(track);
+        let sound = song.track_sound_at(TrackIndex::new(track), index)?;
+        let own = tab.track_sounds(track).sound(index)?;
         let strings = view.instrument_kind() == InstrumentKind::Strings && !sound.percussion;
         // The kind of string its program stands for.
         let preset_kind = StringKind::for_program(sound.program).filter(|_| strings);
@@ -241,9 +252,16 @@ impl GuitarScoreApp {
         self.tabs.get(self.active).map(|tab| tab.track_sound(track))
     }
 
-    /// Replaces the track's state with `sound`, through the undoable command.
+    /// Replaces the selected sound of the track with `sound`, through the undoable
+    /// command.
     fn set_track_sound(&mut self, track: usize, sound: TrackSound, merge: bool) {
-        let state = sound.json();
+        let Some(tab) = self.tabs.get(self.active) else {
+            return;
+        };
+        let index = tab.selected_sound(track);
+        let mut all = tab.track_sounds(track);
+        all.set_sound(index, &sound);
+        let state = all.json();
         let merge = self.sound_merge(merge);
         self.apply_command(
             Command::SetTrackSound {
@@ -278,6 +296,27 @@ impl GuitarScoreApp {
         }
     }
 
+    /// Sets the General MIDI program of the selected sound of `track`.
+    pub(super) fn set_selected_sound_program(&mut self, track: usize, program: u8) {
+        let sound = self
+            .tabs
+            .get(self.active)
+            .map_or(0, |tab| tab.selected_sound(track));
+        let command = if sound == 0 {
+            Command::SetTrackProgram {
+                track: TrackIndex::new(track),
+                program,
+            }
+        } else {
+            Command::SetTrackSoundProgram {
+                track: TrackIndex::new(track),
+                sound: sound.saturating_add(1),
+                program,
+            }
+        };
+        self.apply_command(command, false);
+    }
+
     /// Sets the track's program to the acoustic guitar its modelled kind stands for, so a
     /// GP7 export has the same acoustic guitar as GuitarScore. An electric, bass or other
     /// kind has no single program and is left alone.
@@ -287,18 +326,20 @@ impl GuitarScoreApp {
             StringKind::Steel => 25,
             StringKind::Electric | StringKind::Bass => return,
         };
+        let selected = self
+            .tabs
+            .get(self.active)
+            .map_or(0, |tab| tab.selected_sound(track));
         let current = self
             .document()
-            .and_then(|document| document.song().track_sound(TrackIndex::new(track)))
+            .and_then(|document| {
+                document
+                    .song()
+                    .track_sound_at(TrackIndex::new(track), selected)
+            })
             .map(|sound| sound.program);
         if current != Some(program) {
-            self.apply_command(
-                Command::SetTrackProgram {
-                    track: TrackIndex::new(track),
-                    program,
-                },
-                false,
-            );
+            self.set_selected_sound_program(track, program);
         }
     }
 
@@ -327,15 +368,25 @@ impl GuitarScoreApp {
             return;
         };
         let song = tab.document.song();
-        let instruments = (0..song.track_count())
-            .filter_map(|track| {
-                let player = self.track_player_in(tab, track)?;
-                (player.engine == TrackEngine::Plugin)
-                    .then_some(player.instrument)
-                    .flatten()
-                    .map(|plugin| (track, plugin))
-            })
-            .collect();
+        let mut instruments = std::collections::BTreeMap::new();
+        for track in 0..song.track_count() {
+            let count = tab.track_sounds(track).sound_count();
+            for sound in 0..count {
+                let Some(player) = self.track_player_for(tab, track, sound) else {
+                    continue;
+                };
+                if player.engine != TrackEngine::Plugin {
+                    continue;
+                }
+                let Some(plugin) = player.instrument else {
+                    continue;
+                };
+                let Some(lane) = self.playback.lane_id(track, sound) else {
+                    continue;
+                };
+                instruments.insert(lane, plugin);
+            }
+        }
         self.playback.set_track_instruments(instruments);
     }
 
@@ -401,6 +452,39 @@ impl GuitarScoreApp {
             tone.chain = crate::chain_settings::default_soundfont_chain(player.program);
         }
         tone
+    }
+
+    /// The chain sound `index` of `track` runs, played by `player`, for its card in the
+    /// Sounds section: its own tone's chain, else the one playback gives it (its program's
+    /// default tone, the drum bus for a kit, the SoundFont's built-in chain for a track the
+    /// synth plays).
+    pub(super) fn sound_chain_in(
+        &self,
+        tab: &Tab,
+        track: usize,
+        index: usize,
+        player: &TrackPlayer,
+    ) -> ChainSetting {
+        let kind = match player.engine {
+            TrackEngine::Modelled(kind) => kind,
+            _ => player.preset_kind.unwrap_or(StringKind::Steel),
+        };
+        let own = tab
+            .track_sounds(track)
+            .sound(index)
+            .and_then(|sound| sound.tone)
+            .and_then(|preset| preset.tone())
+            .filter(|tone| tone.kind == kind);
+        if let Some(tone) = own {
+            return tone.chain;
+        }
+        if player.drums {
+            return self.playback.drum_bus_chain();
+        }
+        if !matches!(player.engine, TrackEngine::Modelled(_)) {
+            return crate::chain_settings::default_soundfont_chain(player.program);
+        }
+        self.playback.tone(track, player.program, kind).chain
     }
 
     /// [`Self::track_tone`] for `track` of `tab`'s document.
@@ -653,9 +737,28 @@ impl GuitarScoreApp {
         let Some(tab) = self.tabs.get(self.active) else {
             return;
         };
-        let trims: Vec<(usize, f32)> = (0..tab.sound().tracks.len())
+        let song = tab.document.song();
+        let mut trims: Vec<(usize, f32)> = (0..tab.sound().tracks.len())
             .map(|track| (track, self.track_trim_db_in(tab, track)))
             .collect();
+        for track in 0..song.track_count() {
+            let count = tab.track_sounds(track).sound_count();
+            for sound in 1..count {
+                let Some(lane) = self.playback.lane_id(track, sound) else {
+                    continue;
+                };
+                let own = tab
+                    .track_sounds(track)
+                    .sound(sound)
+                    .and_then(|sound| sound.trim_db);
+                let default = self
+                    .track_player_for(tab, track, sound)
+                    .map_or(0.0, |player| {
+                        crate::chain_settings::default_trim_db(player.engine)
+                    });
+                trims.push((lane, own.unwrap_or(default)));
+            }
+        }
         self.playback.set_trims(trims);
     }
 
@@ -702,6 +805,7 @@ impl GuitarScoreApp {
         let Some(tab) = self.tabs.get(self.active) else {
             return;
         };
+        let song = tab.document.song();
         let mut tones: std::collections::BTreeMap<usize, Tone> = tab
             .sound()
             .tracks
@@ -709,6 +813,23 @@ impl GuitarScoreApp {
             .enumerate()
             .filter_map(|(track, sound)| Some((track, sound.tone.as_ref()?.tone()?)))
             .collect();
+        // Every further sound's own tone, by its sound index.
+        let mut lane_tones: std::collections::BTreeMap<(usize, usize), Tone> =
+            std::collections::BTreeMap::new();
+        for track in 0..song.track_count() {
+            let count = tab.track_sounds(track).sound_count();
+            for sound in 1..count {
+                let own = tab
+                    .track_sounds(track)
+                    .sound(sound)
+                    .and_then(|sound| sound.tone)
+                    .and_then(|preset| preset.tone());
+                if let Some(tone) = own {
+                    lane_tones.insert((track, sound), tone);
+                }
+            }
+        }
+        self.playback.set_lane_tones(lane_tones);
         // A/B on: the track plays the tone it is compared with (its built-in one when it had
         // no tone of its own, through playback's own default, levelled as it was heard).
         match &self.compare_tone {
@@ -722,7 +843,6 @@ impl GuitarScoreApp {
         }
         // A track made with a Guitar Pro sound the tone library maps to a tone starts on
         // that tone instead of its program's.
-        let song = tab.document.song();
         let rse_tones: std::collections::BTreeMap<usize, String> = (0..song.track_count())
             .filter_map(|track| {
                 let key = crate::rse_sound::of_track(song, track)?;
@@ -763,14 +883,47 @@ impl GuitarScoreApp {
             return;
         };
         let song = tab.document.song();
-        let engines: Vec<(usize, TrackEngine)> = tab
-            .sound()
-            .tracks
-            .iter()
-            .enumerate()
-            .filter_map(|(track, sound)| Some((track, sound.engine?.engine())))
+        let mut engines = Vec::new();
+        for track in 0..song.track_count() {
+            let count = tab.track_sounds(track).sound_count();
+            for sound in 0..count {
+                if let Some(player) = self.track_player_for(tab, track, sound) {
+                    engines.push((track, sound, player.engine));
+                }
+            }
+        }
+        if let Err(error) = self.playback.set_lane_engines(song, engines) {
+            self.notice = Some(error);
+        }
+    }
+
+    /// Pins `track` to its sound `sound` (it plays only that one, whatever the switches
+    /// say), or unpins it when it is pinned to that sound already.
+    pub(super) fn toggle_sound_pin(&mut self, track: usize, sound: usize) {
+        let Some(tab) = self.tabs.get_mut(self.active) else {
+            return;
+        };
+        if tab.sound_pins.get(&track) == Some(&sound) {
+            let _ = tab.sound_pins.remove(&track);
+        } else {
+            let _ = tab.sound_pins.insert(track, sound);
+        }
+        self.sync_sound_pins();
+        // What each sound's trim is keyed by follows the lanes the pin leaves.
+        self.sync_trims();
+        self.sync_track_tones();
+    }
+
+    /// Hands the open document's pinned sounds to playback.
+    pub(super) fn sync_sound_pins(&mut self) {
+        let Some(tab) = self.tabs.get(self.active) else {
+            return;
+        };
+        let song = tab.document.song();
+        let pins: Vec<(usize, usize)> = (0..song.track_count())
+            .filter_map(|track| Some((track, tab.pinned_sound(track)?)))
             .collect();
-        if let Err(error) = self.playback.set_track_engines(song, engines) {
+        if let Err(error) = self.playback.set_pinned_sounds(song, pins) {
             self.notice = Some(error);
         }
     }
@@ -780,6 +933,8 @@ impl GuitarScoreApp {
     /// gives its own tones, and the mixer's buses. Called after every edit; the player drops what did not
     /// change.
     pub(super) fn sync_song_sound(&mut self) {
+        // First: the lanes the pins leave are what the trims and tones are keyed by.
+        self.sync_sound_pins();
         self.sync_track_engines();
         self.sync_midi_routes();
         self.sync_track_instruments();

@@ -2591,19 +2591,22 @@ fn shift_h_opens_the_history() {
 fn ctrl_c_and_ctrl_v_copy_one_note_and_a_beat_selection() {
     let mut harness = app_with(&testdata("basic/note_lengths.gp"));
     // A note with an effect: without a selection Copy takes the cursor's whole beat and
-    // Paste puts a copy after it, as in Guitar Pro.
+    // Paste writes the copy over the beat at the cursor.
     put_cursor(&mut harness, 0, 0, 1);
     type_char(&mut harness, "2", Modifiers::NONE);
     type_char(&mut harness, "p", Modifiers::NONE);
     harness.key_press_modifiers(Modifiers::COMMAND, Key::C);
     harness.run();
-    let next = notes_at(&harness, 0, 1);
-    press(&mut harness, Key::ArrowDown);
+    // Over the second beat of bar 2.
+    let before = notes_at(&harness, 1, 0);
+    let next = notes_at(&harness, 1, 2);
+    put_cursor(&mut harness, 1, 1, 1);
     harness.key_press_modifiers(Modifiers::COMMAND, Key::V);
     harness.run();
     assert_eq!(harness.state().notice(), None);
-    assert_eq!(notes_at(&harness, 0, 1), notes_at(&harness, 0, 0));
-    assert_eq!(notes_at(&harness, 0, 2), next, "the next beat moved on");
+    assert_eq!(notes_at(&harness, 1, 1), notes_at(&harness, 0, 0));
+    assert_eq!(notes_at(&harness, 1, 0), before, "the beat before stays");
+    assert_eq!(notes_at(&harness, 1, 2), next, "the next beat stays");
     assert!(
         harness
             .state()
@@ -2613,7 +2616,7 @@ fn ctrl_c_and_ctrl_v_copy_one_note_and_a_beat_selection() {
             .beat(BeatPosition {
                 staff: gscore_model::StaffIndex::new(0),
                 track: TrackIndex::new(0),
-                measure: MeasureIndex::new(0),
+                measure: MeasureIndex::new(1),
                 voice: VoiceIndex::new(0),
                 beat: BeatIndex::new(1),
             })
@@ -2679,12 +2682,12 @@ fn copy_and_paste_work_as_the_desktop_sends_them() {
     let text = copied_text(&harness).expect("Copy puts text on the system clipboard");
     assert_eq!(text, "GuitarScore: 1 beat");
     harness.run();
-    // Pasted with only the cursor: after the cursor's beat.
+    // Pasted with only the cursor: over the cursor's beat.
     put_cursor(&mut harness, 1, 0, 3);
     harness.event(Event::Paste(text));
     harness.run();
     assert_eq!(harness.state().notice(), None);
-    assert_eq!(notes_at(&harness, 1, 1), notes_at(&harness, 0, 0));
+    assert_eq!(notes_at(&harness, 1, 0), notes_at(&harness, 0, 0));
 
     // A beat selection the same way: Copy, then Paste with the clipboard's text.
     deselect(&mut harness);
@@ -2727,14 +2730,14 @@ fn the_edit_menu_copies_and_pastes_a_note_and_a_beat_selection() {
     harness.run();
     harness.get_by_label_contains("Copy Ctrl+C").click();
     harness.run();
-    press(&mut harness, Key::ArrowDown);
+    put_cursor(&mut harness, 1, 1, 1);
     harness.get_by_label("Edit").click();
     harness.run();
     harness.get_by_label_contains("Paste Ctrl+V").click();
     harness.run();
-    // The cursor's beat, copied whole, goes in after it.
-    assert_eq!(notes_at(&harness, 0, 1), notes_at(&harness, 0, 0));
-    assert!(notes_at(&harness, 0, 1).contains(&(1, 3)));
+    // The cursor's beat, copied whole, is written over the beat at the cursor.
+    assert_eq!(notes_at(&harness, 1, 1), notes_at(&harness, 0, 0));
+    assert!(notes_at(&harness, 1, 1).contains(&(1, 3)));
 
     deselect(&mut harness);
     put_cursor(&mut harness, 1, 0, 1);

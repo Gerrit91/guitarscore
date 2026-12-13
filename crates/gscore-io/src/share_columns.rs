@@ -1246,9 +1246,12 @@ mod tests {
         // A link from a newer build, naming a known stream past this build's table.
         let mut newer = Vec::new();
         push_varint(&mut newer, (KNOWN_KEYS.len() + 8) as u64);
+        // The first number past this build's table (bits are read low bit first), whatever
+        // the table's length.
         let mut bits = vec![0_u8; (KNOWN_KEYS.len() + 8).div_ceil(8)];
-        if let Some(last) = bits.last_mut() {
-            *last = 0x80;
+        let past = KNOWN_KEYS.len();
+        if let Some(byte) = bits.get_mut(past / 8) {
+            *byte = 1 << (past % 8);
         }
         newer.extend_from_slice(&bits);
         push_varint(&mut newer, 0);

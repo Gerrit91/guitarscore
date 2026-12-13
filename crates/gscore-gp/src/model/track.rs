@@ -150,6 +150,11 @@ pub struct Track {
     /// (its articulation table, which Guitar Pro 7 needs to show the track's notes at all).
     /// Written back while the track keeps its instrument type.
     pub gpif_instrument_set: Option<String>,
+    /// GuitarScore addition: the track's sounds as read from GP7's `<Sounds>` (name, RSE
+    /// path, role and MIDI program). Sound 0 is the track's own sound; the rest are the
+    /// sounds the song switches to. Empty for formats without it and for songs built by
+    /// GuitarScore, which then has the single implicit sound 0.
+    pub sound_entries: Vec<SoundEntry>,
     /// GuitarScore addition: the track's own sound settings as an opaque JSON payload
     /// (`gscore-app`'s `TrackSound`), which the Guitar Pro format has no field for. It is
     /// never written to a Guitar Pro file; the app saves it in the song's notes block.
@@ -162,6 +167,74 @@ pub struct Track {
     /// further staff has the same number of measures. Until 2026-11-13 they were not read,
     /// and saving dropped them.
     pub staves: Vec<Staff>,
+}
+
+/// GuitarScore addition: one of a track's sounds, as GP7 keeps it in `<Sounds>`: its name,
+/// its RSE path (`Stringed/Electric Guitars/Overdrive Guitar;Blues;Factory`), its role
+/// and its General MIDI program.
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq, Default)]
+pub struct SoundEntry {
+    /// The name shown for it (Guitar Pro's `<Name>`).
+    #[serde(default)]
+    pub name: String,
+    /// The RSE path Guitar Pro writes in a `Sound` automation.
+    #[serde(default)]
+    pub path: String,
+    /// Guitar Pro's `<Role>`, when the file has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<String>,
+    /// Its General MIDI program, when the file names one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub program: Option<i32>,
+}
+
+impl SoundEntry {
+    /// The value a `Sound` automation names this sound by: `path;name;role`, as Guitar Pro
+    /// writes it (`Stringed/Electric Guitars/Distortion Guitar;Rhythm;Factory`); the bare
+    /// path for a sound without a name.
+    pub fn automation_value(&self) -> String {
+        if self.name.is_empty() {
+            return self.path.clone();
+        }
+        format!(
+            "{};{};{}",
+            self.path,
+            self.name,
+            self.role.as_deref().unwrap_or("User")
+        )
+    }
+}
+
+/// The sound of `entries` a `Sound` automation's `value` names: by path and name
+/// (`path;name;role`; two sounds may share a path), else by the bare path or name. A
+/// `Midi/<program>` value (what a save writes for a sound without a path) names the first
+/// such sound with that program.
+pub fn sound_of_automation(entries: &[SoundEntry], value: &str) -> Option<usize> {
+    let value = value.trim();
+    if let Some(program) = value
+        .strip_prefix("Midi/")
+        .and_then(|program| program.trim().parse::<i32>().ok())
+    {
+        return entries
+            .iter()
+            .position(|entry| entry.path.is_empty() && entry.program == Some(program));
+    }
+    let mut parts = value.split(';');
+    let path = parts.next().unwrap_or_default().trim();
+    let name = parts.next().map(str::trim);
+    if let Some(name) = name {
+        let both = entries
+            .iter()
+            .position(|entry| !entry.path.is_empty() && entry.path == path && entry.name == name);
+        if both.is_some() {
+            return both;
+        }
+    }
+    entries.iter().position(|entry| {
+        (!entry.path.is_empty() && (entry.path == value || entry.path == path))
+            || (!entry.name.is_empty() && Some(entry.name.as_str()) == name)
+            || (!entry.name.is_empty() && entry.name == value)
+    })
 }
 
 /// GuitarScore addition: one staff of a track as the passes over every staff need it.
@@ -339,6 +412,7 @@ impl Default for Track {
             gpif_bypassed_automations: None,
             gpif_lyrics: Vec::new(),
             gpif_instrument_set: None,
+            sound_entries: Vec::new(),
             sound_state: None,
             staves: Vec::new(),
         }

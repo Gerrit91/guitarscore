@@ -345,6 +345,11 @@ pub struct Playback {
     modelled_guitars: bool,
     /// What plays the tracks the user chose for (by track index), over the default.
     track_engines: Vec<(usize, gscore_play::TrackEngine)>,
+    /// Each sound's engine choice: (track, sound index, engine).
+    lane_engines: Vec<(usize, usize, gscore_play::TrackEngine)>,
+    /// Tracks pinned to one of their sounds (track, sound index): they play only that
+    /// sound, ignoring the song's switches (the Sound section's speaker).
+    pinned_sounds: Vec<(usize, usize)>,
     /// The linked media's sync points, its map once built and why it could not be (M27;
     /// see `playback/media.rs`).
     media: media::MediaLink,
@@ -377,6 +382,8 @@ pub struct Playback {
     /// The tones that came with the open song, by its track index (they win over the
     /// preset's: a shared song keeps its sound).
     tones: std::collections::BTreeMap<usize, crate::chain_settings::Tone>,
+    /// The tones of further sounds, by (track, sound index).
+    lane_tones: std::collections::BTreeMap<(usize, usize), crate::chain_settings::Tone>,
     /// The built-in tone the tone library maps a track's Guitar Pro sound to, by the
     /// song's track index and by the tone's name: that track's default, ahead of its
     /// program's.
@@ -479,6 +486,8 @@ impl Default for Playback {
             metronome: false,
             modelled_guitars: true,
             track_engines: Vec::new(),
+            lane_engines: Vec::new(),
+            pinned_sounds: Vec::new(),
             media: media::MediaLink::default(),
             midi_routes: Vec::new(),
             primary_sequence: None,
@@ -494,6 +503,7 @@ impl Default for Playback {
             drum_parts: Vec::new(),
             track_drum_parts: std::collections::BTreeMap::new(),
             tones: std::collections::BTreeMap::new(),
+            lane_tones: std::collections::BTreeMap::new(),
             rse_tones: std::collections::BTreeMap::new(),
             comp_sends: Vec::new(),
             trims: Vec::new(),
@@ -1678,6 +1688,19 @@ impl Playback {
     /// MIDI-out tracks are split off: the main output gets the others, each MIDI port its
     /// own tracks.
     fn build_sequence(&mut self, song: &Song) -> Result<Arc<Sequence>, String> {
+        // A pinned track plays only its pinned sound.
+        let pinned;
+        let song = if self.pinned_sounds.is_empty() {
+            song
+        } else {
+            let pins: Vec<(TrackIndex, usize)> = self
+                .pinned_sounds
+                .iter()
+                .map(|&(track, sound)| (TrackIndex::new(track), sound))
+                .collect();
+            pinned = song.with_sounds_pinned(&pins);
+            &pinned
+        };
         let silent = Self::score_silent(song);
         self.score_silent = silent;
         let tracks = silent.then(Vec::new);
@@ -1711,7 +1734,12 @@ impl Playback {
     /// `sequence` with the engines chosen: the settings' default for guitar and bass
     /// tracks, then each track's own choice (modelled strings only for string tracks).
     pub(crate) fn engines(&self, sequence: Sequence) -> Sequence {
-        with_engines(sequence, self.modelled_guitars, &self.track_engines)
+        with_lane_engines(
+            sequence,
+            self.modelled_guitars,
+            &self.track_engines,
+            &self.lane_engines,
+        )
     }
 
     /// The tracks' own engine choices (by track index).
@@ -1755,6 +1783,57 @@ impl Playback {
             self.connect_midi_outs();
         }
         self.rebuild_sequence(song)
+    }
+
+    /// Hands each sound's engine to playback: `(track, sound index, engine)`. A change
+    /// rebuilds the sequence, which routes every lane's notes to its own engine.
+    pub(crate) fn set_lane_engines(
+        &mut self,
+        song: &Song,
+        engines: Vec<(usize, usize, gscore_play::TrackEngine)>,
+    ) -> Result<(), String> {
+        if self.lane_engines == engines {
+            return Ok(());
+        }
+        self.lane_engines = engines;
+        self.track_engines = self
+            .lane_engines
+            .iter()
+            .filter(|&&(_, sound, _)| sound == 0)
+            .map(|&(track, _, engine)| (track, engine))
+            .collect();
+        if self.player.is_some() {
+            self.connect_midi_outs();
+        }
+        self.rebuild_sequence(song)
+    }
+
+    /// Pins tracks to one of their sounds, `(track, sound index)`: each plays only that
+    /// sound, ignoring the song's switches. A change is heard at once.
+    pub(crate) fn set_pinned_sounds(
+        &mut self,
+        song: &Song,
+        pins: Vec<(usize, usize)>,
+    ) -> Result<(), String> {
+        if self.pinned_sounds == pins {
+            return Ok(());
+        }
+        self.pinned_sounds = pins;
+        self.rebuild_sequence(song)
+    }
+
+    /// The engine key of sound `sound` of `track` in the loaded sequence.
+    pub fn lane_id(&self, track: usize, sound: usize) -> Option<usize> {
+        self.primary_sequence
+            .as_ref()?
+            .performance
+            .tracks
+            .iter()
+            .find(|entry| entry.track.get() == track)?
+            .lanes
+            .iter()
+            .find(|lane| lane.sound_index == sound)
+            .map(|lane| lane.id)
     }
 
     /// Each track's MIDI-out port and channel (by the song's track index); a change is
@@ -2427,12 +2506,22 @@ pub(crate) fn with_engines(
     modelled: bool,
     engines: &[(usize, gscore_play::TrackEngine)],
 ) -> Sequence {
+    with_lane_engines(sequence, modelled, engines, &[])
+}
+
+/// [`with_engines`] with the per-sound engine choices `(track, sound index, engine)`.
+pub(crate) fn with_lane_engines(
+    sequence: Sequence,
+    modelled: bool,
+    engines: &[(usize, gscore_play::TrackEngine)],
+    lane_engines: &[(usize, usize, gscore_play::TrackEngine)],
+) -> Sequence {
     let mut sequence = if modelled {
         sequence.with_modelled_guitars()
     } else {
         sequence
     };
-    if engines.is_empty() {
+    if engines.is_empty() && lane_engines.is_empty() {
         return sequence;
     }
     let performance = Arc::make_mut(&mut sequence.performance);
@@ -2441,37 +2530,50 @@ pub(crate) fn with_engines(
             .iter()
             .find(|(index, _)| *index == track.track.get())
             .map(|&(_, engine)| engine);
-        let strings =
-            track.kind == gscore_model::InstrumentKind::Strings && !track.sound.percussion;
-        match chosen {
-            Some(engine @ gscore_play::TrackEngine::Modelled(_)) if strings => {
-                track.engine = engine;
+        for lane in &mut track.lanes {
+            let chosen = lane_engines
+                .iter()
+                .find(|&&(index, sound, _)| index == track.track.get() && sound == lane.sound_index)
+                .map(|&(_, _, engine)| engine)
+                .or_else(|| (lane.sound_index == 0).then_some(chosen).flatten());
+            let strings =
+                track.kind == gscore_model::InstrumentKind::Strings && !lane.sound.percussion;
+            match chosen {
+                Some(engine @ gscore_play::TrackEngine::Modelled(_)) if strings => {
+                    lane.engine = engine;
+                }
+                // Any track can be played by a hardware synthesizer; a browser has none, so
+                // it plays such a track with the SoundFont.
+                Some(gscore_play::TrackEngine::MidiOut) => {
+                    lane.engine = if cfg!(target_arch = "wasm32") {
+                        gscore_play::TrackEngine::SoundFont
+                    } else {
+                        gscore_play::TrackEngine::MidiOut
+                    };
+                }
+                Some(gscore_play::TrackEngine::SoundFont) => {
+                    lane.engine = gscore_play::TrackEngine::SoundFont;
+                }
+                // Any track can be played by a plugin instrument. The synthesizer keeps it
+                // on the SoundFont until the instrument runs (plugins off, missing, still
+                // starting); a browser has no plugins.
+                Some(gscore_play::TrackEngine::Plugin) => {
+                    lane.engine = if cfg!(target_arch = "wasm32") {
+                        gscore_play::TrackEngine::SoundFont
+                    } else {
+                        gscore_play::TrackEngine::Plugin
+                    };
+                }
+                _ => {}
             }
-            // Any track can be played by a hardware synthesizer; a browser has none, so it
-            // plays such a track with the SoundFont.
-            Some(gscore_play::TrackEngine::MidiOut) => {
-                track.engine = if cfg!(target_arch = "wasm32") {
-                    gscore_play::TrackEngine::SoundFont
-                } else {
-                    gscore_play::TrackEngine::MidiOut
-                };
-            }
-            Some(gscore_play::TrackEngine::SoundFont) => {
-                track.engine = gscore_play::TrackEngine::SoundFont;
-            }
-            // Any track can be played by a plugin instrument. The synthesizer keeps it on
-            // the SoundFont until the instrument runs (plugins off, missing, still
-            // starting); a browser has no plugins.
-            Some(gscore_play::TrackEngine::Plugin) => {
-                track.engine = if cfg!(target_arch = "wasm32") {
-                    gscore_play::TrackEngine::SoundFont
-                } else {
-                    gscore_play::TrackEngine::Plugin
-                };
-            }
-            _ => {}
         }
+        track.engine = track
+            .lanes
+            .first()
+            .map_or(gscore_play::TrackEngine::SoundFont, |lane| lane.engine);
     }
+    Arc::make_mut(&mut sequence.performance).index_engine_notes();
+    sequence.refresh_midi();
     sequence
 }
 

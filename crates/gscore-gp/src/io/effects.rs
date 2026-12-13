@@ -23,6 +23,54 @@ pub(crate) fn pack_velocity(velocity: i16) -> GpResult<i8> {
         .to_i8_gp("pack_velocity")
 }
 
+/// The touch point of an artificial harmonic as GP3 to GP5 store it: the note it sounds
+/// (`pitch`) and how many octaves above the fretted note (`real_value`) that lies. The
+/// model and GP7 store the touch point as a distance in frets from the fretted note
+/// instead; for the harmonics a hand plays the two are the same number (12 frets up sounds
+/// an octave higher, 19 an octave and a fifth, 24 two octaves, 28 two octaves and a
+/// third). `None` for an octave that is not above the note.
+pub(crate) fn artificial_harmonic_fret(
+    pitch: &PitchClass,
+    octave: &Octave,
+    real_value: i8,
+) -> Option<i8> {
+    let octaves: i8 = match octave {
+        Octave::Ottava => 1,
+        Octave::Quindicesima => 2,
+        Octave::None | Octave::OttavaBassa | Octave::QuindicesimaBassa => return None,
+    };
+    let above = pitch
+        .value
+        .rem_euclid(12)
+        .wrapping_sub(real_value.rem_euclid(12))
+        .rem_euclid(12);
+    Some(above.saturating_add(octaves.saturating_mul(12)))
+}
+
+/// The note and octave GP3 to GP5 store for an artificial harmonic touched `fret` frets
+/// above the fretted note (`real_value`): the other way round from
+/// [`artificial_harmonic_fret`]. `None` for a touch point less than an octave up.
+pub(crate) fn artificial_harmonic_pitch(fret: i8, real_value: i8) -> Option<(PitchClass, Octave)> {
+    let octave = match fret {
+        12..=23 => Octave::Ottava,
+        24..=35 => Octave::Quindicesima,
+        _ => return None,
+    };
+    let pitch = real_value.saturating_add(fret).rem_euclid(12);
+    Some((PitchClass::from(pitch, None, None), octave))
+}
+
+/// How many frets above the fretted note (`real_value`) an artificial harmonic is touched:
+/// its touch point when it has one, else worked out from its note and octave.
+fn artificial_harmonic_touch(harmonic: &HarmonicEffect, real_value: i8) -> Option<i8> {
+    harmonic
+        .fret
+        .or_else(|| match (&harmonic.pitch, &harmonic.octave) {
+            (Some(pitch), Some(octave)) => artificial_harmonic_fret(pitch, octave, real_value),
+            _ => None,
+        })
+}
+
 /// A grace note's length from its stored exponent: 128th (7) up to whole (0); anything
 /// else counts as a 128th.
 fn grace_duration(exponent: u8) -> u8 {
@@ -193,9 +241,13 @@ impl SongEffectOps for Song {
             4 => he.kind = HarmonicType::Pinch,
             5 => he.kind = HarmonicType::Semi,
             15 => {
-                let pitch = note.value.saturating_add(7).wrapping_rem(12);
+                // An octave and a fifth above the fretted note (not its fret).
+                let track_idx = self.current_track.ok_or(GpError::MissingState {
+                    field: "current_track",
+                })?;
+                let real = note.real_value(&item(&self.tracks, track_idx, "track")?.strings)?;
                 he.pitch = Some(PitchClass::from(
-                    i8::try_from(pitch).unwrap_or_default(),
+                    real.saturating_add(7).rem_euclid(12),
                     None,
                     None,
                 ));
@@ -329,19 +381,14 @@ impl SongEffectOps for Song {
         if let Some(h) = &note.effect.harmonic {
             let mut byte = from_harmonic_type(&h.kind);
             if h.kind == HarmonicType::Artificial {
-                byte = 22;
-                if let (Some(p), Some(o)) = (&h.pitch, &h.octave) {
-                    let real_val = note.real_value(strings)?;
-                    if p.value == real_val.saturating_add(7).wrapping_rem(12)
-                        && *o == Octave::Ottava
-                    {
-                        byte = 15;
-                    } else if p.value == real_val.wrapping_rem(12) && *o == Octave::Quindicesima {
-                        byte = 17;
-                    }
-                } else {
-                    byte = 22;
-                }
+                // GP3/4 know three: an octave (22), an octave and a fifth (15), two
+                // octaves (17); anything else is written as the octave.
+                let real_val = note.real_value(strings)?;
+                byte = match artificial_harmonic_touch(h, real_val) {
+                    Some(19) => 15,
+                    Some(24) => 17,
+                    _ => 22,
+                };
             }
             write_signed_byte(data, byte);
         }
@@ -357,7 +404,23 @@ impl SongEffectOps for Song {
         if let Some(h) = &note.effect.harmonic {
             write_signed_byte(data, from_harmonic_type(&h.kind));
             if h.kind == HarmonicType::Artificial {
-                if let (Some(p), Some(o)) = (&h.pitch, &h.octave) {
+                // The touch point decides (an edit sets only that); the stored note and
+                // octave are kept when there is none or they say the same (their
+                // spelling, D flat or C sharp, stays).
+                let real_val = note.real_value(strings)?;
+                let stored_touch = match (&h.pitch, &h.octave) {
+                    (Some(p), Some(o)) => artificial_harmonic_fret(p, o, real_val),
+                    _ => None,
+                };
+                let from_touch = h
+                    .fret
+                    .filter(|&fret| Some(fret) != stored_touch)
+                    .and_then(|fret| artificial_harmonic_pitch(fret, real_val));
+                if let Some((p, o)) = &from_touch {
+                    write_byte(data, p.just.to_u8_gp("pitch class just")?);
+                    write_signed_byte(data, p.accidental);
+                    write_byte(data, from_octave(o));
+                } else if let (Some(p), Some(o)) = (&h.pitch, &h.octave) {
                     write_byte(data, p.just.to_u8_gp("pitch class just")?);
                     write_signed_byte(data, p.accidental);
                     write_byte(data, from_octave(o));

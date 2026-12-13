@@ -211,6 +211,13 @@ const TIE: ParamInfo = ParamInfo {
     help: "true to tie the note to the previous one, false to untie it",
 };
 
+const GRACE: ParamInfo = ParamInfo {
+    name: "grace",
+    required: true,
+    default: None,
+    help: "true to make the beat a grace beat, false to make it an ordinary beat",
+};
+
 const DYNAMIC: ParamInfo = ParamInfo {
     name: "dynamic",
     required: true,
@@ -535,6 +542,92 @@ pub(crate) const SET_TRACK_SOUND: CommandInfo = CommandInfo {
     help: "Sets GuitarScore's own sound settings for a track (what plays it, its tone and \
            chain, its sends); the app saves them in the song's notes.",
     params: &[TRACK, SOUND_STATE],
+};
+
+const SOUND_PLACE: ParamInfo = ParamInfo {
+    name: "to",
+    required: true,
+    default: None,
+    help: "The sound's new place, 1-based (1 makes it the track's own sound)",
+};
+
+const SOUND: ParamInfo = ParamInfo {
+    name: "sound",
+    required: true,
+    default: None,
+    help: "Sound, 1-based (1 is the track's own sound)",
+};
+
+const POSITION: ParamInfo = ParamInfo {
+    name: "position",
+    required: true,
+    default: None,
+    help: "Place in the bar, in thousandths (0 is its start, 1000 its end)",
+};
+
+const PATH: ParamInfo = ParamInfo {
+    name: "path",
+    required: false,
+    default: Some("none"),
+    help: "The sound's RSE path, or none",
+};
+
+pub(crate) const ADD_TRACK_SOUND: CommandInfo = CommandInfo {
+    id: "add_track_sound",
+    aliases: &[],
+    label: "Add a track sound",
+    help: "Adds a further sound to a track. The track's own sound is sound 1.",
+    params: &[TRACK, NAME, PROGRAM, PATH],
+};
+
+pub(crate) const RENAME_TRACK_SOUND: CommandInfo = CommandInfo {
+    id: "rename_track_sound",
+    aliases: &[],
+    label: "Rename a track sound",
+    help: "Renames one of a track's sounds.",
+    params: &[TRACK, SOUND, NAME],
+};
+
+pub(crate) const SET_TRACK_SOUND_PROGRAM: CommandInfo = CommandInfo {
+    id: "set_track_sound_program",
+    aliases: &[],
+    label: "Set a sound's program",
+    help: "Sets the General MIDI program one of a track's sounds plays.",
+    params: &[TRACK, SOUND, PROGRAM],
+};
+
+pub(crate) const DELETE_TRACK_SOUND: CommandInfo = CommandInfo {
+    id: "delete_track_sound",
+    aliases: &[],
+    label: "Delete a track sound",
+    help: "Deletes one of a track's sounds and its switches; a track keeps at least one. \
+           When sound 1 is deleted, sound 2 becomes the track's own.",
+    params: &[TRACK, SOUND],
+};
+
+pub(crate) const MOVE_TRACK_SOUND: CommandInfo = CommandInfo {
+    id: "move_track_sound",
+    aliases: &[],
+    label: "Move a track sound",
+    help: "Moves one of a track's sounds to another place in its list; the switches follow \
+           it, so the song plays as before. The sound at place 1 is the track's own.",
+    params: &[TRACK, SOUND, SOUND_PLACE],
+};
+
+pub(crate) const SET_SOUND_SWITCH: CommandInfo = CommandInfo {
+    id: "set_sound_switch",
+    aliases: &[],
+    label: "Switch a track's sound",
+    help: "Makes a track play one of its sounds from a point in a bar.",
+    params: &[TRACK, MEASURE, POSITION, SOUND, PATH],
+};
+
+pub(crate) const REMOVE_SOUND_SWITCH: CommandInfo = CommandInfo {
+    id: "remove_sound_switch",
+    aliases: &[],
+    label: "Remove a sound switch",
+    help: "Removes the sound switch at a point in a bar.",
+    params: &[TRACK, MEASURE, POSITION],
 };
 
 const SONG_SOUND_STATE: ParamInfo = ParamInfo {
@@ -932,6 +1025,16 @@ pub(crate) const SET_BEAT_TIE: CommandInfo = CommandInfo {
            it, so a chord continues as one (beats in between get the chord as ties too); \
            removes those ties again.",
     params: &[TRACK, MEASURE, VOICE, BEAT, TIE],
+};
+
+pub(crate) const SET_GRACE_BEAT: CommandInfo = CommandInfo {
+    id: "set_grace_beat",
+    aliases: &[],
+    label: "Make a beat a grace beat",
+    help: "Makes a beat a grace beat, whose notes ornament the next beat and take no time \
+           (Guitar Pro's grace notes written as a beat of their own), or an ordinary beat \
+           again.",
+    params: &[TRACK, MEASURE, VOICE, BEAT, GRACE],
 };
 
 pub(crate) const SET_BEAT_TEXT: CommandInfo = CommandInfo {
@@ -1361,6 +1464,13 @@ pub const COMMANDS: &[CommandInfo] = &[
     SET_TRACK_COLOR,
     SET_TRACK_SYMBOL,
     SET_TRACK_SOUND,
+    ADD_TRACK_SOUND,
+    RENAME_TRACK_SOUND,
+    SET_TRACK_SOUND_PROGRAM,
+    DELETE_TRACK_SOUND,
+    MOVE_TRACK_SOUND,
+    SET_SOUND_SWITCH,
+    REMOVE_SOUND_SWITCH,
     SET_SONG_SOUND,
     SET_SONG_MEDIA,
     SET_TRACK_VOLUME,
@@ -1394,6 +1504,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     SET_BEAT_REST,
     SET_TIE,
     SET_BEAT_TIE,
+    SET_GRACE_BEAT,
     SET_BEAT_TEXT,
     SET_LYRIC_LINE,
     SET_CHORD_DIAGRAM,

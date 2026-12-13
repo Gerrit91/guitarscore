@@ -37,6 +37,8 @@ pub(crate) struct BeatClip {
     pub(super) dynamic: Option<Dynamic>,
     /// The text written above the beat.
     pub(super) text: String,
+    /// A grace beat: its notes ornament the next beat and take no time.
+    pub(super) grace: bool,
 }
 
 /// The beats copied from one measure, with the bar's time signature and tempo, so a
@@ -488,7 +490,8 @@ impl TabEditor {
             Clip::Beats(groups) => {
                 // As Guitar Pro: copied beats replace the selected ones whatever their
                 // lengths (as many as fit stay, more are added, fewer leave the rest of the
-                // selection out); with only the cursor they go in after its beat.
+                // selection out); with only the cursor they overwrite from its beat, as
+                // many beats as were copied (up to the bar's end).
                 let cursor = self.cursor();
                 let (voice, start, remove) = match self.selection {
                     Some(Selection::Beats {
@@ -510,17 +513,34 @@ impl TabEditor {
                     }
                     _ => {
                         let at = cursor.position();
-                        // After the cursor's beat; in a bar without beats, at its start.
-                        let beat = if self.song().beat(at).is_some() {
-                            at.beat.get().saturating_add(1)
+                        // From the cursor's beat; in a bar without beats, at its start.
+                        if self.song().beat(at).is_some() {
+                            let start = BeatSpot::of(cursor);
+                            // A copy of several bars replaces whole bars (below).
+                            let remove = match groups.as_slice() {
+                                [group] => {
+                                    let last = at
+                                        .beat
+                                        .get()
+                                        .saturating_add(group.beats.len().saturating_sub(1));
+                                    Some((
+                                        start,
+                                        BeatSpot {
+                                            measure: at.measure,
+                                            beat: BeatIndex::new(last),
+                                        },
+                                    ))
+                                }
+                                _ => None,
+                            };
+                            (at, start, remove)
                         } else {
-                            0
-                        };
-                        let start = BeatSpot {
-                            measure: at.measure,
-                            beat: BeatIndex::new(beat),
-                        };
-                        (at, start, None)
+                            let start = BeatSpot {
+                                measure: at.measure,
+                                beat: BeatIndex::new(0),
+                            };
+                            (at, start, None)
+                        }
                     }
                 };
                 // Pasting several bars at a bar grows the song when it runs past the end,
@@ -843,7 +863,7 @@ impl TabEditor {
 /// The copyable content of one beat; `None` for a placeholder beat (no length, dropped
 /// when saving), which a paste must not turn into a rest.
 fn beat_clip(beat: &BeatView<'_>) -> Result<Option<BeatClip>, EditError> {
-    if beat.kind() == BeatKind::Empty || beat.is_grace() {
+    if beat.kind() == BeatKind::Empty {
         return Ok(None);
     }
     let duration = beat.note_value().map_err(EditError::Model)?;
@@ -864,6 +884,7 @@ fn beat_clip(beat: &BeatView<'_>) -> Result<Option<BeatClip>, EditError> {
         effects: beat_effects(beat),
         dynamic: beat.dynamic(),
         text: beat.text().to_owned(),
+        grace: beat.is_grace(),
     }))
 }
 
@@ -897,10 +918,17 @@ fn note_effects(note: &NoteView<'_>) -> Vec<NoteEffect> {
         NoteEffect::Vibrato(note.vibrato()),
         NoteEffect::Harmonic(note.harmonic()),
         NoteEffect::Bend(note.bend_shape()),
+        NoteEffect::Grace(note.grace()),
     ];
+    // The slides it lacks first, then its own in their order, so a paste keeps the order.
     let present: Vec<SlideKind> = note.slides().collect();
     for kind in SLIDES {
-        effects.push(NoteEffect::Slide(kind, present.contains(&kind)));
+        if !present.contains(&kind) {
+            effects.push(NoteEffect::Slide(kind, false));
+        }
+    }
+    for kind in present {
+        effects.push(NoteEffect::Slide(kind, true));
     }
     effects
 }

@@ -39,6 +39,7 @@ mod position;
 mod score_views;
 mod share;
 mod song;
+mod sound;
 mod staff_view;
 mod style;
 mod techniques;
@@ -87,6 +88,7 @@ pub use position::{
 };
 pub use score_views::{MAX_SCORE_VIEWS, MAX_VIEW_NAME_CHARS, ScoreView, ViewTrack};
 pub use song::Song;
+pub use sound::{SoundEntry, SoundSwitch};
 pub use staff_view::StaffView;
 pub use style::{Clef, KeySignature, Section, SimileMark, TrackColor, TrackStaves};
 pub use techniques::{

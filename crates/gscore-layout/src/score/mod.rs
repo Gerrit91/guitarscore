@@ -119,7 +119,7 @@ pub(crate) fn layout_with(
     }
     for part in &mut parts {
         part.measures.truncate(count);
-        part.marks = marks::plan(song, &part.measures);
+        part.marks = marks::plan(song, &part.measures, part.track, part.staff);
     }
     // One track breaks where it does on its own. Several break where the song's
     // multitrack layout says, and start a page where any shown track has a page break.

@@ -82,6 +82,27 @@ pub(super) fn read_note(
             }
             note.effect.harmonic = Some(h);
         }
+        artificial_harmonic_touch(song, note, track_index)?;
+    }
+    Ok(())
+}
+
+/// Gives an artificial harmonic read from GP3 to GP5 its touch point, which those files
+/// store as the note it sounds and an octave (the score showed "?" for its node).
+fn artificial_harmonic_touch(song: &Song, note: &mut Note, track_index: usize) -> GpResult<()> {
+    let Some(harmonic) = note.effect.harmonic.as_ref() else {
+        return Ok(());
+    };
+    if harmonic.kind != HarmonicType::Artificial || harmonic.fret.is_some() {
+        return Ok(());
+    }
+    let (Some(pitch), Some(octave)) = (&harmonic.pitch, &harmonic.octave) else {
+        return Ok(());
+    };
+    let real = note.real_value(&item(&song.tracks, track_index, "track")?.strings)?;
+    let fret = artificial_harmonic_fret(pitch, octave, real);
+    if let Some(harmonic) = note.effect.harmonic.as_mut() {
+        harmonic.fret = fret;
     }
     Ok(())
 }
@@ -125,6 +146,7 @@ pub(super) fn read_note_v5(
     note.swap_accidentals = (read_byte(data, seek)? & 0x02) == 0x02;
     if (flags & 0x08) == 0x08 {
         song.read_note_effects_v4(data, seek, note)?;
+        artificial_harmonic_touch(song, note, track_index)?;
     }
     Ok(())
 }

@@ -90,6 +90,7 @@ mod shortcuts;
 #[cfg(not(target_arch = "wasm32"))]
 mod song_loudness;
 mod song_state;
+mod sound_automation;
 mod sound_chain;
 mod staff_pickers;
 mod staff_widgets;
@@ -273,6 +274,8 @@ pub struct GuitarScoreApp {
     kit_room: Option<kit_room::KitRoomWindow>,
     /// The Sound chain window, while it is open.
     sound_chain: Option<sound_chain::SoundChainWindow>,
+    /// The Sound automation window (key A), if it is open.
+    sound_automation: Option<sound_automation::SoundAutomationWindow>,
     /// The window listing every found plugin (M24), while it is open.
     plugin_list: bool,
     /// Where that window is.
@@ -554,6 +557,7 @@ impl GuitarScoreApp {
             palm_mutes: None,
             kit_room: None,
             sound_chain: None,
+            sound_automation: None,
             plugin_list: false,
             plugin_list_pos: None,
             sound_clipboard: None,
@@ -671,10 +675,13 @@ impl GuitarScoreApp {
                         sound.midi_out = Some(player.midi_out);
                     }
                 }
-                (!sound.is_default()).then(|| song_state::TrackState {
+                let selected = tab.selected_sound(index);
+                let mut all = tab.track_sounds(index);
+                all.set_sound(selected, &sound);
+                (!all.is_default()).then(|| song_state::TrackState {
                     track: index,
                     identity: song_state::TrackIdentity::of(song, index),
-                    sound,
+                    sound: all,
                 })
             })
             .collect();
@@ -1664,6 +1671,7 @@ impl GuitarScoreApp {
         self.show_paste_around(&ctx);
         self.show_tuning_dialog(&ctx);
         self.show_sound_chain(&ctx);
+        self.show_sound_automation(&ctx);
         self.show_plugin_list(&ctx);
         self.show_reverb_bus_window(&ctx);
         self.show_compressor_bus_window(&ctx);
