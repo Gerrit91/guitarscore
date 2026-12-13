@@ -790,26 +790,27 @@ impl SongGpifOps for Song {
                 g_track.page_breaks.as_deref(),
             );
             // GuitarScore addition: a track's sound changes during the song are kept on
-            // their bar. Those that name one of the track's sounds also become switches,
-            // the edited form the app shows and the score labels.
+            // their bar. Those that name one of the track's sounds become switches, the
+            // edited form the app shows, the score labels and a save writes; the rest stay
+            // as raw changes, written back as read.
             for (bar, changes) in track_sound_changes(g_track) {
-                let switches: Vec<_> = changes
-                    .iter()
-                    .filter_map(|change| {
-                        let sound = track.sound_entries.iter().position(|entry| {
-                            (!entry.path.is_empty() && entry.path == change.value)
-                                || (!entry.name.is_empty() && entry.name == change.value)
-                        })?;
-                        Some(crate::model::SoundSwitch {
-                            position: change.position,
-                            sound,
-                            value: Some(change.value.clone()),
-                        })
+                let (switches, raw): (Vec<_>, Vec<_>) = changes
+                    .into_iter()
+                    .map(|change| {
+                        match crate::model::sound_of_automation(&track.sound_entries, &change.value)
+                        {
+                            Some(sound) => Ok(crate::model::SoundSwitch {
+                                position: change.position,
+                                sound,
+                                value: Some(change.value),
+                            }),
+                            None => Err(change),
+                        }
                     })
-                    .collect();
+                    .partition(Result::is_ok);
                 if let Some(measure) = track.measures.get_mut(bar) {
-                    measure.sound_changes = changes;
-                    measure.sound_switches = switches;
+                    measure.sound_changes = raw.into_iter().filter_map(Result::err).collect();
+                    measure.sound_switches = switches.into_iter().filter_map(Result::ok).collect();
                 }
             }
             self.tracks.push(track);

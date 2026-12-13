@@ -144,6 +144,8 @@ pub(crate) fn plan(
 ) -> Vec<MeasureMarks> {
     let brackets = ending_brackets(song);
     let sounds = song.sound_entries(track);
+    // The sound in force: the track's own at the start.
+    let mut sound = 0_usize;
     let mut tempo = song.tempo();
     let mut dynamic = Dynamic::DEFAULT;
     let mut previous_feel = Feel::None;
@@ -152,17 +154,21 @@ pub(crate) fn plan(
         .iter()
         .map(|measure| {
             let index = measure.index();
-            let sound_switches = if staff.get() == 0 {
-                song.sound_switches(track, index)
-                    .into_iter()
-                    .filter_map(|switch| {
-                        let name = sounds.get(switch.sound)?.name.clone();
-                        (!name.trim().is_empty()).then_some((switch.position, name))
-                    })
-                    .collect()
-            } else {
-                Vec::new()
-            };
+            // Like a tempo, a switch is labelled only where it changes the sound in force
+            // (the opening switch to the track's own sound every GP7 file has is not).
+            let mut sound_switches = Vec::new();
+            for switch in song.sound_switches(track, index) {
+                if switch.sound == sound {
+                    continue;
+                }
+                sound = switch.sound;
+                if staff.get() == 0
+                    && let Some(entry) = sounds.get(switch.sound)
+                    && !entry.name.trim().is_empty()
+                {
+                    sound_switches.push((switch.position, entry.name.clone()));
+                }
+            }
             let mut marks = MeasureMarks {
                 section: song
                     .section(index)

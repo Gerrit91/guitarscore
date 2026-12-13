@@ -177,6 +177,7 @@ impl GuitarScoreApp {
         // document is borrowed for the widgets.
         let plugin_offer = self.plugin_offer();
         let sound_panel = self.sound_panel(index);
+        let automation_keys = self.key_hint(gscore_edit::ActionId::SoundAutomation);
         let (sound_names, selected_sound) = self
             .tabs
             .get(self.active)
@@ -256,7 +257,13 @@ impl GuitarScoreApp {
                     });
                 }
                 style::section(ui, "track_sound", "Sound", |ui| {
-                    sounds_row(ui, &sound_names, selected_sound, &mut sound_actions);
+                    sounds_row(
+                        ui,
+                        &sound_names,
+                        selected_sound,
+                        &automation_keys,
+                        &mut sound_actions,
+                    );
                     sound(
                         ui,
                         sound_panel.as_ref(),
@@ -700,7 +707,14 @@ struct SoundActions {
 
 /// The sound list above the sound controls: the selected sound, the "+" that adds one and
 /// the "A" that opens the Sound automation window.
-fn sounds_row(ui: &mut egui::Ui, names: &[String], selected: usize, actions: &mut SoundActions) {
+/// `automation_keys` is the window's key hint from the keymap.
+fn sounds_row(
+    ui: &mut egui::Ui,
+    names: &[String],
+    selected: usize,
+    automation_keys: &str,
+    actions: &mut SoundActions,
+) {
     ui.horizontal(|ui| {
         ui.label(RichText::new("Sound").color(style::tokens(ui).text_weak));
         let chosen = names
@@ -729,7 +743,9 @@ fn sounds_row(ui: &mut egui::Ui, names: &[String], selected: usize, actions: &mu
         }
         if ui
             .small_button("A")
-            .on_hover_text("Sound automation: where the song switches sounds")
+            .on_hover_text(format!(
+                "Sound automation: where the song switches sounds{automation_keys}"
+            ))
             .clicked()
         {
             actions.open_automation = true;

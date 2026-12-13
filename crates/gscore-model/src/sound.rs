@@ -54,11 +54,7 @@ impl SoundSwitch {
     /// A switch at `position` to `sound`, with the RSE value `value`.
     pub fn new(position: f32, sound: usize, value: Option<String>) -> Self {
         SoundSwitch {
-            position: if position.is_finite() {
-                position.clamp(0.0, 1.0)
-            } else {
-                0.0
-            },
+            position: clamp_position(position),
             sound,
             value,
         }

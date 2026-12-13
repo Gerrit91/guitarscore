@@ -261,7 +261,8 @@ fn other_tracks_typed_lyrics_round_trip_through_gpif() {
 }
 
 /// A track's sound changing during the song (Guitar Pro's `Sound` automations) survives a
-/// GP7 round trip on its bar, and the bar-0 sound every file writes is kept as well.
+/// GP7 round trip on its bar, and the bar-0 sound every file writes is kept as well (as a
+/// switch to the track's own sound, which it names).
 #[test]
 fn track_sound_changes_round_trip_through_gpif() {
     use crate::model::SoundChange;
@@ -270,9 +271,14 @@ fn track_sound_changes_round_trip_through_gpif() {
         "../../../../../testdata/basic/note_lengths.gp"
     ))
     .expect("read");
-    assert!(
-        !song.tracks[0].measures[0].sound_changes.is_empty(),
-        "the file starts with a sound"
+    let opening = &song.tracks[0].measures[0].sound_switches;
+    assert_eq!(
+        opening
+            .iter()
+            .map(|switch| (switch.position, switch.sound))
+            .collect::<Vec<_>>(),
+        vec![(0.0, 0)],
+        "the file starts with its own sound"
     );
     song.tracks[0].measures[1].sound_changes = vec![SoundChange {
         position: 0.5,
@@ -283,8 +289,8 @@ fn track_sound_changes_round_trip_through_gpif() {
     let mut reread = Song::default();
     reread.read_gp(&bytes).expect("read back");
     assert_eq!(
-        reread.tracks[0].measures[0].sound_changes,
-        song.tracks[0].measures[0].sound_changes
+        reread.tracks[0].measures[0].sound_switches,
+        song.tracks[0].measures[0].sound_switches
     );
     assert_eq!(
         reread.tracks[0].measures[1].sound_changes,
@@ -301,17 +307,19 @@ fn track_sounds_and_switches_round_trip_through_gpif() {
         "../../../../../testdata/basic/note_lengths.gp"
     ))
     .expect("read");
-    let clean = "Stringed/Electric Guitars/Clean Guitar;Clean;Factory";
+    // As Guitar Pro writes them: `<Path>` is the bare path, a `Sound` automation names
+    // the sound as `path;name;role`. Two sounds may share a path.
+    let distortion = "Stringed/Electric Guitars/Distortion Guitar";
     song.tracks[0].sound_entries = vec![
         SoundEntry {
             name: "Clean".to_owned(),
-            path: clean.to_owned(),
+            path: distortion.to_owned(),
             role: Some("Factory".to_owned()),
             program: Some(27),
         },
         SoundEntry {
-            name: "Distorted".to_owned(),
-            path: "Stringed/Electric Guitars/Overdrive Guitar;Blues;Factory".to_owned(),
+            name: "Rhythm".to_owned(),
+            path: distortion.to_owned(),
             role: Some("Factory".to_owned()),
             program: Some(30),
         },
@@ -319,7 +327,7 @@ fn track_sounds_and_switches_round_trip_through_gpif() {
     song.tracks[0].measures[1].sound_switches = vec![SoundSwitch {
         position: 0.5,
         sound: 1,
-        value: Some("Stringed/Electric Guitars/Overdrive Guitar;Blues;Factory".to_owned()),
+        value: Some(format!("{distortion};Rhythm;Factory")),
     }];
 
     let bytes = song.write_gp().expect("written");
@@ -329,6 +337,58 @@ fn track_sounds_and_switches_round_trip_through_gpif() {
     assert_eq!(
         reread.tracks[0].measures[1].sound_switches,
         song.tracks[0].measures[1].sound_switches
+    );
+    // A switch is written once: not also kept as a raw change that a save repeats.
+    assert!(reread.tracks[0].measures[1].sound_changes.is_empty());
+    // Deleting it and saving again leaves it out.
+    reread.tracks[0].measures[1].sound_switches.clear();
+    let bytes = reread.write_gp().expect("written again");
+    let mut third = Song::default();
+    third.read_gp(&bytes).expect("read again");
+    assert!(third.tracks[0].measures[1].sound_switches.is_empty());
+    assert!(third.tracks[0].measures[1].sound_changes.is_empty());
+}
+
+/// Guitar Pro's own files name a switch's sound as `path;name;role`: reading one finds the
+/// sound it names.
+#[test]
+fn a_guitar_pro_sound_automation_names_its_sound_by_path_and_name() {
+    use crate::model::{SoundEntry, sound_of_automation};
+    let path = "Stringed/Electric Guitars/Distortion Guitar";
+    let entries = [
+        SoundEntry {
+            name: "Distortion".to_owned(),
+            path: path.to_owned(),
+            role: Some("Factory".to_owned()),
+            program: Some(30),
+        },
+        SoundEntry {
+            name: "Rhythm".to_owned(),
+            path: path.to_owned(),
+            role: Some("Factory".to_owned()),
+            program: Some(30),
+        },
+    ];
+    assert_eq!(
+        sound_of_automation(&entries, &format!("{path};Rhythm;Factory")),
+        Some(1)
+    );
+    assert_eq!(
+        sound_of_automation(&entries, &format!("{path};Distortion;Factory")),
+        Some(0)
+    );
+    // A sound with a path is never named by its program alone.
+    assert_eq!(sound_of_automation(&entries, "Midi/30"), None);
+    let added = SoundEntry {
+        name: "Lead".to_owned(),
+        program: Some(29),
+        ..SoundEntry::default()
+    };
+    let with_added = [entries[0].clone(), added];
+    assert_eq!(sound_of_automation(&with_added, "Midi/29"), Some(1));
+    assert_eq!(
+        entries[1].automation_value(),
+        format!("{path};Rhythm;Factory")
     );
 }
 

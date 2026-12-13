@@ -188,6 +188,55 @@ pub struct SoundEntry {
     pub program: Option<i32>,
 }
 
+impl SoundEntry {
+    /// The value a `Sound` automation names this sound by: `path;name;role`, as Guitar Pro
+    /// writes it (`Stringed/Electric Guitars/Distortion Guitar;Rhythm;Factory`); the bare
+    /// path for a sound without a name.
+    pub fn automation_value(&self) -> String {
+        if self.name.is_empty() {
+            return self.path.clone();
+        }
+        format!(
+            "{};{};{}",
+            self.path,
+            self.name,
+            self.role.as_deref().unwrap_or("User")
+        )
+    }
+}
+
+/// The sound of `entries` a `Sound` automation's `value` names: by path and name
+/// (`path;name;role`; two sounds may share a path), else by the bare path or name. A
+/// `Midi/<program>` value (what a save writes for a sound without a path) names the first
+/// such sound with that program.
+pub fn sound_of_automation(entries: &[SoundEntry], value: &str) -> Option<usize> {
+    let value = value.trim();
+    if let Some(program) = value
+        .strip_prefix("Midi/")
+        .and_then(|program| program.trim().parse::<i32>().ok())
+    {
+        return entries
+            .iter()
+            .position(|entry| entry.path.is_empty() && entry.program == Some(program));
+    }
+    let mut parts = value.split(';');
+    let path = parts.next().unwrap_or_default().trim();
+    let name = parts.next().map(str::trim);
+    if let Some(name) = name {
+        let both = entries
+            .iter()
+            .position(|entry| !entry.path.is_empty() && entry.path == path && entry.name == name);
+        if both.is_some() {
+            return both;
+        }
+    }
+    entries.iter().position(|entry| {
+        (!entry.path.is_empty() && (entry.path == value || entry.path == path))
+            || (!entry.name.is_empty() && Some(entry.name.as_str()) == name)
+            || (!entry.name.is_empty() && entry.name == value)
+    })
+}
+
 /// GuitarScore addition: one staff of a track as the passes over every staff need it.
 #[derive(Debug)]
 pub struct StaffMut<'a> {

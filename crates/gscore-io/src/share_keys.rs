@@ -471,4 +471,8 @@ pub(crate) const KNOWN_KEYS: &[&str] = &[
     "SoundEntry.role",
     "SoundEntry.role?",
     "Track.sound_entries#",
+    "SoundSwitch.position",
+    "SoundSwitch.sound",
+    "SoundSwitch.value",
+    "SoundSwitch.value?",
 ];

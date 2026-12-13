@@ -412,3 +412,55 @@ fn guitar_and_bass_tracks_can_be_played_by_the_modelled_strings() {
     assert!(starts.windows(2).all(|pair| pair[0] <= pair[1]));
     assert_eq!(starts.len(), modelled.performance.notes.len());
 }
+
+/// A switch holds into the bars after it: a beat heard on its own there (an excerpt, as
+/// entering a note plays it) sounds in the switched-to sound, while lane 0 stays the
+/// track's own sound.
+#[test]
+fn a_beat_after_a_switch_is_heard_in_the_switched_sound() {
+    let mut song = testing::song_with_notes(&[(4, &[TestNote::new(3, 5)])]).unwrap();
+    let _ = song.insert_measure(MeasureIndex::new(1)).unwrap();
+    let _ = song.insert_measure(MeasureIndex::new(2)).unwrap();
+    let third = BeatPosition {
+        staff: gscore_model::StaffIndex::new(0),
+        track: TrackIndex::new(0),
+        measure: MeasureIndex::new(2),
+        voice: VoiceIndex::new(0),
+        beat: BeatIndex::new(0),
+    };
+    let _ = song
+        .set_note(third, string(3), Fret::new(7).unwrap())
+        .unwrap();
+    let _ = song
+        .add_track_sound(
+            TrackIndex::new(0),
+            SoundEntry {
+                name: "Lead".to_owned(),
+                path: String::new(),
+                role: None,
+                program: Some(30),
+            },
+        )
+        .unwrap();
+    let _ = song
+        .set_sound_switch(
+            TrackIndex::new(0),
+            MeasureIndex::new(1),
+            SoundSwitch::new(0.0, 1, None),
+        )
+        .unwrap();
+
+    let excerpt = Sequence::beat_excerpt(&song, third).unwrap().unwrap();
+    let track = &excerpt.performance.tracks[0];
+    assert_eq!(
+        track.sound.program, 30,
+        "the excerpt starts in the second sound"
+    );
+    assert_eq!(
+        track.lanes[0].sound_index, 0,
+        "lane 0 stays the track's own"
+    );
+    let lane = excerpt.performance.notes[0].lane;
+    assert_eq!(track.lanes[lane].sound_index, 1);
+    assert_eq!(track.lanes[lane].sound.program, 30);
+}

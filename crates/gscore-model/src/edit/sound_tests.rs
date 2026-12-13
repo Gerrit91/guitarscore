@@ -12,6 +12,7 @@ fn song() -> crate::Song {
         vec![
             measure((4, 4), vec![vec![rest(4)]]),
             measure((4, 4), vec![vec![beat(1, &[(6, 3)])]]),
+            measure((4, 4), vec![vec![rest(4)]]),
         ],
     )]))
     .expect("a song")
@@ -75,6 +76,15 @@ fn a_switch_is_set_removed_and_undone_on_its_bar() {
     assert_eq!(
         song.sound_at(TrackIndex::new(0), MeasureIndex::new(1), 0.9),
         1
+    );
+    // It holds into the bars after it, and the bars before it keep the track's own.
+    assert_eq!(
+        song.sound_at(TrackIndex::new(0), MeasureIndex::new(2), 0.0),
+        1
+    );
+    assert_eq!(
+        song.sound_at(TrackIndex::new(0), MeasureIndex::new(0), 1.0),
+        0
     );
 
     song.revert(&change).expect("undone");

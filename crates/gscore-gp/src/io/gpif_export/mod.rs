@@ -602,10 +602,13 @@ impl WriteGpifInGpifStringOrder for Song {
             // Pro's `Sound` automations on their bars (bar 0's included, as Guitar Pro
             // writes it). A save used to lose every sound change after the first bar.
             let mut sound_automations = String::new();
-            let first_bar_has_sound = track
-                .measures
-                .first()
-                .is_some_and(|measure| !measure.sound_changes.is_empty());
+            let first_bar_has_sound = track.measures.first().is_some_and(|measure| {
+                !measure.sound_changes.is_empty()
+                    || measure
+                        .sound_switches
+                        .iter()
+                        .any(|switch| switch.position <= 1e-4)
+            });
             if generated && !first_bar_has_sound {
                 sound_automations.push_str(&format!(
                     "<Automation><Type>Sound</Type><Linear>false</Linear><Bar>0</Bar>\
@@ -625,21 +628,16 @@ impl WriteGpifInGpifStringOrder for Song {
                 // GuitarScore addition: switches the app added, unless the raw change at
                 // the same spot already writes the same sound.
                 for switch in &measure.sound_switches {
-                    let value = switch.value.clone().or_else(|| {
-                        let entry = track.sound_entries.get(switch.sound)?;
-                        if entry.path.is_empty() {
-                            Some(format!(
+                    // The sound's own name and path, so a renamed sound still matches its
+                    // `<Sound>`; the value read from the file only when the sound has no path.
+                    let value = match track.sound_entries.get(switch.sound) {
+                        Some(entry) if !entry.path.is_empty() => entry.automation_value(),
+                        entry => switch.value.clone().unwrap_or_else(|| {
+                            format!(
                                 "Midi/{}",
-                                entry.program.or(Some(program)).unwrap_or(0)
-                            ))
-                        } else if entry.name.is_empty() {
-                            Some(entry.path.clone())
-                        } else {
-                            Some(format!("{};{};User", entry.path, entry.name))
-                        }
-                    });
-                    let Some(value) = value else {
-                        continue;
+                                entry.and_then(|entry| entry.program).unwrap_or(program)
+                            )
+                        }),
                     };
                     let already = measure.sound_changes.iter().any(|change| {
                         (change.position - switch.position).abs() < 1e-4 && change.value == value
@@ -1305,44 +1303,68 @@ fn generated_sounds_xml(
     insert_before_closing(&base, &extra)
 }
 
-/// GuitarScore addition: a kept `<Sounds>` element with a `<Sound>` added for each further
-/// sound of the track. The file's own sounds are written back as they were.
+/// GuitarScore addition: a kept `<Sounds>` element written for the track's sounds as the
+/// model has them. A sound the file has unchanged (same name, path and program) keeps its
+/// own `<Sound>` with all its RSE data; a renamed, reprogrammed or added one is written
+/// anew; a deleted one is left out.
 fn sounds_with_extra_sounds(
     raw: &str,
     entries: &[SoundEntry],
     program: i32,
     percussion: bool,
 ) -> String {
-    // The app may have renamed the track's own sound or changed its program: replace the
-    // file's first `<Sound>` when it no longer says what the model says.
-    let mut base = raw.to_owned();
-    if let Some(entry) = entries.first()
-        && !first_sound_matches(&base, entry)
-    {
-        base = replace_first_sound(&base, &extra_sound_xml(entry, program, percussion));
+    let spans = sound_spans(raw);
+    let (Some(&(first, _)), Some(&(_, last))) = (spans.first(), spans.last()) else {
+        // No `<Sound>` to keep: the model's sounds go in as they are.
+        let extra: String = entries
+            .iter()
+            .map(|entry| extra_sound_xml(entry, program, percussion))
+            .collect();
+        return insert_before_closing(raw, &extra);
+    };
+    if entries.is_empty() {
+        return raw.to_owned();
     }
-    let written = base.matches("<Sound>").count();
-    if entries.len() <= written {
-        return base;
+    let mut used = vec![false; spans.len()];
+    let mut out = String::with_capacity(raw.len());
+    out.push_str(raw.get(..first).unwrap_or_default());
+    for entry in entries {
+        let kept = spans.iter().enumerate().position(|(index, &(start, end))| {
+            !used.get(index).copied().unwrap_or(true)
+                && sound_matches(raw.get(start..end).unwrap_or_default(), entry)
+        });
+        match kept.and_then(|index| Some((index, *spans.get(index)?))) {
+            Some((index, (start, end))) => {
+                if let Some(slot) = used.get_mut(index) {
+                    *slot = true;
+                }
+                out.push_str(raw.get(start..end).unwrap_or_default());
+            }
+            None => out.push_str(&extra_sound_xml(entry, program, percussion)),
+        }
     }
-    let extra: String = entries
-        .iter()
-        .skip(written)
-        .map(|entry| extra_sound_xml(entry, program, percussion))
-        .collect();
-    insert_before_closing(&base, &extra)
+    out.push_str(raw.get(last..).unwrap_or_default());
+    out
 }
 
-/// Whether the first `<Sound>` of `raw` says `entry`'s name, path and program.
-fn first_sound_matches(raw: &str, entry: &SoundEntry) -> bool {
-    let Some(start) = raw.find("<Sound>") else {
-        return false;
-    };
-    let rest = raw.get(start..).unwrap_or_default();
-    let Some(end) = rest.find("</Sound>") else {
-        return false;
-    };
-    let sound = rest.get(..end).unwrap_or_default();
+/// The byte ranges of each `<Sound>...</Sound>` in `raw`, in order.
+fn sound_spans(raw: &str) -> Vec<(usize, usize)> {
+    let mut spans = Vec::new();
+    let mut from = 0;
+    while let Some(start) = raw.get(from..).and_then(|rest| rest.find("<Sound>")) {
+        let start = from.saturating_add(start);
+        let Some(end) = raw.get(start..).and_then(|rest| rest.find("</Sound>")) else {
+            break;
+        };
+        let end = start.saturating_add(end).saturating_add("</Sound>".len());
+        spans.push((start, end));
+        from = end;
+    }
+    spans
+}
+
+/// Whether `sound` (one `<Sound>` element) says `entry`'s name, path and program.
+fn sound_matches(sound: &str, entry: &SoundEntry) -> bool {
     let value = |tag: &str| -> Option<String> {
         let open = format!("<{tag}>");
         let close = format!("</{tag}>");
@@ -1355,10 +1377,10 @@ fn first_sound_matches(raw: &str, entry: &SoundEntry) -> bool {
                 .to_owned(),
         )
     };
-    if !entry.name.is_empty() && value("Name").as_deref() != Some(entry.name.as_str()) {
+    if value("Name").unwrap_or_default() != entry.name {
         return false;
     }
-    if !entry.path.is_empty() && value("Path").as_deref() != Some(entry.path.as_str()) {
+    if value("Path").unwrap_or_default() != entry.path {
         return false;
     }
     if let Some(program) = entry.program {
@@ -1368,22 +1390,6 @@ fn first_sound_matches(raw: &str, entry: &SoundEntry) -> bool {
         }
     }
     true
-}
-
-/// Replaces the first `<Sound>...</Sound>` of `raw` with `sound`.
-fn replace_first_sound(raw: &str, sound: &str) -> String {
-    let Some(start) = raw.find("<Sound>") else {
-        return raw.to_owned();
-    };
-    let Some(end) = raw.get(start..).and_then(|rest| rest.find("</Sound>")) else {
-        return raw.to_owned();
-    };
-    let end = start.saturating_add(end).saturating_add("</Sound>".len());
-    let mut out = String::with_capacity(raw.len().saturating_add(sound.len()));
-    out.push_str(raw.get(..start).unwrap_or_default());
-    out.push_str(sound);
-    out.push_str(raw.get(end..).unwrap_or_default());
-    out
 }
 
 /// Inserts `extra` just before the last `</Sounds>` of `xml` (or returns it unchanged when

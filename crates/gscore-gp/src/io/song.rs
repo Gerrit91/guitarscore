@@ -318,6 +318,20 @@ impl Song {
                         })
                 })
                 .collect();
+            // Every instrument change a file had was read as a switch: drop them first, so
+            // a switch deleted in the app is not written back from the beat it came from.
+            if !programs.is_empty() {
+                for measure in &mut track.measures {
+                    for beat in measure.voices.iter_mut().flat_map(|voice| &mut voice.beats) {
+                        if let Some(change) = &mut beat.effect.mix_table_change {
+                            change.instrument = None;
+                            if *change == MixTableChange::default() {
+                                beat.effect.mix_table_change = None;
+                            }
+                        }
+                    }
+                }
+            }
             for measure in &mut track.measures {
                 let start = measure.start;
                 let length = measure_ticks(measure);
@@ -580,6 +594,9 @@ impl Song {
                         sound,
                         value: None,
                     });
+                    measure
+                        .sound_switches
+                        .sort_by(|a, b| a.position.total_cmp(&b.position));
                 }
             }
         }

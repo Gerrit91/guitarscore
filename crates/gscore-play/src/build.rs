@@ -96,14 +96,33 @@ fn track_sound_plan(song: &Song, track: TrackIndex, measures: &[MeasureSpan]) ->
             false
         }
     });
+    // A switch to the sound already in force (the opening switch every GP7 file has, met
+    // again after a repeat) changes nothing.
+    let mut current = initial_index;
+    changes.retain(|&(_, index, _)| {
+        let changes_sound = index != current;
+        current = index;
+        changes_sound
+    });
     (initial_index, initial, changes)
 }
 
-/// The lanes of a track from its sound plan: lane 0 is its own sound, each distinct sound
-/// it switches to gets the next lane. `used` (the engine keys taken) assigns each one a
-/// key; a lane without one stays on the SoundFont.
+/// The lanes of a track from its sound plan: lane 0 is always its own sound 0 (on the
+/// track's engine key, which the app's trims and tones for sound 0 are keyed by), each
+/// other sound it starts with or switches to gets the next lane. `used` (the engine keys
+/// taken) assigns each one a key; a lane without one stays on the SoundFont.
 fn lanes_of(plan: &SoundPlan, track: &PerformanceTrack, used: &mut [bool]) -> Vec<PerformanceLane> {
-    let mut sounds: Vec<(usize, TrackSound)> = vec![(plan.0, plan.1.unwrap_or(track.sound))];
+    let own = if plan.0 == 0 {
+        plan.1.unwrap_or(track.sound)
+    } else {
+        track.sound
+    };
+    let mut sounds: Vec<(usize, TrackSound)> = vec![(0, own)];
+    if plan.0 != 0
+        && let Some(initial) = plan.1
+    {
+        sounds.push((plan.0, initial));
+    }
     for (_, index, sound) in &plan.2 {
         if !sounds.iter().any(|(known, _)| known == index) {
             sounds.push((*index, *sound));
@@ -169,6 +188,8 @@ pub(crate) fn collect(
     // The engine keys of the lane 0s are the song's track indices; further lanes take the
     // free keys after them.
     let mut used_lanes = vec![false; MAX_LANES];
+    // By track: the lane of the sound it starts with (notes before its first switch).
+    let mut initial_lanes: Vec<usize> = Vec::with_capacity(selected.len());
     for track in selected {
         if let Some(slot) = used_lanes.get_mut(track.get()) {
             *slot = true;
@@ -193,6 +214,13 @@ pub(crate) fn collect(
             if let Some(sound) = plan.1 {
                 track.sound = sound;
             }
+            initial_lanes.push(
+                track
+                    .lanes
+                    .iter()
+                    .position(|lane| lane.sound_index == plan.0)
+                    .unwrap_or(0),
+            );
             track.sound_changes = plan
                 .2
                 .iter()
@@ -491,6 +519,7 @@ pub(crate) fn collect(
                     .find(|(tick, _)| *tick <= note.start)
                     .map(|&(_, lane)| lane)
             })
+            .or_else(|| initial_lanes.get(note.track).copied())
             .unwrap_or(0);
     }
     Ok(Collected {

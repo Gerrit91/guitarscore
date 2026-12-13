@@ -65,31 +65,47 @@ pub(crate) fn to_gp_entry(entry: &SoundEntry) -> gscore_gp::SoundEntry {
     }
 }
 
+/// A sound's name trimmed, or the reason it cannot be one.
+fn sound_name(name: &str) -> Result<String, ModelError> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(ModelError::Invalid("a sound needs a name".to_owned()));
+    }
+    if name.chars().count() > super::tracks::MAX_TRACK_NAME_CHARS {
+        return Err(ModelError::Invalid(format!(
+            "a sound's name may be at most {} characters",
+            super::tracks::MAX_TRACK_NAME_CHARS
+        )));
+    }
+    Ok(name.to_owned())
+}
+
+/// `sound` of `track`'s stored sounds, or the error naming it.
+fn entry_mut(
+    track: &mut gscore_gp::Track,
+    at: TrackIndex,
+    sound: usize,
+) -> Result<&mut gscore_gp::SoundEntry, ModelError> {
+    track
+        .sound_entries
+        .get_mut(sound)
+        .ok_or_else(|| ModelError::Invalid(format!("{at} has no sound {sound}")))
+}
+
 impl Song {
-    /// Adds `entry` as a further sound of `track`, after its other sounds.
-    pub fn add_track_sound(
+    /// Runs `edit` on `track` with its sound 0 stored, keeping its sounds and switches as
+    /// they were for undo.
+    fn edit_sounds(
         &mut self,
         at: TrackIndex,
-        entry: SoundEntry,
+        edit: impl FnOnce(&mut gscore_gp::Track) -> Result<(), ModelError>,
     ) -> Result<Change, ModelError> {
-        let mut entry = entry;
-        let name = entry.name.trim().to_owned();
-        if name.is_empty() {
-            return Err(ModelError::Invalid("a sound needs a name".to_owned()));
-        }
-        if name.chars().count() > super::tracks::MAX_TRACK_NAME_CHARS {
-            return Err(ModelError::Invalid(format!(
-                "a sound's name may be at most {} characters",
-                super::tracks::MAX_TRACK_NAME_CHARS
-            )));
-        }
-        entry.name = name;
         self.edit_tracks(|inner| {
             let track = track_mut(inner, at)?;
             let previous_entries = entries(track);
             let previous_switches = switches(track);
             materialise(track);
-            track.sound_entries.push(to_gp_entry(&entry));
+            edit(track)?;
             Ok(Change {
                 kind: ChangeKind::SoundAutomation {
                     at,
@@ -100,6 +116,19 @@ impl Song {
         })
     }
 
+    /// Adds `entry` as a further sound of `track`, after its other sounds.
+    pub fn add_track_sound(
+        &mut self,
+        at: TrackIndex,
+        mut entry: SoundEntry,
+    ) -> Result<Change, ModelError> {
+        entry.name = sound_name(&entry.name)?;
+        self.edit_sounds(at, |track| {
+            track.sound_entries.push(to_gp_entry(&entry));
+            Ok(())
+        })
+    }
+
     /// Renames `sound` of `track`.
     pub fn rename_track_sound(
         &mut self,
@@ -107,33 +136,10 @@ impl Song {
         sound: usize,
         name: &str,
     ) -> Result<Change, ModelError> {
-        let name = name.trim();
-        if name.is_empty() {
-            return Err(ModelError::Invalid("a sound needs a name".to_owned()));
-        }
-        if name.chars().count() > super::tracks::MAX_TRACK_NAME_CHARS {
-            return Err(ModelError::Invalid(format!(
-                "a sound's name may be at most {} characters",
-                super::tracks::MAX_TRACK_NAME_CHARS
-            )));
-        }
-        self.edit_tracks(|inner| {
-            let track = track_mut(inner, at)?;
-            let previous_entries = entries(track);
-            let previous_switches = switches(track);
-            materialise(track);
-            let entry = track
-                .sound_entries
-                .get_mut(sound)
-                .ok_or_else(|| ModelError::Invalid(format!("{at} has no sound {sound}")))?;
-            entry.name = name.to_owned();
-            Ok(Change {
-                kind: ChangeKind::SoundAutomation {
-                    at,
-                    previous_entries,
-                    previous_switches,
-                },
-            })
+        let name = sound_name(name)?;
+        self.edit_sounds(at, |track| {
+            entry_mut(track, at, sound)?.name = name;
+            Ok(())
         })
     }
 
@@ -149,26 +155,12 @@ impl Song {
                 "{program} is not a MIDI program (0 to 127)"
             )));
         }
-        self.edit_tracks(|inner| {
-            let track = track_mut(inner, at)?;
-            let previous_entries = entries(track);
-            let previous_switches = switches(track);
-            materialise(track);
-            let entry = track
-                .sound_entries
-                .get_mut(sound)
-                .ok_or_else(|| ModelError::Invalid(format!("{at} has no sound {sound}")))?;
-            entry.program = Some(i32::from(program));
+        self.edit_sounds(at, |track| {
+            entry_mut(track, at, sound)?.program = Some(i32::from(program));
             if sound == 0 {
                 track.midi_program_gpif = Some(i32::from(program));
             }
-            Ok(Change {
-                kind: ChangeKind::SoundAutomation {
-                    at,
-                    previous_entries,
-                    previous_switches,
-                },
-            })
+            Ok(())
         })
     }
 
@@ -179,23 +171,18 @@ impl Song {
         sound: usize,
         path: &str,
     ) -> Result<Change, ModelError> {
-        self.edit_tracks(|inner| {
-            let track = track_mut(inner, at)?;
-            let previous_entries = entries(track);
-            let previous_switches = switches(track);
-            materialise(track);
-            let entry = track
-                .sound_entries
-                .get_mut(sound)
-                .ok_or_else(|| ModelError::Invalid(format!("{at} has no sound {sound}")))?;
-            entry.path = path.trim().to_owned();
-            Ok(Change {
-                kind: ChangeKind::SoundAutomation {
-                    at,
-                    previous_entries,
-                    previous_switches,
-                },
-            })
+        let path = path.trim().to_owned();
+        self.edit_sounds(at, |track| {
+            entry_mut(track, at, sound)?.path.clone_from(&path);
+            // The switches to it write its new path.
+            for measure in &mut track.measures {
+                for switch in &mut measure.sound_switches {
+                    if switch.sound == sound {
+                        switch.value = (!path.is_empty()).then(|| path.clone());
+                    }
+                }
+            }
+            Ok(())
         })
     }
 
@@ -211,11 +198,7 @@ impl Song {
                 "a track keeps its own sound (sound 1)".to_owned(),
             ));
         }
-        self.edit_tracks(|inner| {
-            let track = track_mut(inner, at)?;
-            let previous_entries = entries(track);
-            let previous_switches = switches(track);
-            materialise(track);
+        self.edit_sounds(at, |track| {
             if sound >= track.sound_entries.len() {
                 return Err(ModelError::Invalid(format!("{at} has no sound {sound}")));
             }
@@ -230,13 +213,7 @@ impl Song {
                     }
                 }
             }
-            Ok(Change {
-                kind: ChangeKind::SoundAutomation {
-                    at,
-                    previous_entries,
-                    previous_switches,
-                },
-            })
+            Ok(())
         })
     }
 

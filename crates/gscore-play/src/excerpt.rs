@@ -119,9 +119,23 @@ impl Sequence {
             note.end = note.end.saturating_sub(origin).min(MAX_TICKS);
             note.onset = note.onset.saturating_sub(origin);
         }
+        // The beat plays in the sound in force where it starts; the switches around it
+        // are not part of the excerpt (their ticks are the song's, not the excerpt's).
+        let mut tracks = collected.tracks;
+        for track in &mut tracks {
+            if let Some(change) = track
+                .sound_changes
+                .iter()
+                .rev()
+                .find(|change| change.tick <= origin)
+            {
+                track.sound = change.sound;
+            }
+            track.sound_changes.clear();
+        }
         let bpm = crate::timeline::tempo_at(song, at.measure);
         let mut performance = Performance {
-            tracks: collected.tracks,
+            tracks,
             notes,
             tempo: TempoMap::new(bpm),
             measures: Vec::new(),

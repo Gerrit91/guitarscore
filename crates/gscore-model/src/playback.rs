@@ -212,32 +212,38 @@ impl Song {
         })
     }
 
-    /// The sound `track` plays at `position` (a fraction of `measure`), following the
-    /// switches in that bar: the last switch at or before it, else sound 0.
+    /// The sound `track` plays at `position` (a fraction of `measure`): the last switch at
+    /// or before it, in this bar or an earlier one (a switch holds until the next), else
+    /// sound 0.
     pub fn sound_at(&self, track: TrackIndex, measure: MeasureIndex, position: f32) -> usize {
-        let Some(measure) = self
-            .inner()
-            .tracks
-            .get(track.get())
-            .and_then(|track| track.measures.get(measure.get()))
-        else {
+        let Some(inner) = self.inner().tracks.get(track.get()) else {
             return 0;
         };
-        let position = if position.is_finite() {
-            position.clamp(0.0, 1.0)
-        } else {
-            0.0
+        let position = crate::sound::clamp_position(position);
+        let last = |switches: &[gscore_gp::SoundSwitch], until: f32| {
+            switches
+                .iter()
+                .filter(|switch| switch.position <= until)
+                .max_by(|a, b| a.position.total_cmp(&b.position))
+                .map(|switch| switch.sound)
         };
-        measure
-            .sound_switches
+        let end = measure.get().min(inner.measures.len().saturating_sub(1));
+        inner
+            .measures
+            .get(..=end)
+            .unwrap_or_default()
             .iter()
-            .filter(|switch| switch.position <= position)
-            .max_by(|a, b| {
-                a.position
-                    .partial_cmp(&b.position)
-                    .unwrap_or(std::cmp::Ordering::Equal)
+            .enumerate()
+            .rev()
+            .find_map(|(index, bar)| {
+                let until = if index == measure.get() {
+                    position
+                } else {
+                    1.0
+                };
+                last(&bar.sound_switches, until)
             })
-            .map_or(0, |switch| switch.sound)
+            .unwrap_or(0)
     }
 
     /// The switches in `measure` of `track`, in bar order.
