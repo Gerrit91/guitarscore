@@ -9,7 +9,7 @@
 use std::collections::HashMap;
 
 use gscore_model::Song;
-use gscore_play::{MAX_SYNC_POINTS, MidiEvent};
+use gscore_play::MAX_SYNC_POINTS;
 
 use super::media::MediaPoint;
 
@@ -25,8 +25,6 @@ struct Bar {
     occurrence: usize,
     /// Where its first beat is played at the written tempo, in microseconds.
     written: f64,
-    /// Whether a note starts in it (the automatic sync places no point on a bar without).
-    heard: bool,
 }
 
 /// A song's played bars, in playing order, and where each (measure, pass) is among them.
@@ -40,14 +38,6 @@ impl Bars {
     /// not play.
     fn of(song: &Song) -> Option<Self> {
         let sequence = gscore_play::sync_sequence(song).ok()?;
-        let starts: Vec<u64> = sequence
-            .events
-            .iter()
-            .filter(
-                |timed| matches!(timed.event, MidiEvent::NoteOn { velocity, .. } if velocity > 0),
-            )
-            .map(|timed| timed.tick)
-            .collect();
         let mut index = HashMap::new();
         let mut passes: HashMap<usize, usize> = HashMap::new();
         let played = sequence
@@ -59,14 +49,10 @@ impl Bars {
                 let occurrence = *pass;
                 let _ = index.insert((span.measure.get(), occurrence), at);
                 *pass = pass.saturating_add(1);
-                let first = starts.partition_point(|&tick| tick < span.start);
                 Bar {
                     measure: span.measure.get(),
                     occurrence,
                     written: sequence.tempo.micros_at(span.start) as f64,
-                    heard: starts
-                        .get(first)
-                        .is_some_and(|&tick| tick < span.end.max(span.start.saturating_add(1))),
                 }
             })
             .collect();
@@ -74,8 +60,8 @@ impl Bars {
     }
 
     /// The points the steady timing puts between `a` and `b`: one on the first beat of
-    /// each bar between them that has a note, its time in the proportion of its written
-    /// time. `None` when that is not defined (a point on a later beat, out of order).
+    /// each bar between them (one without a note too: every bar shows its marker), its
+    /// time in the proportion of its written time. `None` when that is not defined (a point on a later beat, out of order).
     fn between(&self, a: &MediaPoint, b: &MediaPoint) -> Option<Vec<MediaPoint>> {
         if a.beat != 0 || b.beat != 0 {
             return None;
@@ -90,7 +76,6 @@ impl Bars {
         self.played
             .get(from.saturating_add(1)..to)?
             .iter()
-            .filter(|bar| bar.heard)
             .map(|bar| {
                 if bar.written <= start || bar.written >= end {
                     return None;
@@ -106,6 +91,52 @@ impl Bars {
             })
             .collect()
     }
+}
+
+/// `points` with a point on every played bar between two of them that has none: a bar
+/// the automatic sync could not hear (nothing starts in it, a chord held on) gets one at
+/// its written place between its neighbours, as an automatic point, so no bar is left
+/// without a marker. Points on a later beat are left as they are.
+pub(super) fn filled_in(points: Vec<MediaPoint>, song: &Song) -> Vec<MediaPoint> {
+    let Some(bars) = Bars::of(song) else {
+        return points;
+    };
+    let mut ordered: Vec<(usize, MediaPoint)> = points
+        .iter()
+        .filter(|point| point.beat == 0)
+        .filter_map(|point| {
+            let at = *bars.index.get(&(point.measure, point.occurrence))?;
+            Some((at, *point))
+        })
+        .collect();
+    ordered.sort_by_key(|(at, _)| *at);
+    let mut added = Vec::new();
+    for pair in ordered.windows(2) {
+        let [(from, a), (to, b)] = pair else {
+            continue;
+        };
+        if to.saturating_sub(*from) < 2 {
+            continue;
+        }
+        if let Some(between) = bars.between(a, b) {
+            added.extend(between);
+        }
+    }
+    if added.is_empty() {
+        return points;
+    }
+    let mut all = points;
+    all.extend(added);
+    all.truncate(MAX_SYNC_POINTS);
+    all.sort_by_key(|point| {
+        (
+            point.media_micros,
+            point.measure,
+            point.occurrence,
+            point.beat,
+        )
+    });
+    all
 }
 
 /// `points` as a link sends them: each kept point, and whether the points between it and
@@ -207,9 +238,10 @@ mod tests {
     }
 
     /// The points a steady sync gives `song` played `ratio` times as slow as written,
-    /// starting `lead` microseconds into the recording: one on every played bar with a
-    /// note, the bars at `hand` (indices into those points) placed by hand. Worked out from
-    /// the sequence here, not by [`Bars`].
+    /// starting `lead` microseconds into the recording: one on every played bar (one the
+    /// sync cannot hear gets its marker placed between its neighbours), the bars at `hand`
+    /// (indices into those points) placed by hand. Worked out from the sequence here, not
+    /// by [`Bars`].
     fn steady_points(song: &Song, ratio: f64, lead: i64, hand: &[usize]) -> Vec<MediaPoint> {
         let sequence = gscore_play::sync_sequence(song).expect("a sequence");
         let mut passes: HashMap<usize, usize> = HashMap::new();
@@ -218,13 +250,6 @@ mod tests {
             let pass = passes.entry(span.measure.get()).or_insert(0);
             let occurrence = *pass;
             *pass += 1;
-            let has_note = sequence.events.iter().any(|timed| {
-                matches!(timed.event, MidiEvent::NoteOn { velocity, .. } if velocity > 0)
-                    && (span.start..span.end).contains(&timed.tick)
-            });
-            if !has_note {
-                continue;
-            }
             let written = sequence.tempo.micros_at(span.start) as f64;
             points.push(MediaPoint {
                 measure: span.measure.get(),
@@ -336,6 +361,62 @@ mod tests {
         }
     }
 
+    /// A bar the automatic sync cannot hear (nothing starts in it) gets its marker at its
+    /// written place between its neighbours, so every bar shows one.
+    #[test]
+    fn a_bar_without_a_note_gets_its_marker_between_its_neighbours() {
+        let mut song =
+            gscore_model::testing::song(&[gscore_model::testing::GUITAR_6], 4).expect("a song");
+        for measure in [0, 2, 3] {
+            let at = gscore_model::BeatPosition {
+                staff: gscore_model::StaffIndex::new(0),
+                track: gscore_model::TrackIndex::new(0),
+                measure: gscore_model::MeasureIndex::new(measure),
+                voice: gscore_model::VoiceIndex::new(0),
+                beat: gscore_model::BeatIndex::new(0),
+            };
+            let _change = song
+                .set_note(
+                    at,
+                    gscore_model::StringNumber::new(1).expect("a string"),
+                    gscore_model::Fret::new(3).expect("a fret"),
+                )
+                .expect("a note");
+        }
+        let point = |measure: usize, media_micros: i64, auto: bool| MediaPoint {
+            measure,
+            beat: 0,
+            occurrence: 0,
+            media_micros,
+            auto,
+        };
+        // Bars 0, 2 and 3 heard; bar 1 has nothing to hear.
+        let points = vec![
+            point(0, 1_000_000, true),
+            point(2, 5_000_000, false),
+            point(3, 7_000_000, true),
+        ];
+        let filled = filled_in(points.clone(), &song);
+        assert_eq!(filled.len(), 4, "{filled:?}");
+        let added = filled
+            .iter()
+            .find(|point| point.measure == 1)
+            .expect("bar 1's marker");
+        assert!(added.auto);
+        // Halfway between bars 0 and 2 (all bars equally long).
+        assert!(
+            (added.media_micros - 3_000_000).abs() <= 1,
+            "{}",
+            added.media_micros
+        );
+        // The others stay as they were.
+        for point in &points {
+            assert!(filled.contains(point));
+        }
+        // Nothing to fill: unchanged.
+        assert_eq!(filled_in(filled.clone(), &song), filled);
+    }
+
     #[test]
     fn a_link_from_a_steady_sync_opens_with_every_point() {
         use super::super::media::{MediaState, VideoLink, shareable};
@@ -354,8 +435,9 @@ mod tests {
         };
         let media = shareable(Some(state.to_json()), &song).expect("shareable");
         // Three points travel (and the video), flagged where the others were left out.
+        // (The seventh point is on measure 5: the song's bar without a note has one too.)
         assert!(
-            media.contains(r#""packed_points":[[0,2500],[6,"#),
+            media.contains(r#""packed_points":[[0,2500],[5,"#),
             "{media}"
         );
         assert_eq!(media.matches('[').count(), 5, "{media}");
