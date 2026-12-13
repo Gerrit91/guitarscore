@@ -151,13 +151,7 @@ fn panel_tabs(ui: &mut egui::Ui, chosen: &mut PanelTab) {
                     egui::pos2(left, row.top()),
                     egui::vec2(width, row.height()),
                 );
-                // The tab not shown keeps a control's fill, so both read as buttons on
-                // the panel (a frameless one has the panel's colour).
-                let selected = *chosen == tab;
-                let mut button = egui::Button::selectable(selected, label);
-                if !selected {
-                    button = button.frame_when_inactive(true).fill(tokens.control);
-                }
+                let button = style::choice_button(*chosen == tab, label, tokens);
                 let response = ui.put(rect, button);
                 ui.ctx().accesskit_node_builder(response.id, |node| {
                     node.set_label(format!("{label} tab"));

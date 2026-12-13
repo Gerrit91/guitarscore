@@ -801,3 +801,53 @@ fn the_track_column_is_dragged_wider_at_its_edge() {
     park_pointer(&mut harness);
     harness.snapshot("grid_wide_track_column");
 }
+
+#[test]
+fn the_menus_open_their_pages_in_the_same_panel() {
+    let _gpu = common::lock_gpu();
+    let file =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../testdata/basic/multi_staff.gp");
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1400.0, 900.0))
+        .wgpu()
+        .build_eframe(|cc| GuitarScoreApp::new(&cc.egui_ctx, Some(file)));
+    let started = Instant::now();
+    while harness.state().is_busy() {
+        assert!(started.elapsed() < Duration::from_secs(30), "timed out");
+        harness.step();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    harness.run();
+    harness.get_by_label("File").click();
+    harness.run();
+    park_pointer(&mut harness);
+    harness.snapshot("menu_file");
+    harness.get_by_label("Export").click();
+    harness.run();
+    park_pointer(&mut harness);
+    harness.snapshot("menu_file_export");
+    assert!(
+        harness.query_by_label("Share Link…").is_some(),
+        "the Export page"
+    );
+    harness.get_by_label("Back from Export").click();
+    harness.run();
+    assert!(
+        harness.query_by_label("Save All Ctrl+Alt+S").is_some(),
+        "back on File"
+    );
+    harness.key_press(Key::Escape);
+    harness.run();
+    harness.get_by_label("View").click();
+    harness.run();
+    park_pointer(&mut harness);
+    harness.snapshot("menu_view");
+    harness.key_press(Key::Escape);
+    harness.run();
+    harness.get_by_label("File").click();
+    harness.run();
+    harness.get_by_label_contains("Settings…").click();
+    harness.run();
+    park_pointer(&mut harness);
+    harness.snapshot("settings_window");
+}
