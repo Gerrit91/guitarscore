@@ -22,6 +22,7 @@ mod mix;
 mod notes;
 mod page;
 mod song;
+mod sound_automation;
 mod tracks;
 mod views;
 
@@ -192,6 +193,19 @@ enum ChangeKind {
     TrackSoundState {
         at: TrackIndex,
         previous: Option<String>,
+    },
+    /// A track's sounds (their names, paths and programs) or the switches between them
+    /// changed; both are kept as they were before the edit.
+    SoundAutomation {
+        at: TrackIndex,
+        previous_entries: Vec<crate::sound::SoundEntry>,
+        previous_switches: Vec<(MeasureIndex, Vec<gscore_gp::SoundSwitch>)>,
+    },
+    /// One bar's sound switches changed; `previous` is the bar's switches before.
+    SoundSwitchChanged {
+        at: TrackIndex,
+        measure: MeasureIndex,
+        previous: Vec<gscore_gp::SoundSwitch>,
     },
     /// The song-wide sound state (GuitarScore's opaque payload: the mixer's buses, ...)
     /// changed.
@@ -477,6 +491,34 @@ impl Change {
             ChangeKind::TrackSoundState { previous, .. }
             | ChangeKind::SongSoundState { previous }
             | ChangeKind::SongMediaState { previous } => previous.as_ref().map_or(0, String::len),
+            ChangeKind::SoundAutomation {
+                previous_entries,
+                previous_switches,
+                ..
+            } => previous_entries
+                .iter()
+                .map(|entry| {
+                    entry
+                        .name
+                        .len()
+                        .saturating_add(entry.path.len())
+                        .saturating_add(entry.role.as_ref().map_or(0, String::len))
+                })
+                .sum::<usize>()
+                .saturating_add(
+                    previous_switches
+                        .iter()
+                        .map(|(_, switches)| {
+                            switches.len().saturating_mul(
+                                size_of::<gscore_gp::SoundSwitch>()
+                                    .saturating_add(size_of::<String>()),
+                            )
+                        })
+                        .sum(),
+                ),
+            ChangeKind::SoundSwitchChanged { previous, .. } => previous.len().saturating_mul(
+                size_of::<gscore_gp::SoundSwitch>().saturating_add(size_of::<String>()),
+            ),
             ChangeKind::TrackRemoved { track, lyrics, .. } => {
                 track_size(track).saturating_add(lyrics.as_ref().map_or(0, |lyrics| {
                     lyrics.lines.iter().map(|line| line.2.len()).sum()
@@ -851,6 +893,34 @@ impl Song {
                 track_mut(inner, *at)?.sound_state.clone_from(previous);
                 Ok(())
             }),
+            ChangeKind::SoundAutomation {
+                at,
+                previous_entries,
+                previous_switches,
+            } => self.edit_tracks(|inner| {
+                let track = track_mut(inner, *at)?;
+                track.sound_entries = previous_entries
+                    .iter()
+                    .map(sound_automation::to_gp_entry)
+                    .collect();
+                for (measure, switches) in previous_switches {
+                    if let Some(measure) = track.measures.get_mut(measure.get()) {
+                        measure.sound_switches.clone_from(switches);
+                    }
+                }
+                Ok(())
+            }),
+            ChangeKind::SoundSwitchChanged {
+                at,
+                measure,
+                previous,
+            } => {
+                let measure = MeasureIndex::new(measure.get());
+                self.edit_measure(*at, measure, |bar| {
+                    bar.sound_switches.clone_from(previous);
+                    Ok(())
+                })
+            }
             ChangeKind::SongSoundState { previous } => {
                 self.replace_sound_state(previous.clone());
                 Ok(())
@@ -1424,6 +1494,8 @@ mod page_tests;
 mod reach_tests;
 #[cfg(test)]
 mod song_tests;
+#[cfg(test)]
+mod sound_tests;
 #[cfg(test)]
 mod staff_tests;
 #[cfg(test)]

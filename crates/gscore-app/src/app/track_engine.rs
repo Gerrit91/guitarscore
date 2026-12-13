@@ -88,7 +88,8 @@ impl GuitarScoreApp {
     pub(super) fn track_player_in(&self, tab: &Tab, track: usize) -> Option<TrackPlayer> {
         let song = tab.document.song();
         let view = song.track(TrackIndex::new(track))?;
-        let sound = song.track_sound(TrackIndex::new(track))?;
+        let selected = tab.selected_sound(track);
+        let sound = song.track_sound_at(TrackIndex::new(track), selected)?;
         let own = tab.track_sound(track);
         let strings = view.instrument_kind() == InstrumentKind::Strings && !sound.percussion;
         // The kind of string its program stands for.
@@ -241,9 +242,16 @@ impl GuitarScoreApp {
         self.tabs.get(self.active).map(|tab| tab.track_sound(track))
     }
 
-    /// Replaces the track's state with `sound`, through the undoable command.
+    /// Replaces the selected sound of the track with `sound`, through the undoable
+    /// command.
     fn set_track_sound(&mut self, track: usize, sound: TrackSound, merge: bool) {
-        let state = sound.json();
+        let Some(tab) = self.tabs.get(self.active) else {
+            return;
+        };
+        let index = tab.selected_sound(track);
+        let mut all = tab.track_sounds(track);
+        all.set_sound(index, &sound);
+        let state = all.json();
         let merge = self.sound_merge(merge);
         self.apply_command(
             Command::SetTrackSound {
@@ -278,6 +286,27 @@ impl GuitarScoreApp {
         }
     }
 
+    /// Sets the General MIDI program of the selected sound of `track`.
+    pub(super) fn set_selected_sound_program(&mut self, track: usize, program: u8) {
+        let sound = self
+            .tabs
+            .get(self.active)
+            .map_or(0, |tab| tab.selected_sound(track));
+        let command = if sound == 0 {
+            Command::SetTrackProgram {
+                track: TrackIndex::new(track),
+                program,
+            }
+        } else {
+            Command::SetTrackSoundProgram {
+                track: TrackIndex::new(track),
+                sound: sound.saturating_add(1),
+                program,
+            }
+        };
+        self.apply_command(command, false);
+    }
+
     /// Sets the track's program to the acoustic guitar its modelled kind stands for, so a
     /// GP7 export has the same acoustic guitar as GuitarScore. An electric, bass or other
     /// kind has no single program and is left alone.
@@ -287,18 +316,20 @@ impl GuitarScoreApp {
             StringKind::Steel => 25,
             StringKind::Electric | StringKind::Bass => return,
         };
+        let selected = self
+            .tabs
+            .get(self.active)
+            .map_or(0, |tab| tab.selected_sound(track));
         let current = self
             .document()
-            .and_then(|document| document.song().track_sound(TrackIndex::new(track)))
+            .and_then(|document| {
+                document
+                    .song()
+                    .track_sound_at(TrackIndex::new(track), selected)
+            })
             .map(|sound| sound.program);
         if current != Some(program) {
-            self.apply_command(
-                Command::SetTrackProgram {
-                    track: TrackIndex::new(track),
-                    program,
-                },
-                false,
-            );
+            self.set_selected_sound_program(track, program);
         }
     }
 

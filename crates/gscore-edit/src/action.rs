@@ -274,6 +274,8 @@ pub enum ActionId {
     ToggleFullscreen,
     /// Show the mixer in the bottom panel instead of the measure grid, and back.
     ToggleMixer,
+    /// Open the Sound automation window: a track's sounds and the switches between them.
+    SoundAutomation,
     /// Guitar Pro's design mode: dashed guides and drag handles over the page's layout.
     ToggleDesignMode,
     /// Add a track below the cursor's (opens the new track dialog).
@@ -813,6 +815,11 @@ pub const ACTIONS: &[ActionInfo] = &[
     ),
     info(ActionId::ToggleMixer, "toggle_mixer", "Mixer"),
     info(
+        ActionId::SoundAutomation,
+        "sound_automation",
+        "Sound automation…",
+    ),
+    info(
         ActionId::ToggleDesignMode,
         "toggle_design_mode",
         "Design mode",
@@ -1056,6 +1063,6 @@ mod tests {
             );
         }
         assert_eq!(ActionId::from_id("no_such_action"), None);
-        assert_eq!(ACTIONS.len(), 159, "one entry per ActionId variant");
+        assert_eq!(ACTIONS.len(), 160, "one entry per ActionId variant");
     }
 }

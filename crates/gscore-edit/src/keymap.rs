@@ -163,8 +163,9 @@ Shift+S = toggle_legato_slide
 B = toggle_bend
 V = toggle_vibrato
 Shift+V = toggle_wide_vibrato
-A = toggle_accent
-Shift+A = toggle_heavy_accent
+A = sound_automation
+Shift+A = toggle_accent
+Alt+Shift+A = toggle_heavy_accent
 P = toggle_palm_mute
 I = toggle_let_ring
 N = toggle_natural_harmonic
@@ -885,6 +886,10 @@ mod tests {
         let a = chord("A");
         assert_eq!(
             keymap.action_in(&a, false),
+            Some(Action::Plain(ActionId::SoundAutomation))
+        );
+        assert_eq!(
+            keymap.action_in(&chord("Shift+A"), false),
             Some(Action::Plain(ActionId::ToggleAccent))
         );
         assert_eq!(
@@ -920,7 +925,7 @@ mod tests {
         );
         assert_eq!(
             keymap.conflict(ActionId::Undo, &a),
-            Some(ActionId::ToggleAccent)
+            Some(ActionId::SoundAutomation)
         );
     }
 

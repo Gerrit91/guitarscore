@@ -25,6 +25,8 @@ mod measure;
 #[cfg(test)]
 mod measure_tests;
 mod midi;
+#[cfg(test)]
+mod mix_sound_tests;
 mod mix_table;
 mod note;
 mod page;

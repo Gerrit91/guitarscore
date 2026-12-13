@@ -15,6 +15,8 @@ use crate::wire::{Reader, put_u16, put_u32, put_u64};
 const MAX_TRACKS: usize = 1024;
 const MAX_NOTES: usize = 4_000_000;
 const MAX_NAME_BYTES: usize = 4096;
+/// Most sound switches one track may carry on the wire.
+const MAX_SOUND_CHANGES: usize = 65_536;
 /// The smallest a note can be on the wire, to check a count against what is left.
 const MIN_NOTE_BYTES: usize = 39;
 
@@ -57,6 +59,22 @@ pub(crate) fn encode_performance(out: &mut Vec<u8>, performance: &Performance) {
             u8::try_from(track.strings.len()).unwrap_or(0),
         ]);
         out.extend(track.strings.iter().take(usize::from(u8::MAX)));
+        // The sounds it switches to.
+        put_u32(
+            out,
+            u32::try_from(track.sound_changes.len()).unwrap_or(u32::MAX),
+        );
+        for &(tick, sound) in &track.sound_changes {
+            put_u64(out, tick);
+            out.extend_from_slice(&[
+                sound.program,
+                sound.volume,
+                sound.pan,
+                sound.reverb,
+                sound.chorus,
+                u8::from(sound.percussion),
+            ]);
+        }
     }
     put_u64(
         out,
@@ -107,6 +125,23 @@ pub(crate) fn decode_performance(
         let engine = engine_from(reader.u8()?).ok_or_else(|| damaged("engine"))?;
         let string_count = usize::from(reader.u8()?);
         let strings = reader.take(string_count)?.to_vec();
+        let change_count = reader.u32()? as usize;
+        if change_count > MAX_SOUND_CHANGES || change_count > reader.remaining() / 14 {
+            return Err(damaged("sound changes"));
+        }
+        let mut sound_changes = Vec::with_capacity(change_count);
+        for _ in 0..change_count {
+            let tick = reader.u64()?;
+            let sound = TrackSound {
+                program: reader.u8()?,
+                volume: reader.u8()?,
+                pan: reader.u8()?,
+                reverb: reader.u8()?,
+                chorus: reader.u8()?,
+                percussion: reader.u8()? != 0,
+            };
+            sound_changes.push((tick, sound));
+        }
         tracks.push(PerformanceTrack {
             track,
             name,
@@ -114,6 +149,7 @@ pub(crate) fn decode_performance(
             kind,
             strings,
             engine,
+            sound_changes,
         });
     }
     let skipped_notes = usize::try_from(reader.u64()?).unwrap_or(usize::MAX);

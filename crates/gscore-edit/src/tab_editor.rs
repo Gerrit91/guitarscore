@@ -443,6 +443,7 @@ impl TabEditor {
             | ActionId::ScrollPageDown
             | ActionId::ToggleFullscreen
             | ActionId::ToggleMixer
+            | ActionId::SoundAutomation
             | ActionId::ToggleDesignMode
             | ActionId::AddTrack
             | ActionId::TogglePracticeView

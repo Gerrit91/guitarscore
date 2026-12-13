@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 
 use gscore_model::{
     BeatKind, BeatView, BendKind, Duration, Fret, ModelError, NoteKind, SlideKind, Song,
-    StringNumber, StrokeDirection, TrackIndex,
+    StringNumber, StrokeDirection, TrackIndex, TrackSound,
 };
 
 use crate::curve::Curve;
@@ -39,6 +39,61 @@ const TIE_TOLERANCE: u64 = 2;
 ///
 /// [`PlayedNote::string`]: crate::PlayedNote::string
 pub(crate) const STAFF_STRINGS: u8 = 12;
+
+/// The sound `track` plays when the played `measures` start, and the sounds it switches to
+/// with the tick each change happens at, with the master mix applied. Empty changes when it
+/// keeps one sound.
+fn track_sound_changes(
+    song: &Song,
+    track: TrackIndex,
+    measures: &[MeasureSpan],
+) -> (Option<TrackSound>, Vec<(u64, TrackSound)>) {
+    let master = song.master_mix();
+    let Some(first) = measures.first() else {
+        return (song.played_sound(track), Vec::new());
+    };
+    let initial = song
+        .track_sound_at(track, song.sound_at(track, first.measure, 0.0))
+        .map(|sound| master.apply(sound));
+    let mut changes: Vec<(u64, TrackSound)> = Vec::new();
+    for span in measures {
+        let length = span.end.saturating_sub(span.start);
+        for switch in song.sound_switches(track, span.measure) {
+            let Some(sound) = song.track_sound_at(track, switch.sound) else {
+                continue;
+            };
+            let position = if switch.position.is_finite() {
+                f64::from(switch.position.clamp(0.0, 1.0))
+            } else {
+                0.0
+            };
+            let millis = (position * 1000.0).round() as u64;
+            let offset = u64::try_from(
+                u128::from(length)
+                    .saturating_mul(u128::from(millis.min(1000)))
+                    .saturating_add(500)
+                    / 1000,
+            )
+            .unwrap_or(length);
+            let tick = span.start.saturating_add(offset.min(length));
+            if tick == first.start {
+                continue;
+            }
+            changes.push((tick, master.apply(sound)));
+        }
+    }
+    changes.sort_by_key(|&(tick, _)| tick);
+    // At one tick the last switch wins.
+    changes.dedup_by(|a, b| {
+        if a.0 == b.0 {
+            *a = *b;
+            true
+        } else {
+            false
+        }
+    });
+    (initial, changes)
+}
 
 /// What [`collect`] gathers.
 pub(crate) struct Collected {
@@ -78,6 +133,14 @@ pub(crate) fn collect(
         };
         let number = tracks.len();
         tracks.push(PerformanceTrack::of(song, track_index)?);
+        // The sound it starts with and the sounds it switches to, at their ticks.
+        if let Some(track) = tracks.get_mut(number) {
+            let (sound, changes) = track_sound_changes(song, track_index, measures);
+            if let Some(sound) = sound {
+                track.sound = sound;
+            }
+            track.sound_changes = changes;
+        }
 
         // Every staff plays (a piano's treble and bass), each on its own strings.
         for staff in track_view.all_staves() {

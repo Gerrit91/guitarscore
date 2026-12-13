@@ -9,6 +9,10 @@ use gscore_model::{
 };
 
 use crate::info::{
+    ADD_TRACK_SOUND, DELETE_TRACK_SOUND, REMOVE_SOUND_SWITCH, RENAME_TRACK_SOUND, SET_SOUND_SWITCH,
+    SET_TRACK_SOUND_PROGRAM,
+};
+use crate::info::{
     BATCH, CLEAR_NOTE, CLEAR_SECTION, CommandInfo, DELETE_BEAT, DELETE_MEASURE, DELETE_SCORE_VIEW,
     DELETE_TRACK, DUPLICATE_TRACK, INSERT_BEAT, INSERT_MEASURE, INSERT_TRACK, MOVE_MEASURES,
     MOVE_TRACK, REDO, RENAME_TRACK, SET_BEAT_EFFECT, SET_BEAT_REST, SET_BEAT_TEXT, SET_BEAT_TIE,
@@ -146,6 +150,64 @@ pub enum Command {
         track: TrackIndex,
         /// The app's state, or `None` to clear it.
         state: Option<String>,
+    },
+    /// Add a further sound to a track (the track's own sound is sound 1).
+    AddTrackSound {
+        /// The track.
+        track: TrackIndex,
+        /// The new sound's name.
+        name: String,
+        /// Its General MIDI program, when it names one.
+        program: Option<u8>,
+        /// Its RSE path (what GP7 writes), when known.
+        path: Option<String>,
+    },
+    /// Rename a sound of a track.
+    RenameTrackSound {
+        /// The track.
+        track: TrackIndex,
+        /// The sound, 1-based.
+        sound: usize,
+        /// The new name.
+        name: String,
+    },
+    /// Set a sound's General MIDI program.
+    SetTrackSoundProgram {
+        /// The track.
+        track: TrackIndex,
+        /// The sound, 1-based.
+        sound: usize,
+        /// The program, 0 to 127.
+        program: u8,
+    },
+    /// Delete a sound of a track (not its own sound 1); its switches go too.
+    DeleteTrackSound {
+        /// The track.
+        track: TrackIndex,
+        /// The sound, 1-based.
+        sound: usize,
+    },
+    /// Make a track play one of its sounds from a point in a bar.
+    SetSoundSwitch {
+        /// The track.
+        track: TrackIndex,
+        /// The bar.
+        measure: MeasureIndex,
+        /// The place in the bar, in thousandths (0 to 1000).
+        position: u16,
+        /// The sound, 1-based.
+        sound: usize,
+        /// The sound as GP7 writes it (its RSE path), when known.
+        value: Option<String>,
+    },
+    /// Remove the sound switch at a point in a bar.
+    RemoveSoundSwitch {
+        /// The track.
+        track: TrackIndex,
+        /// The bar.
+        measure: MeasureIndex,
+        /// The place in the bar, in thousandths (0 to 1000).
+        position: u16,
     },
     /// Set GuitarScore's own song-wide sound state: the app's opaque payload (the mixer's
     /// reverb and compressor buses, ...), or `None` for the program's own settings.
@@ -667,6 +729,65 @@ impl Command {
                     .as_deref()
                     .map_or_else(|| "none".to_owned(), crate::parse::encode_text)
             ),
+            Command::AddTrackSound {
+                track,
+                name,
+                program,
+                path,
+            } => format!(
+                "{id} track={} name={} program={} path={}",
+                one(track.get()),
+                crate::parse::encode_text(name),
+                program.map_or_else(|| "none".to_owned(), |program| program.to_string()),
+                path.as_deref()
+                    .map_or_else(|| "none".to_owned(), crate::parse::encode_text)
+            ),
+            Command::RenameTrackSound { track, sound, name } => format!(
+                "{id} track={} sound={} name={}",
+                one(track.get()),
+                *sound,
+                crate::parse::encode_text(name)
+            ),
+            Command::SetTrackSoundProgram {
+                track,
+                sound,
+                program,
+            } => format!(
+                "{id} track={} sound={} program={program}",
+                track.get().saturating_add(1),
+                *sound
+            ),
+            Command::DeleteTrackSound { track, sound } => {
+                format!(
+                    "{id} track={} sound={}",
+                    track.get().saturating_add(1),
+                    *sound
+                )
+            }
+            Command::SetSoundSwitch {
+                track,
+                measure,
+                position,
+                sound,
+                value,
+            } => format!(
+                "{id} track={} measure={} position={position} sound={} value={}",
+                one(track.get()),
+                one(measure.get()),
+                *sound,
+                value
+                    .as_deref()
+                    .map_or_else(|| "none".to_owned(), crate::parse::encode_text)
+            ),
+            Command::RemoveSoundSwitch {
+                track,
+                measure,
+                position,
+            } => format!(
+                "{id} track={} measure={} position={position}",
+                one(track.get()),
+                one(measure.get())
+            ),
             Command::SetSongMedia { state } => format!(
                 "{id} state={}",
                 state
@@ -1047,6 +1168,12 @@ impl Command {
             Command::SetTrackColor { .. } => &SET_TRACK_COLOR,
             Command::SetTrackSymbol { .. } => &SET_TRACK_SYMBOL,
             Command::SetTrackSound { .. } => &SET_TRACK_SOUND,
+            Command::AddTrackSound { .. } => &ADD_TRACK_SOUND,
+            Command::RenameTrackSound { .. } => &RENAME_TRACK_SOUND,
+            Command::SetTrackSoundProgram { .. } => &SET_TRACK_SOUND_PROGRAM,
+            Command::DeleteTrackSound { .. } => &DELETE_TRACK_SOUND,
+            Command::SetSoundSwitch { .. } => &SET_SOUND_SWITCH,
+            Command::RemoveSoundSwitch { .. } => &REMOVE_SOUND_SWITCH,
             Command::SetSongSound { .. } => &SET_SONG_SOUND,
             Command::SetSongMedia { .. } => &SET_SONG_MEDIA,
             Command::SetTrackVolume { .. } => &SET_TRACK_VOLUME,
@@ -1489,6 +1616,53 @@ impl Command {
             Command::SetTrackProgram { track, program } => {
                 *program <= 127 && track.get() < song.track_count()
             }
+            Command::AddTrackSound { track, name, .. } => {
+                track.get() < song.track_count()
+                    && !name.trim().is_empty()
+                    && name.chars().count() <= gscore_model::MAX_TRACK_NAME_CHARS
+            }
+            Command::RenameTrackSound { track, sound, name } => {
+                track.get() < song.track_count()
+                    && *sound >= 1
+                    && *sound <= song.sound_count(*track)
+                    && !name.trim().is_empty()
+                    && name.chars().count() <= gscore_model::MAX_TRACK_NAME_CHARS
+            }
+            Command::SetTrackSoundProgram {
+                track,
+                sound,
+                program,
+            } => {
+                *program <= 127
+                    && track.get() < song.track_count()
+                    && *sound >= 1
+                    && *sound <= song.sound_count(*track)
+            }
+            Command::DeleteTrackSound { track, sound } => {
+                track.get() < song.track_count() && *sound > 1 && *sound <= song.sound_count(*track)
+            }
+            Command::SetSoundSwitch {
+                track,
+                measure,
+                position,
+                sound,
+                ..
+            } => {
+                track.get() < song.track_count()
+                    && measure.get() < song.measure_count()
+                    && *position <= 1000
+                    && *sound >= 1
+                    && *sound <= song.sound_count(*track)
+            }
+            Command::RemoveSoundSwitch {
+                track,
+                measure,
+                position,
+            } => {
+                track.get() < song.track_count()
+                    && measure.get() < song.measure_count()
+                    && *position <= 1000
+            }
             Command::SetTrackCapo { track, capo } => {
                 *capo <= 127 && track.get() < song.track_count()
             }
@@ -1722,6 +1896,51 @@ impl Command {
             Command::SetTrackSound { track, state } => {
                 song.set_track_sound_state(*track, state.clone())
             }
+            Command::AddTrackSound {
+                track,
+                name,
+                program,
+                path,
+            } => song.add_track_sound(
+                *track,
+                gscore_model::SoundEntry {
+                    name: name.clone(),
+                    path: path.clone().unwrap_or_default(),
+                    role: None,
+                    program: *program,
+                },
+            ),
+            Command::RenameTrackSound { track, sound, name } => {
+                song.rename_track_sound(*track, sound.saturating_sub(1), name)
+            }
+            Command::SetTrackSoundProgram {
+                track,
+                sound,
+                program,
+            } => song.set_track_sound_program(*track, sound.saturating_sub(1), *program),
+            Command::DeleteTrackSound { track, sound } => {
+                song.delete_track_sound(*track, sound.saturating_sub(1))
+            }
+            Command::SetSoundSwitch {
+                track,
+                measure,
+                position,
+                sound,
+                value,
+            } => song.set_sound_switch(
+                *track,
+                *measure,
+                gscore_model::SoundSwitch::new(
+                    f32::from(*position) / 1000.0,
+                    sound.saturating_sub(1),
+                    value.clone(),
+                ),
+            ),
+            Command::RemoveSoundSwitch {
+                track,
+                measure,
+                position,
+            } => song.remove_sound_switch(*track, *measure, f32::from(*position) / 1000.0),
             Command::SetScoreView {
                 view,
                 name,

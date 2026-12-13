@@ -126,6 +126,7 @@ pub(super) fn phrase(kind: StringKind, track: usize) -> Sequence {
             kind: InstrumentKind::Strings,
             strings: strings.to_vec(),
             engine: TrackEngine::Modelled(kind),
+            sound_changes: Vec::new(),
         }],
         notes,
         tempo: TempoMap::new(BPM),

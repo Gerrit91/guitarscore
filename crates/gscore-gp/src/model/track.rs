@@ -150,6 +150,11 @@ pub struct Track {
     /// (its articulation table, which Guitar Pro 7 needs to show the track's notes at all).
     /// Written back while the track keeps its instrument type.
     pub gpif_instrument_set: Option<String>,
+    /// GuitarScore addition: the track's sounds as read from GP7's `<Sounds>` (name, RSE
+    /// path, role and MIDI program). Sound 0 is the track's own sound; the rest are the
+    /// sounds the song switches to. Empty for formats without it and for songs built by
+    /// GuitarScore, which then has the single implicit sound 0.
+    pub sound_entries: Vec<SoundEntry>,
     /// GuitarScore addition: the track's own sound settings as an opaque JSON payload
     /// (`gscore-app`'s `TrackSound`), which the Guitar Pro format has no field for. It is
     /// never written to a Guitar Pro file; the app saves it in the song's notes block.
@@ -162,6 +167,25 @@ pub struct Track {
     /// further staff has the same number of measures. Until 2026-11-13 they were not read,
     /// and saving dropped them.
     pub staves: Vec<Staff>,
+}
+
+/// GuitarScore addition: one of a track's sounds, as GP7 keeps it in `<Sounds>`: its name,
+/// its RSE path (`Stringed/Electric Guitars/Overdrive Guitar;Blues;Factory`), its role
+/// and its General MIDI program.
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq, Default)]
+pub struct SoundEntry {
+    /// The name shown for it (Guitar Pro's `<Name>`).
+    #[serde(default)]
+    pub name: String,
+    /// The RSE path Guitar Pro writes in a `Sound` automation.
+    #[serde(default)]
+    pub path: String,
+    /// Guitar Pro's `<Role>`, when the file has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<String>,
+    /// Its General MIDI program, when the file names one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub program: Option<i32>,
 }
 
 /// GuitarScore addition: one staff of a track as the passes over every staff need it.
@@ -339,6 +363,7 @@ impl Default for Track {
             gpif_bypassed_automations: None,
             gpif_lyrics: Vec::new(),
             gpif_instrument_set: None,
+            sound_entries: Vec::new(),
             sound_state: None,
             staves: Vec::new(),
         }

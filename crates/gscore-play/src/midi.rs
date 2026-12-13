@@ -47,6 +47,17 @@ pub(crate) fn derive(performance: &Performance) -> Midi {
                 event,
             });
         }
+        // A sound change: the new program, volume, pan and sends from its tick on. A note
+        // already sounding goes on in the old sound.
+        for &(tick, sound) in &track.sound_changes {
+            for event in sound_events(channel, sound) {
+                events.push(TimedEvent {
+                    tick,
+                    track: number,
+                    event,
+                });
+            }
+        }
         tracks.push(SequenceTrack {
             track: track.track,
             name: track.name.clone(),

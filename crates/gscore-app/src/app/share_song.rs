@@ -181,6 +181,31 @@ fn strip_local_sound(sound: &mut TrackSound) {
     if let Some(room) = &mut sound.drum_room {
         strip_local_block(room);
     }
+    for extra in &mut sound.sounds {
+        strip_local_sound_settings(extra);
+    }
+}
+
+/// [`strip_local_sound`] for one of a track's further sounds.
+fn strip_local_sound_settings(sound: &mut super::song_state::SoundSettings) {
+    use super::song_state::SoundEngine;
+    sound.instrument = None;
+    sound.midi_out = None;
+    if matches!(
+        sound.engine,
+        Some(SoundEngine::Plugin | SoundEngine::MidiOut)
+    ) {
+        sound.engine = Some(SoundEngine::SoundFont);
+    }
+    if let Some(tone) = &mut sound.tone {
+        strip_local_chain(&mut tone.chain);
+    }
+    for part in &mut sound.drum_parts {
+        strip_local_chain(&mut part.chain);
+    }
+    if let Some(room) = &mut sound.drum_room {
+        strip_local_block(room);
+    }
 }
 
 /// [`strip_local_sound`] for the mixer's buses.

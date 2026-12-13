@@ -177,6 +177,26 @@ impl GuitarScoreApp {
         // document is borrowed for the widgets.
         let plugin_offer = self.plugin_offer();
         let sound_panel = self.sound_panel(index);
+        let (sound_names, selected_sound) = self
+            .tabs
+            .get(self.active)
+            .map(|tab| {
+                let song = tab.document.song();
+                let names: Vec<String> = song
+                    .sound_entries(TrackIndex::new(index))
+                    .into_iter()
+                    .enumerate()
+                    .map(|(number, entry)| {
+                        if entry.name.trim().is_empty() {
+                            format!("Sound {}", number.saturating_add(1))
+                        } else {
+                            entry.name
+                        }
+                    })
+                    .collect();
+                (names, tab.selected_sound(index))
+            })
+            .unwrap_or_default();
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
         };
@@ -227,6 +247,7 @@ impl GuitarScoreApp {
                         tone_presets_section(
                             ui,
                             index,
+                            selected_sound,
                             sound_panel.as_ref(),
                             &mut commands,
                             &mut tone_picker,
@@ -235,6 +256,7 @@ impl GuitarScoreApp {
                     });
                 }
                 style::section(ui, "track_sound", "Sound", |ui| {
+                    sounds_row(ui, &sound_names, selected_sound, &mut sound_actions);
                     sound(
                         ui,
                         sound_panel.as_ref(),
@@ -326,6 +348,15 @@ impl GuitarScoreApp {
         }
         if let Some(tab) = self.tabs.get_mut(self.active) {
             tab.track_panel.tone_picker = tone_picker;
+            if let Some(sound) = sound_actions.choose_sound {
+                tab.set_selected_sound(index, sound);
+            }
+        }
+        if sound_actions.add_sound {
+            self.add_track_sound(index);
+        }
+        if sound_actions.open_automation {
+            self.open_sound_automation(index);
         }
         if open_sound {
             self.open_sound_chain(index);
@@ -659,6 +690,51 @@ struct SoundActions {
     load: Option<usize>,
     /// A saved tone deleted from the tone table (its kind and name).
     delete_preset: Option<(String, String)>,
+    /// A sound of the list chosen: the Sound section edits it from now on.
+    choose_sound: Option<usize>,
+    /// "+" was clicked: add a sound, a copy of the current one.
+    add_sound: bool,
+    /// "A" was clicked: open the Sound automation window.
+    open_automation: bool,
+}
+
+/// The sound list above the sound controls: the selected sound, the "+" that adds one and
+/// the "A" that opens the Sound automation window.
+fn sounds_row(ui: &mut egui::Ui, names: &[String], selected: usize, actions: &mut SoundActions) {
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("Sound").color(style::tokens(ui).text_weak));
+        let chosen = names
+            .get(selected)
+            .cloned()
+            .unwrap_or_else(|| "Sound 1".to_owned());
+        let combo = egui::ComboBox::from_id_salt("track_panel_sound")
+            .selected_text(chosen)
+            .show_ui(ui, |ui| {
+                for (index, name) in names.iter().enumerate() {
+                    if ui.selectable_label(selected == index, name).clicked() {
+                        actions.choose_sound = Some(index);
+                    }
+                }
+            });
+        ui.ctx().accesskit_node_builder(combo.response.id, |node| {
+            node.set_label("Sound to edit");
+            node.set_role(egui::Role::ComboBox);
+        });
+        if ui
+            .small_button("+")
+            .on_hover_text("Add a sound, a copy of this one")
+            .clicked()
+        {
+            actions.add_sound = true;
+        }
+        if ui
+            .small_button("A")
+            .on_hover_text("Sound automation: where the song switches sounds")
+            .clicked()
+        {
+            actions.open_automation = true;
+        }
+    });
 }
 
 /// The sound: what plays the track (one setting, shared with the Sound chain window) and,
@@ -926,6 +1002,7 @@ fn chain_row(ui: &mut egui::Ui, place: usize, block: &BlockSetting, actions: &mu
 fn tone_presets_section(
     ui: &mut egui::Ui,
     index: usize,
+    sound: usize,
     panel: Option<&super::track_engine::SoundPanel>,
     commands: &mut Vec<(Command, bool)>,
     picker: &mut super::tone_picker::TonePickerState,
@@ -962,13 +1039,19 @@ fn tone_presets_section(
             if let Some(choice) = picked.choice
                 && let Some(program) = super::tone_picker::choice_program(&choice)
             {
-                commands.push((
+                let command = if sound == 0 {
                     Command::SetTrackProgram {
                         track: TrackIndex::new(index),
                         program,
-                    },
-                    false,
-                ));
+                    }
+                } else {
+                    Command::SetTrackSoundProgram {
+                        track: TrackIndex::new(index),
+                        sound: sound.saturating_add(1),
+                        program,
+                    }
+                };
+                commands.push((command, false));
             }
         }
     }

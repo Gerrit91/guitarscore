@@ -74,6 +74,10 @@ pub struct PerformanceTrack {
     pub strings: Vec<u8>,
     /// The engine that plays it.
     pub engine: TrackEngine,
+    /// The further sounds the song switches to, in tick order: from each tick on, the track
+    /// plays this sound (its program, volume, pan and sends). Empty when it keeps one
+    /// sound. A note already sounding goes on in the sound it started in.
+    pub sound_changes: Vec<(u64, TrackSound)>,
 }
 
 /// How a note is set going.
@@ -270,6 +274,7 @@ impl PerformanceTrack {
             kind: view.instrument_kind(),
             strings,
             engine: TrackEngine::SoundFont,
+            sound_changes: Vec::new(),
         })
     }
 }

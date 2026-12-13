@@ -463,4 +463,12 @@ pub(crate) const KNOWN_KEYS: &[&str] = &[
     "XProperty.id",
     "XProperty.kind",
     "XProperty.value",
+    "Measure.sound_switches#",
+    "SoundEntry.name",
+    "SoundEntry.path",
+    "SoundEntry.program",
+    "SoundEntry.program?",
+    "SoundEntry.role",
+    "SoundEntry.role?",
+    "Track.sound_entries#",
 ];

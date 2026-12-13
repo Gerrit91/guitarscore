@@ -5,6 +5,7 @@ use crate::effects::HarmonicKind;
 use crate::error::ModelError;
 use crate::position::{Fret, MeasureIndex, Pitch, StringNumber, TrackIndex};
 use crate::song::Song;
+use crate::sound::{SoundEntry, SoundSwitch};
 use crate::views::{BeatView, NoteView, TrackView};
 
 /// Largest MIDI data value.
@@ -155,6 +156,108 @@ impl Song {
     pub fn played_sound(&self, track: TrackIndex) -> Option<TrackSound> {
         let master = self.master_mix();
         self.track_sound(track).map(|sound| master.apply(sound))
+    }
+
+    /// The track's sounds (sound 0 is its own). A track without stored sounds has one,
+    /// named after the track and playing its program.
+    pub fn sound_entries(&self, track: TrackIndex) -> Vec<SoundEntry> {
+        let Some(inner) = self.inner().tracks.get(track.get()) else {
+            return Vec::new();
+        };
+        if inner.sound_entries.is_empty() {
+            let program = self.track_sound(track).map_or(25, |sound| sound.program);
+            return vec![SoundEntry::of_track(&inner.name, program)];
+        }
+        let own = self.track_sound(track).map_or(25, |sound| sound.program);
+        inner
+            .sound_entries
+            .iter()
+            .enumerate()
+            .map(|(index, entry)| SoundEntry {
+                name: if entry.name.is_empty() && index == 0 {
+                    inner.name.clone()
+                } else {
+                    entry.name.trim().to_owned()
+                },
+                path: entry.path.trim().to_owned(),
+                role: entry
+                    .role
+                    .as_ref()
+                    .map(|role| role.trim().to_owned())
+                    .filter(|role| !role.is_empty()),
+                program: SoundEntry::midi_program(entry.program).or((index == 0).then_some(own)),
+            })
+            .collect()
+    }
+
+    /// How many sounds the track has (at least one).
+    pub fn sound_count(&self, track: TrackIndex) -> usize {
+        self.inner()
+            .tracks
+            .get(track.get())
+            .map_or(0, |track| track.sound_entries.len().max(1))
+    }
+
+    /// How `track` sounds when it plays its sound `sound` (0 is its own). `None` when
+    /// either does not exist.
+    pub fn track_sound_at(&self, track: TrackIndex, sound: usize) -> Option<TrackSound> {
+        let base = self.track_sound(track)?;
+        if sound == 0 {
+            return Some(base);
+        }
+        let entry = self.sound_entries(track).get(sound)?.clone();
+        Some(TrackSound {
+            program: entry.program.unwrap_or(base.program),
+            ..base
+        })
+    }
+
+    /// The sound `track` plays at `position` (a fraction of `measure`), following the
+    /// switches in that bar: the last switch at or before it, else sound 0.
+    pub fn sound_at(&self, track: TrackIndex, measure: MeasureIndex, position: f32) -> usize {
+        let Some(measure) = self
+            .inner()
+            .tracks
+            .get(track.get())
+            .and_then(|track| track.measures.get(measure.get()))
+        else {
+            return 0;
+        };
+        let position = if position.is_finite() {
+            position.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        measure
+            .sound_switches
+            .iter()
+            .filter(|switch| switch.position <= position)
+            .max_by(|a, b| {
+                a.position
+                    .partial_cmp(&b.position)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
+            .map_or(0, |switch| switch.sound)
+    }
+
+    /// The switches in `measure` of `track`, in bar order.
+    pub fn sound_switches(&self, track: TrackIndex, measure: MeasureIndex) -> Vec<SoundSwitch> {
+        self.inner()
+            .tracks
+            .get(track.get())
+            .and_then(|track| track.measures.get(measure.get()))
+            .map(|measure| {
+                measure
+                    .sound_switches
+                    .iter()
+                    .map(|switch| SoundSwitch {
+                        position: switch.position,
+                        sound: switch.sound,
+                        value: switch.value.clone(),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
     }
 
     /// The repeat signs at `measure` (the same for every track), or `None` if there is no

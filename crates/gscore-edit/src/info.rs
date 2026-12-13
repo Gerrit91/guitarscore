@@ -537,6 +537,75 @@ pub(crate) const SET_TRACK_SOUND: CommandInfo = CommandInfo {
     params: &[TRACK, SOUND_STATE],
 };
 
+const SOUND: ParamInfo = ParamInfo {
+    name: "sound",
+    required: true,
+    default: None,
+    help: "Sound, 1-based (1 is the track's own sound)",
+};
+
+const POSITION: ParamInfo = ParamInfo {
+    name: "position",
+    required: true,
+    default: None,
+    help: "Place in the bar, in thousandths (0 is its start, 1000 its end)",
+};
+
+const PATH: ParamInfo = ParamInfo {
+    name: "path",
+    required: false,
+    default: Some("none"),
+    help: "The sound's RSE path, or none",
+};
+
+pub(crate) const ADD_TRACK_SOUND: CommandInfo = CommandInfo {
+    id: "add_track_sound",
+    aliases: &[],
+    label: "Add a track sound",
+    help: "Adds a further sound to a track. The track's own sound is sound 1.",
+    params: &[TRACK, NAME, PROGRAM, PATH],
+};
+
+pub(crate) const RENAME_TRACK_SOUND: CommandInfo = CommandInfo {
+    id: "rename_track_sound",
+    aliases: &[],
+    label: "Rename a track sound",
+    help: "Renames one of a track's sounds.",
+    params: &[TRACK, SOUND, NAME],
+};
+
+pub(crate) const SET_TRACK_SOUND_PROGRAM: CommandInfo = CommandInfo {
+    id: "set_track_sound_program",
+    aliases: &[],
+    label: "Set a sound's program",
+    help: "Sets the General MIDI program one of a track's sounds plays.",
+    params: &[TRACK, SOUND, PROGRAM],
+};
+
+pub(crate) const DELETE_TRACK_SOUND: CommandInfo = CommandInfo {
+    id: "delete_track_sound",
+    aliases: &[],
+    label: "Delete a track sound",
+    help: "Deletes one of a track's sounds (not its own sound 1) and its switches.",
+    params: &[TRACK, SOUND],
+};
+
+pub(crate) const SET_SOUND_SWITCH: CommandInfo = CommandInfo {
+    id: "set_sound_switch",
+    aliases: &[],
+    label: "Switch a track's sound",
+    help: "Makes a track play one of its sounds from a point in a bar.",
+    params: &[TRACK, MEASURE, POSITION, SOUND, PATH],
+};
+
+pub(crate) const REMOVE_SOUND_SWITCH: CommandInfo = CommandInfo {
+    id: "remove_sound_switch",
+    aliases: &[],
+    label: "Remove a sound switch",
+    help: "Removes the sound switch at a point in a bar.",
+    params: &[TRACK, MEASURE, POSITION],
+};
+
 const SONG_SOUND_STATE: ParamInfo = ParamInfo {
     name: "state",
     required: true,
@@ -1361,6 +1430,12 @@ pub const COMMANDS: &[CommandInfo] = &[
     SET_TRACK_COLOR,
     SET_TRACK_SYMBOL,
     SET_TRACK_SOUND,
+    ADD_TRACK_SOUND,
+    RENAME_TRACK_SOUND,
+    SET_TRACK_SOUND_PROGRAM,
+    DELETE_TRACK_SOUND,
+    SET_SOUND_SWITCH,
+    REMOVE_SOUND_SWITCH,
     SET_SONG_SOUND,
     SET_SONG_MEDIA,
     SET_TRACK_VOLUME,

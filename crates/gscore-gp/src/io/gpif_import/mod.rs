@@ -23,7 +23,7 @@ use crate::model::{
     midi::MidiChannel,
     note::Note as SongNote,
     song::*,
-    track::Track as SongTrack,
+    track::{SoundEntry, Track as SongTrack},
 };
 
 /// A section's text: Guitar Pro puts it in a CDATA block on its own lines, whose newlines
@@ -708,6 +708,25 @@ impl SongGpifOps for Song {
                     .and_then(|midi| midi.program);
             }
 
+            // GuitarScore addition: the track's sounds, as GP7 keeps them. The first is
+            // the track's own sound; the others are the ones the song switches to.
+            if let Some(sounds) = &g_track.sounds {
+                track.sound_entries = sounds
+                    .sounds
+                    .iter()
+                    .map(|sound| SoundEntry {
+                        name: sound.name.clone().unwrap_or_default().trim().to_owned(),
+                        path: sound.path.clone().unwrap_or_default().trim().to_owned(),
+                        role: sound
+                            .role
+                            .clone()
+                            .map(|role| role.trim().to_owned())
+                            .filter(|role| !role.is_empty()),
+                        program: sound.midi.as_ref().and_then(|midi| midi.program),
+                    })
+                    .collect();
+            }
+
             // GuitarScore: instrument type and name (GP7). Drum kits are percussion even
             // when their MIDI channel is not 10 (GP7 stores channels elsewhere).
             if let Some(set) = &g_track.instrument_set {
@@ -771,10 +790,26 @@ impl SongGpifOps for Song {
                 g_track.page_breaks.as_deref(),
             );
             // GuitarScore addition: a track's sound changes during the song are kept on
-            // their bar.
+            // their bar. Those that name one of the track's sounds also become switches,
+            // the edited form the app shows and the score labels.
             for (bar, changes) in track_sound_changes(g_track) {
+                let switches: Vec<_> = changes
+                    .iter()
+                    .filter_map(|change| {
+                        let sound = track.sound_entries.iter().position(|entry| {
+                            (!entry.path.is_empty() && entry.path == change.value)
+                                || (!entry.name.is_empty() && entry.name == change.value)
+                        })?;
+                        Some(crate::model::SoundSwitch {
+                            position: change.position,
+                            sound,
+                            value: Some(change.value.clone()),
+                        })
+                    })
+                    .collect();
                 if let Some(measure) = track.measures.get_mut(bar) {
                     measure.sound_changes = changes;
+                    measure.sound_switches = switches;
                 }
             }
             self.tracks.push(track);

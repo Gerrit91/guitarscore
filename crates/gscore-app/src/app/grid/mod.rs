@@ -86,6 +86,8 @@ pub(super) enum GridAction {
     NewTrack { at: usize },
     /// Switch between the measure grid and the mixer.
     ToggleMixer,
+    /// Open the Sound automation window for the shown track.
+    SoundAutomation,
     /// Show or hide the sync strip above the grid (only while a recording is linked).
     ToggleSyncStrip,
     /// Show or hide the video pane (or window, when the grid is hidden).
@@ -535,6 +537,10 @@ impl GuitarScoreApp {
             }
             GridAction::NewTrack { at } => self.begin_new_track(at),
             GridAction::ToggleMixer => self.toggle_mixer(),
+            GridAction::SoundAutomation => {
+                let shown = self.shown_track();
+                self.open_sound_automation(shown);
+            }
             GridAction::ToggleSyncStrip => {
                 self.view.show_sync_strip = !self.view.show_sync_strip;
                 // The strip's state is remembered across restarts, like the mixer's.

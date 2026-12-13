@@ -42,6 +42,11 @@ struct BarXml {
     properties: Vec<XProperty>,
 }
 
+/// The General MIDI name of `program` (0-based), as a sound is named after its program.
+pub(crate) fn program_name(program: i32) -> &'static str {
+    gm_sounds::gm_sound(program, false).name
+}
+
 pub(crate) trait SongGpifExportOps {
     /// Serialize this `Song` to a GPIF XML string (GP6 flavour).
     fn write_gpif_xml(&self) -> GpResult<String>;
@@ -541,11 +546,17 @@ impl WriteGpifInGpifStringOrder for Song {
                 .as_deref()
                 .is_some_and(|sounds| bare_sound(sounds, sound));
             let generated = track.gpif_sounds.is_none() || bare;
-            if let Some(sounds) = track.gpif_sounds.as_deref().filter(|_| !bare) {
-                xml.push_str(sounds);
+            let sounds_xml = if let Some(sounds) = track.gpif_sounds.as_deref().filter(|_| !bare) {
+                sounds_with_extra_sounds(
+                    sounds,
+                    &track.sound_entries,
+                    program,
+                    track.percussion_track,
+                )
             } else {
-                xml.push_str(&generated_sound_xml(sound, program, track.percussion_track));
-            }
+                generated_sounds_xml(sound, program, track.percussion_track, &track.sound_entries)
+            };
+            xml.push_str(&sounds_xml);
             xml.push_str(&format!(
                 "<MidiConnection><Port>{}</Port><PrimaryChannel>{}</PrimaryChannel><SecondaryChannel>{}</SecondaryChannel><ForeOneChannelPerString>false</ForeOneChannelPerString></MidiConnection>",
                 track.port, primary, secondary
@@ -609,6 +620,38 @@ impl WriteGpifInGpifStringOrder for Song {
                          <Position>{}</Position><Visible>true</Visible><Value>{}</Value></Automation>",
                         change.position,
                         cdata(&change.value)
+                    ));
+                }
+                // GuitarScore addition: switches the app added, unless the raw change at
+                // the same spot already writes the same sound.
+                for switch in &measure.sound_switches {
+                    let value = switch.value.clone().or_else(|| {
+                        let entry = track.sound_entries.get(switch.sound)?;
+                        if entry.path.is_empty() {
+                            Some(format!(
+                                "Midi/{}",
+                                entry.program.or(Some(program)).unwrap_or(0)
+                            ))
+                        } else if entry.name.is_empty() {
+                            Some(entry.path.clone())
+                        } else {
+                            Some(format!("{};{};User", entry.path, entry.name))
+                        }
+                    });
+                    let Some(value) = value else {
+                        continue;
+                    };
+                    let already = measure.sound_changes.iter().any(|change| {
+                        (change.position - switch.position).abs() < 1e-4 && change.value == value
+                    });
+                    if already {
+                        continue;
+                    }
+                    sound_automations.push_str(&format!(
+                        "<Automation><Type>Sound</Type><Linear>false</Linear><Bar>{bar}</Bar>\
+                         <Position>{}</Position><Visible>true</Visible><Value>{}</Value></Automation>",
+                        switch.position,
+                        cdata(&value)
                     ));
                 }
             }
@@ -1231,6 +1274,163 @@ fn generated_sound_xml(sound: &gm_sounds::GmSound, program: i32, percussion: boo
         sound.path,
         sound.patch,
         gm_sounds_rse::rse(program, percussion)
+    )
+}
+
+/// GuitarScore addition: the generated `<Sounds>` plus a `<Sound>` for each further sound
+/// of the track (sound 0 is the generated one).
+fn generated_sounds_xml(
+    sound: &gm_sounds::GmSound,
+    program: i32,
+    percussion: bool,
+    entries: &[SoundEntry],
+) -> String {
+    let base = match entries.first() {
+        Some(entry) if !entries.is_empty() => {
+            format!(
+                "<Sounds>{}</Sounds>",
+                extra_sound_xml(entry, program, percussion)
+            )
+        }
+        _ => generated_sound_xml(sound, program, percussion),
+    };
+    if entries.len() <= 1 {
+        return base;
+    }
+    let extra: String = entries
+        .iter()
+        .skip(1)
+        .map(|entry| extra_sound_xml(entry, program, percussion))
+        .collect();
+    insert_before_closing(&base, &extra)
+}
+
+/// GuitarScore addition: a kept `<Sounds>` element with a `<Sound>` added for each further
+/// sound of the track. The file's own sounds are written back as they were.
+fn sounds_with_extra_sounds(
+    raw: &str,
+    entries: &[SoundEntry],
+    program: i32,
+    percussion: bool,
+) -> String {
+    // The app may have renamed the track's own sound or changed its program: replace the
+    // file's first `<Sound>` when it no longer says what the model says.
+    let mut base = raw.to_owned();
+    if let Some(entry) = entries.first()
+        && !first_sound_matches(&base, entry)
+    {
+        base = replace_first_sound(&base, &extra_sound_xml(entry, program, percussion));
+    }
+    let written = base.matches("<Sound>").count();
+    if entries.len() <= written {
+        return base;
+    }
+    let extra: String = entries
+        .iter()
+        .skip(written)
+        .map(|entry| extra_sound_xml(entry, program, percussion))
+        .collect();
+    insert_before_closing(&base, &extra)
+}
+
+/// Whether the first `<Sound>` of `raw` says `entry`'s name, path and program.
+fn first_sound_matches(raw: &str, entry: &SoundEntry) -> bool {
+    let Some(start) = raw.find("<Sound>") else {
+        return false;
+    };
+    let rest = raw.get(start..).unwrap_or_default();
+    let Some(end) = rest.find("</Sound>") else {
+        return false;
+    };
+    let sound = rest.get(..end).unwrap_or_default();
+    let value = |tag: &str| -> Option<String> {
+        let open = format!("<{tag}>");
+        let close = format!("</{tag}>");
+        let after = sound.split(&open).nth(1)?;
+        let text = after.split(&close).next()?;
+        Some(
+            text.replace("<![CDATA[", "")
+                .replace("]]>", "")
+                .trim()
+                .to_owned(),
+        )
+    };
+    if !entry.name.is_empty() && value("Name").as_deref() != Some(entry.name.as_str()) {
+        return false;
+    }
+    if !entry.path.is_empty() && value("Path").as_deref() != Some(entry.path.as_str()) {
+        return false;
+    }
+    if let Some(program) = entry.program {
+        let written = value("Program").and_then(|text| text.parse::<i64>().ok());
+        if written != Some(i64::from(program)) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Replaces the first `<Sound>...</Sound>` of `raw` with `sound`.
+fn replace_first_sound(raw: &str, sound: &str) -> String {
+    let Some(start) = raw.find("<Sound>") else {
+        return raw.to_owned();
+    };
+    let Some(end) = raw.get(start..).and_then(|rest| rest.find("</Sound>")) else {
+        return raw.to_owned();
+    };
+    let end = start.saturating_add(end).saturating_add("</Sound>".len());
+    let mut out = String::with_capacity(raw.len().saturating_add(sound.len()));
+    out.push_str(raw.get(..start).unwrap_or_default());
+    out.push_str(sound);
+    out.push_str(raw.get(end..).unwrap_or_default());
+    out
+}
+
+/// Inserts `extra` just before the last `</Sounds>` of `xml` (or returns it unchanged when
+/// there is none).
+fn insert_before_closing(xml: &str, extra: &str) -> String {
+    match xml.rfind("</Sounds>") {
+        Some(at) => {
+            let mut out = String::with_capacity(xml.len().saturating_add(extra.len()));
+            out.push_str(&xml[..at]);
+            out.push_str(extra);
+            out.push_str(&xml[at..]);
+            out
+        }
+        None => xml.to_owned(),
+    }
+}
+
+/// GuitarScore addition: one further sound as GP7's `<Sound>` element. Its name, path and
+/// program are the entry's own; its RSE chain is the one Guitar Pro gives the program.
+fn extra_sound_xml(entry: &SoundEntry, program: i32, percussion: bool) -> String {
+    let midi_program = if percussion {
+        0
+    } else {
+        entry.program.unwrap_or(program)
+    };
+    let fallback = gm_sounds::gm_sound(midi_program, percussion);
+    let name = if entry.name.is_empty() {
+        fallback.name
+    } else {
+        entry.name.as_str()
+    };
+    let path = if entry.path.is_empty() {
+        fallback.path
+    } else {
+        entry.path.as_str()
+    };
+    let role = entry.role.as_deref().unwrap_or("User");
+    format!(
+        "<Sound><Name>{}</Name><Label>{}</Label><Path>{}</Path><Role>{}</Role>\
+         <MIDI><LSB>0</LSB><MSB>0</MSB><Program>{midi_program}</Program></MIDI>\
+         <RSE><SoundbankPatch>{}</SoundbankPatch>{}</RSE></Sound>",
+        cdata(name),
+        cdata(name),
+        path,
+        role,
+        fallback.patch,
+        gm_sounds_rse::rse(midi_program, percussion)
     )
 }
 

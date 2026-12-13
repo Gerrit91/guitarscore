@@ -363,6 +363,12 @@ impl GuitarScoreApp {
                     ctx.request_repaint();
                     return;
                 }
+                ActionId::SoundAutomation => {
+                    let track = self.tabs.get(self.active).map_or(0, |tab| tab.track);
+                    self.open_sound_automation(track);
+                    ctx.request_repaint();
+                    return;
+                }
                 ActionId::TogglePracticeView => {
                     self.toggle_practice_view();
                     ctx.request_repaint();

@@ -292,6 +292,46 @@ fn track_sound_changes_round_trip_through_gpif() {
     );
 }
 
+/// A track's sounds and the switches between them survive a GP7 round trip.
+#[test]
+fn track_sounds_and_switches_round_trip_through_gpif() {
+    use crate::model::{SoundEntry, SoundSwitch};
+    let mut song = Song::default();
+    song.read_gp(include_bytes!(
+        "../../../../../testdata/basic/note_lengths.gp"
+    ))
+    .expect("read");
+    let clean = "Stringed/Electric Guitars/Clean Guitar;Clean;Factory";
+    song.tracks[0].sound_entries = vec![
+        SoundEntry {
+            name: "Clean".to_owned(),
+            path: clean.to_owned(),
+            role: Some("Factory".to_owned()),
+            program: Some(27),
+        },
+        SoundEntry {
+            name: "Distorted".to_owned(),
+            path: "Stringed/Electric Guitars/Overdrive Guitar;Blues;Factory".to_owned(),
+            role: Some("Factory".to_owned()),
+            program: Some(30),
+        },
+    ];
+    song.tracks[0].measures[1].sound_switches = vec![SoundSwitch {
+        position: 0.5,
+        sound: 1,
+        value: Some("Stringed/Electric Guitars/Overdrive Guitar;Blues;Factory".to_owned()),
+    }];
+
+    let bytes = song.write_gp().expect("written");
+    let mut reread = Song::default();
+    reread.read_gp(&bytes).expect("read back");
+    assert_eq!(reread.tracks[0].sound_entries, song.tracks[0].sound_entries);
+    assert_eq!(
+        reread.tracks[0].measures[1].sound_switches,
+        song.tracks[0].measures[1].sound_switches
+    );
+}
+
 /// The page header and footer templates, the words-and-music credit, Guitar Pro 8's audio
 /// track list and its score views survive a GP7 round trip.
 #[test]

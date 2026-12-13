@@ -38,6 +38,11 @@ pub struct Measure {
     /// song. They sit on the bar, so inserting, moving or deleting bars carries them
     /// along instead of leaving them pointing at the wrong bar.
     pub sound_changes: Vec<SoundChange>,
+    /// GuitarScore addition: the track's sounds this bar switches between (the edited form
+    /// of `sound_changes`): each names one of the track's sounds by its place in
+    /// [`crate::Track::sound_entries`]. Stored on the bar so inserting, moving or deleting
+    /// bars carries a switch along.
+    pub sound_switches: Vec<SoundSwitch>,
 }
 
 /// GuitarScore addition: a track's sound change at some point in a bar (Guitar Pro's
@@ -49,6 +54,21 @@ pub struct SoundChange {
     pub position: f32,
     /// The sound, exactly as the file wrote it.
     pub value: String,
+}
+
+/// GuitarScore addition: the track plays one of its sounds from this point in the bar.
+/// Unlike [`SoundChange`] (the file's raw RSE path) this names a sound by its place in
+/// [`crate::Track::sound_entries`], so renaming a sound keeps its switches.
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq)]
+pub struct SoundSwitch {
+    /// Where in the bar it happens: Guitar Pro's fraction of the bar (`0.0` to `1.0`).
+    pub position: f32,
+    /// The sound's index in the track's sounds (0 is the track's own sound).
+    pub sound: usize,
+    /// The sound as written to a GP7 file (its RSE path), so a save can keep the switch
+    /// even when the app did not copy it from an existing `Sound` automation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<String>,
 }
 
 impl Default for Measure {
@@ -69,6 +89,7 @@ impl Default for Measure {
             simile_mark: None,
             x_properties: Vec::new(),
             sound_changes: Vec::new(),
+            sound_switches: Vec::new(),
         }
     }
 }

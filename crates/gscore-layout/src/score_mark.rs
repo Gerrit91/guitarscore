@@ -38,6 +38,15 @@ pub enum ScoreMarkKind {
         /// The track.
         track: TrackIndex,
     },
+    /// A sound switch written above a bar: the track, the bar and the place in it.
+    SoundSwitch {
+        /// The track.
+        track: TrackIndex,
+        /// The bar.
+        measure: MeasureIndex,
+        /// The place in the bar, in thousandths.
+        position: u16,
+    },
 }
 
 /// A mark of the page and where it lies.
