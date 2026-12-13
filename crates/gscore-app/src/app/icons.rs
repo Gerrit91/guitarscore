@@ -259,21 +259,21 @@ fn sized_button_tinted(
     response.on_hover_text(tip)
 }
 
-/// A very small text button (a glyph such as "−" or "+"), for the toolbar's split pair.
+/// A very small button with a drawn "+" (`plus`) or "−", for the split step pair.
 pub(crate) fn tiny_button(
     ui: &mut egui::Ui,
-    glyph: &str,
+    size: Vec2,
+    plus: bool,
     label: &str,
     tip: &str,
     enabled: bool,
 ) -> Response {
-    const SIZE: Vec2 = vec2(18.0, 9.0);
     let sense = if enabled {
         Sense::click()
     } else {
         Sense::hover()
     };
-    let (rect, response) = ui.allocate_exact_size(SIZE, sense);
+    let (rect, response) = ui.allocate_exact_size(size, sense);
     ui.ctx().accesskit_node_builder(response.id, |node| {
         node.set_label(label);
         node.set_role(egui::Role::Button);
@@ -287,13 +287,31 @@ pub(crate) fn tiny_button(
     } else {
         ui.visuals().weak_text_color()
     };
-    ui.painter().text(
-        rect.center(),
-        egui::Align2::CENTER_CENTER,
-        glyph,
-        egui::FontId::proportional(10.0),
-        color,
+    // Drawn, not typed: the font's "+" and "−" sit at different heights and widths, so
+    // the pair would not line up. Both arms are 7 pixels long, through one pixel centre.
+    let painter = ui.painter();
+    let center = pos2(
+        painter.round_to_pixel_center(rect.center().x),
+        painter.round_to_pixel_center(rect.center().y),
     );
+    let arm = 3.0;
+    let stroke = Stroke::new(1.0, color);
+    painter.line_segment(
+        [
+            pos2(center.x - arm - 0.5, center.y),
+            pos2(center.x + arm + 0.5, center.y),
+        ],
+        stroke,
+    );
+    if plus {
+        painter.line_segment(
+            [
+                pos2(center.x, center.y - arm - 0.5),
+                pos2(center.x, center.y + arm + 0.5),
+            ],
+            stroke,
+        );
+    }
     response.on_hover_text(tip)
 }
 
@@ -305,13 +323,25 @@ pub(crate) fn step_pair(
     down: (&str, &str, bool),
     up: (&str, &str, bool),
 ) -> (bool, bool) {
+    step_pair_high(ui, 18.0, down, up)
+}
+
+/// A [`step_pair`] `height` points high (each button half of it), to stand as high as
+/// the field beside it.
+pub(crate) fn step_pair_high(
+    ui: &mut egui::Ui,
+    height: f32,
+    down: (&str, &str, bool),
+    up: (&str, &str, bool),
+) -> (bool, bool) {
     let mut clicked = (false, false);
+    let size = vec2(18.0, height / 2.0);
     ui.allocate_ui_with_layout(
-        vec2(18.0, 18.0),
+        vec2(18.0, height),
         egui::Layout::top_down(egui::Align::Center),
         |ui| {
-            clicked.1 = tiny_button(ui, "+", up.0, up.1, up.2).clicked();
-            clicked.0 = tiny_button(ui, "−", down.0, down.1, down.2).clicked();
+            clicked.1 = tiny_button(ui, size, true, up.0, up.1, up.2).clicked();
+            clicked.0 = tiny_button(ui, size, false, down.0, down.1, down.2).clicked();
         },
     );
     clicked
@@ -371,6 +401,20 @@ pub(crate) fn toggle_button(
     on: bool,
 ) -> Response {
     sized_toggle(ui, icon, label, tip, on, BUTTON, TOOLBAR_SHRINK)
+}
+
+/// A [`toggle_button`] of `size`, its drawing as large as the toolbar's (to stand as high
+/// as a field beside it).
+pub(crate) fn toggle_button_sized(
+    ui: &mut egui::Ui,
+    icon: Icon,
+    label: &str,
+    tip: &str,
+    on: bool,
+    size: Vec2,
+) -> Response {
+    let shrink = TOOLBAR_SHRINK + (size.y - BUTTON.y).max(0.0) / 2.0;
+    sized_toggle(ui, icon, label, tip, on, size, shrink)
 }
 
 fn sized_toggle(

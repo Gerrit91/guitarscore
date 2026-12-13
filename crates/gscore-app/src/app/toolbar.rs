@@ -15,6 +15,10 @@ use super::style;
 use super::tiles;
 use crate::state::MeasureSelection;
 
+/// The transposition's value field: the step pair and the tuning fork beside it stand as
+/// high, so the three boxes line up.
+const TRANSPOSE_FIELD: egui::Vec2 = vec2(30.0, 26.0);
+
 /// Below this room the player leaves out "go to start" and "go to end" (Home and End, and
 /// the menus, still do it), so the rest fits a phone held upright.
 const COMPACT_PLAYER: f32 = 420.0;
@@ -292,8 +296,11 @@ impl GuitarScoreApp {
             // A small split pair: a semitone down over a semitone up.
             let spacing = ui.spacing().item_spacing;
             ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
-            let (down, up) = icons::step_pair(
+            // The pair, the value and the switch all stand as high as the value's field,
+            // so their boxes line up.
+            let (down, up) = icons::step_pair_high(
                 ui,
+                TRANSPOSE_FIELD.y,
                 (
                     "Transpose down a semitone",
                     "A semitone lower",
@@ -325,7 +332,7 @@ impl GuitarScoreApp {
                 .data(|data| data.get_temp::<i32>(pending_id))
                 .unwrap_or(shown);
             let field = ui.add_sized(
-                vec2(30.0, 22.0),
+                TRANSPOSE_FIELD,
                 egui::DragValue::new(&mut typed)
                     .range(-gscore_model::MAX_TRANSPOSE..=gscore_model::MAX_TRANSPOSE)
                     .speed(1.0)
@@ -361,7 +368,14 @@ impl GuitarScoreApp {
             let tip = "Transposition";
             let fork = ui
                 .add_enabled_ui(switchable, |ui| {
-                    icons::toggle_button(ui, Icon::TuningFork, "Transposition", tip, active)
+                    icons::toggle_button_sized(
+                        ui,
+                        Icon::TuningFork,
+                        "Transposition",
+                        tip,
+                        active,
+                        TRANSPOSE_FIELD,
+                    )
                 })
                 .inner
                 .on_disabled_hover_text("Transposition\nSet a transposition first");
