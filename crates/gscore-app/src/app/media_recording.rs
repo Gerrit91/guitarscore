@@ -521,6 +521,14 @@ impl GuitarScoreApp {
                 },
             )
             .collect();
+        // A bar the sync could not hear (nothing starts in it) still gets its marker,
+        // placed between its neighbours.
+        if let Some(tab) = self.tabs.get(self.active) {
+            state.points = super::media_link::filled_in(
+                std::mem::take(&mut state.points),
+                tab.document.song(),
+            );
+        }
         self.apply_command(
             Command::SetSongMedia {
                 state: Some(state.to_json()),
