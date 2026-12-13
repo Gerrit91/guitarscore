@@ -17,8 +17,14 @@ a beat text.
 - **No plugin is loaded while playing.** Every sound's plugins are loaded beforehand (when
   the song opens, or when a sound is added or changed), so a switch only changes which
   of the already running instruments and chains gets the notes.
-- **A** opens the Sound automation window, as in Guitar Pro. The accent moves to another
-  key (open question 1).
+- **A** opens the Sound automation window, as in Guitar Pro. The accent moves to
+  **Shift+A**; in step entry **A** still enters the note A. The heavy accent (Shift+A
+  today) needs a new key (open question).
+- A note still ringing at a switch **rings on in the old sound** (spill-over). A sound
+  costs no more than a track of its own does today: a song with one guitar track and
+  three sounds needs what a song with three guitar tracks needs now.
+- The track panel's Sound section edits the **selected (focused) sound** of the track.
+- **No cap** on the number of sounds per track.
 - The **+** (add a sound) and **A** (the window) icons sit in the track panel's Sound
   section. The grid header shows an **A** icon too, when there is room.
 
@@ -44,8 +50,10 @@ a beat text.
   is kept as the beat's place in the bar (Guitar Pro's fraction) so it survives voice edits.
 - Commands (one undo step each, journal lines, `gscore-cli edit` grammar, as every edit):
   add a sound (a copy of the current one), rename, delete (its switches go too), set or
-  remove a switch, change a sound's settings (the Sound section edits the sound the cursor
-  is in, or a chosen one).
+  remove a switch, change a sound's settings.
+- The track panel's Sound section shows the track's sounds as a list; the selected one is
+  the one its controls edit (sound 1 when nothing else is chosen). Selecting a sound does
+  not change what plays where.
 
 ## Playback
 
@@ -54,8 +62,9 @@ a beat text.
   tick, on the track's channel.
 - **Modelled strings:** every sound's tone and chain is built when the sound is synced, not
   at the switch; at the tick the track's notes go to the next chain. A note keeps sounding
-  through the chain it started on (no click, no cut tail), unless open question 2 says
-  otherwise.
+  through the chain it started on (spill-over: no click, no cut tail). Each sound is set up
+  like a track of its own today (its own voices and chain), so the cost is that of the
+  tracks it saves.
 - **Plugin instruments:** one instance per sound, loaded and given its settings before
   playback. At the tick notes go to that instance. Plugins off or missing: that sound
   falls back to the SoundFont, as a track does today.
@@ -108,13 +117,15 @@ a beat text.
 Each step ends with `cargo xtask ci` green; the look of 6 and 7 is checked by the owner
 before snapshots.
 
-## Open questions for the owner
+## Open question for the owner
 
-1. Which key does the accent get, now that A opens the window (and what happens to
-   Shift+A, the heavy accent, and A in step entry, which enters the note A)?
-2. A note still ringing at a switch: does it ring on in the old sound (Guitar Pro's way, as
-   far as we know) or change with it?
-3. Should the Sound section of the track panel edit the sound under the cursor, or always
-   the one chosen in a list there?
-4. Is there a limit to the sounds per track (Guitar Pro allows several; plugins cost memory
-   and CPU for every sound loaded)?
+1. The heavy accent is Shift+A today, which now goes to the accent. Which key does the
+   heavy accent get? (Step entry's Shift+A, a chord note, stays in step entry.)
+
+## Answered (owner, 2026-12-13)
+
+- Accent: Shift+A; A stays the note A in step entry.
+- A note ringing at a switch rings on in the old sound (spill-over), at no more cost than
+  separate tracks.
+- The Sound section edits the selected (focused) sound.
+- No cap on sounds per track.
