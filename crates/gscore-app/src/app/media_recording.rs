@@ -350,13 +350,9 @@ impl GuitarScoreApp {
         if let Some(path) = wanted {
             if missing {
                 // The linked file is not on this machine (another computer, or it moved):
-                // the score plays its own sound until the file is found again. This is a
-                // normal notification, not an error, since the song itself opened fine.
-                self.inform(format!(
-                    "{} is not here: the song plays its own sound. Find it in the sync \
-                     strip to play along.",
-                    file_name(&path)
-                ));
+                // the score plays its own sound until the file is found again. No
+                // notification: the sync strip says the file is not found, and offers to
+                // find it.
                 return;
             }
             // The song's own recording is copied for the decode only now, when the source
