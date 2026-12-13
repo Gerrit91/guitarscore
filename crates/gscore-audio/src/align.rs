@@ -344,6 +344,11 @@ pub fn align_recording_near(
     {
         bars = near_placed(&bars, &without.bars, guides, placed);
     }
+    // A lone bar line a little off (a riff that sounds the same on every beat gives the
+    // match nothing to tell a sixteenth apart) goes onto the line between its neighbours.
+    // The bars placed by hand and the landmarks stay.
+    let fixed: Vec<usize> = guides.iter().map(|guide| guide.0).collect();
+    even_out_lone_kinks(sequence, &mut bars, &fixed);
     // To a click, every bar is on the line through the bars placed by hand (as they
     // snapped), before the first and after the last too: what was heard only placed them.
     if timing == Timing::Steady {
@@ -361,6 +366,77 @@ pub fn align_recording_near(
         return Err(AlignError::NoMatch);
     }
     Ok(AutoSync { bars, cost })
+}
+
+/// How far each of the two bars on either side of a bar line must be off the pace of the
+/// two together, one slow and one fast, for the line to count as misplaced
+/// ([`even_out_lone_kinks`]).
+const KINK_MIN: f64 = 0.03;
+/// The bars before and after those two keep within this share of the kink of that pace:
+/// the music around is steady, so the kink is the bar line's, not the band's.
+const KINK_STEADY_SHARE: f64 = 0.5;
+
+/// Moves each bar line that makes the bar before it slow and the bar after it equally fast
+/// (by at least [`KINK_MIN`]), while the bars around keep the pace of those two together
+/// ([`KINK_STEADY_SHARE`]), onto the line between its neighbours, in the proportion of the
+/// written time. The band kept time there; the match was off by a little (in a riff that
+/// sounds the same on every beat it has nothing to tell a sixteenth apart). A real change
+/// of tempo (a slowing, a held chord) leaves the bars around off that pace and stays.
+/// `fixed` (bars placed by hand, landmarks) never move. Each line is judged on the bars as
+/// found, not as moved.
+fn even_out_lone_kinks(sequence: &Sequence, bars: &mut [(usize, i64)], fixed: &[usize]) {
+    let written = |index: usize| {
+        sequence
+            .measures
+            .get(index)
+            .map(|span| sequence.tempo.micros_at(span.start) as f64)
+    };
+    let found: Vec<(usize, i64)> = bars.to_vec();
+    // The recording's time over the written time from bar `a` to bar `b` (positions in
+    // `found`).
+    let pace = |a: usize, b: usize| -> Option<f64> {
+        let (from, to) = (found.get(a)?, found.get(b)?);
+        let span = written(to.0)? - written(from.0)?;
+        (span > 0.0 && to.1 > from.1).then(|| (to.1 - from.1) as f64 / span)
+    };
+    for at in 2..found.len().saturating_sub(2) {
+        let Some(&(index, _)) = found.get(at) else {
+            continue;
+        };
+        if fixed.contains(&index) {
+            continue;
+        }
+        let (Some(before), Some(after), Some(both), Some(earlier), Some(later)) = (
+            pace(at - 1, at),
+            pace(at, at + 1),
+            pace(at - 1, at + 1),
+            pace(at - 2, at - 1),
+            pace(at + 1, at + 2),
+        ) else {
+            continue;
+        };
+        let (slow, fast) = (before / both - 1.0, after / both - 1.0);
+        let kink = slow.abs().min(fast.abs());
+        if slow * fast >= 0.0 || kink < KINK_MIN {
+            continue;
+        }
+        let steady = kink * KINK_STEADY_SHARE;
+        if (earlier / both - 1.0).abs() > steady || (later / both - 1.0).abs() > steady {
+            continue;
+        }
+        let (Some(&(previous, start)), Some(&(next, end))) = (found.get(at - 1), found.get(at + 1))
+        else {
+            continue;
+        };
+        let (Some(from), Some(here), Some(to)) = (written(previous), written(index), written(next))
+        else {
+            continue;
+        };
+        let share = (here - from) / (to - from);
+        if let Some(bar) = bars.get_mut(at) {
+            bar.1 = start + ((end - start) as f64 * share).round() as i64;
+        }
+    }
 }
 
 /// `guided` (the bars found near all `anchors`: the bars `placed` by hand and the

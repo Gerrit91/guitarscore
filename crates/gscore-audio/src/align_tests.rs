@@ -688,3 +688,50 @@ fn a_bar_placed_by_hand_does_not_move_the_bars_past_the_next_landmark() {
         );
     }
 }
+
+/// A bar line found a little late (one bar slow, the next equally fast, the music around
+/// steady) goes onto the line between its neighbours; a real slowing, one long bar and a
+/// bar placed by hand stay as they are.
+#[test]
+fn a_lone_kink_goes_onto_the_line_between_its_neighbours() {
+    let sequence = melody();
+    let bar = sequence.tempo.micros_at(sequence.measures[1].start) as i64;
+    let steady: Vec<(usize, i64)> = (0..12).map(|i| (i, 500_000 + i as i64 * bar)).collect();
+
+    // Bar 6's line 4 % of a bar late.
+    let mut bars = steady.clone();
+    bars[6].1 += bar / 25;
+    even_out_lone_kinks(&sequence, &mut bars, &[]);
+    assert_eq!(bars, steady);
+
+    // Placed by hand: it stays.
+    let mut placed = steady.clone();
+    placed[6].1 += bar / 25;
+    let before = placed.clone();
+    even_out_lone_kinks(&sequence, &mut placed, &[6]);
+    assert_eq!(placed, before);
+
+    // The band slows down from bar 6 on: nothing moves.
+    let slowing: Vec<(usize, i64)> = (0..12)
+        .map(|i| {
+            let later = (i as i64 - 6).max(0);
+            (i, 500_000 + i as i64 * bar + later * bar / 5)
+        })
+        .collect();
+    let mut bars = slowing.clone();
+    even_out_lone_kinks(&sequence, &mut bars, &[]);
+    assert_eq!(bars, slowing);
+
+    // Bar 5 held a third longer (a held chord), the others steady: nothing moves.
+    let held: Vec<(usize, i64)> = (0..12)
+        .map(|i| {
+            (
+                i,
+                500_000 + i as i64 * bar + if i > 5 { bar / 3 } else { 0 },
+            )
+        })
+        .collect();
+    let mut bars = held.clone();
+    even_out_lone_kinks(&sequence, &mut bars, &[]);
+    assert_eq!(bars, held);
+}
