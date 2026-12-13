@@ -50,6 +50,19 @@ where
     }
 }
 
+/// An optional whole number that is simply absent when it is not one or does not fit an
+/// `i32`: Guitar Pro 7.6 writes 2147483648 (2^31) as a note's `Midi` number when it has
+/// none, and one such value must not stop the file from opening.
+pub(crate) fn optional_i32<'de, D>(deserializer: D) -> Result<Option<i32>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    Ok(Option::<String>::deserialize(deserializer)?
+        .as_deref()
+        .map(str::trim)
+        .and_then(|text| text.parse::<i32>().ok()))
+}
+
 fn lenient_integer_value(text: &str) -> Option<i32> {
     if let Ok(value) = text.parse::<i32>() {
         return Some(value);
