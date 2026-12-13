@@ -183,9 +183,16 @@ pub(super) fn header(
             |ui| {
                 let eye = ui
                     .add_enabled_ui(view.video_linked, |ui| {
+                        // A linked video shows YouTube's red icon, so the user sees the
+                        // song has one (instead of a notification each time it opens).
+                        let icon = if view.video_linked {
+                            Icon::YouTube
+                        } else {
+                            Icon::Video
+                        };
                         icons::toggle_button(
                             ui,
-                            Icon::Video,
+                            icon,
                             "Video",
                             "Show or hide the video window",
                             view.video_shown,

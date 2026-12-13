@@ -18,7 +18,6 @@ use super::GuitarScoreApp;
 use super::icons::{self, Icon};
 use super::media::{MediaState, VideoLink, offset_for_pin};
 use super::style;
-use super::tab::TabId;
 use super::video_player::{VideoPlayer, VideoStatus};
 
 /// The Video window's first size (its picture, 16:9, under the title bar).
@@ -374,36 +373,6 @@ impl GuitarScoreApp {
     /// Where the docked video's picture is drawn this frame, if it is docked and shown.
     pub fn video_picture(&self) -> Option<Rect> {
         self.video.dock_picture
-    }
-
-    /// Shows `tab`'s linked video (the notification's button): switches to it if another
-    /// song is active, turns play along on if it was off (so the Video window is drawn),
-    /// and un-hides a window the user closed.
-    pub(super) fn show_linked_video(&mut self, tab: TabId) {
-        let Some(index) = self.tabs.iter().position(|open| open.id == tab) else {
-            return;
-        };
-        let Some(mut state) = self
-            .tabs
-            .get(index)
-            .and_then(|open| MediaState::of_song(open.document.song()))
-        else {
-            return;
-        };
-        if !state.has_video() {
-            return;
-        }
-        self.switch_tab(index);
-        self.video.hidden = false;
-        if !state.enabled {
-            state.enabled = true;
-            self.apply_command(
-                Command::SetSongMedia {
-                    state: Some(state.to_json()),
-                },
-                false,
-            );
-        }
     }
 
     /// Opens the dialog that asks for the video's link (Sync Audio › Link YouTube

@@ -131,6 +131,9 @@ pub(crate) enum Icon {
     Power,
     /// A video (a screen with a play triangle): link a YouTube video.
     Video,
+    /// A linked YouTube video: YouTube's red rounded screen with a white play triangle, in
+    /// its own colours whatever the theme, so a song's video catches the eye.
+    YouTube,
     /// One sync marker (a flag on a stem, no waveform line): add a sync point.
     SyncMarker,
     /// A sync marker whose flag is a video screen: put the video's frame at a sync point.
@@ -366,6 +369,9 @@ fn sized_toggle(
 }
 
 /// Draws `icon` inside `rect` in `color`.
+/// YouTube's red, for [`Icon::YouTube`].
+const YOUTUBE_RED: Color32 = Color32::from_rgb(0xFF, 0x00, 0x00);
+
 pub(crate) fn paint(painter: &Painter, rect: Rect, color: Color32, icon: Icon) {
     let stroke = Stroke::new(1.5, color);
     let center = rect.center();
@@ -1437,6 +1443,22 @@ pub(crate) fn paint(painter: &Painter, rect: Rect, color: Color32, icon: Icon) {
                     center + vec2(-half * 0.6, half),
                 ],
                 color,
+                Stroke::NONE,
+            ));
+        }
+        Icon::YouTube => {
+            // YouTube's colours on the Video icon's shape, filled: a red rounded screen
+            // and a white play triangle (`color` is not used).
+            let screen = Rect::from_center_size(center, vec2(size * 0.9, size * 0.64));
+            painter.rect_filled(screen, size * 0.16, YOUTUBE_RED);
+            let half = size * 0.19;
+            painter.add(Shape::convex_polygon(
+                vec![
+                    center + vec2(-half * 0.7, -half),
+                    center + vec2(half, 0.0),
+                    center + vec2(-half * 0.7, half),
+                ],
+                Color32::WHITE,
                 Stroke::NONE,
             ));
         }
