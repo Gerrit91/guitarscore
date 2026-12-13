@@ -329,9 +329,9 @@ fn beat_count(e: &TabEditor, measure: usize) -> usize {
 }
 
 #[test]
-fn copy_with_only_the_cursor_takes_its_beat_and_paste_inserts_it_after() {
-    // As Guitar Pro: with no selection Ctrl+C copies the cursor's whole beat and Ctrl+V
-    // puts a copy after it; nothing is overwritten.
+fn copy_with_only_the_cursor_takes_its_beat_and_paste_overwrites_from_the_cursor() {
+    // With no selection Ctrl+C copies the cursor's whole beat, and Ctrl+V writes the copy
+    // over the beat at the cursor (a rest there is replaced, not pushed along).
     let mut e = editor(1);
     let string = |string: u8| StringNumber::new(string).unwrap();
     for (string_number, fret) in [(1, 2), (2, 4)] {
@@ -349,7 +349,7 @@ fn copy_with_only_the_cursor_takes_its_beat_and_paste_inserts_it_after() {
     })
     .unwrap();
     e.execute_command(Command::SetFret {
-        at: at(0, 1),
+        at: at(0, 2),
         string: string(1),
         fret: gscore_model::Fret::new(7).unwrap(),
     })
@@ -360,8 +360,15 @@ fn copy_with_only_the_cursor_takes_its_beat_and_paste_inserts_it_after() {
     let before = e.song().clone();
     let beats = beat_count(&e, 0);
     let depth = e.undo_depth();
+    // The cursor on the rest of beat 2.
+    go(&mut e, 0, 1);
+    assert!(notes_at(&e, at(0, 1)).is_empty());
     assert_eq!(plain(&mut e, ActionId::Paste), Outcome::Edited);
-    assert_eq!(beat_count(&e, 0), beats + 1, "a beat was added");
+    assert_eq!(
+        beat_count(&e, 0),
+        beats,
+        "the rest was replaced, no beat added"
+    );
     assert_eq!(
         notes_at(&e, at(0, 1)),
         vec![(1, 2), (2, 4)],
@@ -377,15 +384,60 @@ fn copy_with_only_the_cursor_takes_its_beat_and_paste_inserts_it_after() {
             .is_palm_muted(),
         "the note effect came along"
     );
-    assert_eq!(
-        notes_at(&e, at(0, 2)),
-        vec![(1, 7)],
-        "the next beat moved on"
-    );
+    assert_eq!(notes_at(&e, at(0, 2)), vec![(1, 7)], "the next beat stays");
     assert_eq!(selected(&e), vec![(0, 1)], "the pasted beat is selected");
     assert_eq!(e.undo_depth(), depth + 1, "one undo step");
     plain(&mut e, ActionId::Undo);
     assert!(differences(&before, e.song()).is_empty());
+}
+
+#[test]
+fn copied_beats_pasted_at_the_cursor_overwrite_as_many_beats_up_to_the_bar_end() {
+    let mut e = editor(2);
+    for (beat, fret) in [(0, 1), (1, 2), (2, 3), (3, 4)] {
+        go(&mut e, 0, beat);
+        e.perform(Action::Digit(fret), 0).unwrap();
+    }
+    let frets = |e: &TabEditor| -> Vec<Vec<(u8, u8)>> {
+        (0..beat_count(e, 0))
+            .map(|beat| notes_at(e, at(0, beat)))
+            .collect()
+    };
+    // Beats 1 and 2 copied, then only the cursor left.
+    e.set_selection(Some(Selection::Beats {
+        staff: gscore_model::StaffIndex::new(0),
+        track: TrackIndex::new(0),
+        voice: VoiceIndex::new(0),
+        anchor: spot(0, 0),
+        focus: spot(0, 1),
+    }));
+    plain(&mut e, ActionId::Copy);
+    e.set_selection(None);
+    // At beat 2: beats 2 and 3 are overwritten.
+    go(&mut e, 0, 1);
+    plain(&mut e, ActionId::Paste);
+    assert_eq!(
+        frets(&e),
+        vec![vec![(1, 1)], vec![(1, 1)], vec![(1, 2)], vec![(1, 4)]]
+    );
+    assert_eq!(selected(&e), vec![(0, 1), (0, 2)]);
+    // At the last beat: it is overwritten and the second copied beat added, the next bar
+    // untouched.
+    e.set_selection(None);
+    go(&mut e, 0, 3);
+    let next_bar = notes_at(&e, at(1, 0));
+    plain(&mut e, ActionId::Paste);
+    assert_eq!(
+        frets(&e),
+        vec![
+            vec![(1, 1)],
+            vec![(1, 1)],
+            vec![(1, 2)],
+            vec![(1, 1)],
+            vec![(1, 2)]
+        ]
+    );
+    assert_eq!(notes_at(&e, at(1, 0)), next_bar);
 }
 
 #[test]

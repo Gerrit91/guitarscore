@@ -488,7 +488,8 @@ impl TabEditor {
             Clip::Beats(groups) => {
                 // As Guitar Pro: copied beats replace the selected ones whatever their
                 // lengths (as many as fit stay, more are added, fewer leave the rest of the
-                // selection out); with only the cursor they go in after its beat.
+                // selection out); with only the cursor they overwrite from its beat, as
+                // many beats as were copied (up to the bar's end).
                 let cursor = self.cursor();
                 let (voice, start, remove) = match self.selection {
                     Some(Selection::Beats {
@@ -510,17 +511,34 @@ impl TabEditor {
                     }
                     _ => {
                         let at = cursor.position();
-                        // After the cursor's beat; in a bar without beats, at its start.
-                        let beat = if self.song().beat(at).is_some() {
-                            at.beat.get().saturating_add(1)
+                        // From the cursor's beat; in a bar without beats, at its start.
+                        if self.song().beat(at).is_some() {
+                            let start = BeatSpot::of(cursor);
+                            // A copy of several bars replaces whole bars (below).
+                            let remove = match groups.as_slice() {
+                                [group] => {
+                                    let last = at
+                                        .beat
+                                        .get()
+                                        .saturating_add(group.beats.len().saturating_sub(1));
+                                    Some((
+                                        start,
+                                        BeatSpot {
+                                            measure: at.measure,
+                                            beat: BeatIndex::new(last),
+                                        },
+                                    ))
+                                }
+                                _ => None,
+                            };
+                            (at, start, remove)
                         } else {
-                            0
-                        };
-                        let start = BeatSpot {
-                            measure: at.measure,
-                            beat: BeatIndex::new(beat),
-                        };
-                        (at, start, None)
+                            let start = BeatSpot {
+                                measure: at.measure,
+                                beat: BeatIndex::new(0),
+                            };
+                            (at, start, None)
+                        }
                     }
                 };
                 // Pasting several bars at a bar grows the song when it runs past the end,
