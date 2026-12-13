@@ -341,21 +341,53 @@ impl TabEditor {
     }
 
     /// Removes every note of the selected beats (they become rests), as one undo step. The
-    /// selection stays. Beats without notes are left alone.
+    /// selection stays. Beats without notes are left alone; when a beat selection holds
+    /// only rests, the rests themselves are deleted (as Delete on one beat deletes a rest),
+    /// so a second press after the notes became rests removes them.
     pub(crate) fn clear_selection(&mut self, selection: Selection) -> Result<Outcome, EditError> {
         let song = self.song();
-        let commands: Vec<Command> = selection
-            .positions(song)
-            .into_iter()
+        let positions = selection.positions(song);
+        let commands: Vec<Command> = positions
+            .iter()
             .filter(|at| {
-                song.beat(*at)
+                song.beat(**at)
                     .is_some_and(|beat| beat.notes().next().is_some())
             })
-            .map(|at| Command::SetBeatRest { at })
+            .map(|&at| Command::SetBeatRest { at })
             .collect();
         if commands.is_empty() {
-            return Ok(Outcome::Nothing);
+            return self.delete_selected_rests(selection, &positions);
         }
         self.execute(Command::Batch { commands }, self.cursor, false)
+    }
+
+    /// Deletes the beats at `positions` (all rests) of a beat selection, as one undo step:
+    /// the last first, so the earlier ones keep their places. The cursor goes where the
+    /// first one was and the selection ends. A measure selection is left alone (its bars
+    /// are deleted as bars).
+    fn delete_selected_rests(
+        &mut self,
+        selection: Selection,
+        positions: &[BeatPosition],
+    ) -> Result<Outcome, EditError> {
+        let (Selection::Beats { .. }, Some(first)) = (selection, positions.first()) else {
+            return Ok(Outcome::Nothing);
+        };
+        let commands: Vec<Command> = positions
+            .iter()
+            .rev()
+            .map(|&at| Command::DeleteBeat { at })
+            .collect();
+        let after = Cursor {
+            track: first.track,
+            staff: first.staff,
+            measure: first.measure,
+            voice: first.voice,
+            beat: first.beat,
+            ..self.cursor
+        };
+        let outcome = self.execute(Command::Batch { commands }, after, false)?;
+        self.selection = None;
+        Ok(outcome)
     }
 }
