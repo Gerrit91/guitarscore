@@ -537,6 +537,12 @@ fn shift_up_and_down_extend_the_selection_over_the_lines() {
         }
     };
 
+    // The first press selects the cursor's whole beat and stays on its line.
+    harness.key_press_modifiers(Modifiers::SHIFT, Key::ArrowDown);
+    harness.run();
+    let (anchor, beat) = focus(&harness).expect("a beat selection");
+    assert_eq!(anchor, beat);
+    assert_eq!(system_of(beat.measure), 0);
     // Down: from the first line onto the second, then the third; the anchor stays.
     harness.key_press_modifiers(Modifiers::SHIFT, Key::ArrowDown);
     harness.run();
