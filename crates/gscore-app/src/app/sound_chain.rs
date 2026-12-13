@@ -4090,7 +4090,12 @@ impl GuitarScoreApp {
         if actions.listen && modelled {
             // The chain as it is now (not as it was when the window opened).
             self.sync_track_tones();
-            match self.playback.play_string_demo(track, active_kind) {
+            // The window edits the track's sound chosen in the track panel.
+            let sound = self
+                .tabs
+                .get(self.active)
+                .map_or(0, |tab| tab.selected_sound(track));
+            match self.playback.play_string_demo(track, sound, active_kind) {
                 Ok(Heard::Skipped(why)) => self.notice = Some(format!("Not played: {why}")),
                 Ok(_) => {}
                 Err(error) => self.notice = Some(error),

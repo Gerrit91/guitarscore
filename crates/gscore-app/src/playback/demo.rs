@@ -59,8 +59,9 @@ const GUITAR_PHRASE: [Step; 6] = [
 
 const BASS_PHRASE: [Step; 1] = [step(4, 0, 0.0, 2.0)];
 
-/// The phrase for `kind`, ready to play.
-pub(super) fn phrase(kind: StringKind, track: usize) -> Sequence {
+/// The phrase for `kind`, ready to play on the engine `lane` (the key of the track's sound
+/// `sound`, so it is heard with that sound's tone).
+pub(super) fn phrase(kind: StringKind, track: usize, sound: usize, lane: usize) -> Sequence {
     let (strings, steps, program): (&[u8], &[Step], u8) = match kind {
         StringKind::Bass => (&BASS, &BASS_PHRASE, 33),
         StringKind::Nylon => (&GUITAR, &GUITAR_PHRASE, 24),
@@ -128,8 +129,8 @@ pub(super) fn phrase(kind: StringKind, track: usize) -> Sequence {
             strings: strings.to_vec(),
             engine: TrackEngine::Modelled(kind),
             lanes: vec![gscore_play::PerformanceLane {
-                id: track,
-                sound_index: 0,
+                id: lane,
+                sound_index: sound,
                 engine: TrackEngine::Modelled(kind),
                 sound: TrackSound {
                     program,
@@ -163,7 +164,7 @@ mod tests {
     #[test]
     fn every_kind_has_a_phrase_on_its_strings() {
         for kind in crate::playback::STRING_KINDS {
-            let sequence = phrase(kind, 0);
+            let sequence = phrase(kind, 0, 0, 0);
             let performance = &sequence.performance;
             assert_eq!(performance.tracks[0].engine, TrackEngine::Modelled(kind));
             assert!(!performance.notes.is_empty());

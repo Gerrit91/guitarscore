@@ -39,10 +39,12 @@ impl Playback {
     }
 
     /// Plays the short phrase of the Sound chain window on the modelled strings of
-    /// `kind`, like a beat preview (not while the song plays).
+    /// `kind` with the tone of sound `sound` of `track`, like a beat preview (not while the
+    /// song plays).
     pub fn play_string_demo(
         &mut self,
         track: usize,
+        sound: usize,
         kind: gscore_play::StringKind,
     ) -> Result<Heard, String> {
         if self.state() == PlayState::Playing || self.count_in_pending() {
@@ -54,7 +56,11 @@ impl Playback {
                     .to_owned(),
             ));
         }
-        self.hear(super::demo::phrase(kind, track))
+        // The excerpt's lane decides the tone it is heard with (its sound index); its key is
+        // the song's for that sound, or the track's own while the song has none for it yet
+        // (a sound just added: loading the song again gives every engine its tone back).
+        let lane = self.lane_id(track, sound).unwrap_or(track);
+        self.hear(super::demo::phrase(kind, track, sound, lane))
     }
 
     /// Plays `excerpt` in place of the song (once the SoundFont has loaded, if it is
