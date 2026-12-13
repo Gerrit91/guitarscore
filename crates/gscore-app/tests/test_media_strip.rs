@@ -1145,7 +1145,7 @@ fn a_gp8_backing_track_plays_along_and_its_edited_sync_is_saved_for_guitar_pro()
 }
 
 #[test]
-fn a_linked_recording_is_saved_as_a_link_only_and_reported_when_missing() {
+fn a_linked_recording_is_saved_as_a_link_only_and_shown_missing_in_the_strip() {
     let dir = std::env::temp_dir().join(format!("gscore-embed-take-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let wav = dir.join("take.wav");
@@ -1207,8 +1207,8 @@ fn a_linked_recording_is_saved_as_a_link_only_and_reported_when_missing() {
         "the take is not in the file"
     );
 
-    // Without the take on disk (another computer): a normal notification says so (the
-    // list stays closed), and the strip offers to find the file; the sync points stay.
+    // Without the take on disk (another computer): no notification, the strip says so and
+    // offers to find the file; the sync points stay.
     std::fs::remove_file(&wav).unwrap();
     let mut harness = open(&path);
     show_strip(&mut harness);
@@ -1218,9 +1218,11 @@ fn a_linked_recording_is_saved_as_a_link_only_and_reported_when_missing() {
         !harness.state().messages_open(),
         "a missing recording must not open the notification list as an error"
     );
-    let notice = harness.state().notice().unwrap_or_default().to_owned();
-    assert!(notice.contains("take.wav"), "{notice}");
-    assert!(notice.contains("plays its own sound"), "{notice}");
+    assert!(
+        harness.state().notice().is_none(),
+        "a missing recording is not announced: {:?}",
+        harness.state().notice()
+    );
     // Named in the strip, which says the file is missing.
     assert!(harness.query_all_by_label_contains("take.wav").count() >= 1);
     assert!(

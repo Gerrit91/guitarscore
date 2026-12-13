@@ -55,9 +55,8 @@ A recording linked from a file of its own is never copied into the song: Save ke
 the user's to pass on). The link can be stored **relative to the song file** (the default
 when the audio lies under the song's folder or beside it), so a folder of tabs and takes can
 move together or be shared; on open the song's folder is tried first, then the saved
-absolute path. A missing recording on another computer is reported once as a normal
-notification (the bell, not an error window), and the strip says File not found with the
-saved path; a click anywhere on the strip (or Find the File…) opens the recording picker,
+absolute path. A missing recording on another computer raises no notification: the strip
+says File not found with the saved path; a click anywhere on the strip (or Find the File…) opens the recording picker,
 and the sync points stay. Meanwhile the score plays its own sound, as it does when a linked
 video cannot be shown here: a source that cannot play never leaves the song silent. A local
 source stores its path/name, never its audio bytes in the JSON. Opening a song that
