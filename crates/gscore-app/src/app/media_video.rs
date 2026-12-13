@@ -744,7 +744,7 @@ impl GuitarScoreApp {
     /// the volume. A repeated key acts too; the volume is written to the song once when its
     /// keys are released, so a held arrow is one undo step.
     pub(super) fn take_video_keys(&mut self, ctx: &egui::Context) {
-        if self.video.hidden {
+        if !self.video_shown() {
             self.video.keys = false;
             return;
         }
@@ -921,7 +921,7 @@ impl GuitarScoreApp {
         };
         let picture = if self.video.sync.is_some() {
             self.video_sync_window(ctx, &state)
-        } else if self.video.hidden {
+        } else if !self.video_shown() {
             self.video.keys = false;
             self.video.layer = None;
             None
@@ -1432,8 +1432,14 @@ impl GuitarScoreApp {
         self.video.docked
             && self.view.show_track_grid
             && self.document().is_some()
-            && !self.video.hidden
+            && self.video_shown()
             && self.linked_video().is_some()
+    }
+
+    /// Whether the video is shown: not hidden by the user, and not making room for the
+    /// mixer (it comes back as it was with the grid).
+    pub fn video_shown(&self) -> bool {
+        !self.video.hidden && !self.mixer_on_screen()
     }
 
     /// The docked video pane: the picture, then one compact control row below it (so its

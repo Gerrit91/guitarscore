@@ -504,6 +504,12 @@ impl GuitarScoreApp {
         self.save_settings();
     }
 
+    /// Whether the bottom panel shows the mixer. The sync strip and the docked video give
+    /// it the room while it does, and come back as they were with the grid.
+    pub(super) fn mixer_on_screen(&self) -> bool {
+        self.view.grid_mixer && self.view.show_track_grid && !self.practice.shown
+    }
+
     /// Runs one action from the grid (or the score's right-click menu).
     pub(super) fn apply_grid_action(&mut self, action: GridAction) {
         match action {

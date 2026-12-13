@@ -272,7 +272,7 @@ impl GuitarScoreApp {
         }
         let shown = self.shows_media_strip_now();
         // A click in the Video window (its play button, an ad's Skip) keeps the keys here.
-        let video = if self.video.hidden {
+        let video = if !self.video_shown() {
             None
         } else {
             self.video.window
