@@ -91,3 +91,69 @@ fn a_tuplet_older_formats_cannot_write_does_not_shift_the_file() {
         assert!(first.is_default_tuplet(), "{version:?}");
     }
 }
+
+#[test]
+fn artificial_harmonics_keep_their_touch_point_in_older_formats() {
+    // GP3 to GP5 store an artificial harmonic as the note it sounds and an octave, not as
+    // a touch point; the score showed "?" for the node of every one read from them, and a
+    // touch point set in the app was saved as an octave whatever it was.
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../testdata/basic/note_lengths.gp5");
+    let mut gp = gscore_gp::Song::default();
+    gp.read_gp5(&std::fs::read(path).unwrap()).unwrap();
+    // An octave, an octave and a fifth, two octaves: as an edit leaves them, with only
+    // the touch point.
+    let touches = [12, 19, 24];
+    let beats = &mut gp.tracks[0].measures[1].voices[0].beats;
+    for (beat, touch) in beats.iter_mut().zip(touches) {
+        beat.notes[0].effect.harmonic = Some(gscore_gp::HarmonicEffect {
+            kind: gscore_gp::HarmonicType::Artificial,
+            fret: Some(touch),
+            ..gscore_gp::HarmonicEffect::default()
+        });
+    }
+    // GP4 has a code for each of the three; GP5 writes the note and octave.
+    for version in [(5, 1, 0), (4, 0, 6)] {
+        let bytes = gp.write(version, None).unwrap();
+        let mut back = gscore_gp::Song::default();
+        match version.0 {
+            5 => back.read_gp5(&bytes),
+            _ => back.read_gp4(&bytes),
+        }
+        .unwrap_or_else(|error| panic!("{version:?}: {error}"));
+        let read: Vec<Option<i8>> = back.tracks[0].measures[1].voices[0]
+            .beats
+            .iter()
+            .map(|beat| beat.notes[0].effect.harmonic.as_ref().and_then(|h| h.fret))
+            .collect();
+        assert_eq!(read, touches.map(Some), "{version:?}");
+        // Saved again, the file is the same (nothing drifts on each save).
+        assert_eq!(back.write(version, None).unwrap(), bytes, "{version:?}");
+    }
+    // In the model the node is the fret where the harmonic is touched.
+    let bytes = gp.write((5, 1, 0), None).unwrap();
+    let song = import_guitar_pro_from_bytes(&bytes).unwrap().song;
+    let nodes: Vec<Option<u8>> = song
+        .track(gscore_model::TrackIndex::new(0))
+        .unwrap()
+        .measures()
+        .nth(1)
+        .unwrap()
+        .voices()
+        .next()
+        .unwrap()
+        .beats()
+        .map(|beat| beat.notes().next().unwrap().harmonic().unwrap().node)
+        .collect();
+    let frets: Vec<u8> = notes(&song)
+        .iter()
+        .filter(|note| note.0 == 1 && note.1 == 0)
+        .map(|note| note.4)
+        .collect();
+    let expected: Vec<Option<u8>> = frets
+        .iter()
+        .zip(touches)
+        .map(|(fret, touch)| Some(fret + u8::try_from(touch).unwrap()))
+        .collect();
+    assert_eq!(nodes, expected);
+}
