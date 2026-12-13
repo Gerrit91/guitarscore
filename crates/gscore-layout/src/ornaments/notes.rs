@@ -36,8 +36,10 @@ pub(crate) const LANE_REACH: f32 = WIGGLE_CENTER + 0.5;
 pub(crate) const BEND_REACH: f32 = 2.2 + 0.5 + 0.75;
 /// How far above its lane line a vibrato over a bend reaches (its top).
 pub(crate) const BENT_VIBRATO_REACH: f32 = WIGGLE_CENTER + VIBRATO_OVER_BEND + 0.45;
-/// Gap between a bend's arrow and the next note.
-const BEND_END_GAP: f32 = 0.8;
+/// Gap between a bend's arrow and the next note: room for half a two-digit fret and the
+/// arrowhead, so the arrow rising past the strings above never runs through the next
+/// beat's numbers there (a bend on the B string before a note on the high E).
+const BEND_END_GAP: f32 = 1.5;
 /// Shortest bend, from the number to the arrow.
 const BEND_MIN: f32 = 1.5;
 

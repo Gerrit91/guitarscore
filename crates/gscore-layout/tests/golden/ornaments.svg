@@ -97,9 +97,9 @@
 <text x="12.28" y="70.84" font-family="Noto Sans" font-size="1.1" fill="#404040">4</text>
 <rect x="13.51" y="84.4" width="2.02" height="1.47" fill="#ffffff"/>
 <text x="14.52" y="85.68" font-family="Noto Sans" font-size="1.5" text-anchor="middle" fill="#101010">15</text>
-<path d="M 15.53 84.82 C 23.85 84.82 30.59 83.71 30.59 82.34" fill="none" stroke="#101010" stroke-width="0.15" stroke-linecap="round"/>
-<polygon points="30.59,81.44 31.01,82.34 30.17,82.34" fill="#101010"/>
-<text x="30.59" y="80.94" font-family="Noto Sans" font-size="0.9" text-anchor="middle" fill="#404040">full</text>
+<path d="M 15.53 84.82 C 23.46 84.82 29.89 83.71 29.89 82.34" fill="none" stroke="#101010" stroke-width="0.15" stroke-linecap="round"/>
+<polygon points="29.89,81.44 30.31,82.34 29.47,82.34" fill="#101010"/>
+<text x="29.89" y="80.94" font-family="Noto Sans" font-size="0.9" text-anchor="middle" fill="#404040">full</text>
 <line x1="13.28" y1="70.64" x2="15.77" y2="70.64" stroke="#707070" stroke-width="0.16"/>
 <line x1="13.28" y1="69.64" x2="15.77" y2="69.64" stroke="#707070" stroke-width="0.16"/>
 <text x="13.68" y="69.14" font-family="Bravura" font-size="4" fill="#101010" data-glyph="noteheadWhole">&#xE0A2;</text>
