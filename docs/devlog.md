@@ -11105,9 +11105,18 @@ keeps title, artist and notices through a GP7 save.
   switches, add at the cursor or a typed bar/place); a click on a sound's name in the score
   opens it on that track. The accent moved to `Shift+A`, the heavy accent to
   `Alt+Shift+A`; in step entry `A` still enters the note A.
-- Open: modelled strings and plugin instruments still use the selected sound's engine for
-  the whole track (the program/settings change is heard on the SoundFont/MIDI path; a
-  switch between two different engines or two modelled tones waits for per-sound engine
-  lanes). The window's look and the new score label need the owner's check; snapshots were
-  updated for the new Sound row. GP5 RSE effect changes (not only the program) are still
-  not read (gaps #34). `cargo xtask ci` green.
+- Lanes: every distinct sound a track plays is a `PerformanceLane` with its own engine,
+  sound and engine key; a note is fixed to the lane in force when it starts, so a switch
+  never cuts a ringing note. The modelled strings get a slot per lane (own string model
+  and chain by its key); plugin instruments get one instance per lane; the synth drops
+  only the engine lanes' notes from the SoundFont (MIDI output and export keep every note).
+  The mixer sums a multi-lane track's lanes, each through its own chain, trim and latency
+  line, into the track's one strip (fader, pan, sends and meters apply once).
+- The Sound automation window follows the established window shell: owned id, custom title
+  bar, remembered centered position, fixed width, scrolling body, accessible labels for
+  the fields and the sound chooser, and a Tools menu entry whose shortcut comes from the
+  keymap.
+- Open: a lane's own volume/pan still applies through the track strip (the program and
+  sends change on the SoundFont/MIDI path); the window's look and the new score label need
+  the owner's check; snapshots were updated for the new Sound row. GP5 RSE effect changes
+  (not only the program) are still not read (gaps #34). `cargo xtask ci` green.

@@ -216,8 +216,8 @@ impl Tone {
 }
 
 impl Strings for Tone {
-    fn slot_of(&self, position: usize) -> Option<usize> {
-        (position == 0).then_some(0)
+    fn slots_of(&self, position: usize) -> &[(usize, usize)] {
+        if position == 0 { &[(0, 0)] } else { &[] }
     }
 
     fn output(&self, _slot: usize) -> &[f32] {
@@ -413,8 +413,8 @@ fn a_silent_modelled_track_does_not_show_another_strips_right_channel() {
     struct SilentStrings;
 
     impl Strings for SilentStrings {
-        fn slot_of(&self, position: usize) -> Option<usize> {
-            (position == 1).then_some(0)
+        fn slots_of(&self, position: usize) -> &[(usize, usize)] {
+            if position == 1 { &[(0, 0)] } else { &[] }
         }
 
         fn output(&self, _slot: usize) -> &[f32] {

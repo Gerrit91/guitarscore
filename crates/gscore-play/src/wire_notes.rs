@@ -5,7 +5,8 @@ use gscore_model::{Fade, HarmonicKind, InstrumentKind, StrokeDirection, TrackInd
 
 use crate::curve::Curve;
 use crate::performance::{
-    Attack, Performance, PerformanceTrack, PlayedNote, StringKind, TrackEngine,
+    Attack, MAX_LANES, Performance, PerformanceLane, PerformanceSoundChange, PerformanceTrack,
+    PlayedNote, StringKind, TrackEngine,
 };
 use crate::pitch::{PitchShape, Wave};
 use crate::tempo::TempoMap;
@@ -18,7 +19,7 @@ const MAX_NAME_BYTES: usize = 4096;
 /// Most sound switches one track may carry on the wire.
 const MAX_SOUND_CHANGES: usize = 65_536;
 /// The smallest a note can be on the wire, to check a count against what is left.
-const MIN_NOTE_BYTES: usize = 39;
+const MIN_NOTE_BYTES: usize = 43;
 
 /// Flags of a note, one bit each.
 const PALM_MUTE: u8 = 1;
@@ -59,13 +60,31 @@ pub(crate) fn encode_performance(out: &mut Vec<u8>, performance: &Performance) {
             u8::try_from(track.strings.len()).unwrap_or(0),
         ]);
         out.extend(track.strings.iter().take(usize::from(u8::MAX)));
+        // Its sounds: one lane for each the song switches to.
+        put_u32(out, u32::try_from(track.lanes.len()).unwrap_or(u32::MAX));
+        for lane in &track.lanes {
+            put_u32(out, u32::try_from(lane.id).unwrap_or(u32::MAX));
+            put_u32(out, u32::try_from(lane.sound_index).unwrap_or(u32::MAX));
+            let sound = lane.sound;
+            out.extend_from_slice(&[
+                engine_code(lane.engine),
+                sound.program,
+                sound.volume,
+                sound.pan,
+                sound.reverb,
+                sound.chorus,
+                u8::from(sound.percussion),
+            ]);
+        }
         // The sounds it switches to.
         put_u32(
             out,
             u32::try_from(track.sound_changes.len()).unwrap_or(u32::MAX),
         );
-        for &(tick, sound) in &track.sound_changes {
-            put_u64(out, tick);
+        for change in &track.sound_changes {
+            put_u64(out, change.tick);
+            put_u32(out, u32::try_from(change.lane).unwrap_or(u32::MAX));
+            let sound = change.sound;
             out.extend_from_slice(&[
                 sound.program,
                 sound.volume,
@@ -125,13 +144,50 @@ pub(crate) fn decode_performance(
         let engine = engine_from(reader.u8()?).ok_or_else(|| damaged("engine"))?;
         let string_count = usize::from(reader.u8()?);
         let strings = reader.take(string_count)?.to_vec();
+        let lane_count = reader.u32()? as usize;
+        if lane_count > MAX_LANES || lane_count > reader.remaining() / 15 {
+            return Err(damaged("lanes"));
+        }
+        let mut lanes = Vec::with_capacity(lane_count);
+        for _ in 0..lane_count {
+            let id = reader.u32()? as usize;
+            let sound_index = reader.u32()? as usize;
+            let [engine, program, volume, pan, reverb, chorus, percussion] = [(); 7]
+                .map(|()| reader.u8())
+                .into_iter()
+                .collect::<Result<Vec<u8>, String>>()?
+                .try_into()
+                .map_err(|_| damaged("a lane"))?;
+            lanes.push(PerformanceLane {
+                id,
+                sound_index,
+                engine: engine_from(engine).ok_or_else(|| damaged("a lane's engine"))?,
+                sound: TrackSound {
+                    program,
+                    volume,
+                    pan,
+                    reverb,
+                    chorus,
+                    percussion: percussion != 0,
+                },
+            });
+        }
+        if lanes.is_empty() {
+            lanes.push(PerformanceLane {
+                id: track.get(),
+                sound_index: 0,
+                engine,
+                sound,
+            });
+        }
         let change_count = reader.u32()? as usize;
-        if change_count > MAX_SOUND_CHANGES || change_count > reader.remaining() / 14 {
+        if change_count > MAX_SOUND_CHANGES || change_count > reader.remaining() / 18 {
             return Err(damaged("sound changes"));
         }
         let mut sound_changes = Vec::with_capacity(change_count);
         for _ in 0..change_count {
             let tick = reader.u64()?;
+            let lane = reader.u32()? as usize;
             let sound = TrackSound {
                 program: reader.u8()?,
                 volume: reader.u8()?,
@@ -140,7 +196,7 @@ pub(crate) fn decode_performance(
                 chorus: reader.u8()?,
                 percussion: reader.u8()? != 0,
             };
-            sound_changes.push((tick, sound));
+            sound_changes.push(PerformanceSoundChange { tick, lane, sound });
         }
         tracks.push(PerformanceTrack {
             track,
@@ -149,6 +205,7 @@ pub(crate) fn decode_performance(
             kind,
             strings,
             engine,
+            lanes,
             sound_changes,
         });
     }
@@ -173,8 +230,10 @@ pub(crate) fn decode_performance(
         end,
         skipped_notes,
         by_start: Vec::new(),
+        engine_notes: Vec::new(),
     };
     performance.index_by_start();
+    performance.index_engine_notes();
     Ok(performance)
 }
 
@@ -204,6 +263,7 @@ fn engine_from(code: u8) -> Option<TrackEngine> {
 
 fn encode_note(out: &mut Vec<u8>, note: &PlayedNote) {
     put_u32(out, u32::try_from(note.track).unwrap_or(u32::MAX));
+    put_u32(out, u32::try_from(note.lane).unwrap_or(u32::MAX));
     out.extend_from_slice(&[
         note.string,
         u8::from(note.fret.is_some()),
@@ -253,6 +313,7 @@ fn encode_note(out: &mut Vec<u8>, note: &PlayedNote) {
 fn decode_note(reader: &mut Reader<'_>) -> Result<PlayedNote, String> {
     let bad = |what: &str| format!("the playback sequence is damaged (a note's {what})");
     let track = reader.u32()? as usize;
+    let lane = reader.u32()? as usize;
     let string = reader.u8()?;
     let has_fret = reader.u8()? != 0;
     let fret = reader.u8()?;
@@ -284,6 +345,7 @@ fn decode_note(reader: &mut Reader<'_>) -> Result<PlayedNote, String> {
     };
     Ok(PlayedNote {
         track,
+        lane,
         string,
         fret: has_fret.then_some(fret),
         key,

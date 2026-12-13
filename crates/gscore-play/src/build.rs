@@ -13,7 +13,10 @@ use crate::curve::Curve;
 use crate::drums;
 use crate::effects;
 use crate::graces;
-use crate::performance::{Attack, PerformanceTrack, PlayedNote};
+use crate::performance::{
+    Attack, MAX_LANES, PerformanceLane, PerformanceSoundChange, PerformanceTrack, PlayedNote,
+    TrackEngine,
+};
 use crate::sequence::{MeasureSpan, ticks};
 use crate::sounding::{self, Sounding};
 use crate::strokes;
@@ -40,22 +43,23 @@ const TIE_TOLERANCE: u64 = 2;
 /// [`PlayedNote::string`]: crate::PlayedNote::string
 pub(crate) const STAFF_STRINGS: u8 = 12;
 
-/// The sound `track` plays when the played `measures` start, and the sounds it switches to
-/// with the tick each change happens at, with the master mix applied. Empty changes when it
-/// keeps one sound.
-fn track_sound_changes(
-    song: &Song,
-    track: TrackIndex,
-    measures: &[MeasureSpan],
-) -> (Option<TrackSound>, Vec<(u64, TrackSound)>) {
+/// The sounds a track plays in a performance: its starting sound (index and sound) and the
+/// switches, each with its tick, sound index and sound.
+type SoundPlan = (usize, Option<TrackSound>, Vec<(u64, usize, TrackSound)>);
+
+/// The sound `track` plays when the played `measures` start: the sound index, its sound,
+/// and the sounds it switches to with the tick and sound index of each change, with the
+/// master mix applied. Empty changes when it keeps one sound.
+fn track_sound_plan(song: &Song, track: TrackIndex, measures: &[MeasureSpan]) -> SoundPlan {
     let master = song.master_mix();
     let Some(first) = measures.first() else {
-        return (song.played_sound(track), Vec::new());
+        return (0, song.played_sound(track), Vec::new());
     };
+    let initial_index = song.sound_at(track, first.measure, 0.0);
     let initial = song
-        .track_sound_at(track, song.sound_at(track, first.measure, 0.0))
+        .track_sound_at(track, initial_index)
         .map(|sound| master.apply(sound));
-    let mut changes: Vec<(u64, TrackSound)> = Vec::new();
+    let mut changes: Vec<(u64, usize, TrackSound)> = Vec::new();
     for span in measures {
         let length = span.end.saturating_sub(span.start);
         for switch in song.sound_switches(track, span.measure) {
@@ -79,10 +83,10 @@ fn track_sound_changes(
             if tick == first.start {
                 continue;
             }
-            changes.push((tick, master.apply(sound)));
+            changes.push((tick, switch.sound, master.apply(sound)));
         }
     }
-    changes.sort_by_key(|&(tick, _)| tick);
+    changes.sort_by_key(|&(tick, _, _)| tick);
     // At one tick the last switch wins.
     changes.dedup_by(|a, b| {
         if a.0 == b.0 {
@@ -92,7 +96,47 @@ fn track_sound_changes(
             false
         }
     });
-    (initial, changes)
+    (initial_index, initial, changes)
+}
+
+/// The lanes of a track from its sound plan: lane 0 is its own sound, each distinct sound
+/// it switches to gets the next lane. `used` (the engine keys taken) assigns each one a
+/// key; a lane without one stays on the SoundFont.
+fn lanes_of(plan: &SoundPlan, track: &PerformanceTrack, used: &mut [bool]) -> Vec<PerformanceLane> {
+    let mut sounds: Vec<(usize, TrackSound)> = vec![(plan.0, plan.1.unwrap_or(track.sound))];
+    for (_, index, sound) in &plan.2 {
+        if !sounds.iter().any(|(known, _)| known == index) {
+            sounds.push((*index, *sound));
+        }
+    }
+    sounds
+        .into_iter()
+        .enumerate()
+        .map(|(position, (sound_index, sound))| {
+            let id = if position == 0 {
+                track.track.get()
+            } else {
+                used.iter()
+                    .position(|taken| !taken)
+                    .inspect(|&free| {
+                        if let Some(slot) = used.get_mut(free) {
+                            *slot = true;
+                        }
+                    })
+                    .unwrap_or(usize::MAX)
+            };
+            PerformanceLane {
+                id,
+                sound_index,
+                engine: if position == 0 {
+                    track.engine
+                } else {
+                    TrackEngine::SoundFont
+                },
+                sound,
+            }
+        })
+        .collect()
 }
 
 /// What [`collect`] gathers.
@@ -122,6 +166,14 @@ pub(crate) fn collect(
     let mut notes: Vec<Sounding> = Vec::new();
     let mut tempo_changes = Vec::new();
     let mut skipped_notes = 0_usize;
+    // The engine keys of the lane 0s are the song's track indices; further lanes take the
+    // free keys after them.
+    let mut used_lanes = vec![false; MAX_LANES];
+    for track in selected {
+        if let Some(slot) = used_lanes.get_mut(track.get()) {
+            *slot = true;
+        }
+    }
 
     for &track_index in selected {
         let (Some(track_view), Some(sound)) =
@@ -133,13 +185,27 @@ pub(crate) fn collect(
         };
         let number = tracks.len();
         tracks.push(PerformanceTrack::of(song, track_index)?);
-        // The sound it starts with and the sounds it switches to, at their ticks.
+        // The sound it starts with and the sounds it switches to, at their ticks: one lane
+        // for each sound it plays.
         if let Some(track) = tracks.get_mut(number) {
-            let (sound, changes) = track_sound_changes(song, track_index, measures);
-            if let Some(sound) = sound {
+            let plan = track_sound_plan(song, track_index, measures);
+            track.lanes = lanes_of(&plan, track, &mut used_lanes);
+            if let Some(sound) = plan.1 {
                 track.sound = sound;
             }
-            track.sound_changes = changes;
+            track.sound_changes = plan
+                .2
+                .iter()
+                .map(|&(tick, sound_index, sound)| PerformanceSoundChange {
+                    tick,
+                    lane: track
+                        .lanes
+                        .iter()
+                        .position(|lane| lane.sound_index == sound_index)
+                        .unwrap_or(0),
+                    sound,
+                })
+                .collect();
         }
 
         // Every staff plays (a piano's treble and bass), each on its own strings.
@@ -402,9 +468,34 @@ pub(crate) fn collect(
         tempo.set(tick, bpm);
     }
     effects::apply_vibrato(&mut notes, &tempo);
+    // The lane each note started in, fixed when it starts (a switch does not move a note
+    // already sounding).
+    let switch_lanes: Vec<Vec<(u64, usize)>> = tracks
+        .iter()
+        .map(|track| {
+            track
+                .sound_changes
+                .iter()
+                .map(|change| (change.tick, change.lane))
+                .collect()
+        })
+        .collect();
+    let mut played: Vec<PlayedNote> = notes.iter().map(Sounding::played).collect();
+    for note in &mut played {
+        note.lane = switch_lanes
+            .get(note.track)
+            .and_then(|changes| {
+                changes
+                    .iter()
+                    .rev()
+                    .find(|(tick, _)| *tick <= note.start)
+                    .map(|&(_, lane)| lane)
+            })
+            .unwrap_or(0);
+    }
     Ok(Collected {
         tracks,
-        notes: notes.iter().map(Sounding::played).collect(),
+        notes: played,
         tempo_changes,
         skipped_notes,
     })

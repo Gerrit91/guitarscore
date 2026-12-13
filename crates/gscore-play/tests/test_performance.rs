@@ -13,9 +13,9 @@
 
 use gscore_model::testing::{self, TestNote};
 use gscore_model::{
-    BeatEffect, BeatIndex, BeatPosition, HarmonicKind, InstrumentKind, MeasureIndex, NoteEffect,
-    SlapKind, Song, StringNumber, StrokeDirection, TrackIndex, Trill, TrillSpeed, Vibrato,
-    VoiceIndex,
+    BeatEffect, BeatIndex, BeatPosition, Fret, HarmonicKind, InstrumentKind, MeasureIndex,
+    NoteEffect, SlapKind, Song, SoundEntry, SoundSwitch, StringNumber, StrokeDirection, TrackIndex,
+    Trill, TrillSpeed, Vibrato, VoiceIndex,
 };
 use gscore_play::{
     Attack, Click, MidiEvent, PPQ, Performance, PlayedNote, Sequence, count_in, lead_in,
@@ -51,6 +51,54 @@ fn two_notes() -> Song {
 
 fn notes(song: &Song) -> Vec<PlayedNote> {
     Performance::new(song, None).unwrap().notes
+}
+
+#[test]
+fn a_sound_switch_puts_its_notes_in_their_own_lane() {
+    let mut song = testing::song_with_notes(&[(4, &[TestNote::new(3, 5)])]).unwrap();
+    let _ = song.insert_measure(MeasureIndex::new(1)).unwrap();
+    let second = BeatPosition {
+        staff: gscore_model::StaffIndex::new(0),
+        track: TrackIndex::new(0),
+        measure: MeasureIndex::new(1),
+        voice: VoiceIndex::new(0),
+        beat: BeatIndex::new(0),
+    };
+    let _ = song
+        .set_note(second, string(3), Fret::new(7).unwrap())
+        .unwrap();
+    let _ = song
+        .add_track_sound(
+            TrackIndex::new(0),
+            SoundEntry {
+                name: "Lead".to_owned(),
+                path: String::new(),
+                role: None,
+                program: Some(30),
+            },
+        )
+        .unwrap();
+    let _ = song
+        .set_sound_switch(
+            TrackIndex::new(0),
+            MeasureIndex::new(1),
+            SoundSwitch::new(0.0, 1, None),
+        )
+        .unwrap();
+
+    let performance = Performance::new(&song, None).unwrap();
+    let track = &performance.tracks[0];
+    assert_eq!(track.lanes.len(), 2);
+    assert_eq!(track.lanes[0].sound.program, track.sound.program);
+    assert_eq!(track.lanes[1].sound.program, 30);
+    assert_eq!(track.sound_changes.len(), 1);
+    assert_eq!(track.sound_changes[0].lane, 1);
+    let lanes: Vec<usize> = performance.notes.iter().map(|note| note.lane).collect();
+    assert_eq!(
+        lanes,
+        [0, 1],
+        "the second bar's note plays the second sound"
+    );
 }
 
 #[test]

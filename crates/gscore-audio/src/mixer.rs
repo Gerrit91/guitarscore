@@ -177,19 +177,38 @@ impl BusState {
     }
 }
 
-/// What the strings give the mixer: each slot's mono output, and which strip it is.
+/// What the strings give the mixer: each slot's mono output, the lane it belongs to, and
+/// the plugin instruments' stereo outputs.
 pub(crate) trait Strings {
-    /// The slot whose strings play the sequence's track `position`, if any.
-    fn slot_of(&self, position: usize) -> Option<usize>;
+    /// Whether the track at `position` has more than one lane (a sound change): its lanes
+    /// are mixed separately, each through its own chain.
+    fn separate_lanes(&self, position: usize) -> bool {
+        let _ = position;
+        false
+    }
+    /// The modelled slots of the sequence's track `position`: `(slot, lane key)`.
+    fn slots_of(&self, position: usize) -> &[(usize, usize)] {
+        let _ = position;
+        &[]
+    }
     /// The strings' output of `slot` this block.
-    fn output(&self, slot: usize) -> &[f32];
-    /// A stereo source playing the sequence's track `position` (a plugin instrument):
-    /// its left and right this block. It comes before the strings.
-    fn stereo(&self, _position: usize) -> Option<(&[f32], &[f32])> {
+    fn output(&self, slot: usize) -> &[f32] {
+        let _ = slot;
+        &[]
+    }
+    /// The plugin lanes of the sequence's track `position`.
+    fn instrument_lanes(&self, position: usize) -> &[usize] {
+        let _ = position;
+        &[]
+    }
+    /// The stereo sound of the instrument on the lane key `lane`.
+    fn instrument_output(&self, lane: usize) -> Option<(&[f32], &[f32])> {
+        let _ = lane;
         None
     }
-    /// The frames the source of the song's track `track` is late (a plugin instrument's).
-    fn latency(&self, _track: usize) -> u32 {
+    /// How many frames late the instrument on the lane key `lane` is.
+    fn lane_latency(&self, lane: usize) -> u32 {
+        let _ = lane;
         0
     }
 }
@@ -270,6 +289,9 @@ pub(crate) struct Mixer {
     ballistics: Ballistics,
     /// Each strip's delay after its chain, making up for other tracks' plugin latency.
     compensation: Vec<Delay>,
+    /// A delay line for each lane with an engine of its own, so lanes of different plugin
+    /// latency meet on their track's strip.
+    lane_delays: [Delay; gscore_play::MAX_LANES],
     /// The largest plugin latency of the tracks playing: every strip comes out this late.
     latency: usize,
     /// The drum kits whose parts wait for their latest part (a plugin in a part's chain):
@@ -351,6 +373,7 @@ impl Mixer {
             spectrum: SpectrumAnalyzer::new(sample_rate),
             ballistics: Ballistics::new(sample_rate, BLOCK),
             compensation: (0..MAX_STRIPS).map(|_| Delay::default()).collect(),
+            lane_delays: std::array::from_fn(|_| Delay::default()),
             latency: 0,
             kit_delays: (0..KIT_SLOTS)
                 .map(|_| std::array::from_fn(|_| Delay::default()))
@@ -374,13 +397,37 @@ impl Mixer {
         })
     }
 
-    /// How late the song's track `track` comes out of its chain: its source's latency (a
-    /// plugin instrument), its parts' (a kit) and its chain's.
-    fn track_latency(&self, track: usize, strings: &impl Strings) -> u32 {
+    /// How late the song's track at `position` comes out of its chains: its lanes'
+    /// sources and chains, its parts' (a kit) and its chain's.
+    fn track_latency(&self, position: usize, strings: &impl Strings) -> u32 {
+        let track = self
+            .strips
+            .get(position)
+            .map_or(0, |strip| strip.song_track);
+        let mut lane_latency = 0_u32;
+        for &(_, lane) in strings.slots_of(position) {
+            lane_latency = lane_latency.max(
+                self.tones
+                    .latency(lane)
+                    .saturating_add(strings.lane_latency(lane)),
+            );
+        }
+        for &lane in strings.instrument_lanes(position) {
+            lane_latency = lane_latency.max(
+                self.tones
+                    .latency(lane)
+                    .saturating_add(strings.lane_latency(lane)),
+            );
+        }
+        if lane_latency > 0
+            || !strings.slots_of(position).is_empty()
+            || !strings.instrument_lanes(position).is_empty()
+        {
+            return lane_latency;
+        }
         self.tones
             .latency(track)
             .saturating_add(self.part_latency(track))
-            .saturating_add(strings.latency(track))
     }
 
     /// The delay slot of the drum kit `track` whose parts must wait `latency` frames for
@@ -869,7 +916,8 @@ impl Mixer {
             .strips
             .iter()
             .take(self.count)
-            .map(|strip| self.track_latency(strip.song_track, strings))
+            .enumerate()
+            .map(|(position, _)| self.track_latency(position, strings))
             .max()
             .unwrap_or(0);
         self.latency = usize::try_from(latency)
@@ -922,6 +970,137 @@ impl Mixer {
         }
     }
 
+    /// Mixes the lanes of `position` into `work_left`/`work_right`: the SoundFont's
+    /// channels for the track, then each modelled or plugin lane through its own chain,
+    /// trim and latency line. The track's fader, pan, sends and meters apply once, after.
+    #[allow(clippy::too_many_arguments)]
+    fn mix_lanes(
+        tones: &mut TrackTones,
+        lane_delays: &mut [Delay],
+        trim_db: &[f32],
+        channels: &[[[f32; BLOCK]; 2]; CHANNELS],
+        channel_strip: &[Option<usize>; CHANNELS],
+        latency: usize,
+        position: usize,
+        song_track: usize,
+        frames: usize,
+        strings: &impl Strings,
+        include_soundfont: bool,
+        work_left: &mut [f32],
+        work_right: &mut [f32],
+    ) {
+        work_left.fill(0.0);
+        work_right.fill(0.0);
+        if include_soundfont {
+            for (channel, [from_left, from_right]) in channels.iter().enumerate() {
+                if channel_strip.get(channel).copied().flatten() == Some(position) {
+                    add(work_left, from_left);
+                    add(work_right, from_right);
+                }
+            }
+            // The SoundFont's part of the track goes through the track's own trim.
+            let trim = trim_db.get(song_track).copied().unwrap_or(0.0);
+            if trim.abs() > 1e-3 {
+                let gain = 10.0_f32.powf(trim / 20.0);
+                for sample in work_left.iter_mut().chain(work_right.iter_mut()) {
+                    *sample *= gain;
+                }
+            }
+        }
+        for &(slot, lane) in strings.slots_of(position) {
+            let source = strings.output(slot);
+            let mut left = [0.0_f32; BLOCK];
+            let mut right = [0.0_f32; BLOCK];
+            for (index, sample) in source.iter().take(frames.min(BLOCK)).enumerate() {
+                if let (Some(l), Some(r)) = (left.get_mut(index), right.get_mut(index)) {
+                    *l = *sample;
+                    *r = *sample;
+                }
+            }
+            let (Some(left), Some(right)) = (left.get_mut(..frames), right.get_mut(..frames))
+            else {
+                continue;
+            };
+            Self::mix_lane_buffer(
+                tones,
+                lane_delays,
+                trim_db,
+                latency,
+                lane,
+                left,
+                right,
+                strings,
+            );
+            add(work_left, left);
+            add(work_right, right);
+        }
+        for &lane in strings.instrument_lanes(position) {
+            let Some((source_left, source_right)) = strings.instrument_output(lane) else {
+                continue;
+            };
+            let mut left = [0.0_f32; BLOCK];
+            let mut right = [0.0_f32; BLOCK];
+            for index in 0..frames.min(BLOCK) {
+                if let (Some(l), Some(r), Some(sl), Some(sr)) = (
+                    left.get_mut(index),
+                    right.get_mut(index),
+                    source_left.get(index),
+                    source_right.get(index),
+                ) {
+                    *l = *sl;
+                    *r = *sr;
+                }
+            }
+            let (Some(left), Some(right)) = (left.get_mut(..frames), right.get_mut(..frames))
+            else {
+                continue;
+            };
+            Self::mix_lane_buffer(
+                tones,
+                lane_delays,
+                trim_db,
+                latency,
+                lane,
+                left,
+                right,
+                strings,
+            );
+            add(work_left, left);
+            add(work_right, right);
+        }
+    }
+
+    /// Runs one lane's buffer through its trim, chain and latency line.
+    #[allow(clippy::too_many_arguments)]
+    fn mix_lane_buffer(
+        tones: &mut TrackTones,
+        lane_delays: &mut [Delay],
+        trim_db: &[f32],
+        latency: usize,
+        lane: usize,
+        left: &mut [f32],
+        right: &mut [f32],
+        strings: &impl Strings,
+    ) {
+        let trim = trim_db.get(lane).copied().unwrap_or(0.0);
+        if trim.abs() > 1e-3 {
+            let gain = 10.0_f32.powf(trim / 20.0);
+            for sample in left.iter_mut().chain(right.iter_mut()) {
+                *sample *= gain;
+            }
+        }
+        if let Some(chain) = tones.chain(lane) {
+            chain.process_in_place(left, right, true);
+        }
+        let own = tones
+            .latency(lane)
+            .saturating_add(strings.lane_latency(lane));
+        let wait = latency.saturating_sub(usize::try_from(own).unwrap_or(usize::MAX));
+        if let Some(delay) = lane_delays.get_mut(lane) {
+            delay.process(left, right, wait);
+        }
+    }
+
     /// One strip into `left` and `right` (and its send into the bus). Returns whether it
     /// fed the live spectrum the interface asked for.
     fn mix_strip(
@@ -939,7 +1118,7 @@ impl Mixer {
         // How late this strip's sound is (for the compensation after its chain), and for a
         // kit, how long its parts wait for their latest part (a part plugin's latency).
         let own_latency =
-            usize::try_from(self.track_latency(strip.song_track, strings)).unwrap_or(usize::MAX);
+            usize::try_from(self.track_latency(position, strings)).unwrap_or(usize::MAX);
         let kit_latency = if strip.drums {
             usize::try_from(self.part_latency(strip.song_track))
                 .unwrap_or(usize::MAX)
@@ -985,17 +1164,30 @@ impl Mixer {
         // A plugin instrument's sound first, a drum kit's too: the plugin is the whole kit
         // (its own parts and mixer), then the track's chain and fader (2026-12-02: a drum
         // track's SoundFont parts came first, and Groove Agent there was never heard).
-        let stereo = if let Some((from_left, from_right)) = strings.stereo(position) {
-            for (work, sample) in work_left
-                .iter_mut()
-                .zip(from_left.iter().chain(std::iter::repeat(&0.0)))
-            {
+        let lanes = strings.separate_lanes(position);
+        let plugin_drums = strip.drums && !strings.instrument_lanes(position).is_empty();
+        let stereo = if lanes && (!strip.drums || plugin_drums) {
+            let mut lane_left = [0.0_f32; BLOCK];
+            let mut lane_right = [0.0_f32; BLOCK];
+            Self::mix_lanes(
+                &mut self.tones,
+                &mut self.lane_delays,
+                &self.trim_db,
+                &self.channels,
+                &self.channel_strip,
+                self.latency,
+                position,
+                strip.song_track,
+                frames,
+                strings,
+                !plugin_drums,
+                &mut lane_left,
+                &mut lane_right,
+            );
+            for (work, sample) in work_left.iter_mut().zip(lane_left.iter()) {
                 *work = *sample;
             }
-            for (work, sample) in work_right
-                .iter_mut()
-                .zip(from_right.iter().chain(std::iter::repeat(&0.0)))
-            {
+            for (work, sample) in work_right.iter_mut().zip(lane_right.iter()) {
                 *work = *sample;
             }
             true
@@ -1225,30 +1417,25 @@ impl Mixer {
                 input.fill([0.0; BLOCK]);
             }
             true
+        } else if let Some(&(slot, _)) = strings.slots_of(position).first() {
+            let output = strings.output(slot);
+            for (work, sample) in work_left
+                .iter_mut()
+                .zip(output.iter().chain(std::iter::repeat(&0.0)))
+            {
+                *work = *sample;
+            }
+            false
         } else {
-            match strings.slot_of(position) {
-                Some(slot) => {
-                    let output = strings.output(slot);
-                    for (work, sample) in work_left
-                        .iter_mut()
-                        .zip(output.iter().chain(std::iter::repeat(&0.0)))
-                    {
-                        *work = *sample;
-                    }
-                    false
-                }
-                None => {
-                    work_left.fill(0.0);
-                    work_right.fill(0.0);
-                    for (channel, [from_left, from_right]) in self.channels.iter().enumerate() {
-                        if self.channel_strip.get(channel).copied().flatten() == Some(position) {
-                            add(work_left, from_left);
-                            add(work_right, from_right);
-                        }
-                    }
-                    true
+            work_left.fill(0.0);
+            work_right.fill(0.0);
+            for (channel, [from_left, from_right]) in self.channels.iter().enumerate() {
+                if self.channel_strip.get(channel).copied().flatten() == Some(position) {
+                    add(work_left, from_left);
+                    add(work_right, from_right);
                 }
             }
+            true
         };
         // A mono source (the strings) feeds both sides alike. The shared work buffer keeps
         // the last strip's right channel otherwise, and a silent modelled track would then
@@ -1258,7 +1445,11 @@ impl Mixer {
         }
         // The input trim, before the chain (and its meter, so the amp's drive can be set
         // by how hard the input hits it).
-        let trim = self.trim_db.get(strip.song_track).copied().unwrap_or(0.0);
+        let trim = if lanes {
+            0.0
+        } else {
+            self.trim_db.get(strip.song_track).copied().unwrap_or(0.0)
+        };
         let trim_gain = if trim.abs() > 1e-3 {
             10.0_f32.powf(trim / 20.0)
         } else {
@@ -1289,7 +1480,11 @@ impl Mixer {
             .compensation
             .get(position)
             .is_some_and(|delay| delay.holds(wait));
-        let chain = self.tones.chain(strip.song_track);
+        let chain = if lanes {
+            None
+        } else {
+            self.tones.chain(strip.song_track)
+        };
         let ringing = chain.as_ref().is_some_and(|chain| chain.ringing());
         if !sounding && !ringing && !held {
             // A resting track feeds silence, so its spectrum falls like its meters.

@@ -34,6 +34,10 @@ pub struct SequenceTrack {
     pub channel: Channel,
     /// Its sound (program, volume, pan).
     pub sound: TrackSound,
+    /// Whether every lane of the track is played by an engine beside the SoundFont (the
+    /// modelled strings or a plugin instrument), so its MIDI notes must not reach the
+    /// SoundFont. A track with a SoundFont lane keeps its MIDI notes for that lane only.
+    pub engine_only: bool,
 }
 
 /// One event at a time.
@@ -152,8 +156,21 @@ impl Sequence {
         mut self,
         kind_of: impl Fn(u8) -> Option<StringKind>,
     ) -> Self {
-        Arc::make_mut(&mut self.performance).model_guitars_where(kind_of);
+        let performance = Arc::make_mut(&mut self.performance);
+        performance.model_guitars_where(kind_of);
+        performance.index_engine_notes();
+        self.refresh_midi();
         self
+    }
+
+    /// Derives the MIDI events and track sounds again from the performance (after its
+    /// lanes' engines changed). The SoundFont plays only the notes of its lanes.
+    pub fn refresh_midi(&mut self) {
+        let midi = crate::midi::derive(&self.performance);
+        self.tracks = midi.tracks;
+        self.events = midi.events;
+        self.events.sort_by_key(|e| (e.tick, rank(&e.event)));
+        self.degraded_pitch_bends = midi.degraded_pitch_bends;
     }
 
     /// This sequence with only the tracks whose song index `keep` accepts. Metronome clicks
@@ -201,6 +218,7 @@ impl Sequence {
             })
             .collect();
         performance.index_by_start();
+        performance.index_engine_notes();
         sequence
     }
 

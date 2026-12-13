@@ -86,11 +86,21 @@ impl GuitarScoreApp {
     /// What plays `track` of `tab`'s document (which need not be the open one: a save may
     /// run for another tab).
     pub(super) fn track_player_in(&self, tab: &Tab, track: usize) -> Option<TrackPlayer> {
+        let selected = tab.selected_sound(track);
+        self.track_player_for(tab, track, selected)
+    }
+
+    /// What plays sound `sound` of `track` in `tab`'s document.
+    pub(super) fn track_player_for(
+        &self,
+        tab: &Tab,
+        track: usize,
+        index: usize,
+    ) -> Option<TrackPlayer> {
         let song = tab.document.song();
         let view = song.track(TrackIndex::new(track))?;
-        let selected = tab.selected_sound(track);
-        let sound = song.track_sound_at(TrackIndex::new(track), selected)?;
-        let own = tab.track_sound(track);
+        let sound = song.track_sound_at(TrackIndex::new(track), index)?;
+        let own = tab.track_sounds(track).sound(index)?;
         let strings = view.instrument_kind() == InstrumentKind::Strings && !sound.percussion;
         // The kind of string its program stands for.
         let preset_kind = StringKind::for_program(sound.program).filter(|_| strings);
@@ -358,15 +368,25 @@ impl GuitarScoreApp {
             return;
         };
         let song = tab.document.song();
-        let instruments = (0..song.track_count())
-            .filter_map(|track| {
-                let player = self.track_player_in(tab, track)?;
-                (player.engine == TrackEngine::Plugin)
-                    .then_some(player.instrument)
-                    .flatten()
-                    .map(|plugin| (track, plugin))
-            })
-            .collect();
+        let mut instruments = std::collections::BTreeMap::new();
+        for track in 0..song.track_count() {
+            let count = tab.track_sounds(track).sound_count();
+            for sound in 0..count {
+                let Some(player) = self.track_player_for(tab, track, sound) else {
+                    continue;
+                };
+                if player.engine != TrackEngine::Plugin {
+                    continue;
+                }
+                let Some(plugin) = player.instrument else {
+                    continue;
+                };
+                let Some(lane) = self.playback.lane_id(track, sound) else {
+                    continue;
+                };
+                instruments.insert(lane, plugin);
+            }
+        }
         self.playback.set_track_instruments(instruments);
     }
 
@@ -684,9 +704,28 @@ impl GuitarScoreApp {
         let Some(tab) = self.tabs.get(self.active) else {
             return;
         };
-        let trims: Vec<(usize, f32)> = (0..tab.sound().tracks.len())
+        let song = tab.document.song();
+        let mut trims: Vec<(usize, f32)> = (0..tab.sound().tracks.len())
             .map(|track| (track, self.track_trim_db_in(tab, track)))
             .collect();
+        for track in 0..song.track_count() {
+            let count = tab.track_sounds(track).sound_count();
+            for sound in 1..count {
+                let Some(lane) = self.playback.lane_id(track, sound) else {
+                    continue;
+                };
+                let own = tab
+                    .track_sounds(track)
+                    .sound(sound)
+                    .and_then(|sound| sound.trim_db);
+                let default = self
+                    .track_player_for(tab, track, sound)
+                    .map_or(0.0, |player| {
+                        crate::chain_settings::default_trim_db(player.engine)
+                    });
+                trims.push((lane, own.unwrap_or(default)));
+            }
+        }
         self.playback.set_trims(trims);
     }
 
@@ -733,6 +772,7 @@ impl GuitarScoreApp {
         let Some(tab) = self.tabs.get(self.active) else {
             return;
         };
+        let song = tab.document.song();
         let mut tones: std::collections::BTreeMap<usize, Tone> = tab
             .sound()
             .tracks
@@ -740,6 +780,23 @@ impl GuitarScoreApp {
             .enumerate()
             .filter_map(|(track, sound)| Some((track, sound.tone.as_ref()?.tone()?)))
             .collect();
+        // Every further sound's own tone, by its sound index.
+        let mut lane_tones: std::collections::BTreeMap<(usize, usize), Tone> =
+            std::collections::BTreeMap::new();
+        for track in 0..song.track_count() {
+            let count = tab.track_sounds(track).sound_count();
+            for sound in 1..count {
+                let own = tab
+                    .track_sounds(track)
+                    .sound(sound)
+                    .and_then(|sound| sound.tone)
+                    .and_then(|preset| preset.tone());
+                if let Some(tone) = own {
+                    lane_tones.insert((track, sound), tone);
+                }
+            }
+        }
+        self.playback.set_lane_tones(lane_tones);
         // A/B on: the track plays the tone it is compared with (its built-in one when it had
         // no tone of its own, through playback's own default, levelled as it was heard).
         match &self.compare_tone {
@@ -753,7 +810,6 @@ impl GuitarScoreApp {
         }
         // A track made with a Guitar Pro sound the tone library maps to a tone starts on
         // that tone instead of its program's.
-        let song = tab.document.song();
         let rse_tones: std::collections::BTreeMap<usize, String> = (0..song.track_count())
             .filter_map(|track| {
                 let key = crate::rse_sound::of_track(song, track)?;
@@ -794,14 +850,16 @@ impl GuitarScoreApp {
             return;
         };
         let song = tab.document.song();
-        let engines: Vec<(usize, TrackEngine)> = tab
-            .sound()
-            .tracks
-            .iter()
-            .enumerate()
-            .filter_map(|(track, sound)| Some((track, sound.engine?.engine())))
-            .collect();
-        if let Err(error) = self.playback.set_track_engines(song, engines) {
+        let mut engines = Vec::new();
+        for track in 0..song.track_count() {
+            let count = tab.track_sounds(track).sound_count();
+            for sound in 0..count {
+                if let Some(player) = self.track_player_for(tab, track, sound) {
+                    engines.push((track, sound, player.engine));
+                }
+            }
+        }
+        if let Err(error) = self.playback.set_lane_engines(song, engines) {
             self.notice = Some(error);
         }
     }

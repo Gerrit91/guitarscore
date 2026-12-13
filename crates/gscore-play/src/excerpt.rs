@@ -37,8 +37,10 @@ impl Sequence {
             end: 0,
             skipped_notes: 0,
             by_start: Vec::new(),
+            engine_notes: Vec::new(),
         };
         performance.index_by_start();
+        performance.index_engine_notes();
         let midi = crate::midi::derive(&performance);
         Ok(Some(Sequence {
             tracks: midi.tracks,
@@ -126,8 +128,10 @@ impl Sequence {
             end: 0,
             skipped_notes: collected.skipped_notes,
             by_start: Vec::new(),
+            engine_notes: Vec::new(),
         };
         performance.index_by_start();
+        performance.index_engine_notes();
         let midi = crate::midi::derive(&performance);
         let mut events = midi.events;
         events.retain(|event| event.tick <= MAX_TICKS);

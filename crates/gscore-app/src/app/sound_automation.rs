@@ -5,14 +5,21 @@
 //! edits) and the switches (bar, place and sound, with Delete). Switching between sounds is
 //! shown in the score above the staff.
 
-use egui::{RichText, vec2};
+use egui::{Margin, RichText, vec2};
 use gscore_edit::Command;
 use gscore_model::TrackIndex;
 
 use super::GuitarScoreApp;
 use super::style;
 
-const DIALOG_SIZE: egui::Vec2 = vec2(520.0, 460.0);
+/// Width of the window's content.
+const WIDTH: f32 = 520.0;
+/// Height of the scrolling content.
+const HEIGHT: f32 = 360.0;
+/// The window's size (its frame adds room around the content).
+const DIALOG_SIZE: egui::Vec2 = vec2(WIDTH + 32.0, HEIGHT + 140.0);
+/// The window's [`egui::Id`].
+const WINDOW_ID: &str = "gscore_sound_automation";
 
 /// The open Sound automation window.
 #[derive(Debug)]
@@ -159,143 +166,196 @@ impl GuitarScoreApp {
             .track(TrackIndex::new(track))
             .map_or("", |view| view.name())
             .to_owned();
+        let title = "Sound automation";
         if window.pos.is_none() {
             window.pos = Some(style::centered_window_pos(ctx, DIALOG_SIZE));
         }
+        let pos = window
+            .pos
+            .unwrap_or_else(|| style::centered_window_pos(ctx, DIALOG_SIZE));
         let mut close = false;
         let mut commands: Vec<Command> = Vec::new();
         let mut chosen: Option<usize> = None;
-        egui::Window::new(format!("Sound automation — {track_name}"))
-            .default_size(DIALOG_SIZE)
-            .resizable(true)
+        egui::Window::new(title)
+            .id(egui::Id::unique(WINDOW_ID))
+            .title_bar(false)
             .collapsible(false)
+            .resizable(false)
+            .current_pos(pos)
+            .frame(style::window_frame(ctx))
             .show(ctx, |ui| {
-                ui.label(RichText::new("Sounds").strong());
-                for (index, entry) in entries.iter().enumerate() {
-                    ui.horizontal(|ui| {
-                        let label = match entry.program {
-                            Some(program) if !entry.name.trim().is_empty() => {
-                                format!(
-                                    "{}  ({})",
-                                    names.get(index).cloned().unwrap_or_default(),
-                                    gscore_model::program_name(program)
-                                )
-                            }
-                            Some(program) => gscore_model::program_name(program).to_owned(),
-                            None => names.get(index).cloned().unwrap_or_default(),
-                        };
-                        if ui
-                            .selectable_label(window.selected == index, label)
-                            .clicked()
-                        {
-                            window.selected = index;
-                            chosen = Some(index);
-                        }
-                        if index > 0 && ui.small_button("Delete").clicked() {
-                            commands.extend(delete_sound_commands(tab, track, index));
-                        }
-                    });
-                }
-                ui.horizontal(|ui| {
-                    ui.label("Name");
-                    ui.add(
-                        egui::TextEdit::singleline(&mut window.name)
-                            .desired_width(180.0)
-                            .hint_text("sound name"),
-                    );
-                    if ui.button("Add").clicked() && !window.name.trim().is_empty() {
-                        commands.extend(add_sound_commands(tab, track, &window.name));
-                        window.name.clear();
-                    }
-                    if ui.button("Rename").clicked() && !window.name.trim().is_empty() {
-                        commands.push(Command::RenameTrackSound {
-                            track: TrackIndex::new(track),
-                            sound: window.selected.saturating_add(1),
-                            name: window.name.clone(),
-                        });
-                        window.name.clear();
-                    }
-                });
-                ui.separator();
-                ui.label(RichText::new("Switches").strong());
-                if switches.is_empty() {
-                    ui.label(RichText::new("This track keeps one sound.").weak());
-                }
-                for &(measure, position, sound) in &switches {
-                    ui.horizontal(|ui| {
-                        let name = names
-                            .get(sound)
-                            .cloned()
-                            .unwrap_or_else(|| format!("Sound {}", sound.saturating_add(1)));
-                        ui.label(format!(
-                            "Bar {}, place {}, {name}",
-                            measure.saturating_add(1),
-                            (position * 1000.0).round()
-                        ));
-                        if ui.small_button("Delete").clicked() {
-                            commands.push(Command::RemoveSoundSwitch {
-                                track: TrackIndex::new(track),
-                                measure: gscore_model::MeasureIndex::new(measure),
-                                position: (f64::from(position.clamp(0.0, 1.0)) * 1000.0)
-                                    .round()
-                                    .clamp(0.0, 1000.0)
-                                    as u16,
-                            });
-                        }
-                    });
-                }
-                ui.separator();
-                ui.horizontal(|ui| {
-                    ui.label("Bar");
-                    ui.add(egui::TextEdit::singleline(&mut window.bar).desired_width(42.0));
-                    ui.label("Place");
-                    ui.add(egui::TextEdit::singleline(&mut window.position).desired_width(52.0));
-                    egui::ComboBox::from_id_salt("sound_automation_sound")
-                        .selected_text(
-                            names
-                                .get(window.sound.saturating_sub(1))
-                                .cloned()
-                                .unwrap_or_default(),
-                        )
-                        .show_ui(ui, |ui| {
-                            for (index, name) in names.iter().enumerate() {
-                                ui.selectable_value(
-                                    &mut window.sound,
-                                    index.saturating_add(1),
-                                    name,
-                                );
-                            }
-                        });
-                    let add = ui.button("Add switch").clicked();
-                    if ui.button("At the cursor").clicked()
-                        && let Some((measure, position)) = self.cursor_switch(track)
-                    {
-                        window.bar = measure.saturating_add(1).to_string();
-                        window.position = position.to_string();
-                    }
-                    if add {
-                        let bar: usize = window.bar.trim().parse().unwrap_or(0);
-                        let position: u16 = window.position.trim().parse().unwrap_or(0);
-                        if bar >= 1 && bar <= song.measure_count() && position <= 1000 {
-                            let sound = window.sound.saturating_sub(1);
-                            let value = entries
-                                .get(sound)
-                                .map(|entry| entry.path.clone())
-                                .filter(|path| !path.is_empty());
-                            commands.push(Command::SetSoundSwitch {
-                                track: TrackIndex::new(track),
-                                measure: gscore_model::MeasureIndex::new(bar.saturating_sub(1)),
-                                position,
-                                sound: window.sound,
-                                value,
-                            });
-                        }
-                    }
-                });
-                ui.separator();
-                if ui.button("Close").clicked() {
+                if style::window_title_bar(ui, title, &mut window.pos) {
                     close = true;
                 }
+                egui::Frame::new()
+                    .inner_margin(Margin::symmetric(16, 12))
+                    .show(ui, |ui| {
+                        ui.set_width(WIDTH);
+                        ui.label(RichText::new(format!("Track: {track_name}")).strong());
+                        ui.add_space(4.0);
+                        egui::ScrollArea::vertical()
+                            .max_height(HEIGHT)
+                            .show(ui, |ui| {
+                                ui.label(RichText::new("Sounds").strong());
+                                for (index, entry) in entries.iter().enumerate() {
+                                    ui.horizontal(|ui| {
+                                        let label = match entry.program {
+                                            Some(program) if !entry.name.trim().is_empty() => {
+                                                format!(
+                                                    "{}  ({})",
+                                                    names.get(index).cloned().unwrap_or_default(),
+                                                    gscore_model::program_name(program)
+                                                )
+                                            }
+                                            Some(program) => {
+                                                gscore_model::program_name(program).to_owned()
+                                            }
+                                            None => names.get(index).cloned().unwrap_or_default(),
+                                        };
+                                        if ui
+                                            .selectable_label(window.selected == index, label)
+                                            .clicked()
+                                        {
+                                            window.selected = index;
+                                            chosen = Some(index);
+                                        }
+                                        if index > 0 && ui.small_button("Delete").clicked() {
+                                            commands
+                                                .extend(delete_sound_commands(tab, track, index));
+                                        }
+                                    });
+                                }
+                                ui.horizontal(|ui| {
+                                    ui.label("Name");
+                                    let name = ui.add(
+                                        egui::TextEdit::singleline(&mut window.name)
+                                            .desired_width(180.0)
+                                            .hint_text("sound name"),
+                                    );
+                                    ui.ctx().accesskit_node_builder(name.id, |node| {
+                                        node.set_label("Sound name");
+                                    });
+                                    if ui.button("Add").clicked() && !window.name.trim().is_empty()
+                                    {
+                                        commands.extend(add_sound_commands(
+                                            tab,
+                                            track,
+                                            &window.name,
+                                        ));
+                                        window.name.clear();
+                                    }
+                                    if ui.button("Rename").clicked()
+                                        && !window.name.trim().is_empty()
+                                    {
+                                        commands.push(Command::RenameTrackSound {
+                                            track: TrackIndex::new(track),
+                                            sound: window.selected.saturating_add(1),
+                                            name: window.name.clone(),
+                                        });
+                                        window.name.clear();
+                                    }
+                                });
+                                ui.separator();
+                                ui.label(RichText::new("Switches").strong());
+                                if switches.is_empty() {
+                                    ui.label(RichText::new("This track keeps one sound.").weak());
+                                }
+                                for &(measure, position, sound) in &switches {
+                                    ui.horizontal(|ui| {
+                                        let name = names.get(sound).cloned().unwrap_or_else(|| {
+                                            format!("Sound {}", sound.saturating_add(1))
+                                        });
+                                        ui.label(format!(
+                                            "Bar {}, place {}, {name}",
+                                            measure.saturating_add(1),
+                                            (position * 1000.0).round()
+                                        ));
+                                        if ui.small_button("Delete").clicked() {
+                                            commands.push(Command::RemoveSoundSwitch {
+                                                track: TrackIndex::new(track),
+                                                measure: gscore_model::MeasureIndex::new(measure),
+                                                position: (f64::from(position.clamp(0.0, 1.0))
+                                                    * 1000.0)
+                                                    .round()
+                                                    .clamp(0.0, 1000.0)
+                                                    as u16,
+                                            });
+                                        }
+                                    });
+                                }
+                                ui.separator();
+                                ui.horizontal(|ui| {
+                                    ui.label("Bar");
+                                    let bar = ui.add(
+                                        egui::TextEdit::singleline(&mut window.bar)
+                                            .desired_width(42.0),
+                                    );
+                                    ui.ctx().accesskit_node_builder(bar.id, |node| {
+                                        node.set_label("Bar");
+                                    });
+                                    ui.label("Place");
+                                    let place = ui.add(
+                                        egui::TextEdit::singleline(&mut window.position)
+                                            .desired_width(52.0),
+                                    );
+                                    ui.ctx().accesskit_node_builder(place.id, |node| {
+                                        node.set_label("Place in the bar");
+                                    });
+                                    let combo =
+                                        egui::ComboBox::from_id_salt("sound_automation_sound")
+                                            .selected_text(
+                                                names
+                                                    .get(window.sound.saturating_sub(1))
+                                                    .cloned()
+                                                    .unwrap_or_default(),
+                                            )
+                                            .show_ui(ui, |ui| {
+                                                for (index, name) in names.iter().enumerate() {
+                                                    ui.selectable_value(
+                                                        &mut window.sound,
+                                                        index.saturating_add(1),
+                                                        name,
+                                                    );
+                                                }
+                                            });
+                                    ui.ctx().accesskit_node_builder(combo.response.id, |node| {
+                                        node.set_label("Sound to switch to");
+                                        node.set_role(egui::Role::ComboBox);
+                                    });
+                                    let add = ui.button("Add switch").clicked();
+                                    if ui.button("At the cursor").clicked()
+                                        && let Some((measure, position)) = self.cursor_switch(track)
+                                    {
+                                        window.bar = measure.saturating_add(1).to_string();
+                                        window.position = position.to_string();
+                                    }
+                                    if add {
+                                        let bar: usize = window.bar.trim().parse().unwrap_or(0);
+                                        let position: u16 =
+                                            window.position.trim().parse().unwrap_or(0);
+                                        if bar >= 1
+                                            && bar <= song.measure_count()
+                                            && position <= 1000
+                                        {
+                                            let sound = window.sound.saturating_sub(1);
+                                            let value = entries
+                                                .get(sound)
+                                                .map(|entry| entry.path.clone())
+                                                .filter(|path| !path.is_empty());
+                                            commands.push(Command::SetSoundSwitch {
+                                                track: TrackIndex::new(track),
+                                                measure: gscore_model::MeasureIndex::new(
+                                                    bar.saturating_sub(1),
+                                                ),
+                                                position,
+                                                sound: window.sound,
+                                                value,
+                                            });
+                                        }
+                                    }
+                                });
+                            });
+                    });
             });
         self.apply_commands(commands);
         if close {

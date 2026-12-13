@@ -19,6 +19,7 @@ use gscore_audio::testing::sine_soundfont;
 use gscore_audio::{Instrument, InstrumentEvent, InstrumentNote, Player, SoundBank, SynthEngine};
 use gscore_model::Song;
 use gscore_model::testing::{self, TestNote};
+use gscore_model::{MeasureIndex, SoundEntry, SoundSwitch, TrackIndex};
 use gscore_play::{Sequence, TrackEngine};
 
 const RATE: u32 = 48_000;
@@ -94,7 +95,12 @@ fn a3() -> Song {
 
 fn plugin_sequence(song: &Song) -> Sequence {
     let mut sequence = Sequence::new(song, None).unwrap();
-    Arc::make_mut(&mut sequence.performance).tracks[0].engine = TrackEngine::Plugin;
+    let performance = Arc::make_mut(&mut sequence.performance);
+    performance.tracks[0].engine = TrackEngine::Plugin;
+    for lane in &mut performance.tracks[0].lanes {
+        lane.engine = TrackEngine::Plugin;
+    }
+    performance.index_engine_notes();
     sequence
 }
 
@@ -104,6 +110,51 @@ fn engine_with(recorder: Recorder, sequence: Sequence) -> SynthEngine {
     engine.load(Arc::new(sequence));
     engine.play();
     engine
+}
+
+#[test]
+fn a_sound_switch_plays_the_second_sounds_instrument() {
+    let mut song =
+        testing::song_with_notes(&[(2, &[TestNote::new(3, 2)]), (2, &[TestNote::new(3, 2)])])
+            .unwrap();
+    let _ = song.add_track_sound(
+        TrackIndex::new(0),
+        SoundEntry {
+            name: "Second".to_owned(),
+            path: String::new(),
+            role: None,
+            program: Some(30),
+        },
+    );
+    let _ = song.set_sound_switch(
+        TrackIndex::new(0),
+        MeasureIndex::new(0),
+        SoundSwitch::new(0.5, 1, None),
+    );
+    let mut sequence = Sequence::new(&song, None).unwrap();
+    let performance = Arc::make_mut(&mut sequence.performance);
+    assert_eq!(performance.tracks[0].lanes.len(), 2);
+    let lane = performance.tracks[0].lanes[1].id;
+    for (index, entry) in performance.tracks[0].lanes.iter_mut().enumerate() {
+        entry.engine = if index == 1 {
+            TrackEngine::Plugin
+        } else {
+            TrackEngine::SoundFont
+        };
+    }
+    performance.index_engine_notes();
+    let recorder = Recorder::default();
+    let notes = Arc::clone(&recorder.notes);
+    let mut engine = SynthEngine::new(&bank(), RATE).unwrap();
+    let _ = engine.set_instrument(lane, Some(Player::new(Box::new(recorder))));
+    engine.load(Arc::new(sequence));
+    engine.play();
+    let _ = render(&mut engine, 3.0);
+    let notes = notes.lock().unwrap().clone();
+    assert!(
+        notes.iter().any(|(_, note)| note.key == 57),
+        "the second sound's instrument gets the second note: {notes:?}"
+    );
 }
 
 #[test]
@@ -159,7 +210,7 @@ fn a_bend_moves_the_notes_pitch_up_to_its_target() {
     let recorder = Recorder::default();
     let notes = Arc::clone(&recorder.notes);
     let mut engine = engine_with(recorder, plugin_sequence(&song));
-    let _ = render(&mut engine, 1.0);
+    let _ = render(&mut engine, 3.0);
     let tunings: Vec<f32> = notes
         .lock()
         .unwrap()
@@ -365,9 +416,7 @@ fn a_plugin_instrument_on_a_drum_track_is_heard() {
     // Groove Agent on a drum track got its notes, but the kit's SoundFont parts were mixed
     // in its place (2026-12-02): the plugin is the whole kit.
     let mut song = a3();
-    let _ = song
-        .set_track_drums(gscore_model::TrackIndex::new(0), true)
-        .unwrap();
+    let _ = song.set_track_drums(TrackIndex::new(0), true).unwrap();
     let recorder = Recorder::default();
     let notes = Arc::clone(&recorder.notes);
     let mut engine = engine_with(recorder, plugin_sequence(&song));

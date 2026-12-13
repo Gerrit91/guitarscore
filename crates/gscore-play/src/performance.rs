@@ -57,6 +57,38 @@ impl StringKind {
     }
 }
 
+/// Most lanes one song may have with an engine of their own (a sound whose tone, chain or
+/// instrument the synthesizer builds separately). Further sounds fall back to the
+/// SoundFont, as extra modelled tracks already do.
+pub const MAX_LANES: usize = 64;
+
+/// One sound of a track during playback. A track has at least its own sound (lane 0);
+/// further lanes are the sounds the song switches to. Each lane has its own engine, so a
+/// clean verse can be modelled strings and the chorus a plugin instrument.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PerformanceLane {
+    /// Its key in the engines (the chain, string model and instrument slot), stable across
+    /// a rebuilt sequence. It is at most [`MAX_LANES`] where an engine can use it.
+    pub id: usize,
+    /// The sound's index in the track's sounds (0 is the track's own).
+    pub sound_index: usize,
+    /// What plays the sound.
+    pub engine: TrackEngine,
+    /// The General MIDI sound (program, volume, pan, sends) of the lane.
+    pub sound: TrackSound,
+}
+
+/// A sound change during playback: from `tick` on, the track's notes play lane `lane`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PerformanceSoundChange {
+    /// When it happens, in ticks.
+    pub tick: u64,
+    /// The lane (an index of [`PerformanceTrack::lanes`]).
+    pub lane: usize,
+    /// The sound it switches to (for a program change on the MIDI/SoundFont path).
+    pub sound: TrackSound,
+}
+
 /// A track as it is performed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PerformanceTrack {
@@ -74,10 +106,12 @@ pub struct PerformanceTrack {
     pub strings: Vec<u8>,
     /// The engine that plays it.
     pub engine: TrackEngine,
+    /// Its sounds: lane 0 is its own, the rest are the ones the song switches to.
+    pub lanes: Vec<PerformanceLane>,
     /// The further sounds the song switches to, in tick order: from each tick on, the track
-    /// plays this sound (its program, volume, pan and sends). Empty when it keeps one
-    /// sound. A note already sounding goes on in the sound it started in.
-    pub sound_changes: Vec<(u64, TrackSound)>,
+    /// plays this lane (its program, volume, pan and sends). Empty when it keeps one
+    /// sound. A note already sounding goes on in the lane it started in.
+    pub sound_changes: Vec<PerformanceSoundChange>,
 }
 
 /// How a note is set going.
@@ -106,6 +140,10 @@ pub enum Attack {
 pub struct PlayedNote {
     /// Which entry of [`Performance::tracks`] it belongs to.
     pub track: usize,
+    /// Which lane of that track it plays on (an index of
+    /// [`PerformanceTrack::lanes`]), fixed when it starts: a sound change does not move a
+    /// note already sounding.
+    pub lane: usize,
     /// The string (1 is the highest); 0 when the note has no valid string.
     pub string: u8,
     /// The fret on that string, if known (not for drums, a scrape step or a note written
@@ -167,6 +205,10 @@ pub struct Performance {
     /// that walks through the notes as time passes. [`Performance::index_by_start`]
     /// builds it; whoever changes the notes calls it again.
     pub by_start: Vec<usize>,
+    /// The note messages a lane engine (the modelled strings or a plugin) plays, as
+    /// `(track, tick, key)`: the synth drops them from its SoundFont. Sorted by
+    /// `(track, tick, key)`; [`Performance::index_engine_notes`] builds it.
+    pub engine_notes: Vec<(usize, u64, u8)>,
 }
 
 impl Performance {
@@ -216,9 +258,32 @@ impl Performance {
             end,
             skipped_notes: collected.skipped_notes,
             by_start: Vec::new(),
+            engine_notes: Vec::new(),
         };
         performance.index_by_start();
+        performance.index_engine_notes();
         Ok(performance)
+    }
+
+    /// Builds [`Performance::engine_notes`]: the notes whose lane a modelled or plugin
+    /// engine plays. Call it again after a lane's engine changes.
+    pub fn index_engine_notes(&mut self) {
+        self.engine_notes.clear();
+        for note in &self.notes {
+            let engine = self
+                .tracks
+                .get(note.track)
+                .and_then(|track| track.lanes.get(note.lane))
+                .map(|lane| lane.engine);
+            if engine.is_none_or(|engine| engine == TrackEngine::SoundFont) {
+                continue;
+            }
+            self.engine_notes.push((note.track, note.start, note.key));
+            let end = note.end.max(note.start.saturating_add(1));
+            self.engine_notes.push((note.track, end, note.key));
+        }
+        self.engine_notes.sort_unstable();
+        self.engine_notes.dedup();
     }
 
     /// Builds [`Performance::by_start`] for the current notes.
@@ -238,12 +303,18 @@ impl Performance {
     /// app's per-preset tones, or [`StringKind::for_program`]).
     pub fn model_guitars_where(&mut self, kind_of: impl Fn(u8) -> Option<StringKind>) {
         for track in &mut self.tracks {
-            if track.kind == InstrumentKind::Strings
-                && !track.sound.percussion
-                && let Some(kind) = kind_of(track.sound.program)
-            {
-                track.engine = TrackEngine::Modelled(kind);
+            for lane in &mut track.lanes {
+                if track.kind == InstrumentKind::Strings
+                    && !lane.sound.percussion
+                    && let Some(kind) = kind_of(lane.sound.program)
+                {
+                    lane.engine = TrackEngine::Modelled(kind);
+                }
             }
+            track.engine = track
+                .lanes
+                .first()
+                .map_or(TrackEngine::SoundFont, |lane| lane.engine);
         }
     }
 }
@@ -274,6 +345,12 @@ impl PerformanceTrack {
             kind: view.instrument_kind(),
             strings,
             engine: TrackEngine::SoundFont,
+            lanes: vec![PerformanceLane {
+                id: track.get(),
+                sound_index: 0,
+                engine: TrackEngine::SoundFont,
+                sound,
+            }],
             sound_changes: Vec::new(),
         })
     }

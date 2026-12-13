@@ -37,11 +37,15 @@ const LOWEST: f32 = 16.0;
 struct Slot {
     /// The track's index in the sequence (and its performance).
     track: usize,
-    /// The song's track it plays (an excerpt's only track is still the song's track it
-    /// came from): its tone is that track's.
+    /// Which lane of the track it plays (an index of its performance track's lanes).
+    lane: usize,
+    /// The engine key of the lane: its own string model and chain.
     tone: usize,
     kind: StringKind,
 }
+
+/// Most performance tracks the mixer can play (each needs a strip).
+const MAX_TRACKS: usize = 128;
 
 /// The modelled guitars of one synth engine.
 pub(crate) struct Guitars {
@@ -49,6 +53,11 @@ pub(crate) struct Guitars {
     /// The note each voice plays now, if any.
     playing: Vec<Option<PlayedNote>>,
     slots: [Option<Slot>; SLOTS],
+    /// The modelled slots of each performance track, by its index, for the mixer.
+    slots_by_track: [[(usize, usize); SLOTS]; MAX_TRACKS],
+    slot_counts: [u8; MAX_TRACKS],
+    /// How many lanes each performance track has (a sound change makes more than one).
+    lane_totals: [u8; MAX_TRACKS],
     /// How each kind of string sounds (nylon, steel, electric, bass) on a track without a
     /// string model of its own.
     models: [StringModel; 4],
@@ -166,6 +175,9 @@ impl Guitars {
                 .collect(),
             playing: vec![None; count],
             slots: [None; SLOTS],
+            slots_by_track: [[(usize::MAX, usize::MAX); SLOTS]; MAX_TRACKS],
+            slot_counts: [0; MAX_TRACKS],
+            lane_totals: [0; MAX_TRACKS],
             models: [
                 StringKind::Nylon,
                 StringKind::Steel,
@@ -197,6 +209,20 @@ impl Guitars {
     /// its MIDI notes must not reach the SoundFont.
     pub(crate) fn plays(&self, track: usize) -> bool {
         self.slots.iter().flatten().any(|slot| slot.track == track)
+    }
+
+    /// Whether the performance track `position` has more than one lane.
+    pub(crate) fn separate_lanes(&self, position: usize) -> bool {
+        self.lane_totals.get(position).copied().unwrap_or(0) > 1
+    }
+
+    /// The modelled slots of the performance track `position`, for the mixer.
+    pub(crate) fn slots_of(&self, position: usize) -> &[(usize, usize)] {
+        let count = usize::from(self.slot_counts.get(position).copied().unwrap_or(0));
+        self.slots_by_track
+            .get(position)
+            .and_then(|slots| slots.get(..count))
+            .unwrap_or_default()
     }
 
     /// The string model `slot`'s track plays with: its own, or its kind's.
@@ -274,24 +300,51 @@ impl Guitars {
         self.sequence = address;
         self.resync = true;
         let mut slots = [None; SLOTS];
-        let modelled =
-            sequence
-                .performance
-                .tracks
-                .iter()
-                .enumerate()
-                .filter_map(|(track, entry)| match entry.engine {
-                    TrackEngine::Modelled(kind) => Some(Slot {
-                        track,
-                        tone: entry.track.get(),
-                        kind,
-                    }),
-                    // A hardware synthesizer plays a MIDI-out track, a plugin a plugin
-                    // track; the strings do not.
-                    TrackEngine::SoundFont | TrackEngine::MidiOut | TrackEngine::Plugin => None,
-                });
+        let modelled = sequence
+            .performance
+            .tracks
+            .iter()
+            .enumerate()
+            .flat_map(|(track, entry)| {
+                entry
+                    .lanes
+                    .iter()
+                    .enumerate()
+                    .filter_map(move |(lane, sound)| match sound.engine {
+                        TrackEngine::Modelled(kind) => Some(Slot {
+                            track,
+                            lane,
+                            tone: sound.id,
+                            kind,
+                        }),
+                        // A hardware synthesizer plays a MIDI-out track, a plugin a plugin
+                        // track; the strings do not.
+                        TrackEngine::SoundFont | TrackEngine::MidiOut | TrackEngine::Plugin => None,
+                    })
+            });
         for (place, slot) in slots.iter_mut().zip(modelled) {
             *place = Some(slot);
+        }
+        self.slot_counts = [0; MAX_TRACKS];
+        self.lane_totals = [0; MAX_TRACKS];
+        for (position, entry) in sequence.performance.tracks.iter().enumerate() {
+            if let Some(total) = self.lane_totals.get_mut(position) {
+                *total = u8::try_from(entry.lanes.len()).unwrap_or(u8::MAX);
+            }
+        }
+        for index in 0..SLOTS {
+            let Some(slot) = slots.get(index).copied().flatten() else {
+                continue;
+            };
+            let count = usize::from(self.slot_counts.get(slot.track).copied().unwrap_or(0));
+            if let Some(list) = self.slots_by_track.get_mut(slot.track)
+                && let Some(place) = list.get_mut(count)
+            {
+                *place = (index, slot.tone);
+                if let Some(total) = self.slot_counts.get_mut(slot.track) {
+                    *total = u8::try_from(count.saturating_add(1)).unwrap_or(u8::MAX);
+                }
+            }
         }
         for (index, (old, new)) in self.slots.iter().zip(&slots).enumerate() {
             if old == new {
@@ -415,10 +468,9 @@ impl Guitars {
     }
 
     fn voice_index(&self, note: &PlayedNote) -> Option<usize> {
-        let slot = self
-            .slots
-            .iter()
-            .position(|slot| slot.is_some_and(|slot| slot.track == note.track))?;
+        let slot = self.slots.iter().position(|slot| {
+            slot.is_some_and(|slot| slot.track == note.track && slot.lane == note.lane)
+        })?;
         let string = usize::from(note.string.max(1).saturating_sub(1)) % STRINGS;
         Some(slot.saturating_mul(STRINGS).saturating_add(string))
     }
@@ -431,7 +483,7 @@ impl Guitars {
             return false;
         };
         let Some((slot_index, slot)) = self.slots.iter().enumerate().find_map(|(at, slot)| {
-            slot.filter(|slot| slot.track == note.track)
+            slot.filter(|slot| slot.track == note.track && slot.lane == note.lane)
                 .map(|s| (at, s))
         }) else {
             return false;
@@ -633,10 +685,12 @@ impl Guitars {
 }
 
 impl crate::mixer::Strings for Guitars {
-    fn slot_of(&self, position: usize) -> Option<usize> {
-        self.slots
-            .iter()
-            .position(|slot| slot.is_some_and(|slot| slot.track == position))
+    fn separate_lanes(&self, position: usize) -> bool {
+        self.separate_lanes(position)
+    }
+
+    fn slots_of(&self, position: usize) -> &[(usize, usize)] {
+        self.slots_of(position)
     }
 
     fn output(&self, slot: usize) -> &[f32] {

@@ -318,6 +318,7 @@ mod tests {
         let recorded = Recorded::new(48_000);
         let note = PlayedNote {
             track: 0,
+            lane: 0,
             string: 6,
             fret: Some(0),
             key: 40,
