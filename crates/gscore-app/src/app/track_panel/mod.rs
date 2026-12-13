@@ -260,8 +260,9 @@ impl GuitarScoreApp {
                                     chain
                                         .blocks
                                         .iter()
-                                        .filter(|block| block.choice != BlockChoice::Empty)
-                                        .map(|block| (block.choice, block.bypass))
+                                        .enumerate()
+                                        .filter(|(_, block)| block.choice != BlockChoice::Empty)
+                                        .map(|(place, block)| (place, block.choice, block.bypass))
                                         .collect()
                                 })
                                 .unwrap_or_default(),
@@ -1264,6 +1265,15 @@ impl GuitarScoreApp {
                     self.choose_sound_tone(track, sound, choice);
                 }
                 CardAction::Pin(sound) => self.toggle_sound_pin(track, sound),
+                CardAction::OpenChain(sound, place) => {
+                    if let Some(tab) = self.tabs.get_mut(self.active) {
+                        tab.set_selected_sound(track, sound);
+                    }
+                    match place {
+                        Some(place) => self.open_sound_chain_at(track, place),
+                        None => self.open_sound_chain(track),
+                    }
+                }
                 CardAction::Delete(sound) => {
                     let commands = self.tabs.get(self.active).map(|tab| {
                         super::sound_automation::delete_sound_commands(tab, track, sound)

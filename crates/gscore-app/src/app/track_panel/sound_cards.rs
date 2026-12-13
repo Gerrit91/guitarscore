@@ -26,8 +26,9 @@ pub(super) struct SoundCard {
     pub(super) name: String,
     /// What plays it, and how it is called ("Electric strings", "Distortion Guitar").
     pub(super) source: (Source, String),
-    /// The blocks of its chain, in order, and whether each is bypassed.
-    pub(super) blocks: Vec<(BlockChoice, bool)>,
+    /// The blocks of its chain, in order: each one's place in the chain, what it is and
+    /// whether it is bypassed.
+    pub(super) blocks: Vec<(usize, BlockChoice, bool)>,
     /// The tones (or programs) its drop-down offers; empty when it has none.
     pub(super) tones: Vec<PickerRow>,
 }
@@ -43,6 +44,9 @@ pub(super) enum CardAction {
     ChooseTone(usize, PickerChoice),
     /// Pin the track to this sound during playback, or unpin it.
     Pin(usize),
+    /// Open the Sound chain window on this sound, at a place of its chain (`None`: the
+    /// strings).
+    OpenChain(usize, Option<usize>),
     /// Delete this sound (a track keeps at least one).
     Delete(usize),
     /// Move a sound to another place (dragged onto that card).
@@ -371,41 +375,84 @@ fn chain_row(
             }
             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 1.0;
+                // The chain is a button for the Sound chain window: hovering it lights the
+                // row, and a click on a block opens the window at that block.
+                let backdrop = ui.painter().add(egui::Shape::Noop);
                 let ink = tokens.text_weak;
-                let (rect, response) = ui.allocate_exact_size(vec2(SYMBOL, SYMBOL), Sense::hover());
-                match card.source.0 {
-                    Source::Strings(kind) => {
-                        super::super::string_kinds::paint(
-                            ui.painter(),
-                            rect,
-                            kind,
-                            ink,
-                            tokens.panel,
-                        );
+                let mut row;
+                let mut hovered = false;
+                let mut symbol = |ui: &mut egui::Ui,
+                                  place: Option<usize>,
+                                  tip: String,
+                                  paint: &dyn Fn(&egui::Painter, Rect, Color32)|
+                 -> Rect {
+                    let (rect, response) =
+                        ui.allocate_exact_size(vec2(SYMBOL, SYMBOL), Sense::click());
+                    let lit = response.hovered();
+                    hovered |= lit;
+                    paint(ui.painter(), rect, if lit { tokens.text } else { ink });
+                    if lit {
+                        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                     }
-                    Source::Synth => {
-                        icons::paint(ui.painter(), rect.shrink(1.0), ink, Icon::PianoKeys);
+                    let tip = format!("{tip}: open the Sound chain window");
+                    response
+                        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &tip));
+                    if response.on_hover_text(tip).clicked() {
+                        actions.push(CardAction::OpenChain(index, place));
                     }
-                }
-                response.on_hover_text(&card.source.1);
-                for &(block, bypassed) in &card.blocks {
+                    rect
+                };
+                let source = card.source.0;
+                row = symbol(
+                    ui,
+                    None,
+                    card.source.1.clone(),
+                    &|painter, rect, color| match source {
+                        Source::Strings(kind) => {
+                            super::super::string_kinds::paint(
+                                painter,
+                                rect,
+                                kind,
+                                color,
+                                tokens.panel,
+                            );
+                        }
+                        Source::Synth => {
+                            icons::paint(painter, rect.shrink(1.0), color, Icon::PianoKeys);
+                        }
+                    },
+                );
+                for &(place, block, bypassed) in &card.blocks {
                     if ui.available_width() < SYMBOL * 2.0 {
                         break;
                     }
-                    cable(ui, ink);
-                    let (rect, response) =
-                        ui.allocate_exact_size(vec2(SYMBOL, SYMBOL), Sense::hover());
-                    let color = if bypassed {
-                        ink.gamma_multiply(0.4)
-                    } else {
-                        ink
-                    };
-                    super::super::block_icons::paint(ui.painter(), rect, block, color);
-                    response.on_hover_text(if bypassed {
+                    let cable_rect = cable(ui, ink);
+                    row = row.union(cable_rect);
+                    let tip = if bypassed {
                         format!("{} (off)", block.label())
                     } else {
                         block.label().to_owned()
+                    };
+                    let rect = symbol(ui, Some(place), tip, &|painter, rect, color| {
+                        let color = if bypassed {
+                            color.gamma_multiply(0.4)
+                        } else {
+                            color
+                        };
+                        super::super::block_icons::paint(painter, rect, block, color);
                     });
+                    row = row.union(rect);
+                }
+                // The cables between the symbols keep the row lit, so it does not flicker.
+                if hovered || ui.rect_contains_pointer(row) {
+                    ui.painter().set(
+                        backdrop,
+                        egui::Shape::rect_filled(
+                            row.expand(3.0),
+                            4.0,
+                            ui.visuals().widgets.hovered.weak_bg_fill,
+                        ),
+                    );
                 }
             });
         });
@@ -414,13 +461,14 @@ fn chain_row(
 
 /// The cable between two of a chain's symbols, as the Sound chain window draws it: a line
 /// with a dot at each end.
-fn cable(ui: &mut egui::Ui, ink: Color32) {
+fn cable(ui: &mut egui::Ui, ink: Color32) -> Rect {
     let (rect, _) = ui.allocate_exact_size(vec2(12.0, 24.0), Sense::hover());
     let (from, to) = (rect.left_center(), rect.right_center());
     ui.painter().line_segment([from, to], Stroke::new(1.2, ink));
     for end in [from, to] {
         ui.painter().circle_filled(end, 1.8, ink);
     }
+    rect
 }
 
 /// The arrow that folds or unfolds a card.

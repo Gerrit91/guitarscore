@@ -1209,6 +1209,40 @@ fn the_sound_section_lists_the_chain_blocks_and_opens_one() {
 }
 
 #[test]
+fn a_click_on_a_sound_cards_chain_opens_the_sound_chain_window_at_that_block() {
+    use gscore_app::chain_settings::BlockChoice;
+    use gscore_play::StringKind;
+
+    let mut harness = app_with("basic/note_lengths.gp");
+    let blocks = harness
+        .state()
+        .playback()
+        .tone(0, 26, StringKind::Electric)
+        .chain
+        .blocks;
+    let title = blocks
+        .iter()
+        .find(|block| block.choice != BlockChoice::Empty)
+        .map(|block| block.choice.label())
+        .expect("a block in the tone's chain");
+    assert!(
+        harness.query_all_by_label(title).next().is_none(),
+        "no block editor before the click"
+    );
+    harness
+        .query_all_by_label(&format!("{title}: open the Sound chain window"))
+        .next()
+        .expect("the card's chain shows the block")
+        .click();
+    harness.run();
+    harness.run();
+    assert!(
+        harness.query_all_by_label(title).next().is_some(),
+        "the block's editor is shown"
+    );
+}
+
+#[test]
 fn a_chain_block_is_muted_removed_and_added_from_the_sound_section() {
     use gscore_app::chain_settings::BlockChoice;
     use gscore_play::StringKind;
