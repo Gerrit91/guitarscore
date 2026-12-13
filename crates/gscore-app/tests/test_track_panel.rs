@@ -170,7 +170,13 @@ fn the_action_bar_adds_moves_mutes_and_solos_tracks() {
     harness.get_by_label("New track").click();
     harness.run();
     assert_eq!(song(&harness).track_count(), 1, "the popup comes first");
-    harness.get_by_label("Track name");
+    // Nothing is chosen at first: a symbol gives the track its name.
+    harness
+        .get_all_by_role_and_label(egui::Role::Button, "Bass")
+        .last()
+        .expect("the Bass symbol")
+        .click();
+    harness.run();
     harness.get_by_label("Create track").click();
     harness.run();
     assert_eq!(song(&harness).track_count(), 2);

@@ -647,6 +647,22 @@ pub(super) fn general_midi_rows(program: u8, drums: bool) -> Vec<PickerRow> {
     rows
 }
 
+/// The General MIDI family `program` belongs to ("Guitar", "Bass", ...).
+pub(super) fn program_family(program: u8) -> Option<&'static str> {
+    FAMILIES
+        .iter()
+        .find(|(_, first, last)| (*first..=*last).contains(&program))
+        .map(|(family, ..)| *family)
+}
+
+/// The program (or drum kit) a General MIDI row chooses; `None` for a tone row.
+pub(super) fn choice_program(choice: &PickerChoice) -> Option<u8> {
+    match choice {
+        PickerChoice::Program(program) | PickerChoice::DrumKit(program) => Some(*program),
+        PickerChoice::BuiltIn(_) | PickerChoice::Saved { .. } => None,
+    }
+}
+
 /// The name of the percussion bank's kit `program` ("Standard", "Room", ...), or "Drum kit"
 /// for a program the bank has no kit at.
 pub(super) fn drum_kit_name(program: u8) -> &'static str {

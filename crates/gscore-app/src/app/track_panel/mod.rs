@@ -960,7 +960,7 @@ fn tone_presets_section(
             let picked =
                 super::tone_picker::picker(ui, "track_program_picker", "programs", &rows, picker);
             if let Some(choice) = picked.choice
-                && let Some(program) = choice_program(&choice)
+                && let Some(program) = super::tone_picker::choice_program(&choice)
             {
                 commands.push((
                     Command::SetTrackProgram {
@@ -971,15 +971,6 @@ fn tone_presets_section(
                 ));
             }
         }
-    }
-}
-
-/// The program a General MIDI or drum-kit row chooses.
-fn choice_program(choice: &super::tone_picker::PickerChoice) -> Option<u8> {
-    use super::tone_picker::PickerChoice;
-    match choice {
-        PickerChoice::Program(program) | PickerChoice::DrumKit(program) => Some(*program),
-        PickerChoice::BuiltIn(_) | PickerChoice::Saved { .. } => None,
     }
 }
 

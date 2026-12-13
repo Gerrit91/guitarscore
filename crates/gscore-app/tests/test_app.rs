@@ -4202,6 +4202,43 @@ fn a_new_track_asks_for_name_color_and_symbol() {
 }
 
 #[test]
+fn a_new_tracks_symbol_and_sound_name_it_until_a_name_is_typed() {
+    let mut harness = app_with(Some(testdata("basic/steel_guitar_dadgad.gp")));
+    harness.get_by_label("New track").click();
+    harness.run();
+    // The bass brings its sound and its name.
+    harness
+        .get_all_by_role_and_label(egui::Role::Button, "Bass")
+        .last()
+        .expect("the Bass symbol")
+        .click();
+    harness.run();
+    // The electric guitar's clean sound, then a distorted one from the list: the name
+    // follows the sound.
+    harness
+        .get_all_by_role_and_label(egui::Role::Button, "Electric guitar")
+        .last()
+        .expect("the electric guitar symbol")
+        .click();
+    harness.run();
+    harness
+        .get_by_role_and_label(egui::Role::ComboBox, "Sound")
+        .click();
+    harness.run();
+    harness.get_by_label("30: Distortion Guitar").click();
+    harness.run();
+    harness.get_by_label("Create track").click();
+    harness.run();
+    let song = harness.state().document().unwrap().song();
+    let track = gscore_model::TrackIndex::new(1);
+    assert_eq!(
+        song.track(track).expect("the new track").name(),
+        "Distortion Guitar"
+    );
+    assert_eq!(song.track_sound(track).expect("a sound").program, 30);
+}
+
+#[test]
 fn the_loop_button_works_without_a_selection() {
     let mut harness = app_with(Some(testdata("basic/note_lengths.gp")));
     assert!(!harness.state().playback().loop_selection());
