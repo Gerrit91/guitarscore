@@ -498,9 +498,12 @@ fn draw_bends(
                         .find(|h| h.string.is_some() && h.string == head.string)?;
                     Some((next_x, next, found))
                 });
-            // Just before the next note on the string, else before the measure's end.
-            let end_x = (next.map_or(right, |(next_x, _, _)| next_x) - BEND_TARGET_LEAD)
-                .max(x + BEND_REACH);
+            // Just before the next beat (a note on another string too: the bend lasts as
+            // long as its own note), else before the measure's end.
+            let next_beat = chords
+                .get(n.saturating_add(1))
+                .map(|&(_, next_x, _)| next_x);
+            let end_x = (next_beat.unwrap_or(right) - BEND_TARGET_LEAD).max(x + BEND_REACH);
             // Where a line leaves a head (its upper right) and reaches one (its upper left).
             // Clear of the heads, with air, so the line never touches them.
             let leave = |x: f32, y: f32, half: f32| (x + half + BEND_LINE_GAP, y - 0.4);

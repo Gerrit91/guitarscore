@@ -896,3 +896,40 @@ fn the_bar_number_stands_over_a_high_first_note() {
         "number at {number:?}, head at {head:?}"
     );
 }
+
+/// A bend lasts as long as its own note: on the notation staff its small note stands
+/// before the next beat, also when that beat is on another string.
+#[test]
+fn a_bend_ends_before_the_next_beat_on_another_string() {
+    let low = [TestNote::new(2, 15)];
+    let high = [TestNote::new(1, 17)];
+    let beats: Vec<(u16, &[TestNote<'_>])> = vec![(4, &low), (4, &high), (4, &low), (4, &high)];
+    let mut song = song_with_notes(&beats).unwrap();
+    let up = gscore_model::BendShape::up(4).unwrap();
+    let _change = song
+        .set_note_effect(at(0), string(2), NoteEffect::Bend(Some(up)))
+        .unwrap();
+    let notation = layout_with(&song, TrackStaves::NOTATION_ONLY);
+    // Each head's x and scale.
+    type Head = (f32, f32);
+    let (mut normal, small): (Vec<Head>, Vec<Head>) = notation
+        .ops
+        .iter()
+        .filter_map(|op| match op {
+            DrawOp::Glyph {
+                glyph: Glyph::NoteheadBlack,
+                at,
+                scale,
+                ..
+            } => Some((at.x, *scale)),
+            _ => None,
+        })
+        .partition(|(_, scale)| *scale >= 1.0);
+    normal.sort_by(|a, b| a.0.total_cmp(&b.0));
+    assert_eq!(small.len(), 1, "the bend's small note");
+    let target = small[0].0;
+    assert!(
+        target > normal[0].0 && target < normal[1].0,
+        "between the bent note and the next beat: {target} in {normal:?}"
+    );
+}
