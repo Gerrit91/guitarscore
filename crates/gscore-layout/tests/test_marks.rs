@@ -739,3 +739,87 @@ fn dynamics_under_low_notes_clear_every_note_they_span_and_the_tab() {
         );
     }
 }
+
+fn effect(song: &mut Song, measure: usize, beat: usize, effect: NoteEffect) {
+    let _ = song
+        .set_note_effect(at(measure, beat), StringNumber::new(1).unwrap(), effect)
+        .unwrap();
+}
+
+fn labels(layout: &Layout, label: &str) -> usize {
+    texts(layout).iter().filter(|t| t.0 == label).count()
+}
+
+/// A song of `measures` bars with a note on each of their four beats.
+fn quarters(measures: usize) -> Song {
+    let mut song = testing::song(&[testing::GUITAR_6], measures).unwrap();
+    for measure in 0..measures {
+        for beat in 0..4 {
+            note(&mut song, measure, beat);
+        }
+    }
+    song
+}
+
+/// Palm mute and let ring on the beats either side of a barline are one line: labelled
+/// once, not closed at the barline. A beat without the mark ends the line.
+#[test]
+fn palm_mute_and_let_ring_run_on_across_barlines() {
+    let mut song = quarters(4);
+    effect(&mut song, 0, 3, NoteEffect::PalmMute(true));
+    effect(&mut song, 1, 0, NoteEffect::PalmMute(true));
+    effect(&mut song, 1, 1, NoteEffect::PalmMute(true));
+    effect(&mut song, 2, 3, NoteEffect::LetRing(true));
+    effect(&mut song, 3, 0, NoteEffect::LetRing(true));
+    let laid = layout(&song);
+    assert_eq!(labels(&laid, "P.M."), 1);
+    assert_eq!(labels(&laid, "let ring"), 1);
+    // The palm-mute line crosses the barline between the first two bars.
+    let barline = laid.places.measures[1].left;
+    let dashes: Vec<(f32, f32)> = laid
+        .ops
+        .iter()
+        .filter_map(|op| match op {
+            DrawOp::Line {
+                from,
+                to,
+                color: ColorToken::Annotation,
+                ..
+            } if from.y == to.y && to.x > from.x => Some((from.x, to.x)),
+            _ => None,
+        })
+        .collect();
+    let near = |x: f32| {
+        dashes
+            .iter()
+            .any(|&(from, to)| from <= x + 1.0 && to >= x - 1.0)
+    };
+    assert!(
+        near(barline),
+        "no dash at the barline {barline}: {dashes:?}"
+    );
+    // Two runs end: the palm mute in the second bar, the let ring in the fourth;
+    // a run going on into the next bar has no closing tick.
+    let ticks = laid
+        .ops
+        .iter()
+        .filter(|op| {
+            matches!(op, DrawOp::Line { from, to, color: ColorToken::Annotation, .. }
+                if from.x == to.x && (to.y - from.y - 0.6).abs() < 0.01)
+        })
+        .count();
+    assert_eq!(ticks, 2);
+}
+
+/// A let ring that changes row at the barline (the next bar also palm-mutes, so its let
+/// ring goes one row lower) starts again there with its label instead of jumping rows.
+#[test]
+fn a_let_ring_that_changes_row_starts_again() {
+    let mut song = quarters(2);
+    effect(&mut song, 0, 3, NoteEffect::LetRing(true));
+    effect(&mut song, 1, 0, NoteEffect::LetRing(true));
+    effect(&mut song, 1, 1, NoteEffect::PalmMute(true));
+    let laid = layout(&song);
+    assert_eq!(labels(&laid, "let ring"), 2);
+    assert_eq!(labels(&laid, "P.M."), 1);
+}

@@ -578,12 +578,14 @@ impl MeasureLayout {
 
     /// Draws the measure's content (not the staff lines or barline) starting at `x`, on
     /// the notation staff and the tab staff below it, each if shown.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn draw(
         &self,
         x: f32,
         tops: Tops,
         stretch: f32,
         first_in_system: bool,
+        joins: super::UnderJoins,
         ctx: &Context<'_>,
         ops: &mut Vec<DrawOp>,
     ) {
@@ -797,7 +799,7 @@ impl MeasureLayout {
                 self.draw_column_ornaments(&xs, x, right, &lanes, ctx, ops);
                 // The rows below line up with the notation staff's bottom line.
                 let under = notation_top + notation::staff().height() - ctx.staff.height();
-                self.draw_under_staff(&xs, right, under, false, ctx, ops);
+                self.draw_under_staff(&xs, x, right, under, false, joins, ctx, ops);
             }
             // A multi-bar rest is drawn on the notation and slash staves too.
             if let super::RestRun::Leads { .. } = self.rest_run() {
@@ -831,9 +833,11 @@ impl MeasureLayout {
         // (under its rhythm).
         self.draw_under_staff(
             &xs,
+            x,
             right,
             top + self.rhythm_depth(),
             tops.notation.is_none(),
+            joins,
             ctx,
             ops,
         );

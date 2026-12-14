@@ -413,33 +413,42 @@ pub(crate) fn whammy_label(quarter_tones: i8) -> String {
     }
 }
 
-/// Draws a `P.M.` or `let ring` row below the staff from `start_x` to `end_x`. `lane` is
-/// the row index below the staff (0 for the first present row).
 /// The baseline of under-staff row `lane` (0 = right under the staff) of a staff whose
 /// top line is at `top`.
 pub(crate) fn under_staff_baseline(lane: usize, top: f32, ctx: &Context<'_>) -> f32 {
     top + ctx.staff.height() + ANNOTATION_LANE + lane as f32 * ANNOTATION_ROW_GAP
 }
 
+/// Draws a `P.M.` or `let ring` row below the staff from `start_x` to `end_x`. `lane` is
+/// the row index below the staff (0 for the first present row). Without `label` the run
+/// goes on from the measure before; unless `closed` it goes on into the next one.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn draw_under_staff_run(
     start_x: f32,
     end_x: f32,
-    label: &str,
+    label: Option<&str>,
+    closed: bool,
     lane: usize,
     top: f32,
     ctx: &Context<'_>,
     ops: &mut Vec<DrawOp>,
 ) {
     let baseline = under_staff_baseline(lane, top, ctx);
-    ops.push(DrawOp::Text {
-        text: label.to_owned(),
-        at: Point::new(start_x, baseline),
-        size: 1.0,
-        font: TextFont::Bold,
-        anchor: TextAnchor::Start,
-        color: ColorToken::Annotation,
-    });
-    let line_start = start_x + ctx.fonts.text.width(label, 1.0) + LABEL_GAP;
+    // A run that goes on from the measure before has no label: its line simply continues.
+    let line_start = match label {
+        Some(label) => {
+            ops.push(DrawOp::Text {
+                text: label.to_owned(),
+                at: Point::new(start_x, baseline),
+                size: 1.0,
+                font: TextFont::Bold,
+                anchor: TextAnchor::Start,
+                color: ColorToken::Annotation,
+            });
+            start_x + ctx.fonts.text.width(label, 1.0) + LABEL_GAP
+        }
+        None => start_x,
+    };
     if end_x <= line_start {
         return;
     }
@@ -458,7 +467,11 @@ pub(crate) fn draw_under_staff_run(
         });
         x = next + DASH.1;
     }
-    // A small closing tick, as in Guitar Pro's own tablature.
+    // A small closing tick, as in Guitar Pro's own tablature (not where the run goes on
+    // into the next measure).
+    if !closed {
+        return;
+    }
     ops.push(DrawOp::Line {
         from: Point::new(end_x, y - 0.3),
         to: Point::new(end_x, y + 0.3),
