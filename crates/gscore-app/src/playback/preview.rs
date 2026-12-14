@@ -111,6 +111,8 @@ impl Playback {
         self.midi_sequences.clear();
         self.lead = None;
         self.preview = Some(rest);
+        // Heard without the recording, and the score's tracks not silenced for it.
+        self.send_recording_mix();
         Ok(())
     }
 
@@ -162,6 +164,8 @@ impl Playback {
         self.sequence = None;
         self.primary_sequence = None;
         self.midi_sequences.clear();
+        // The recording is heard again as the media row says.
+        self.send_recording_mix();
         true
     }
 }
