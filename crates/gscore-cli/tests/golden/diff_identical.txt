@@ -1,0 +1,3 @@
+--- old.gp
++++ new.gp
+No differences.

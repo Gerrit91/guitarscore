@@ -1,0 +1,6 @@
+--- old.gp
++++ new.gp
+1 other change
+
+Other changes:
+  page setup: A4 → Letter

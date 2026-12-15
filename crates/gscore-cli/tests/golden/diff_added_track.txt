@@ -1,0 +1,5 @@
+--- old.gp
++++ new.gp
+1 track added
+
+Track 2 added: Rhythm (Steel Guitar)
