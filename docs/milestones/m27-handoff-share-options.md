@@ -1,5 +1,8 @@
 # Handoff: Share Link options (draft, 2026-12-11)
 
+**Landed:** the draft went into `main` as `54d5ddf3` and was built on since; this file is
+the record of the draft.
+
 Branch `share-link-options`, worktree only. Not committed, not pushed, `cargo xtask ci` not
 run. This is a working draft of the maintainer's idea: share the tab for mobile, with the
 embedded YouTube video as the sound, leaving tracks (above all drums) out, and see at a

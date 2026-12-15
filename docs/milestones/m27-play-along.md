@@ -1,18 +1,27 @@
 # M27: Play along with a recording or a video
 
-**Status:** about 90 %. Recordings, automatic sync, the sync strip, GP8 backing tracks, YouTube in the browser, desktop video on Linux (GTK 4 + WebKitGTK), share links and the audio and video grid rows are built and merged.
+**Status:** about 98 % (2026-12-16, the maintainer's answers). The "done when" is met: a
+band song with its recording stays in sync from start to end, also at 75 % speed.
+Recordings, automatic sync, the sync strip, GP8 backing tracks, YouTube in the browser,
+desktop video on Linux (GTK 4 + WebKitGTK) and Windows (WebView2), share links with their
+options, and the audio and video grid rows are built and merged. One point is open.
 
 ## What is missing
 
-Estimate 2026-12-15, rough, from `AGENTS.md`, `docs/gaps.md`, `docs/devlog.md` and the git history; the maintainer corrects it.
+- [ ] A dialog moved even slightly over the video turns the video black at once (Linux,
+      GTK host; maintainer, 2026-12-16). That is the parking of round 2026-12-07 B6: the
+      native web view would otherwise cover the dialog, so it is moved off the window
+      while anything overlaps it. To decide with the maintainer: acceptable, or show the
+      last frame as a still in its place while parked.
 
-- [ ] The "done when" confirmed by the maintainer: a band song with its recording stays in sync from start to end, also at 75 % speed.
-- [ ] Desktop video on Windows (WebView2) and macOS (WKWebView) tried on real machines.
-- [ ] Share Link options: the draft in `docs/milestones/m27-handoff-share-options.md` (worktree only, not committed).
-- [ ] Dialogs park the native video view off the window: check on a real GTK display
-      (round 2026-12-07, B6).
-- [ ] Shift reaches the app in the GTK host for Shift-click selection: manual check
-      (round 2026-12-07, B3).
+## Settled 2026-12-16 (maintainer)
+
+- [x] The "done when", also at 75 % speed: works.
+- [x] Desktop video on Windows (WebView2): works.
+- [x] Shift-click selection in the GTK window (round 2026-12-07, B3): works.
+- [x] Share Link options: in `main` since `54d5ddf3` and built on (track table, messenger
+      marks, each video can be left out); the draft's worktree is left over.
+- [x] Desktop video on macOS: no Mac available; in the backlog's Mac checks.
 
 ## Original text
 
