@@ -99,7 +99,7 @@ the events; `click` adds the metronome and the count-in (joined to the song by `
 metronome's own `click` voice; `render` never allocates or blocks), `WebPlayer` through the
 AudioWorklet (`gscore-worklet` runs the same engine there). `TunerPlayer` plays the tuner's
 reference tone. Milestone M22 adds a modelled guitar engine next to the SoundFont one
-(`docs/guitar-modelling.md`).
+(`docs/milestones/m22-design-guitar-modelling.md`).
 
 A track can be played by a hardware synthesizer instead (`TrackEngine::MidiOut`): the app
 splits its sequence (`Sequence::with_tracks`) into what the main output plays and what each

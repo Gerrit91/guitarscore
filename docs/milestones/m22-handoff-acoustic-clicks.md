@@ -6,7 +6,7 @@ acoustic crackled and sounded broken, and after the palm fix the chords were sti
 Bar 6 is a whole-bar rest, so bar 7 is exactly where the first palm-muted low-E notes play.
 The fixes to the recorded plucks (a3838a1a, 2f35c15f, 401057c9) were already in the build
 that was heard. The next agent's branch state and open work are in
-`docs/handoff-acoustic-chords-next.md`.
+`docs/milestones/m22-handoff-acoustic-chords-next.md`.
 
 ## What played a palm mute on the acoustic
 

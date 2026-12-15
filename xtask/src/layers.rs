@@ -68,7 +68,8 @@ const RESTRICTED: &[(&[&str], &[&str])] = &[
         &["gscore-audio"],
         &["cpal", "midir", "rustysynth", "lewton"],
     ),
-    // Native plugin hosting: the one crate allowed `unsafe` (docs/plugin-hosting.md).
+    // Native plugin hosting: the one crate allowed `unsafe`
+    // (docs/milestones/m24-design-plugin-hosting.md).
     (
         &["gscore-plugin", "gscore-gtk", "gscore-gtk-loader"],
         &[
@@ -81,8 +82,8 @@ const RESTRICTED: &[(&[&str], &[&str])] = &[
             "x11rb",
         ],
     ),
-    // The GTK 4 host (docs/plan-gtk-video.md phase 3): only `gscore-gtk` draws egui in GTK
-    // and lays WebKitGTK's view over the Video window (phase 4).
+    // The GTK 4 host (docs/milestones/m27-plan-gtk-video.md phase 3): only `gscore-gtk` draws egui
+    // in GTK and lays WebKitGTK's view over the Video window (phase 4).
     (
         &["gscore-gtk"],
         &["gtk4", "gdk4", "gdk4-x11", "webkit6", "egui_glow"],

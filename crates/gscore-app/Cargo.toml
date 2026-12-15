@@ -114,10 +114,10 @@ gscore-gtk-loader = { path = "../gscore-gtk-loader" }
 # can crash the app there (M26; without its `ui` feature, which needs craft-libs' egui).
 craft-quit = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a" }
 
-# Windows/macOS video (M27, docs/plan-gtk-video.md): the system web view as a child of the
-# eframe window (WebView2 on Windows, WKWebView on macOS). License MIT OR Apache-2.0,
-# maintained by the Tauri project. Linux does NOT use wry: its backend is WebKitGTK 4.1 on
-# GTK 3, while the Linux host is GTK 4 + WebKitGTK 6.0 (`gscore-gtk`).
+# Windows/macOS video (M27, docs/milestones/m27-plan-gtk-video.md): the system web view as a child
+# of the eframe window (WebView2 on Windows, WKWebView on macOS). License MIT OR Apache-2.0,
+# maintained by the Tauri project. Linux does NOT use wry: its backend is WebKitGTK 4.1 on GTK 3,
+# while the Linux host is GTK 4 + WebKitGTK 6.0 (`gscore-gtk`).
 [target.'cfg(target_os = "windows")'.dependencies]
 # The release app is a GUI program; this sends --help, errors and log lines to the
 # terminal it was started from, if any (the one unsafe call lives there).

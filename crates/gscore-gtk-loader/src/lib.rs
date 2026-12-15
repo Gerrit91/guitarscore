@@ -6,8 +6,8 @@
 //! window. A missing GTK 4 or WebKitGTK makes `dlopen` fail, which is the same fallback.
 //!
 //! This is the workspace's small unsafe exception (approved 2026-12-05,
-//! `docs/plan-gtk-video.md`): `libloading` is unsafe, and everything else here is safe
-//! Rust. Nothing in this crate panics when the library is missing or broken.
+//! `docs/milestones/m27-plan-gtk-video.md`): `libloading` is unsafe, and everything else here is
+//! safe Rust. Nothing in this crate panics when the library is missing or broken.
 
 #![allow(unsafe_code)]
 

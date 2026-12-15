@@ -11,7 +11,8 @@ description = "Hosting CLAP and VST3 audio plugins (native builds only; the work
 clack-host = "0.2.0"
 thiserror = "2.0.18"
 clack-extensions = { version = "0.2.0", features = ["clack-host", "audio-ports", "gui", "latency", "log", "note-ports", "params", "posix-fd", "state", "timer"] }
-# VST3 (M24 step 6): the interface bindings only; the hosting code is ours (docs/plugin-hosting.md).
+# VST3 (M24 step 6): the interface bindings only; the hosting code is ours
+# (docs/milestones/m24-design-plugin-hosting.md).
 vst3 = "0.3.0"
 # Opening the VST3 library (CLAP's clack does this for CLAP).
 libloading = "0.8"
@@ -46,13 +47,13 @@ clack-extensions = { version = "0.2.0", features = ["clack-plugin", "params", "s
 name = "test_plugin"
 crate-type = ["cdylib"]
 
-# UNSAFE EXCEPTION (project decision, 2026-11-26; design note docs/plugin-hosting.md).
-# This is the only crate that does not take `[workspace.lints]` as they are: loading a
-# plugin's native library is unsafe in Rust and cannot be written without `unsafe`. The
-# table below is the workspace's, word for word, except `unsafe_code`, which is "deny"
-# instead of "forbid" so that the two places named in the design note may allow it
-# (`src/library.rs`, `examples/test_plugin.rs`). `cargo xtask layers` checks that this
-# table matches the workspace's and that no other file allows `unsafe_code`.
+# UNSAFE EXCEPTION (project decision, 2026-11-26; design note
+# docs/milestones/m24-design-plugin-hosting.md). This is the only crate that does not take
+# `[workspace.lints]` as they are: loading a plugin's native library is unsafe in Rust and cannot be
+# written without `unsafe`. The table below is the workspace's, word for word, except `unsafe_code`,
+# which is "deny" instead of "forbid" so that the two places named in the design note may allow it
+# (`src/library.rs`, `examples/test_plugin.rs`). `cargo xtask layers` checks that this table matches
+# the workspace's and that no other file allows `unsafe_code`.
 [lints.rust]
 unsafe_code = "deny"
 unused_imports = "warn"

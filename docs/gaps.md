@@ -7,20 +7,19 @@ in AGENTS.md section 9.
 
 ## Sound and playback
 
-1. **Modelled guitars and basses are a first version.** Guitar and bass tracks play by
-   default through physically modelled strings and an effect chain; every other
-   instrument, the drums, and every track set to the MIDI synth still play through a
-   SoundFont (`rustysynth`; release archives bundle FluidR3 GM, the browser GeneralUser GS
-   2.0.3). This is M22 (`docs/guitar-modelling.md`); it is not yet judged comparable to
-   Guitar Pro's RSE on every passage.
-   - The built-in tones: one per guitar and bass program, under fixed names (2026-11-13).
-     The sounds are few so far: all eight bass tones are the maintainer's clean bass (Pick,
-     Slap, Fretless and the rest sound like Clean Finger), and Warm Jazz and Clean Single
-     Coil are the same clean tone, until the maintainer dials in their own.
-   - Guitar Pro's RSE sounds can be mapped to built-in tones by name
-     (`cargo xtask tones rse`), but no mapping ships yet: a track starts on its program's
-     tone whatever RSE sound the file names.
-   - No impulse responses are bundled. The Cab block has three computed cabinets (Rock,
+1. **Modelled guitars and basses** (M22, done 2026-12-15: good enough to compose with, the
+   maintainer's verdict). Guitar and bass tracks play by default through physically
+   modelled strings and an effect chain; every other instrument, the drums, and every track
+   set to the MIDI synth still play through a SoundFont (`rustysynth`; release archives
+   bundle FluidR3 GM, the browser GeneralUser GS 2.0.3). Design:
+   `docs/milestones/m22-design-guitar-modelling.md`.
+   - The built-in tones: one per guitar and bass program, under fixed names, 16 in all,
+     each with its own settings.
+   - Guitar Pro's RSE sounds: no mapping table ships (`cargo xtask tones rse` can make one);
+     a track starts on the tone of the program its RSE sound's instrument stands for
+     (`rse_program`), else on its own program's.
+   - No impulse responses are bundled (computed cabinets are enough, maintainer
+     2026-12-15). The Cab block has three computed cabinets (Rock,
      Acoustic, Classical); a room or a cabinet from a WAV file is stored by its path on
      this machine and skipped on another.
    - `cargo xtask bench` times the strings (16 tracks × 6 strings ringing, with vibrato:
@@ -63,9 +62,9 @@ in AGENTS.md section 9.
    meter shows the overs, nothing shows how far the limiter works, and there is no limiter
    block to put in a chain yet. The kit's built-in part tones are empty until the maintainer
    designs them (2026-11-07).
-- **Plugins (M24, 2026-11-29).** Desktop only. VST3 editors open on Linux (X11), Windows
-  (Win32) and macOS (Cocoa); the Windows and macOS windows are built and compile-checked
-  but were not tried on those machines yet (2026-11-30). Instruments without per-note tuning bend
+- **Plugins (M24, done 2026-12-16).** Desktop only. VST3 editors open on Linux (X11), Windows
+  (Win32) and macOS (Cocoa); plugins were checked on Windows (2026-12-10), macOS was not
+  tried (no Mac). Known limits: instruments without per-note tuning bend
   through the pitch wheel, which moves every note sounding on the track and assumes the
   plugin's range is MIDI's ±2 semitones. Notes start on 64-frame blocks. Drum-part plugin
   latency is made up for up to four kits.
@@ -102,7 +101,7 @@ in AGENTS.md section 9.
   resumes without a stutter (2026-12-07). Desktop video
   on Linux is built: the GTK 4 +
   WebKitGTK 6.0 window lays YouTube's own player over the egui Video window
-  (`docs/handoff-gtk-video.md`). The Linux release ships `libgscore_gtk.so` beside the
+  (`docs/milestones/m27-handoff-gtk-video.md`). The Linux release ships `libgscore_gtk.so` beside the
   binary (tarball and AppImage) and uses the host's GTK/WebKitGTK stack, never a bundled
   copy; CI installs the development files and builds the host. Windows and macOS host the
   same page in their system web view (WebView2/WKWebView) through `wry`, target-gated so
@@ -222,9 +221,10 @@ so its ids can go stale when tracks are deleted.
   macOS (bundle replacement, Gatekeeper) compiles and is cfg-gated, but has not run on
   those machines. Manual checks: a `%LOCALAPPDATA%` zip install, a path with spaces and
   non-ASCII characters, antivirus holding a file; `~/Applications` and `/Applications`,
-  the Dock pin and the first launch after replacement (docs/plan-self-update.md).
-- Signing and notarization are still M20. The updater does not claim to remove Gatekeeper
-  or SmartScreen warnings; an unsigned build may still be flagged.
+  the Dock pin and the first launch after replacement (docs/milestones/m20-plan-self-update.md).
+- The apps are not code-signed (not now, maintainer 2026-12-15; in the backlog). The updater
+  does not claim to remove Gatekeeper or SmartScreen warnings; an unsigned build may still be
+  flagged.
 - No delta/zsync updates, no MSI/Inno installer, no `.deb`/Flatpak/Snap integration, and no
   "download now, install later" policy. A package-managed or read-only copy only links to
   the release page.
@@ -350,8 +350,8 @@ testing the built site in headless Chromium; what could only be judged by ear is
 33. **Not looked at in the browser:** the Sound chain window, the string sound tabs, the
     mixer's bus windows, drag and drop of a file, keyboard shortcuts the browser takes for
     itself (Ctrl+S, Ctrl+O, Ctrl+N, F11), touch input and small screens. The tuner now plays
-    a reference tone (an `OscillatorNode`; no microphone) and is smoke-tested; whether it
-    starts on a real phone (iOS Safari's autoplay rules) is not checked.
+    a reference tone (an `OscillatorNode`; no microphone) and is smoke-tested; on a real
+    phone it starts (checked on an iPhone, 2026-12-16).
 34. **A GP5 file's RSE effect changes (beyond the program) are still lost on the way to
     GP7.** Guitar Pro 7's own conversion of `megadeth-a_tout_le_monde_5.gp5` gives Guitar 2
     two `<Sound>` presets (Clean Guitar and Distortion Guitar) and three `Sound`

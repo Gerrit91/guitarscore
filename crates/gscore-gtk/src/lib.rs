@@ -2,14 +2,14 @@
 //!
 //! `guitarscore` (the desktop binary) tries this library first on Linux; it draws the
 //! whole app into a `GtkGLArea` and lays WebKitGTK's YouTube view over the Video window
-//! (`docs/plan-gtk-video.md`). When the library is missing, GTK 4 cannot open a display,
-//! or `GSCORE_NO_GTK=1` asks for it, the binary keeps its eframe window exactly as before.
+//! (`docs/milestones/m27-plan-gtk-video.md`). When the library is missing, GTK 4 cannot open a
+//! display, or `GSCORE_NO_GTK=1` asks for it, the binary keeps its eframe window exactly as before.
 //!
 //! The crate builds empty on other platforms: GTK dependencies are Linux-only.
 
 #![cfg(target_os = "linux")]
-// UNSAFE EXCEPTION (project decision, 2026-12-05; docs/plan-gtk-video.md): the EGL loader,
-// the raw-window-handle conversions and the C entry point's attribute. `cargo xtask layers`
+// UNSAFE EXCEPTION (project decision, 2026-12-05; docs/milestones/m27-plan-gtk-video.md): the EGL
+// loader, the raw-window-handle conversions and the C entry point's attribute. `cargo xtask layers`
 // checks that this is allowed only in the files the design note names.
 #![allow(unsafe_code)]
 

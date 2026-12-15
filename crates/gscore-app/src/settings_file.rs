@@ -1,6 +1,7 @@
 //! The settings file (M26), kept by `craft-settings`: `config.toml` in the settings folder.
 //!
-//! What the store gives over the JSON file it replaces (`docs/craft-libs.md`):
+//! What the store gives over the JSON file it replaces
+//! (`docs/milestones/m26-evaluation-craft-libs.md`):
 //! - a value that does not fit is reset alone (and reported); the rest is kept;
 //! - a file that is not TOML is moved aside (`config.broken-<time>.toml`), never overwritten,
 //!   and `config.toml.bak` holds the version before the last save;

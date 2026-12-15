@@ -3093,7 +3093,7 @@ needed for a much larger font); maintainer listening check.
   app and CLI as they are now); `docs/development.md` workspace list; `docs/usage.md`
   metronome, count-in and loop; `docs/parity.md` playback row and milestones;
   `docs/guitarpro.md` changes 40 (slash bit) and 41 (bars per staff);
-  `docs/guitar-modelling.md` status and the maintainer's M22 decisions.
+  `docs/milestones/m22-design-guitar-modelling.md` status and the maintainer's M22 decisions.
 
 ## 2026-11-06 — M18 finished (speed, WAV, directions, fermatas); lyrics, fingerings and chord diagrams
 
@@ -3173,7 +3173,7 @@ needed for a much larger font); maintainer listening check.
 
 ## 2026-11-06 — M22 step 1: the modelled strings, first version
 
-- New crate `gscore-guitar` (see `docs/guitar-modelling.md`, "The string engine"):
+- New crate `gscore-guitar` (see `docs/milestones/m22-design-guitar-modelling.md`, "The string engine"):
   `StringVoice`, a digital waveguide in tune within 2 cents everywhere, with pluck,
   legato, bend, palm mute, dead notes, release and damping; presets nylon, steel,
   electric, bass. Tests: tuning over the range and at three sample rates, decays, palm
@@ -3234,7 +3234,7 @@ needed for a much larger font); maintainer listening check.
 - App: the Sound chain window, IR file dialog, chains in the settings, the track panel's
   button opens the chain (its first box the String sound dialog). Snapshots of both
   windows.
-- Details and costs in `docs/guitar-modelling.md`, "The effect chain".
+- Details and costs in `docs/milestones/m22-design-guitar-modelling.md`, "The effect chain".
 
 ## 2026-11-06 — Less synth bass, presets, and choosing what plays a track
 
@@ -3531,7 +3531,7 @@ needed for a much larger font); maintainer listening check.
   tones.
 - Words: the chain window's saved presets are now **Tones** ("Tone", "Save as…", "Tone
   name"); its title names the track (the MIDI box shows the GM preset). Maintainer's decision
-  on tones written down in `docs/guitar-modelling.md` (Tones).
+  on tones written down in `docs/milestones/m22-design-guitar-modelling.md` (Tones).
 - Not yet: tones are not saved with the song, and do not follow a moved or deleted track
   (as the engine choice does not); both come with keeping tones in the song and the GP7
   file.
@@ -6778,7 +6778,7 @@ renders at every rate and buffer size play through). A preview (the DI through
 GuitarScore's own amp and cab, and the same with an EQ matched to the modeller) showed
 the amp and cab are good enough; the strings were the gap.
 
-The string model was then fitted to the DI (see `docs/guitar-modelling.md`, "Fitted to the
+The string model was then fitted to the DI (see `docs/milestones/m22-design-guitar-modelling.md`, "Fitted to the
 reference recordings"): inharmonicity per string and fret (new knob), shorter fretted notes
 (new knob), a palm mute that keeps the pick's attack, and the electric preset's knobs
 fitted. `render_notes` (a `gscore-guitar` example) renders single notes for such fits. The
@@ -6797,7 +6797,7 @@ palm mute's highs against an open note, the palm-mute knob's darkness steps).
 2026-11-22: the chugs. Against a hardware modeller on the same DI, GuitarScore's
 high-gain chain was 6-7 dB short at 60-100 Hz on palm mutes and right on chords: the amp's
 Lead voice cut its input at 160 Hz, which left a palm-muted low E little to drive. Now 90 Hz
-(see `docs/guitar-modelling.md`, "The chugs"). The modelled palm mute's highs still ring too
+(see `docs/milestones/m22-design-guitar-modelling.md`, "The chugs"). The modelled palm mute's highs still ring too
 long; that needs a steeper loss filter (constants alone were tried and dropped).
 
 2026-11-22: the steep palm shelf. The palm mute's loss filter is a second-order shelf
@@ -6814,7 +6814,7 @@ three times too fast and its harmonics vanished at once. Fitted to the band enve
 palm's shelf is first order again (the steep one fitted much worse), keeps about 6
 harmonics, its fundamental rings 3.5 s, and the palm-muted strike is darker. Through the
 amp the chugs' shape is closer to the DI's but 2-3 dB lighter in the bass; the maintainer found
-it better by ear (see `docs/guitar-modelling.md`).
+it better by ear (see `docs/milestones/m22-design-guitar-modelling.md`).
 
 2026-11-22: the palm-muted hit's thud. The single-note chugs lacked "oomph" (maintainer): the
 DI's hit is a low-mid thud, some 8 dB over the note's body at 100-600 Hz for about 15 ms,
@@ -6895,7 +6895,7 @@ knob, `palm_bridge` (0.93, levelled to the ringing mix at 500 Hz, "Palm bridge" 
 Strings editor), so the chugs are unchanged; older sounds use their own bridge for it.
 Two tests now say what they measure (the palm's damping through one mix, the click above
 1 kHz); two new ones guard the palm mix and the fitted chugs. Listening set
-preview-fitted/ I and tone files "Refit X" outside the repo (see `docs/guitar-modelling.md`).
+preview-fitted/ I and tone files "Refit X" outside the repo (see `docs/milestones/m22-design-guitar-modelling.md`).
 
 2026-11-23: bass reference tabs. `docs/reference-recordings/bass/` holds five tabs for a
 4-string bass in E standard on the electric's grid (60 BPM, two silent bars, a note on
@@ -7274,7 +7274,7 @@ panicking drawing shows its notice and the next frame draws.
 M24 is the current milestone (maintainer). The maintainer approved `unsafe` for plugin hosting in
 one isolated crate, and the clack crates (now on crates.io). Plugin editors are in again,
 as floating windows of the host process (X11 through XWayland on Linux). Design note:
-`docs/plugin-hosting.md`.
+`docs/milestones/m24-design-plugin-hosting.md`.
 
 New crate `gscore-plugin` (layer 2, native only): `default_dirs`/`bundles_in` find `.clap`
 libraries (CLAP's folders, `CLAP_PATH` first, depth and count capped), `Library` opens one
@@ -7376,7 +7376,7 @@ VST3 decided: `vst3` bindings + own host code, its unsafe in the VST3 module.
 The maintainer's bass reference recordings (a five-string bass, DI and clean reamps, outside the
 repo) were checked: all five tabs complete and on the click, the low B's passes added,
 floor -88 dBFS, no gate, no clipping, tuning within about ±12 cents. The bass preset was
-fitted to the 45 single notes (see `docs/guitar-modelling.md`, "The bass fitted"): the old
+fitted to the 45 single notes (see `docs/milestones/m22-design-guitar-modelling.md`, "The bass fitted"): the old
 preset's highs died 5-10 times too fast above 400 Hz; now each band decays within a few
 dB/s of the DI's. New knobs: a second pickup and its blend (both on, as the maintainer plays),
 and fixed spots (the pick and the pickups stay put as frets shorten the string). Two fixes
@@ -7446,7 +7446,7 @@ computed pluck stops it. Not yet in playback: the plucks themselves, chosen per 
 
 The prototype was found convincing on the bass and the electric, through an amp above all,
 and the plucks were approved for shipping. Now in playback
-(`docs/guitar-modelling.md`, "Recorded plucks"): three sets made from the recordings by
+(`docs/milestones/m22-design-guitar-modelling.md`, "Recorded plucks"): three sets made from the recordings by
 the `plucks` example, embedded (1.2 MB); a string model's pluck style (recorded fingers,
 recorded pick or computed; the bass preset plucks with the fingers, the electric with a
 pick, older saved sounds get their kind's style); the Strike tab's choice; picked notes
@@ -7547,7 +7547,7 @@ saved sounds get their kind's style.
   regenerated sets came out near silent; committed sets unaffected.
 - Open: chords' highs die 10-20 dB early after 2 s (string coupling); the air-borne pick
   noise above 4 kHz; the maintainer's ear on `preview-acoustic`. Details in
-  `docs/guitar-modelling.md`.
+  `docs/milestones/m22-design-guitar-modelling.md`.
 
 ## 2026-11-28 — M22: acoustic plucks brighter, strums lifted
 
@@ -8443,7 +8443,7 @@ saved sounds get their kind's style.
   "Miked classical" (low cut 60 Hz), levelled (output -2.1 -> +1.2 dB); no longer tied to
   the saved "Classical Guitar 1".
 - Open: hard notes' top rings 7-13 dB long after 0.3 s; no stroke air for nylon. Details in
-  `docs/guitar-modelling.md`.
+  `docs/milestones/m22-design-guitar-modelling.md`.
 
 ## 2026-12-01 — The acoustics' low strings without the rough noise at the start of the ring
 
@@ -8463,7 +8463,7 @@ saved sounds get their kind's style.
 - Tests: the strum's clean-take check is per string and fret, as the strum chooses; the
   modelled A3 "loud enough" floor 0.008 (0.0097 now, the excess ringing gone).
 - The 12th fret on the low strings, measured: within about 10 cents of the real guitars'
-  overtones up to the 12th; nothing changed there (see `docs/guitar-modelling.md`).
+  overtones up to the 12th; nothing changed there (see `docs/milestones/m22-design-guitar-modelling.md`).
 
 ## 2026-12-01 — The acoustics' plucks tuned to their notes
 
@@ -8511,7 +8511,7 @@ saved sounds get their kind's style.
   passes. The maintainer's whole riff: the palm-muted bars' peaks 0.938 -> 0.127-0.145 and
   largest jumps 0.906-0.966 -> 0.012-0.014; everything before bar 7 and every later bar
   without palm mutes is sample-for-sample unchanged. Details:
-  `docs/handoff-acoustic-clicks.md`.
+  `docs/milestones/m22-handoff-acoustic-clicks.md`.
 - Checks: `cargo xtask ci` passes. `cargo xtask bench` keeps every open/edit/layout budget
   and the whole engine passes at 352.4 ms of 500; the computed-electric string benchmark
   misses its 250 ms budget at 264.0-266.6 ms, but the unmodified branch HEAD misses it too
@@ -8545,7 +8545,7 @@ saved sounds get their kind's style.
   notes take recorded plucks too; electric and bass unchanged. Strike tab texts say so.
 - Still open: steel harmonics (jump 0.15-0.17) and tracks set to the computed strike. The
   spike is the bridge force reading a sharp edge going round the loop; the strike's
-  rounding is not the cause (measurements in `docs/handoff-acoustic-clicks.md`).
+  rounding is not the cause (measurements in `docs/milestones/m22-handoff-acoustic-clicks.md`).
 - The stroke air's "one-sample spikes" are a few milliseconds of broadband pick burst at
   each stroke's onset (clip 2: 0.15, -0.13, -0.27, +0.35, ... from 41 ms), recorded, not
   lone synthesis samples; no change made to the air.
@@ -8655,7 +8655,7 @@ saved sounds get their kind's style.
 
 ## 2026-12-02 — M26: craft-libs evaluated; an automation channel and an MCP server
 
-- `docs/craft-libs.md` (step 1, no code moved): crate by crate against ours. No
+- `docs/milestones/m26-evaluation-craft-libs.md` (step 1, no code moved): crate by crate against ours. No
   craft-libs dependency was added. `craft-automation`'s wire shape, token handshake,
   connection file and frames-between-work model were adopted as ideas; its UI needs
   egui 0.36 and a `WindowHost` we do not have. `craft-dialogs`' "blocking dialogs crash on
@@ -8840,7 +8840,7 @@ ringing; a faster fretted top is being tried on its own branch.
   round trips. `cargo xtask ci` green; `cargo xtask corpus` re-saved 6 GP7 files with 0 new
   and 0 known losses. No media decoder, playback backend,
   sync strip, browser bridge or YouTube player yet; continuation and maintainer decisions are in
-  `docs/handoff-m27.md`.
+  `docs/milestones/m27-handoff.md`.
 
 ## 2026-12-03 — A tie from far back fills the beats in between, as Guitar Pro does
 
@@ -8898,7 +8898,7 @@ ringing; a faster fretted top is being tried on its own branch.
 - Tests: repeat-pass resolution, payload round trip/tolerance/clamping, retimed main
   sequence and count-in, misfit points reported once, a media edit with undo/redo reaching
   playback.
-- craft-audio's README read for the decoder question (`docs/handoff-m27.md`, maintainer
+- craft-audio's README read for the decoder question (`docs/milestones/m27-handoff.md`, maintainer
   decisions); no dependency added.
 
 ## 2026-12-02 — craft-audio: recordings decoded, audio exported in five formats
@@ -9078,7 +9078,7 @@ ringing; a faster fretted top is being tried on its own branch.
 
 ## 2026-12-03 — M26: craft-libs evaluated again, from the source
 
-`docs/craft-libs.md` rewritten from craft-libs `main` (`dd63284`, 250 crates): READMEs,
+`docs/milestones/m26-evaluation-craft-libs.md` rewritten from craft-libs `main` (`dd63284`, 250 crates): READMEs,
 manifests and code of the crates that touch us, dependency trees with `cargo tree`, and
 `craft-platform` + `craft-dialogs` compile-checked with Rust 1.100 (17 s; no egui in their
 tree). Findings: the UI crates are on egui 0.37 now, but on the fork `storytold/egui` (28
@@ -9339,7 +9339,7 @@ its own entry above): the browser's real save dialog (`src/browser_save.rs`), `u
 `craft-platform`'s browser files and `craft-audio-dsp`'s chain blocks were examined and not
 used as offered: the first wants the bytes at picker time and reads through rfd's panicking
 `read`; the second is block-based where our chain is per sample. Both reasons, and what to do
-instead, are in `docs/craft-libs.md` and `docs/handoff-craft-libs.md`.
+instead, are in `docs/milestones/m26-evaluation-craft-libs.md` and `docs/milestones/m26-handoff-craft-libs.md`.
 
 ## 2026-12-03 — MIDI import: the right instrument, 24 frets, and no silent transposition
 
@@ -9474,7 +9474,7 @@ Landed on `m26-craft-libs`:
 
 Decided: stay on crates.io egui; ⌘Q on macOS left as a known gap.
 
-Open: the maintainer listens to the blocks and tries the list in `docs/handoff-craft-libs.md`
+Open: the maintainer listens to the blocks and tries the list in `docs/milestones/m26-handoff-craft-libs.md`
 ("M26 closed").
 
 ## 2026-12-03 — M27 step 4: a linked recording in the browser
@@ -9958,7 +9958,7 @@ still finds it; `test_media_strip` 14 passed with the changed snapshot awaiting 
   now closes the audio-error notification and links a fixed recording path, so its file label
   no longer changes with the process id between runs.
 - `cargo xtask web --smoke` is green (the browser build and worklet).
-- `docs/handoff-gtk-video.md` is closed out: the Linux host, input, WebKit player, fallback,
+- `docs/milestones/m27-handoff-gtk-video.md` is closed out: the Linux host, input, WebKit player, fallback,
   window commands and the manual video search/pin are done; the owner's ear/eye checks, the
   Windows cross clippy (no Windows target on this machine) and Windows/macOS web views remain
   owner/handover items.
@@ -9977,7 +9977,7 @@ still finds it; `test_media_strip` 14 passed with the changed snapshot awaiting 
 - **Cleanup.** `prototypes/gtk-video` and its `GSCORE_PROTO_SHOT` switch are gone (`GSCORE_NO_GTK`
   stays). `AGENTS.md` names both new crates, the layer table and the second unsafe
   exception; `docs/architecture.md` lists them and the dependency rules;
-  `docs/handoff-gtk-video.md` gained the remaining owner-only/postponed list and says the
+  `docs/milestones/m27-handoff-gtk-video.md` gained the remaining owner-only/postponed list and says the
   prototype was removed.
 - **Checks.** `cargo xtask ci` is green (fmt, clippy, the host build, the workspace tests in
   the CI sandbox, layers and both wasm checks; 124 test binaries OK), as are
@@ -10184,7 +10184,7 @@ still finds it; `test_media_strip` 14 passed with the changed snapshot awaiting 
 
 ## 2026-12-07 — Next-work plan refined
 
-- Rewrote `docs/some-more-tasks.md` from the scratch list into a priced work plan: the
+- Rewrote `docs/milestones/round-2026-12-07.md` from the scratch list into a priced work plan: the
   decisions for the maintainer (add-marker dialogue, automatic-point push rule, media rows
   and mixing, alternative videos, tab "New", video controls), workstreams A (media sync and
   video), B (recovery/save first, then app fixes), C (self-updating releases, design note),
@@ -10382,7 +10382,7 @@ still finds it; `test_media_strip` 14 passed with the changed snapshot awaiting 
   the bar's own title and colour or blank when the bar starts none, so one key both creates
   and edits a section (one undo step, as from the bar menu). The shortcut sheet picks it up
   from `ACTIONS`; `docs/usage.md` lists it.
-- `docs/some-more-tasks.md` section 7 is now the full carry-over list from Guitar Pro's
+- `docs/milestones/round-2026-12-07.md` section 7 is now the full carry-over list from Guitar Pro's
   official shortcut page (read 2026-12-08): 14 proposals with free keys (signatures, fermata,
   section/track/tab navigation, play from the beginning, fade out, semitones, arpeggios,
   design mode, add track, Save All, close all), then what has no feature to bind yet and why,
@@ -10761,7 +10761,7 @@ Found with the Guitar Pro check's new sound check: `ours/27` and `ours/29` were 
 ## 2026-12-09 — Self-update: download, verify, stage, swap, probation
 
 - Approved change of the 2026-11-13 "never downloads or replaces itself" decision for all
-  four layouts in `docs/plan-self-update.md`: Linux AppImage, Linux extracted folder,
+  four layouts in `docs/milestones/m20-plan-self-update.md`: Linux AppImage, Linux extracted folder,
   Windows zip folder and macOS bundle. Package-managed (deb/Snap/Flatpak), read-only and
   unknown copies still point at the release page; a source build never updates.
 - New crate `gscore-update` (L3, native): layout detection over a small `Probe` trait,
@@ -11037,7 +11037,7 @@ keeps title, artist and notices through a GP7 save.
 - Current `main` (`aa29aa3`): `craft-ui` needs `storytold/egui` `c4550042` (upstream `0.37.0`
   plus E1-E44 in `PATCHES.md`) and a `storytold/winit` fork. A probe path-dep without the
   `[patch]` gives 143 errors in `craft-ui-contract` against crates.io `egui 0.37.0`, all on
-  fork-only API. Version numbers match; the toolkit does not. `docs/craft-libs.md` updated.
+  fork-only API. Version numbers match; the toolkit does not. `docs/milestones/m26-evaluation-craft-libs.md` updated.
 - Unchanged: the toolkit-free crates we adopted (`craft-settings`, `craft-keymap`, ...) still
   build next to crates.io egui; `craft-ui`/`craft-automation` still wait on the maintainer's
   fork decision.
@@ -11074,7 +11074,7 @@ keeps title, artist and notices through a GP7 save.
   costs ~1.3 link characters per byte, so "include the sound settings" off removes it.
 - Open: rebuild on song edits, default of the sound checkbox (plugin state is huge and
   machine-specific), trimming GP sound data, verifying the messenger limits per client,
-  snapshots and the browser smoke test. See `docs/handoff-share-options.md`.
+  snapshots and the browser smoke test. See `docs/milestones/m27-handoff-share-options.md`.
 
 ## 2026-12-13 — Sound automation (several sounds per track)
 

@@ -50,6 +50,11 @@ also has a `SHA256SUMS` file to check a download with: `sha256sum -c --ignore-mi
 SHA256SUMS` on Linux, `shasum -a 256 -c --ignore-missing SHA256SUMS` on macOS, or
 `Get-FileHash <file>` in PowerShell on Windows (compare it with the file's line).
 
+The apps are not code-signed, so the system warns once on the first start. On Windows,
+SmartScreen says "Windows protected your PC": choose **More info**, then **Run anyway**. On
+macOS, open the app once, then allow it under System Settings › Privacy & Security
+(**Open Anyway**).
+
 ## Status
 
 Early and in active development: it edits real songs today, but it is not yet a complete

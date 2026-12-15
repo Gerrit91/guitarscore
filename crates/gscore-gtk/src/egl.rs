@@ -4,7 +4,7 @@
 //! GL functions of the context that is current on this thread, so the area must have
 //! called `make_current` first. The `epoxy` crate does not build (a yanked dependency), so
 //! the loader is a few lines of `libloading` (the approved unsafe exception,
-//! `docs/plan-gtk-video.md`).
+//! `docs/milestones/m27-plan-gtk-video.md`).
 
 #![allow(unsafe_code)]
 

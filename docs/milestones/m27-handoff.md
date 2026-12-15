@@ -35,7 +35,7 @@ then `crates/gscore-play/src/sync/mod.rs` and `crates/gscore-model/src/media.rs`
 1. **No new decoder dependency now.** Desktop supports only the existing WAV/Ogg route; do
    not add Symphonia. The maintainer expects the future craft-libs evaluation (M26) may help with
    MP3/FLAC/M4A/AIFF. Unsupported codecs must produce an actionable error, not fail the song.
-   *Open question (2026-12-02):* M26 is merged, but `docs/craft-libs.md` judged `craft-audio`
+   *Open question (2026-12-02):* M26 is merged, but `docs/milestones/m26-evaluation-craft-libs.md` judged `craft-audio`
    from a summary only. Its README (crate at `crates/audio` in craft-libs) says it decodes
    WAV/AIFF, MP3, AAC/M4A, ALAC, Opus and AC-3 natively and Ogg Vorbis and FLAC through
    symphonia 0.6 (MPL-2.0, optional `decode` feature); it has a `peaks` feature (min/max

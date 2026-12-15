@@ -124,5 +124,5 @@ Still open from the link list: a real band file through a messenger.
   files do; voices and bars only in links. Band songs: 0.86 MB in all (was 3.76 MB;
   Guitar Pro's own files 2.38 MB, which also hold derived note properties we leave out).
 - Owner's check: the shared file with dense ids opens in Guitar Pro 7; turning Save
-  sharing on again is described in `docs/handoff-old-format-saves.md`. Still open:
+  sharing on again is described in `docs/milestones/m27-handoff-old-format-saves.md`. Still open:
   `cargo xtask ci` and the cross clippy before merging.

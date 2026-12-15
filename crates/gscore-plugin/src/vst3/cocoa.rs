@@ -1,8 +1,8 @@
 //! The Cocoa window a VST3 editor is embedded in on macOS (`native.rs` has the editor).
 //!
-//! UNSAFE EXCEPTION (docs/plugin-hosting.md, owner approved 2026-11-30): the view attaches
-//! to a raw `NSView` pointer, and the plug frame reaches the window through a pointer it
-//! keeps while the editor is open.
+//! UNSAFE EXCEPTION (docs/milestones/m24-design-plugin-hosting.md, owner approved 2026-11-30): the
+//! view attaches to a raw `NSView` pointer, and the plug frame reaches the window through a pointer
+//! it keeps while the editor is open.
 
 #![allow(unsafe_code)]
 

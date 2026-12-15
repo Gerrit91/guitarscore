@@ -1,5 +1,5 @@
 //! Recorded plucks: how real strings were set going, taken from reference DI recordings
-//! (commuted synthesis, `docs/guitar-modelling.md`, "Recorded plucks").
+//! (commuted synthesis, `docs/milestones/m22-design-guitar-modelling.md`, "Recorded plucks").
 //!
 //! A real note divided by the string model's own response leaves the pluck that set the
 //! real string going. It is kept in two parts: the **loop part**, which the string rings

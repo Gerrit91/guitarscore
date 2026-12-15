@@ -2,8 +2,8 @@
 //! faulty plugin library does while a host lists it. Used by the blocklist test; built by
 //! `cargo test`, never shipped.
 //!
-//! UNSAFE EXCEPTION (design note `docs/plugin-hosting.md`): a CLAP library must export its
-//! unmangled `clap_entry` symbol, which Rust counts as unsafe code.
+//! UNSAFE EXCEPTION (design note `docs/milestones/m24-design-plugin-hosting.md`): a CLAP library
+//! must export its unmangled `clap_entry` symbol, which Rust counts as unsafe code.
 #![allow(unsafe_code)]
 
 // An example sees all of its package's dependencies; the plugin uses only clack and the

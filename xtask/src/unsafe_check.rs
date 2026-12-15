@@ -1,5 +1,6 @@
 //! The workspace's exceptions to `unsafe_code = "forbid"` (project decisions, 2026-11-26,
-//! 2026-12-05 and 2026-12-10; `docs/plugin-hosting.md`, `docs/plan-gtk-video.md` and
+//! 2026-12-05 and 2026-12-10; `docs/milestones/m24-design-plugin-hosting.md`,
+//! `docs/milestones/m27-plan-gtk-video.md` and
 //! `gscore-win-console`'s crate documentation).
 //!
 //! `gscore-plugin` loads native plugin libraries; `gscore-gtk` and `gscore-gtk-loader` are

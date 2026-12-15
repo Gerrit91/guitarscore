@@ -3,7 +3,7 @@
 How the maintainer records the guitars that the modelled sound (M22) is measured against. The
 recordings stay with the maintainer, outside the repository. Only figures taken from them
 (spectra, decay times, responses fitted by filters) go into code and tests, never the
-audio (see `docs/guitar-modelling.md`, "Evaluation").
+audio (see `docs/milestones/m22-design-guitar-modelling.md`, "Evaluation").
 
 What the recordings are for:
 

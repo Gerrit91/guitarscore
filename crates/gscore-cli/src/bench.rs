@@ -19,7 +19,8 @@ use crate::CliError;
 /// Runs per measurement; the median is reported.
 const RUNS: usize = 9;
 
-/// Performance budgets (AGENTS.md section 9, M10), checked with `--check` in release builds.
+/// Performance budgets (M10, `docs/milestones/m10-performance.md`), checked with `--check` in
+/// release builds.
 /// From a key press to the new layout: within one frame at 60 Hz.
 const KEY_TO_SCREEN: Duration = Duration::from_millis(16);
 /// Opening a file.

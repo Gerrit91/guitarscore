@@ -8,9 +8,9 @@
 //! picture, in physical pixels.
 //!
 //! wry is used only here: on Linux its backend is WebKitGTK 4.1 on GTK 3, while the Linux
-//! host is GTK 4 + WebKitGTK 6.0 (`docs/plan-gtk-video.md`). When the system web view
-//! cannot be created (Windows without the WebView2 Runtime), no player is installed and
-//! the Video window says so; the recording or the song's tracks keep playing.
+//! host is GTK 4 + WebKitGTK 6.0 (`docs/milestones/m27-plan-gtk-video.md`). When the system web
+//! view cannot be created (Windows without the WebView2 Runtime), no player is installed and the
+//! Video window says so; the recording or the song's tracks keep playing.
 //!
 //! While the picture steps aside (a window or a tooltip covers it, or the window was
 //! closed) the page stays loaded and playing: the view is parked past the window's left

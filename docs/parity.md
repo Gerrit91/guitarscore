@@ -50,12 +50,8 @@ work up to Stems stays 2026-11-14).
 
 ## Future Milestones
 
-Planned in AGENTS.md section 9. Current: M22, modelled guitar and bass sound comparable to
-Guitar Pro's RSE (`docs/guitar-modelling.md`). Still open from earlier milestones: a speed
-control, audio export, fermatas and D.C./D.S./coda in playback (M18); a listening check of
-the bundled SoundFonts (M19); signing, the macOS file-dialog fix and a user guide (M20);
-native printing and the multi-track backlog (M21). Backlog: voice, synth and piano tracks
-by pitch, second staves' tuning dialog and MusicXML, lyrics.
+Milestones and their status: `AGENTS.md` section 9; each milestone's open items are in
+its file in `docs/milestones/`, ideas without a milestone in `docs/milestones/backlog.md`.
 
 ## Testing Policy
 

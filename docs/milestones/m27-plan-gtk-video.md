@@ -2,7 +2,7 @@
 
 Status: implemented 2026-12-06 (Linux in phases 0-6; Windows/macOS in phase 7). Branch:
 `m27-gtk-video`, off `m27-browser-recording` (536abcae). The background, the route and the
-owner's decisions are in [`handoff-gtk-video.md`](handoff-gtk-video.md); this file is the
+owner's decisions are in [`m27-handoff-gtk-video.md`](m27-handoff-gtk-video.md); this file is the
 work breakdown. What is left is owner-only live checks on the real machines (feel,
 Wayland/X11, the AppImage, Windows/macOS) or deliberately optional (the eframe feature
 split).

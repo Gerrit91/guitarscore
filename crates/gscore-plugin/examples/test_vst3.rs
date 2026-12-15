@@ -5,14 +5,14 @@
 //! connected it to its component, as JUCE's do. So VST3 hosting can be tested without any
 //! plugin installed. Built by `cargo test` as a cdylib example, never shipped.
 //!
-//! UNSAFE EXCEPTION (project decision for VST3, design note `docs/plugin-hosting.md`): a
-//! VST3 library must export `GetPluginFactory` and its module entry points unmangled, and
-//! every plugin method is a COM vtable call. The symbols are declared at the bottom; the
-//! COM classes use the `vst3` crate's wrappers.
+//! UNSAFE EXCEPTION (project decision for VST3, design note
+//! `docs/milestones/m24-design-plugin-hosting.md`): a VST3 library must export `GetPluginFactory`
+//! and its module entry points unmangled, and every plugin method is a COM vtable call. The symbols
+//! are declared at the bottom; the COM classes use the `vst3` crate's wrappers.
 #![allow(unsafe_code)]
 // A test fixture that mirrors the VST3 ABI: its unsafe calls are the plugin's own
 // interface implementation, not application code. Every other `unsafe` file keeps its
-// SAFETY comments (docs/plugin-hosting.md).
+// SAFETY comments (docs/milestones/m24-design-plugin-hosting.md).
 #![allow(clippy::undocumented_unsafe_blocks, unsafe_op_in_unsafe_fn)]
 // The bindings' enum constants are `u32` on Linux and macOS but `i32` on Windows, so the
 // casts to the fields' `int32` are needed on two platforms and redundant on the third.

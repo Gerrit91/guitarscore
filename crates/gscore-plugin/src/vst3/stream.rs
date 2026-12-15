@@ -1,8 +1,8 @@
 //! A memory `IBStream` for VST3 state: a plugin writes its settings into it or reads them
 //! back from it.
 //!
-//! UNSAFE EXCEPTION (docs/plugin-hosting.md): the methods are the plugin's COM interface,
-//! called with raw pointers.
+//! UNSAFE EXCEPTION (docs/milestones/m24-design-plugin-hosting.md): the methods are the plugin's
+//! COM interface, called with raw pointers.
 
 #![allow(unsafe_code)]
 

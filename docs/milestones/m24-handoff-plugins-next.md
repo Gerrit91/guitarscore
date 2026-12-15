@@ -2,9 +2,9 @@
 
 > **Current state:** VST3, the host fix, the scan blocklist, value texts, the mixer editor
 > icon, plugin blocks on every chain place (track, drum part, bus, master) and plugin
-> instruments (P4) are built; see `docs/plugin-hosting.md` and the devlog.
+> instruments (P4) are built; see `docs/milestones/m24-design-plugin-hosting.md` and the devlog.
 
-Read first: `AGENTS.md` (section 2 rules, the M24 entry), `docs/plugin-hosting.md` (design
+Read first: `AGENTS.md` (section 2 rules, the M24 entry), `docs/milestones/m24-design-plugin-hosting.md` (design
 and as-built notes). The devlog has the day-by-day record (`docs/devlog.md`, entries for
 2026-11-29).
 
@@ -123,7 +123,7 @@ place to look is `RemoteEffect`'s `expected/next_seq` accounting against the act
 
 ## Still open (roughly in the maintainer's order)
 
-- **P3 — VST3 hosting** (large). Not started. Design is in `docs/plugin-hosting.md`:
+- **P3 — VST3 hosting** (large). Not started. Design is in `docs/milestones/m24-design-plugin-hosting.md`:
   `vst3` crate (coupler-rs, MIT/Apache-2.0), host code in `gscore-plugin`, same host
   processes, `PluginBlock` gets a format field (default CLAP), scan `.vst3` bundles,
   process stereo effects, parameters, component+controller state, latency, editor through

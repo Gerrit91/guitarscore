@@ -2,7 +2,8 @@
 //! controller, parameters, settings, buses, activation) and its audio side ([`Processor`]:
 //! stereo sound in, stereo sound out).
 //!
-//! UNSAFE EXCEPTION (docs/plugin-hosting.md): every call into the plugin is a COM call.
+//! UNSAFE EXCEPTION (docs/milestones/m24-design-plugin-hosting.md): every call into the plugin is a
+//! COM call.
 //!
 //! Threads: an [`Effect`] stays on the thread that made it (the plugin's main thread); the
 //! [`Processor`] goes to the audio thread and comes back to [`Effect::deactivate`].

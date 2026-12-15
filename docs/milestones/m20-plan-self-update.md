@@ -10,7 +10,7 @@ preflight runs; Windows reuses `gscore-cli update --apply` as the helper, signal
 closing the helper's stdin (not a pid); macOS refuses a bundle it cannot write. Manual
 checks on real Windows and macOS machines, and signing/notarization (M20), are still open.
 
-Workstream C of `docs/some-more-tasks.md`: downloading, unpacking and moving things by hand
+Workstream C of `docs/milestones/round-2026-12-07.md`: downloading, unpacking and moving things by hand
 every release is cumbersome. This note is the platform-by-platform design; it is not an
 implementation plan for one milestone yet.
 

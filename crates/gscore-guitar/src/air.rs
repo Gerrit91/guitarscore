@@ -18,7 +18,7 @@
 //! Without that body it is not played (see [`crate::Chain::hears_air`]).
 //!
 //! The file (little endian), made from the recordings outside the repo (the method in
-//! `docs/guitar-modelling.md`):
+//! `docs/milestones/m22-design-guitar-modelling.md`):
 //!
 //! ```text
 //! "GSAR" u16 version (2) u32 rate u8 clips, each:

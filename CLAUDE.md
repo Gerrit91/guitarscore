@@ -9,7 +9,10 @@ This document provides instructions for setting up Claude to work effectively wi
    With a distribution Rust instead, install the wasm target yourself
    (Arch: `pacman -S rust-wasm`).
 
-2. Nothing else to install: `cargo xtask` is a cargo alias (`.cargo/config.toml`) for the
+2. For sound while developing, install a General MIDI SoundFont (Arch: `pacman -S
+   soundfont-fluid`); source builds bundle none (`docs/development.md`).
+
+3. Nothing else to install: `cargo xtask` is a cargo alias (`.cargo/config.toml`) for the
    in-repo `xtask/` crate. `cargo xtask ci` runs the full definition of done.
 
 ## Workspace Access
@@ -49,7 +52,7 @@ crates/
 
 ## Branching Strategy
 
-- `main` branch contains stable code (v0.1.0 released 2026-11-06; current milestone M24, see AGENTS.md section 9)
+- `main` branch contains stable code (v0.1.0 released 2026-11-06; milestones and their status: AGENTS.md section 9, details in `docs/milestones/`)
 - Feature branches should be used for implementation
 - Pull requests should include test coverage and validation with:
   - `cargo test --workspace`

@@ -39,8 +39,8 @@ fn floating() -> GuiConfiguration<'static> {
 
 /// Makes the floating editor a transient of the app's window `parent`, so it stays above
 /// it. macOS has no window id that would mean anything in this process: nothing happens.
-// UNSAFE EXCEPTION (docs/plugin-hosting.md): clack marks `set_transient` unsafe because
-// the window must stay valid while the editor exists, which it cannot check.
+// UNSAFE EXCEPTION (docs/milestones/m24-design-plugin-hosting.md): clack marks `set_transient`
+// unsafe because the window must stay valid while the editor exists, which it cannot check.
 #[allow(unsafe_code)]
 fn set_transient(
     gui: &PluginGui,

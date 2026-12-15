@@ -1,4 +1,5 @@
-//! The YouTube view over the egui Video window (M27, docs/plan-gtk-video.md phase 4).
+//! The YouTube view over the egui Video window (M27, docs/milestones/m27-plan-gtk-video.md phase
+//! 4).
 //!
 //! A `WebKitWebView` is a child of the window's `GtkOverlay`, above the `GtkGLArea` that
 //! draws egui. The app asks for it through [`gscore_app::VideoPlayer`]: it is moved and

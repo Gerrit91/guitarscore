@@ -1,8 +1,8 @@
 //! The Win32 window a VST3 editor is embedded in on Windows (`native.rs` has the editor).
 //!
-//! UNSAFE EXCEPTION (docs/plugin-hosting.md, owner approved 2026-11-30): Win32 windows are
-//! made and driven through foreign calls without a safe binding, and the window procedure
-//! is a callback the system calls.
+//! UNSAFE EXCEPTION (docs/milestones/m24-design-plugin-hosting.md, owner approved 2026-11-30):
+//! Win32 windows are made and driven through foreign calls without a safe binding, and the window
+//! procedure is a callback the system calls.
 
 #![allow(unsafe_code)]
 

@@ -2,7 +2,8 @@
 //! initialized with, and the component handler its controller edits through. Requests are
 //! noted in flags that the owner ([`crate::vst3::Effect`]) acts on later, on its own thread.
 //!
-//! UNSAFE EXCEPTION (docs/plugin-hosting.md): these are the plugin's COM interfaces.
+//! UNSAFE EXCEPTION (docs/milestones/m24-design-plugin-hosting.md): these are the plugin's COM
+//! interfaces.
 
 #![allow(unsafe_code)]
 
