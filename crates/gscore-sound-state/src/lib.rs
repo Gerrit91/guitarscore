@@ -1,11 +1,18 @@
 //! GuitarScore's own sound block (the mixer's per-track sounds, chains, buses and views)
 //! and its diff, shared by the app and `gscore-cli`.
 //!
-//! The serialized types and codec are moved here from `gscore-app` (task B2); this is the
-//! A0 contract stub the CLI and renderer build against.
+//! The serialized types and codec were moved here from `gscore-app` (task B2); the app
+//! re-exports them so its paths and files stay unchanged.
 
+pub mod base64;
+pub mod chain_settings;
+mod codec;
+mod describe;
 pub mod diff;
+pub mod labels;
+pub mod playback;
+pub mod settings;
 pub mod state;
 
 pub use diff::{BlockChange, BlockChangeKind, SoundDiff, TrackSoundDiff, sound_diff};
-pub use state::sound_text;
+pub use state::{SongState, UNREADABLE_MESSAGE, UnreadableSoundSettings, sound_text};

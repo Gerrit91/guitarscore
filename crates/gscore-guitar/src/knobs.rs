@@ -271,3 +271,11 @@ impl BlockSettings {
         }
     }
 }
+
+/// A chain's knob values: its blocks' and the output level after them, in dB.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct ChainKnobs {
+    pub settings: [BlockSettings; crate::BLOCKS],
+    /// After every block, before the mixer's fader.
+    pub output_db: f32,
+}

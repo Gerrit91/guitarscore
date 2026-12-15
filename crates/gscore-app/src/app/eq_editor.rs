@@ -8,6 +8,7 @@ use gscore_guitar::{BandShape, knob_ranges};
 use crate::app::string_sound::{CELL, round_knob};
 use crate::app::style;
 use crate::chain_settings::{BandShapeSetting, BlockSetting};
+use gscore_sound_state::labels as knobs;
 
 /// The drawn range of the EQ's curve: 20 Hz to 20 kHz across, ±18 dB up and down.
 const EQ_LOW_HZ: f32 = 20.0;
@@ -284,7 +285,7 @@ fn cut_handle(ui: &mut egui::Ui, rect: Rect, value: &mut f32, reset: f32, label:
     } else if response.dragged()
         && let Some(pos) = response.interact_pointer_pos()
     {
-        let limits = if label == "Low cut" {
+        let limits = if label == knobs::LOW_CUT {
             knob_ranges::LOW_CUT
         } else {
             knob_ranges::HIGH_CUT
@@ -325,7 +326,13 @@ fn eq_curve(
     let mut changed = false;
     // The handles sit where the knobs have them now; drawing follows, so a drag shows its
     // result in the same frame.
-    changed |= cut_handle(ui, rect, &mut block.low_cut, defaults.low_cut, "Low cut");
+    changed |= cut_handle(
+        ui,
+        rect,
+        &mut block.low_cut,
+        defaults.low_cut,
+        knobs::LOW_CUT,
+    );
     for band in 0..gscore_guitar::BANDS {
         let shape = block_shape(block, band);
         let (Some(freq), Some(gain), Some(q)) = (
@@ -341,7 +348,13 @@ fn eq_curve(
         );
         changed |= band_handle(ui, rect, band, shape, freq, gain, q, reset);
     }
-    changed |= cut_handle(ui, rect, &mut block.high_cut, defaults.high_cut, "High cut");
+    changed |= cut_handle(
+        ui,
+        rect,
+        &mut block.high_cut,
+        defaults.high_cut,
+        knobs::HIGH_CUT,
+    );
 
     let response = gscore_guitar::EqResponse::new(EQ_RATE, eq_values(block));
     let painter = ui.painter_at(rect);
@@ -483,12 +496,12 @@ pub(super) fn eq_knobs(
     let defaults = gscore_guitar::EqKnobs::default();
     ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
-        changed |= eq_column(ui, "Low cut", CUT_COLOR, |ui| {
+        changed |= eq_column(ui, knobs::LOW_CUT, CUT_COLOR, |ui| {
             round_knob(
                 ui,
                 &mut block.low_cut,
                 knob_ranges::LOW_CUT,
-                "Low cut",
+                knobs::LOW_CUT,
                 " Hz",
                 30.0,
                 true,
@@ -515,7 +528,7 @@ pub(super) fn eq_knobs(
                     ui,
                     freq,
                     knob_ranges::BAND_FREQ,
-                    &format!("{number} Freq"),
+                    knobs::eq_freq_label(band),
                     " Hz",
                     default_freq,
                     true,
@@ -526,7 +539,7 @@ pub(super) fn eq_knobs(
                     ui,
                     gain,
                     knob_ranges::EQ_GAIN,
-                    &format!("{number} Gain"),
+                    knobs::eq_gain_label(band),
                     " dB",
                     0.0,
                     false,
@@ -577,7 +590,7 @@ pub(super) fn eq_knobs(
                         ui,
                         q,
                         knob_ranges::BAND_Q,
-                        &format!("{number} Q"),
+                        knobs::eq_q_label(band),
                         "",
                         default_q,
                         false,
@@ -591,12 +604,12 @@ pub(super) fn eq_knobs(
                 moved
             });
         }
-        changed |= eq_column(ui, "High cut", CUT_COLOR, |ui| {
+        changed |= eq_column(ui, knobs::HIGH_CUT, CUT_COLOR, |ui| {
             round_knob(
                 ui,
                 &mut block.high_cut,
                 knob_ranges::HIGH_CUT,
-                "High cut",
+                knobs::HIGH_CUT,
                 " Hz",
                 18_000.0,
                 true,

@@ -11120,3 +11120,29 @@ keeps title, artist and notices through a GP7 save.
   sends change on the SoundFont/MIDI path); the window's look and the new score label need
   the owner's check; snapshots were updated for the new Sound row. GP5 RSE effect changes
   (not only the program) are still not read (gaps #34). `cargo xtask ci` green.
+
+## 2026-12-16 — M29 B: sound block moved down and sound diff (branch `m29-b-sound-state`)
+
+- Moved the serialized sound block out of `gscore-app` into `gscore-sound-state` (layer 3):
+  `SongState`, `TrackState`, `TrackSound`, `SoundSettings`, `Buses`, `ViewState`,
+  `DrumPartSound`, `SoundEngine`, `TrackIdentity`, the chain settings (`BlockChoice`,
+  `BlockSetting`, `ChainSetting`, `StringChains`, `Tone`, `DrumPart`, default chains) and
+  the serialized settings types (`PresetTone`, `StringSound`, `PickupSetting`,
+  `PluckSetting`, `ChainPreset`, `ReverbBus`, `CompressorBus`, `ChorusBus`,
+  `DrumPartTone`), `MidiOutRoute`, `TrackDrumPart`, the codec and base64. The app
+  re-exports them; JSON and `::GS1:` blocks are byte-for-byte unchanged (new golden test).
+  `ChainKnobs` moved to `gscore-guitar` and `gscore-audio` re-exports it; the new crate
+  is in the wasm-checked core list.
+- `SongState::of_song` decodes the notes block (current and legacy) or an opened song's
+  track/song state read-only; an unreadable block is reported as
+  "GuitarScore sound settings unreadable". `sound_text` writes sorted stable `key = value`
+  lines. `sound_diff` compares engines, MIDI routes, plugin instruments (settings blob
+  opaque "changed"), tones/string models, chains block by block by slot, output, sends,
+  transpose, drum parts, further sounds, buses and master. Knob labels live in
+  `gscore_sound_state::labels` and the Sound chain window uses the same constants.
+- Tests: `gscore-sound-state` 51 pass (moved `song_state`/`chain_settings` tests plus
+  golden block, decode, unreadable, `sound_text` and sound diff tests); `gscore-app`
+  lib 481 pass (1 ignored network test), `test_share` 4 pass; `cargo xtask layers` full
+  (including wasm) passes; changed-crate clippy `--no-deps -D warnings` passes. Workspace
+  clippy with `-D warnings` is blocked by existing `gscore-model/src/diff/mod.rs`
+  (A0 stub) `arithmetic_side_effects`; `cargo check --workspace --all-targets` passes.
