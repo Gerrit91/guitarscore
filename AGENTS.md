@@ -625,8 +625,12 @@ commands. Details of every step are in `docs/devlog.md`; known shortfalls in
     song's buses and master chain.
   - The fallback line diff uses `diffy` (MIT OR Apache-2.0; maintainer, 2026-12-15;
     `similar` is Apache-2.0 only).
-  - Open (ask before building): where the sound block's reading lives. It is in
-    `gscore-app` today, which `gscore-cli` (same layer) cannot use.
+  - The sound block's types and decoder move out of `gscore-app` into a lower crate both
+    the app and `gscore-cli` use (maintainer, 2026-12-15), so the diff names every knob
+    from one definition. Which crate (`gscore-session` or a new small one) is decided
+    when building, by what those types pull in.
+  - An added or removed track is one line: its name, instrument and tone name; its bars
+    and chain are not listed (maintainer, 2026-12-15).
   - **Done when (step 1):** `svn diff --diff-cmd gscore-cli` on a `.gp` file that two
     people changed shows in words which bars, beats and notes changed, inserted bars read
     as inserted, and a plain text file in the same commit still diffs normally.
