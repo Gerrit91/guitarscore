@@ -7,20 +7,19 @@ in AGENTS.md section 9.
 
 ## Sound and playback
 
-1. **Modelled guitars and basses are a first version.** Guitar and bass tracks play by
-   default through physically modelled strings and an effect chain; every other
-   instrument, the drums, and every track set to the MIDI synth still play through a
-   SoundFont (`rustysynth`; release archives bundle FluidR3 GM, the browser GeneralUser GS
-   2.0.3). This is M22 (`docs/milestones/m22-design-guitar-modelling.md`); it is not yet judged comparable to
-   Guitar Pro's RSE on every passage.
-   - The built-in tones: one per guitar and bass program, under fixed names (2026-11-13).
-     The sounds are few so far: all eight bass tones are the maintainer's clean bass (Pick,
-     Slap, Fretless and the rest sound like Clean Finger), and Warm Jazz and Clean Single
-     Coil are the same clean tone, until the maintainer dials in their own.
-   - Guitar Pro's RSE sounds can be mapped to built-in tones by name
-     (`cargo xtask tones rse`), but no mapping ships yet: a track starts on its program's
-     tone whatever RSE sound the file names.
-   - No impulse responses are bundled. The Cab block has three computed cabinets (Rock,
+1. **Modelled guitars and basses** (M22, done 2026-12-15: good enough to compose with, the
+   maintainer's verdict). Guitar and bass tracks play by default through physically
+   modelled strings and an effect chain; every other instrument, the drums, and every track
+   set to the MIDI synth still play through a SoundFont (`rustysynth`; release archives
+   bundle FluidR3 GM, the browser GeneralUser GS 2.0.3). Design:
+   `docs/milestones/m22-design-guitar-modelling.md`.
+   - The built-in tones: one per guitar and bass program, under fixed names, 16 in all,
+     each with its own settings.
+   - Guitar Pro's RSE sounds: no mapping table ships (`cargo xtask tones rse` can make one);
+     a track starts on the tone of the program its RSE sound's instrument stands for
+     (`rse_program`), else on its own program's.
+   - No impulse responses are bundled (computed cabinets are enough, maintainer
+     2026-12-15). The Cab block has three computed cabinets (Rock,
      Acoustic, Classical); a room or a cabinet from a WAV file is stored by its path on
      this machine and skipped on another.
    - `cargo xtask bench` times the strings (16 tracks × 6 strings ringing, with vibrato:

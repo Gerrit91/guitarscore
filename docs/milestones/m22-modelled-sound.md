@@ -1,18 +1,24 @@
 # M22: Modelled guitar sound
 
-**Status:** about 85 %. Every kind is built and fitted to the maintainer's recordings (electric, bass, acoustic, nylon); the maintainer's verdict against RSE is open.
+**Status:** done 2026-12-15, 100 %. The maintainer's verdict: modelled electric, acoustic
+(steel and nylon) and bass playback are good enough to compose with, the "done when" is met.
+Every kind is fitted to the maintainer's recordings, and the 16 built-in tones each have
+their own settings.
 
-## What is missing
+## What was open (settled 2026-12-15, maintainer)
 
-Estimate 2026-12-15, rough, from `AGENTS.md`, `docs/gaps.md`, `docs/devlog.md` and the git history; the maintainer corrects it.
-
-- [ ] The "done when": the maintainer judges electric, acoustic and bass comparable to RSE for composing, on reference passages covering every technique.
-- [ ] RSE sound names mapped to built-in tones and shipped (`cargo xtask tones rse` exists; no mapping ships, `docs/gaps.md` item 1).
-- [ ] Distinct bass tones: all eight are the maintainer's clean bass so far; Warm Jazz and Clean Single Coil are the same clean tone.
-- [ ] The drum kit's built-in part tones (empty until the maintainer designs them).
-- [ ] Bundled impulse responses, or the decision to stay with computed cabinets.
-- [ ] The amp's cost (4× oversampled, about a third of the chain time in `cargo xtask bench`).
-- [ ] Open tuning work awaiting the maintainer's ear (fretted notes under distortion, see the latest devlog entries).
+- [x] The "done when": good enough for composing.
+- [x] Distinct bass tones: the eight bass tones differ and sound fine.
+- [x] RSE sounds: no mapping table ships, but `rse_program` reads the instrument from Guitar
+      Pro's sound name and the track starts on that program's tone; enough.
+- [x] Tuning under distortion (fretted notes no stiffer than the open string, `71def836`):
+      heard, fine. (`ca740611`, fretted highs, stays unmerged: it took a held lead note's
+      fizz under gain.)
+- [x] Bundled impulse responses: dropped, the computed cabinets are enough; an IR from a
+      WAV file stays a local option.
+- [x] The drum kit's built-in part tones: to `docs/milestones/backlog.md`.
+- [x] The amp's cost (4x oversampled, about a third of the chain time; the bench is within
+      budget): to `docs/milestones/backlog.md`.
 
 ## Original text
 

@@ -20,6 +20,10 @@ From `AGENTS.md` section 9, as it stood until 2026-12-15:
       open source on Windows through SignPath Foundation, about $99 a year on macOS.
 - [ ] Checks on a real Mac, once one is available: the file dialogs on the main thread
       (`craft-dialogs`, M26), ⌘Q, plugin editors (M24), desktop video (M27).
+- [ ] The drum kit's built-in part tones (kick, snare, toms, cymbals with chains of their
+      own); empty until designed (maintainer, 2026-12-15: later).
+- [ ] A cheaper amp block: 4x oversampled, about a third of the engine's chain time
+      (`cargo xtask bench`, within budget today).
 - [ ] A fretboard view.
 - [ ] MusicXML import and export.
 - [ ] GP8 shortcuts that wait for a feature (go to bar, toggle loop, voices 1-4, panels,
