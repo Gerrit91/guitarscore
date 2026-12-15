@@ -1,9 +1,15 @@
-//! Bar alignment and track matching (stubs filled by task A).
+//! Bar alignment and track matching.
 
-use crate::Song;
-use crate::diff::{BarAlignment, BarPair};
+use std::ops::Range;
 
-/// Track matching result (stub).
+use crate::diff::{BarAlignment, BarPair, fingerprint};
+use crate::position::TrackIndex;
+use crate::{Song, track_name_in_binary_formats};
+
+/// Most bars each side may have for the full LCS alignment; beyond this bars pair by index.
+const MAX_LCS_BARS: usize = 4000;
+
+/// Track matching result.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum MatchedTrack {
     /// A track only in the new song.
@@ -18,19 +24,70 @@ pub(crate) enum MatchedTrack {
     },
 }
 
-/// Aligns the bars of two songs (stub: by index).
+/// Aligns the bars of two songs by their content fingerprints, with an LCS over the
+/// fingerprints.
 pub(crate) fn align_bars(before: &Song, after: &Song) -> BarAlignment {
+    let before_count = before.measure_count();
+    let after_count = after.measure_count();
+    let before_fp = fingerprint::bar_fingerprints(before);
+    let after_fp = fingerprint::bar_fingerprints(after);
+    if before_count > MAX_LCS_BARS || after_count > MAX_LCS_BARS {
+        return pair_by_index(before_count, after_count, &before_fp, &after_fp);
+    }
+    let matches = lcs_matches(&before_fp, &after_fp);
     let mut pairs = Vec::new();
-    let count = before.measure_count().max(after.measure_count());
+    let mut old_at = 0_usize;
+    let mut new_at = 0_usize;
+    for (old_match, new_match) in matches {
+        emit_unmatched(
+            &before_fp,
+            &after_fp,
+            old_at..old_match,
+            new_at..new_match,
+            &mut pairs,
+        );
+        pairs.push(BarPair::Same {
+            old: old_match,
+            new: new_match,
+        });
+        old_at = old_match.saturating_add(1);
+        new_at = new_match.saturating_add(1);
+    }
+    emit_unmatched(
+        &before_fp,
+        &after_fp,
+        old_at..before_count,
+        new_at..after_count,
+        &mut pairs,
+    );
+    BarAlignment(pairs)
+}
+
+/// Pairs bars by index when the song is too long for the LCS table.
+fn pair_by_index(
+    before_count: usize,
+    after_count: usize,
+    before_fp: &[u64],
+    after_fp: &[u64],
+) -> BarAlignment {
+    let count = before_count.max(after_count);
+    let mut pairs = Vec::with_capacity(count);
     for index in 0..count {
-        match (
-            index < before.measure_count(),
-            index < after.measure_count(),
-        ) {
-            (true, true) => pairs.push(BarPair::Same {
-                old: index,
-                new: index,
-            }),
+        match (index < before_count, index < after_count) {
+            (true, true) => {
+                let same = before_fp.get(index) == after_fp.get(index);
+                pairs.push(if same {
+                    BarPair::Same {
+                        old: index,
+                        new: index,
+                    }
+                } else {
+                    BarPair::Changed {
+                        old: index,
+                        new: index,
+                    }
+                });
+            }
             (false, true) => pairs.push(BarPair::Inserted { new: index }),
             (true, false) => pairs.push(BarPair::Removed { old: index }),
             (false, false) => {}
@@ -39,21 +96,309 @@ pub(crate) fn align_bars(before: &Song, after: &Song) -> BarAlignment {
     BarAlignment(pairs)
 }
 
-/// Matches the tracks of two songs (stub: by index).
-pub(crate) fn match_tracks(before: &Song, after: &Song) -> Vec<MatchedTrack> {
-    let mut matched = Vec::new();
-    let count = before.track_count().max(after.track_count());
-    for index in 0..count {
-        match (index < before.track_count(), index < after.track_count()) {
-            (true, true) => matched.push(MatchedTrack::Pair {
-                old: index,
-                new: index,
-                renamed: None,
-            }),
-            (false, true) => matched.push(MatchedTrack::Added { new: index }),
-            (true, false) => matched.push(MatchedTrack::Removed { old: index }),
-            (false, false) => {}
+/// Emits the unmatched runs between two matched bars: changed pairs first, then bars left
+/// over on one side as removed or inserted.
+fn emit_unmatched(
+    before_fp: &[u64],
+    after_fp: &[u64],
+    old_range: Range<usize>,
+    new_range: Range<usize>,
+    pairs: &mut Vec<BarPair>,
+) {
+    let old_len = old_range.end.saturating_sub(old_range.start);
+    let new_len = new_range.end.saturating_sub(new_range.start);
+    for offset in 0..old_len.max(new_len) {
+        let old = old_range
+            .start
+            .checked_add(offset)
+            .filter(|&index| index < old_range.end);
+        let new = new_range
+            .start
+            .checked_add(offset)
+            .filter(|&index| index < new_range.end);
+        match (old, new) {
+            (Some(old), Some(new)) => {
+                let same = before_fp.get(old) == after_fp.get(new);
+                pairs.push(if same {
+                    BarPair::Same { old, new }
+                } else {
+                    BarPair::Changed { old, new }
+                });
+            }
+            (Some(old), None) => pairs.push(BarPair::Removed { old }),
+            (None, Some(new)) => pairs.push(BarPair::Inserted { new }),
+            (None, None) => {}
         }
     }
-    matched
+}
+
+/// The length of the longest common subsequence starting at `(row, col)`.
+fn lcs_at(table: &[u16], cols: usize, row: usize, col: usize) -> u16 {
+    row.checked_mul(cols)
+        .and_then(|index| index.checked_add(col))
+        .and_then(|index| table.get(index))
+        .copied()
+        .unwrap_or(0)
+}
+
+/// The flat index of `(row, col)` in the LCS table.
+fn lcs_index(cols: usize, row: usize, col: usize) -> Option<usize> {
+    row.checked_mul(cols)?.checked_add(col)
+}
+
+/// Suffix-table LCS, reconstructed from the start so insertions in repeated bars land
+/// nearest to the surrounding change.
+pub(crate) fn lcs_matches<T: PartialEq>(before: &[T], after: &[T]) -> Vec<(usize, usize)> {
+    let rows = before.len().saturating_add(1);
+    let cols = after.len().saturating_add(1);
+    let Some(total) = rows.checked_mul(cols) else {
+        return Vec::new();
+    };
+    let mut table = vec![0_u16; total];
+    for row in (0..before.len()).rev() {
+        for col in (0..after.len()).rev() {
+            let value = if before.get(row) == after.get(col) {
+                lcs_at(&table, cols, row.saturating_add(1), col.saturating_add(1)).saturating_add(1)
+            } else {
+                lcs_at(&table, cols, row.saturating_add(1), col).max(lcs_at(
+                    &table,
+                    cols,
+                    row,
+                    col.saturating_add(1),
+                ))
+            };
+            if let Some(slot) = lcs_index(cols, row, col).and_then(|index| table.get_mut(index)) {
+                *slot = value;
+            }
+        }
+    }
+    let mut matches = Vec::new();
+    let mut row = 0_usize;
+    let mut col = 0_usize;
+    while row < before.len() && col < after.len() {
+        if before.get(row) == after.get(col) {
+            matches.push((row, col));
+            row = row.saturating_add(1);
+            col = col.saturating_add(1);
+            continue;
+        }
+        let next_row = lcs_at(&table, cols, row.saturating_add(1), col);
+        let next_col = lcs_at(&table, cols, row, col.saturating_add(1));
+        if next_row >= next_col {
+            row = row.saturating_add(1);
+        } else {
+            col = col.saturating_add(1);
+        }
+    }
+    matches
+}
+
+/// Whether two track names name the same track, including GP3-5's shortened/code-page form.
+fn same_track_name(a: &str, b: &str) -> bool {
+    a == b || track_name_in_binary_formats(a) == track_name_in_binary_formats(b)
+}
+
+/// Whether two tracks have mostly the same bar content at the same positions.
+fn mostly_same_bars(before: &Song, after: &Song, old: usize, new: usize) -> bool {
+    let old_count = before
+        .track(TrackIndex::new(old))
+        .map(|track| track.measures().len())
+        .unwrap_or(0);
+    let new_count = after
+        .track(TrackIndex::new(new))
+        .map(|track| track.measures().len())
+        .unwrap_or(0);
+    let longest = old_count.max(new_count);
+    if longest == 0 {
+        return false;
+    }
+    let shared = old_count.min(new_count);
+    let mut same = 0_usize;
+    for bar in 0..shared {
+        if fingerprint::track_measure_content_hash(before, old, bar)
+            == fingerprint::track_measure_content_hash(after, new, bar)
+        {
+            same = same.saturating_add(1);
+        }
+    }
+    same.saturating_mul(2) > longest
+}
+
+/// A track's instrument label, for matching unmatched tracks by instrument.
+fn track_instrument(song: &Song, track: usize) -> String {
+    match song.track(TrackIndex::new(track)) {
+        Some(view) => super::content::instrument_label(&view),
+        None => String::new(),
+    }
+}
+
+/// Matches two songs' tracks: by name, rename at the same position, then position among
+/// the unmatched, then instrument.
+pub(crate) fn match_tracks(before: &Song, after: &Song) -> Vec<MatchedTrack> {
+    let old_count = before.track_count();
+    let new_count = after.track_count();
+    let mut old_matched = vec![false; old_count];
+    let mut new_matched = vec![false; new_count];
+    let mut pairs: Vec<(usize, usize, bool)> = Vec::new();
+
+    let old_name = |track: usize| -> String {
+        before
+            .track(TrackIndex::new(track))
+            .map(|view| view.name().to_owned())
+            .unwrap_or_default()
+    };
+    let new_name = |track: usize| -> String {
+        after
+            .track(TrackIndex::new(track))
+            .map(|view| view.name().to_owned())
+            .unwrap_or_default()
+    };
+    let mark = |old: usize,
+                new: usize,
+                old_matched: &mut Vec<bool>,
+                new_matched: &mut Vec<bool>,
+                pairs: &mut Vec<(usize, usize, bool)>| {
+        if let Some(slot) = old_matched.get_mut(old) {
+            *slot = true;
+        }
+        if let Some(slot) = new_matched.get_mut(new) {
+            *slot = true;
+        }
+        pairs.push((old, new, false));
+    };
+
+    // 1. Same name (including GP3-5 binary-form equivalence).
+    for old in 0..old_count {
+        if old_matched.get(old).copied().unwrap_or(false) {
+            continue;
+        }
+        let old_track_name = old_name(old);
+        let old_instrument = track_instrument(before, old);
+        let best = (0..new_count)
+            .filter(|&new| !new_matched.get(new).copied().unwrap_or(false))
+            .filter(|&new| {
+                let candidate = new_name(new);
+                same_track_name(&old_track_name, &candidate)
+            })
+            .min_by_key(|&new| {
+                let instrument_penalty =
+                    usize::from(track_instrument(after, new) != old_instrument);
+                let position_penalty = usize::from(new != old);
+                let distance = old.abs_diff(new);
+                (position_penalty, instrument_penalty, distance, new)
+            });
+        if let Some(new) = best {
+            mark(old, new, &mut old_matched, &mut new_matched, &mut pairs);
+        }
+    }
+
+    // 2. Rename detection at the same position when mostly the same bars remain.
+    for old in 0..old_count {
+        if old_matched.get(old).copied().unwrap_or(false) {
+            continue;
+        }
+        let new = old;
+        if new >= new_count || new_matched.get(new).copied().unwrap_or(false) {
+            continue;
+        }
+        let old_track_name = old_name(old);
+        let candidate_name = new_name(new);
+        if !same_track_name(&old_track_name, &candidate_name)
+            && mostly_same_bars(before, after, old, new)
+        {
+            mark(old, new, &mut old_matched, &mut new_matched, &mut pairs);
+            if let Some(entry) = pairs.last_mut() {
+                entry.2 = true;
+            }
+        }
+    }
+
+    // 3. Position among the unmatched (same absolute track index).
+    for old in 0..old_count {
+        if old_matched.get(old).copied().unwrap_or(false) {
+            continue;
+        }
+        let new = old;
+        if new >= new_count || new_matched.get(new).copied().unwrap_or(false) {
+            continue;
+        }
+        let renamed = !same_track_name(&old_name(old), &new_name(new))
+            && mostly_same_bars(before, after, old, new);
+        mark(old, new, &mut old_matched, &mut new_matched, &mut pairs);
+        if let Some(entry) = pairs.last_mut() {
+            entry.2 = renamed;
+        }
+    }
+
+    // 4. Instrument among the remaining unmatched tracks.
+    for old in 0..old_count {
+        if old_matched.get(old).copied().unwrap_or(false) {
+            continue;
+        }
+        let old_instrument = track_instrument(before, old);
+        let best = (0..new_count)
+            .filter(|&new| !new_matched.get(new).copied().unwrap_or(false))
+            .filter(|&new| {
+                let candidate = track_instrument(after, new);
+                !candidate.is_empty() && candidate == old_instrument
+            })
+            .min_by_key(|&new| old.abs_diff(new));
+        if let Some(new) = best {
+            let renamed = !same_track_name(&old_name(old), &new_name(new))
+                && mostly_same_bars(before, after, old, new);
+            mark(old, new, &mut old_matched, &mut new_matched, &mut pairs);
+            if let Some(entry) = pairs.last_mut() {
+                entry.2 = renamed;
+            }
+        }
+    }
+
+    // Output in new-track order, with removed old tracks placed near their old position.
+    let mut assigned_old: Vec<Option<(usize, bool)>> = vec![None; new_count];
+    for &(old, new, renamed) in &pairs {
+        if let Some(slot) = assigned_old.get_mut(new) {
+            *slot = Some((old, renamed));
+        }
+    }
+    let removed: Vec<usize> = (0..old_count)
+        .filter(|&old| !old_matched.get(old).copied().unwrap_or(false))
+        .collect();
+    let mut removed_at = 0_usize;
+    let mut out = Vec::with_capacity(old_count.max(new_count));
+    for new in 0..new_count {
+        let threshold = match assigned_old.get(new).and_then(|entry| *entry) {
+            Some((old, _)) => old,
+            None => assigned_old
+                .get(new..)
+                .unwrap_or_default()
+                .iter()
+                .filter_map(|entry| entry.as_ref().map(|&(old, _)| old))
+                .min()
+                .unwrap_or(old_count),
+        };
+        while let Some(&old) = removed.get(removed_at) {
+            if old < threshold {
+                out.push(MatchedTrack::Removed { old });
+                removed_at = removed_at.saturating_add(1);
+            } else {
+                break;
+            }
+        }
+        match assigned_old.get(new).and_then(|entry| *entry) {
+            Some((old, renamed)) => out.push(MatchedTrack::Pair {
+                old,
+                new,
+                renamed: if renamed {
+                    Some((old_name(old), new_name(new)))
+                } else {
+                    None
+                },
+            }),
+            None => out.push(MatchedTrack::Added { new }),
+        }
+    }
+    for &old in removed.iter().skip(removed_at) {
+        out.push(MatchedTrack::Removed { old });
+    }
+    out
 }

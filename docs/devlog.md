@@ -11120,3 +11120,26 @@ keeps title, artist and notices through a GP7 save.
   sends change on the SoundFont/MIDI path); the window's look and the new score label need
   the owner's check; snapshots were updated for the new Sound row. GP5 RSE effect changes
   (not only the program) are still not read (gaps #34). `cargo xtask ci` green.
+
+## 2026-12-16 — M29 Track A: model diff engine (A1–A7)
+
+- `gscore-model::diff` now aligns bars by content fingerprints (header plus every track's
+  measure content, including chord/octave/note value/effects) with an own LCS bounded at
+  4000 bars per side (index pairing beyond), then pairs unmatched runs as changed,
+  inserted or removed. Track matching goes by name (including GP3-5 binary-form names),
+  rename-at-position for mostly same bars, same position, then instrument.
+- Bars/voices/beats/notes: beats are keyed by onset and use an LCS when the rhythm
+  changes (`rhythm_changed`); beat fields cover duration, note value, dots, tuplet, rest,
+  text, chord, octave, strokes and effects, notes cover fret/tie/kind and all effects,
+  with readable `what` names. Song-wide fields, bar headers, GP sound fields and sound
+  switches along aligned bars are compared; layout, score views, media/embedded audio/sync
+  points and GP file metadata are one-line summaries. `compare.rs` comparisons are
+  unchanged (only `BeatContent`/`NoteContent` gained `Clone` for reuse).
+- Tests: 24 diff tests in `gscore-model` (bar insert/delete/change/move/repeated riffs,
+  track add/remove/rename/reorder/binary name/instrument fallback, fret/effect/split
+  beat/chord note/second voice, all song and header fields, all GP sound fields and
+  switches, all four summaries, robustness pairings and the 300×8 release bench moved to
+  `gscore-cli` at <20 ms against the 200 ms limit). `gscore-io/tests/test_diff.rs` covers
+  all pairs of `testdata/basic` and GP5-vs-GP7 format-caused differences.
+- `cargo fmt`, clippy for `gscore-model`/`gscore-io`/bench test, model tests, io diff test
+  and `cargo xtask layers --skip-wasm` pass.

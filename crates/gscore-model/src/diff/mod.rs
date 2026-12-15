@@ -6,10 +6,16 @@
 //! text, and the app's diff view and merge use the same types.
 
 mod align;
+mod beats;
 mod content;
+mod describe;
+mod fields;
+mod fingerprint;
 mod summary;
 #[cfg(test)]
 mod tests;
+mod track;
+mod values;
 
 use std::fmt;
 
@@ -33,8 +39,8 @@ impl Fraction {
         }
         let divisor = gcd(numerator, denominator);
         Fraction {
-            numerator: numerator / divisor,
-            denominator: denominator / divisor,
+            numerator: numerator.checked_div(divisor).unwrap_or(numerator),
+            denominator: denominator.checked_div(divisor).unwrap_or(denominator),
         }
     }
 
@@ -53,7 +59,7 @@ impl fmt::Display for Fraction {
 /// Greatest common divisor; `gcd(0, 0) == 0`.
 fn gcd(mut a: u64, mut b: u64) -> u64 {
     while b != 0 {
-        let remainder = a % b;
+        let remainder = a.checked_rem(b).unwrap_or(0);
         a = b;
         b = remainder;
     }
