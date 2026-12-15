@@ -20,7 +20,7 @@ use crate::grace::Grace;
 use crate::position::{MeasureIndex, VoiceIndex};
 use crate::song::Song;
 use crate::techniques::{Fade, Finger, Hand, TremoloSpeed, Trill};
-use crate::views::{BeatKind, MeasureView, NoteKind, NoteView, TrackView, VoiceView};
+use crate::views::{BeatKind, BeatView, MeasureView, NoteKind, NoteView, TrackView, VoiceView};
 
 /// One difference between two songs.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -87,7 +87,7 @@ fn capitalized(text: &str) -> String {
 
 /// A value as a person reads it: `Some(64)` is "64", `None` "nothing", a quoted string
 /// without its quotes, `Ok(4/4)` as "4/4".
-fn plain_value(debug: &str) -> String {
+pub(crate) fn plain_value(debug: &str) -> String {
     let text = debug.trim();
     if let Some(inner) = text
         .strip_prefix("Some(")
@@ -114,7 +114,7 @@ fn plain_value(debug: &str) -> String {
 }
 
 /// `text` at most 120 characters, so one long value cannot fill a dialog.
-fn shorten(text: &str) -> String {
+pub(crate) fn shorten(text: &str) -> String {
     const MAX: usize = 120;
     if text.chars().count() <= MAX {
         return text.to_owned();
@@ -300,53 +300,53 @@ fn compare_measure(diff: &mut Diffs, track: &str, a: &MeasureView<'_>, b: &Measu
 
 /// What is compared of a beat: kind, length, beat effects and its notes (by string).
 #[derive(Debug, PartialEq)]
-struct BeatContent {
-    kind: BeatKind,
-    grace: bool,
-    duration: Result<Duration, ModelError>,
-    pick_stroke: Option<StrokeDirection>,
-    brush_stroke: Option<Stroke>,
-    slap: Option<SlapKind>,
-    fade: Option<Fade>,
-    whammy_bar: Option<Whammy>,
-    legato: Option<Legato>,
-    vibrato: Option<Vibrato>,
-    arpeggio: Option<Stroke>,
-    dead_slapped: bool,
-    rasgueado: bool,
-    text: String,
+pub(crate) struct BeatContent {
+    pub(crate) kind: BeatKind,
+    pub(crate) grace: bool,
+    pub(crate) duration: Result<Duration, ModelError>,
+    pub(crate) pick_stroke: Option<StrokeDirection>,
+    pub(crate) brush_stroke: Option<Stroke>,
+    pub(crate) slap: Option<SlapKind>,
+    pub(crate) fade: Option<Fade>,
+    pub(crate) whammy_bar: Option<Whammy>,
+    pub(crate) legato: Option<Legato>,
+    pub(crate) vibrato: Option<Vibrato>,
+    pub(crate) arpeggio: Option<Stroke>,
+    pub(crate) dead_slapped: bool,
+    pub(crate) rasgueado: bool,
+    pub(crate) text: String,
     /// Guitar Pro's design mode: how far the beat's column is moved, in staff spaces.
-    spacing: Option<f32>,
-    notes: Vec<NoteContent>,
+    pub(crate) spacing: Option<f32>,
+    pub(crate) notes: Vec<NoteContent>,
 }
 
 /// What is compared of a note: position, kind and every effect the model exposes.
 #[derive(Debug, PartialEq)]
-struct NoteContent {
-    string: Option<u8>,
-    fret: Option<u8>,
-    kind: NoteKind,
-    hammer: bool,
-    bend: Option<Bend>,
-    slides: Vec<SlideKind>,
-    harmonic: Option<Harmonic>,
-    ghost: bool,
-    accent: Option<AccentKind>,
-    palm_mute: bool,
-    let_ring: bool,
-    staccato: bool,
-    trill: Option<Trill>,
-    tremolo_picking: Option<TremoloSpeed>,
-    vibrato: Option<Vibrato>,
-    grace: Option<Grace>,
-    dynamic: Dynamic,
-    fingers: (Option<Finger>, Option<Finger>),
-    left_hand_tap: bool,
-    string_number: bool,
+pub(crate) struct NoteContent {
+    pub(crate) string: Option<u8>,
+    pub(crate) fret: Option<u8>,
+    pub(crate) kind: NoteKind,
+    pub(crate) hammer: bool,
+    pub(crate) bend: Option<Bend>,
+    pub(crate) slides: Vec<SlideKind>,
+    pub(crate) harmonic: Option<Harmonic>,
+    pub(crate) ghost: bool,
+    pub(crate) accent: Option<AccentKind>,
+    pub(crate) palm_mute: bool,
+    pub(crate) let_ring: bool,
+    pub(crate) staccato: bool,
+    pub(crate) trill: Option<Trill>,
+    pub(crate) tremolo_picking: Option<TremoloSpeed>,
+    pub(crate) vibrato: Option<Vibrato>,
+    pub(crate) grace: Option<Grace>,
+    pub(crate) dynamic: Dynamic,
+    pub(crate) fingers: (Option<Finger>, Option<Finger>),
+    pub(crate) left_hand_tap: bool,
+    pub(crate) string_number: bool,
 }
 
 impl NoteContent {
-    fn of(note: &NoteView<'_>) -> Self {
+    pub(crate) fn of(note: &NoteView<'_>) -> Self {
         NoteContent {
             string: note.string().ok().map(|s| s.get()),
             fret: note.fret().ok().map(|f| f.get()),
@@ -372,36 +372,40 @@ impl NoteContent {
     }
 }
 
+/// The content of one beat (its kind, length, beat effects and notes, notes sorted by
+/// string).
+pub(crate) fn beat_content(beat: &BeatView<'_>) -> BeatContent {
+    let mut notes: Vec<NoteContent> = beat.notes().map(|n| NoteContent::of(&n)).collect();
+    notes.sort_by_key(|note| note.string);
+    BeatContent {
+        kind: beat.kind(),
+        grace: beat.is_grace(),
+        duration: beat.duration(),
+        pick_stroke: beat.pick_stroke(),
+        brush_stroke: beat.stroke(StrokeKind::Brush),
+        slap: beat.slap(),
+        fade: beat.fade(),
+        whammy_bar: beat.whammy_bar(),
+        legato: beat.legato(),
+        vibrato: beat.vibrato(),
+        arpeggio: beat.stroke(StrokeKind::Arpeggio),
+        dead_slapped: beat.is_dead_slapped(),
+        rasgueado: beat.has_rasgueado(),
+        text: beat.text().to_owned(),
+        spacing: beat.spacing(),
+        notes,
+    }
+}
+
 /// The non-placeholder beats of a voice; a missing voice has none.
-fn beats(voice: Option<VoiceView<'_>>) -> Vec<BeatContent> {
+pub(crate) fn beats(voice: Option<VoiceView<'_>>) -> Vec<BeatContent> {
     let Some(voice) = voice else {
         return Vec::new();
     };
     voice
         .beats()
         .filter(|b| b.kind() != BeatKind::Empty)
-        .map(|beat| {
-            let mut notes: Vec<NoteContent> = beat.notes().map(|n| NoteContent::of(&n)).collect();
-            notes.sort_by_key(|note| note.string);
-            BeatContent {
-                kind: beat.kind(),
-                grace: beat.is_grace(),
-                duration: beat.duration(),
-                pick_stroke: beat.pick_stroke(),
-                brush_stroke: beat.stroke(StrokeKind::Brush),
-                slap: beat.slap(),
-                fade: beat.fade(),
-                whammy_bar: beat.whammy_bar(),
-                legato: beat.legato(),
-                vibrato: beat.vibrato(),
-                arpeggio: beat.stroke(StrokeKind::Arpeggio),
-                dead_slapped: beat.is_dead_slapped(),
-                rasgueado: beat.has_rasgueado(),
-                text: beat.text().to_owned(),
-                spacing: beat.spacing(),
-                notes,
-            }
-        })
+        .map(|beat| beat_content(&beat))
         .collect()
 }
 

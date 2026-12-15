@@ -3061,6 +3061,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "gscore-sound-state"
+version = "0.4.0"
+dependencies = [
+ "crc32fast",
+ "gscore-guitar",
+ "gscore-io",
+ "gscore-model",
+ "gscore-play",
+ "miniz_oxide 0.8.9",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "gscore-update"
 version = "0.4.0"
 dependencies = [

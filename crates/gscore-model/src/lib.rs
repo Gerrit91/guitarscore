@@ -20,6 +20,7 @@
 
 mod chord_name;
 mod compare;
+pub mod diff;
 mod duration;
 mod dynamics;
 mod edit;
@@ -56,6 +57,10 @@ mod tests;
 
 pub use chord_name::chord_name;
 pub use compare::{Difference, differences, gp7_format_losses, settings_differences};
+pub use diff::{
+    BarAlignment, BarDiff, BarPair, BeatChange, BeatPos, FieldChange, Fraction, HeaderChange,
+    NoteChange, SongDiff, SoundSwitchChange, Summary, TrackDiff, TrackPairing, VoiceDiff, diff,
+};
 pub use duration::{Duration, NoteValue, TimeSignature};
 pub use dynamics::Dynamic;
 pub use edit::{
