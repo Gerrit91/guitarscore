@@ -13,7 +13,7 @@ mod gaps;
 mod grace_marks;
 mod graces;
 mod held_bends;
-pub(crate) use held_bends::{HeldIn, HeldStarts, held_into_next, string_bit};
+pub(crate) use held_bends::{HeldIn, HeldStarts, ReleaseSpan, held_into_next, string_bit};
 mod rest_run;
 
 pub(crate) use align::align;

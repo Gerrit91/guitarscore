@@ -202,7 +202,25 @@ pub(crate) fn draw_barline_links(
             };
             let hold_end = span_end(&target_xs, target_right, after.last);
             let reach = before.reach.max(after.reach);
-            fret.draw_held_bend(x, peak_x, hold_end, reach, None, origin_tops.tab, ctx, ops);
+            // A release goes on from where it starts (in either measure) to its end.
+            let release = after.release.map(|next| {
+                let mut span = next.span(&target_xs, target_right, peak_x);
+                if let Some(first) = before.release {
+                    span.from_x = first.span(&origin_xs, origin_right, peak_x).from_x;
+                }
+                span
+            });
+            fret.draw_held_bend(
+                x,
+                peak_x,
+                hold_end,
+                reach,
+                None,
+                release,
+                origin_tops.tab,
+                ctx,
+                ops,
+            );
         }
     }
 

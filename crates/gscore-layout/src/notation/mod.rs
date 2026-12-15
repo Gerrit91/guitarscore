@@ -236,6 +236,15 @@ pub(crate) struct HeadBend {
     pub(crate) peak: i32,
     /// The staff position of the note's own (unbent) pitch.
     pub(crate) own: i32,
+    /// The staff position of the pitch the bend ends at.
+    pub(crate) end: i32,
+    /// The pitches (MIDI) of its highest point and its end.
+    pub(crate) peak_pitch: u8,
+    pub(crate) end_pitch: u8,
+    /// The accidental a small note at its highest point, or at its end, needs: one on the
+    /// place of the pitch the bend starts at but altered otherwise (D bent to D sharp).
+    pub(crate) peak_accidental: Option<Glyph>,
+    pub(crate) end_accidental: Option<Glyph>,
     /// The note starts at its own pitch (a bend up), else bent (a release or a held bend).
     pub(crate) from_own: bool,
     /// The note ends at its own pitch (a release, or a bend released within the note).
@@ -748,7 +757,8 @@ pub(crate) fn assign_accidentals<'i>(items: impl Iterator<Item = &'i mut Notatio
             let letter = usize::try_from(head.step.rem_euclid(7)).unwrap_or(0);
             let key_alter = alters.get(letter).copied().unwrap_or(Alter::Natural);
             let current = alter_now.get(&head.step).copied().unwrap_or(key_alter);
-            if !head.tied && head.alter != current {
+            // A tied note written bent stands on its own pitch: it shows its accidental.
+            if (!head.tied || head.bent_tie) && head.alter != current {
                 head.accidental = Some(head.alter.glyph());
             }
             alter_now.insert(head.step, head.alter);
@@ -820,10 +830,22 @@ fn head_bend(
     let bent = |value: i8| bent_pitch(midi, value);
     let place = |pitch: u8| notation.clef.place(pitch, key, notation.octave_up).1;
     let start = bent(first)?;
+    let (peak_pitch, end_pitch) = (bent(peak)?, bent(last)?);
+    let (from_spelled, from_place) = notation.clef.place(start, key, notation.octave_up);
+    let accidental = |pitch: u8| {
+        let (spelled, position) = notation.clef.place(pitch, key, notation.octave_up);
+        (position == from_place && spelled.alter != from_spelled.alter)
+            .then(|| spelled.alter.glyph())
+    };
     Some((
         HeadBend {
-            peak: place(bent(peak)?),
+            peak: place(peak_pitch),
             own: place(midi),
+            end: place(end_pitch),
+            peak_pitch,
+            end_pitch,
+            peak_accidental: accidental(peak_pitch),
+            end_accidental: accidental(end_pitch),
             from_own: first == 0,
             ends_own: last == 0,
         },

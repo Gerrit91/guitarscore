@@ -528,6 +528,50 @@ fn draw_bends(
                 0.0
             };
             let head_out = x + half(chord, head) + paren + f32::from(chord.dots) * 0.6 + SLIDE_GAP;
+            if head.bent_tie && !bend.from_own {
+                // A tied note written where its bend starts, in parentheses: its line goes
+                // to where the bend ends, over its peak if it goes further; to the next
+                // note when that is written there, else to a small note.
+                let end_y = y_of(top, bend.end);
+                if bend.end_pitch == head.pitch && bend.peak_pitch == head.pitch {
+                    draw_slides_out_from(head, head_out, y, ops);
+                    continue;
+                }
+                let mut from = here;
+                if bend.peak_pitch != head.pitch && bend.peak_pitch != bend.end_pitch {
+                    let peak_x = x + (end_x - x) / 2.0;
+                    let peak_y = y_of(top, bend.peak);
+                    draw_bend_target(peak_x, bend.peak, bend.peak_accidental, top, ctx, ops);
+                    draw_bend_line(from, reach(peak_x, peak_y, small_half), ops);
+                    from = leave(peak_x, peak_y, small_half);
+                }
+                let goes_on = next.is_none()
+                    && head.string.is_some_and(|string| {
+                        bend_to_next & crate::measure::string_bit(string) != 0
+                    });
+                if goes_on {
+                    // Over the barline to the tied note (see `draw_bend_over_barline`).
+                    draw_slides_out_from(head, head_out, y, ops);
+                    continue;
+                }
+                match next.filter(|(_, _, h)| h.bent_tie && h.pitch == bend.end_pitch) {
+                    Some((next_x, next_chord, next_head)) => {
+                        let there = reach(
+                            next_x - accidental_room(next_chord, ctx),
+                            end_y,
+                            half(next_chord, next_head) + 0.4,
+                        );
+                        draw_bend_line(from, there, ops);
+                        draw_slides_out_from(head, head_out, y, ops);
+                    }
+                    None => {
+                        draw_bend_target(end_x, bend.end, bend.end_accidental, top, ctx, ops);
+                        draw_bend_line(from, reach(end_x, end_y, small_half), ops);
+                        draw_slides_out_from(head, end_x + small_half + SLIDE_GAP, end_y, ops);
+                    }
+                }
+                continue;
+            }
             match (bend.from_own, bend.ends_own, head.bent_tie) {
                 // A bend up held to the end of the note.
                 (true, false, _) => {
@@ -539,7 +583,7 @@ fn draw_bends(
                         next.filter(|(_, _, h)| h.bent_tie)
                     {
                         let there = reach(
-                            next_x,
+                            next_x - accidental_room(next_chord, ctx),
                             y_of(top, next_head.position),
                             half(next_chord, next_head) + 0.4,
                         );
@@ -551,7 +595,7 @@ fn draw_bends(
                         draw_slides_out_from(head, head_out, y, ops);
                     } else {
                         let peak_y = y_of(top, bend.peak);
-                        draw_bend_target(end_x, bend.peak, top, ctx, ops);
+                        draw_bend_target(end_x, bend.peak, bend.peak_accidental, top, ctx, ops);
                         draw_bend_line(here, reach(end_x, peak_y, small_half), ops);
                         draw_slides_out_from(head, end_x + small_half + SLIDE_GAP, peak_y, ops);
                     }
@@ -560,9 +604,9 @@ fn draw_bends(
                 (true, true, _) => {
                     let peak_x = x + (end_x - x) / 2.0;
                     let peak_y = y_of(top, bend.peak);
-                    draw_bend_target(peak_x, bend.peak, top, ctx, ops);
+                    draw_bend_target(peak_x, bend.peak, bend.peak_accidental, top, ctx, ops);
                     draw_bend_line(here, reach(peak_x, peak_y, small_half), ops);
-                    draw_bend_target(end_x, bend.own, top, ctx, ops);
+                    draw_bend_target(end_x, bend.own, None, top, ctx, ops);
                     draw_bend_line(
                         leave(peak_x, peak_y, small_half),
                         reach(end_x, y_of(top, bend.own), small_half),
@@ -573,7 +617,7 @@ fn draw_bends(
                 }
                 // The release of a bend held into this tied note.
                 (false, true, true) => {
-                    draw_bend_target(end_x, bend.own, top, ctx, ops);
+                    draw_bend_target(end_x, bend.own, None, top, ctx, ops);
                     draw_bend_line(here, reach(end_x, y_of(top, bend.own), small_half), ops);
                     let own_y = y_of(top, bend.own);
                     draw_slides_out_from(head, end_x + small_half + SLIDE_GAP, own_y, ops);
@@ -627,7 +671,11 @@ pub(crate) fn draw_bend_over_barline(
         from_y - 0.4,
     );
     let there = (
-        target.x - half(target.chord, target.head) - 0.4 - BEND_LINE_GAP,
+        target.x
+            - half(target.chord, target.head)
+            - 0.4
+            - accidental_room(target.chord, ctx)
+            - BEND_LINE_GAP,
         to_y - 0.55,
     );
     draw_bend_line(here, there, ops);
@@ -651,12 +699,28 @@ fn draw_bend_line(from: (f32, f32), to: (f32, f32), ops: &mut Vec<DrawOp>) {
 
 /// A bend's small note at staff position `position`, centered on `x`, with its ledger
 /// lines and no stem.
-fn draw_bend_target(x: f32, position: i32, top: f32, ctx: &Context<'_>, ops: &mut Vec<DrawOp>) {
+fn draw_bend_target(
+    x: f32,
+    position: i32,
+    accidental: Option<Glyph>,
+    top: f32,
+    ctx: &Context<'_>,
+    ops: &mut Vec<DrawOp>,
+) {
     let font = &ctx.fonts.music;
     let engraving = font.engraving();
     let glyph = Glyph::NoteheadBlack;
     let width = font.advance(glyph) * BEND_TARGET_SCALE;
     let left = x - width / 2.0;
+    if let Some(accidental) = accidental {
+        let room = font.advance(accidental) * BEND_TARGET_SCALE + 0.08;
+        ops.push(DrawOp::Glyph {
+            glyph: accidental,
+            at: Point::new(left - room, y_of(top, position)),
+            scale: BEND_TARGET_SCALE,
+            color: ColorToken::Notation,
+        });
+    }
     for ledger in super::ledger_positions(position) {
         let ly = y_of(top, ledger);
         let reach = engraving.leger_line_extension * BEND_TARGET_SCALE;

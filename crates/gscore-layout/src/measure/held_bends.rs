@@ -186,6 +186,52 @@ pub(crate) struct Arrow {
     /// is bent there.
     pub(crate) continued: bool,
     pub(crate) from: i16,
+    /// Tied notes after the peak that let the bend down, if any: one line falls from the
+    /// hold line over them all.
+    pub(crate) release: Option<Release>,
+}
+
+/// The part of a held note where its bend is let down: tied notes that release it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Release {
+    /// The column of the first tied note that releases, and of the last.
+    pub(crate) first: usize,
+    pub(crate) last: usize,
+    /// How far the note is still bent where the release ends, in quarter tones.
+    pub(crate) end: i16,
+    /// The last column of the held note after it (tied notes holding where it ended).
+    pub(crate) hold_last: usize,
+    /// The bend already falls in the note where it peaks: the release starts at the peak,
+    /// not at its first tied note.
+    pub(crate) from_peak: bool,
+}
+
+/// Where a release over a held note is drawn: its line falls from `from_x` to an arrow
+/// just before `to_x`, to `value` (in quarter tones) still bent; a dashed hold line goes on
+/// from there to just before `hold_end` while the note holds that pitch.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct ReleaseSpan {
+    pub(crate) from_x: f32,
+    pub(crate) to_x: f32,
+    pub(crate) value: i16,
+    pub(crate) hold_end: f32,
+}
+
+impl Release {
+    /// Where it is drawn, columns at `xs`, the measure ending at `right`, the bend
+    /// peaking at `peak_x`.
+    pub(crate) fn span(&self, xs: &[f32], right: f32, peak_x: f32) -> ReleaseSpan {
+        ReleaseSpan {
+            from_x: if self.from_peak {
+                peak_x
+            } else {
+                xs.get(self.first).copied().unwrap_or(right)
+            },
+            to_x: span_end(xs, right, self.last),
+            value: self.end,
+            hold_end: span_end(xs, right, self.hold_last),
+        }
+    }
 }
 
 impl Arrow {
@@ -220,9 +266,63 @@ impl MeasureLayout {
             let reach = marks.bend.map_or(0, |bend| bend.quarter_tones);
             // A tied note that only holds the pitch the note before it was bent to.
             let holds = fret.tie_destination && marks.bend.is_none() && marks.bend_from > 0;
-            if marks.bend_continues || holds {
+            // A tied note that lets the bend down.
+            let releases = fret.tie_destination
+                && marks
+                    .bend
+                    .is_some_and(|bend| bend.kind == gscore_model::BendKind::Release);
+            let goes_on = current
+                .as_ref()
+                .is_some_and(|arrow| arrow.end_value == marks.bend_from);
+            if releases || (holds && goes_on && current.is_some_and(|a| a.release.is_some())) {
                 match current.as_mut() {
-                    Some(arrow) if arrow.end_value == marks.bend_from => {
+                    Some(arrow) if goes_on => {
+                        arrow.last = index;
+                        arrow.end_value = marks.bend_to;
+                        match arrow.release.as_mut() {
+                            Some(release) if releases => {
+                                release.last = index;
+                                release.hold_last = index;
+                                release.end = marks.bend_to;
+                            }
+                            Some(release) => release.hold_last = index,
+                            None => {
+                                arrow.release = Some(Release {
+                                    first: index,
+                                    last: index,
+                                    end: marks.bend_to,
+                                    hold_last: index,
+                                    from_peak: marks.bend_from < arrow.reach,
+                                });
+                            }
+                        }
+                    }
+                    _ => {
+                        // Released from a bend before this measure or line.
+                        arrows.extend(current.take());
+                        current = Some(Arrow {
+                            start: index,
+                            last: index,
+                            peak: index,
+                            peak_share: 0.0,
+                            end_value: marks.bend_to,
+                            reach: marks.bend_from,
+                            continued: true,
+                            from: marks.bend_from,
+                            release: Some(Release {
+                                first: index,
+                                last: index,
+                                end: marks.bend_to,
+                                hold_last: index,
+                                from_peak: false,
+                            }),
+                        });
+                    }
+                }
+            } else if marks.bend_continues || holds {
+                match current.as_mut() {
+                    // Rising again after a release: a new arrow.
+                    Some(arrow) if goes_on && arrow.release.is_none() => {
                         arrow.last = index;
                         arrow.end_value = marks.bend_to;
                         if reach > arrow.reach {
@@ -243,6 +343,7 @@ impl MeasureLayout {
                             reach: reach.max(marks.bend_from),
                             continued: true,
                             from: marks.bend_from,
+                            release: None,
                         });
                     }
                 }
@@ -257,6 +358,7 @@ impl MeasureLayout {
                     reach,
                     continued: false,
                     from: 0,
+                    release: None,
                 });
             } else {
                 arrows.extend(current.take());
@@ -302,8 +404,19 @@ impl MeasureLayout {
                     let end = span_end(xs, right, arrow.start);
                     (end, end)
                 };
+                let release = arrow.release.map(|release| release.span(xs, right, peak_x));
                 let from = arrow.continued.then_some(arrow.from);
-                fret.draw_held_bend(x, peak_x, hold_end, arrow.reach, from, top, ctx, ops);
+                fret.draw_held_bend(
+                    x,
+                    peak_x,
+                    hold_end,
+                    arrow.reach,
+                    from,
+                    release,
+                    top,
+                    ctx,
+                    ops,
+                );
             }
         }
     }
@@ -340,7 +453,14 @@ pub(crate) fn bend_over_barline(
 ) -> Option<(Arrow, Arrow)> {
     let before = origin.bend_arrows(line).last().copied()?;
     let after = target.bend_arrows(line).first().copied()?;
+    // Still letting the bend down at the barline, the release goes on in `target`.
+    let releasing = match (before.release, after.release) {
+        (None, _) => true,
+        (Some(release), Some(next)) => release.hold_last == release.last && next.first == 0,
+        (Some(_), None) => false,
+    };
     let joined = !before.continued
+        && releasing
         && origin.ends_line(line, before.last)
         && after.continued
         && after.start == 0
@@ -386,10 +506,12 @@ pub(crate) fn notation_bends_over_barline<'m>(
                         .find(|head| head.string == Some(string))?;
                     Some((index, chord, head))
                 });
+            // A bend up held on, or a tied note's bend going on to where it ends.
             if let Some((index, chord, head)) = last
-                && head
-                    .bend
-                    .is_some_and(|bend| bend.from_own && !bend.ends_own)
+                && head.bend.is_some_and(|bend| {
+                    (bend.from_own && !bend.ends_own)
+                        || (head.bent_tie && bend.end_pitch == tied.pitch)
+                })
             {
                 found.push((index, chord, head, tied_chord, tied));
             }

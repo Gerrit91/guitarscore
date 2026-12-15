@@ -131,3 +131,31 @@ fn removing_the_bend_clears_every_piece() {
     assert_eq!(bend_at(&song, at(1, 0)), None);
     assert_eq!(song.held_bend(at(0, 3), string()), None);
 }
+
+/// A linear fall over a held note of uneven pieces reads back as the straight line drawn:
+/// the pieces' values, rounded to whole quarter tones where they meet, add no corners.
+#[test]
+fn a_linear_fall_over_uneven_pieces_reads_back_straight() {
+    let notes = [(2_i8, 14_i16)];
+    let first = vec![
+        beat(8, &notes),
+        beat(4, &notes),
+        beat(8, &notes),
+        beat(2, &notes),
+    ];
+    let mut song = from_gp(gp_song(vec![track(
+        "Guitar",
+        GUITAR_6,
+        vec![measure((4, 4), vec![first])],
+    )]))
+    .unwrap();
+    for tied in 1..4 {
+        let _ = song.set_note_tie(at(0, tied), string(), true).unwrap();
+    }
+    let fall = BendShape::new(BendKind::Up, vec![point(0, 9), point(12, 0)]).unwrap();
+    let _ = song.set_held_bend(at(0, 0), string(), Some(&fall)).unwrap();
+    assert_eq!(
+        song.held_bend(at(0, 2), string()).map(|shape| shape.points),
+        Some(fall.points)
+    );
+}

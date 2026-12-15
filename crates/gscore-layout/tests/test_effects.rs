@@ -1013,6 +1013,65 @@ fn a_held_bend_tops_out_then_holds_on_a_dashed_line() {
     );
 }
 
+/// A bend let down gradually over a held note's tied notes (a linear fall) is one arrow
+/// up and one line falling over them all, not a drop at every tied note.
+#[test]
+fn a_fall_over_tied_notes_is_one_falling_line() {
+    let song = falling_held_note();
+    let tab = layout_with(&song, TrackStaves::TAB_ONLY);
+    let (tips, _) = bend_arrows(&tab);
+    assert_eq!(tips.len(), 2, "one arrow up, one down: {tips:?}");
+    assert!(texts(&tab).contains(&"2".to_owned()), "{:?}", texts(&tab));
+    let beats = &tab.places.measures[0].beats;
+    assert!(
+        tips[1] > beats[3].x,
+        "the fall ends in the last tied note: {tips:?}"
+    );
+}
+
+/// On the notation staff, each tied note of a fall is written at the pitch it starts at
+/// in parentheses, with its accidental, and lines join them down to where it ends.
+#[test]
+fn a_fall_over_tied_notes_is_written_note_by_note() {
+    let song = falling_held_note();
+    let layout = layout_with(&song, TrackStaves::NOTATION_AND_TAB);
+    let glyphs: Vec<Glyph> = layout
+        .ops
+        .iter()
+        .filter_map(|op| match op {
+            DrawOp::Glyph { glyph, .. } => Some(*glyph),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        glyphs.contains(&Glyph::Sharp),
+        "a bent tied note's sharp: {glyphs:?}"
+    );
+    assert!(
+        glyphs.contains(&Glyph::Natural),
+        "back to the note's own pitch: {glyphs:?}"
+    );
+}
+
+/// A whole note of fret 10 on string 2, struck and tied over three quarters, bent up to
+/// 2 steps at once and let down evenly to the end.
+fn falling_held_note() -> Song {
+    let note = [TestNote::new(2, 10)];
+    let beats: Vec<(u16, &[TestNote<'_>])> = vec![(4, &note), (4, &note), (4, &note), (4, &note)];
+    let mut song = song_with_notes(&beats).unwrap();
+    for tied in 1..4 {
+        let _change = song.set_note_tie(at(tied), string(2), true).unwrap();
+    }
+    let point = |position, value| gscore_model::BendPoint { position, value };
+    let shape = gscore_model::BendShape::new(
+        gscore_model::BendKind::Up,
+        vec![point(0, 0), point(1, 8), point(12, 0)],
+    )
+    .unwrap();
+    let _change = song.set_held_bend(at(0), string(2), Some(&shape)).unwrap();
+    song
+}
+
 /// On the notation staff, a tied note that holds a bend is written where it sounds, at
 /// the bent pitch in parentheses, with the bend's line to it and no tie.
 #[test]

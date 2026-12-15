@@ -98,7 +98,9 @@ impl Song {
             offset += piece.length;
         }
         let kind = kind?;
-        let points = simplify(&points);
+        // The pieces' values are whole quarter tones: where they meet, a point off the
+        // line by no more than that rounding is not a corner of the bend.
+        let points = simplify(&points, ROUNDING);
         if points.iter().all(|point| point.value == 0) {
             return None;
         }
@@ -231,7 +233,7 @@ fn split(shape: &BendShape, pieces: &[HeldPiece]) -> Vec<Option<BendShape>> {
             .into_iter()
             .map(|(at, value)| ((at - from) / span * end, round_value(value)))
             .collect();
-        let local = simplify(&local);
+        let local = simplify(&local, EXACT);
         let first = local.first().map_or(0, |point| point.value);
         let flat = local.iter().all(|point| point.value == first);
         // The struck note keeps a flat nonzero bend (a pre-bend); a tied piece that only
@@ -287,14 +289,70 @@ fn round_value(value: f64) -> i8 {
     }
 }
 
+/// Marks in `keep` the points strictly between `from` and `to` that stand off the line
+/// between those two by more than `tolerance`, the farthest first, then within each side.
+fn mark_corners(points: &[(f64, i8)], from: usize, to: usize, tolerance: f64, keep: &mut [bool]) {
+    let (Some(&(a_at, a)), Some(&(b_at, b))) = (points.get(from), points.get(to)) else {
+        return;
+    };
+    let line = |at: f64| {
+        if (b_at - a_at).abs() < f64::EPSILON {
+            f64::from(a)
+        } else {
+            f64::from(a) + (f64::from(b) - f64::from(a)) * (at - a_at) / (b_at - a_at)
+        }
+    };
+    let mut farthest: Option<(usize, f64)> = None;
+    for index in from.saturating_add(1)..to {
+        let Some(&(at, value)) = points.get(index) else {
+            continue;
+        };
+        let off = (f64::from(value) - line(at)).abs();
+        if farthest.is_none_or(|(_, most)| off > most) {
+            farthest = Some((index, off));
+        }
+    }
+    if let Some((index, off)) = farthest
+        && off > tolerance
+    {
+        if let Some(slot) = keep.get_mut(index) {
+            *slot = true;
+        }
+        mark_corners(points, from, index, tolerance, keep);
+        mark_corners(points, index, to, tolerance, keep);
+    }
+}
+
+/// How far off the line a point may lie and still be dropped: on it, or off by the
+/// rounding of a piece's value to a whole quarter tone.
+const EXACT: f64 = 0.01;
+const ROUNDING: f64 = 0.5;
+
 /// Points at fractional positions (0 to 12) as bend points: positions rounded, a point
 /// that lands on its neighbour's position replacing it, points in the middle of a level
-/// or straight stretch dropped, at most [`MAX_BEND_POINTS`].
+/// or straight stretch (within `tolerance` quarter tones of it) dropped, at most
+/// [`MAX_BEND_POINTS`].
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-fn simplify(points: &[(f64, i8)]) -> Vec<BendPoint> {
+fn simplify(points: &[(f64, i8)], tolerance: f64) -> Vec<BendPoint> {
     let end = f64::from(BEND_MAX_POSITION);
+    // First the corners: a point stays when it stands off the line between the points
+    // kept around it by more than `tolerance` (at its own, unrounded position).
+    let mut keep = vec![false; points.len()];
+    if let Some(first) = keep.first_mut() {
+        *first = true;
+    }
+    if let Some(last) = keep.last_mut() {
+        *last = true;
+    }
+    mark_corners(
+        points,
+        0,
+        points.len().saturating_sub(1),
+        tolerance,
+        &mut keep,
+    );
     let mut out: Vec<BendPoint> = Vec::new();
-    for &(at, value) in points {
+    for (&(at, value), _) in points.iter().zip(&keep).filter(|(_, keep)| **keep) {
         let position = if at.is_finite() {
             at.round().clamp(0.0, end) as u8
         } else {
@@ -331,7 +389,7 @@ fn simplify(points: &[(f64, i8)]) -> Vec<BendPoint> {
         let expected = f64::from(a.value)
             + (f64::from(c.value) - f64::from(a.value)) * (b_at - a_at)
                 / (c_at - a_at).max(f64::EPSILON);
-        if (expected - f64::from(b.value)).abs() < 0.01 {
+        if (expected - f64::from(b.value)).abs() <= tolerance {
             out.remove(index);
         } else {
             index = index.saturating_add(1);

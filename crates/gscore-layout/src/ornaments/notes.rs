@@ -9,6 +9,7 @@ use super::{Fret, LINE_THICKNESS, MASK_PAD, SLASH_GAP, SLASH_REACH};
 use crate::Context;
 use crate::draw::{ColorToken, DrawOp, Point, Rect, TextAnchor, TextFont};
 use crate::glyph::Glyph;
+use crate::measure::ReleaseSpan;
 use gscore_model::{AccentKind, Bend, BendKind, HarmonicKind, Vibrato};
 
 // Rows above the staff, measured up from the top line. Measure numbers take the band up
@@ -128,13 +129,8 @@ impl Fret {
         ops: &mut Vec<DrawOp>,
     ) {
         if self.tie_destination {
-            // An upward bend on a tied note is part of a bend arrow, which the measure
-            // draws (see `MeasureLayout::bend_arrows`); a release is drawn here.
-            if let Some(bend) = self.marks.bend
-                && bend.kind == BendKind::Release
-            {
-                draw_tied_release(x, span_end, top, self, bend, ctx, ops);
-            }
+            // A bend on a tied note (up or let down) is part of a bend arrow, which the
+            // measure draws (see `MeasureLayout::bend_arrows`).
             return;
         }
         if ctx.notation.is_none() {
@@ -188,7 +184,8 @@ impl Fret {
     /// before `hold_end`, where the held note ends. `from` is how far it is already bent
     /// when the arrow goes on from a line before (a tied note after a system break):
     /// `None` for the note that is struck. A tied note that only holds the bent pitch
-    /// draws just the hold line, labelled at its start.
+    /// draws just the hold line, labelled at its start. A `release` lets the bend down
+    /// after the hold line: one line falls over the tied notes that release it.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn draw_held_bend(
         &self,
@@ -197,6 +194,7 @@ impl Fret {
         hold_end: f32,
         reach: i16,
         from: Option<i16>,
+        release: Option<ReleaseSpan>,
         top: f32,
         ctx: &Context<'_>,
         ops: &mut Vec<DrawOp>,
@@ -255,9 +253,68 @@ impl Fret {
         let Some(tip) = tip else {
             return;
         };
-        let end_x = (hold_end - BEND_END_GAP).min(right);
-        if end_x > tip.x + HOLD_GAP + HOLD_MIN {
-            super::lines::draw_dashes(tip.x + HOLD_GAP, end_x, tip.y, ColorToken::Notation, ops);
+        let Some(release) = release else {
+            let end_x = (hold_end - BEND_END_GAP).min(right);
+            if end_x > tip.x + HOLD_GAP + HOLD_MIN {
+                super::lines::draw_dashes(
+                    tip.x + HOLD_GAP,
+                    end_x,
+                    tip.y,
+                    ColorToken::Notation,
+                    ops,
+                );
+            }
+            return;
+        };
+        // Held until the release starts, then one line falls over the notes releasing it:
+        // to just over the number when it is let down all the way, else as far down as
+        // it is let, its amount beside the arrow.
+        let fall_x = release.from_x.max(tip.x).min(right);
+        if fall_x > tip.x + HOLD_GAP + HOLD_MIN {
+            super::lines::draw_dashes(tip.x + HOLD_GAP, fall_x, tip.y, ColorToken::Notation, ops);
+        }
+        let size = ctx.options.fret_size;
+        let number_top =
+            top + ctx.staff.line_y(self.line) - ctx.fonts.text.cap_height * size / 2.0 - 0.3;
+        let share = if reach > 0 {
+            f32::from(release.value.clamp(0, reach)) / f32::from(reach)
+        } else {
+            0.0
+        };
+        let start = Point::new(fall_x, tip.y);
+        let end_x = (release.to_x - BEND_END_GAP)
+            .max(start.x + BEND_MIN)
+            .min(right);
+        let low = number_top + (tip.y - number_top) * share;
+        // Room for the arrowhead under the hold line, however little it is let down.
+        let low = low.max(tip.y + 0.9);
+        let end = Point::new(end_x, low);
+        let base = arrow_base(end, false);
+        ops.push(DrawOp::Curve {
+            from: start,
+            to: base,
+            control1: Point::new(start.x + (base.x - start.x) * QUARTER_ELLIPSE, start.y),
+            control2: Point::new(base.x, base.y + (start.y - base.y) * QUARTER_ELLIPSE),
+            thickness: LINE_THICKNESS,
+            color: ColorToken::Notation,
+        });
+        draw_arrowhead(end, false, ops);
+        if release.value > 0 {
+            // Its amount inside the curve, left of the arrow, clear of the next number.
+            ops.push(DrawOp::Text {
+                text: bend_label(release.value),
+                at: Point::new(end.x - 0.35, end.y + 0.15),
+                size: 0.9,
+                font: TextFont::Regular,
+                anchor: TextAnchor::End,
+                color: ColorToken::Annotation,
+            });
+            // Held there while tied notes go on.
+            let hold_x = (release.hold_end - BEND_END_GAP).min(right);
+            let dash_from = end.x + HOLD_GAP;
+            if hold_x > dash_from + HOLD_MIN {
+                super::lines::draw_dashes(dash_from, hold_x, end.y, ColorToken::Notation, ops);
+            }
         }
     }
 
@@ -478,48 +535,6 @@ fn draw_prebend(
         anchor: TextAnchor::Middle,
         color: ColorToken::Annotation,
     });
-}
-
-/// Draws the release of a bend held into a tied note, as Guitar Pro does: from the bend's
-/// arrow before it (or from above the number carried into a measure), level and then down
-/// into an arrow above the string, before `span_end`.
-fn draw_tied_release(
-    x: f32,
-    span_end: f32,
-    top: f32,
-    fret: &Fret,
-    bend: Bend,
-    ctx: &Context<'_>,
-    ops: &mut Vec<DrawOp>,
-) {
-    if bend.kind != BendKind::Release {
-        return;
-    }
-    let size = ctx.options.fret_size;
-    let line_y = top + ctx.staff.line_y(fret.line);
-    let cap = ctx.fonts.text.cap_height * size;
-    let start_x = if fret.text.is_empty() {
-        x - BEND_END_GAP
-    } else {
-        x
-    };
-    let start = Point::new(start_x, top - 2.2);
-    let right = ctx.options.page_width - ctx.options.margin_right;
-    let end_x = (span_end - BEND_END_GAP).max(start.x + BEND_MIN).min(right);
-    if end_x <= start.x {
-        return;
-    }
-    let tip = Point::new(end_x, line_y - cap / 2.0 - 0.3);
-    let base = arrow_base(tip, false);
-    ops.push(DrawOp::Curve {
-        from: start,
-        to: base,
-        control1: Point::new(start.x + (base.x - start.x) * QUARTER_ELLIPSE, start.y),
-        control2: Point::new(base.x, base.y + (start.y - base.y) * QUARTER_ELLIPSE),
-        thickness: LINE_THICKNESS,
-        color: ColorToken::Notation,
-    });
-    draw_arrowhead(tip, false, ops);
 }
 
 /// A short human-readable name for how far a bend reaches, in steps: "1/4", "1/2",
