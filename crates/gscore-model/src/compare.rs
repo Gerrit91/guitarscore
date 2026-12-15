@@ -299,7 +299,7 @@ fn compare_measure(diff: &mut Diffs, track: &str, a: &MeasureView<'_>, b: &Measu
 }
 
 /// What is compared of a beat: kind, length, beat effects and its notes (by string).
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct BeatContent {
     pub(crate) kind: BeatKind,
     pub(crate) grace: bool,
@@ -321,7 +321,7 @@ pub(crate) struct BeatContent {
 }
 
 /// What is compared of a note: position, kind and every effect the model exposes.
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct NoteContent {
     pub(crate) string: Option<u8>,
     pub(crate) fret: Option<u8>,
