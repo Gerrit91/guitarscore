@@ -164,7 +164,18 @@ impl Fret {
         // the whole held note (see `MeasureLayout::bend_arrows`).
         if let Some(bend) = self.marks.bend {
             if bend.kind == BendKind::Up && self.marks.bend_from > 0 {
-                draw_prebend(x, top, self, bend, ctx, ops);
+                let tip = draw_prebend(x, top, self, bend, ctx, ops);
+                // A pre-bend let down after it is picked: the line falls from the arrow's
+                // tip over the rest of the note.
+                if self.marks.bend_to < self.marks.bend_from {
+                    let release = ReleaseSpan {
+                        from_x: tip.x,
+                        to_x: span_end,
+                        value: self.marks.bend_to,
+                        hold_end: span_end,
+                    };
+                    self.draw_fall(tip, release, bend.quarter_tones, top, ctx, ops);
+                }
             } else if bend.kind == BendKind::Release {
                 let _ = draw_bend(x, span_end, top, self, bend, ctx, ops);
             }
@@ -278,6 +289,24 @@ impl Fret {
         if fall_x > tip.x + HOLD_GAP + HOLD_MIN {
             super::lines::draw_dashes(tip.x + HOLD_GAP, fall_x, tip.y, ColorToken::Notation, ops);
         }
+        self.draw_fall(Point::new(fall_x, tip.y), release, reach, top, ctx, ops);
+    }
+
+    /// Draws the fall of a bend let down: from `start` (on the hold line, or the arrow's
+    /// tip) down into an arrow just before `release.to_x`, to just over the number when let
+    /// down all the way, else as far as it is let (of `reach`), its amount beside the arrow
+    /// and a hold line on while tied notes hold that pitch.
+    fn draw_fall(
+        &self,
+        start: Point,
+        release: ReleaseSpan,
+        reach: i16,
+        top: f32,
+        ctx: &Context<'_>,
+        ops: &mut Vec<DrawOp>,
+    ) {
+        let right = ctx.options.page_width - ctx.options.margin_right;
+        let tip = start;
         let size = ctx.options.fret_size;
         let number_top =
             top + ctx.staff.line_y(self.line) - ctx.fonts.text.cap_height * size / 2.0 - 0.3;
@@ -286,7 +315,6 @@ impl Fret {
         } else {
             0.0
         };
-        let start = Point::new(fall_x, tip.y);
         let end_x = (release.to_x - BEND_END_GAP)
             .max(start.x + BEND_MIN)
             .min(right);
@@ -516,7 +544,7 @@ fn draw_prebend(
     bend: Bend,
     ctx: &Context<'_>,
     ops: &mut Vec<DrawOp>,
-) {
+) -> Point {
     let size = ctx.options.fret_size;
     let line_y = top + ctx.staff.line_y(fret.line);
     let cap = ctx.fonts.text.cap_height * size;
@@ -540,6 +568,7 @@ fn draw_prebend(
         anchor: TextAnchor::Middle,
         color: ColorToken::Annotation,
     });
+    tip
 }
 
 /// A short human-readable name for how far a bend reaches, in steps: "1/4", "1/2",

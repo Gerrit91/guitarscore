@@ -5,7 +5,7 @@
 
 use gscore_model::{AccentKind, SlideKind, StrokeDirection};
 
-use super::draw::{Stem, draw_bent_head, draw_slur_arc, draw_tie_curve, y_of};
+use super::draw::{Stem, draw_slur_arc, draw_tie_curve, y_of};
 use super::{BeamPlan, Chord, Head, NotationItem};
 use crate::Context;
 use crate::draw::{ColorToken, DrawOp, Point, TextAnchor, TextFont};
@@ -448,8 +448,6 @@ fn draw_hammer_run(run: &[(f32, &Head)], up: bool, top: f32, stem_top: f32, ops:
     }
 }
 
-/// How far before a note a release without a bend before it writes the bent pitch.
-const RELEASE_REACH: f32 = 1.8;
 /// The least distance from a bent note to its bend's small note.
 const BEND_REACH: f32 = 3.0;
 /// How far before the next note (or the end of the note's room) a bend's small note goes.
@@ -463,11 +461,9 @@ const BEND_TARGET_SCALE: f32 = 0.7;
 const BEND_PEAK_RISE: f32 = 1.3;
 const BEND_PEAK_AT: f32 = 0.25;
 /// Room a bend takes right of its head, up to the next note (its small note before that,
-/// with the line); a bend released within its note writes two small notes; a release
-/// without a bend before it writes its bent pitch left of its head.
+/// with the line); a bend released within its note writes two small notes.
 pub(super) const BEND_ROOM: f32 = 3.8;
 pub(super) const BEND_RELEASE_ROOM: f32 = 5.0;
-pub(super) const RELEASE_ROOM: f32 = RELEASE_REACH + 1.1;
 /// How far a bend line and its peak reach above the bent pitch.
 pub(crate) const BEND_LINE_REACH: f32 = BEND_PEAK_RISE + 0.5;
 
@@ -503,10 +499,22 @@ fn draw_bends(
                 });
             // Just before the next beat (a note on another string too: the bend lasts as
             // long as its own note), else before the measure's end.
-            // Clear of the next beat's accidentals too.
-            let next_beat = chords
-                .get(n.saturating_add(1))
-                .map(|&(_, next_x, next)| next_x - accidental_room(next, ctx));
+            // Clear of the next beat's accidentals and parentheses too.
+            let next_beat = chords.get(n.saturating_add(1)).map(|&(_, next_x, next)| {
+                let paren = if next.heads.iter().any(|h| h.ghost || h.written_bent()) {
+                    super::draw::paren_room(font)
+                } else {
+                    0.0
+                };
+                let before = accidental_room(next, ctx) + paren;
+                // Marks before the next head start left of the head itself.
+                let head = if before > 0.0 {
+                    next.heads.first().map_or(0.0, |h| half(next, h)) + 0.2
+                } else {
+                    0.0
+                };
+                next_x - before - head
+            });
             let end_x = (next_beat.unwrap_or(right) - BEND_TARGET_LEAD).max(x + BEND_REACH);
             // Where a line leaves a head (its upper right) and reaches one (its upper left).
             // Clear of the heads, with air, so the line never touches them.
@@ -517,18 +525,18 @@ fn draw_bends(
                 x,
                 y,
                 half(chord, head)
-                    + if head.bent_tie { 0.4 } else { 0.0 }
+                    + if head.written_bent() { 0.4 } else { 0.0 }
                     + f32::from(chord.dots) * 0.6,
             );
             // A slide out of a note whose bend has no small note of its own leaves from the
             // head (past its parentheses and dots).
-            let paren = if head.ghost || head.bent_tie {
+            let paren = if head.ghost || head.written_bent() {
                 super::draw::paren_room(font)
             } else {
                 0.0
             };
             let head_out = x + half(chord, head) + paren + f32::from(chord.dots) * 0.6 + SLIDE_GAP;
-            if head.bent_tie && !bend.from_own {
+            if head.written_bent() && !bend.from_own {
                 // A tied note written where its bend starts, in parentheses: its line goes
                 // to where the bend ends, over its peak if it goes further; to the next
                 // note when that is written there, else to a small note.
@@ -622,16 +630,8 @@ fn draw_bends(
                     let own_y = y_of(top, bend.own);
                     draw_slides_out_from(head, end_x + small_half + SLIDE_GAP, own_y, ops);
                 }
-                // A struck note that starts bent and releases: its bent pitch before it.
-                (false, true, false) => {
-                    let at = x - RELEASE_REACH;
-                    let paren = draw_bent_head(at, bend.peak, top, ctx, ops);
-                    let left = x - half(chord, head) - accidental_room(chord, ctx) - 0.15;
-                    line(at + paren + 0.15, y_of(top, bend.peak), left, y, ops);
-                    draw_slides_out_from(head, head_out, y, ops);
-                }
-                // A bend held on (the parentheses say so), or a prebend.
-                (false, false, _) => draw_slides_out_from(head, head_out, y, ops),
+                // Not reached: a note that starts bent is written bent (see above).
+                (false, _, _) => draw_slides_out_from(head, head_out, y, ops),
             }
         }
     }
@@ -659,7 +659,7 @@ pub(crate) fn draw_bend_over_barline(
 ) {
     let font = &ctx.fonts.music;
     let half = |chord: &Chord, head: &Head| font.advance(chord.head_glyph(head)) / 2.0;
-    let paren = |head: &Head| if head.bent_tie { 0.4 } else { 0.0 };
+    let paren = |head: &Head| if head.written_bent() { 0.4 } else { 0.0 };
     let from_y = y_of(origin.top, origin.head.position);
     let to_y = y_of(target.top, target.head.position);
     let here = (
@@ -829,7 +829,7 @@ fn draw_slides_in_out(
 ) {
     let y = y_of(top, head.position);
     // Clear of the head's parentheses (a ghost note, or a tied note written bent).
-    let paren = if head.ghost || head.bent_tie {
+    let paren = if head.ghost || head.written_bent() {
         super::draw::paren_room(&ctx.fonts.music)
     } else {
         0.0

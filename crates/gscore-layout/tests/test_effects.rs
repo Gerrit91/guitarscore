@@ -1094,6 +1094,55 @@ fn ties_after_a_bend_and_release_are_written_in_the_tab() {
     assert_eq!(tips.len(), 2, "up and back down: {tips:?}");
 }
 
+/// A pre-bend released after the note is struck: the tab draws the arrow straight up and
+/// the line falling from its tip; the notation writes the note where it sounds when
+/// struck, bent, in parentheses with its accidental, and a small note where it is let
+/// down to, with a natural. The next pre-bent note shows its sharp again.
+#[test]
+fn a_prebend_release_shows_its_way_down() {
+    let note = [TestNote::new(1, 17)];
+    let beats: Vec<(u16, &[TestNote<'_>])> = vec![(4, &note), (4, &note)];
+    let mut song = song_with_notes(&beats).unwrap();
+    let point = |position, value| gscore_model::BendPoint { position, value };
+    let shape = gscore_model::BendShape::new(
+        gscore_model::BendKind::Up,
+        vec![point(0, 2), point(4, 2), point(8, 0), point(12, 0)],
+    )
+    .unwrap();
+    for beat in 0..2 {
+        let _change = song
+            .set_note_effect(at(beat), string(1), NoteEffect::Bend(Some(shape.clone())))
+            .unwrap();
+    }
+    let (tips, labels) = bend_arrows(&layout_with(&song, TrackStaves::TAB_ONLY));
+    assert_eq!(tips.len(), 4, "up and down, twice: {tips:?}");
+    assert_eq!(labels, vec!["1/2".to_owned(), "1/2".to_owned()]);
+    let layout = layout_with(&song, TrackStaves::NOTATION_AND_TAB);
+    let glyphs: Vec<Glyph> = layout
+        .ops
+        .iter()
+        .filter_map(|op| match op {
+            DrawOp::Glyph { glyph, .. } => Some(*glyph),
+            _ => None,
+        })
+        .collect();
+    let count = |wanted: Glyph| glyphs.iter().filter(|g| **g == wanted).count();
+    assert_eq!(
+        count(Glyph::Sharp),
+        2,
+        "each pre-bent note's sharp: {glyphs:?}"
+    );
+    assert_eq!(
+        count(Glyph::Natural),
+        2,
+        "each let down to A natural: {glyphs:?}"
+    );
+    assert!(
+        count(Glyph::ParenthesisLeft) >= 2,
+        "written bent in parentheses"
+    );
+}
+
 /// A whole note of fret 10 on string 2, struck and tied over three quarters, bent up to
 /// 2 steps at once and let down evenly to the end.
 fn falling_held_note() -> Song {

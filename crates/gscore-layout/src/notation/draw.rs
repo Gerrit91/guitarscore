@@ -800,7 +800,11 @@ fn draw_heads(x: f32, chord: &Chord, up: bool, top: f32, ctx: &Context<'_>, ops:
         .map(|head| font.advance(chord.head_glyph(head)))
         .fold(0.0, f32::max);
     let (second_left, _) = chord.second_reach(head_width, up);
-    let chord_paren = if chord.heads.iter().any(|head| head.ghost || head.bent_tie) {
+    let chord_paren = if chord
+        .heads
+        .iter()
+        .any(|head| head.ghost || head.written_bent())
+    {
         paren_room(font)
     } else {
         0.0
@@ -835,7 +839,7 @@ fn draw_heads(x: f32, chord: &Chord, up: bool, top: f32, ctx: &Context<'_>, ops:
         });
         // A ghost note's head in parentheses (and a tied note bent into, as Guitar Pro writes
         // it); its accidental and dots move out of the way.
-        let paren = if head.ghost || head.bent_tie {
+        let paren = if head.ghost || head.written_bent() {
             let (open, close) = (Glyph::ParenthesisLeft, Glyph::ParenthesisRight);
             ops.push(DrawOp::Glyph {
                 glyph: open,
@@ -898,46 +902,6 @@ fn draw_heads(x: f32, chord: &Chord, up: bool, top: f32, ctx: &Context<'_>, ops:
             }
         }
     }
-}
-
-/// Draws a bend's bent pitch at `x`: a notehead in parentheses at staff position
-/// `position`, with its ledger lines. Returns how far it reaches left and right of `x`.
-pub(super) fn draw_bent_head(
-    x: f32,
-    position: i32,
-    top: f32,
-    ctx: &Context<'_>,
-    ops: &mut Vec<DrawOp>,
-) -> f32 {
-    let font = &ctx.fonts.music;
-    let engraving = font.engraving();
-    let glyph = Glyph::NoteheadBlack;
-    let width = font.advance(glyph);
-    let left = x - width / 2.0;
-    let y = y_of(top, position);
-    for line in ledger_positions(position) {
-        let ly = y_of(top, line);
-        ops.push(DrawOp::Line {
-            from: Point::new(left - engraving.leger_line_extension, ly),
-            to: Point::new(left + width + engraving.leger_line_extension, ly),
-            thickness: engraving.leger_line_thickness,
-            color: ColorToken::Staff,
-        });
-    }
-    let (open, close) = (Glyph::ParenthesisLeft, Glyph::ParenthesisRight);
-    for (glyph, at) in [
-        (glyph, left),
-        (open, left - PAREN_GAP - font.advance(open)),
-        (close, left + width + PAREN_GAP - font.bbox(close).x_min),
-    ] {
-        ops.push(DrawOp::Glyph {
-            glyph,
-            at: Point::new(at, y),
-            scale: 1.0,
-            color: ColorToken::Notation,
-        });
-    }
-    width / 2.0 + paren_room(font)
 }
 
 /// Gap between a ghost note's head and its parentheses.
