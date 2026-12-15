@@ -265,7 +265,7 @@ pub fn layout_tracks(
         primary,
         options,
         fonts,
-        &mut |track, staff, measure, show, free_time, key, prev, clef, previous_clef, ctx| {
+        &mut |track, staff, measure, show, free_time, key, prev, clef, previous_clef, held, ctx| {
             let scale = song.measure_scale(track, staff, measure.index());
             MeasureLayout::new(
                 measure,
@@ -275,6 +275,7 @@ pub fn layout_tracks(
                 prev,
                 clef,
                 previous_clef,
+                held,
                 scale,
                 ctx,
             )
@@ -289,7 +290,8 @@ pub fn layout_tracks(
 type AlignSource<'s> = dyn FnMut(usize, &[Arc<MeasureLayout>]) -> Vec<Arc<MeasureLayout>> + 's;
 
 /// Lays out one measure: its track, its staff, the measure, whether it shows its time
-/// signature, its key, the key before it, and the context.
+/// signature, its key, the key before it, the clef and the clef before it, the bends held
+/// into it, and the context.
 type MeasureSource<'s> = dyn FnMut(
         TrackIndex,
         StaffIndex,
@@ -300,6 +302,7 @@ type MeasureSource<'s> = dyn FnMut(
         Option<i8>,
         notation::Clef,
         Option<notation::Clef>,
+        measure::HeldIn,
         &Context<'_>,
     ) -> Result<Arc<MeasureLayout>, LayoutError>
     + 's;

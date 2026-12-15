@@ -471,10 +471,14 @@ pub(crate) fn apply_vibrato(notes: &mut [Sounding], tempo: &TempoMap) {
             Vibrato::Wide => (WIDE_DEPTH_CENTS, WIDE_RATE_MILLIHZ),
             _ => (SLIGHT_DEPTH_CENTS, SLIGHT_RATE_MILLIHZ),
         };
+        let length = note.end.saturating_sub(note.start);
+        let (from, until) = note.vibrato_span.unwrap_or((0, length));
         let wave = Wave {
             depth_cents,
-            period: vibrato_period(tempo.bpm_at(note.start), rate),
-            length: note.end.saturating_sub(note.start),
+            period: vibrato_period(tempo.bpm_at(note.start.saturating_add(from)), rate),
+            length,
+            from,
+            until,
         };
         note.shape = Some(
             note.shape

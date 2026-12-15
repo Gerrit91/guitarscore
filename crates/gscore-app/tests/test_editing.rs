@@ -1364,6 +1364,66 @@ fn notes_go_into_the_third_and_fourth_voice() {
     assert!(harness.render().is_ok());
 }
 
+/// On a note held through a tie over the barline, the bend editor bends the whole held
+/// note, opened from either of its written notes: OK writes the bend in pieces, which
+/// read back as the shape drawn.
+#[test]
+fn the_bend_editor_bends_a_note_held_over_the_barline() {
+    let mut harness = app_with(&testdata("basic/note_lengths.gp"));
+    // The first bar's whole note on the low E, tied into the second bar.
+    let low_e = StringNumber::new(6).unwrap();
+    let tied = |harness: &Harness<'static, GuitarScoreApp>| {
+        let mut at = harness
+            .state()
+            .document()
+            .unwrap()
+            .editor()
+            .cursor()
+            .position();
+        at.measure = MeasureIndex::new(1);
+        at.beat = BeatIndex::new(0);
+        at
+    };
+    let click = |harness: &mut Harness<'static, GuitarScoreApp>, label: &str| {
+        harness.get_by_label(label).scroll_to_me();
+        harness.run();
+        harness.get_by_label(label).click_accesskit();
+        harness.run();
+    };
+    // As it is entered: the cursor on the low E in the second bar, and Tie.
+    put_cursor(&mut harness, 1, 0, 6);
+    harness.run();
+    let at = tied(&harness);
+    click(&mut harness, "Tie");
+    click(&mut harness, "Bend");
+    harness.get_by_label("Bend editor");
+    click(&mut harness, "OK");
+    let song = harness.state().document().unwrap().song();
+    let held = song.held_note(at, low_e);
+    assert_eq!(held.len(), 2, "the whole note and its tie");
+    let points = song.held_bend(at, low_e).map(|shape| {
+        shape
+            .points
+            .iter()
+            .map(|p| (p.position, p.value))
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(points, Some(vec![(0, 0), (6, 4), (12, 4)]));
+    // Both written notes carry their part: the struck one rises, and so on.
+    let first = song
+        .beat(held[0].at)
+        .unwrap()
+        .notes()
+        .find(|note| note.string().ok() == Some(low_e))
+        .and_then(|note| note.bend_shape());
+    assert!(first.is_some(), "the struck note bends");
+    // One undo takes the whole bend back.
+    type_char(&mut harness, "z", Modifiers::COMMAND);
+    harness.run();
+    let song = harness.state().document().unwrap().song();
+    assert_eq!(song.held_bend(at, low_e), None);
+}
+
 #[test]
 fn the_bend_tile_opens_the_editor_on_a_full_step_bend() {
     let mut harness = app_with(&testdata("basic/note_lengths.gp"));

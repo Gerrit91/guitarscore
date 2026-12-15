@@ -192,11 +192,15 @@ pub(super) fn draw_part(
         if let Some(slot) = drawn.measure_tops.get_mut(index) {
             *slot = Some(tops);
         }
+        // Palm mutes and let ring run on across the barlines inside the system (a tab
+        // without notation writes tuplets in the first row below it).
+        let joins = MeasureLayout::under_joins(line, offset, show_tab && ctx.notation.is_none());
         measure.draw(
             content_x,
             tops,
             system.stretch,
             offset == 0,
+            joins,
             ctx,
             &mut content,
         );

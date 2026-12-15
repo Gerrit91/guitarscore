@@ -757,6 +757,20 @@ fn build(info: &'static CommandInfo, args: &mut Args) -> Result<Command, ParseEr
             let effect = note_effect_arg(args)?;
             Ok(Command::SetNoteEffect { at, string, effect })
         }
+        "set_held_bend" => {
+            let at = position(args)?;
+            let string = string_arg(args)?;
+            let value = text_arg(args, "value")?;
+            let shape = crate::effect_text::parse_held_bend(&value).map_err(|_| {
+                bad(
+                    args.command,
+                    "value",
+                    &value,
+                    "a bend shape (kind:position:value,...) or none",
+                )
+            })?;
+            Ok(Command::SetHeldBend { at, string, shape })
+        }
         "set_palm_mutes" => {
             let range = range_arg(args)?;
             let filter = note_filter_arg(args)?;

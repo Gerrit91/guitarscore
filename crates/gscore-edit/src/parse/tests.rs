@@ -873,6 +873,16 @@ fn every_command_writes_a_line_that_parses_back_to_it() {
             string,
             effect: NoteEffect::Grace(None),
         },
+        Command::SetHeldBend {
+            at: at(0, 1, 0, 1),
+            string,
+            shape: Some(BendShape::up(4).unwrap()),
+        },
+        Command::SetHeldBend {
+            at: at(0, 1, 0, 1),
+            string,
+            shape: None,
+        },
         Command::SetBeatEffect {
             at: at(0, 2, 0, 0),
             effect: BeatEffect::Whammy(Some(

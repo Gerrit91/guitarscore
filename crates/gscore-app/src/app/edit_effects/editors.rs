@@ -27,6 +27,15 @@ impl EffectsState {
         if snapshot.note_targets.is_empty() {
             return;
         }
+        // A note held through ties: the graph spans the whole held note.
+        if let Some((bend, divisions)) = &snapshot.held_bend {
+            let editor = match bend {
+                Some(bend) => ShapeEditor::new(ShapeTarget::Bend, bend.kind, bend.points.clone()),
+                None => ShapeEditor::new(ShapeTarget::Bend, BendKind::Up, default_bend()),
+            };
+            self.bend = Some(editor.over_held_note(divisions.clone()));
+            return;
+        }
         let bend = snapshot
             .note_state
             .as_ref()
@@ -545,29 +554,29 @@ impl EffectsState {
         let Some(editor) = &mut self.bend else {
             return;
         };
-        let effect = match editor.show(ctx, presets) {
+        // Each target's whole held note is bent: a note that is not tied takes the shape
+        // as drawn, one held through ties gets it spread over its pieces.
+        let shape = match editor.show(ctx, presets) {
             Outcome::Open => return,
             Outcome::Listen => {
                 match BendShape::new(editor.kind, editor.points.clone()) {
-                    Ok(shape) => {
-                        apply_note(trial, &snapshot.note_targets, NoteEffect::Bend(Some(shape)))
-                    }
+                    Ok(shape) => apply_held_bend(trial, &snapshot.note_targets, Some(&shape)),
                     Err(error) => editor.error = Some(error.to_string()),
                 }
                 return;
             }
             Outcome::Cancel => None,
-            Outcome::Remove => Some(NoteEffect::Bend(None)),
+            Outcome::Remove => Some(None),
             Outcome::Apply => match BendShape::new(editor.kind, editor.points.clone()) {
-                Ok(shape) => Some(NoteEffect::Bend(Some(shape))),
+                Ok(shape) => Some(Some(shape)),
                 Err(error) => {
                     editor.error = Some(error.to_string());
                     return;
                 }
             },
         };
-        if let Some(effect) = effect {
-            apply_note(commands, &snapshot.note_targets, effect);
+        if let Some(shape) = shape {
+            apply_held_bend(commands, &snapshot.note_targets, shape.as_ref());
         }
         self.bend = None;
     }
@@ -608,6 +617,21 @@ impl EffectsState {
             apply_beat(commands, &snapshot.beats, effect);
         }
         self.whammy = None;
+    }
+}
+
+/// Bends the held note of every target with `shape` (or clears it).
+fn apply_held_bend(
+    commands: &mut Vec<Command>,
+    targets: &[(gscore_model::BeatPosition, gscore_model::StringNumber)],
+    shape: Option<&BendShape>,
+) {
+    for (at, string) in targets {
+        commands.push(Command::SetHeldBend {
+            at: *at,
+            string: *string,
+            shape: shape.cloned(),
+        });
     }
 }
 

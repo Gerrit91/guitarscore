@@ -10,7 +10,6 @@
 use crate::curve::Curve;
 use crate::event::{Channel, MidiEvent, PITCH_BEND_CENTER, controller};
 use crate::tempo::PPQ;
-use gscore_model::BEND_MAX_POSITION;
 
 /// Pitch bend range set on a borrowed channel with RPN 0,0, in semitones. Guitar Pro's own
 /// MIDI export sets six semitones, so the same bend sounds the same in both.
@@ -57,6 +56,10 @@ pub(crate) struct Wave {
     pub(crate) depth_cents: u16,
     pub(crate) period: u64,
     pub(crate) length: u64,
+    /// When it shakes, in ticks after the note's start: `from` up to `until` (a vibrato
+    /// on a tied note shakes from where that note starts; the whole note otherwise).
+    pub(crate) from: u64,
+    pub(crate) until: u64,
 }
 
 /// How long a vibrato takes to reach its depth once a bend has arrived, in periods.
@@ -304,7 +307,7 @@ impl PitchShape {
         let tick_at = |position: u8| {
             let ticks = u128::from(length)
                 .saturating_mul(u128::from(position))
-                .checked_div(u128::from(BEND_MAX_POSITION))
+                .checked_div(u128::from(crate::curve::END_POSITION))
                 .unwrap_or(0);
             u64::try_from(ticks).unwrap_or(length)
         };
@@ -331,9 +334,14 @@ impl PitchShape {
         let Some(wave) = self.vibrato else {
             return 0.0;
         };
+        if offset < wave.from || offset >= wave.until {
+            return 0.0;
+        }
         let Some(since) = self.resting_since(offset) else {
             return 0.0;
         };
+        // A vibrato that starts later (on a tied note) swells in from there.
+        let since = since.max(wave.from);
         let period = wave.period.max(1) as f64;
         let elapsed = offset.saturating_sub(since) as f64;
         let swell = if since == 0 {

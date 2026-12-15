@@ -31,6 +31,9 @@ const FEEL_GAP: f32 = 1.0;
 const NOTE_CLEARANCE: f32 = 0.5;
 /// Distance between two rows of marks.
 const ROW_HEIGHT: f32 = 2.4;
+/// Room between the top of a tempo mark's quarter note and the baseline of the row above
+/// it (a section frame reaches a little below its baseline).
+const TEMPO_CLEARANCE: f32 = 0.8;
 /// With notation: the row of beat effects (pick strokes, tapping, fade-ins) nearest the
 /// notation staff, and how far above the band below it their bottom is. Without notation
 /// their lane is above the tab's own ornament lanes, so the row is higher.
@@ -302,6 +305,9 @@ pub(crate) struct Rows {
     /// Jumps and codas.
     directions: bool,
     tempo: bool,
+    /// How far the tempo row's marks reach above their baseline (the quarter note's
+    /// stem): the row above stands clear of it.
+    tempo_reach: f32,
     section: bool,
     /// Chord diagrams, above every other row.
     chords: bool,
@@ -314,14 +320,24 @@ impl Rows {
     /// The rows the measures of one system need; `notation` and `tab` are the staves shown.
     /// `system` is false for a track below a system's top one: it gets only its own rows
     /// (beat effects, beat text, fermatas).
-    pub(crate) fn of(marks: &[MeasureMarks], notation: bool, tab: bool, system: bool) -> Rows {
+    pub(crate) fn of(
+        marks: &[MeasureMarks],
+        notation: bool,
+        tab: bool,
+        system: bool,
+        ctx: &Context<'_>,
+    ) -> Rows {
         Rows {
             lift: 0.0,
+            tempo_reach: text::tempo_height(ctx),
             system,
             ornaments: notation && !tab && marks.iter().any(|m| m.lane_ornaments),
             beat_effects: marks.iter().any(|m| m.beat_effects),
             tab_only: !notation,
-            beat_text: marks.iter().any(|m| m.beat_text),
+            // A sound switch's name is written in the beat text's row.
+            beat_text: marks
+                .iter()
+                .any(|m| m.beat_text || !m.sound_switches.is_empty()),
             fermata: marks.iter().any(|m| m.fermata.is_some()),
             endings: system && marks.iter().any(|m| m.ending.is_some()),
             directions: system && marks.iter().any(|m| !m.directions.is_empty()),
@@ -365,7 +381,24 @@ impl Rows {
     pub(crate) fn height(self) -> f32 {
         let rows = self.text_rows();
         let chords = if self.chords { chord::ROW } else { 0.0 };
-        self.lift + rows as f32 * ROW_HEIGHT + self.band() + chords + self.directions_extra()
+        self.lift
+            + rows as f32 * ROW_HEIGHT
+            + self.band()
+            + chords
+            + self.directions_extra()
+            + self.tempo_extra()
+    }
+
+    /// The tempo row is taller than a text row where its quarter note's stem reaches
+    /// higher than the ink of the row above starts (a section frame's bottom edge, a
+    /// chord diagram).
+    fn tempo_extra(self) -> f32 {
+        let above = self.text_rows() > self.tempo_row().saturating_add(1) || self.chords;
+        if self.tempo && above {
+            (self.tempo_reach + TEMPO_CLEARANCE - ROW_HEIGHT).max(0.0)
+        } else {
+            0.0
+        }
     }
 
     /// The directions' row is taller than a text row (the coda sign).
@@ -416,11 +449,14 @@ impl Rows {
     /// The baseline of the `n`-th row (0 nearest the staff) above `top`.
     fn baseline(self, n: usize, top: f32) -> f32 {
         // Rows above the directions' row make room for its extra height.
-        let extra = if self.directions && n > self.directions_row() {
+        let mut extra = if self.directions && n > self.directions_row() {
             directions::EXTRA_HEIGHT
         } else {
             0.0
         };
+        if n > self.tempo_row() {
+            extra += self.tempo_extra();
+        }
         top - self.lift - self.band() - FIRST_ROW - n as f32 * ROW_HEIGHT - extra
     }
 

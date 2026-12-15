@@ -42,7 +42,7 @@ pub(crate) fn draw_barline_links(
         return;
     };
     let (origin_xs, origin_right) = origin.column_positions(origin_x, origin_stretch);
-    let (target_xs, _) = target.column_positions(target_x, target_stretch);
+    let (target_xs, target_right) = target.column_positions(target_x, target_stretch);
     let Some(&target_first_x) = target_xs.first() else {
         return;
     };
@@ -56,7 +56,8 @@ pub(crate) fn draw_barline_links(
             else {
                 continue;
             };
-            for head in dest.heads.iter().filter(|head| head.tied) {
+            // A tied note written at a bent pitch is reached by the bend's line instead.
+            for head in dest.heads.iter().filter(|head| head.tied && !head.bent_tie) {
                 let Some((origin_index, origin_chord, origin_head)) =
                     last_head(origin, voice, head.position)
                 else {
@@ -144,6 +145,83 @@ pub(crate) fn draw_barline_links(
                 let into = (to_x - 1.2).max(target_x - TIE_IN_ROOM);
                 ornaments::draw_tie_fragment(into, to_x, target_y, thickness, ops);
             }
+        }
+    }
+
+    // On the notation staff, a bend held into the next measure's first note (written bent,
+    // in parentheses): its line runs over the barline to that note.
+    if same_system
+        && let (Some(origin_top), Some(target_top)) = (origin_tops.notation, target_tops.notation)
+    {
+        for (index, chord, head, tied_chord, tied) in
+            super::held_bends::notation_bends_over_barline(origin, target)
+        {
+            let Some(&ox) = origin_xs.get(index) else {
+                continue;
+            };
+            notation::draw_bend_over_barline(
+                notation::BarlineEnd {
+                    x: ox,
+                    top: origin_top,
+                    chord,
+                    head,
+                },
+                notation::BarlineEnd {
+                    x: target_first_x,
+                    top: target_top,
+                    chord: tied_chord,
+                    head: tied,
+                },
+                ctx,
+                ops,
+            );
+        }
+    }
+
+    // A bend arrow over a held note that goes on into the next measure: one arrow from the
+    // bent note to where the held note's bend ends.
+    if same_system && origin_tops.show_tab && target_tops.show_tab {
+        for line in 0..ctx.staff.lines() {
+            let Some((before, after)) = super::held_bends::bend_over_barline(origin, target, line)
+            else {
+                continue;
+            };
+            let (Some(&x), Some(fret)) = (
+                origin_xs.get(before.start),
+                origin.fret_at(before.start, line),
+            ) else {
+                continue;
+            };
+            use super::held_bends::{at_share, span_end};
+            // The bend tops out in the note that bends furthest; the hold line runs on to
+            // the end of the held note in the next measure.
+            let peak_x = if after.reach > before.reach {
+                at_share(&target_xs, target_right, after.peak, after.peak_share)
+            } else {
+                at_share(&origin_xs, origin_right, before.peak, before.peak_share)
+            };
+            let hold_end = span_end(&target_xs, target_right, after.last);
+            let reach = before.reach.max(after.reach);
+            // A release goes on from where it starts (in either measure) to its end.
+            let release = after.release.map(|next| {
+                let mut span = next.span(&target_xs, target_right, peak_x);
+                span.to_x = target.before_next_number(&target_xs, next.last, line, span.to_x);
+                if let Some(first) = before.release {
+                    span.from_x = first.span(&origin_xs, origin_right, peak_x).from_x;
+                }
+                span
+            });
+            fret.draw_held_bend(
+                x,
+                peak_x,
+                hold_end,
+                reach,
+                None,
+                release,
+                origin_tops.tab,
+                ctx,
+                ops,
+            );
         }
     }
 
@@ -578,12 +656,14 @@ impl MeasureLayout {
 
     /// Draws the measure's content (not the staff lines or barline) starting at `x`, on
     /// the notation staff and the tab staff below it, each if shown.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn draw(
         &self,
         x: f32,
         tops: Tops,
         stretch: f32,
         first_in_system: bool,
+        joins: super::UnderJoins,
         ctx: &Context<'_>,
         ops: &mut Vec<DrawOp>,
     ) {
@@ -673,6 +753,7 @@ impl MeasureLayout {
                     }
                 }
             }
+            self.draw_bend_arrows(&xs, right, top, joins, ctx, ops);
             // Without a notation or slash staff, the tab shows the first voice's rhythm.
             if self.rhythm_depth > 0.0 && tops.notation.is_none() && tops.slash.is_none() {
                 let (placed, reach) = self.rhythm_plan(&xs, top, ctx);
@@ -724,7 +805,7 @@ impl MeasureLayout {
                         })
                     })
                     .collect();
-                notation::draw_measure(&placed, slash_top, right, true, ctx, ops);
+                notation::draw_measure(&placed, slash_top, right, true, 0, ctx, ops);
             }
         }
         // The highest point of each column's notation, so marks above the staff clear it.
@@ -759,8 +840,15 @@ impl MeasureLayout {
                         ))
                     })
                     .unzip();
-                let highest =
-                    notation::draw_measure(&placed, notation_top, right, !tops.show_tab, ctx, ops);
+                let highest = notation::draw_measure(
+                    &placed,
+                    notation_top,
+                    right,
+                    !tops.show_tab,
+                    joins.notation_bend_to_next,
+                    ctx,
+                    ops,
+                );
                 for (index, y) in indices.into_iter().zip(highest) {
                     if let Some(slot) = ceilings.get_mut(index) {
                         *slot = slot.min(y);
@@ -797,7 +885,7 @@ impl MeasureLayout {
                 self.draw_column_ornaments(&xs, x, right, &lanes, ctx, ops);
                 // The rows below line up with the notation staff's bottom line.
                 let under = notation_top + notation::staff().height() - ctx.staff.height();
-                self.draw_under_staff(&xs, right, under, false, ctx, ops);
+                self.draw_under_staff(&xs, x, right, under, false, joins, ctx, ops);
             }
             // A multi-bar rest is drawn on the notation and slash staves too.
             if let super::RestRun::Leads { .. } = self.rest_run() {
@@ -831,9 +919,11 @@ impl MeasureLayout {
         // (under its rhythm).
         self.draw_under_staff(
             &xs,
+            x,
             right,
             top + self.rhythm_depth(),
             tops.notation.is_none(),
+            joins,
             ctx,
             ops,
         );
@@ -925,9 +1015,6 @@ impl MeasureLayout {
                 let Item::Fret(origin) = item else {
                     continue;
                 };
-                if origin.tie_destination {
-                    continue;
-                }
                 let Some((target_index, target)) = next_on_line(&self.columns, index, origin.line)
                 else {
                     continue;
@@ -935,6 +1022,14 @@ impl MeasureLayout {
                 let Some(&target_x) = xs.get(target_index) else {
                     continue;
                 };
+                if origin.tie_destination {
+                    // A written tied note tied on to the next written one.
+                    if !origin.text.is_empty() && target.tie_destination && !target.text.is_empty()
+                    {
+                        ornaments::draw_tie(at, target_x, top, origin, target, ctx, ops);
+                    }
+                    continue;
+                }
                 if target.tie_destination {
                     // With a notation staff, the tie is written there and the hidden number
                     // gets no curve, as in Guitar Pro.

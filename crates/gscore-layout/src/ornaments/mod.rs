@@ -24,7 +24,8 @@ pub(crate) use lines::{
     draw_tie_fragment, draw_under_staff_run, draw_whammy, under_staff_baseline,
 };
 pub(crate) use notes::{
-    BEND_REACH, BENT_VIBRATO_REACH, LANE_REACH, VIBRATO_OVER_BEND, WIGGLE_INSET, draw_vibrato_span,
+    BEND_END_GAP, BEND_REACH, BENT_VIBRATO_REACH, LANE_REACH, VIBRATO_OVER_BEND, WIGGLE_INSET,
+    draw_vibrato_span,
 };
 pub(crate) use symbols::{
     CIRCLE_RADIUS, draw_arrowhead, draw_circled_symbol, draw_slanted_wiggle, draw_vertical_wiggle,
@@ -48,6 +49,14 @@ pub(crate) struct NoteMarks {
     /// How far the bend is already bent when the note starts, in quarter tones: above 0
     /// for a pre-bend (picked bent) or a held bend.
     pub(crate) bend_from: i16,
+    /// Where the bend ends, in quarter tones (the last point's value).
+    pub(crate) bend_to: i16,
+    /// A tied note whose bend goes on from where the note before it ended (a bend over
+    /// a held note, stored in pieces): its arrow is the held note's arrow.
+    pub(crate) bend_continues: bool,
+    /// Where the note's bend first reaches its highest value, as a share of its length
+    /// (1 without a bend): where a held note's arrow tops out and its hold line starts.
+    pub(crate) bend_top_at: f32,
     /// All slides, in file order.
     pub(crate) slides: Vec<SlideKind>,
     /// The harmonic and its node.
@@ -82,6 +91,9 @@ impl NoteMarks {
             hammer: false,
             bend: None,
             bend_from: 0,
+            bend_to: 0,
+            bend_continues: false,
+            bend_top_at: 1.0,
             slides: Vec::new(),
             harmonic: None,
             accent: None,

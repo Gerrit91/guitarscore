@@ -23,6 +23,7 @@ mod notes;
 mod page;
 mod song;
 mod sound_automation;
+mod tied_bends;
 mod tracks;
 mod views;
 
@@ -30,6 +31,7 @@ pub use crate::validate::MAX_STRINGS;
 pub use design::{DESIGN_SCALE_RANGE, DESIGN_SPACING_RANGE, ScaleScope};
 pub use headers::MAX_SECTION_TITLE_CHARS;
 pub(crate) use page::system_break;
+pub use tied_bends::HeldPiece;
 pub use tracks::{MAX_SHORT_NAME_CHARS, MAX_TRACK_NAME_CHARS, MAX_TRACKS};
 
 use gscore_gp::{
@@ -1515,6 +1517,8 @@ mod sound_tests;
 mod staff_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tied_bend_tests;
 mod transpose;
 
 pub use transpose::MAX_TRANSPOSE;

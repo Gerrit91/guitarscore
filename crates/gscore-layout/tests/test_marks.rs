@@ -13,8 +13,8 @@ use gscore_layout::{
 };
 use gscore_model::{
     BeatIndex, BeatPosition, Direction, Dynamic, Feel, Fermata, Fret, MeasureIndex, NoteEffect,
-    NoteValue, Song, StringNumber, TrackColor, TrackIndex, TrackStaves, Vibrato, VoiceIndex,
-    testing,
+    NoteValue, Song, SoundEntry, SoundSwitch, StringNumber, TrackColor, TrackIndex, TrackStaves,
+    Vibrato, VoiceIndex, testing,
 };
 
 fn at(measure: usize, beat: usize) -> BeatPosition {
@@ -226,6 +226,80 @@ fn section_names_and_tempo_changes_are_written_above_their_measure() {
     assert!(section.3 < tempo.3 && tempo.3 < top);
     // The rows make room: the staff moves down by them.
     assert!(top > plain.places.systems[0].top);
+}
+
+/// A bar that starts a section, changes the tempo and switches the sound: the sound's
+/// name, the tempo mark and the section frame each keep a row of their own, and the
+/// tempo mark's quarter note stays under the frame.
+#[test]
+fn a_sound_switch_tempo_and_section_on_one_bar_do_not_collide() {
+    let mut song = testing::song(&[testing::GUITAR_6], 2).unwrap();
+    note(&mut song, 1, 0);
+    let _ = song
+        .set_section(MeasureIndex::new(1), "Pre-Chorus", TrackColor::DEFAULT)
+        .unwrap();
+    let _ = song.set_measure_tempo(MeasureIndex::new(1), 104).unwrap();
+    let _ = song
+        .add_track_sound(
+            TrackIndex::new(0),
+            SoundEntry {
+                name: "Distortion".to_owned(),
+                path: String::new(),
+                role: None,
+                program: Some(30),
+            },
+        )
+        .unwrap();
+    let _ = song
+        .set_sound_switch(
+            TrackIndex::new(0),
+            MeasureIndex::new(1),
+            SoundSwitch::new(0.0, 1, None),
+        )
+        .unwrap();
+    let marked = layout(&song);
+    let texts = texts(&marked);
+    let find = |name: &str| texts.iter().find(|t| t.0 == name).expect(name).3;
+    let (sound, tempo, section) = (find("Distortion"), find("= 104"), find("Pre-Chorus"));
+    // Rows from the staff up: the sound, the tempo, the section; at least a text's
+    // height apart.
+    assert!(sound - tempo >= 1.3, "sound {sound}, tempo {tempo}");
+    assert!(tempo - section >= 1.5, "tempo {tempo}, section {section}");
+    // The quarter note's top stays under the section frame's bottom edge.
+    let fonts = Fonts::bundled().unwrap();
+    let note_top = marked
+        .ops
+        .iter()
+        .filter_map(|op| match op {
+            DrawOp::Glyph {
+                glyph: Glyph::MetronomeQuarter,
+                at,
+                scale,
+                ..
+            } if (at.y - tempo).abs() < 0.01 => {
+                Some(at.y - fonts.music.bbox(Glyph::MetronomeQuarter).y_max * scale)
+            }
+            _ => None,
+        })
+        .fold(f32::MAX, f32::min);
+    let frame_bottom = marked
+        .ops
+        .iter()
+        .filter_map(|op| match op {
+            DrawOp::Line {
+                from,
+                to,
+                color: ColorToken::Title,
+                ..
+            } if from.y == to.y && from.y > section => Some(from.y),
+            _ => None,
+        })
+        .fold(f32::MIN, f32::max);
+    assert!(note_top < f32::MAX && frame_bottom > f32::MIN);
+    assert!(
+        note_top > frame_bottom,
+        "note top {note_top}, frame bottom {frame_bottom}"
+    );
 }
 
 /// The frame of a section name with the bold face's own widths: narrow letters make a
@@ -664,4 +738,88 @@ fn dynamics_under_low_notes_clear_every_note_they_span_and_the_tab() {
             "{dynamic:?} reaches the tab at {tab_top}"
         );
     }
+}
+
+fn effect(song: &mut Song, measure: usize, beat: usize, effect: NoteEffect) {
+    let _ = song
+        .set_note_effect(at(measure, beat), StringNumber::new(1).unwrap(), effect)
+        .unwrap();
+}
+
+fn labels(layout: &Layout, label: &str) -> usize {
+    texts(layout).iter().filter(|t| t.0 == label).count()
+}
+
+/// A song of `measures` bars with a note on each of their four beats.
+fn quarters(measures: usize) -> Song {
+    let mut song = testing::song(&[testing::GUITAR_6], measures).unwrap();
+    for measure in 0..measures {
+        for beat in 0..4 {
+            note(&mut song, measure, beat);
+        }
+    }
+    song
+}
+
+/// Palm mute and let ring on the beats either side of a barline are one line: labelled
+/// once, not closed at the barline. A beat without the mark ends the line.
+#[test]
+fn palm_mute_and_let_ring_run_on_across_barlines() {
+    let mut song = quarters(4);
+    effect(&mut song, 0, 3, NoteEffect::PalmMute(true));
+    effect(&mut song, 1, 0, NoteEffect::PalmMute(true));
+    effect(&mut song, 1, 1, NoteEffect::PalmMute(true));
+    effect(&mut song, 2, 3, NoteEffect::LetRing(true));
+    effect(&mut song, 3, 0, NoteEffect::LetRing(true));
+    let laid = layout(&song);
+    assert_eq!(labels(&laid, "P.M."), 1);
+    assert_eq!(labels(&laid, "let ring"), 1);
+    // The palm-mute line crosses the barline between the first two bars.
+    let barline = laid.places.measures[1].left;
+    let dashes: Vec<(f32, f32)> = laid
+        .ops
+        .iter()
+        .filter_map(|op| match op {
+            DrawOp::Line {
+                from,
+                to,
+                color: ColorToken::Annotation,
+                ..
+            } if from.y == to.y && to.x > from.x => Some((from.x, to.x)),
+            _ => None,
+        })
+        .collect();
+    let near = |x: f32| {
+        dashes
+            .iter()
+            .any(|&(from, to)| from <= x + 1.0 && to >= x - 1.0)
+    };
+    assert!(
+        near(barline),
+        "no dash at the barline {barline}: {dashes:?}"
+    );
+    // Two runs end: the palm mute in the second bar, the let ring in the fourth;
+    // a run going on into the next bar has no closing tick.
+    let ticks = laid
+        .ops
+        .iter()
+        .filter(|op| {
+            matches!(op, DrawOp::Line { from, to, color: ColorToken::Annotation, .. }
+                if from.x == to.x && (to.y - from.y - 0.6).abs() < 0.01)
+        })
+        .count();
+    assert_eq!(ticks, 2);
+}
+
+/// A let ring that changes row at the barline (the next bar also palm-mutes, so its let
+/// ring goes one row lower) starts again there with its label instead of jumping rows.
+#[test]
+fn a_let_ring_that_changes_row_starts_again() {
+    let mut song = quarters(2);
+    effect(&mut song, 0, 3, NoteEffect::LetRing(true));
+    effect(&mut song, 1, 0, NoteEffect::LetRing(true));
+    effect(&mut song, 1, 1, NoteEffect::PalmMute(true));
+    let laid = layout(&song);
+    assert_eq!(labels(&laid, "let ring"), 2);
+    assert_eq!(labels(&laid, "P.M."), 1);
 }

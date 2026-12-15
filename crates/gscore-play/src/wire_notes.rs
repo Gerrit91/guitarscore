@@ -425,6 +425,8 @@ fn encode_shape(out: &mut Vec<u8>, shape: &PitchShape) {
             put_u16(out, wave.depth_cents);
             put_u64(out, wave.period);
             put_u64(out, wave.length);
+            put_u64(out, wave.from);
+            put_u64(out, wave.until);
         }
     }
     for curve in [shape.bend, shape.whammy] {
@@ -454,6 +456,8 @@ fn decode_shape(reader: &mut Reader<'_>) -> Result<PitchShape, String> {
             depth_cents: reader.u16()?,
             period: reader.u64()?,
             length: reader.u64()?,
+            from: reader.u64()?,
+            until: reader.u64()?,
         }),
         _ => return Err("the playback sequence is damaged (a vibrato)".to_owned()),
     };
@@ -461,7 +465,7 @@ fn decode_shape(reader: &mut Reader<'_>) -> Result<PitchShape, String> {
     for slot in &mut curves {
         let count = usize::from(reader.u8()?);
         let bytes = reader.take(count.saturating_mul(2))?;
-        *slot = Curve::new(
+        *slot = Curve::from_fine(
             bytes
                 .as_chunks::<2>()
                 .0

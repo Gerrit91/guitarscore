@@ -12,10 +12,13 @@ mod effects;
 mod gaps;
 mod grace_marks;
 mod graces;
+mod held_bends;
+pub(crate) use held_bends::{HeldIn, HeldStarts, ReleaseSpan, held_into_next, string_bit};
 mod rest_run;
 
 pub(crate) use align::align;
 pub(crate) use draw::{TIE_IN_ROOM, draw_barline_links};
+pub(crate) use effects::UnderJoins;
 
 use gscore_model::{
     BeatIndex, BeatView, Duration, Dynamic, MeasureIndex, MeasureView, TimeSignature, VoiceIndex,
@@ -311,6 +314,7 @@ impl MeasureLayout {
         previous_key: Option<i8>,
         clef: notation::Clef,
         previous_clef: Option<notation::Clef>,
+        held_in: HeldIn,
         scale: f32,
         ctx: &Context<'_>,
     ) -> Result<Self, LayoutError> {
@@ -356,6 +360,8 @@ impl MeasureLayout {
         let mut onsets: Vec<Duration> = Vec::with_capacity(starts.onsets.len());
         // The staff lines an earlier column of the measure draws a fret on (bit per line).
         let mut earlier_lines = 0_u32;
+        // What each tied note holds of a bend before it (over the barline too).
+        let mut held_bends = held_bends::HeldBends::new(held_in);
         for (column_index, (onset, beats)) in starts.onsets.iter().enumerate() {
             let next = starts
                 .onsets
@@ -364,7 +370,8 @@ impl MeasureLayout {
                 .map_or(starts.end, |(next, _)| *next);
             let length = next.checked_sub(*onset).map_or(0.0, as_f64);
             let plain: Vec<BeatView<'_>> = beats.iter().map(|&(_, beat)| beat).collect();
-            let mut data = column_items(&plain, earlier_lines, ctx, column_index == 0)?;
+            let held = held_bends.column(beats);
+            let mut data = column_items(beats, &held, earlier_lines, ctx, column_index == 0)?;
             // The strings an earlier column of this measure already draws: a tie there has
             // a curve to it (the tab's link reaches across rests), so its fret stays hidden.
             for item in &data.items {
@@ -384,7 +391,7 @@ impl MeasureLayout {
             data.octave = plain.iter().find_map(BeatView::octave);
             data.chord = plain.iter().find_map(BeatView::chord_diagram);
             if let Some(notation) = &ctx.notation {
-                data.notation = notation::column_items(beats, notation, key)?;
+                data.notation = notation::column_items(beats, &held, notation, key)?;
             }
             // The slash staff's rhythm, or the tab's own when nothing else shows it.
             if ctx.slash || ctx.tab_rhythm() {

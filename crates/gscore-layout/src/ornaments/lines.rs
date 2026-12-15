@@ -230,6 +230,30 @@ pub(crate) fn draw_slide_fragment(
     });
 }
 
+/// A level dashed line from `from_x` to `end_x` at `y`, in `color`.
+pub(crate) fn draw_dashes(
+    from_x: f32,
+    end_x: f32,
+    y: f32,
+    color: ColorToken,
+    ops: &mut Vec<DrawOp>,
+) {
+    let mut x = from_x;
+    for _ in 0..MAX_DASHES {
+        if x >= end_x {
+            break;
+        }
+        let next = (x + DASH.0).min(end_x);
+        ops.push(DrawOp::Line {
+            from: Point::new(x, y),
+            to: Point::new(next, y),
+            thickness: ANNOTATION_THICKNESS,
+            color,
+        });
+        x = next + DASH.1;
+    }
+}
+
 /// Draws the slur of a tie from its origin to the hidden continuation.
 pub(crate) fn draw_tie(
     origin_x: f32,
@@ -246,12 +270,14 @@ pub(crate) fn draw_tie(
         return;
     }
     let y = top + ctx.staff.line_y(origin.line);
+    // A short tie between close numbers stays shallow, not a deep notch.
+    let curve = SLUR_CURVE.min((to_x - from_x) * 0.35);
     draw_slur(
         from_x,
         y,
         to_x,
         top + ctx.staff.line_y(target.line),
-        SLUR_CURVE,
+        curve,
         ops,
     );
 }
@@ -413,52 +439,52 @@ pub(crate) fn whammy_label(quarter_tones: i8) -> String {
     }
 }
 
-/// Draws a `P.M.` or `let ring` row below the staff from `start_x` to `end_x`. `lane` is
-/// the row index below the staff (0 for the first present row).
 /// The baseline of under-staff row `lane` (0 = right under the staff) of a staff whose
 /// top line is at `top`.
 pub(crate) fn under_staff_baseline(lane: usize, top: f32, ctx: &Context<'_>) -> f32 {
     top + ctx.staff.height() + ANNOTATION_LANE + lane as f32 * ANNOTATION_ROW_GAP
 }
 
+/// Draws a `P.M.` or `let ring` row below the staff from `start_x` to `end_x`. `lane` is
+/// the row index below the staff (0 for the first present row). Without `label` the run
+/// goes on from the measure before; unless `closed` it goes on into the next one.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn draw_under_staff_run(
     start_x: f32,
     end_x: f32,
-    label: &str,
+    label: Option<&str>,
+    closed: bool,
     lane: usize,
     top: f32,
     ctx: &Context<'_>,
     ops: &mut Vec<DrawOp>,
 ) {
     let baseline = under_staff_baseline(lane, top, ctx);
-    ops.push(DrawOp::Text {
-        text: label.to_owned(),
-        at: Point::new(start_x, baseline),
-        size: 1.0,
-        font: TextFont::Bold,
-        anchor: TextAnchor::Start,
-        color: ColorToken::Annotation,
-    });
-    let line_start = start_x + ctx.fonts.text.width(label, 1.0) + LABEL_GAP;
+    // A run that goes on from the measure before has no label: its line simply continues.
+    let line_start = match label {
+        Some(label) => {
+            ops.push(DrawOp::Text {
+                text: label.to_owned(),
+                at: Point::new(start_x, baseline),
+                size: 1.0,
+                font: TextFont::Bold,
+                anchor: TextAnchor::Start,
+                color: ColorToken::Annotation,
+            });
+            start_x + ctx.fonts.text.width(label, 1.0) + LABEL_GAP
+        }
+        None => start_x,
+    };
     if end_x <= line_start {
         return;
     }
     let y = baseline - 0.35;
-    let mut x = line_start;
-    for _ in 0..MAX_DASHES {
-        if x >= end_x {
-            break;
-        }
-        let next = (x + DASH.0).min(end_x);
-        ops.push(DrawOp::Line {
-            from: Point::new(x, y),
-            to: Point::new(next, y),
-            thickness: ANNOTATION_THICKNESS,
-            color: ColorToken::Annotation,
-        });
-        x = next + DASH.1;
+    draw_dashes(line_start, end_x, y, ColorToken::Annotation, ops);
+    // A small closing tick, as in Guitar Pro's own tablature (not where the run goes on
+    // into the next measure).
+    if !closed {
+        return;
     }
-    // A small closing tick, as in Guitar Pro's own tablature.
     ops.push(DrawOp::Line {
         from: Point::new(end_x, y - 0.3),
         to: Point::new(end_x, y + 0.3),

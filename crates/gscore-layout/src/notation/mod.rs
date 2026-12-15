@@ -36,6 +36,7 @@ pub(crate) use draw::{
 };
 pub(crate) use marks::{
     BEND_LINE_REACH, BarlineEnd, HAMMER_LETTER_REACH, HAMMER_REACH, draw_arrow, draw_barline_link,
+    draw_bend_over_barline,
 };
 pub(crate) use pitch::{Alter, Clef};
 pub(crate) use rhythm::{draw_tab_rhythm, rhythm_depth};
@@ -223,6 +224,9 @@ pub(crate) struct Head {
     /// A tied note that starts bent (a bend held into it): written at the bent pitch, in
     /// parentheses, as Guitar Pro writes it.
     pub(crate) bent_tie: bool,
+    /// A struck note that starts bent (a pre-bend): written like a bent tied note, at the
+    /// bent pitch in parentheses, its line down to where it is let.
+    pub(crate) prebent: bool,
     /// The MIDI pitch it sounds at (0 when unknown): whether a slur's step goes up (a
     /// hammer-on) or down (a pull-off).
     pub(crate) pitch: u8,
@@ -235,6 +239,17 @@ pub(crate) struct HeadBend {
     pub(crate) peak: i32,
     /// The staff position of the note's own (unbent) pitch.
     pub(crate) own: i32,
+    /// The staff position of the pitch the bend ends at.
+    pub(crate) end: i32,
+    /// The pitches (MIDI) of its highest point and its end.
+    pub(crate) peak_pitch: u8,
+    pub(crate) end_pitch: u8,
+    /// The accidental a small note at its highest point, or at its end, needs: one on the
+    /// place of the pitch the bend starts at but altered otherwise (D bent to D sharp).
+    pub(crate) peak_accidental: Option<Glyph>,
+    pub(crate) end_accidental: Option<Glyph>,
+    /// The alteration of the pitch it ends at.
+    pub(crate) end_alter: Alter,
     /// The note starts at its own pitch (a bend up), else bent (a release or a held bend).
     pub(crate) from_own: bool,
     /// The note ends at its own pitch (a release, or a bend released within the note).
@@ -242,6 +257,12 @@ pub(crate) struct HeadBend {
 }
 
 impl Head {
+    /// Whether it is written where it sounds when it starts, bent, in parentheses: a bent
+    /// tied note or a pre-bent struck note.
+    pub(crate) fn written_bent(&self) -> bool {
+        self.bent_tie || self.prebent
+    }
+
     /// A head on the middle line with nothing else set, to fill in.
     fn plain() -> Self {
         Head {
@@ -263,6 +284,7 @@ impl Head {
             pick_slide: false,
             bend: None,
             bent_tie: false,
+            prebent: false,
             pitch: 0,
         }
     }
@@ -461,9 +483,11 @@ impl Chord {
 }
 
 /// The notation items of a column: one per voice that has a beat starting here, in voice
-/// order. `beats` are `(voice, beat)` pairs.
+/// order. `beats` are `(voice, beat)` pairs; `held` is how far each tied note is bent at
+/// its start (by voice and string).
 pub(crate) fn column_items(
     beats: &[(usize, BeatView<'_>)],
+    held: &crate::measure::HeldStarts,
     notation: &Notation<'_>,
     key: i8,
 ) -> Result<Vec<Option<NotationItem>>, LayoutError> {
@@ -474,7 +498,7 @@ pub(crate) fn column_items(
         .unwrap_or(0);
     let mut items: Vec<Option<NotationItem>> = vec![None; voices];
     for &(voice, beat) in beats {
-        let item = beat_item(voice, beat, notation, key)?;
+        let item = beat_item(voice, beat, held, notation, key)?;
         if let Some(slot) = items.get_mut(voice) {
             *slot = item;
         }
@@ -538,6 +562,7 @@ pub(crate) fn slash_column_items(
 fn beat_item(
     voice: usize,
     beat: BeatView<'_>,
+    held: &crate::measure::HeldStarts,
     notation: &Notation<'_>,
     key: i8,
 ) -> Result<Option<NotationItem>, LayoutError> {
@@ -649,19 +674,57 @@ fn beat_item(
                 };
                 let mut head = link(head);
                 head.pitch = pitch.get();
+                // A tied note holds the note it is tied to, whatever fret the file gives it.
+                let held = string
+                    .and_then(|string| held.get(&(voice, string)))
+                    .copied()
+                    .unwrap_or_default();
+                let pitch = match (tie, held.fret, note.fret()) {
+                    (true, Some(origin), Ok(own)) if origin != own.get() => {
+                        let moved = i32::from(pitch.get())
+                            .saturating_add(i32::from(origin))
+                            .saturating_sub(i32::from(own.get()));
+                        match u8::try_from(moved)
+                            .ok()
+                            .and_then(|p| gscore_model::Pitch::new(p).ok())
+                        {
+                            Some(moved) => {
+                                if pitched {
+                                    let (spelled, position) =
+                                        notation.clef.place(moved.get(), key, notation.octave_up);
+                                    head.position = position;
+                                    head.step = spelled.step;
+                                    head.alter = spelled.alter;
+                                    head.pitch = moved.get();
+                                }
+                                moved
+                            }
+                            None => pitch,
+                        }
+                    }
+                    _ => pitch,
+                };
                 if pitched && let Some((bend, start)) = head_bend(&note, pitch.get(), notation, key)
                 {
                     head.bend = Some(bend);
-                    // A bend held into a tied note: the note is written where it sounds.
-                    if tie && !bend.from_own {
-                        let (spelled, position) =
-                            notation.clef.place(start, key, notation.octave_up);
-                        head.position = position;
-                        head.step = spelled.step;
-                        head.alter = spelled.alter;
-                        head.bent_tie = true;
-                        head.pitch = start;
+                    // A bend held into a tied note, or a pre-bend: the note is written where
+                    // it sounds.
+                    if !bend.from_own {
+                        bend_tie(&mut head, start, notation, key);
+                        if !tie {
+                            head.bent_tie = false;
+                            head.prebent = true;
+                        }
                     }
+                } else if pitched
+                    && tie
+                    && note.bend_shape().is_none()
+                    && held.value != 0
+                    && let Some(start) = bent_pitch(pitch.get(), held.value)
+                {
+                    // A tied note that holds the pitch a bend before it reached: written
+                    // where it sounds, in parentheses, as one with a bend of its own.
+                    bend_tie(&mut head, start, notation, key);
                 }
                 // Two sounds on one place share a head only when they look the same.
                 if heads
@@ -711,10 +774,21 @@ pub(crate) fn assign_accidentals<'i>(items: impl Iterator<Item = &'i mut Notatio
             let letter = usize::try_from(head.step.rem_euclid(7)).unwrap_or(0);
             let key_alter = alters.get(letter).copied().unwrap_or(Alter::Natural);
             let current = alter_now.get(&head.step).copied().unwrap_or(key_alter);
-            if !head.tied && head.alter != current {
+            // A tied note written bent stands on its own pitch: it shows its accidental.
+            if (!head.tied || head.written_bent()) && head.alter != current {
                 head.accidental = Some(head.alter.glyph());
             }
             alter_now.insert(head.step, head.alter);
+            // A bend's small note with an accidental changes its step on from there (A
+            // sharp let down to A natural: the next A sharp needs its sharp again).
+            if let Some(bend) = head.bend
+                && bend.end_accidental.is_some()
+            {
+                let step = head
+                    .step
+                    .saturating_add(bend.end.saturating_sub(head.position));
+                alter_now.insert(step, bend.end_alter);
+            }
         }
     }
 }
@@ -743,6 +817,23 @@ pub(crate) fn beamed_columns<'i>(
     beamed
 }
 
+/// Writes a tied note that starts bent at the pitch it sounds (`start`), in parentheses.
+fn bend_tie(head: &mut Head, start: u8, notation: &Notation<'_>, key: i8) {
+    let (spelled, position) = notation.clef.place(start, key, notation.octave_up);
+    head.position = position;
+    head.step = spelled.step;
+    head.alter = spelled.alter;
+    head.bent_tie = true;
+    head.pitch = start;
+}
+
+/// The pitch `midi` bent by `value` quarter tones, a quarter tone rounded away from the
+/// note to a half step.
+fn bent_pitch(midi: u8, value: i8) -> Option<u8> {
+    let semitones = i32::from(value).saturating_add(i32::from(value.signum())) / 2;
+    u8::try_from(i32::from(midi).saturating_add(semitones)).ok()
+}
+
 /// A note's bend on the notation staff: up (or down) to the bend's furthest point, a
 /// quarter tone rounded up to the next half step; with the pitch it starts at. `None`
 /// without a bend that moves the pitch.
@@ -763,17 +854,30 @@ fn head_bend(
     if peak == 0 {
         return None;
     }
-    let bent = |value: i8| {
-        // Quarter tones to half steps, a quarter tone rounded away from the note.
-        let semitones = i32::from(value).saturating_add(i32::from(value.signum())) / 2;
-        u8::try_from(i32::from(midi).saturating_add(semitones)).ok()
-    };
+    let bent = |value: i8| bent_pitch(midi, value);
     let place = |pitch: u8| notation.clef.place(pitch, key, notation.octave_up).1;
     let start = bent(first)?;
+    let (peak_pitch, end_pitch) = (bent(peak)?, bent(last)?);
+    let (from_spelled, from_place) = notation.clef.place(start, key, notation.octave_up);
+    let accidental = |pitch: u8| {
+        let (spelled, position) = notation.clef.place(pitch, key, notation.octave_up);
+        (position == from_place && spelled.alter != from_spelled.alter)
+            .then(|| spelled.alter.glyph())
+    };
     Some((
         HeadBend {
-            peak: place(bent(peak)?),
+            peak: place(peak_pitch),
             own: place(midi),
+            end: place(end_pitch),
+            peak_pitch,
+            end_pitch,
+            peak_accidental: accidental(peak_pitch),
+            end_accidental: accidental(end_pitch),
+            end_alter: notation
+                .clef
+                .place(end_pitch, key, notation.octave_up)
+                .0
+                .alter,
             from_own: first == 0,
             ends_own: last == 0,
         },
@@ -814,7 +918,7 @@ pub(crate) fn extent(item: &NotationItem, beamed: bool, ctx: &Context<'_>) -> (f
             } else {
                 0.0
             };
-            let paren = if chord.heads.iter().any(|h| h.ghost || h.bent_tie) {
+            let paren = if chord.heads.iter().any(|h| h.ghost || h.written_bent()) {
                 draw::paren_room(font)
             } else {
                 0.0
@@ -858,12 +962,9 @@ pub(crate) fn extent(item: &NotationItem, beamed: bool, ctx: &Context<'_>) -> (f
                 match (bend.from_own, bend.ends_own) {
                     (true, false) => (left, right.max(marks::BEND_ROOM)),
                     (true, true) => (left, right.max(marks::BEND_RELEASE_ROOM)),
-                    // A tied release goes on from the note (written at the bent pitch, in
+                    // A release goes on from the note (written at the bent pitch, in
                     // parentheses) to its small note at the own pitch.
-                    (false, true) if chord.heads.iter().any(|h| h.bent_tie) => {
-                        (left, right.max(marks::BEND_ROOM + 0.4))
-                    }
-                    (false, true) => (left.max(marks::RELEASE_ROOM), right),
+                    (false, true) => (left, right.max(marks::BEND_ROOM + 0.4)),
                     _ => (left, right),
                 }
             });

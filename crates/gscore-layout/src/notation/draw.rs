@@ -476,12 +476,16 @@ pub(super) struct Stem {
 /// highest point of each item (heads, stems and marks), in the order of `placed`, so the
 /// marks above the staff can clear high notes. `show_brush` draws the brush arrow here;
 /// with a tab below it is drawn there instead (Guitar Pro draws it on the tab only).
-/// `right` is where the measure ends (a bend on its last note reaches towards it).
+/// `right` is where the measure ends (a bend on its last note reaches towards it), unless
+/// its string is in `bend_to_next`: then the line goes on to the next measure's first note,
+/// drawn with the barline's links.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn draw_measure(
     placed: &[BeamPlan<'_>],
     top: f32,
     right: f32,
     show_brush: bool,
+    bend_to_next: u32,
     ctx: &Context<'_>,
     ops: &mut Vec<DrawOp>,
 ) -> Vec<f32> {
@@ -588,7 +592,7 @@ pub(crate) fn draw_measure(
     }
     super::tuplets::draw_tuplets(placed, &stems, top, ops);
     draw_ties(placed, &stems, top, ctx, ops);
-    marks::draw_links(placed, &stems, top, right, ctx, ops);
+    marks::draw_links(placed, &stems, top, right, bend_to_next, ctx, ops);
     draw_string_numbers(placed, top, ctx, ops);
     draw_pick_slides(placed, top, ctx, ops);
     ceilings
@@ -796,7 +800,11 @@ fn draw_heads(x: f32, chord: &Chord, up: bool, top: f32, ctx: &Context<'_>, ops:
         .map(|head| font.advance(chord.head_glyph(head)))
         .fold(0.0, f32::max);
     let (second_left, _) = chord.second_reach(head_width, up);
-    let chord_paren = if chord.heads.iter().any(|head| head.ghost || head.bent_tie) {
+    let chord_paren = if chord
+        .heads
+        .iter()
+        .any(|head| head.ghost || head.written_bent())
+    {
         paren_room(font)
     } else {
         0.0
@@ -831,11 +839,12 @@ fn draw_heads(x: f32, chord: &Chord, up: bool, top: f32, ctx: &Context<'_>, ops:
         });
         // A ghost note's head in parentheses (and a tied note bent into, as Guitar Pro writes
         // it); its accidental and dots move out of the way.
-        let paren = if head.ghost || head.bent_tie {
+        let paren = if head.ghost || head.written_bent() {
             let (open, close) = (Glyph::ParenthesisLeft, Glyph::ParenthesisRight);
             ops.push(DrawOp::Glyph {
                 glyph: open,
-                at: Point::new(left - PAREN_GAP - font.advance(open), y),
+                // By its outline, as the closing one: the glyph may reach past its advance.
+                at: Point::new(left - PAREN_GAP - font.bbox(open).x_max, y),
                 scale: 1.0,
                 color: ColorToken::Notation,
             });
@@ -895,52 +904,15 @@ fn draw_heads(x: f32, chord: &Chord, up: bool, top: f32, ctx: &Context<'_>, ops:
     }
 }
 
-/// Draws a bend's bent pitch at `x`: a notehead in parentheses at staff position
-/// `position`, with its ledger lines. Returns how far it reaches left and right of `x`.
-pub(super) fn draw_bent_head(
-    x: f32,
-    position: i32,
-    top: f32,
-    ctx: &Context<'_>,
-    ops: &mut Vec<DrawOp>,
-) -> f32 {
-    let font = &ctx.fonts.music;
-    let engraving = font.engraving();
-    let glyph = Glyph::NoteheadBlack;
-    let width = font.advance(glyph);
-    let left = x - width / 2.0;
-    let y = y_of(top, position);
-    for line in ledger_positions(position) {
-        let ly = y_of(top, line);
-        ops.push(DrawOp::Line {
-            from: Point::new(left - engraving.leger_line_extension, ly),
-            to: Point::new(left + width + engraving.leger_line_extension, ly),
-            thickness: engraving.leger_line_thickness,
-            color: ColorToken::Staff,
-        });
-    }
-    let (open, close) = (Glyph::ParenthesisLeft, Glyph::ParenthesisRight);
-    for (glyph, at) in [
-        (glyph, left),
-        (open, left - PAREN_GAP - font.advance(open)),
-        (close, left + width + PAREN_GAP - font.bbox(close).x_min),
-    ] {
-        ops.push(DrawOp::Glyph {
-            glyph,
-            at: Point::new(at, y),
-            scale: 1.0,
-            color: ColorToken::Notation,
-        });
-    }
-    width / 2.0 + paren_room(font)
-}
-
 /// Gap between a ghost note's head and its parentheses.
-const PAREN_GAP: f32 = 0.08;
+const PAREN_GAP: f32 = 0.2;
 
 /// Room one parenthesis of a ghost note takes beside the head.
 pub(super) fn paren_room(font: &crate::metrics::MusicFont) -> f32 {
-    font.advance(Glyph::ParenthesisLeft) + PAREN_GAP
+    let bbox = font.bbox(Glyph::ParenthesisLeft);
+    font.advance(Glyph::ParenthesisLeft)
+        .max(bbox.x_max - bbox.x_min.min(0.0))
+        + PAREN_GAP
 }
 
 fn draw_dot(x: f32, y: f32, ctx: &Context<'_>, ops: &mut Vec<DrawOp>) {

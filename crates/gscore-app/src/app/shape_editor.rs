@@ -139,6 +139,9 @@ pub(super) struct ShapeEditor {
     pub(super) error: Option<String>,
     /// Where the window is; `None` until it is centered on its first frame.
     pos: Option<Pos2>,
+    /// For a bend over a held note: where each tied note starts, as a share of the held
+    /// note (0 to 1), drawn as dashed lines in the graph.
+    divisions: Vec<f32>,
 }
 
 impl ShapeEditor {
@@ -155,9 +158,17 @@ impl ShapeEditor {
             naming: None,
             error: None,
             pos: None,
+            divisions: Vec::new(),
         };
         editor.fit_range();
         editor
+    }
+
+    /// The editor for a bend over a held note: the graph spans the whole held note and
+    /// marks where each tied note starts (`divisions`, shares of its length).
+    pub(super) fn over_held_note(mut self, divisions: Vec<f32>) -> Self {
+        self.divisions = divisions;
+        self
     }
 
     fn title(&self) -> &'static str {
@@ -246,7 +257,14 @@ impl ShapeEditor {
                             ui.vertical(|ui| {
                                 let span = self.span();
                                 let label = self.label();
-                                if graph(ui, &mut self.points, span, graph_size, label) {
+                                if graph(
+                                    ui,
+                                    &mut self.points,
+                                    span,
+                                    graph_size,
+                                    label,
+                                    &self.divisions,
+                                ) {
                                     self.error = None;
                                 }
                                 ui.label(
@@ -612,13 +630,15 @@ pub(super) fn move_point(points: &mut [BendPoint], index: usize, to: BendPoint) 
 /// The shape's graph: a grid with value labels, the shape as a line, and a square handle
 /// per point. Dragging a handle moves its point (snapped to a position and a quarter tone),
 /// a click on the grid adds a point and a right-click (or double-click) on a handle removes
-/// it. Returns whether the points changed.
+/// it. `divisions` (shares of the note, 0 to 1) are where the tied notes of a held note
+/// start: dashed lines with "tie" over them. Returns whether the points changed.
 fn graph(
     ui: &mut egui::Ui,
     points: &mut Vec<BendPoint>,
     span: (i8, i8),
     size: egui::Vec2,
     label: fn(i8) -> String,
+    divisions: &[f32],
 ) -> bool {
     let tokens = style::tokens(ui);
     let (rect, background) = ui.allocate_exact_size(size, Sense::click());
@@ -666,6 +686,25 @@ fn graph(
         } else if per_quarter >= 6.0 {
             painter.hline(plot.x_range(), y, minor);
         }
+    }
+
+    // Where each tied note of a held note starts.
+    let division = Stroke::new(1.5, tokens.accent);
+    for &share in divisions {
+        let x = egui::lerp(plot.x_range(), share.clamp(0.0, 1.0));
+        painter.add(egui::Shape::dashed_line(
+            &[pos2(x, plot.top()), pos2(x, plot.bottom())],
+            division,
+            5.0,
+            4.0,
+        ));
+        painter.text(
+            pos2(x, rect.top() + 1.0),
+            Align2::CENTER_TOP,
+            "tie",
+            FontId::proportional(11.0),
+            tokens.accent,
+        );
     }
 
     let mut changed = false;

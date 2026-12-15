@@ -2,6 +2,8 @@
 //! lanes above the tab (or a notation-only staff), the beat effects (pick strokes, tapping,
 //! fade-ins), beat-level legato slurs, and the palm-mute and let-ring rows below the staff.
 
+use std::sync::Arc;
+
 use super::{Column, Item, MeasureLayout, Tops};
 use crate::Context;
 use crate::draw::DrawOp;
@@ -205,15 +207,110 @@ impl MeasureLayout {
         self.columns.iter().any(|column| column.tuplet.is_some())
     }
 
+    /// The lane `row` takes below the staff in this measure (see
+    /// [`MeasureLayout::draw_under_staff`]), or `None` when no note of it has the mark.
+    fn under_lane(&self, row: UnderRow, tuplets: bool) -> Option<usize> {
+        let mut lane = usize::from(tuplets && self.has_tuplets());
+        for other in UnderRow::ALL {
+            let present = self.columns.iter().any(|column| other.matches(column));
+            if other == row {
+                return present.then_some(lane);
+            }
+            lane = lane.saturating_add(usize::from(present));
+        }
+        None
+    }
+
+    /// Whether `row`'s mark is on this measure's first beat and on its last.
+    fn under_ends(&self, row: UnderRow) -> (bool, bool) {
+        (
+            self.columns
+                .first()
+                .is_some_and(|column| row.matches(column)),
+            self.columns
+                .last()
+                .is_some_and(|column| row.matches(column)),
+        )
+    }
+
+    /// Which of `line[offset]`'s palm-mute and let-ring runs go on from the measure before
+    /// it and into the one after it in the same system: the mark is on both beats either
+    /// side of the barline and both measures write it in the same lane.
+    pub(crate) fn under_joins(
+        line: &[Arc<MeasureLayout>],
+        offset: usize,
+        tuplets: bool,
+    ) -> UnderJoins {
+        let mut joins = UnderJoins::default();
+        let Some(measure) = line.get(offset) else {
+            return joins;
+        };
+        let previous = offset.checked_sub(1).and_then(|before| line.get(before));
+        let next = line.get(offset.saturating_add(1));
+        for (index, row) in UnderRow::ALL.into_iter().enumerate() {
+            let lane = measure.under_lane(row, tuplets);
+            let (first, last) = measure.under_ends(row);
+            let joined = |other: Option<&Arc<MeasureLayout>>,
+                          other_end: fn((bool, bool)) -> bool| {
+                other.is_some_and(|other| {
+                    other_end(other.under_ends(row)) && other.under_lane(row, tuplets) == lane
+                })
+            };
+            if let Some(slot) = joins.from_previous.get_mut(index) {
+                *slot = first && joined(previous, |(_, last)| last);
+            }
+            if let Some(slot) = joins.to_next.get_mut(index) {
+                *slot = last && joined(next, |(first, _)| first);
+            }
+        }
+        let lines = measure
+            .columns
+            .iter()
+            .flat_map(|column| column.items.iter())
+            .filter_map(|item| match item {
+                Item::Fret(fret) => Some(fret.line),
+                Item::Rest { .. } => None,
+            })
+            .max()
+            .map_or(0, |line| line.saturating_add(1));
+        for line in 0..lines {
+            let bit = super::held_bends::line_bit(line);
+            if previous.is_some_and(|previous| {
+                super::held_bends::bend_over_barline(previous, measure, line).is_some()
+            }) {
+                joins.bend_from_previous |= bit;
+            }
+            if next.is_some_and(|next| {
+                super::held_bends::bend_over_barline(measure, next, line).is_some()
+            }) {
+                joins.bend_to_next |= bit;
+            }
+        }
+        if let Some(next) = next {
+            for (_, _, head, _, _) in super::held_bends::notation_bends_over_barline(measure, next)
+            {
+                if let Some(string) = head.string {
+                    joins.notation_bend_to_next |= super::held_bends::string_bit(string);
+                }
+            }
+        }
+        joins
+    }
+
     /// The rows below the staff: tuplets first (when `tuplets`: a tab without a notation
-    /// staff to carry them), then palm mute and let ring.
+    /// staff to carry them), then palm mute and let ring. A run that goes on from the
+    /// measure before (`joins`) starts at the measure's start without a label; one that
+    /// goes on into the next runs to the measure's end without its closing tick. `left` is
+    /// where the measure's content starts (just after its barline), `right` where it ends.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn draw_under_staff(
         &self,
         xs: &[f32],
+        left: f32,
         right: f32,
         top: f32,
         tuplets: bool,
+        joins: UnderJoins,
         ctx: &Context<'_>,
         ops: &mut Vec<DrawOp>,
     ) {
@@ -228,7 +325,9 @@ impl MeasureLayout {
             );
             lane = 1;
         }
-        for row in [UnderRow::PalmMute, UnderRow::LetRing] {
+        for (row_index, row) in UnderRow::ALL.into_iter().enumerate() {
+            let from_previous = joins.from_previous.get(row_index).copied().unwrap_or(false);
+            let to_next = joins.to_next.get(row_index).copied().unwrap_or(false);
             // Only rows that occur in this measure take a lane, so a measure with let ring
             // alone keeps it close to the staff.
             if !self.columns.iter().any(|column| row.matches(column)) {
@@ -250,16 +349,28 @@ impl MeasureLayout {
                     end = end.saturating_add(1);
                 }
                 if let Some(&start_x) = xs.get(start) {
-                    let end_x = xs
-                        .get(end.saturating_add(1))
-                        .copied()
-                        .map_or(right, |next| {
-                            (next + xs.get(end).copied().unwrap_or(next)) / 2.0
-                        });
+                    let last_column = end.saturating_add(1) == self.columns.len();
+                    let joined_out = to_next && last_column;
+                    let joined_in = from_previous && start == 0;
+                    let end_x = if joined_out {
+                        right
+                    } else {
+                        xs.get(end.saturating_add(1))
+                            .copied()
+                            .map_or(right, |next| {
+                                (next + xs.get(end).copied().unwrap_or(next)) / 2.0
+                            })
+                    };
+                    let (start_x, label) = if joined_in {
+                        (left, None)
+                    } else {
+                        (start_x - 0.7, Some(row.label()))
+                    };
                     ornaments::draw_under_staff_run(
-                        start_x - 0.7,
+                        start_x,
                         end_x,
-                        row.label(),
+                        label,
+                        !joined_out,
                         lane,
                         top,
                         ctx,
@@ -273,6 +384,21 @@ impl MeasureLayout {
     }
 }
 
+/// What of a measure goes on over its barlines within the system, as one line: its
+/// palm-mute and let-ring runs (in [`UnderRow::ALL`]'s order), and its bend arrows (bits
+/// by string line, see [`super::held_bends::bend_over_barline`]; the barline's link draws
+/// those).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct UnderJoins {
+    pub(crate) from_previous: [bool; 2],
+    pub(crate) to_next: [bool; 2],
+    pub(crate) bend_from_previous: u32,
+    pub(crate) bend_to_next: u32,
+    /// The strings (see `held_bends::string_bit`) whose last note's bend goes on, on the
+    /// notation staff, over the barline to the next measure's first note.
+    pub(crate) notation_bend_to_next: u32,
+}
+
 /// A row of marks below the staff.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum UnderRow {
@@ -281,6 +407,9 @@ enum UnderRow {
 }
 
 impl UnderRow {
+    /// The rows from the staff down.
+    const ALL: [UnderRow; 2] = [UnderRow::PalmMute, UnderRow::LetRing];
+
     fn label(self) -> &'static str {
         match self {
             UnderRow::PalmMute => "P.M.",
@@ -305,7 +434,9 @@ impl UnderRow {
 fn column_bends_up(column: &Column) -> bool {
     column.items.iter().any(|item| {
         matches!(item, Item::Fret(fret)
-            if fret.marks.bend.is_some_and(|bend| bend.kind == gscore_model::BendKind::Up))
+            if fret.marks.bend.is_some_and(|bend| bend.kind == gscore_model::BendKind::Up)
+                // A tied note holding a bent pitch: the bend's hold line runs over it.
+                || (fret.tie_destination && fret.marks.bend.is_none() && fret.marks.bend_from > 0))
     })
 }
 

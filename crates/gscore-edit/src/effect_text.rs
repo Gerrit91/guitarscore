@@ -241,6 +241,16 @@ fn bend_kind_id(kind: BendKind) -> &'static str {
     }
 }
 
+/// A held note's bend as `set_held_bend` writes it: a shape, or `none`.
+pub(crate) fn held_bend_text(shape: Option<&BendShape>) -> String {
+    shape.map_or_else(|| "none".to_owned(), shape_text)
+}
+
+/// A held note's bend as `set_held_bend` reads it.
+pub(crate) fn parse_held_bend(value: &str) -> Result<Option<BendShape>, String> {
+    parse_shape(value, true)
+}
+
 fn shape_text(shape: &BendShape) -> String {
     format!(
         "{}:{}",

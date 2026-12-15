@@ -12,7 +12,7 @@ use gscore_model::{TrackIndex, TrackSound};
 use crate::{Channel, MidiEvent, Sequence, SequenceTrack, TempoMap, TimedEvent};
 
 /// Identifies the format; bump the last digit when the layout changes.
-const MAGIC: &[u8; 4] = b"GSQ4";
+const MAGIC: &[u8; 4] = b"GSQ6";
 /// Caps sized by the input, so a damaged message cannot allocate without bound.
 const MAX_EVENTS: usize = 4_000_000;
 const MAX_TEMPO_POINTS: usize = 65_536;

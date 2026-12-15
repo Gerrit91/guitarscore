@@ -1312,6 +1312,23 @@ pub(crate) const SET_NOTE_EFFECT: CommandInfo = CommandInfo {
     params: &[TRACK, MEASURE, VOICE, BEAT, STRING, EFFECT, EFFECT_VALUE],
 };
 
+const HELD_BEND_VALUE: ParamInfo = ParamInfo {
+    name: "value",
+    required: true,
+    default: None,
+    help: "The bend over the whole held note (kind:position:value,..., positions 0 to 12 over \
+           its length), or none",
+};
+
+pub(crate) const SET_HELD_BEND: CommandInfo = CommandInfo {
+    id: "set_held_bend",
+    aliases: &[],
+    label: "Bend a held note",
+    help: "Bends the whole note a note is held through by ties (over barlines) with one \
+           shape, stored in pieces as Guitar Pro stores it, or clears every piece's bend.",
+    params: &[TRACK, MEASURE, VOICE, BEAT, STRING, HELD_BEND_VALUE],
+};
+
 const RANGE_TRACK: ParamInfo = ParamInfo {
     name: "track",
     required: false,
@@ -1528,6 +1545,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     SET_FREE_TIME,
     SET_SIMILE_MARK,
     SET_NOTE_EFFECT,
+    SET_HELD_BEND,
     SET_PALM_MUTES,
     SET_BEAT_EFFECT,
     BATCH,

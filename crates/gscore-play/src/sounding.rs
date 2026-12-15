@@ -45,6 +45,9 @@ pub(super) struct Sounding {
     pub(super) shape: Option<PitchShape>,
     /// The note's (or its beat's) vibrato, if any.
     pub(super) vibrato: Option<Vibrato>,
+    /// When the vibrato shakes, in ticks after the note's start, if not over the whole
+    /// note: a vibrato on a tied note, from that note's start to its end.
+    pub(super) vibrato_span: Option<(u64, u64)>,
     /// Whether the note rings on until the next note on its string.
     pub(super) let_ring: bool,
     /// How fast the note is played as repeated picks, if it is tremolo picked.
@@ -101,6 +104,7 @@ impl Sounding {
             bend: None,
             shape: None,
             vibrato: None,
+            vibrato_span: None,
             let_ring: false,
             tremolo: None,
             trill: None,
@@ -258,6 +262,19 @@ pub(super) fn apply_slide_targets(notes: &mut [Sounding]) {
     }
 }
 
+impl Sounding {
+    /// Holds the note on through a tied note that ends at `end`, bent by `piece` (the
+    /// tied note's own curve) from where its curve ended, or holding that pitch.
+    pub(super) fn hold_into(&mut self, end: u64, piece: Option<Curve>) {
+        let so_far = self.end.saturating_sub(self.start);
+        let tied = end.saturating_sub(self.end);
+        if self.bend_curve.is_some() || piece.is_some() {
+            self.bend_curve = Curve::held(self.bend_curve, so_far, piece, tied);
+        }
+        self.end = end;
+    }
+}
+
 /// Notes without a slide keep their bend, if any (its drawn curve when it has one), and
 /// every note of a beat with the whammy bar follows its curve.
 pub(super) fn apply_bends(notes: &mut [Sounding]) {
@@ -267,7 +284,10 @@ pub(super) fn apply_bends(notes: &mut [Sounding]) {
             let base = note.shape.unwrap_or_else(PitchShape::steady);
             note.shape = Some(base.with_curves(None, note.whammy, length));
         }
-        if note.slide.is_some() && note.shape.is_some_and(|shape| !shape.is_steady()) {
+        // A slide out goes from the bent pitch: the bend's curve stays under its ramp.
+        let slides_out = matches!(note.slide, Some(SlideMove::OutUp | SlideMove::OutDown));
+        if note.slide.is_some() && !slides_out && note.shape.is_some_and(|shape| !shape.is_steady())
+        {
             continue;
         }
         if let Some(curve) = note.bend_curve {
