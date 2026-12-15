@@ -271,7 +271,8 @@ commands. Details of every step are in `docs/devlog.md`; known shortfalls in
 
 Each milestone has its own file in `docs/milestones/` (goal, steps, decisions, "done when",
 and what is missing as check boxes); `docs/milestones/README.md` says how they are kept.
-Percentages are rough estimates (2026-12-15) until the maintainer calls a milestone done.
+Every milestone's status was reviewed with the maintainer on 2026-12-15/16; percentages are
+rough until the maintainer calls a milestone done.
 
 | Milestone | Status | File |
 |---|---|---|

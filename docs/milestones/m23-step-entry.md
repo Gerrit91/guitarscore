@@ -6,8 +6,6 @@ entry a little without looking at the points below; all are still open and valid
 
 ## What is missing
 
-Estimate 2026-12-15, rough, from `AGENTS.md`, `docs/gaps.md`, `docs/devlog.md` and the git history; the maintainer corrects it.
-
 - [ ] The "done when": the maintainer enters a riff and its chords from the keyboard, the note tools and a MIDI keyboard.
 - [ ] Palette effects in step entry act on the cursor's (next) beat, not on the note just entered.
 - [ ] Web MIDI in the browser (MIDI input is desktop only).
