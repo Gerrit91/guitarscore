@@ -5,6 +5,7 @@ use gscore_guitar::{DelayNote, knob_ranges};
 
 use super::string_sound::round_knob;
 use crate::chain_settings::{BlockSetting, DelayNoteSetting};
+use gscore_sound_state::labels as knobs;
 
 /// What a note value means, for its tooltip.
 fn note_tip(note: DelayNote) -> String {
@@ -83,7 +84,7 @@ fn time(ui: &mut egui::Ui, block: &mut BlockSetting) -> bool {
             ui,
             &mut block.delay_ms,
             knob_ranges::DELAY_MS,
-            "Time",
+            knobs::TIME,
             " ms",
             350.0,
             true,
@@ -101,7 +102,7 @@ pub(super) fn delay_knobs(ui: &mut egui::Ui, block: &mut BlockSetting) -> bool {
         (
             &mut block.delay_feedback,
             knob_ranges::FEEDBACK,
-            "Feedback",
+            knobs::FEEDBACK,
             "",
             0.35,
             false,
@@ -111,7 +112,7 @@ pub(super) fn delay_knobs(ui: &mut egui::Ui, block: &mut BlockSetting) -> bool {
         (
             &mut block.mix,
             knob_ranges::MIX,
-            "Level",
+            knobs::LEVEL,
             "",
             0.35,
             false,
@@ -120,7 +121,7 @@ pub(super) fn delay_knobs(ui: &mut egui::Ui, block: &mut BlockSetting) -> bool {
         (
             &mut block.low_cut,
             knob_ranges::LOW_CUT,
-            "Low cut",
+            knobs::LOW_CUT,
             " Hz",
             120.0,
             true,
@@ -130,7 +131,7 @@ pub(super) fn delay_knobs(ui: &mut egui::Ui, block: &mut BlockSetting) -> bool {
         (
             &mut block.high_cut,
             knob_ranges::HIGH_CUT,
-            "High cut",
+            knobs::HIGH_CUT,
             " Hz",
             6_000.0,
             true,
@@ -140,7 +141,7 @@ pub(super) fn delay_knobs(ui: &mut egui::Ui, block: &mut BlockSetting) -> bool {
         (
             &mut block.width,
             knob_ranges::WIDTH,
-            "Ping-pong",
+            knobs::PING_PONG,
             "",
             0.0,
             false,

@@ -51,6 +51,7 @@ pub(crate) const WASM_CRATES: &[&str] = &[
     "gscore-play",
     "gscore-guitar",
     "gscore-edit",
+    "gscore-sound-state",
 ];
 
 /// Crates the browser build compiles too, without the fs/thread ban (device crates are

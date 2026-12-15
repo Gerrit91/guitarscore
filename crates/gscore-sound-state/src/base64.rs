@@ -25,7 +25,7 @@ fn value(byte: u8) -> Option<u32> {
 }
 
 /// `data` in standard padded base64.
-pub(crate) fn encode(data: &[u8]) -> String {
+pub fn encode(data: &[u8]) -> String {
     let mut out = String::with_capacity(data.len().div_ceil(3).saturating_mul(4));
     for chunk in data.chunks(3) {
         let first = u32::from(chunk.first().copied().unwrap_or(0));
@@ -50,7 +50,7 @@ pub(crate) fn encode(data: &[u8]) -> String {
 }
 
 /// `data` in unpadded URL-safe base64 (`-` and `_`), for a URL fragment.
-pub(crate) fn encode_url(data: &[u8]) -> String {
+pub fn encode_url(data: &[u8]) -> String {
     encode(data)
         .chars()
         .filter_map(|character| match character {
@@ -63,7 +63,7 @@ pub(crate) fn encode_url(data: &[u8]) -> String {
 }
 
 /// The bytes of unpadded URL-safe base64 `text`, or `None` if it is not valid base64.
-pub(crate) fn decode_url(text: &str) -> Option<Vec<u8>> {
+pub fn decode_url(text: &str) -> Option<Vec<u8>> {
     let mut standard: String = text
         .chars()
         .map(|character| match character {
@@ -82,7 +82,7 @@ pub(crate) fn decode_url(text: &str) -> Option<Vec<u8>> {
 }
 
 /// The bytes of standard padded base64 `text`, or `None` if it is not valid base64.
-pub(crate) fn decode(text: &str) -> Option<Vec<u8>> {
+pub fn decode(text: &str) -> Option<Vec<u8>> {
     let bytes = text.as_bytes();
     if bytes.is_empty() {
         return Some(Vec::new());

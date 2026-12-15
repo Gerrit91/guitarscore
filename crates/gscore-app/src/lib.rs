@@ -4,11 +4,11 @@
 //! `gscore-layout`, and the draw operations are painted with egui.
 
 mod app;
-mod base64;
+pub(crate) use gscore_sound_state::base64;
 #[cfg(target_arch = "wasm32")]
 mod browser_save;
 mod canvas;
-pub mod chain_settings;
+pub use gscore_sound_state::chain_settings;
 #[cfg(any(target_os = "windows", test))]
 mod clipboard_keys;
 #[cfg(not(target_arch = "wasm32"))]

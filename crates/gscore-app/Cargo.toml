@@ -35,6 +35,7 @@ gscore-io = { path = "../gscore-io" }
 gscore-play = { path = "../gscore-play" }
 gscore-audio = { path = "../gscore-audio" }
 gscore-guitar = { path = "../gscore-guitar" }
+gscore-sound-state = { path = "../gscore-sound-state" }
 # GUI. Default features off; the window renderer is a feature of this crate (wgpu for the
 # desktop, glow/WebGL for the browser). Window backends for Linux (Wayland, X11),
 # accessibility, `links` (opening a URL in the browser: Help › Check for updates, About's
@@ -46,8 +47,7 @@ egui = "0.37"
 serde = { version = "1.0.228", features = ["derive"] }
 # Our own state in a song's notes (the mixer sends, the tones a song plays).
 serde_json = "1.0.149"
-# Compressed state block: deflate, and a CRC-32 so damaged lines are never half-applied.
-miniz_oxide = "0.8"
+# A CRC-32 for tone files' impulse response names.
 crc32fast = "1.5"
 # `Instant` that also works in a browser (`performance.now()`); on native it is the
 # standard library's.
