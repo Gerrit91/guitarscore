@@ -462,7 +462,7 @@ mod tests {
 
     /// The events go through egui as a keyboard and mouse would: a button under the point
     /// is clicked. (This is the bridge's own test; egui_kittest calls no raw-input hook, so
-    /// the app's frame is not driven here — see docs/handoff-craft-libs.md.)
+    /// the app's frame is not driven here — see docs/milestones/m26-handoff-craft-libs.md.)
     #[test]
     fn an_injected_click_reaches_a_widget() {
         let injected = click(&json!({"x": 40.0, "y": 24.0})).unwrap();

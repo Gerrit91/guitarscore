@@ -43,8 +43,8 @@ so they are done when the documents are written and reviewed.
 - [x] B11 — grid dB typing and fader reset
 - [x] B12 — transpose +/− order
 - [x] B13 — section in the bar menu
-- [x] C — self-update design note (`docs/plan-self-update.md`)
-- [x] D — M28 audio-input plan (`docs/plan-m28.md`)
+- [x] C — self-update design note (`docs/milestones/m20-plan-self-update.md`)
+- [x] D — M28 audio-input plan (`docs/milestones/m28-audio-input.md`)
 
 A4, A9 and B6 are merged from their worktrees. Notes: A5 stores the relative base on
 `MediaState` (`source_base`/`source_absolute`) rather than on `MediaSource::Local`; A7 keeps
@@ -664,7 +664,7 @@ and `panic_hunt` covers the new command path.
 **Your note.** Downloading, unpacking and moving things every time is cumbersome.
 
 This is not a small UI fix; it is a platform-by-platform updater and needs a design note and
-your approval before code. Write `docs/plan-self-update.md` with:
+your approval before code. Write `docs/milestones/m20-plan-self-update.md` with:
 
 - **Consent and safety.** Check on request or daily (existing), show the release notes and
   the checksums, download only with a click, verify SHA-256 against `SHA256SUMS`, keep the
@@ -695,7 +695,7 @@ layout (tarball/AppImage/package) so the user knows what to do.
 **Your note.** Write a planning document for real audio input: guitar into the tuner (a real
 tuner) and through our sound chains.
 
-Deliverable: `docs/plan-m28.md` (or `docs/audio-input.md`) and, once you approve it, an
+Deliverable: `docs/milestones/m28-audio-input.md` (or `docs/audio-input.md`) and, once you approve it, an
 M28 section in `AGENTS.md` and `docs/gaps.md`. The note must cover:
 
 - **Input path.** `cpal` input (already a dependency) on desktop: device choice, channel

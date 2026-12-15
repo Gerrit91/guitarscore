@@ -547,7 +547,7 @@ example from `data/plucks/manifest.txt`, played by `gscore-audio`'s `guitars::re
   one-sample jumps 0.906-0.966); with the recorded plucks those bars peak at 0.127-0.145
   and jump by at most 0.014. Every non-palm-muted bar is unchanged. The magnetic-pickup
   palm's fitted soft strike, click and thud stay as they were. Details and the remaining
-  computed-strike cases are in `docs/handoff-acoustic-clicks.md`.
+  computed-strike cases are in `docs/milestones/m22-handoff-acoustic-clicks.md`.
 - **Level.** A set is scaled so that its pluck for the tone tool's reference note (an A2
   at velocity 0.8) is as loud as the computed strike: tones keep their levels. The other
   notes keep the recordings' balance: on the electric the low E is about 6-8 dB stronger
@@ -648,14 +648,14 @@ and the air make of it.
   air now keys on `PlayedNote::brushed` alone, as this section always said; the block
   chords' jumps are 0.0045-0.0183 at the same peak. Strong recorded plucks and the strum
   brightness are unchanged. The clips' own spikes for real brush strokes are still open
-  (`docs/handoff-acoustic-clicks.md`).
+  (`docs/milestones/m22-handoff-acoustic-clicks.md`).
 - **Acoustic dead notes take the recorded pluck (2026-12-02).** Like the palm mutes, a dead
   note on strings heard at the bridge is struck with its recorded pluck and the dead
   note's damping (`StringVoice::pluck_recorded_onset_dead`). The computed steel strike
   made each one a one-sample spike (jump 0.249 against a recorded note's 0.030) and a muted
   strum of six stacked them into the limiter; now the strum peaks at 0.080 (jump 0.018).
   Harmonics still take the computed strike; its spike comes from the bridge force reading
-  a sharp edge going round the loop (`docs/handoff-acoustic-clicks.md`).
+  a sharp edge going round the loop (`docs/milestones/m22-handoff-acoustic-clicks.md`).
 - **Rough takes are not played (2026-12-02).** A take whose ring holds far more between
   its harmonics than its string's other takes (more than 15 dB over their median,
   1.5-7 kHz, 30-110 ms in) gives way to a clean one: the note's own strength at the

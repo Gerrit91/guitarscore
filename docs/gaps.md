@@ -102,7 +102,7 @@ in AGENTS.md section 9.
   resumes without a stutter (2026-12-07). Desktop video
   on Linux is built: the GTK 4 +
   WebKitGTK 6.0 window lays YouTube's own player over the egui Video window
-  (`docs/handoff-gtk-video.md`). The Linux release ships `libgscore_gtk.so` beside the
+  (`docs/milestones/m27-handoff-gtk-video.md`). The Linux release ships `libgscore_gtk.so` beside the
   binary (tarball and AppImage) and uses the host's GTK/WebKitGTK stack, never a bundled
   copy; CI installs the development files and builds the host. Windows and macOS host the
   same page in their system web view (WebView2/WKWebView) through `wry`, target-gated so
@@ -222,7 +222,7 @@ so its ids can go stale when tracks are deleted.
   macOS (bundle replacement, Gatekeeper) compiles and is cfg-gated, but has not run on
   those machines. Manual checks: a `%LOCALAPPDATA%` zip install, a path with spaces and
   non-ASCII characters, antivirus holding a file; `~/Applications` and `/Applications`,
-  the Dock pin and the first launch after replacement (docs/plan-self-update.md).
+  the Dock pin and the first launch after replacement (docs/milestones/m20-plan-self-update.md).
 - Signing and notarization are still M20. The updater does not claim to remove Gatekeeper
   or SmartScreen warnings; an unsigned build may still be flagged.
 - No delta/zsync updates, no MSI/Inno installer, no `.deb`/Flatpak/Snap integration, and no

@@ -12,7 +12,7 @@ description = "The GTK 4 window that draws the GuitarScore app (Linux; loaded as
 crate-type = ["cdylib"]
 
 # GTK 4, GDK and the X11 surface id are Linux-only, so a Windows or macOS workspace
-# build never pulls a GTK dependency in (docs/plan-gtk-video.md phase 3).
+# build never pulls a GTK dependency in (docs/milestones/m27-plan-gtk-video.md phase 3).
 [target.'cfg(target_os = "linux")'.dependencies]
 gscore-app = { path = "../gscore-app" }
 gscore-version = { path = "../gscore-version" }
@@ -24,7 +24,7 @@ gdk4 = "0.11"
 # The X11 surface's window id, which plugin editors are kept above (Wayland has none).
 gdk4-x11 = "0.11"
 # WebKitGTK 6.0 (the version GNOME's shell needs, so every current GNOME has it): the
-# YouTube view laid over the egui Video window (docs/plan-gtk-video.md phase 4).
+# YouTube view laid over the egui Video window (docs/milestones/m27-plan-gtk-video.md phase 4).
 webkit6 = "0.6"
 egui = "0.37"
 egui_glow = "0.37"
@@ -34,10 +34,10 @@ log = "0.4"
 libloading = "0.8"
 raw-window-handle = "0.6"
 
-# UNSAFE EXCEPTION (project decision, 2026-12-05; docs/plan-gtk-video.md). Drawing egui in
-# a GtkGLArea needs an EGL loader and raw-window-handle conversions; the eframe window is
-# the fallback when this library does not load. The table below is the workspace's, word
-# for word, except `unsafe_code`, which is "deny" so that `src/lib.rs`, `src/egl.rs` and
+# UNSAFE EXCEPTION (project decision, 2026-12-05; docs/milestones/m27-plan-gtk-video.md). Drawing
+# egui in a GtkGLArea needs an EGL loader and raw-window-handle conversions; the eframe window is
+# the fallback when this library does not load. The table below is the workspace's, word for word,
+# except `unsafe_code`, which is "deny" so that `src/lib.rs`, `src/egl.rs` and
 # `src/host.rs` may allow it. `cargo xtask layers` checks that this table matches the
 # workspace's and that no other file allows `unsafe_code`.
 [lints.rust]

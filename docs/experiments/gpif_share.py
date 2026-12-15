@@ -1,6 +1,6 @@
 """Share-link size experiment (M27): shares identical Notes/Beats/Voices/Bars/Rhythms of a
 GuitarScore-written score.gpif by id, then measures LZMA2. Run in a folder of .gp files
-written by `gscore-cli convert` (named s1.gp, s2.gp, ...). See docs/handoff-share-link.md."""
+written by `gscore-cli convert` (named s1.gp, s2.gp, ...). See docs/milestones/m27-handoff-share-link.md."""
 import zipfile, lzma, glob, re, sys, xml.etree.ElementTree as ET
 from compression import zstd
 def X(b): return len(lzma.compress(b, format=lzma.FORMAT_RAW, filters=[{"id":lzma.FILTER_LZMA2,"preset":9|lzma.PRESET_EXTREME,"lc":4,"lp":0,"pb":0}]))

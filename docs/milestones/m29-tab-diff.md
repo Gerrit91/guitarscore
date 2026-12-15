@@ -1,5 +1,7 @@
 # M29: diff and merge tabs in version control (plan)
 
+**Status:** planned, 0 %. Step 1 first.
+
 Status: plan, 2026-12-15, branch `m29-tab-diff`. No code yet. `AGENTS.md` section 9
 (M29) points here. Tick the boxes as work lands; add the commit after a ticked box.
 

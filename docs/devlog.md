@@ -8511,7 +8511,7 @@ saved sounds get their kind's style.
   passes. The maintainer's whole riff: the palm-muted bars' peaks 0.938 -> 0.127-0.145 and
   largest jumps 0.906-0.966 -> 0.012-0.014; everything before bar 7 and every later bar
   without palm mutes is sample-for-sample unchanged. Details:
-  `docs/handoff-acoustic-clicks.md`.
+  `docs/milestones/m22-handoff-acoustic-clicks.md`.
 - Checks: `cargo xtask ci` passes. `cargo xtask bench` keeps every open/edit/layout budget
   and the whole engine passes at 352.4 ms of 500; the computed-electric string benchmark
   misses its 250 ms budget at 264.0-266.6 ms, but the unmodified branch HEAD misses it too
@@ -8545,7 +8545,7 @@ saved sounds get their kind's style.
   notes take recorded plucks too; electric and bass unchanged. Strike tab texts say so.
 - Still open: steel harmonics (jump 0.15-0.17) and tracks set to the computed strike. The
   spike is the bridge force reading a sharp edge going round the loop; the strike's
-  rounding is not the cause (measurements in `docs/handoff-acoustic-clicks.md`).
+  rounding is not the cause (measurements in `docs/milestones/m22-handoff-acoustic-clicks.md`).
 - The stroke air's "one-sample spikes" are a few milliseconds of broadband pick burst at
   each stroke's onset (clip 2: 0.15, -0.13, -0.27, +0.35, ... from 41 ms), recorded, not
   lone synthesis samples; no change made to the air.
@@ -8840,7 +8840,7 @@ ringing; a faster fretted top is being tried on its own branch.
   round trips. `cargo xtask ci` green; `cargo xtask corpus` re-saved 6 GP7 files with 0 new
   and 0 known losses. No media decoder, playback backend,
   sync strip, browser bridge or YouTube player yet; continuation and maintainer decisions are in
-  `docs/handoff-m27.md`.
+  `docs/milestones/m27-handoff.md`.
 
 ## 2026-12-03 — A tie from far back fills the beats in between, as Guitar Pro does
 
@@ -8898,7 +8898,7 @@ ringing; a faster fretted top is being tried on its own branch.
 - Tests: repeat-pass resolution, payload round trip/tolerance/clamping, retimed main
   sequence and count-in, misfit points reported once, a media edit with undo/redo reaching
   playback.
-- craft-audio's README read for the decoder question (`docs/handoff-m27.md`, maintainer
+- craft-audio's README read for the decoder question (`docs/milestones/m27-handoff.md`, maintainer
   decisions); no dependency added.
 
 ## 2026-12-02 — craft-audio: recordings decoded, audio exported in five formats
@@ -9339,7 +9339,7 @@ its own entry above): the browser's real save dialog (`src/browser_save.rs`), `u
 `craft-platform`'s browser files and `craft-audio-dsp`'s chain blocks were examined and not
 used as offered: the first wants the bytes at picker time and reads through rfd's panicking
 `read`; the second is block-based where our chain is per sample. Both reasons, and what to do
-instead, are in `docs/craft-libs.md` and `docs/handoff-craft-libs.md`.
+instead, are in `docs/craft-libs.md` and `docs/milestones/m26-handoff-craft-libs.md`.
 
 ## 2026-12-03 — MIDI import: the right instrument, 24 frets, and no silent transposition
 
@@ -9474,7 +9474,7 @@ Landed on `m26-craft-libs`:
 
 Decided: stay on crates.io egui; ⌘Q on macOS left as a known gap.
 
-Open: the maintainer listens to the blocks and tries the list in `docs/handoff-craft-libs.md`
+Open: the maintainer listens to the blocks and tries the list in `docs/milestones/m26-handoff-craft-libs.md`
 ("M26 closed").
 
 ## 2026-12-03 — M27 step 4: a linked recording in the browser
@@ -9958,7 +9958,7 @@ still finds it; `test_media_strip` 14 passed with the changed snapshot awaiting 
   now closes the audio-error notification and links a fixed recording path, so its file label
   no longer changes with the process id between runs.
 - `cargo xtask web --smoke` is green (the browser build and worklet).
-- `docs/handoff-gtk-video.md` is closed out: the Linux host, input, WebKit player, fallback,
+- `docs/milestones/m27-handoff-gtk-video.md` is closed out: the Linux host, input, WebKit player, fallback,
   window commands and the manual video search/pin are done; the owner's ear/eye checks, the
   Windows cross clippy (no Windows target on this machine) and Windows/macOS web views remain
   owner/handover items.
@@ -9977,7 +9977,7 @@ still finds it; `test_media_strip` 14 passed with the changed snapshot awaiting 
 - **Cleanup.** `prototypes/gtk-video` and its `GSCORE_PROTO_SHOT` switch are gone (`GSCORE_NO_GTK`
   stays). `AGENTS.md` names both new crates, the layer table and the second unsafe
   exception; `docs/architecture.md` lists them and the dependency rules;
-  `docs/handoff-gtk-video.md` gained the remaining owner-only/postponed list and says the
+  `docs/milestones/m27-handoff-gtk-video.md` gained the remaining owner-only/postponed list and says the
   prototype was removed.
 - **Checks.** `cargo xtask ci` is green (fmt, clippy, the host build, the workspace tests in
   the CI sandbox, layers and both wasm checks; 124 test binaries OK), as are
@@ -10761,7 +10761,7 @@ Found with the Guitar Pro check's new sound check: `ours/27` and `ours/29` were 
 ## 2026-12-09 — Self-update: download, verify, stage, swap, probation
 
 - Approved change of the 2026-11-13 "never downloads or replaces itself" decision for all
-  four layouts in `docs/plan-self-update.md`: Linux AppImage, Linux extracted folder,
+  four layouts in `docs/milestones/m20-plan-self-update.md`: Linux AppImage, Linux extracted folder,
   Windows zip folder and macOS bundle. Package-managed (deb/Snap/Flatpak), read-only and
   unknown copies still point at the release page; a source build never updates.
 - New crate `gscore-update` (L3, native): layout detection over a small `Probe` trait,
@@ -11074,7 +11074,7 @@ keeps title, artist and notices through a GP7 save.
   costs ~1.3 link characters per byte, so "include the sound settings" off removes it.
 - Open: rebuild on song edits, default of the sound checkbox (plugin state is huge and
   machine-specific), trimming GP sound data, verifying the messenger limits per client,
-  snapshots and the browser smoke test. See `docs/handoff-share-options.md`.
+  snapshots and the browser smoke test. See `docs/milestones/m27-handoff-share-options.md`.
 
 ## 2026-12-13 — Sound automation (several sounds per track)
 

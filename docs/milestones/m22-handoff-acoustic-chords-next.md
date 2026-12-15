@@ -1,6 +1,6 @@
 # Handover: acoustic palm mutes and chords
 
-Status 2026-12-02. Full history and measurements: `docs/handoff-acoustic-clicks.md`.
+Status 2026-12-02. Full history and measurements: `docs/milestones/m22-handoff-acoustic-clicks.md`.
 
 ## Where the work is
 
@@ -51,7 +51,7 @@ for a written brush chord as well as the implicit block chord.
 
 Dead notes are fixed (recorded pluck with the dead note's damping; muted strum peak
 0.938 -> 0.080). Harmonics and a track set to the computed strike still click on the steel;
-what was measured and ruled out is in `docs/handoff-acoustic-clicks.md` ("Still open").
+what was measured and ruled out is in `docs/milestones/m22-handoff-acoustic-clicks.md` ("Still open").
 
 ## Reproduction
 

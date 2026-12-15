@@ -249,7 +249,7 @@ together; turn it off (**Decoupled**, Sync mode) to search the audio:
 
 Input-derived audio, paths, URLs, sync points and times are bounded and validated. Decoder and
 media failures disable only the media link and leave editing and ordinary playback available.
-Desktop video is the GTK 4 + WebKitGTK 6.0 work (`docs/plan-gtk-video.md`, `gscore-gtk`), the
+Desktop video is the GTK 4 + WebKitGTK 6.0 work (`docs/milestones/m27-plan-gtk-video.md`, `gscore-gtk`), the
 Windows system WebView2 and the macOS system WKWebView (`webview_video`, through wry): the
 web view sits over the egui Video window and follows the recording's time one way. A build
 whose window has no web view, or whose web view cannot start its page, keeps a song's video

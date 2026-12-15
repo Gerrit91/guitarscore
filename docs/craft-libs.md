@@ -296,7 +296,7 @@ known gap.
 block inside it would buffer and add uncompensated latency. The four effects named for the
 start (gate, tremolo, phaser, flanger) are small enough to write per sample in
 `gscore-guitar`, with theirs as the reference; that is a sound milestone of its own, with the
-maintainer listening (see `docs/handoff-craft-libs.md`, item 3).
+maintainer listening (see `docs/milestones/m26-handoff-craft-libs.md`, item 3).
 
 **Done:** MIDI import (2026-12-03, `crates/gscore-gp/src/io/smf.rs` (new), `gscore-io`'s
 format and import): `craft-midi` reads `.mid`/`.midi` (strict reader, hostile-input safe) and
