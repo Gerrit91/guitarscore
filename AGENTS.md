@@ -563,10 +563,24 @@ commands. Details of every step are in `docs/devlog.md`; known shortfalls in
     - `gscore-cli diff OLD NEW` prints them: a summary line, then song-wide changes
       (title, tempo, sections, signatures, repeats, lyrics), then per track the changed
       bars, each in words ("bar 17, Rhythm Guitar, beat 3: string 5 fret 7 → 9, palm mute
-      added") with the bar before and after as a small ASCII tab. Layout (breaks, page
-      setup), sounds and mixer, sync points and recording links get one line each
-      ("track sounds changed"), not every field. Exit code 0 equal, 1 different, 2 error,
-      as `diff` does.
+      added") with the bar before and after as a small ASCII tab. Exit code 0 equal,
+      1 different, 2 error, as `diff` does.
+    - Sound in detail, after the music (maintainer, 2026-12-15: sound chains and tones
+      count), from both places a file keeps it:
+      - Guitar Pro's own fields: a track's instrument (program), volume and pan, and
+        the sound changes along the song ("bar 33, Lead Guitar: switches to Lead Drive").
+      - GuitarScore's sound block in the song's notes (`::GS1:` lines, deflated base64,
+        `app/song_state`): decoded, never shown as base64. Per track what plays it
+        (modelled strings, SoundFont, plugin, MIDI out and its route), the tone, the
+        chain block by block with its knobs ("Lead Guitar: amp gain 4.5 → 6.0, delay
+        added in slot 3"), drum kit parts, the compressor send, the playback transpose;
+        the song's buses (reverb, compressor, chorus) and the master chain. A plugin's
+        own settings are opaque: "plugin settings changed", with its name.
+      - Not in the file, so not in a diff: the tone library and settings on each
+        machine (`tones.json`, `config.toml`), which plugins are installed.
+    - One line each, not field by field: layout (line and page breaks, page setup,
+      bars per line), score views, the linked recording or video ("sync points: 3
+      moved, 2 added"), file metadata Guitar Pro writes on its own.
     - It works as Subversion's `diff-cmd`: it accepts the arguments `svn diff` passes
       (`-u`, `-L label` twice, then the two files) and shows the labels. The format comes
       from the content, so Subversion's temporary files open; files that are not songs
@@ -606,8 +620,13 @@ commands. Details of every step are in `docs/devlog.md`; known shortfalls in
     nothing conflicts, else leaves `%A` as mine and fails, so git marks the file
     conflicted and `git mergetool` opens the app. The merged file must keep what the model does not hold (layout,
     sounds, sync points), so it is built on one side's file, not re-made from scratch.
-  - Open (ask before building): a crate for the fallback line diff (`similar`) or a small
-    one of our own.
+    Sound merges per track: a track's sound changed on one side only is taken; changed
+    on both, it is one conflict for that track's sound (mine or theirs), as are the
+    song's buses and master chain.
+  - The fallback line diff uses `diffy` (MIT OR Apache-2.0; maintainer, 2026-12-15;
+    `similar` is Apache-2.0 only).
+  - Open (ask before building): where the sound block's reading lives. It is in
+    `gscore-app` today, which `gscore-cli` (same layer) cannot use.
   - **Done when (step 1):** `svn diff --diff-cmd gscore-cli` on a `.gp` file that two
     people changed shows in words which bars, beats and notes changed, inserted bars read
     as inserted, and a plain text file in the same commit still diffs normally.
