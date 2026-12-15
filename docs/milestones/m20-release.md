@@ -8,7 +8,8 @@ Estimate 2026-12-15, rough, from `AGENTS.md`, `docs/gaps.md`, `docs/devlog.md` a
 
 - [ ] Signing and notarizing the apps (Windows, macOS); releases still raise Gatekeeper and SmartScreen warnings (`docs/gaps.md` item 13).
 - [ ] The macOS file dialogs (moved to `craft-dialogs` in M26) tried on a real Mac.
-- [ ] The name check (`AGENTS.md` section 11).
+- [ ] The name check: is "GuitarScore" free on GitHub, crates.io and as a domain, before wider
+      publicity (moved from `AGENTS.md` section 11, 2026-12-15).
 - [ ] A user guide beyond `README.md` and `docs/usage.md` (or decide that those are the guide).
 - [ ] A public test-file set.
 - [ ] The real app icon: confirm whether the icon of 2026-11-04 is final or still a placeholder.

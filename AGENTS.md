@@ -314,24 +314,37 @@ Ideas without a milestone: `docs/milestones/backlog.md`.
 - Allowed licenses by default: MIT, Apache-2.0, BSD, ISC. **Flag GPL, LGPL, and anything else** before use.
 - Avoid C/C++ dependencies unless the maintainer agrees. System audio libraries needed by `cpal` (for example ALSA development headers on Linux) are acceptable; document them in the README.
 
-## 11. Open questions and decisions
+## 11. Decisions
 
-Open:
-- Name availability for GuitarScore (GitHub, crates.io, domain) before wider publicity.
+Project-wide decisions. A decision that belongs to one milestone (its design, its steps) is
+in that milestone's file in `docs/milestones/`, and open questions are check boxes there
+(the name check, for example, is an M20 item). The `unsafe` exceptions are in section 2.
 
-Decided:
+Licenses and assets:
 - The repository license is MIT.
-- Recordings for M27 are decoded with craft-audio (craft-libs, MIT OR Apache-2.0, git
-  commit pin); its symphonia fallback (MPL-2.0, unmodified) for Ogg Vorbis and FLAC is
-  accepted (2026-12-02).
 - Bravura (with its metadata) as the music font, Noto Sans as the text font, both SIL OFL
   1.1 in `assets/fonts/` (2026-11-01).
+
+Dependencies the maintainer approved explicitly (beyond section 10's defaults), so an agent
+need not ask again:
+- PDF writing with `pdf-writer` + `subsetter` (MIT/Apache-2.0, pure Rust); printing
+  happens from a PDF viewer, native printing later (M21, 2026-11-03).
+- Plugin hosting: `clack-host`, `clack-extensions`, `clack-plugin` for the test plugin
+  (MIT/Apache-2.0, 2026-11-26), and the `vst3` crate's bindings (2026-11-27) (M24).
+- craft-libs (MIT OR Apache-2.0, pinned by git commit) where it fits, adopted crate by
+  crate in M26 (2026-12-03; `docs/craft-libs.md`).
+- Recordings are decoded with craft-audio; its symphonia fallback (MPL-2.0, unmodified) for
+  Ogg Vorbis and FLAC is accepted (M27, 2026-12-02).
+- Desktop video: `gtk4`, `webkit6` and `libloading` for the Linux GTK host (2026-12-05),
+  `wry` for Windows and macOS (MIT OR Apache-2.0) (M27).
+- Self-update: `sha2` (MIT/Apache-2.0) for the release checksum, `craft-tar` (craft-libs)
+  for `.tar.gz` members, `flate2` (MIT/Apache-2.0, already in the tree through
+  `craft-zip`) for gzip; ZIP uses `craft-zip`, HTTP the `ureq` the update check already had
+  (M20, 2026-12-09).
+- `diffy` (MIT OR Apache-2.0) for the plain line diff of files that are not songs (M29,
+  2026-12-15).
+
+Product:
+- A browser build exists (2026-11-04); the portability rules in section 5 keep it working.
 - Performance budgets: from a key press to the new layout within 16 ms, opening a file
   within 2 s, in release builds; `cargo xtask bench` checks them (M10, 2026-11-02).
-- PDF writing with `pdf-writer` + `subsetter` (MIT/Apache-2.0, pure Rust); printing
-  happens from a PDF viewer, native printing later (2026-11-03).
-- Self-update dependencies (2026-12-09, maintainer): `sha2` (MIT/Apache-2.0) for the
-  release checksum, `craft-tar` (craft-libs, MIT/Apache-2.0) for `.tar.gz` members, and
-  `flate2` (MIT/Apache-2.0, already in the tree through `craft-zip`) for gzip. ZIP uses
-  the already-pinned `craft-zip`; HTTP uses the `ureq` the update check already had.
-- A browser build exists (2026-11-04); the portability rules in section 5 keep it working.
