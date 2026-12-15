@@ -300,7 +300,7 @@ Percentages are rough estimates (2026-12-15) until the maintainer calls a milest
 | M22 Modelled guitar sound | done 2026-12-15 | `m22-modelled-sound.md` |
 | M23 Step entry and MIDI input | ~90 % | `m23-step-entry.md` |
 | M24 Plugin hosting | done 2026-12-16 | `m24-plugins.md` |
-| M25 Practice on phones and tablets | ~85 % | `m25-practice-mobile.md` |
+| M25 Practice on phones and tablets | ~90 % | `m25-practice-mobile.md` |
 | M26 craft-libs, automation channel | done 2026-12-03 (~95 %) | `m26-craft-libs-automation.md` |
 | M27 Play along with a recording or video | ~90 % | `m27-play-along.md` |
 | M28 Real audio input | proposed, 0 % | `m28-audio-input.md` |

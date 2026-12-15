@@ -350,8 +350,8 @@ testing the built site in headless Chromium; what could only be judged by ear is
 33. **Not looked at in the browser:** the Sound chain window, the string sound tabs, the
     mixer's bus windows, drag and drop of a file, keyboard shortcuts the browser takes for
     itself (Ctrl+S, Ctrl+O, Ctrl+N, F11), touch input and small screens. The tuner now plays
-    a reference tone (an `OscillatorNode`; no microphone) and is smoke-tested; whether it
-    starts on a real phone (iOS Safari's autoplay rules) is not checked.
+    a reference tone (an `OscillatorNode`; no microphone) and is smoke-tested; on a real
+    phone it starts (checked on an iPhone, 2026-12-16).
 34. **A GP5 file's RSE effect changes (beyond the program) are still lost on the way to
     GP7.** Guitar Pro 7's own conversion of `megadeth-a_tout_le_monde_5.gp5` gives Guitar 2
     two `<Sound>` presets (Clean Guitar and Distortion Guitar) and three `Sound`

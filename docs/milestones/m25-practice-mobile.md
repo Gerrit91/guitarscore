@@ -1,15 +1,21 @@
 # M25: Practice on phones and tablets
 
-**Status:** about 85 %. Steps 2 and 3 built 2026-11-21, polished since (phone layout, drawer, small video, share links); the maintainer has used it on an iPhone.
+**Status:** about 90 % (2026-12-16, the maintainer's answers). The "done when" is met:
+on the iPhone the maintainer opens a song, loops a passage at a lower speed and plays along
+without zooming or mouse menus. Two checks are left.
 
 ## What is missing
 
-Estimate 2026-12-15, rough, from `AGENTS.md`, `docs/gaps.md`, `docs/devlog.md` and the git history; the maintainer corrects it.
+- [ ] Touch gestures and the practice view at phone and tablet sizes in the browser smoke
+      test (snapshots), so regressions are caught automatically.
+- [ ] Real-device checks on Android Chrome and an iPad (needs someone with those devices).
 
-- [ ] Touch gestures and the practice view at phone and tablet sizes in the browser smoke test (snapshots).
-- [ ] Real-device checks on Android Chrome and iPad.
-- [ ] The practice drawer's Sections page and Return on Stop tile awaiting the maintainer's look.
-- [ ] The tuner's reference tone on a real phone (iOS autoplay rules, `docs/gaps.md` item 33).
+## Settled 2026-12-16 (maintainer)
+
+- [x] The "done when" on the iPhone: works.
+- [x] The practice drawer's Sections page and Return on Stop tile (`f1cd8b21`): looked at,
+      fine.
+- [x] The tuner's reference tone on a real phone: works on the iPhone.
 
 ## Original text
 
