@@ -545,95 +545,17 @@ commands. Details of every step are in `docs/devlog.md`; known shortfalls in
     and the cursor and the tab's playback stay with the recording from start to end, also
     at 75 % speed.
 
-- **M29: Diff and merge tabs in version control** (maintainer, 2026-12-15; written down,
-  step 1 first). People who share tabs in a repository edit the same song, and version
-  control sees a Guitar Pro file as a binary blob: no readable diff, no merge. GuitarScore
-  reads every format into one model, so it can compare songs by their music.
-  (`docs/plan-m28.md` proposes an M28 for audio input; this is numbered after it.)
-  Maintainer answers (2026-12-15): Subversion through the `svn` command line and
-  TortoiseSVN on Windows; the files are GP7/8 (`.gp`); the diff writes notes out in
-  words; music in detail, the rest summarised.
-  - Step 1, a text diff (the first deliverable):
-    - The model compares two songs into structured changes, by track, bar, voice, beat
-      and note (in `gscore-model`, beside `compare.rs`, whose `differences` keeps
-      checking saves). Bars are lined up by content first (a sequence alignment of
-      song-wide bar fingerprints), so four bars added to the intro read as "bars 5-8
-      inserted", not as every later bar changed. Tracks are matched by name, then by
-      position; added, removed and renamed tracks are reported as such.
-    - `gscore-cli diff OLD NEW` prints them: a summary line, then song-wide changes
-      (title, tempo, sections, signatures, repeats, lyrics), then per track the changed
-      bars, each in words ("bar 17, Rhythm Guitar, beat 3: string 5 fret 7 → 9, palm mute
-      added") with the bar before and after as a small ASCII tab. Exit code 0 equal,
-      1 different, 2 error, as `diff` does.
-    - Sound in detail, after the music (maintainer, 2026-12-15: sound chains and tones
-      count), from both places a file keeps it:
-      - Guitar Pro's own fields: a track's instrument (program), volume and pan, and
-        the sound changes along the song ("bar 33, Lead Guitar: switches to Lead Drive").
-      - GuitarScore's sound block in the song's notes (`::GS1:` lines, deflated base64,
-        `app/song_state`): decoded, never shown as base64. Per track what plays it
-        (modelled strings, SoundFont, plugin, MIDI out and its route), the tone, the
-        chain block by block with its knobs ("Lead Guitar: amp gain 4.5 → 6.0, delay
-        added in slot 3"), drum kit parts, the compressor send, the playback transpose;
-        the song's buses (reverb, compressor, chorus) and the master chain. A plugin's
-        own settings are opaque: "plugin settings changed", with its name.
-      - Not in the file, so not in a diff: the tone library and settings on each
-        machine (`tones.json`, `config.toml`), which plugins are installed.
-    - One line each, not field by field: layout (line and page breaks, page setup,
-      bars per line), score views, the linked recording or video ("sync points: 3
-      moved, 2 added"), file metadata Guitar Pro writes on its own.
-    - It works as Subversion's `diff-cmd`: it accepts the arguments `svn diff` passes
-      (`-u`, `-L label` twice, then the two files) and shows the labels. The format comes
-      from the content, so Subversion's temporary files open; files that are not songs
-      fall back to a plain line diff, because `diff-cmd` applies to every file.
-    - git as well, in two forms set up through `.gitattributes` (`*.gp diff=gscore`):
-      - an external diff driver, `diff.gscore.command "gscore-cli diff"`: git passes seven
-        arguments (path, old file, old hash, old mode, new file, new hash, new mode), and
-        `/dev/null` for an added or deleted file; `gscore-cli diff` accepts that form
-        too. `git diff`, `git log -p` and `git show` then print the full diff.
-      - textconv, `diff.gscore.textconv "gscore-cli diff-text"`: one song as stable text,
-        one block per bar and track, which git diffs line by line itself. Coarser than
-        the full diff (git lines bars up, not GuitarScore), but it reaches `git blame`,
-        `gitk`, `tig` and IDEs. Forge web views (GitHub, GitLab) show neither.
-    - `docs/diff.md`: setting it up for `svn` (`~/.subversion/config` or
-      `svn diff --diff-cmd`) and git. TortoiseSVN gets nothing until step 2 (maintainer,
-      2026-12-15).
-    - Tests: song pairs built with the edit commands (changed note, inserted and deleted
-      bars, added and renamed track, tempo and section changes, layout only), golden
-      outputs in `crates/gscore-cli/tests/golden/`, the svn and git argument forms,
-      `/dev/null`, `diff-text`, the fallback.
-  - Step 2, a diff in the app: `guitarscore --diff OLD NEW [--labels A B]` opens both
-    read-only with the song grid coloured (added, removed, changed) and the two versions
-    of the chosen bar side by side. TortoiseSVN's Diff Viewer for `.gp` calls it
-    (`%base %mine --labels %bname %yname`), since TortoiseSVN expects a window, not text
-    on standard output; so does `git difftool`.
-  - Step 3, a three-way merge: base, mine and theirs, beat by beat (maintainer,
-    2026-12-15). Changes on one side only merge by themselves, also two people's changes
-    to different beats of one bar. A beat both sides changed is a conflict shown on the
-    grid, settled by choosing mine or theirs for that beat, or for the whole bar at once
-    ("take my bar"). Where one side changed a bar's rhythm, its beats no longer line up
-    with the other side's: that bar is one conflict, settled for the bar. Entry points: Subversion's conflict files (`.mine`,
-    `.rOLD`, `.rNEW` beside the tab, opened in the app as one merge), `svn`'s
-    `merge-tool-cmd`, TortoiseSVN's Merge Tool (`%base %theirs %mine %merged`), git's
-    `mergetool`, and git's merge driver (`*.gp merge=gscore`,
-    `merge.gscore.driver "gscore-cli merge %O %A %B %P"`), which runs by itself during
-    `git merge`, `rebase` and `pull`: it writes the merge into `%A` and succeeds when
-    nothing conflicts, else leaves `%A` as mine and fails, so git marks the file
-    conflicted and `git mergetool` opens the app. The merged file must keep what the model does not hold (layout,
-    sounds, sync points), so it is built on one side's file, not re-made from scratch.
-    Sound merges per track: a track's sound changed on one side only is taken; changed
-    on both, it is one conflict for that track's sound (mine or theirs), as are the
-    song's buses and master chain.
-  - The fallback line diff uses `diffy` (MIT OR Apache-2.0; maintainer, 2026-12-15;
-    `similar` is Apache-2.0 only).
-  - The sound block's types and decoder move out of `gscore-app` into a lower crate both
-    the app and `gscore-cli` use (maintainer, 2026-12-15), so the diff names every knob
-    from one definition. Which crate (`gscore-session` or a new small one) is decided
-    when building, by what those types pull in.
-  - An added or removed track is one line: its name, instrument and tone name; its bars
-    and chain are not listed (maintainer, 2026-12-15).
-  - **Done when (step 1):** `svn diff --diff-cmd gscore-cli` on a `.gp` file that two
-    people changed shows in words which bars, beats and notes changed, inserted bars read
-    as inserted, and a plain text file in the same commit still diffs normally.
+- **M29: Diff and merge tabs in version control** (maintainer, 2026-12-15; planned, step
+  1 first). Guitar Pro files are binary to Subversion and git; GuitarScore compares songs
+  by their music and sound. Step 1: a text diff (`gscore-cli diff` as `svn` diff-cmd and
+  git diff driver, `diff-text` for textconv): notes in words with ASCII tab, sound chains
+  and tones block by block, layout and media one line each. Step 2: a diff view in the
+  app (also for TortoiseSVN). Step 3: a three-way merge, beat by beat with "take my bar",
+  sound per track. Decisions, parallel tracks and checklists: `docs/plan-m29.md`.
+  - **Done when (step 1):** `svn diff --diff-cmd gscore-cli` on a `.gp` file two people
+    changed shows in words which bars, beats, notes and sound settings changed, inserted
+    bars read as inserted, and a plain text file in the same commit still diffs
+    normally; `git diff` with the driver does the same.
 
 ### Still open from earlier milestones
 
