@@ -571,27 +571,43 @@ commands. Details of every step are in `docs/devlog.md`; known shortfalls in
       (`-u`, `-L label` twice, then the two files) and shows the labels. The format comes
       from the content, so Subversion's temporary files open; files that are not songs
       fall back to a plain line diff, because `diff-cmd` applies to every file.
-    - git as well: `GIT_EXTERNAL_DIFF` / `diff.<driver>.command`, documented.
+    - git as well, in two forms set up through `.gitattributes` (`*.gp diff=gscore`):
+      - an external diff driver, `diff.gscore.command "gscore-cli diff"`: git passes seven
+        arguments (path, old file, old hash, old mode, new file, new hash, new mode), and
+        `/dev/null` for an added or deleted file; `gscore-cli diff` accepts that form
+        too. `git diff`, `git log -p` and `git show` then print the full diff.
+      - textconv, `diff.gscore.textconv "gscore-cli diff-text"`: one song as stable text,
+        one block per bar and track, which git diffs line by line itself. Coarser than
+        the full diff (git lines bars up, not GuitarScore), but it reaches `git blame`,
+        `gitk`, `tig` and IDEs. Forge web views (GitHub, GitLab) show neither.
     - `docs/diff.md`: setting it up for `svn` (`~/.subversion/config` or
-      `svn diff --diff-cmd`), git, and for now TortoiseSVN (see step 2).
+      `svn diff --diff-cmd`) and git. TortoiseSVN gets nothing until step 2 (maintainer,
+      2026-12-15).
     - Tests: song pairs built with the edit commands (changed note, inserted and deleted
       bars, added and renamed track, tempo and section changes, layout only), golden
-      outputs in `crates/gscore-cli/tests/golden/`, the svn argument form, the fallback.
+      outputs in `crates/gscore-cli/tests/golden/`, the svn and git argument forms,
+      `/dev/null`, `diff-text`, the fallback.
   - Step 2, a diff in the app: `guitarscore --diff OLD NEW [--labels A B]` opens both
     read-only with the song grid coloured (added, removed, changed) and the two versions
     of the chosen bar side by side. TortoiseSVN's Diff Viewer for `.gp` calls it
     (`%base %mine --labels %bname %yname`), since TortoiseSVN expects a window, not text
-    on standard output.
-  - Step 3, a three-way merge: base, mine and theirs. Bars changed on one side only merge
-    by themselves; a bar both sides changed is a conflict shown on the grid, settled by
-    choosing mine or theirs. Entry points: Subversion's conflict files (`.mine`,
+    on standard output; so does `git difftool`.
+  - Step 3, a three-way merge: base, mine and theirs, beat by beat (maintainer,
+    2026-12-15). Changes on one side only merge by themselves, also two people's changes
+    to different beats of one bar. A beat both sides changed is a conflict shown on the
+    grid, settled by choosing mine or theirs for that beat, or for the whole bar at once
+    ("take my bar"). Where one side changed a bar's rhythm, its beats no longer line up
+    with the other side's: that bar is one conflict, settled for the bar. Entry points: Subversion's conflict files (`.mine`,
     `.rOLD`, `.rNEW` beside the tab, opened in the app as one merge), `svn`'s
     `merge-tool-cmd`, TortoiseSVN's Merge Tool (`%base %theirs %mine %merged`), git's
-    `mergetool`. The merged file must keep what the model does not hold (layout,
+    `mergetool`, and git's merge driver (`*.gp merge=gscore`,
+    `merge.gscore.driver "gscore-cli merge %O %A %B %P"`), which runs by itself during
+    `git merge`, `rebase` and `pull`: it writes the merge into `%A` and succeeds when
+    nothing conflicts, else leaves `%A` as mine and fails, so git marks the file
+    conflicted and `git mergetool` opens the app. The merged file must keep what the model does not hold (layout,
     sounds, sync points), so it is built on one side's file, not re-made from scratch.
-  - Open (ask before building): the merge granularity (a bar of one track, or beat by
-    beat); a crate for the fallback line diff (`similar`) or a small one of our own; an
-    interim for TortoiseSVN before step 2 (the text in a viewer).
+  - Open (ask before building): a crate for the fallback line diff (`similar`) or a small
+    one of our own.
   - **Done when (step 1):** `svn diff --diff-cmd gscore-cli` on a `.gp` file that two
     people changed shows in words which bars, beats and notes changed, inserted bars read
     as inserted, and a plain text file in the same commit still diffs normally.
