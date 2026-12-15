@@ -939,6 +939,147 @@ fn a_bend_over_a_held_note_in_one_bar_is_one_arrow() {
     );
 }
 
+/// A bend over a held note that reaches its top early rises only that far, then a dashed
+/// hold line runs on over the tied note, which shows its number in parentheses.
+#[test]
+fn a_held_bend_tops_out_then_holds_on_a_dashed_line() {
+    let note = [TestNote::new(2, 10)];
+    let beats: Vec<(u16, &[TestNote<'_>])> = vec![(4, &note), (4, &note), (4, &note)];
+    let mut song = song_with_notes(&beats).unwrap();
+    let _change = song.set_note_tie(at(1), string(2), true).unwrap();
+    // Full at a quarter of the held half note, then held.
+    let shape = gscore_model::BendShape::new(
+        gscore_model::BendKind::Up,
+        vec![
+            gscore_model::BendPoint {
+                position: 0,
+                value: 0,
+            },
+            gscore_model::BendPoint {
+                position: 3,
+                value: 4,
+            },
+            gscore_model::BendPoint {
+                position: 12,
+                value: 4,
+            },
+        ],
+    )
+    .unwrap();
+    let _change = song.set_held_bend(at(0), string(2), Some(&shape)).unwrap();
+    let tab = layout_with(&song, TrackStaves::NOTATION_AND_TAB);
+    assert!(
+        texts(&tab).contains(&"(10)".to_owned()),
+        "the tied note shows its number: {:?}",
+        texts(&tab)
+    );
+    let tab = layout_with(&song, TrackStaves::TAB_ONLY);
+    let (tips, labels) = bend_arrows(&tab);
+    assert_eq!(labels, vec!["full".to_owned()]);
+    assert_eq!(tips.len(), 1);
+    let beats = &tab.places.measures[0].beats;
+    let (second, third) = (beats[1].x, beats[2].x);
+    assert!(
+        tips[0] < second,
+        "it tops out in the first quarter: {tips:?}"
+    );
+    // The hold line: short level dashes from the arrowhead on, past the tied note.
+    let tip_y = tab
+        .ops
+        .iter()
+        .find_map(|op| match op {
+            DrawOp::Polygon { points, .. } if points.len() == 3 => points.first().map(|p| p.y),
+            _ => None,
+        })
+        .unwrap();
+    let dashes: Vec<f32> = tab
+        .ops
+        .iter()
+        .filter_map(|op| match op {
+            DrawOp::Line { from, to, .. }
+                if (from.y - tip_y).abs() < 1e-3
+                    && (to.y - tip_y).abs() < 1e-3
+                    && from.x > tips[0] =>
+            {
+                Some(to.x)
+            }
+            _ => None,
+        })
+        .collect();
+    let reach = dashes.iter().copied().fold(f32::MIN, f32::max);
+    assert!(
+        dashes.len() > 2 && reach > second && reach < third,
+        "a dashed hold line over the tied note: {dashes:?}"
+    );
+}
+
+/// On the notation staff, a tied note that holds a bend is written where it sounds, at
+/// the bent pitch in parentheses, with the bend's line to it and no tie.
+#[test]
+fn a_tied_note_holding_a_bend_is_written_bent_in_parentheses() {
+    let note = [TestNote::new(2, 10)];
+    let beats: Vec<(u16, &[TestNote<'_>])> = vec![(4, &note), (4, &note), (4, &note)];
+    let mut song = song_with_notes(&beats).unwrap();
+    let _change = song.set_note_tie(at(1), string(2), true).unwrap();
+    let _change = song
+        .set_note_effect(
+            at(0),
+            string(2),
+            NoteEffect::Bend(Some(gscore_model::BendShape::up(4).unwrap())),
+        )
+        .unwrap();
+    let layout = layout_with(&song, TrackStaves::NOTATION_ONLY);
+    let parens = layout
+        .ops
+        .iter()
+        .filter(|op| {
+            matches!(
+                op,
+                DrawOp::Glyph {
+                    glyph: Glyph::ParenthesisLeft,
+                    ..
+                }
+            )
+        })
+        .count();
+    assert_eq!(parens, 1, "the tied note in parentheses");
+    let heads: Vec<(f32, f32)> = layout
+        .ops
+        .iter()
+        .filter_map(|op| match op {
+            DrawOp::Glyph {
+                glyph: Glyph::NoteheadBlack,
+                at,
+                scale,
+                ..
+            } if (*scale - 1.0).abs() < 1e-6 => Some((at.x, at.y)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(heads.len(), 3, "{heads:?}");
+    // A whole step up: one staff step higher (a smaller y) than the struck note.
+    assert!(heads[1].1 < heads[0].1 - 0.2, "{heads:?}");
+    // No small bent note squeezed in before it: the bend's line reaches it.
+    let small = layout
+        .ops
+        .iter()
+        .filter(|op| {
+            matches!(op, DrawOp::Glyph { glyph: Glyph::NoteheadBlack, scale, .. } if *scale < 0.99)
+        })
+        .count();
+    assert_eq!(small, 0);
+}
+
+/// A bend of a quarter tone is labelled as a quarter step.
+#[test]
+fn a_quarter_tone_bend_reads_one_quarter() {
+    let note = [TestNote::new(2, 10).with_bend(1)];
+    let beats: Vec<(u16, &[TestNote<'_>])> = vec![(4, &note)];
+    let song = song_with_notes(&beats).unwrap();
+    let tab = layout_with(&song, TrackStaves::TAB_ONLY);
+    assert_eq!(bend_arrows(&tab).1, vec!["1/4".to_owned()]);
+}
+
 /// A bar that starts on a note high over the staff writes its number above that note, so
 /// the two never touch.
 #[test]

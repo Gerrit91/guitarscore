@@ -286,6 +286,14 @@ impl MeasureLayout {
                 joins.bend_to_next |= bit;
             }
         }
+        if let Some(next) = next {
+            for (_, _, head, _, _) in super::held_bends::notation_bends_over_barline(measure, next)
+            {
+                if let Some(string) = head.string {
+                    joins.notation_bend_to_next |= super::held_bends::string_bit(string);
+                }
+            }
+        }
         joins
     }
 
@@ -386,6 +394,9 @@ pub(crate) struct UnderJoins {
     pub(crate) to_next: [bool; 2],
     pub(crate) bend_from_previous: u32,
     pub(crate) bend_to_next: u32,
+    /// The strings (see `held_bends::string_bit`) whose last note's bend goes on, on the
+    /// notation staff, over the barline to the next measure's first note.
+    pub(crate) notation_bend_to_next: u32,
 }
 
 /// A row of marks below the staff.

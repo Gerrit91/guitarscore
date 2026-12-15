@@ -74,16 +74,19 @@ pub(super) fn beat_starts<'a>(
 /// the staff lines an earlier column of the measure already draws a fret on (bit per line);
 /// `first_column` marks the measure's first column. A tie continuation shows its fret in
 /// parentheses when no tie curve can reach it: at the measure's first column, or when no
-/// earlier note of this measure is on its string.
+/// earlier note of this measure is on its string, and when it is part of a bent held note
+/// or slides (the bend's hold line and the slide need the number). `beats` are `(voice,
+/// beat)` pairs; `held` is how far each tied note is bent at its start.
 pub(super) fn column_items(
-    beats: &[BeatView<'_>],
+    beats: &[(usize, BeatView<'_>)],
+    held: &super::held_bends::HeldStarts,
     earlier_lines: u32,
     ctx: &Context<'_>,
     first_column: bool,
 ) -> Result<ColumnData, LayoutError> {
     let mut items = Vec::new();
     let mut marks = ColumnMarks::default();
-    for beat in beats {
+    for &(_, beat) in beats {
         if let Some(legato) = beat.legato() {
             marks.legato_origin = marks.legato_origin || legato.origin;
             marks.legato_destination = marks.legato_destination || legato.destination;
@@ -102,11 +105,18 @@ pub(super) fn column_items(
         }
         marks.dead_slapped |= beat.is_dead_slapped();
     }
-    for beat in beats
+    for &(voice, beat) in beats
         .iter()
-        .filter(|b| b.kind() == BeatKind::Normal && !b.is_dead_slapped())
+        .filter(|(_, b)| b.kind() == BeatKind::Normal && !b.is_dead_slapped())
     {
         for note in beat.notes() {
+            let held = note
+                .string()
+                .ok()
+                .and_then(|string| held.get(&(voice, string.get())))
+                .copied()
+                .unwrap_or_default();
+            let holds = held.value;
             // A fret the model cannot read (it lists those as issues) is shown as `?`, so
             // one odd note does not hide the whole track.
             let fret = || {
@@ -131,8 +141,12 @@ pub(super) fn column_items(
                 NoteKind::Normal => (fret(), false),
                 NoteKind::Tie => {
                     let drawn = line < 32 && earlier_lines & (1_u32 << line) != 0;
-                    if first_column || !drawn {
-                        (format!("({})", fret()), true)
+                    let shown =
+                        holds != 0 || note.bend_shape().is_some() || note.slides().next().is_some();
+                    if first_column || !drawn || shown {
+                        // The fret of the note it holds, whatever the file gives it.
+                        let text = held.fret.map_or_else(fret, |f| f.to_string());
+                        (format!("({text})"), true)
                     } else {
                         (String::new(), true)
                     }
@@ -148,13 +162,22 @@ pub(super) fn column_items(
                 // One that starts a bend of its own while it rings on, or goes on with the
                 // bend of the note it is tied to, is part of a bend arrow (see
                 // `MeasureLayout::bend_arrows`).
+                // One that only holds the bent pitch keeps the arrow's hold line going. Its
+                // slide out goes from the pitch it holds.
                 let mut marks = NoteMarks::new();
-                marks.bend_from = bend_from(note);
-                marks.bend_to = bend_to(note);
+                if note.bend_shape().is_some() {
+                    marks.bend_from = bend_from(note);
+                    marks.bend_to = bend_to(note);
+                } else {
+                    marks.bend_from = i16::from(holds);
+                    marks.bend_to = i16::from(holds);
+                }
                 marks.bend = note.bend();
+                marks.bend_top_at = bend_top_at(note);
                 marks.bend_continues = marks.bend.is_some_and(|bend| {
                     bend.kind == gscore_model::BendKind::Up && marks.bend_from > 0
                 });
+                marks.slides = note.slides().collect();
                 items.push(Item::Fret(Fret {
                     line,
                     text: base,
@@ -170,6 +193,7 @@ pub(super) fn column_items(
             note_marks.bend = note.bend();
             note_marks.bend_from = bend_from(note);
             note_marks.bend_to = bend_to(note);
+            note_marks.bend_top_at = bend_top_at(note);
             note_marks.slides = note.slides().collect();
             note_marks.harmonic = note.harmonic();
             marks.add_vibrato(note.vibrato());
@@ -209,7 +233,10 @@ pub(super) fn column_items(
     if items.is_empty()
         && !marks.dead_slapped
         && ctx.notation.is_none()
-        && let Some(rest) = beats.iter().find(|b| b.kind() == BeatKind::Rest)
+        && let Some(rest) = beats
+            .iter()
+            .map(|&(_, b)| b)
+            .find(|b| b.kind() == BeatKind::Rest)
     {
         let value = rest.note_value()?;
         if let Some(glyph) = Glyph::rest(value.value()) {
@@ -221,7 +248,7 @@ pub(super) fn column_items(
     }
     let text = beats
         .iter()
-        .map(|beat| beat.text().trim())
+        .map(|(_, beat)| beat.text().trim())
         .find(|text| !text.is_empty())
         .map(str::to_owned);
     Ok(ColumnData {
@@ -238,7 +265,7 @@ pub(super) fn column_items(
         beats: Vec::new(),
         text,
         // Guitar Pro's design mode: the first moved beat of the column moves it.
-        spacing: beats.iter().find_map(|beat| beat.spacing()),
+        spacing: beats.iter().find_map(|(_, beat)| beat.spacing()),
     })
 }
 
@@ -263,6 +290,27 @@ pub(super) fn as_f64(duration: Duration) -> f64 {
     } else {
         0.0
     }
+}
+
+/// Where `note`'s bend first reaches its highest value, as a share of the note's length
+/// (1 without a bend).
+fn bend_top_at(note: NoteView<'_>) -> f32 {
+    let Some(shape) = note.bend_shape() else {
+        return 1.0;
+    };
+    let top = shape
+        .points
+        .iter()
+        .map(|point| point.value)
+        .max()
+        .unwrap_or(0);
+    shape
+        .points
+        .iter()
+        .find(|point| point.value == top)
+        .map_or(1.0, |point| {
+            f32::from(point.position) / f32::from(gscore_model::BEND_MAX_POSITION)
+        })
 }
 
 /// How far `note`'s bend is bent at the note's end, in quarter tones (0 without a bend).

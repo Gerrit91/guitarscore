@@ -56,7 +56,8 @@ pub(crate) fn draw_barline_links(
             else {
                 continue;
             };
-            for head in dest.heads.iter().filter(|head| head.tied) {
+            // A tied note written at a bent pitch is reached by the bend's line instead.
+            for head in dest.heads.iter().filter(|head| head.tied && !head.bent_tie) {
                 let Some((origin_index, origin_chord, origin_head)) =
                     last_head(origin, voice, head.position)
                 else {
@@ -147,6 +148,36 @@ pub(crate) fn draw_barline_links(
         }
     }
 
+    // On the notation staff, a bend held into the next measure's first note (written bent,
+    // in parentheses): its line runs over the barline to that note.
+    if same_system
+        && let (Some(origin_top), Some(target_top)) = (origin_tops.notation, target_tops.notation)
+    {
+        for (index, chord, head, tied_chord, tied) in
+            super::held_bends::notation_bends_over_barline(origin, target)
+        {
+            let Some(&ox) = origin_xs.get(index) else {
+                continue;
+            };
+            notation::draw_bend_over_barline(
+                notation::BarlineEnd {
+                    x: ox,
+                    top: origin_top,
+                    chord,
+                    head,
+                },
+                notation::BarlineEnd {
+                    x: target_first_x,
+                    top: target_top,
+                    chord: tied_chord,
+                    head: tied,
+                },
+                ctx,
+                ops,
+            );
+        }
+    }
+
     // A bend arrow over a held note that goes on into the next measure: one arrow from the
     // bent note to where the held note's bend ends.
     if same_system && origin_tops.show_tab && target_tops.show_tab {
@@ -161,12 +192,17 @@ pub(crate) fn draw_barline_links(
             ) else {
                 continue;
             };
-            let end = target_xs
-                .get(after.last.saturating_add(1))
-                .copied()
-                .unwrap_or(target_right);
+            use super::held_bends::{at_share, span_end};
+            // The bend tops out in the note that bends furthest; the hold line runs on to
+            // the end of the held note in the next measure.
+            let peak_x = if after.reach > before.reach {
+                at_share(&target_xs, target_right, after.peak, after.peak_share)
+            } else {
+                at_share(&origin_xs, origin_right, before.peak, before.peak_share)
+            };
+            let hold_end = span_end(&target_xs, target_right, after.last);
             let reach = before.reach.max(after.reach);
-            fret.draw_bend_arrow(x, end, reach, origin_tops.tab, ctx, ops);
+            fret.draw_held_bend(x, peak_x, hold_end, reach, None, origin_tops.tab, ctx, ops);
         }
     }
 
@@ -750,7 +786,7 @@ impl MeasureLayout {
                         })
                     })
                     .collect();
-                notation::draw_measure(&placed, slash_top, right, true, ctx, ops);
+                notation::draw_measure(&placed, slash_top, right, true, 0, ctx, ops);
             }
         }
         // The highest point of each column's notation, so marks above the staff clear it.
@@ -785,8 +821,15 @@ impl MeasureLayout {
                         ))
                     })
                     .unzip();
-                let highest =
-                    notation::draw_measure(&placed, notation_top, right, !tops.show_tab, ctx, ops);
+                let highest = notation::draw_measure(
+                    &placed,
+                    notation_top,
+                    right,
+                    !tops.show_tab,
+                    joins.notation_bend_to_next,
+                    ctx,
+                    ops,
+                );
                 for (index, y) in indices.into_iter().zip(highest) {
                     if let Some(slot) = ceilings.get_mut(index) {
                         *slot = slot.min(y);

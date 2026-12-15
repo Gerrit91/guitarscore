@@ -8,24 +8,192 @@
 //! barline, by [`super::draw_barline_links`]. Across a system break the next line's tied
 //! note draws a level arrow that goes on from the bent pitch.
 
+use std::collections::HashMap;
+
+use gscore_model::{BeatKind, MeasureView, NoteKind, NoteView};
+
 use super::{Item, MeasureLayout, UnderJoins};
 use crate::Context;
 use crate::draw::DrawOp;
+use crate::notation::{Chord, Head, NotationItem};
 use crate::ornaments::Fret;
 
+/// What a note held through ties holds where a tied note starts: how far it is bent
+/// (quarter tones, 0 when not) and the fret of the note that was struck (a tied note holds
+/// that note, whatever fret the file gives it).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub(crate) struct Held {
+    pub(crate) value: i8,
+    pub(crate) fret: Option<u8>,
+}
+
+/// What is held into a measure on each string by a tie (string 1 first; nothing where no
+/// tie starts the measure on that string). Part of a measure's cache key: a tied note at
+/// the measure's start is written at the pitch it holds.
+pub(crate) type HeldIn = [Held; 12];
+
+/// What `note` holds at its end, given what was held at its start: a struck note holds
+/// itself, bent as far as its bend ends; a tied note goes on with the note it is tied to,
+/// bent as far as its own bend ends, or as far as it was.
+fn after(note: NoteView<'_>, held: Held) -> Held {
+    let end = note
+        .bend_shape()
+        .and_then(|shape| shape.points.last().map(|p| p.value));
+    if note.kind() == NoteKind::Tie {
+        Held {
+            value: end.unwrap_or(held.value),
+            fret: held.fret.or_else(|| note.fret().ok().map(|f| f.get())),
+        }
+    } else {
+        Held {
+            value: end.unwrap_or(0),
+            fret: note.fret().ok().map(|f| f.get()),
+        }
+    }
+}
+
+/// The string index (0 for string 1) of `note`, if it is within [`HeldIn`].
+fn string_slot(note: NoteView<'_>) -> Option<usize> {
+    let string = usize::from(note.string().ok()?.get());
+    string.checked_sub(1).filter(|&slot| slot < 12)
+}
+
+/// What `measure` holds into the next one (`next`): given `held_in` (what is held into
+/// `measure`), what the last note on each string holds at the measure's end, for the
+/// strings whose first note in the next measure is tied.
+pub(crate) fn held_into_next(
+    measure: MeasureView<'_>,
+    held_in: HeldIn,
+    next: Option<MeasureView<'_>>,
+) -> HeldIn {
+    let mut carry = held_in;
+    for voice in measure.voices() {
+        for beat in voice.beats().filter(|beat| beat.kind() == BeatKind::Normal) {
+            for note in beat.notes() {
+                let Some(slot) = string_slot(note) else {
+                    continue;
+                };
+                if let Some(held) = carry.get_mut(slot) {
+                    *held = after(note, *held);
+                }
+            }
+        }
+    }
+    // Only a tie at the next measure's start takes it on.
+    let mut tied_first = [false; 12];
+    let mut seen = [false; 12];
+    if let Some(next) = next {
+        for voice in next.voices() {
+            for beat in voice.beats().filter(|beat| beat.kind() == BeatKind::Normal) {
+                for note in beat.notes() {
+                    let Some(slot) = string_slot(note) else {
+                        continue;
+                    };
+                    if let (Some(first), Some(tied)) =
+                        (seen.get_mut(slot), tied_first.get_mut(slot))
+                        && !*first
+                    {
+                        *first = true;
+                        *tied = note.kind() == NoteKind::Tie;
+                    }
+                }
+            }
+        }
+    }
+    let mut out = [Held::default(); 12];
+    for (slot, held) in out.iter_mut().enumerate() {
+        if tied_first.get(slot).copied().unwrap_or(false) {
+            *held = carry.get(slot).copied().unwrap_or_default();
+        }
+    }
+    out
+}
+
+/// What each (voice, string) holds while a measure's columns are laid out in time order:
+/// what each tied note holds at its start.
+#[derive(Debug)]
+pub(crate) struct HeldBends {
+    held_in: HeldIn,
+    values: HashMap<(usize, u8), Held>,
+}
+
+/// What each note of a column holds at its start, by (voice, string): for a struck note,
+/// nothing.
+pub(crate) type HeldStarts = HashMap<(usize, u8), Held>;
+
+impl HeldBends {
+    pub(crate) fn new(held_in: HeldIn) -> Self {
+        HeldBends {
+            held_in,
+            values: HashMap::new(),
+        }
+    }
+
+    fn held(&self, voice: usize, string: u8) -> Held {
+        self.values
+            .get(&(voice, string))
+            .copied()
+            .unwrap_or_else(|| {
+                usize::from(string)
+                    .checked_sub(1)
+                    .and_then(|slot| self.held_in.get(slot))
+                    .copied()
+                    .unwrap_or_default()
+            })
+    }
+
+    /// What the notes of a column's `beats` hold at their start; then moves on past them.
+    pub(crate) fn column(&mut self, beats: &[(usize, gscore_model::BeatView<'_>)]) -> HeldStarts {
+        let mut starts = HeldStarts::new();
+        for &(voice, beat) in beats {
+            if beat.kind() != BeatKind::Normal {
+                continue;
+            }
+            for note in beat.notes() {
+                let Ok(string) = note.string().map(|s| s.get()) else {
+                    continue;
+                };
+                let held = if note.kind() == NoteKind::Tie {
+                    self.held(voice, string)
+                } else {
+                    Held::default()
+                };
+                starts.insert((voice, string), held);
+                self.values.insert((voice, string), after(note, held));
+            }
+        }
+        starts
+    }
+}
+
 /// A bend arrow on one string line of a measure.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Arrow {
-    /// The column of the note it starts at, and the last column it covers.
+    /// The column of the note it starts at, and the last column of the held note it
+    /// covers (its hold line reaches over it).
     pub(crate) start: usize,
     pub(crate) last: usize,
+    /// The column of the note where the bend reaches its highest, and where in that note
+    /// (a share of its length): where the arrow tops out and the hold line starts.
+    pub(crate) peak: usize,
+    pub(crate) peak_share: f32,
     /// How far the held note is bent at the arrow's end, and at its highest, in quarter
     /// tones.
     pub(crate) end_value: i16,
     pub(crate) reach: i16,
     /// It starts with a tied note that goes on with a bend from before it (from the
-    /// measure before, or from a line before), not with a bent note.
+    /// measure before, or from a line before), not with a bent note; `from` is how far it
+    /// is bent there.
     pub(crate) continued: bool,
+    pub(crate) from: i16,
+}
+
+impl Arrow {
+    /// Whether the held note goes on past the note it starts at (an arrow with a hold
+    /// line), not a single bent note.
+    pub(crate) fn held(&self) -> bool {
+        self.continued || self.last > self.start
+    }
 }
 
 impl MeasureLayout {
@@ -48,22 +216,33 @@ impl MeasureLayout {
         let mut arrows = Vec::new();
         let mut current: Option<Arrow> = None;
         for (index, fret) in self.frets_on(line) {
-            let reach = fret.marks.bend.map_or(0, |bend| bend.quarter_tones);
-            if fret.marks.bend_continues {
+            let marks = &fret.marks;
+            let reach = marks.bend.map_or(0, |bend| bend.quarter_tones);
+            // A tied note that only holds the pitch the note before it was bent to.
+            let holds = fret.tie_destination && marks.bend.is_none() && marks.bend_from > 0;
+            if marks.bend_continues || holds {
                 match current.as_mut() {
-                    Some(arrow) if arrow.end_value == fret.marks.bend_from => {
+                    Some(arrow) if arrow.end_value == marks.bend_from => {
                         arrow.last = index;
-                        arrow.end_value = fret.marks.bend_to;
-                        arrow.reach = arrow.reach.max(reach);
+                        arrow.end_value = marks.bend_to;
+                        if reach > arrow.reach {
+                            arrow.reach = reach;
+                            arrow.peak = index;
+                            arrow.peak_share = marks.bend_top_at;
+                        }
                     }
                     _ => {
                         arrows.extend(current.take());
+                        let rises = reach > marks.bend_from;
                         current = Some(Arrow {
                             start: index,
                             last: index,
-                            end_value: fret.marks.bend_to,
-                            reach: reach.max(fret.marks.bend_to),
+                            peak: index,
+                            peak_share: if rises { marks.bend_top_at } else { 0.0 },
+                            end_value: marks.bend_to,
+                            reach: reach.max(marks.bend_from),
                             continued: true,
+                            from: marks.bend_from,
                         });
                     }
                 }
@@ -72,13 +251,14 @@ impl MeasureLayout {
                 current = Some(Arrow {
                     start: index,
                     last: index,
-                    end_value: fret.marks.bend_to,
+                    peak: index,
+                    peak_share: marks.bend_top_at,
+                    end_value: marks.bend_to,
                     reach,
                     continued: false,
+                    from: 0,
                 });
-            } else if !(fret.tie_destination && fret.marks.bend.is_none()) {
-                // A tied note that only holds the pitch leaves the arrow open: a piece
-                // after it may bend on. Anything else ends it.
+            } else {
                 arrows.extend(current.take());
             }
         }
@@ -98,7 +278,6 @@ impl MeasureLayout {
         ctx: &Context<'_>,
         ops: &mut Vec<DrawOp>,
     ) {
-        let span_end = |index: usize| xs.get(index.saturating_add(1)).copied().unwrap_or(right);
         for line in 0..ctx.staff.lines() {
             let bit = line_bit(line);
             let arrows = self.bend_arrows(line);
@@ -113,12 +292,18 @@ impl MeasureLayout {
                 else {
                     continue;
                 };
-                let end = span_end(arrow.last);
-                if arrow.continued {
-                    fret.draw_bend_continuation(x, end, arrow.reach, top, ctx, ops);
+                let (peak_x, hold_end) = if arrow.held() {
+                    (
+                        at_share(xs, right, arrow.peak, arrow.peak_share),
+                        span_end(xs, right, arrow.last),
+                    )
                 } else {
-                    fret.draw_bend_arrow(x, end, arrow.reach, top, ctx, ops);
-                }
+                    // A single bent note: the arrow spans its length, as Guitar Pro draws it.
+                    let end = span_end(xs, right, arrow.start);
+                    (end, end)
+                };
+                let from = arrow.continued.then_some(arrow.from);
+                fret.draw_held_bend(x, peak_x, hold_end, arrow.reach, from, top, ctx, ops);
             }
         }
     }
@@ -163,6 +348,70 @@ pub(crate) fn bend_over_barline(
             .fret_at(0, line)
             .is_some_and(|fret| fret.marks.bend_from == before.end_value);
     joined.then_some((before, after))
+}
+
+/// On the notation staff: each bend up on the last note on a string in `origin` that is
+/// held into the tied note at `target`'s start, written there at the bent pitch (in
+/// parentheses). The bend's line runs over the barline to that note. Gives the column of
+/// the bent note in `origin`, its chord and head, and the tied note's chord and head.
+pub(crate) fn notation_bends_over_barline<'m>(
+    origin: &'m MeasureLayout,
+    target: &'m MeasureLayout,
+) -> Vec<(usize, &'m Chord, &'m Head, &'m Chord, &'m Head)> {
+    let mut found = Vec::new();
+    let Some(first) = target.columns.first() else {
+        return found;
+    };
+    for (voice, item) in first.notation.iter().enumerate() {
+        let Some(NotationItem::Chord(tied_chord)) = item else {
+            continue;
+        };
+        for tied in tied_chord.heads.iter().filter(|head| head.bent_tie) {
+            let Some(string) = tied.string else {
+                continue;
+            };
+            // The last head on the string in the voice, in `origin`.
+            let last = origin
+                .columns
+                .iter()
+                .enumerate()
+                .rev()
+                .find_map(|(index, column)| {
+                    let Some(Some(NotationItem::Chord(chord))) = column.notation.get(voice) else {
+                        return None;
+                    };
+                    let head = chord
+                        .heads
+                        .iter()
+                        .find(|head| head.string == Some(string))?;
+                    Some((index, chord, head))
+                });
+            if let Some((index, chord, head)) = last
+                && head
+                    .bend
+                    .is_some_and(|bend| bend.from_own && !bend.ends_own)
+            {
+                found.push((index, chord, head, tied_chord, tied));
+            }
+        }
+    }
+    found
+}
+
+/// Bit `string` of a set of strings (string 1 is bit 1).
+pub(crate) fn string_bit(string: u8) -> u32 {
+    1_u32.checked_shl(u32::from(string)).unwrap_or(0)
+}
+
+/// Where column `index`'s space ends: the next column, or the measure's end (`right`).
+pub(crate) fn span_end(xs: &[f32], right: f32, index: usize) -> f32 {
+    xs.get(index.saturating_add(1)).copied().unwrap_or(right)
+}
+
+/// The point `share` of the way through column `index`'s space.
+pub(crate) fn at_share(xs: &[f32], right: f32, index: usize, share: f32) -> f32 {
+    let x = xs.get(index).copied().unwrap_or(right);
+    x + (span_end(xs, right, index) - x) * share.clamp(0.0, 1.0)
 }
 
 /// Bit `line` of a set of lines (lines beyond 31 are never set).

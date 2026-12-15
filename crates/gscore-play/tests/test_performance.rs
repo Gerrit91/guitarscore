@@ -14,7 +14,7 @@
 use gscore_model::testing::{self, TestNote};
 use gscore_model::{
     BeatEffect, BeatIndex, BeatPosition, BendShape, Fret, HarmonicKind, InstrumentKind,
-    MeasureIndex, NoteEffect, SlapKind, Song, SoundEntry, SoundSwitch, StringNumber,
+    MeasureIndex, NoteEffect, SlapKind, SlideKind, Song, SoundEntry, SoundSwitch, StringNumber,
     StrokeDirection, TrackIndex, Trill, TrillSpeed, Vibrato, VoiceIndex,
 };
 use gscore_play::{
@@ -269,6 +269,60 @@ fn a_bend_on_the_struck_piece_is_held_through_the_tie() {
     let quarter = u64::from(PPQ);
     assert!((shape.cents_at(quarter) - 200.0).abs() < 1.0);
     assert!((shape.cents_at(quarter * 3 / 2) - 200.0).abs() < 1.0);
+}
+
+/// A tied note that holds a bent pitch and slides out ends the held note with the slide,
+/// down from the bent pitch (a slide down from a bend, 2026-12-15).
+#[test]
+fn a_slide_out_of_a_held_bend_goes_down_from_the_bent_pitch() {
+    let mut song = tied_quarters();
+    let _ = song
+        .set_note_effect(
+            at(0),
+            string(3),
+            NoteEffect::Bend(Some(BendShape::up(4).unwrap())),
+        )
+        .unwrap();
+    let _ = song
+        .set_note_effect(
+            at(1),
+            string(3),
+            NoteEffect::Slide(SlideKind::OutDownwards, true),
+        )
+        .unwrap();
+    let played = notes(&song);
+    assert_eq!(played.len(), 1, "the tie holds the note: {played:?}");
+    let shape = played[0].pitch.unwrap();
+    let quarter = u64::from(PPQ);
+    // Held at the bent pitch through the tied quarter, then down from there at its end.
+    assert!((shape.cents_at(quarter * 3 / 2) - 200.0).abs() < 1.0);
+    let end = shape.cents_at(quarter * 2 - 1);
+    assert!(end < 50.0, "slid down from the bent pitch: {end}");
+}
+
+/// A struck note bent and slid out keeps its bend until the slide takes it down.
+#[test]
+fn a_bent_note_that_slides_out_keeps_its_bend() {
+    let mut song = testing::song_with_notes(&[(2, &[TestNote::new(3, 7)])]).unwrap();
+    let _ = song
+        .set_note_effect(
+            at(0),
+            string(3),
+            NoteEffect::Bend(Some(BendShape::up(4).unwrap())),
+        )
+        .unwrap();
+    let _ = song
+        .set_note_effect(
+            at(0),
+            string(3),
+            NoteEffect::Slide(SlideKind::OutDownwards, true),
+        )
+        .unwrap();
+    let shape = notes(&song)[0].pitch.unwrap();
+    let half = u64::from(PPQ) * 2;
+    // The bend rises over the whole note: three quarters of a whole step at 3/4.
+    assert!((shape.cents_at(half * 3 / 4) - 150.0).abs() < 1.0, "bent");
+    assert!(shape.cents_at(half - 1) < 50.0, "then slid down");
 }
 
 #[test]

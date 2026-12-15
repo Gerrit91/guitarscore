@@ -230,6 +230,30 @@ pub(crate) fn draw_slide_fragment(
     });
 }
 
+/// A level dashed line from `from_x` to `end_x` at `y`, in `color`.
+pub(crate) fn draw_dashes(
+    from_x: f32,
+    end_x: f32,
+    y: f32,
+    color: ColorToken,
+    ops: &mut Vec<DrawOp>,
+) {
+    let mut x = from_x;
+    for _ in 0..MAX_DASHES {
+        if x >= end_x {
+            break;
+        }
+        let next = (x + DASH.0).min(end_x);
+        ops.push(DrawOp::Line {
+            from: Point::new(x, y),
+            to: Point::new(next, y),
+            thickness: ANNOTATION_THICKNESS,
+            color,
+        });
+        x = next + DASH.1;
+    }
+}
+
 /// Draws the slur of a tie from its origin to the hidden continuation.
 pub(crate) fn draw_tie(
     origin_x: f32,
@@ -453,20 +477,7 @@ pub(crate) fn draw_under_staff_run(
         return;
     }
     let y = baseline - 0.35;
-    let mut x = line_start;
-    for _ in 0..MAX_DASHES {
-        if x >= end_x {
-            break;
-        }
-        let next = (x + DASH.0).min(end_x);
-        ops.push(DrawOp::Line {
-            from: Point::new(x, y),
-            to: Point::new(next, y),
-            thickness: ANNOTATION_THICKNESS,
-            color: ColorToken::Annotation,
-        });
-        x = next + DASH.1;
-    }
+    draw_dashes(line_start, end_x, y, ColorToken::Annotation, ops);
     // A small closing tick, as in Guitar Pro's own tablature (not where the run goes on
     // into the next measure).
     if !closed {

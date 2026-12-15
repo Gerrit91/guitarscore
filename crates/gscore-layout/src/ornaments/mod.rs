@@ -53,6 +53,9 @@ pub(crate) struct NoteMarks {
     /// A tied note whose bend goes on from where the note before it ended (a bend over
     /// a held note, stored in pieces): its arrow is the held note's arrow.
     pub(crate) bend_continues: bool,
+    /// Where the note's bend first reaches its highest value, as a share of its length
+    /// (1 without a bend): where a held note's arrow tops out and its hold line starts.
+    pub(crate) bend_top_at: f32,
     /// All slides, in file order.
     pub(crate) slides: Vec<SlideKind>,
     /// The harmonic and its node.
@@ -89,6 +92,7 @@ impl NoteMarks {
             bend_from: 0,
             bend_to: 0,
             bend_continues: false,
+            bend_top_at: 1.0,
             slides: Vec::new(),
             harmonic: None,
             accent: None,

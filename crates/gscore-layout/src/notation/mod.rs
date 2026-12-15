@@ -36,6 +36,7 @@ pub(crate) use draw::{
 };
 pub(crate) use marks::{
     BEND_LINE_REACH, BarlineEnd, HAMMER_LETTER_REACH, HAMMER_REACH, draw_arrow, draw_barline_link,
+    draw_bend_over_barline,
 };
 pub(crate) use pitch::{Alter, Clef};
 pub(crate) use rhythm::{draw_tab_rhythm, rhythm_depth};
@@ -461,9 +462,11 @@ impl Chord {
 }
 
 /// The notation items of a column: one per voice that has a beat starting here, in voice
-/// order. `beats` are `(voice, beat)` pairs.
+/// order. `beats` are `(voice, beat)` pairs; `held` is how far each tied note is bent at
+/// its start (by voice and string).
 pub(crate) fn column_items(
     beats: &[(usize, BeatView<'_>)],
+    held: &crate::measure::HeldStarts,
     notation: &Notation<'_>,
     key: i8,
 ) -> Result<Vec<Option<NotationItem>>, LayoutError> {
@@ -474,7 +477,7 @@ pub(crate) fn column_items(
         .unwrap_or(0);
     let mut items: Vec<Option<NotationItem>> = vec![None; voices];
     for &(voice, beat) in beats {
-        let item = beat_item(voice, beat, notation, key)?;
+        let item = beat_item(voice, beat, held, notation, key)?;
         if let Some(slot) = items.get_mut(voice) {
             *slot = item;
         }
@@ -538,6 +541,7 @@ pub(crate) fn slash_column_items(
 fn beat_item(
     voice: usize,
     beat: BeatView<'_>,
+    held: &crate::measure::HeldStarts,
     notation: &Notation<'_>,
     key: i8,
 ) -> Result<Option<NotationItem>, LayoutError> {
@@ -649,19 +653,52 @@ fn beat_item(
                 };
                 let mut head = link(head);
                 head.pitch = pitch.get();
+                // A tied note holds the note it is tied to, whatever fret the file gives it.
+                let held = string
+                    .and_then(|string| held.get(&(voice, string)))
+                    .copied()
+                    .unwrap_or_default();
+                let pitch = match (tie, held.fret, note.fret()) {
+                    (true, Some(origin), Ok(own)) if origin != own.get() => {
+                        let moved = i32::from(pitch.get())
+                            .saturating_add(i32::from(origin))
+                            .saturating_sub(i32::from(own.get()));
+                        match u8::try_from(moved)
+                            .ok()
+                            .and_then(|p| gscore_model::Pitch::new(p).ok())
+                        {
+                            Some(moved) => {
+                                if pitched {
+                                    let (spelled, position) =
+                                        notation.clef.place(moved.get(), key, notation.octave_up);
+                                    head.position = position;
+                                    head.step = spelled.step;
+                                    head.alter = spelled.alter;
+                                    head.pitch = moved.get();
+                                }
+                                moved
+                            }
+                            None => pitch,
+                        }
+                    }
+                    _ => pitch,
+                };
                 if pitched && let Some((bend, start)) = head_bend(&note, pitch.get(), notation, key)
                 {
                     head.bend = Some(bend);
                     // A bend held into a tied note: the note is written where it sounds.
                     if tie && !bend.from_own {
-                        let (spelled, position) =
-                            notation.clef.place(start, key, notation.octave_up);
-                        head.position = position;
-                        head.step = spelled.step;
-                        head.alter = spelled.alter;
-                        head.bent_tie = true;
-                        head.pitch = start;
+                        bend_tie(&mut head, start, notation, key);
                     }
+                } else if pitched
+                    && tie
+                    && note.bend_shape().is_none()
+                    && held.value != 0
+                    && let Some(start) = bent_pitch(pitch.get(), held.value)
+                {
+                    // A tied note that holds the pitch a bend before it reached: written
+                    // where it sounds, in parentheses, as one with a bend of its own.
+                    bend_tie(&mut head, start, notation, key);
                 }
                 // Two sounds on one place share a head only when they look the same.
                 if heads
@@ -743,6 +780,23 @@ pub(crate) fn beamed_columns<'i>(
     beamed
 }
 
+/// Writes a tied note that starts bent at the pitch it sounds (`start`), in parentheses.
+fn bend_tie(head: &mut Head, start: u8, notation: &Notation<'_>, key: i8) {
+    let (spelled, position) = notation.clef.place(start, key, notation.octave_up);
+    head.position = position;
+    head.step = spelled.step;
+    head.alter = spelled.alter;
+    head.bent_tie = true;
+    head.pitch = start;
+}
+
+/// The pitch `midi` bent by `value` quarter tones, a quarter tone rounded away from the
+/// note to a half step.
+fn bent_pitch(midi: u8, value: i8) -> Option<u8> {
+    let semitones = i32::from(value).saturating_add(i32::from(value.signum())) / 2;
+    u8::try_from(i32::from(midi).saturating_add(semitones)).ok()
+}
+
 /// A note's bend on the notation staff: up (or down) to the bend's furthest point, a
 /// quarter tone rounded up to the next half step; with the pitch it starts at. `None`
 /// without a bend that moves the pitch.
@@ -763,11 +817,7 @@ fn head_bend(
     if peak == 0 {
         return None;
     }
-    let bent = |value: i8| {
-        // Quarter tones to half steps, a quarter tone rounded away from the note.
-        let semitones = i32::from(value).saturating_add(i32::from(value.signum())) / 2;
-        u8::try_from(i32::from(midi).saturating_add(semitones)).ok()
-    };
+    let bent = |value: i8| bent_pitch(midi, value);
     let place = |pitch: u8| notation.clef.place(pitch, key, notation.octave_up).1;
     let start = bent(first)?;
     Some((

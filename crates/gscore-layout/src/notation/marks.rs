@@ -275,11 +275,13 @@ pub(crate) fn draw_arrow(x: f32, high: f32, low: f32, down: bool, ops: &mut Vec<
 /// chord, slides into and out of single heads, and one slur over each beat-level legato run.
 /// A run of hammer-ons and pull-offs on one string is one slur, as Guitar Pro writes it,
 /// with an H or a P over the middle of each step.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn draw_links(
     placed: &[BeamPlan<'_>],
     stems: &[Option<Stem>],
     top: f32,
     right: f32,
+    bend_to_next: u32,
     ctx: &Context<'_>,
     ops: &mut Vec<DrawOp>,
 ) {
@@ -374,7 +376,7 @@ pub(super) fn draw_links(
         }
     }
     draw_legato_runs(&chords, stems, top, ops);
-    draw_bends(&chords, top, right, ctx, ops);
+    draw_bends(&chords, top, right, bend_to_next, ctx, ops);
 }
 
 /// Size of the H and P letters over a slur, and their gap to it.
@@ -478,6 +480,7 @@ fn draw_bends(
     chords: &[(usize, f32, &Chord)],
     top: f32,
     right: f32,
+    bend_to_next: u32,
     ctx: &Context<'_>,
     ops: &mut Vec<DrawOp>,
 ) {
@@ -508,14 +511,29 @@ fn draw_bends(
             // Clear of the heads, with air, so the line never touches them.
             let leave = |x: f32, y: f32, half: f32| (x + half + BEND_LINE_GAP, y - 0.4);
             let reach = |x: f32, y: f32, half: f32| (x - half - BEND_LINE_GAP, y - 0.55);
+            // Clear of the parentheses of a note written bent, and of the dots.
             let here = leave(
                 x,
                 y,
-                half(chord, head) + if head.bent_tie { 0.4 } else { 0.0 },
+                half(chord, head)
+                    + if head.bent_tie { 0.4 } else { 0.0 }
+                    + f32::from(chord.dots) * 0.6,
             );
+            // A slide out of a note whose bend has no small note of its own leaves from the
+            // head (past its parentheses and dots).
+            let paren = if head.ghost || head.bent_tie {
+                super::draw::paren_room(font)
+            } else {
+                0.0
+            };
+            let head_out = x + half(chord, head) + paren + f32::from(chord.dots) * 0.6 + SLIDE_GAP;
             match (bend.from_own, bend.ends_own, head.bent_tie) {
                 // A bend up held to the end of the note.
                 (true, false, _) => {
+                    let goes_on = next.is_none()
+                        && head.string.is_some_and(|string| {
+                            bend_to_next & crate::measure::string_bit(string) != 0
+                        });
                     if let Some((next_x, next_chord, next_head)) =
                         next.filter(|(_, _, h)| h.bent_tie)
                     {
@@ -525,10 +543,16 @@ fn draw_bends(
                             half(next_chord, next_head) + 0.4,
                         );
                         draw_bend_line(here, there, ops);
+                        draw_slides_out_from(head, head_out, y, ops);
+                    } else if goes_on {
+                        // Over the barline to the tied note it holds into (see
+                        // `draw_bend_over_barline`).
+                        draw_slides_out_from(head, head_out, y, ops);
                     } else {
                         let peak_y = y_of(top, bend.peak);
                         draw_bend_target(end_x, bend.peak, top, ctx, ops);
                         draw_bend_line(here, reach(end_x, peak_y, small_half), ops);
+                        draw_slides_out_from(head, end_x + small_half + SLIDE_GAP, peak_y, ops);
                     }
                 }
                 // Up and down again within the note.
@@ -543,11 +567,15 @@ fn draw_bends(
                         reach(end_x, y_of(top, bend.own), small_half),
                         ops,
                     );
+                    let own_y = y_of(top, bend.own);
+                    draw_slides_out_from(head, end_x + small_half + SLIDE_GAP, own_y, ops);
                 }
                 // The release of a bend held into this tied note.
                 (false, true, true) => {
                     draw_bend_target(end_x, bend.own, top, ctx, ops);
                     draw_bend_line(here, reach(end_x, y_of(top, bend.own), small_half), ops);
+                    let own_y = y_of(top, bend.own);
+                    draw_slides_out_from(head, end_x + small_half + SLIDE_GAP, own_y, ops);
                 }
                 // A struck note that starts bent and releases: its bent pitch before it.
                 (false, true, false) => {
@@ -555,12 +583,53 @@ fn draw_bends(
                     let paren = draw_bent_head(at, bend.peak, top, ctx, ops);
                     let left = x - half(chord, head) - accidental_room(chord, ctx) - 0.15;
                     line(at + paren + 0.15, y_of(top, bend.peak), left, y, ops);
+                    draw_slides_out_from(head, head_out, y, ops);
                 }
                 // A bend held on (the parentheses say so), or a prebend.
-                (false, false, _) => {}
+                (false, false, _) => draw_slides_out_from(head, head_out, y, ops),
             }
         }
     }
+}
+
+/// Draws a note's slides out from `x` (just right of its bent pitch's small note) at `y`:
+/// a bend's slide out leaves from the pitch it is bent to.
+fn draw_slides_out_from(head: &Head, x: f32, y: f32, ops: &mut Vec<DrawOp>) {
+    for slide in &head.slides {
+        match slide {
+            SlideKind::OutDownwards => line(x, y, x + SLIDE_REACH, y + SLIDE_DROP, ops),
+            SlideKind::OutUpwards => line(x, y, x + SLIDE_REACH, y - SLIDE_DROP, ops),
+            _ => {}
+        }
+    }
+}
+
+/// Draws the line of a bend held into the next measure's first note on one system: from
+/// the bent note over the barline to the tied note, written bent in parentheses.
+pub(crate) fn draw_bend_over_barline(
+    origin: BarlineEnd<'_>,
+    target: BarlineEnd<'_>,
+    ctx: &Context<'_>,
+    ops: &mut Vec<DrawOp>,
+) {
+    let font = &ctx.fonts.music;
+    let half = |chord: &Chord, head: &Head| font.advance(chord.head_glyph(head)) / 2.0;
+    let paren = |head: &Head| if head.bent_tie { 0.4 } else { 0.0 };
+    let from_y = y_of(origin.top, origin.head.position);
+    let to_y = y_of(target.top, target.head.position);
+    let here = (
+        origin.x
+            + half(origin.chord, origin.head)
+            + paren(origin.head)
+            + f32::from(origin.chord.dots) * 0.6
+            + BEND_LINE_GAP,
+        from_y - 0.4,
+    );
+    let there = (
+        target.x - half(target.chord, target.head) - 0.4 - BEND_LINE_GAP,
+        to_y - 0.55,
+    );
+    draw_bend_line(here, there, ops);
 }
 
 /// A bend's line from `from` to `to` over a peak above both: steep at the lower end,
@@ -694,14 +763,23 @@ fn draw_slides_in_out(
     ops: &mut Vec<DrawOp>,
 ) {
     let y = y_of(top, head.position);
-    let half = head_width(chord, head, ctx) / 2.0;
+    // Clear of the head's parentheses (a ghost note, or a tied note written bent).
+    let paren = if head.ghost || head.bent_tie {
+        super::draw::paren_room(&ctx.fonts.music)
+    } else {
+        0.0
+    };
+    let half = head_width(chord, head, ctx) / 2.0 + paren;
     let left = x - half - accidental_room(chord, ctx) - SLIDE_GAP;
     let dots = f32::from(chord.dots) * 0.6;
     let right = x + half + dots + SLIDE_GAP;
+    // A bend's slide out goes from the bent pitch (see `draw_bends`).
+    let bent_out = head.bend.is_some();
     for slide in &head.slides {
         match slide {
             SlideKind::IntoFromBelow => line(left - SLIDE_REACH, y + SLIDE_DROP, left, y, ops),
             SlideKind::IntoFromAbove => line(left - SLIDE_REACH, y - SLIDE_DROP, left, y, ops),
+            SlideKind::OutDownwards | SlideKind::OutUpwards if bent_out => {}
             SlideKind::OutDownwards => line(right, y, right + SLIDE_REACH, y + SLIDE_DROP, ops),
             SlideKind::OutUpwards => line(right, y, right + SLIDE_REACH, y - SLIDE_DROP, ops),
             SlideKind::ShiftSlideTo

@@ -280,7 +280,10 @@ pub(super) fn apply_bends(notes: &mut [Sounding]) {
             let base = note.shape.unwrap_or_else(PitchShape::steady);
             note.shape = Some(base.with_curves(None, note.whammy, length));
         }
-        if note.slide.is_some() && note.shape.is_some_and(|shape| !shape.is_steady()) {
+        // A slide out goes from the bent pitch: the bend's curve stays under its ramp.
+        let slides_out = matches!(note.slide, Some(SlideMove::OutUp | SlideMove::OutDown));
+        if note.slide.is_some() && !slides_out && note.shape.is_some_and(|shape| !shape.is_steady())
+        {
             continue;
         }
         if let Some(curve) = note.bend_curve {

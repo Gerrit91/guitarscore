@@ -208,11 +208,12 @@ pub(super) fn draw_ties(
         {
             let up = stems.get(i).copied().flatten().is_none_or(|s| s.up);
             // A tied release is joined to the bent pitch before it instead (see
-            // `marks::draw_bends`).
+            // `marks::draw_bends`), and so is a tied note written at a bent pitch (in
+            // parentheses): its pitch is not the note's before it.
             for head in chord
                 .heads
                 .iter()
-                .filter(|h| h.tied && !h.bend.is_some_and(|b| !b.from_own))
+                .filter(|h| h.tied && !h.bent_tie && !h.bend.is_some_and(|b| !b.from_own))
             {
                 if !before.heads.iter().any(|h| h.position == head.position) {
                     continue;

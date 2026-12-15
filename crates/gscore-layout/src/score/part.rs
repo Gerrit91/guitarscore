@@ -112,7 +112,10 @@ impl<'a> Part<'a> {
         let mut previous_key = None;
         let mut previous_clef = None;
         let mut previous_free = false;
-        for measure in view.measures() {
+        // The bends tied notes hold into each measure (see `measure::held_into_next`).
+        let mut held: crate::measure::HeldIn = Default::default();
+        let all: Vec<_> = view.measures().collect();
+        for (number, &measure) in all.iter().enumerate() {
             let signature = measure.time_signature()?;
             let free_time = song.free_time(measure.index()).unwrap_or(false);
             // Where free time starts, its signature is written in parentheses even when it
@@ -138,8 +141,14 @@ impl<'a> Part<'a> {
                 previous_key,
                 clef,
                 previous_clef,
+                held,
                 &ctx,
             )?);
+            held = crate::measure::held_into_next(
+                measure,
+                held,
+                all.get(number.saturating_add(1)).copied(),
+            );
             previous_signature = Some(signature);
             previous_key = Some(key);
             previous_clef = Some(clef);

@@ -42,6 +42,10 @@ pub(crate) const BENT_VIBRATO_REACH: f32 = WIGGLE_CENTER + VIBRATO_OVER_BEND + 0
 const BEND_END_GAP: f32 = 1.5;
 /// Shortest bend, from the number to the arrow.
 const BEND_MIN: f32 = 1.5;
+/// Room between a bend's arrowhead and its dashed hold line.
+const HOLD_GAP: f32 = 0.4;
+/// Shortest hold line worth drawing.
+const HOLD_MIN: f32 = 0.6;
 
 impl Fret {
     /// Draws the number (with its mask and inline slide slashes). An empty tie continuation
@@ -166,7 +170,7 @@ impl Fret {
             if bend.kind == BendKind::Up && self.marks.bend_from > 0 {
                 draw_prebend(x, top, self, bend, ctx, ops);
             } else if bend.kind == BendKind::Release {
-                draw_bend(x, span_end, top, self, bend, ctx, ops);
+                let _ = draw_bend(x, span_end, top, self, bend, ctx, ops);
             }
         }
     }
@@ -178,64 +182,83 @@ impl Fret {
             .is_some_and(|bend| bend.kind == BendKind::Up && self.marks.bend_from == 0)
     }
 
-    /// Draws the bend arrow this note starts, from its number at `x` to just before
-    /// `end`, labelled with how far the held note is bent (`reach`, in quarter tones).
+    /// Draws the bend arrow of a held note that starts or goes on at this note (at `x`):
+    /// rising to just before `peak_x`, where the bend reaches its highest (`reach`, in
+    /// quarter tones, the label), then a dashed hold line at the arrowhead's height to just
+    /// before `hold_end`, where the held note ends. `from` is how far it is already bent
+    /// when the arrow goes on from a line before (a tied note after a system break):
+    /// `None` for the note that is struck. A tied note that only holds the bent pitch
+    /// draws just the hold line, labelled at its start.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn draw_bend_arrow(
+    pub(crate) fn draw_held_bend(
         &self,
         x: f32,
-        end: f32,
+        peak_x: f32,
+        hold_end: f32,
         reach: i16,
+        from: Option<i16>,
         top: f32,
         ctx: &Context<'_>,
         ops: &mut Vec<DrawOp>,
     ) {
-        let bend = Bend {
-            kind: BendKind::Up,
-            quarter_tones: reach,
-        };
-        draw_bend(x, end, top, self, bend, ctx, ops);
-    }
-
-    /// Draws a bend arrow that goes on from a line before (a bend over a held note that
-    /// crosses a system break): level at the arrow's height from the tied note at `x`,
-    /// into an arrowhead just before `end`, labelled with how far it is bent (`reach`).
-    pub(crate) fn draw_bend_continuation(
-        &self,
-        x: f32,
-        end: f32,
-        reach: i16,
-        top: f32,
-        ctx: &Context<'_>,
-        ops: &mut Vec<DrawOp>,
-    ) {
-        let start_x = if self.text.is_empty() {
-            x - BEND_END_GAP
-        } else {
-            x
-        };
         let right = ctx.options.page_width - ctx.options.margin_right;
-        let end_x = (end - BEND_END_GAP).max(start_x + BEND_MIN).min(right);
-        if end_x <= start_x {
+        let tip = match from {
+            None => {
+                let bend = Bend {
+                    kind: BendKind::Up,
+                    quarter_tones: reach,
+                };
+                draw_bend(x, peak_x, top, self, bend, ctx, ops)
+            }
+            Some(from) => {
+                // Left of the number in parentheses (or of where the hidden one is).
+                let start_x = if self.text.is_empty() {
+                    x - BEND_END_GAP
+                } else {
+                    x - self.width / 2.0 - 0.2
+                };
+                if from < reach {
+                    // Still rising: from low over the staff up into the arrowhead.
+                    let tip_x = (peak_x - BEND_END_GAP).max(start_x + BEND_MIN).min(right);
+                    let tip = Point::new(tip_x, top - 2.2);
+                    let base = arrow_base(tip, true);
+                    let start = Point::new(start_x, top - 0.6);
+                    ops.push(DrawOp::Curve {
+                        from: start,
+                        to: base,
+                        control1: Point::new(
+                            start.x + (base.x - start.x) * QUARTER_ELLIPSE,
+                            start.y,
+                        ),
+                        control2: Point::new(base.x, base.y + (start.y - base.y) * QUARTER_ELLIPSE),
+                        thickness: LINE_THICKNESS,
+                        color: ColorToken::Notation,
+                    });
+                    draw_arrowhead(tip, true, ops);
+                    draw_bend_label(reach, tip, ops);
+                    Some(tip)
+                } else {
+                    // Held at the bent pitch: the hold line alone, its amount at its start.
+                    let tip = Point::new(start_x, top - 2.2);
+                    ops.push(DrawOp::Text {
+                        text: bend_label(reach),
+                        at: Point::new(start_x, tip.y - 0.5),
+                        size: 0.9,
+                        font: TextFont::Regular,
+                        anchor: TextAnchor::Start,
+                        color: ColorToken::Annotation,
+                    });
+                    Some(Point::new(start_x - HOLD_GAP, tip.y))
+                }
+            }
+        };
+        let Some(tip) = tip else {
             return;
+        };
+        let end_x = (hold_end - BEND_END_GAP).min(right);
+        if end_x > tip.x + HOLD_GAP + HOLD_MIN {
+            super::lines::draw_dashes(tip.x + HOLD_GAP, end_x, tip.y, ColorToken::Notation, ops);
         }
-        let tip = Point::new(end_x, top - 2.2);
-        let base = arrow_base(tip, true);
-        ops.push(DrawOp::Line {
-            from: Point::new(start_x, base.y),
-            to: base,
-            thickness: LINE_THICKNESS,
-            color: ColorToken::Notation,
-        });
-        draw_arrowhead(tip, true, ops);
-        ops.push(DrawOp::Text {
-            text: bend_label(reach),
-            at: Point::new(tip.x, tip.y - 0.5),
-            size: 0.9,
-            font: TextFont::Regular,
-            anchor: TextAnchor::Middle,
-            color: ColorToken::Annotation,
-        });
     }
 
     /// The trill and the pinch harmonic's "PH" in the lane above `top`: above the tab, or
@@ -357,8 +380,21 @@ pub(crate) fn draw_vibrato_span(
     }
 }
 
+/// A bend's amount over its arrowhead at `tip`.
+fn draw_bend_label(quarter_tones: i16, tip: Point, ops: &mut Vec<DrawOp>) {
+    ops.push(DrawOp::Text {
+        text: bend_label(quarter_tones),
+        at: Point::new(tip.x, tip.y - 0.5),
+        size: 0.9,
+        font: TextFont::Regular,
+        anchor: TextAnchor::Middle,
+        color: ColorToken::Annotation,
+    });
+}
+
 /// Draws a bend from the number at `x` to an arrow just before `span_end`, as Guitar Pro
-/// does: the curve spans the note's length and the arrow rises above the staff.
+/// does: the curve spans the note's length and the arrow rises above the staff. Returns
+/// the arrow's tip, if it is drawn.
 fn draw_bend(
     x: f32,
     span_end: f32,
@@ -367,16 +403,22 @@ fn draw_bend(
     bend: Bend,
     ctx: &Context<'_>,
     ops: &mut Vec<DrawOp>,
-) {
+) -> Option<Point> {
     let size = ctx.options.fret_size;
     let line_y = top + ctx.staff.line_y(fret.line);
     let cap = ctx.fonts.text.cap_height * size;
     let up = bend.kind == BendKind::Up;
-    let start = Point::new(x + fret.width / 2.0 + 0.15, line_y - cap * 0.3);
+    // Past a slide's slash out of the number (a bend that slides out after it).
+    let slash = if fret.marks.slides_out_downwards() || fret.marks.slides_out_upwards() {
+        SLASH_GAP + SLASH_REACH
+    } else {
+        0.0
+    };
+    let start = Point::new(x + fret.width / 2.0 + 0.15 + slash, line_y - cap * 0.3);
     let right = ctx.options.page_width - ctx.options.margin_right;
     let end_x = (span_end - BEND_END_GAP).max(start.x + BEND_MIN).min(right);
     if end_x <= start.x {
-        return;
+        return None;
     }
     let end = Point::new(end_x, if up { top - 2.2 } else { line_y + 2.2 });
     // A quarter ellipse: it leaves the number level and enters the arrowhead's base
@@ -400,6 +442,7 @@ fn draw_bend(
         anchor: TextAnchor::Middle,
         color: ColorToken::Annotation,
     });
+    Some(end)
 }
 
 /// Draws a pre-bend, as Guitar Pro does: the string is bent before it is picked, so the
@@ -479,23 +522,26 @@ fn draw_tied_release(
     draw_arrowhead(tip, false, ops);
 }
 
-/// A short human-readable name for how far a bend reaches.
+/// A short human-readable name for how far a bend reaches, in steps: "1/4", "1/2",
+/// "3/4", "full", "1 1/4" and so on (a quarter tone is a quarter step).
 pub(crate) fn bend_label(quarter_tones: i16) -> String {
-    match quarter_tones {
-        2 => "1/2".to_owned(),
-        4 => "full".to_owned(),
-        6 => "1 1/2".to_owned(),
-        8 => "2".to_owned(),
-        value if value > 0 => {
-            let whole = value.checked_div(2).unwrap_or(0);
-            let odd = value.checked_rem(2).unwrap_or(0) != 0;
-            if odd {
-                format!("{whole}.5")
-            } else {
-                whole.to_string()
-            }
-        }
-        _ => "bend".to_owned(),
+    if quarter_tones <= 0 {
+        return "bend".to_owned();
+    }
+    if quarter_tones == 4 {
+        return "full".to_owned();
+    }
+    let whole = quarter_tones.checked_div(4).unwrap_or(0);
+    let part = match quarter_tones.checked_rem(4).unwrap_or(0) {
+        1 => "1/4",
+        2 => "1/2",
+        3 => "3/4",
+        _ => "",
+    };
+    match (whole, part) {
+        (0, part) => part.to_owned(),
+        (whole, "") => whole.to_string(),
+        (whole, part) => format!("{whole} {part}"),
     }
 }
 

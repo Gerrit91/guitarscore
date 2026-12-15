@@ -363,6 +363,12 @@ pub(crate) fn collect(
                                             )
                                         });
                                     previous.hold_into(end, piece);
+                                    // A slide on the tied note ends the held note: out of
+                                    // it (from the pitch a bend holds), or on to the next.
+                                    if previous.slide.is_none() && !sound.percussion {
+                                        let slides: Vec<SlideKind> = note.slides().collect();
+                                        previous.slide = sounding::choose_slide(&slides);
+                                    }
                                     continue;
                                 }
                             }

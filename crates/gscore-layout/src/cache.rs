@@ -32,7 +32,8 @@ struct StaffKey {
 }
 
 /// A measure's cache entry: its stamp, whether the time signature is shown, the key and
-/// the key before, the clef and the clef before, and its width scale in thousandths.
+/// the key before, the clef and the clef before, the bends held into it, and its width
+/// scale in thousandths.
 type Entry = (
     u64,
     bool,
@@ -41,6 +42,7 @@ type Entry = (
     Option<i8>,
     crate::notation::Clef,
     Option<crate::notation::Clef>,
+    crate::measure::HeldIn,
     i64,
 );
 
@@ -141,6 +143,7 @@ impl LayoutCache {
                   previous_key,
                   clef,
                   previous_clef,
+                  held,
                   ctx| {
                 let scale = song.measure_scale(track, staff, measure.index());
                 let entry = (
@@ -151,6 +154,7 @@ impl LayoutCache {
                     previous_key,
                     clef,
                     previous_clef,
+                    held,
                     // Thousandths: the key must be an integer.
                     (scale * 1000.0).round() as i64,
                 );
@@ -169,6 +173,7 @@ impl LayoutCache {
                             previous_key,
                             clef,
                             previous_clef,
+                            held,
                             scale,
                             ctx,
                         )?)
