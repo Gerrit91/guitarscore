@@ -10,7 +10,6 @@
 use crate::curve::Curve;
 use crate::event::{Channel, MidiEvent, PITCH_BEND_CENTER, controller};
 use crate::tempo::PPQ;
-use gscore_model::BEND_MAX_POSITION;
 
 /// Pitch bend range set on a borrowed channel with RPN 0,0, in semitones. Guitar Pro's own
 /// MIDI export sets six semitones, so the same bend sounds the same in both.
@@ -304,7 +303,7 @@ impl PitchShape {
         let tick_at = |position: u8| {
             let ticks = u128::from(length)
                 .saturating_mul(u128::from(position))
-                .checked_div(u128::from(BEND_MAX_POSITION))
+                .checked_div(u128::from(crate::curve::END_POSITION))
                 .unwrap_or(0);
             u64::try_from(ticks).unwrap_or(length)
         };

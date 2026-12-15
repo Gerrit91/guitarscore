@@ -461,7 +461,7 @@ fn decode_shape(reader: &mut Reader<'_>) -> Result<PitchShape, String> {
     for slot in &mut curves {
         let count = usize::from(reader.u8()?);
         let bytes = reader.take(count.saturating_mul(2))?;
-        *slot = Curve::new(
+        *slot = Curve::from_fine(
             bytes
                 .as_chunks::<2>()
                 .0

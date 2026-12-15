@@ -546,7 +546,7 @@ impl Song {
     }
 
     /// Takes back `changes`, last first: an edit that failed halfway leaves nothing behind.
-    fn undo_all(&mut self, changes: &[Change]) {
+    pub(super) fn undo_all(&mut self, changes: &[Change]) {
         for change in changes.iter().rev() {
             // Each was just applied, so it reverts; nothing better is left to do otherwise.
             let _ = self.revert(change);

@@ -258,6 +258,19 @@ pub(super) fn apply_slide_targets(notes: &mut [Sounding]) {
     }
 }
 
+impl Sounding {
+    /// Holds the note on through a tied note that ends at `end`, bent by `piece` (the
+    /// tied note's own curve) from where its curve ended, or holding that pitch.
+    pub(super) fn hold_into(&mut self, end: u64, piece: Option<Curve>) {
+        let so_far = self.end.saturating_sub(self.start);
+        let tied = end.saturating_sub(self.end);
+        if self.bend_curve.is_some() || piece.is_some() {
+            self.bend_curve = Curve::held(self.bend_curve, so_far, piece, tied);
+        }
+        self.end = end;
+    }
+}
+
 /// Notes without a slide keep their bend, if any (its drawn curve when it has one), and
 /// every note of a beat with the whammy bar follows its curve.
 pub(super) fn apply_bends(notes: &mut [Sounding]) {

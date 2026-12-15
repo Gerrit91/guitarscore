@@ -352,7 +352,17 @@ pub(crate) fn collect(
                                     .and_then(|&i| notes.get_mut(i))
                                     .filter(|n| n.end.abs_diff(start) <= TIE_TOLERANCE);
                                 if let Some(previous) = tied {
-                                    previous.end = end;
+                                    // The tied note's own bend goes on from where the
+                                    // note's curve ended; without one it holds that pitch.
+                                    let piece = note
+                                        .bend_shape()
+                                        .filter(|_| !sound.percussion)
+                                        .and_then(|shape| {
+                                            Curve::new(
+                                                shape.points.iter().map(|p| (p.position, p.value)),
+                                            )
+                                        });
+                                    previous.hold_into(end, piece);
                                     continue;
                                 }
                             }

@@ -13,9 +13,9 @@
 
 use gscore_model::testing::{self, TestNote};
 use gscore_model::{
-    BeatEffect, BeatIndex, BeatPosition, Fret, HarmonicKind, InstrumentKind, MeasureIndex,
-    NoteEffect, SlapKind, Song, SoundEntry, SoundSwitch, StringNumber, StrokeDirection, TrackIndex,
-    Trill, TrillSpeed, Vibrato, VoiceIndex,
+    BeatEffect, BeatIndex, BeatPosition, BendShape, Fret, HarmonicKind, InstrumentKind,
+    MeasureIndex, NoteEffect, SlapKind, Song, SoundEntry, SoundSwitch, StringNumber,
+    StrokeDirection, TrackIndex, Trill, TrillSpeed, Vibrato, VoiceIndex,
 };
 use gscore_play::{
     Attack, Click, MidiEvent, PPQ, Performance, PlayedNote, Sequence, count_in, lead_in,
@@ -226,6 +226,49 @@ fn a_bend_reaches_its_target_in_cents() {
         "a whole step after a beat: {held}"
     );
     assert_eq!(shape.reach_cents(), 200);
+}
+
+/// Two quarters of fret 7 on string 3, the second tied to the first.
+fn tied_quarters() -> Song {
+    let note = || TestNote::new(3, 7);
+    let mut song = testing::song_with_notes(&[(4, &[note()]), (4, &[note()])]).unwrap();
+    let _ = song.set_note_tie(at(1), string(3), true).unwrap();
+    song
+}
+
+/// A bend over a held note plays as one: the first quarter rises half way, the tied one
+/// goes on to the whole step.
+#[test]
+fn a_bend_over_a_tied_note_rises_through_both_pieces() {
+    let mut song = tied_quarters();
+    let _ = song
+        .set_held_bend(at(0), string(3), Some(&BendShape::up(4).unwrap()))
+        .unwrap();
+    let played = notes(&song);
+    assert_eq!(played.len(), 1, "the tie holds the note: {played:?}");
+    let shape = played[0].pitch.unwrap();
+    let quarter = u64::from(PPQ);
+    assert!(shape.cents_at(0).abs() < 1e-9);
+    assert!((shape.cents_at(quarter) - 100.0).abs() < 1.0);
+    assert!((shape.cents_at(2 * quarter) - 200.0).abs() < 1.0);
+}
+
+/// A bend on the first piece alone is done by its end and held through the tied note, as
+/// Guitar Pro plays it (it is not stretched over the tied note).
+#[test]
+fn a_bend_on_the_struck_piece_is_held_through_the_tie() {
+    let mut song = tied_quarters();
+    let _ = song
+        .set_note_effect(
+            at(0),
+            string(3),
+            NoteEffect::Bend(Some(BendShape::up(4).unwrap())),
+        )
+        .unwrap();
+    let shape = notes(&song)[0].pitch.unwrap();
+    let quarter = u64::from(PPQ);
+    assert!((shape.cents_at(quarter) - 200.0).abs() < 1.0);
+    assert!((shape.cents_at(quarter * 3 / 2) - 200.0).abs() < 1.0);
 }
 
 #[test]

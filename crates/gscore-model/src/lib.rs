@@ -59,7 +59,7 @@ pub use compare::{Difference, differences, gp7_format_losses, settings_differenc
 pub use duration::{Duration, NoteValue, TimeSignature};
 pub use dynamics::Dynamic;
 pub use edit::{
-    Change, DESIGN_SCALE_RANGE, DESIGN_SPACING_RANGE, MAX_SECTION_TITLE_CHARS,
+    Change, DESIGN_SCALE_RANGE, DESIGN_SPACING_RANGE, HeldPiece, MAX_SECTION_TITLE_CHARS,
     MAX_SHORT_NAME_CHARS, MAX_STRINGS, MAX_TRACK_NAME_CHARS, MAX_TRACKS, MAX_TRANSPOSE, ScaleScope,
 };
 pub use effects::{
