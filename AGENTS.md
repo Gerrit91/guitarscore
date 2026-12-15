@@ -302,7 +302,7 @@ Percentages are rough estimates (2026-12-15) until the maintainer calls a milest
 | M24 Plugin hosting | done 2026-12-16 | `m24-plugins.md` |
 | M25 Practice on phones and tablets | ~90 % | `m25-practice-mobile.md` |
 | M26 craft-libs, automation channel | done 2026-12-03 (~98 %) | `m26-craft-libs-automation.md` |
-| M27 Play along with a recording or video | ~98 % | `m27-play-along.md` |
+| M27 Play along with a recording or video | done 2026-12-16 | `m27-play-along.md` |
 | M28 Real audio input | proposed, 0 % | `m28-audio-input.md` |
 | M29 Diff and merge tabs in version control | planned, 0 % | `m29-tab-diff.md` |
 | M30 Sound automation (numbered after it was built) | ~90 % | `m30-sound-automation.md` |

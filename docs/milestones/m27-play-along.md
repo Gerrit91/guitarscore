@@ -1,22 +1,16 @@
 # M27: Play along with a recording or a video
 
-**Status:** about 98 % (2026-12-16, the maintainer's answers). The "done when" is met: a
-band song with its recording stays in sync from start to end, also at 75 % speed.
-Recordings, automatic sync, the sync strip, GP8 backing tracks, YouTube in the browser,
-desktop video on Linux (GTK 4 + WebKitGTK) and Windows (WebView2), share links with their
-options, and the audio and video grid rows are built and merged. One point is open.
-
-## What is missing
-
-- [ ] A dialog moved even slightly over the video turns the video black at once (Linux,
-      GTK host; maintainer, 2026-12-16). That is the parking of round 2026-12-07 B6: the
-      native web view would otherwise cover the dialog, so it is moved off the window
-      while anything overlaps it. To decide with the maintainer: acceptable, or show the
-      last frame as a still in its place while parked.
+**Status:** done 2026-12-16, 100 %. The "done when" is met: a band song with its recording
+stays in sync from start to end, also at 75 % speed. Recordings, automatic sync, the sync
+strip, GP8 backing tracks, YouTube in the browser, desktop video on Linux (GTK 4 +
+WebKitGTK) and Windows (WebView2), share links with their options, and the audio and video
+grid rows are built and merged.
 
 ## Settled 2026-12-16 (maintainer)
 
 - [x] The "done when", also at 75 % speed: works.
+- [x] A dialog moved over the video turns it black while it overlaps (the native view is
+      parked off the window, round 2026-12-07 B6): acceptable.
 - [x] Desktop video on Windows (WebView2): works.
 - [x] Shift-click selection in the GTK window (round 2026-12-07, B3): works.
 - [x] Share Link options: in `main` since `54d5ddf3` and built on (track table, messenger
