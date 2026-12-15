@@ -296,7 +296,7 @@ Percentages are rough estimates (2026-12-15) until the maintainer calls a milest
 | M18 Playback | ~95 % | `m18-playback.md` |
 | M19 SoundFonts | done 2026-12-15 | `m19-soundfonts.md` |
 | M20 Release | ~95 % (v0.1.0 2026-11-06) | `m20-release.md` |
-| M21 Pages, multi-track scores, print | ~85 % | `m21-pages.md` |
+| M21 Pages, multi-track scores, print | ~80 % | `m21-pages.md` |
 | M22 Modelled guitar sound | ~85 % | `m22-modelled-sound.md` |
 | M23 Step entry and MIDI input | ~90 % | `m23-step-entry.md` |
 | M24 Plugin hosting | ~90 % | `m24-plugins.md` |

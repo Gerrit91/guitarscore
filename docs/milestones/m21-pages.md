@@ -1,18 +1,36 @@
 # M21: Pages, multi-track scores and print
 
-**Status:** about 85 %. Done 2026-11-05 as planned; the backlog below stays open.
+**Status:** about 80 % (checked in the code 2026-12-15). Pages, page setup, breaks,
+multi-track systems with editing across staves, score views and PDF export are done; six
+items are open, all kept by the maintainer (2026-12-15).
 
 ## What is missing
 
-Estimate 2026-12-15, rough, from `AGENTS.md`, `docs/gaps.md`, `docs/devlog.md` and the git history; the maintainer corrects it.
+Most important first.
 
-- [ ] Native printing (today: print from the PDF).
-- [ ] A bracket or brace for multi-track systems.
-- [ ] Rotated track names on later pages.
-- [ ] The bars-per-line limit and the Settings preview for several tracks.
-- [ ] Remembering the shown tracks.
-- [ ] Moving multitrack breaks when bars are inserted or deleted.
-- [ ] A single track taller than a page still runs over (`docs/gaps.md` item 11).
+- [ ] **Multi-track line breaks move with inserted and deleted bars** (a bug). The all-tracks
+      view's breaks (`score_systems_layout`, read by `Song::score_line_breaks` in
+      `gscore-model/src/edit/page.rs`) are not touched by `insert_measure`,
+      `delete_measure` or `move_measures` (`edit/measures.rs`), so after an insert they land
+      on the wrong bars. A track's own breaks live on its bars and move already.
+- [ ] **Remember the shown tracks.** A tab starts with `ScoreTracks::default()` (the
+      cursor's track, `app/tab.rs`); the choice of all tracks or a score view is lost when
+      the song is closed or the app restarts. Remember it per file.
+- [ ] **Bars per line with several tracks.** The limit is ignored when several tracks are
+      shown (`gscore-layout/src/score/mod.rs`, `!multi`); it should apply there too.
+- [ ] **Native printing** with `craft-print` (CUPS, the Windows spooler) from the PDF we
+      already write, instead of printing from a PDF viewer.
+- [ ] **A bracket joining all tracks of a system,** as band scores and Guitar Pro draw it
+      (each track has its own brace or bracket already).
+- [ ] **A single track taller than a page** is split over pages, as systems of several
+      tracks are since 2026-11-15 (`score/split.rs`).
+
+## Done since the original plan
+
+- [x] Track names on later systems: every system shows the short names, upright
+      (2026-11-16).
+- [x] The page layout preview with several tracks: it lays out the chosen view's tracks and
+      options as printed (`print_options`, 2026-11-26).
 
 ## Original text
 
