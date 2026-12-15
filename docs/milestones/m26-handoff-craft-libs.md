@@ -4,7 +4,7 @@
 what the maintainer still tries by hand. The rest of this file is the record.
 
 State on 2026-12-03, branch `m26-craft-libs` (local, not merged, not pushed). The
-evaluation and the accepted plan are in `docs/craft-libs.md` ("Proposal for M26", accepted
+evaluation and the accepted plan are in `docs/milestones/m26-evaluation-craft-libs.md` ("Proposal for M26", accepted
 by the maintainer in full on 2026-12-03). Each finished step has a **Done:** paragraph there
 and an entry in `docs/devlog.md`; read both before starting.
 
@@ -191,7 +191,7 @@ The notes from before building:
 
 - `craft-keymap`: we do not call `Layout::adjust`. Its bracket fallback maps German `+` (on
   the US `]` key) to `]`. `with_position_fallback` is documented but not public at this rev.
-  Noted for upstream in `docs/craft-libs.md`.
+  Noted for upstream in `docs/milestones/m26-evaluation-craft-libs.md`.
 - `craft-platform` `appearance`: at this rev the watcher knows the theme only on Linux and
   the BSDs (portal). Windows, macOS and the browser use egui's `system_theme()`.
 - macOS ⌘Q from winit's default menu likely calls `terminate:` directly, without our

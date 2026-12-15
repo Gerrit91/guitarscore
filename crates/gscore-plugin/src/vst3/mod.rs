@@ -1,11 +1,11 @@
 //! VST3 hosting (M24 step 6, owner 2026-11-29).
 //!
-//! UNSAFE EXCEPTION (design note `docs/plugin-hosting.md`, owner approved 2026-11-29):
-//! every call into a VST3 plugin goes through a COM interface, and the generated bindings
-//! are raw pointers and virtual tables. Opening the library, creating objects, calling
-//! them and implementing the host's own COM objects cannot be written in safe Rust. Each
-//! file under `src/vst3/` says so at the top; every `unsafe` block keeps its `SAFETY`
-//! comment, and a plugin that crashes is contained by the host process.
+//! UNSAFE EXCEPTION (design note `docs/milestones/m24-design-plugin-hosting.md`, owner approved
+//! 2026-11-29): every call into a VST3 plugin goes through a COM interface, and the generated
+//! bindings are raw pointers and virtual tables. Opening the library, creating objects, calling
+//! them and implementing the host's own COM objects cannot be written in safe Rust. Each file under
+//! `src/vst3/` says so at the top; every `unsafe` block keeps its `SAFETY` comment, and a plugin
+//! that crashes is contained by the host process.
 //!
 //! The interfaces come from the `vst3` crate (coupler-rs, MIT OR Apache-2.0): the
 //! bindings only. The VST 3 SDK itself is MIT since 3.8 (2025). Everything that is a host

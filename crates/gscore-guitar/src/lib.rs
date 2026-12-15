@@ -1,4 +1,5 @@
-//! Physically modelled guitar and bass strings (M22, `docs/guitar-modelling.md`).
+//! Physically modelled guitar and bass strings (M22,
+//! `docs/milestones/m22-design-guitar-modelling.md`).
 //!
 //! Each string is a digital waveguide ([`StringVoice`]): a delay line in a feedback loop
 //! with a loss filter and stiffness allpasses, tuned exactly by a fractional delay. Nothing

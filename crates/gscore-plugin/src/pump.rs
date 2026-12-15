@@ -8,8 +8,8 @@
 //! messages), so [`run`] takes the waiting events each time the host looks after an open
 //! editor (every 10 ms), for CLAP's floating editors and the VST3 windows alike.
 //!
-//! UNSAFE EXCEPTION (docs/plugin-hosting.md, owner approved 2026-11-30): the Win32 message
-//! calls and AppKit's run-loop mode are foreign calls without a safe binding.
+//! UNSAFE EXCEPTION (docs/milestones/m24-design-plugin-hosting.md, owner approved 2026-11-30): the
+//! Win32 message calls and AppKit's run-loop mode are foreign calls without a safe binding.
 
 #![allow(unsafe_code)]
 

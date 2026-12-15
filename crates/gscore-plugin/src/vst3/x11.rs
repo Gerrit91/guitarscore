@@ -1,8 +1,9 @@
 //! A VST3 plugin's editor, embedded in an X11 window the host owns (through XWayland on a
 //! Wayland desktop; the app itself stays native Wayland).
 //!
-//! UNSAFE EXCEPTION (docs/plugin-hosting.md, owner approved 2026-11-29): the editor is a
-//! COM `IPlugView` embedded through a raw window id, the host implements `IPlugFrame` and
+//! UNSAFE EXCEPTION (docs/milestones/m24-design-plugin-hosting.md, owner approved 2026-11-29): the
+//! editor is a COM `IPlugView` embedded through a raw window id, the host implements `IPlugFrame`
+//! and
 //! `IRunLoop` for the plugin, and X11 has no safe binding for every call used here.
 
 #![allow(unsafe_code)]

@@ -68,7 +68,8 @@ const RESTRICTED: &[(&[&str], &[&str])] = &[
         &["gscore-audio"],
         &["cpal", "midir", "rustysynth", "lewton"],
     ),
-    // Native plugin hosting: the one crate allowed `unsafe` (docs/plugin-hosting.md).
+    // Native plugin hosting: the one crate allowed `unsafe`
+    // (docs/milestones/m24-design-plugin-hosting.md).
     (
         &["gscore-plugin", "gscore-gtk", "gscore-gtk-loader"],
         &[

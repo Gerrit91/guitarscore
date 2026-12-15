@@ -2,7 +2,8 @@
 //!
 //! UNSAFE EXCEPTION: this file holds the only `unsafe` code of GuitarScore's application
 //! code (besides the test plugin). A project decision of 2026-11-26 for plugin hosting
-//! (M24), design note `docs/plugin-hosting.md`, checked by `cargo xtask layers`.
+//! (M24), design note `docs/milestones/m24-design-plugin-hosting.md`, checked by `cargo xtask
+//! layers`.
 //!
 //! Why it is needed: a plugin is native code in a dynamic library. Opening the library runs
 //! its initializers and hands us function pointers that we must trust to follow the CLAP
@@ -47,9 +48,9 @@ impl Library {
         // checked: the trust is the user's, who installed the plugin and chose it. Memory
         // safety on our side holds as long as the library is a correct CLAP library; a
         // faulty one is contained by the separate host process (design note
-        // `docs/plugin-hosting.md`), not by Rust. clack keeps the library loaded for as
-        // long as any `PluginEntry` clone or plugin instance made from it lives, so no
-        // function pointer outlives its code.
+        // `docs/milestones/m24-design-plugin-hosting.md`), not by Rust. clack keeps the library
+        // loaded for as long as any `PluginEntry` clone or plugin instance made from it lives, so
+        // no function pointer outlives its code.
         let entry = unsafe { PluginEntry::load(path) }.map_err(|e| fail(e.to_string()))?;
         Ok(Self {
             path: path.to_owned(),

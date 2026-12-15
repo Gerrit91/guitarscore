@@ -2,7 +2,7 @@
 
 ## 🚨 AGENT PROTOCOL (Read First)
 To avoid execution errors and "weird behavior," all agents must follow these three rules:
-1. **TOOLING:** Follow the strict tool-use protocol in `docs/tool-guide.md`. **Never** mix Top-Level tools (read, write, shell, websearch) and Execute-Only tools (codegraph, rust-analyzer).
+1. **TOOLING:** Follow `docs/tool-guide.md`: CodeGraph before grep and reading files, never guess an external crate's API, and your harness's own rules (in OpenCode: **never** mix top-level tools with the execute-only ones such as codegraph and rust-analyzer).
 2. **STABILITY:** Adhere to the stability rules in Section 2 of this document. No panics, no `unwrap()`, and verify all changes with the required tests.
 3. **DIRECT ACTION:** You are an agent with full write access. **Do not provide code for the user to copy-paste.** You must implement changes directly using the `write` and `edit` tools. Saying "I will provide the code for you to add" is considered a task failure.
 
@@ -28,7 +28,7 @@ A malformed file, a bad command parameter, a corrupt settings file, an odd keyst
 ### Rules for code
 1. **Non-test code never panics.** No `unwrap()`, `expect()`, `panic!`, `unreachable!`, `todo!`, or `unimplemented!`. Return the crate's error type and propagate with `?`; use `ok_or(..)?`, `let .. else { return Err(..) }`, `if let`, or `unwrap_or*` only where the fallback is truly correct (never one that silently corrupts a document). **Unfinished or unsupported features return an "unsupported" error.** The only exception is a provably infallible literal: `#[allow(clippy::expect_used)]` plus `.expect("why it cannot fail")`.
 2. **Enforced by tooling.** The workspace `Cargo.toml` defines `[workspace.lints]` (denying `clippy::unwrap_used`, `expect_used`, `panic`, `todo`, `unimplemented`, `unreachable`, `indexing_slicing`; enabling `arithmetic_side_effects` in parsing, layout, and sequencing code). **Every crate must contain `[lints] workspace = true`.** `clippy.toml` allows these in tests only (verify the option names for the pinned toolchain). CI and the definition of done run clippy with `-D warnings`.
-3. **No `unsafe`.** `unsafe_code = "forbid"` workspace-wide. Any exception needs a written design note, an isolated crate, and the maintainer's approval. The exceptions: `gscore-plugin` loads native plugin libraries and hosts VST3's COM interfaces (maintainer, 2026-11-26 and 2026-11-29; `docs/plugin-hosting.md`), allowed in `src/clap/library.rs`, `src/clap/editor.rs`, `src/vst3/` and the test plugins only; and the Linux GTK host finds and loads `libgscore_gtk.so` and `libEGL.so.1` (maintainer, 2026-12-05; `docs/milestones/m27-plan-gtk-video.md`), allowed in `gscore-gtk`'s `src/lib.rs`, `src/egl.rs`, `src/host.rs` and `gscore-gtk-loader`'s `src/lib.rs` only; and the Windows GUI app attaches to the terminal it was started from (`AttachConsole`; maintainer, 2026-12-10), allowed in `gscore-win-console`'s `src/lib.rs` only. All are checked by `cargo xtask layers`.
+3. **No `unsafe`.** `unsafe_code = "forbid"` workspace-wide. Any exception needs a written design note, an isolated crate, and the maintainer's approval. The exceptions: `gscore-plugin` loads native plugin libraries and hosts VST3's COM interfaces (maintainer, 2026-11-26 and 2026-11-29; `docs/milestones/m24-design-plugin-hosting.md`), allowed in `src/clap/library.rs`, `src/clap/editor.rs`, `src/vst3/` and the test plugins only; and the Linux GTK host finds and loads `libgscore_gtk.so` and `libEGL.so.1` (maintainer, 2026-12-05; `docs/milestones/m27-plan-gtk-video.md`), allowed in `gscore-gtk`'s `src/lib.rs`, `src/egl.rs`, `src/host.rs` and `gscore-gtk-loader`'s `src/lib.rs` only; and the Windows GUI app attaches to the terminal it was started from (`AttachConsole`; maintainer, 2026-12-10), allowed in `gscore-win-console`'s `src/lib.rs` only. All are checked by `cargo xtask layers`.
 4. **Input-derived numbers are hostile.** This covers file contents, command parameters, selections, and arithmetic on them. Use `get()` instead of `[i]` or `[a..b]`; slice strings only at char boundaries; use `checked_*` and `saturating_*` for lengths, offsets, durations, and counts; guard division by zero and NaN/inf-to-integer casts; cap allocations that are sized by input.
 5. **Bound all recursion and loops** over input-derived structures with depth limits or seen-sets (files can be deep, cyclic, or enormous).
 6. **Do not cascade failures.** Handle lock poisoning (`lock().unwrap_or_else(PoisonError::into_inner)`) and treat thread joins as `Result`s.
@@ -122,7 +122,7 @@ guitarscore/
     gscore-layout/            # L2: model -> positioned draw ops (pages, systems, notation, tab), SVG and PDF. No GUI imports.
     gscore-play/              # L2: performance (engine-neutral notes), MIDI sequence derived from it, channel allocator, metronome, SMF export, Player trait. No device crates.
     gscore-guitar/            # L2: modelled strings (digital waveguides, M22); no dependencies, render never allocates.
-    gscore-plugin/            # L2: CLAP and VST3 plugin hosting (native only, M24); the one crate allowed `unsafe` (docs/plugin-hosting.md).
+    gscore-plugin/            # L2: CLAP and VST3 plugin hosting (native only, M24); the one crate allowed `unsafe` (docs/milestones/m24-design-plugin-hosting.md).
     gscore-automation/        # L2: the local control channel (native only, M26): JSON-lines protocol, token, loopback server and client, PNG/WAV helpers (docs/automation.md).
     gscore-edit/              # L3: cursor, selection, clipboard, commands, undo/redo, keymap
     gscore-audio/             # L3: output backends (midir, cpal, rustysynth) implementing Player; the tuner
@@ -257,10 +257,10 @@ Each stage plugs in behind the `Player` trait:
    also in the browser as an AudioWorklet. Done (M9, browser 2026-11-04). It stays for
    drums, other instruments and as the fallback.
 3. ~~Sampled libraries (SFZ)~~: set aside (maintainer, 2026-11-03) in favour of stage 4.
-   Plugin hosting (CLAP, later VST3) is M24, the current milestone (2026-11-26).
+   Plugin hosting (CLAP and VST3) is M24.
 4. **Physically modelled guitars and basses:** a pure-Rust string model (digital
    waveguide) that plays every technique, with pickup, amp, cabinet and body stages.
-   Design note: `docs/guitar-modelling.md`; milestone M22, the current one.
+   Milestone M22; design note `docs/milestones/m22-design-guitar-modelling.md`.
 
 ## 9. Milestones (one at a time; stop and summarize after each)
 
@@ -333,7 +333,7 @@ need not ask again:
 - Plugin hosting: `clack-host`, `clack-extensions`, `clack-plugin` for the test plugin
   (MIT/Apache-2.0, 2026-11-26), and the `vst3` crate's bindings (2026-11-27) (M24).
 - craft-libs (MIT OR Apache-2.0, pinned by git commit) where it fits, adopted crate by
-  crate in M26 (2026-12-03; `docs/craft-libs.md`).
+  crate in M26 (2026-12-03; `docs/milestones/m26-evaluation-craft-libs.md`).
 - Recordings are decoded with craft-audio; its symphonia fallback (MPL-2.0, unmodified) for
   Ogg Vorbis and FLAC is accepted (M27, 2026-12-02).
 - Desktop video: `gtk4`, `webkit6` and `libloading` for the Linux GTK host (2026-12-05),

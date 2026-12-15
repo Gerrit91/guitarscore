@@ -1,8 +1,8 @@
 //! A VST3 library (a `.vst3` bundle, or a single file on Windows) opened, and the plugins
 //! it offers.
 //!
-//! UNSAFE EXCEPTION (docs/plugin-hosting.md): opening the dynamic library, calling its
-//! entry points and reading the factory's COM classes cannot be written in safe Rust.
+//! UNSAFE EXCEPTION (docs/milestones/m24-design-plugin-hosting.md): opening the dynamic library,
+//! calling its entry points and reading the factory's COM classes cannot be written in safe Rust.
 
 #![allow(unsafe_code)]
 
@@ -99,7 +99,8 @@ impl Module {
         crate::log::plog!("vst3 module: loading {}", binary.display());
         // SAFETY: this runs the library's initializers. A VST3 library is native code the
         // user installed; nothing Rust can check stands between its code and this process.
-        // The separate host process contains a crash (docs/plugin-hosting.md).
+        // The separate host process contains a crash
+        // (docs/milestones/m24-design-plugin-hosting.md).
         let library = unsafe { libloading::Library::new(&binary) }
             .map_err(|e| fail(format!("{}: {e}", binary.display())))?;
         #[cfg(any(target_os = "linux", target_os = "android"))]

@@ -49,12 +49,12 @@ As it stood in `AGENTS.md` section 9 until 2026-12-15:
   - **Done when:** an agent can open one of the maintainer's songs in the running app, play
     bars 11-12, and get back the audio and a screenshot without the maintainer's help.
   - *Steps 1-3 implemented 2026-12-02* (branch `m26-automation`, `docs/devlog.md`):
-    `docs/craft-libs.md` (evaluation, no dependency added) and `docs/automation.md`.
+    `docs/milestones/m26-evaluation-craft-libs.md` (evaluation, no dependency added) and `docs/automation.md`.
     `gscore-automation` (JSON lines, token, loopback, connection file), `--control` in the
     app (development builds only; refused in a release build), `gscore-cli control` and
     `gscore-cli mcp`. Audio is the app's offline render of the bars (the same engine and
     settings), not a loopback recording of the device; no synthetic clicks or keys yet.
-  - *Re-evaluated 2026-12-03* from craft-libs' source (`docs/craft-libs.md`): its UI crates
+  - *Re-evaluated 2026-12-03* from craft-libs' source (`docs/milestones/m26-evaluation-craft-libs.md`): its UI crates
     are on egui 0.37 now, but on the fork `storytold/egui` (28 patches) that an app must
     patch in too. Open (maintainer): adopt `craft-dialogs` + `craft-platform` (no egui;
     main-thread dialogs for macOS, "changed on disk" before Save, owner-only token file on
@@ -71,6 +71,6 @@ As it stood in `AGENTS.md` section 9 until 2026-12-15:
 
 ## Related
 
-- `docs/craft-libs.md` (evaluation)
+- `docs/milestones/m26-evaluation-craft-libs.md` (evaluation crate by crate, and what was adopted)
 - `docs/automation.md`
 - `docs/milestones/m26-handoff-craft-libs.md`

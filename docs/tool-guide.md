@@ -1,68 +1,87 @@
-# Tool Use Protocol for Local Models
+# Tool guide for agents
 
-This document provides strict rules for using tools within the OpenCode harness. Failure to follow these rules will result in execution errors.
+How agents find their way around this repository and call their tools. The rules that
+hold everywhere come first; then what differs between the harnesses agents run in. Project
+rules (stability, layers, testing, the definition of done) are in `AGENTS.md`; this file is
+only about tools.
 
-## 🛠 THE GOLDEN RULE
-**Do NOT mix Top-Level tools and Execute-Only tools.**
+## 1. Rules for every harness
 
-**⚠️ CRITICAL WARNING:** The `execute` environment is a sandboxed JavaScript runtime. It does **NOT** have access to Node.js built-in modules like `fs`, `path`, or `os`. You cannot use `require()` or `import` for filesystem access. **All file modifications must be done via the top-level `write` and `edit` tools.**
+1. **CodeGraph before grep and reading files.** The repository is indexed (`.codegraph/` at
+   the root). To understand or locate code (how something works, where a symbol is, what
+   calls it, what an edit would affect), ask CodeGraph first: `codegraph_explore` with
+   symbol or file names, or a question in plain words. It returns the symbols' current
+   source with line numbers, the call paths between them and what depends on them.
+   Treat that source as read; do not grep or re-read it to check. Fall back to grep and
+   reading files for what CodeGraph does not index (configs, docs) or did not cover.
+2. **Never guess an external crate's API.** For a dependency's types and functions:
+   1. the source first: rust-analyzer's go-to-definition, or the crate's source in the
+      local cargo registry (`~/.cargo/registry/src/`); the source is the truth;
+   2. then its documentation on docs.rs for the exact version in `Cargo.lock`;
+   3. not from memory or training data. If neither source nor docs answer, the task is
+      blocked until they do.
+3. **Change files with the harness's edit and write tools,** not with ad-hoc scripts, unless
+   the change is mechanical across many files (a rename of a path in every reference); then
+   review the diff afterwards.
+4. **Cargo through the xtask alias.** `cargo xtask ci` is the definition of done and runs the
+   tests the way CI does (`AGENTS.md` section 6); `cargo test -p <crate>`,
+   `cargo clippy --workspace` and `cargo xtask layers` for the steps in between.
+5. **Git:** read freely; commit only on a branch, never on `main`, and check the branch right
+   before each commit (`AGENTS.md` section 3). Agents never push, open pull requests or
+   merge into `main`; the maintainer does.
 
----
+### Order of work
 
-## 1. TOP-LEVEL TOOLS (Direct Calls)
-These tools are called as standalone operations. They are **NOT** available inside a JavaScript `execute` block.
+1. **Find and understand:** CodeGraph (`codegraph_explore`).
+2. **Read what CodeGraph did not cover:** the harness's read tool, or grep for configs and
+   docs.
+3. **Research dependencies:** source, then docs.rs (rule 2).
+4. **Change:** the edit and write tools.
+5. **Check:** cargo (rule 4), and for UI changes a headless snapshot you have looked at.
+
+## 2. Claude Code
+
+- CodeGraph is an MCP tool called directly: `codegraph_explore` with a `query` (it may be
+  listed as deferred: load it by name through the tool search first). Without the MCP
+  server, the shell has the same: `codegraph explore "<symbols or question>"`.
+- Files: Read, Edit and Write; Bash for cargo, git and short shell commands.
+- rust-analyzer, where configured, is the LSP tool; otherwise read the crate's source in
+  the cargo registry.
+
+## 3. OpenCode with local models
+
+OpenCode splits tools in two kinds. Mixing them up causes execution errors.
+
+**Top-level tools** are called directly, never inside an `execute` block:
 
 | Category | Tools |
 | :--- | :--- |
-| **Filesystem** | `read`, `write`, `edit`, `glob`, `grep` |
-| **Web** | `websearch`, `webfetch` |
-| **System/Control** | `shell` (Restricted), `question`, `subagent`, `skill` |
+| Filesystem | `read`, `write`, `edit`, `glob`, `grep` |
+| Web | `websearch`, `webfetch` |
+| System and control | `shell` (restricted), `question`, `subagent`, `skill` |
 
-**❌ WRONG:** Putting `websearch` or `read` inside `execute { ... }`.
-**✅ RIGHT:** Calling `websearch` as a direct tool call.
+**Code-mode tools** are MCP servers inside a JavaScript runtime and are called only through
+the `tools` object inside an `execute` block:
 
----
-
-## 2. CODE MODE TOOLS (Execute-Only)
-These are MCP servers that live inside a JavaScript runtime. They **MUST** be called using the `tools` object inside an `execute` block.
-
-| Category | Tool Path (inside `execute`) |
+| Category | Call inside `execute` |
 | :--- | :--- |
-| **Code Graph** | `await tools.codegraph.codegraph_explore(...)` |
-| **Go Analysis** | `await tools.gopls...` |
-| **Rust Analysis** | `await tools["rust-analyzer"]...` |
-| **Harness/Session**| `await tools.opencode...` |
-| **Browser** | `await tools.playwright...` |
-| **Tool Discovery** | `await tools.search(...)` |
+| CodeGraph | `await tools.codegraph.codegraph_explore(...)` |
+| Rust analysis | `await tools["rust-analyzer"]...` |
+| Go analysis | `await tools.gopls...` |
+| Harness and session | `await tools.opencode...` |
+| Browser | `await tools.playwright...` |
+| Tool discovery | `await tools.search(...)` |
 
-**❌ WRONG:** Calling `codegraph_explore` as a top-level tool.
-**✅ RIGHT:** `execute { await tools.codegraph.codegraph_explore(...) }`
+- Wrong: `websearch` or `read` inside `execute { ... }`. Right: a direct call.
+- Wrong: `codegraph_explore` as a top-level call. Right:
+  `execute { await tools.codegraph.codegraph_explore(...) }`.
+- The `execute` runtime has **no** Node.js modules (`fs`, `path`, `os`) and no `require` or
+  `import` for files: every file change goes through the top-level `write` and `edit`.
+- `shell` is for cargo and the allowed git commands; most other commands need the user's
+  approval or are refused.
 
----
+## 4. Other harnesses
 
-## 3. Dependency Research Protocol
-To prevent hallucinations and "API guessing", all agents must follow this research chain when interacting with external crates (dependencies):
-
-1. **First Choice (Source of Truth):** Use `rust-analyzer` tools to jump to the definition of the symbol in the local cargo registry. The actual source code is the only absolute truth.
-2. **Second Choice (Documentation):** Use `websearch` and `webfetch` to find the latest documentation on `docs.rs`.
-3. **Forbidden:** Never guess a function signature or a return type based on training data. If the definition is not found in the source or the docs, the task is "Blocked" until the information is found.
-
----
-
-## 🚀 Operational Workflow
-
-When performing a task, follow this sequence to avoid "weird shit":
-
-1.  **Discovery:** Use `glob` or `grep` (Top-Level) to find relevant files.
-2.  **Inspection:** Use `read` (Top-Level) to see the contents.
-3.  **Structural Analysis:** Use `execute` $\rightarrow$ `codegraph_explore` (Code Mode) to understand how the code connects.
-4.  **Research:** Use `websearch` (Top-Level) for external documentation.
-5.  **Execution:** Use `shell` (Top-Level) primarily for `cargo` commands (build, test, check) and allowed `git` operations. Note that most other shell commands require explicit user approval or are denied.
-6.  **Modification:** Use `edit` or `write` (Top-Level) to apply changes.
-
-## ⚠️ Compliance
-You must cross-reference every action with:
-1.  **`AGENTS.md`**: For project-specific rules, stability requirements, and architectural constraints.
-2.  **`docs/tool-guide.md`**: For tool-calling syntax and protocol.
-
-If you are unsure whether a tool is Top-Level or Execute-Only, check this guide before attempting the call.
+Map the rules in section 1 onto the harness's own tools: whatever calls CodeGraph (an MCP
+tool or the `codegraph` command), whatever reads and edits files, whatever runs cargo. Add
+a section here when a harness has rules of its own, as OpenCode does.

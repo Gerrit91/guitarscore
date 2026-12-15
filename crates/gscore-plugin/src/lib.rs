@@ -1,4 +1,5 @@
-//! Hosting audio plugins (M24, design note `docs/plugin-hosting.md`): CLAP and VST3.
+//! Hosting audio plugins (M24, design note `docs/milestones/m24-design-plugin-hosting.md`): CLAP
+//! and VST3.
 //!
 //! A plugin is native code in a library file (`.clap`, or a `.vst3` bundle) that the user
 //! installed: GuitarScore opens the library ([`Library`]), lists the plugins in it

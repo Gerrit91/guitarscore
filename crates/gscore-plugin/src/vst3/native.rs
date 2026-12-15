@@ -4,8 +4,8 @@
 //! the Cocoa run loop), so the host gives it no run loop; the host process hands the window
 //! system's events on (`crate::pump`).
 //!
-//! UNSAFE EXCEPTION (docs/plugin-hosting.md, owner approved 2026-11-30): the editor is a
-//! COM `IPlugView` attached to a raw native window handle, and the host implements
+//! UNSAFE EXCEPTION (docs/milestones/m24-design-plugin-hosting.md, owner approved 2026-11-30): the
+//! editor is a COM `IPlugView` attached to a raw native window handle, and the host implements
 //! `IPlugFrame` for it.
 
 #![allow(unsafe_code)]

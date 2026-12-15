@@ -21,7 +21,7 @@ As it stood in `AGENTS.md` section 9 until 2026-12-15:
 - **M22: Modelled guitar sound** (maintainer, 2026-11-03, made urgent 2026-11-06: the band's
   songs sound bad on General MIDI; without playback comparable to Guitar Pro's RSE nobody
   will compose with the program. Reference for "good enough": AAS Strum, which is fully
-  modelled). Design note: `docs/guitar-modelling.md`. Order decided by the maintainer
+  modelled). Design note: `docs/milestones/m22-design-guitar-modelling.md`. Order decided by the maintainer
   (2026-11-06): **the playback sequence first**, then the engine, with **all sounds at
   full quality** (distorted and clean electric, bass, acoustic), none left rough.
   - Step 0, the playback sequence: per-note events with track, string, fret, pitch,
@@ -51,6 +51,6 @@ As it stood in `AGENTS.md` section 9 until 2026-12-15:
 
 ## Related
 
-- `docs/guitar-modelling.md` (design note)
+- `docs/milestones/m22-design-guitar-modelling.md` (design note: the string model, chains, recorded plucks)
 - `docs/reference-recordings.md`
 - `docs/milestones/m22-handoff-acoustic-clicks.md`, `docs/milestones/m22-handoff-acoustic-chords-next.md`

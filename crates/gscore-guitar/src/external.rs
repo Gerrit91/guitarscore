@@ -1,7 +1,7 @@
 //! A block whose sound is made outside this crate: a plugin (M24, design note
-//! `docs/plugin-hosting.md`). The chain only knows these two small traits; what is behind
-//! them (a plugin in this process, later one in a host process) is the caller's, so this
-//! crate stays pure and builds for wasm.
+//! `docs/milestones/m24-design-plugin-hosting.md`). The chain only knows these two small traits;
+//! what is behind them (a plugin in this process, later one in a host process) is the caller's, so
+//! this crate stays pure and builds for wasm.
 
 use std::fmt;
 use std::sync::Arc;

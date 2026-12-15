@@ -11,7 +11,7 @@ in AGENTS.md section 9.
    default through physically modelled strings and an effect chain; every other
    instrument, the drums, and every track set to the MIDI synth still play through a
    SoundFont (`rustysynth`; release archives bundle FluidR3 GM, the browser GeneralUser GS
-   2.0.3). This is M22 (`docs/guitar-modelling.md`); it is not yet judged comparable to
+   2.0.3). This is M22 (`docs/milestones/m22-design-guitar-modelling.md`); it is not yet judged comparable to
    Guitar Pro's RSE on every passage.
    - The built-in tones: one per guitar and bass program, under fixed names (2026-11-13).
      The sounds are few so far: all eight bass tones are the maintainer's clean bass (Pick,

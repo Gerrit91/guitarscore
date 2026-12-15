@@ -214,7 +214,7 @@ const PALM_KEEPS: (f32, f32) = (6.4, 4.4);
 /// The palm's shelf: first order (1) or the steep second order (2). The steep one, flat up
 /// to the kept harmonics, fitted the chugs' fades much worse (its harmonics all ring as
 /// long as the fundamental, then nothing): a hand at the bridge damps each harmonic a
-/// little more than the one below (see `docs/guitar-modelling.md`).
+/// little more than the one below (see `docs/milestones/m22-design-guitar-modelling.md`).
 const PALM_SECTIONS: usize = 1;
 /// A palm-muted pick on a string a magnetic pickup hears (the reference electric; an
 /// acoustic's recorded pluck gets the palm's damping instead): its strike this much as

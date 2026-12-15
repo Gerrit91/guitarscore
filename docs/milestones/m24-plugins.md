@@ -16,7 +16,7 @@ Estimate 2026-12-15, rough, from `AGENTS.md`, `docs/gaps.md`, `docs/devlog.md` a
 As it stood in `AGENTS.md` section 9 until 2026-12-15:
 
 - **M24: Plugin hosting** (maintainer, 2026-11-26: now; M22 waits for the maintainer's ear, M23
-  for the maintainer to try it). Design note: `docs/plugin-hosting.md`. Plugins as the sound
+  for the maintainer to try it). Design note: `docs/milestones/m24-design-plugin-hosting.md`. Plugins as the sound
   source of a track (an instrument fed the track's notes, beside SoundFont, modelled
   strings and MIDI out) and as blocks of a sound chain (track, drum part, bus, master).
   Desktop only.
@@ -64,5 +64,5 @@ As it stood in `AGENTS.md` section 9 until 2026-12-15:
 
 ## Related
 
-- `docs/plugin-hosting.md` (design note)
+- `docs/milestones/m24-design-plugin-hosting.md` (design note: formats, host process, editors, saving)
 - `docs/milestones/m24-handoff-plugins-next.md`
