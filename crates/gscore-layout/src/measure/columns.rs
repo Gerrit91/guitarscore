@@ -145,12 +145,15 @@ pub(super) fn column_items(
                 marks.add_vibrato(note.vibrato());
                 let width = super::fret_text_width(&base, ctx.options.fret_size, ctx);
                 // A tied note that releases a bend draws the release (see `Fret::draw_above`).
-                // So does one that starts a bend of its own while it rings on.
+                // One that starts a bend of its own while it rings on, or goes on with the
+                // bend of the note it is tied to, is part of a bend arrow (see
+                // `MeasureLayout::bend_arrows`).
                 let mut marks = NoteMarks::new();
                 marks.bend_from = bend_from(note);
-                marks.bend = note.bend().filter(|bend| {
-                    bend.kind == gscore_model::BendKind::Release
-                        || (bend.kind == gscore_model::BendKind::Up && marks.bend_from == 0)
+                marks.bend_to = bend_to(note);
+                marks.bend = note.bend();
+                marks.bend_continues = marks.bend.is_some_and(|bend| {
+                    bend.kind == gscore_model::BendKind::Up && marks.bend_from > 0
                 });
                 items.push(Item::Fret(Fret {
                     line,
@@ -166,6 +169,7 @@ pub(super) fn column_items(
             note_marks.hammer = note.is_hammer();
             note_marks.bend = note.bend();
             note_marks.bend_from = bend_from(note);
+            note_marks.bend_to = bend_to(note);
             note_marks.slides = note.slides().collect();
             note_marks.harmonic = note.harmonic();
             marks.add_vibrato(note.vibrato());
@@ -259,6 +263,13 @@ pub(super) fn as_f64(duration: Duration) -> f64 {
     } else {
         0.0
     }
+}
+
+/// How far `note`'s bend is bent at the note's end, in quarter tones (0 without a bend).
+fn bend_to(note: NoteView<'_>) -> i16 {
+    note.bend_shape()
+        .and_then(|shape| shape.points.last().map(|point| i16::from(point.value)))
+        .unwrap_or(0)
 }
 
 /// How far `note`'s bend is bent at the note's start, in quarter tones (0 without a bend).

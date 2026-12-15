@@ -197,6 +197,10 @@ impl Song {
 /// over its own length: `None` for a piece that holds the pitch the piece before it ended
 /// on (or stays unbent).
 fn split(shape: &BendShape, pieces: &[HeldPiece]) -> Vec<Option<BendShape>> {
+    // A note that is not tied keeps the shape as drawn, its kind included.
+    if pieces.len() == 1 {
+        return vec![Some(shape.clone())];
+    }
     let total: f64 = pieces.iter().map(|piece| piece.length).sum();
     let end = f64::from(BEND_MAX_POSITION);
     let curve: Vec<(f64, f64)> = shape

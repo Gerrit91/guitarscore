@@ -42,7 +42,7 @@ pub(crate) fn draw_barline_links(
         return;
     };
     let (origin_xs, origin_right) = origin.column_positions(origin_x, origin_stretch);
-    let (target_xs, _) = target.column_positions(target_x, target_stretch);
+    let (target_xs, target_right) = target.column_positions(target_x, target_stretch);
     let Some(&target_first_x) = target_xs.first() else {
         return;
     };
@@ -144,6 +144,29 @@ pub(crate) fn draw_barline_links(
                 let into = (to_x - 1.2).max(target_x - TIE_IN_ROOM);
                 ornaments::draw_tie_fragment(into, to_x, target_y, thickness, ops);
             }
+        }
+    }
+
+    // A bend arrow over a held note that goes on into the next measure: one arrow from the
+    // bent note to where the held note's bend ends.
+    if same_system && origin_tops.show_tab && target_tops.show_tab {
+        for line in 0..ctx.staff.lines() {
+            let Some((before, after)) = super::held_bends::bend_over_barline(origin, target, line)
+            else {
+                continue;
+            };
+            let (Some(&x), Some(fret)) = (
+                origin_xs.get(before.start),
+                origin.fret_at(before.start, line),
+            ) else {
+                continue;
+            };
+            let end = target_xs
+                .get(after.last.saturating_add(1))
+                .copied()
+                .unwrap_or(target_right);
+            let reach = before.reach.max(after.reach);
+            fret.draw_bend_arrow(x, end, reach, origin_tops.tab, ctx, ops);
         }
     }
 
@@ -675,6 +698,7 @@ impl MeasureLayout {
                     }
                 }
             }
+            self.draw_bend_arrows(&xs, right, top, joins, ctx, ops);
             // Without a notation or slash staff, the tab shows the first voice's rhythm.
             if self.rhythm_depth > 0.0 && tops.notation.is_none() && tops.slash.is_none() {
                 let (placed, reach) = self.rhythm_plan(&xs, top, ctx);

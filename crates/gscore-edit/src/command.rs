@@ -1,11 +1,11 @@
 //! The command enum: what an edit is, whether it can run, and how it applies.
 
 use gscore_model::{
-    BeatEffect, BeatKind, BeatPosition, BeatView, Change, ChordDiagram, Clef, Direction, Dynamic,
-    Feel, Fermata, Fret, InstrumentSymbol, MAX_BARS_PER_SYSTEM, MAX_SECTION_TITLE_CHARS, MAX_TEMPO,
-    MeasureIndex, ModelError, NoteEffect, NoteValue, PageSetup, Pitch, Repeat, ScaleScope,
-    SimileMark, Song, SongTextField, StaffIndex, StringNumber, SystemBreak, TimeSignature,
-    TrackColor, TrackIndex, TrackStaves, ViewTrack,
+    BeatEffect, BeatKind, BeatPosition, BeatView, BendShape, Change, ChordDiagram, Clef, Direction,
+    Dynamic, Feel, Fermata, Fret, InstrumentSymbol, MAX_BARS_PER_SYSTEM, MAX_SECTION_TITLE_CHARS,
+    MAX_TEMPO, MeasureIndex, ModelError, NoteEffect, NoteValue, PageSetup, Pitch, Repeat,
+    ScaleScope, SimileMark, Song, SongTextField, StaffIndex, StringNumber, SystemBreak,
+    TimeSignature, TrackColor, TrackIndex, TrackStaves, ViewTrack,
 };
 
 use crate::info::{
@@ -641,6 +641,17 @@ pub enum Command {
         /// The effect and its new state.
         effect: NoteEffect,
     },
+    /// Bend the whole held note a note belongs to (struck and tied on, over barlines) with
+    /// one shape over its length, or clear every piece's bend. Each written note gets the
+    /// part of the shape in its own time, as Guitar Pro stores it.
+    SetHeldBend {
+        /// A beat of the held note.
+        at: BeatPosition,
+        /// The string.
+        string: StringNumber,
+        /// The bend over the whole held note, from 0 to 12 over its length; `None` clears.
+        shape: Option<BendShape>,
+    },
     /// Palm mutes on or off for every note of a range that is on the chosen strings and
     /// within the fret range (Tools › Palm mutes), as one edit.
     SetPalmMutes {
@@ -1130,6 +1141,16 @@ impl Command {
                     crate::parse::encode_text(&value)
                 )
             }
+            Command::SetHeldBend {
+                at: p,
+                string,
+                shape,
+            } => format!(
+                "{id} {} string={} value={}",
+                at(p),
+                string.get(),
+                crate::parse::encode_text(&crate::effect_text::held_bend_text(shape.as_ref()))
+            ),
             Command::SetBeatEffect { at: p, effect } => {
                 let (effect_id, value) = crate::effect_text::beat_effect_text(effect);
                 format!(
@@ -1257,6 +1278,7 @@ impl Command {
             Command::SetFreeTime { .. } => &SET_FREE_TIME,
             Command::SetSimileMark { .. } => &SET_SIMILE_MARK,
             Command::SetNoteEffect { .. } => &SET_NOTE_EFFECT,
+            Command::SetHeldBend { .. } => &crate::info::SET_HELD_BEND,
             Command::SetPalmMutes { .. } => &SET_PALM_MUTES,
             Command::SetBeatEffect { .. } => &SET_BEAT_EFFECT,
             Command::Batch { .. } => &BATCH,
@@ -1416,6 +1438,7 @@ impl Command {
             | Command::SetTimeSignature { .. }
             | Command::SetTimeSignatureHere { .. }
             | Command::SetNoteEffect { .. }
+            | Command::SetHeldBend { .. }
             | Command::SetPalmMutes { .. }
             | Command::SetBeatEffect { .. }
             | Command::SetDeadNote { .. }
@@ -1882,6 +1905,10 @@ impl Command {
                         beat.notes().any(|note| note.string().ok() == Some(*string))
                     })
             }
+            Command::SetHeldBend { at, string, shape } => {
+                shape.as_ref().is_none_or(|shape| shape.validate().is_ok())
+                    && !song.held_note(*at, *string).is_empty()
+            }
             Command::SetPalmMutes { range, filter, on } => {
                 crate::palm_mutes::changed_count(song, *range, filter, *on) > 0
             }
@@ -2140,6 +2167,9 @@ impl Command {
             } => song.set_simile_mark(*track, *measure, *mark),
             Command::SetNoteEffect { at, string, effect } => {
                 song.set_note_effect(*at, *string, effect.clone())
+            }
+            Command::SetHeldBend { at, string, shape } => {
+                song.set_held_bend(*at, *string, shape.as_ref())
             }
             Command::SetPalmMutes { range, filter, on } => {
                 crate::palm_mutes::set_palm_mutes(song, *range, filter, *on)

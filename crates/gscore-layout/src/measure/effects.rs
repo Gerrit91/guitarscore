@@ -263,6 +263,29 @@ impl MeasureLayout {
                 *slot = last && joined(next, |(first, _)| first);
             }
         }
+        let lines = measure
+            .columns
+            .iter()
+            .flat_map(|column| column.items.iter())
+            .filter_map(|item| match item {
+                Item::Fret(fret) => Some(fret.line),
+                Item::Rest { .. } => None,
+            })
+            .max()
+            .map_or(0, |line| line.saturating_add(1));
+        for line in 0..lines {
+            let bit = super::held_bends::line_bit(line);
+            if previous.is_some_and(|previous| {
+                super::held_bends::bend_over_barline(previous, measure, line).is_some()
+            }) {
+                joins.bend_from_previous |= bit;
+            }
+            if next.is_some_and(|next| {
+                super::held_bends::bend_over_barline(measure, next, line).is_some()
+            }) {
+                joins.bend_to_next |= bit;
+            }
+        }
         joins
     }
 
@@ -353,12 +376,16 @@ impl MeasureLayout {
     }
 }
 
-/// Whether a measure's palm-mute and let-ring runs (in [`UnderRow::ALL`]'s order) go on
-/// from the measure before it and into the one after it, as one line across the barline.
+/// What of a measure goes on over its barlines within the system, as one line: its
+/// palm-mute and let-ring runs (in [`UnderRow::ALL`]'s order), and its bend arrows (bits
+/// by string line, see [`super::held_bends::bend_over_barline`]; the barline's link draws
+/// those).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct UnderJoins {
     pub(crate) from_previous: [bool; 2],
     pub(crate) to_next: [bool; 2],
+    pub(crate) bend_from_previous: u32,
+    pub(crate) bend_to_next: u32,
 }
 
 /// A row of marks below the staff.

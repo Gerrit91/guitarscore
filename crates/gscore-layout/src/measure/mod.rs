@@ -12,6 +12,7 @@ mod effects;
 mod gaps;
 mod grace_marks;
 mod graces;
+mod held_bends;
 mod rest_run;
 
 pub(crate) use align::align;

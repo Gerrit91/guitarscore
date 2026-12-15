@@ -1584,6 +1584,7 @@ impl GuitarScoreApp {
 pub(super) fn preview_target(command: &Command) -> Option<BeatPosition> {
     match command {
         Command::SetNoteEffect { at, .. }
+        | Command::SetHeldBend { at, .. }
         | Command::SetBeatEffect { at, .. }
         | Command::SetDynamic { at, .. }
         | Command::SetDeadNote { at, .. } => Some(*at),

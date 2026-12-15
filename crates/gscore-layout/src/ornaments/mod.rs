@@ -48,6 +48,11 @@ pub(crate) struct NoteMarks {
     /// How far the bend is already bent when the note starts, in quarter tones: above 0
     /// for a pre-bend (picked bent) or a held bend.
     pub(crate) bend_from: i16,
+    /// Where the bend ends, in quarter tones (the last point's value).
+    pub(crate) bend_to: i16,
+    /// A tied note whose bend goes on from where the note before it ended (a bend over
+    /// a held note, stored in pieces): its arrow is the held note's arrow.
+    pub(crate) bend_continues: bool,
     /// All slides, in file order.
     pub(crate) slides: Vec<SlideKind>,
     /// The harmonic and its node.
@@ -82,6 +87,8 @@ impl NoteMarks {
             hammer: false,
             bend: None,
             bend_from: 0,
+            bend_to: 0,
+            bend_continues: false,
             slides: Vec::new(),
             harmonic: None,
             accent: None,

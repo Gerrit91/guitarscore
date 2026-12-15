@@ -857,6 +857,88 @@ fn a_bend_on_a_tied_note_and_a_pre_bend_get_their_arrows() {
     assert!(upright, "the pre-bend's arrow rises straight up");
 }
 
+/// The x of every bend arrowhead's tip and every bend label.
+fn bend_arrows(layout: &Layout) -> (Vec<f32>, Vec<String>) {
+    let tips = layout
+        .ops
+        .iter()
+        .filter_map(|op| match op {
+            DrawOp::Polygon { points, .. } if points.len() == 3 => points.first().map(|tip| tip.x),
+            _ => None,
+        })
+        .collect();
+    let labels = texts(layout)
+        .into_iter()
+        .filter(|text| ["1/4", "1/2", "3/4", "full", "1 1/2"].contains(&text.as_str()))
+        .collect();
+    (tips, labels)
+}
+
+/// A bend over a held note (struck at the end of a bar, tied into the next) is one arrow
+/// over the whole note: from the struck note's number over the barline, labelled with how
+/// far the held note is bent, not one arrow per written note.
+#[test]
+fn a_bend_over_a_held_note_is_one_arrow_over_the_barline() {
+    let mut song = gscore_model::testing::song(&[gscore_model::testing::GUITAR_6], 2).unwrap();
+    let struck = at(3);
+    let tied = BeatPosition {
+        measure: MeasureIndex::new(1),
+        ..at(0)
+    };
+    let _change = song
+        .set_note(struck, string(2), gscore_model::Fret::new(14).unwrap())
+        .unwrap();
+    let _change = song.set_note_tie(tied, string(2), true).unwrap();
+    let _change = song
+        .set_held_bend(
+            struck,
+            string(2),
+            Some(&gscore_model::BendShape::up(4).unwrap()),
+        )
+        .unwrap();
+    let tab = layout_with(&song, TrackStaves::TAB_ONLY);
+    let (tips, labels) = bend_arrows(&tab);
+    assert_eq!(labels, vec!["full".to_owned()]);
+    assert_eq!(tips.len(), 1, "one arrowhead: {tips:?}");
+    let barline = tab.places.measures[1].left;
+    assert!(
+        tips[0] > barline,
+        "the arrow reaches over the barline at {barline}: {tips:?}"
+    );
+    // With notation too, the tab's arrow is one.
+    let both = layout_with(&song, TrackStaves::NOTATION_AND_TAB);
+    assert_eq!(bend_arrows(&both).1, vec!["full".to_owned()]);
+}
+
+/// Within a bar too: a bend over a quarter tied to a quarter is one arrow to the tied
+/// note's end.
+#[test]
+fn a_bend_over_a_held_note_in_one_bar_is_one_arrow() {
+    let note = [TestNote::new(2, 10)];
+    let beats: Vec<(u16, &[TestNote<'_>])> = vec![(4, &note), (4, &note), (4, &note)];
+    let mut song = song_with_notes(&beats).unwrap();
+    let _change = song.set_note_tie(at(1), string(2), true).unwrap();
+    let _change = song
+        .set_held_bend(
+            at(0),
+            string(2),
+            Some(&gscore_model::BendShape::up(4).unwrap()),
+        )
+        .unwrap();
+    let tab = layout_with(&song, TrackStaves::TAB_ONLY);
+    let (tips, labels) = bend_arrows(&tab);
+    assert_eq!(labels, vec!["full".to_owned()]);
+    assert_eq!(tips.len(), 1);
+    // It ends before the third beat, past the tied one.
+    let third = tab.places.measures[0].beats[2].x;
+    let second = tab.places.measures[0].beats[1].x;
+    assert!(
+        tips[0] > second && tips[0] < third,
+        "{second} < {} < {third}",
+        tips[0]
+    );
+}
+
 /// A bar that starts on a note high over the staff writes its number above that note, so
 /// the two never touch.
 #[test]

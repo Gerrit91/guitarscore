@@ -124,13 +124,12 @@ impl Fret {
         ops: &mut Vec<DrawOp>,
     ) {
         if self.tie_destination {
-            match self.marks.bend {
-                // A bend that starts while the tied note rings on.
-                Some(bend) if bend.kind == BendKind::Up => {
-                    draw_bend(x, span_end, top, self, bend, ctx, ops);
-                }
-                Some(bend) => draw_tied_release(x, span_end, top, self, bend, ctx, ops),
-                None => {}
+            // An upward bend on a tied note is part of a bend arrow, which the measure
+            // draws (see `MeasureLayout::bend_arrows`); a release is drawn here.
+            if let Some(bend) = self.marks.bend
+                && bend.kind == BendKind::Release
+            {
+                draw_tied_release(x, span_end, top, self, bend, ctx, ops);
             }
             return;
         }
@@ -161,13 +160,82 @@ impl Fret {
                 color: ColorToken::Annotation,
             });
         }
+        // A bend up from the unbent pitch is a bend arrow, which the measure draws over
+        // the whole held note (see `MeasureLayout::bend_arrows`).
         if let Some(bend) = self.marks.bend {
             if bend.kind == BendKind::Up && self.marks.bend_from > 0 {
                 draw_prebend(x, top, self, bend, ctx, ops);
-            } else {
+            } else if bend.kind == BendKind::Release {
                 draw_bend(x, span_end, top, self, bend, ctx, ops);
             }
         }
+    }
+
+    /// Whether this note starts a bend arrow: a bend up from the unbent pitch.
+    pub(crate) fn starts_bend_arrow(&self) -> bool {
+        self.marks
+            .bend
+            .is_some_and(|bend| bend.kind == BendKind::Up && self.marks.bend_from == 0)
+    }
+
+    /// Draws the bend arrow this note starts, from its number at `x` to just before
+    /// `end`, labelled with how far the held note is bent (`reach`, in quarter tones).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn draw_bend_arrow(
+        &self,
+        x: f32,
+        end: f32,
+        reach: i16,
+        top: f32,
+        ctx: &Context<'_>,
+        ops: &mut Vec<DrawOp>,
+    ) {
+        let bend = Bend {
+            kind: BendKind::Up,
+            quarter_tones: reach,
+        };
+        draw_bend(x, end, top, self, bend, ctx, ops);
+    }
+
+    /// Draws a bend arrow that goes on from a line before (a bend over a held note that
+    /// crosses a system break): level at the arrow's height from the tied note at `x`,
+    /// into an arrowhead just before `end`, labelled with how far it is bent (`reach`).
+    pub(crate) fn draw_bend_continuation(
+        &self,
+        x: f32,
+        end: f32,
+        reach: i16,
+        top: f32,
+        ctx: &Context<'_>,
+        ops: &mut Vec<DrawOp>,
+    ) {
+        let start_x = if self.text.is_empty() {
+            x - BEND_END_GAP
+        } else {
+            x
+        };
+        let right = ctx.options.page_width - ctx.options.margin_right;
+        let end_x = (end - BEND_END_GAP).max(start_x + BEND_MIN).min(right);
+        if end_x <= start_x {
+            return;
+        }
+        let tip = Point::new(end_x, top - 2.2);
+        let base = arrow_base(tip, true);
+        ops.push(DrawOp::Line {
+            from: Point::new(start_x, base.y),
+            to: base,
+            thickness: LINE_THICKNESS,
+            color: ColorToken::Notation,
+        });
+        draw_arrowhead(tip, true, ops);
+        ops.push(DrawOp::Text {
+            text: bend_label(reach),
+            at: Point::new(tip.x, tip.y - 0.5),
+            size: 0.9,
+            font: TextFont::Regular,
+            anchor: TextAnchor::Middle,
+            color: ColorToken::Annotation,
+        });
     }
 
     /// The trill and the pinch harmonic's "PH" in the lane above `top`: above the tab, or

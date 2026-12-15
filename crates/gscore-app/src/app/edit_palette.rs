@@ -170,6 +170,10 @@ pub(super) struct PaletteSnapshot {
     pub(super) measure_count: usize,
     /// The cursor note's effects, and the cursor beat's.
     pub(super) note_state: Option<NoteState>,
+    /// When the cursor note is held through ties (over barlines): the bend over the whole
+    /// held note, and where each tied note starts (shares of its length), for the bend
+    /// editor. `None` for a note that is not tied.
+    pub(super) held_bend: Option<(Option<gscore_model::BendShape>, Vec<f32>)>,
     pub(super) beat_state: Option<BeatState>,
     /// Every note in the selected beats: where it is and which string.
     pub(super) note_targets: Vec<(BeatPosition, gscore_model::StringNumber)>,
@@ -195,6 +199,28 @@ impl PaletteSnapshot {
                 .find(|note| note.string().ok().map(|s| s.get()) == Some(cursor.string))
         });
         let note_state = note.as_ref().map(NoteState::of);
+        let held_bend = gscore_model::StringNumber::new(cursor.string)
+            .ok()
+            .filter(|_| note.is_some())
+            .and_then(|string| {
+                let pieces = song.held_note(cursor.position(), string);
+                let total: f64 = pieces.iter().map(|piece| piece.length).sum();
+                if pieces.len() < 2 || total <= 0.0 {
+                    return None;
+                }
+                let mut offset = 0.0;
+                let divisions = pieces
+                    .iter()
+                    .take(pieces.len().saturating_sub(1))
+                    .map(|piece| {
+                        offset += piece.length;
+                        #[allow(clippy::cast_possible_truncation)]
+                        let share = (offset / total) as f32;
+                        share
+                    })
+                    .collect();
+                Some((song.held_bend(cursor.position(), string), divisions))
+            });
         let beat_state = beat.as_ref().map(BeatState::of);
         let note_tie_state = gscore_model::StringNumber::new(cursor.string)
             .ok()
@@ -330,6 +356,7 @@ impl PaletteSnapshot {
             lyric_lines,
             measure_count,
             note_state,
+            held_bend,
             beat_state,
             note_targets,
             target_states,
