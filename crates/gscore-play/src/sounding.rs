@@ -45,6 +45,9 @@ pub(super) struct Sounding {
     pub(super) shape: Option<PitchShape>,
     /// The note's (or its beat's) vibrato, if any.
     pub(super) vibrato: Option<Vibrato>,
+    /// When the vibrato shakes, in ticks after the note's start, if not over the whole
+    /// note: a vibrato on a tied note, from that note's start to its end.
+    pub(super) vibrato_span: Option<(u64, u64)>,
     /// Whether the note rings on until the next note on its string.
     pub(super) let_ring: bool,
     /// How fast the note is played as repeated picks, if it is tremolo picked.
@@ -101,6 +104,7 @@ impl Sounding {
             bend: None,
             shape: None,
             vibrato: None,
+            vibrato_span: None,
             let_ring: false,
             tremolo: None,
             trill: None,

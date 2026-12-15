@@ -503,9 +503,10 @@ fn draw_bends(
                 });
             // Just before the next beat (a note on another string too: the bend lasts as
             // long as its own note), else before the measure's end.
+            // Clear of the next beat's accidentals too.
             let next_beat = chords
                 .get(n.saturating_add(1))
-                .map(|&(_, next_x, _)| next_x);
+                .map(|&(_, next_x, next)| next_x - accidental_room(next, ctx));
             let end_x = (next_beat.unwrap_or(right) - BEND_TARGET_LEAD).max(x + BEND_REACH);
             // Where a line leaves a head (its upper right) and reaches one (its upper left).
             // Clear of the heads, with air, so the line never touches them.

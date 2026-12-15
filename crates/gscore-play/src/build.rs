@@ -363,6 +363,30 @@ pub(crate) fn collect(
                                             )
                                         });
                                     previous.hold_into(end, piece);
+                                    // A vibrato on the tied note shakes the held note over
+                                    // that note's time (on the bent pitch a bend holds).
+                                    if let Some(vibrato) = note
+                                        .vibrato()
+                                        .or(beat.vibrato())
+                                        .filter(|_| !sound.percussion)
+                                    {
+                                        let from = start.saturating_sub(previous.start);
+                                        let until = end.saturating_sub(previous.start);
+                                        match (previous.vibrato, previous.vibrato_span) {
+                                            (None, _) => {
+                                                previous.vibrato = Some(vibrato);
+                                                previous.vibrato_span = Some((from, until));
+                                            }
+                                            // Tied notes shaken one after the other: one
+                                            // vibrato on.
+                                            (Some(_), Some((first, last)))
+                                                if from <= last.saturating_add(TIE_TOLERANCE) =>
+                                            {
+                                                previous.vibrato_span = Some((first, until));
+                                            }
+                                            _ => {}
+                                        }
+                                    }
                                     // A slide on the tied note ends the held note: out of
                                     // it (from the pitch a bend holds), or on to the next.
                                     if previous.slide.is_none() && !sound.percussion {

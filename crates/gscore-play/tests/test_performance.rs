@@ -300,6 +300,50 @@ fn a_slide_out_of_a_held_bend_goes_down_from_the_bent_pitch() {
     assert!(end < 50.0, "slid down from the bent pitch: {end}");
 }
 
+/// A vibrato on a tied note that holds a bend shakes the held note on the bent pitch,
+/// from where that tied note starts; the bent note before it does not shake.
+#[test]
+fn a_vibrato_on_a_tied_note_shakes_the_held_bend_from_there() {
+    let mut song = tied_quarters();
+    let _ = song
+        .set_note_effect(
+            at(0),
+            string(3),
+            NoteEffect::Bend(Some(BendShape::up(4).unwrap())),
+        )
+        .unwrap();
+    let _ = song
+        .set_note_effect(at(1), string(3), NoteEffect::Vibrato(Some(Vibrato::Wide)))
+        .unwrap();
+    let played = notes(&song);
+    assert_eq!(played.len(), 1, "the tie holds the note: {played:?}");
+    let shape = played[0].pitch.unwrap();
+    let quarter = u64::from(PPQ);
+    // The first quarter only bends up, without a swing.
+    let plain = {
+        let mut song = tied_quarters();
+        let _ = song
+            .set_note_effect(
+                at(0),
+                string(3),
+                NoteEffect::Bend(Some(BendShape::up(4).unwrap())),
+            )
+            .unwrap();
+        notes(&song)[0].pitch.unwrap()
+    };
+    for t in (0..quarter).step_by(11) {
+        assert!(
+            (shape.cents_at(t) - plain.cents_at(t)).abs() < 1e-9,
+            "no swing at {t}"
+        );
+    }
+    // The tied quarter swings around the bent pitch.
+    let swings: Vec<f64> = (quarter..quarter * 2).map(|t| shape.cents_at(t)).collect();
+    let high = swings.iter().copied().fold(f64::MIN, f64::max);
+    let low = swings.iter().copied().fold(f64::MAX, f64::min);
+    assert!(high > 230.0 && low < 170.0, "{low}..{high}");
+}
+
 /// A struck note bent and slid out keeps its bend until the slide takes it down.
 #[test]
 fn a_bent_note_that_slides_out_keeps_its_bend() {

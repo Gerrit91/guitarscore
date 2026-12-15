@@ -434,7 +434,9 @@ impl UnderRow {
 fn column_bends_up(column: &Column) -> bool {
     column.items.iter().any(|item| {
         matches!(item, Item::Fret(fret)
-            if fret.marks.bend.is_some_and(|bend| bend.kind == gscore_model::BendKind::Up))
+            if fret.marks.bend.is_some_and(|bend| bend.kind == gscore_model::BendKind::Up)
+                // A tied note holding a bent pitch: the bend's hold line runs over it.
+                || (fret.tie_destination && fret.marks.bend.is_none() && fret.marks.bend_from > 0))
     })
 }
 
