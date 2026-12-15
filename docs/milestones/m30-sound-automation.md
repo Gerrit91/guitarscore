@@ -1,7 +1,24 @@
-# Plan: sound automation (several sounds per track, switched in the song)
+# M30: Sound automation (several sounds per track, switched in the song)
 
-Branch `sound-automation` (off `gp5-check`, 2026-12-13). This is the plan only; nothing is
-built yet.
+**Status:** about 90 %. Built and merged into `main` on 2026-12-13 (`2cce75cd`), before it
+had a milestone number; numbered M30 on 2026-12-15. What was built:
+`docs/devlog.md`, "2026-12-13 — Sound automation (several sounds per track)".
+
+## What is missing
+
+Estimate 2026-12-15, rough, from `docs/devlog.md` and `docs/gaps.md`; the maintainer corrects
+it.
+
+- [ ] The maintainer's look at the Sound automation window and the score label.
+- [ ] The maintainer's check in Guitar Pro 7 that a saved song shows its sounds and switches
+      (step 2).
+- [ ] A sound's own volume and pan: they still apply through the track strip (the program and
+      sends change on the SoundFont/MIDI path).
+- [ ] GP5 RSE effect changes beyond the program are not read (`docs/gaps.md` item 34).
+
+## The plan
+
+As written on branch `sound-automation` (off `gp5-check`, 2026-12-13), before it was built.
 
 ## Goal
 
