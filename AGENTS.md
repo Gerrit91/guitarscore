@@ -545,6 +545,57 @@ commands. Details of every step are in `docs/devlog.md`; known shortfalls in
     and the cursor and the tab's playback stay with the recording from start to end, also
     at 75 % speed.
 
+- **M29: Diff and merge tabs in version control** (maintainer, 2026-12-15; written down,
+  step 1 first). People who share tabs in a repository edit the same song, and version
+  control sees a Guitar Pro file as a binary blob: no readable diff, no merge. GuitarScore
+  reads every format into one model, so it can compare songs by their music.
+  (`docs/plan-m28.md` proposes an M28 for audio input; this is numbered after it.)
+  Maintainer answers (2026-12-15): Subversion through the `svn` command line and
+  TortoiseSVN on Windows; the files are GP7/8 (`.gp`); the diff writes notes out in
+  words; music in detail, the rest summarised.
+  - Step 1, a text diff (the first deliverable):
+    - The model compares two songs into structured changes, by track, bar, voice, beat
+      and note (in `gscore-model`, beside `compare.rs`, whose `differences` keeps
+      checking saves). Bars are lined up by content first (a sequence alignment of
+      song-wide bar fingerprints), so four bars added to the intro read as "bars 5-8
+      inserted", not as every later bar changed. Tracks are matched by name, then by
+      position; added, removed and renamed tracks are reported as such.
+    - `gscore-cli diff OLD NEW` prints them: a summary line, then song-wide changes
+      (title, tempo, sections, signatures, repeats, lyrics), then per track the changed
+      bars, each in words ("bar 17, Rhythm Guitar, beat 3: string 5 fret 7 → 9, palm mute
+      added") with the bar before and after as a small ASCII tab. Layout (breaks, page
+      setup), sounds and mixer, sync points and recording links get one line each
+      ("track sounds changed"), not every field. Exit code 0 equal, 1 different, 2 error,
+      as `diff` does.
+    - It works as Subversion's `diff-cmd`: it accepts the arguments `svn diff` passes
+      (`-u`, `-L label` twice, then the two files) and shows the labels. The format comes
+      from the content, so Subversion's temporary files open; files that are not songs
+      fall back to a plain line diff, because `diff-cmd` applies to every file.
+    - git as well: `GIT_EXTERNAL_DIFF` / `diff.<driver>.command`, documented.
+    - `docs/diff.md`: setting it up for `svn` (`~/.subversion/config` or
+      `svn diff --diff-cmd`), git, and for now TortoiseSVN (see step 2).
+    - Tests: song pairs built with the edit commands (changed note, inserted and deleted
+      bars, added and renamed track, tempo and section changes, layout only), golden
+      outputs in `crates/gscore-cli/tests/golden/`, the svn argument form, the fallback.
+  - Step 2, a diff in the app: `guitarscore --diff OLD NEW [--labels A B]` opens both
+    read-only with the song grid coloured (added, removed, changed) and the two versions
+    of the chosen bar side by side. TortoiseSVN's Diff Viewer for `.gp` calls it
+    (`%base %mine --labels %bname %yname`), since TortoiseSVN expects a window, not text
+    on standard output.
+  - Step 3, a three-way merge: base, mine and theirs. Bars changed on one side only merge
+    by themselves; a bar both sides changed is a conflict shown on the grid, settled by
+    choosing mine or theirs. Entry points: Subversion's conflict files (`.mine`,
+    `.rOLD`, `.rNEW` beside the tab, opened in the app as one merge), `svn`'s
+    `merge-tool-cmd`, TortoiseSVN's Merge Tool (`%base %theirs %mine %merged`), git's
+    `mergetool`. The merged file must keep what the model does not hold (layout,
+    sounds, sync points), so it is built on one side's file, not re-made from scratch.
+  - Open (ask before building): the merge granularity (a bar of one track, or beat by
+    beat); a crate for the fallback line diff (`similar`) or a small one of our own; an
+    interim for TortoiseSVN before step 2 (the text in a viewer).
+  - **Done when (step 1):** `svn diff --diff-cmd gscore-cli` on a `.gp` file that two
+    people changed shows in words which bars, beats and notes changed, inserted bars read
+    as inserted, and a plain text file in the same commit still diffs normally.
+
 ### Still open from earlier milestones
 
 - **M18 (playback):** a speed slider, export to audio (WAV), fermatas and
