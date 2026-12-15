@@ -1,6 +1,8 @@
 # M23: Step entry and MIDI input
 
-**Status:** about 90 %. Steps 1-4 built 2026-11-20 and merged.
+**Status:** about 90 %. Steps 1-4 built 2026-11-20 and merged. The maintainer has used step
+entry a little without looking at the points below; all are still open and valid
+(maintainer, 2026-12-16).
 
 ## What is missing
 
