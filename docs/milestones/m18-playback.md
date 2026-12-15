@@ -1,10 +1,9 @@
 # M18: Playback
 
-**Status:** about 95 %. The planned items were done 2026-11-06; small gaps remain.
+**Status:** about 95 %. The planned items were done 2026-11-06; two small gaps remain, kept
+in M18 (maintainer, 2026-12-16).
 
 ## What is missing
-
-Estimate 2026-12-15, rough, from `AGENTS.md`, `docs/gaps.md`, `docs/devlog.md` and the git history; the maintainer corrects it.
 
 - [ ] WAV export shows no progress and cannot be cancelled (`docs/gaps.md` item 3).
 - [ ] Pause and resume do not re-trigger notes that were sounding (`docs/gaps.md` item 4).
