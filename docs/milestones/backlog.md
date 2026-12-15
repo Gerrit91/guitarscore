@@ -24,6 +24,8 @@ From `AGENTS.md` section 9, as it stood until 2026-12-15:
       own); empty until designed (maintainer, 2026-12-15: later).
 - [ ] A cheaper amp block: 4x oversampled, about a third of the engine's chain time
       (`cargo xtask bench`, within budget today).
+- [ ] GP5 RSE effect changes beyond the instrument read into sounds (`docs/gaps.md` item 34;
+      rare, old format; maintainer, 2026-12-16).
 - [ ] A fretboard view.
 - [ ] MusicXML import and export.
 - [ ] GP8 shortcuts that wait for a feature (go to bar, toggle loop, voices 1-4, panels,
