@@ -12,6 +12,12 @@ local build on another one may pass where CI fails (lints change between version
 target yourself (Arch: `pacman -S rust-wasm`). Building the Guitar Pro reader for wasm also
 needs `clang`.
 
+A source build has no SoundFont of its own; only release packages bundle one (maintainer,
+2026-12-15: developers install it). For sound while developing, install a General MIDI
+SoundFont, for example FluidR3 GM (Arch: `pacman -S soundfont-fluid`, Debian/Ubuntu:
+`apt install fluid-soundfont-gm`); the app finds it in the system's soundfonts folder. The
+tests do not need one.
+
 ```bash
 cargo build
 cargo xtask ci   # everything a change must pass: fmt, clippy, tests, layer and wasm checks

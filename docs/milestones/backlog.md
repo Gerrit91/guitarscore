@@ -13,6 +13,8 @@ From `AGENTS.md` section 9, as it stood until 2026-12-15:
       edited).
 - [ ] Beat text colliding with high notes in the notation.
 - [ ] Fuzzing with `cargo-fuzz`.
+- [ ] Better drums than the General MIDI SoundFonts give (maintainer, 2026-12-15: they are
+      fine to work with, but could sound better; not easy to get).
 - [ ] A fretboard view.
 - [ ] MusicXML import and export.
 - [ ] GP8 shortcuts that wait for a feature (go to bar, toggle loop, voices 1-4, panels,
