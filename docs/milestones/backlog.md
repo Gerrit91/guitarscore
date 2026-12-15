@@ -15,6 +15,11 @@ From `AGENTS.md` section 9, as it stood until 2026-12-15:
 - [ ] Fuzzing with `cargo-fuzz`.
 - [ ] Better drums than the General MIDI SoundFonts give (maintainer, 2026-12-15: they are
       fine to work with, but could sound better; not easy to get).
+- [ ] Operating-system code signing: Authenticode for Windows (SmartScreen), Apple Developer
+      ID and notarization for macOS (Gatekeeper). Not now (maintainer, 2026-12-15); free for
+      open source on Windows through SignPath Foundation, about $99 a year on macOS.
+- [ ] Checks on a real Mac, once one is available: the file dialogs on the main thread
+      (`craft-dialogs`, M26), ⌘Q, plugin editors (M24), desktop video (M27).
 - [ ] A fretboard view.
 - [ ] MusicXML import and export.
 - [ ] GP8 shortcuts that wait for a feature (go to bar, toggle loop, voices 1-4, panels,

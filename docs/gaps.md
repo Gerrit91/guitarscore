@@ -223,8 +223,9 @@ so its ids can go stale when tracks are deleted.
   those machines. Manual checks: a `%LOCALAPPDATA%` zip install, a path with spaces and
   non-ASCII characters, antivirus holding a file; `~/Applications` and `/Applications`,
   the Dock pin and the first launch after replacement (docs/milestones/m20-plan-self-update.md).
-- Signing and notarization are still M20. The updater does not claim to remove Gatekeeper
-  or SmartScreen warnings; an unsigned build may still be flagged.
+- The apps are not code-signed (not now, maintainer 2026-12-15; in the backlog). The updater
+  does not claim to remove Gatekeeper or SmartScreen warnings; an unsigned build may still be
+  flagged.
 - No delta/zsync updates, no MSI/Inno installer, no `.deb`/Flatpak/Snap integration, and no
   "download now, install later" policy. A package-managed or read-only copy only links to
   the release page.

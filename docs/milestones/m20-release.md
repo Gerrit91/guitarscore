@@ -1,20 +1,27 @@
 # M20: Release
 
-**Status:** about 70 %. Releases, checksums signed with minisign, the update check and self-update are done; app signing and several items are open.
+**Status:** about 95 % (2026-12-15, the maintainer's answers). Releases for Linux
+(tarball, AppImage), Windows and macOS with the bundled SoundFont, the browser build on
+GitHub Pages, `SHA256SUMS` signed with minisign for the updater, the update check and
+self-update, and the final app icon (the G bent from a steel fingerpick, `542f184f`) are
+done. One check on Windows is left.
 
 ## What is missing
 
-Estimate 2026-12-15, rough, from `AGENTS.md`, `docs/gaps.md`, `docs/devlog.md` and the git history; the maintainer corrects it.
+- [ ] The browser build updates past an old cached version on Windows with Edge: the
+      maintainer's check (round 2026-12-07, B9).
 
-- [ ] Signing and notarizing the apps (Windows, macOS); releases still raise Gatekeeper and SmartScreen warnings (`docs/gaps.md` item 13).
-- [ ] The macOS file dialogs (moved to `craft-dialogs` in M26) tried on a real Mac.
-- [ ] The name check: is "GuitarScore" free on GitHub, crates.io and as a domain, before wider
-      publicity (moved from `AGENTS.md` section 11, 2026-12-15).
-- [ ] A user guide beyond `README.md` and `docs/usage.md` (or decide that those are the guide).
-- [ ] A public test-file set.
-- [ ] The real app icon: confirm whether the icon of 2026-11-04 is final or still a placeholder.
-- [ ] The browser build updates past an old cached version on Windows with Edge: manual
-      check (round 2026-12-07, B9).
+## Settled 2026-12-15 (maintainer)
+
+- [x] The app icon: the fingerpick G is the final icon.
+- [x] Operating-system code signing (Authenticode, Apple notarization): not now. minisign
+      covers the updater only; the README explains the one-time SmartScreen and Gatekeeper
+      warnings. Signing is in `docs/milestones/backlog.md`.
+- [x] The name check: not needed, dropped.
+- [x] A user guide beyond `README.md` and `docs/usage.md`: not wanted; those are the guide.
+- [x] A public test-file set beyond `testdata/basic/`: not wanted.
+- [x] Not part of M20 either: installers (MSI, `.dmg`) and Linux stores (Flathub, AUR).
+- [x] The macOS file dialogs on a real Mac: no Mac available; in `docs/milestones/backlog.md`.
 
 ## Original text
 

@@ -308,8 +308,8 @@ settings, keymap, tones and presets live outside the install folder and are not 
 
 A copy installed by a distribution package (`.deb`, Flatpak, Snap), a read-only folder, or
 a build from source is never replaced by the app: it points at the release page or the
-package manager. The update is unsigned for now (M20), so Windows SmartScreen and macOS
-Gatekeeper warnings can still appear.
+package manager. The apps are not code-signed, so Windows SmartScreen and macOS Gatekeeper
+warnings can still appear (README, "Installation").
 
 **Trying an update.** Start a copy with `GSCORE_UPDATE_TEST_VERSION` set to an older
 version (`GSCORE_UPDATE_TEST_VERSION=v0.5.1 ./guitarscore`): the update check takes that

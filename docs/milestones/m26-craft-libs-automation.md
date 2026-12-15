@@ -8,7 +8,8 @@ Estimate 2026-12-15, rough, from `AGENTS.md`, `docs/gaps.md`, `docs/devlog.md` a
 
 - [ ] The maintainer's hand checks listed under "M26 closed" in `docs/milestones/m26-handoff-craft-libs.md`.
 - [ ] ⌘Q on macOS (left as a known gap).
-- [ ] The `craft-dialogs` file dialogs tried on a Mac.
+- [x] The `craft-dialogs` file dialogs tried on a Mac: no Mac available (maintainer,
+      2026-12-15); in `docs/milestones/backlog.md`.
 
 ## Original text
 
