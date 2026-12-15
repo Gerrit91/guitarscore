@@ -8,6 +8,8 @@ One file per milestone; the list with each one's status is `AGENTS.md` section 9
   original text from `AGENTS.md` under "Original text".
 - `mNN-plan-*.md` and `mNN-handoff-*.md` belong to that milestone: plans and handovers
   between sessions.
+- `round-<date>.md`: a round of work that spans milestones (fixes, several small items),
+  with its checklist; done rounds stay as the record, their leftovers move to milestones.
 - `backlog.md`: ideas without a milestone.
 - Design notes that describe a feature as it is (`docs/guitar-modelling.md`,
   `docs/plugin-hosting.md`, `docs/play-along.md`, `docs/automation.md`) stay in `docs/`.

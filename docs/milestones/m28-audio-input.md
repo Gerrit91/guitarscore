@@ -4,7 +4,7 @@
 maintainer's decision.
 
 Status: planning document, 2026-12-07. No code. Workstream D of
-`docs/some-more-tasks.md`: guitar into a real tuner and through the app's sound chains.
+`docs/milestones/round-2026-12-07.md`: guitar into a real tuner and through the app's sound chains.
 Registration as M28 in `AGENTS.md` and `docs/gaps.md` is the coordinator's/maintainer's
 decision; this note only says what the milestone would be.
 

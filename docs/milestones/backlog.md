@@ -15,3 +15,6 @@ From `AGENTS.md` section 9, as it stood until 2026-12-15:
 - [ ] Fuzzing with `cargo-fuzz`.
 - [ ] A fretboard view.
 - [ ] MusicXML import and export.
+- [ ] GP8 shortcuts that wait for a feature (go to bar, toggle loop, voices 1-4, panels,
+      accidentals, barre, slap/pop, ...): the list and why each waits is in
+      `docs/milestones/round-2026-12-07.md` section 7.2.

@@ -9,6 +9,10 @@ Estimate 2026-12-15, rough, from `AGENTS.md`, `docs/gaps.md`, `docs/devlog.md` a
 - [ ] The "done when" confirmed by the maintainer: a band song with its recording stays in sync from start to end, also at 75 % speed.
 - [ ] Desktop video on Windows (WebView2) and macOS (WKWebView) tried on real machines.
 - [ ] Share Link options: the draft in `docs/milestones/m27-handoff-share-options.md` (worktree only, not committed).
+- [ ] Dialogs park the native video view off the window: check on a real GTK display
+      (round 2026-12-07, B6).
+- [ ] Shift reaches the app in the GTK host for Shift-click selection: manual check
+      (round 2026-12-07, B3).
 
 ## Original text
 
@@ -55,4 +59,4 @@ As it stood in `AGENTS.md` section 9 until 2026-12-15:
 - `docs/milestones/m27-plan-gtk-video.md`, `docs/milestones/m27-handoff-gtk-video.md`
 - `docs/milestones/m27-handoff-share-link.md`, `docs/milestones/m27-handoff-share-options.md`
 - `docs/milestones/m27-handoff-old-format-saves.md` (GP7 saves Guitar Pro opens as its own, done on the M27 branch)
-- `docs/some-more-tasks.md` workstream A
+- `docs/milestones/round-2026-12-07.md` workstream A (sync markers, media grid rows, alternative videos)

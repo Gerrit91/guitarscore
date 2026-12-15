@@ -13,6 +13,8 @@ Estimate 2026-12-15, rough, from `AGENTS.md`, `docs/gaps.md`, `docs/devlog.md` a
 - [ ] A user guide beyond `README.md` and `docs/usage.md` (or decide that those are the guide).
 - [ ] A public test-file set.
 - [ ] The real app icon: confirm whether the icon of 2026-11-04 is final or still a placeholder.
+- [ ] The browser build updates past an old cached version on Windows with Edge: manual
+      check (round 2026-12-07, B9).
 
 ## Original text
 

@@ -10184,7 +10184,7 @@ still finds it; `test_media_strip` 14 passed with the changed snapshot awaiting 
 
 ## 2026-12-07 — Next-work plan refined
 
-- Rewrote `docs/some-more-tasks.md` from the scratch list into a priced work plan: the
+- Rewrote `docs/milestones/round-2026-12-07.md` from the scratch list into a priced work plan: the
   decisions for the maintainer (add-marker dialogue, automatic-point push rule, media rows
   and mixing, alternative videos, tab "New", video controls), workstreams A (media sync and
   video), B (recovery/save first, then app fixes), C (self-updating releases, design note),
@@ -10382,7 +10382,7 @@ still finds it; `test_media_strip` 14 passed with the changed snapshot awaiting 
   the bar's own title and colour or blank when the bar starts none, so one key both creates
   and edits a section (one undo step, as from the bar menu). The shortcut sheet picks it up
   from `ACTIONS`; `docs/usage.md` lists it.
-- `docs/some-more-tasks.md` section 7 is now the full carry-over list from Guitar Pro's
+- `docs/milestones/round-2026-12-07.md` section 7 is now the full carry-over list from Guitar Pro's
   official shortcut page (read 2026-12-08): 14 proposals with free keys (signatures, fermata,
   section/track/tab navigation, play from the beginning, fade out, semitones, arpeggios,
   design mode, add track, Save All, close all), then what has no feature to bind yet and why,
