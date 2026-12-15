@@ -270,12 +270,14 @@ pub(crate) fn draw_tie(
         return;
     }
     let y = top + ctx.staff.line_y(origin.line);
+    // A short tie between close numbers stays shallow, not a deep notch.
+    let curve = SLUR_CURVE.min((to_x - from_x) * 0.35);
     draw_slur(
         from_x,
         y,
         to_x,
         top + ctx.staff.line_y(target.line),
-        SLUR_CURVE,
+        curve,
         ops,
     );
 }

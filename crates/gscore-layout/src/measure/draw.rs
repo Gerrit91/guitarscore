@@ -205,6 +205,7 @@ pub(crate) fn draw_barline_links(
             // A release goes on from where it starts (in either measure) to its end.
             let release = after.release.map(|next| {
                 let mut span = next.span(&target_xs, target_right, peak_x);
+                span.to_x = target.before_next_number(&target_xs, next.last, line, span.to_x);
                 if let Some(first) = before.release {
                     span.from_x = first.span(&origin_xs, origin_right, peak_x).from_x;
                 }
@@ -1014,9 +1015,6 @@ impl MeasureLayout {
                 let Item::Fret(origin) = item else {
                     continue;
                 };
-                if origin.tie_destination {
-                    continue;
-                }
                 let Some((target_index, target)) = next_on_line(&self.columns, index, origin.line)
                 else {
                     continue;
@@ -1024,6 +1022,14 @@ impl MeasureLayout {
                 let Some(&target_x) = xs.get(target_index) else {
                     continue;
                 };
+                if origin.tie_destination {
+                    // A written tied note tied on to the next written one.
+                    if !origin.text.is_empty() && target.tie_destination && !target.text.is_empty()
+                    {
+                        ornaments::draw_tie(at, target_x, top, origin, target, ctx, ops);
+                    }
+                    continue;
+                }
                 if target.tie_destination {
                     // With a notation staff, the tie is written there and the hidden number
                     // gets no curve, as in Guitar Pro.

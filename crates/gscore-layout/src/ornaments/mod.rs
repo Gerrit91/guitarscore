@@ -24,7 +24,8 @@ pub(crate) use lines::{
     draw_tie_fragment, draw_under_staff_run, draw_whammy, under_staff_baseline,
 };
 pub(crate) use notes::{
-    BEND_REACH, BENT_VIBRATO_REACH, LANE_REACH, VIBRATO_OVER_BEND, WIGGLE_INSET, draw_vibrato_span,
+    BEND_END_GAP, BEND_REACH, BENT_VIBRATO_REACH, LANE_REACH, VIBRATO_OVER_BEND, WIGGLE_INSET,
+    draw_vibrato_span,
 };
 pub(crate) use symbols::{
     CIRCLE_RADIUS, draw_arrowhead, draw_circled_symbol, draw_slanted_wiggle, draw_vertical_wiggle,

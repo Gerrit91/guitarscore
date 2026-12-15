@@ -1053,6 +1053,47 @@ fn a_fall_over_tied_notes_is_written_note_by_note() {
     );
 }
 
+/// A note bent and let down again within itself, then tied on: the tab draws the arrow up
+/// and back down, and writes the tied notes as "(10)" with ties, with or without notation.
+#[test]
+fn ties_after_a_bend_and_release_are_written_in_the_tab() {
+    let note = [TestNote::new(2, 10)];
+    let beats: Vec<(u16, &[TestNote<'_>])> = vec![(4, &note), (4, &note), (4, &note)];
+    let mut song = song_with_notes(&beats).unwrap();
+    for tied in 1..3 {
+        let _change = song.set_note_tie(at(tied), string(2), true).unwrap();
+    }
+    let point = |position, value| gscore_model::BendPoint { position, value };
+    let shape = gscore_model::BendShape::new(
+        gscore_model::BendKind::Up,
+        vec![
+            point(0, 0),
+            point(3, 4),
+            point(6, 4),
+            point(9, 0),
+            point(12, 0),
+        ],
+    )
+    .unwrap();
+    let _change = song
+        .set_note_effect(at(0), string(2), NoteEffect::Bend(Some(shape)))
+        .unwrap();
+    for staves in [TrackStaves::TAB_ONLY, TrackStaves::NOTATION_AND_TAB] {
+        let tab = layout_with(&song, staves);
+        let written = texts(&tab).iter().filter(|text| *text == "(10)").count();
+        assert_eq!(written, 2, "{staves:?}: {:?}", texts(&tab));
+        let curves = tab
+            .ops
+            .iter()
+            .filter(|op| matches!(op, DrawOp::Curve { .. }))
+            .count();
+        // The bend's rise and fall, and two ties.
+        assert!(curves >= 4, "{staves:?}: {curves} curves");
+    }
+    let (tips, _) = bend_arrows(&layout_with(&song, TrackStaves::TAB_ONLY));
+    assert_eq!(tips.len(), 2, "up and back down: {tips:?}");
+}
+
 /// A whole note of fret 10 on string 2, struck and tied over three quarters, bent up to
 /// 2 steps at once and let down evenly to the end.
 fn falling_held_note() -> Song {

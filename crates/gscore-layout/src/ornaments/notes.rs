@@ -40,7 +40,7 @@ pub(crate) const BENT_VIBRATO_REACH: f32 = WIGGLE_CENTER + VIBRATO_OVER_BEND + 0
 /// Gap between a bend's arrow and the next note: room for half a two-digit fret and the
 /// arrowhead, so the arrow rising past the strings above never runs through the next
 /// beat's numbers there (a bend on the B string before a note on the high E).
-const BEND_END_GAP: f32 = 1.5;
+pub(crate) const BEND_END_GAP: f32 = 1.5;
 /// Shortest bend, from the number to the arrow.
 const BEND_MIN: f32 = 1.5;
 /// Room between a bend's arrowhead and its dashed hold line.
@@ -269,7 +269,12 @@ impl Fret {
         // Held until the release starts, then one line falls over the notes releasing it:
         // to just over the number when it is let down all the way, else as far down as
         // it is let, its amount beside the arrow.
-        let fall_x = release.from_x.max(tip.x).min(right);
+        // Right at the peak, the line falls from the arrow's tip.
+        let fall_x = if release.from_x <= tip.x + BEND_END_GAP + 0.01 {
+            tip.x
+        } else {
+            release.from_x.min(right)
+        };
         if fall_x > tip.x + HOLD_GAP + HOLD_MIN {
             super::lines::draw_dashes(tip.x + HOLD_GAP, fall_x, tip.y, ColorToken::Notation, ops);
         }

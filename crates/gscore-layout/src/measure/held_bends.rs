@@ -20,11 +20,14 @@ use crate::ornaments::Fret;
 
 /// What a note held through ties holds where a tied note starts: how far it is bent
 /// (quarter tones, 0 when not) and the fret of the note that was struck (a tied note holds
-/// that note, whatever fret the file gives it).
+/// that note, whatever fret the file gives it), and whether the note was bent anywhere
+/// before (its tied notes are written in the tab, with ties, so the held note reads past
+/// the bend's marks).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub(crate) struct Held {
     pub(crate) value: i8,
     pub(crate) fret: Option<u8>,
+    pub(crate) bent: bool,
 }
 
 /// What is held into a measure on each string by a tie (string 1 first; nothing where no
@@ -43,11 +46,13 @@ fn after(note: NoteView<'_>, held: Held) -> Held {
         Held {
             value: end.unwrap_or(held.value),
             fret: held.fret.or_else(|| note.fret().ok().map(|f| f.get())),
+            bent: held.bent || end.is_some(),
         }
     } else {
         Held {
             value: end.unwrap_or(0),
             fret: note.fret().ok().map(|f| f.get()),
+            bent: end.is_some(),
         }
     }
 }
@@ -349,6 +354,15 @@ impl MeasureLayout {
                 }
             } else if fret.starts_bend_arrow() {
                 arrows.extend(current.take());
+                // A bend let down again within the note (a bend and release): the line
+                // falls from the peak in the same note.
+                let release = (marks.bend_to < reach).then_some(Release {
+                    first: index,
+                    last: index,
+                    end: marks.bend_to,
+                    hold_last: index,
+                    from_peak: true,
+                });
                 current = Some(Arrow {
                     start: index,
                     last: index,
@@ -358,7 +372,7 @@ impl MeasureLayout {
                     reach,
                     continued: false,
                     from: 0,
-                    release: None,
+                    release,
                 });
             } else {
                 arrows.extend(current.take());
@@ -399,12 +413,22 @@ impl MeasureLayout {
                         at_share(xs, right, arrow.peak, arrow.peak_share),
                         span_end(xs, right, arrow.last),
                     )
+                } else if arrow.release.is_some() {
+                    // A single note bent and let down: up over its first half, down over
+                    // the rest.
+                    let end = span_end(xs, right, arrow.start);
+                    let middle = x + (end - x) / 2.0;
+                    (middle, middle)
                 } else {
                     // A single bent note: the arrow spans its length, as Guitar Pro draws it.
                     let end = span_end(xs, right, arrow.start);
                     (end, end)
                 };
-                let release = arrow.release.map(|release| release.span(xs, right, peak_x));
+                let release = arrow.release.map(|release| {
+                    let mut span = release.span(xs, right, peak_x);
+                    span.to_x = self.before_next_number(xs, release.last, line, span.to_x);
+                    span
+                });
                 let from = arrow.continued.then_some(arrow.from);
                 fret.draw_held_bend(
                     x,
@@ -418,6 +442,19 @@ impl MeasureLayout {
                     ops,
                 );
             }
+        }
+    }
+
+    /// `x` (the end of column `column`'s space), moved left of the next number written on
+    /// `line` when that starts in the next column: an arrow ending there stays clear of it.
+    pub(crate) fn before_next_number(&self, xs: &[f32], column: usize, line: usize, x: f32) -> f32 {
+        let next = column.saturating_add(1);
+        match (self.fret_at(next, line), xs.get(next)) {
+            (Some(fret), Some(&next_x)) if !fret.text.is_empty() => {
+                // The arrow's tip stands `BEND_END_GAP` before where it ends.
+                x.min(next_x - fret.width / 2.0 - 0.45 + crate::ornaments::BEND_END_GAP)
+            }
+            _ => x,
         }
     }
 

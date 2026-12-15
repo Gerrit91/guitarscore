@@ -141,8 +141,11 @@ pub(super) fn column_items(
                 NoteKind::Normal => (fret(), false),
                 NoteKind::Tie => {
                     let drawn = line < 32 && earlier_lines & (1_u32 << line) != 0;
-                    let shown =
-                        holds != 0 || note.bend_shape().is_some() || note.slides().next().is_some();
+                    // Shown after a bend (and holding one, bending or sliding itself).
+                    let shown = holds != 0
+                        || held.bent
+                        || note.bend_shape().is_some()
+                        || note.slides().next().is_some();
                     if first_column || !drawn || shown {
                         // The fret of the note it holds, whatever the file gives it.
                         let text = held.fret.map_or_else(fret, |f| f.to_string());
