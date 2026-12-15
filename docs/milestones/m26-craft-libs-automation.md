@@ -1,15 +1,25 @@
 # M26: craft-libs and an automation channel for agents
 
-**Status:** done (closed 2026-12-03), about 95 %. A few hand checks are left.
+**Status:** done (closed 2026-12-03), about 98 %. One hand check is left (2026-12-16, the
+maintainer's answers).
 
 ## What is missing
 
-Estimate 2026-12-15, rough, from `AGENTS.md`, `docs/gaps.md`, `docs/devlog.md` and the git history; the maintainer corrects it.
+- [ ] In Chrome or Edge, Save and an export ask where to save (Firefox downloads): the
+      maintainer's check.
 
-- [ ] The maintainer's hand checks listed under "M26 closed" in `docs/milestones/m26-handoff-craft-libs.md`.
-- [ ] ⌘Q on macOS (left as a known gap).
-- [x] The `craft-dialogs` file dialogs tried on a Mac: no Mac available (maintainer,
-      2026-12-15); in `docs/milestones/backlog.md`.
+## Settled 2026-12-16 (maintainer)
+
+The hand checks of "M26 closed" in `docs/milestones/m26-handoff-craft-libs.md`:
+
+- [x] Keys (chords, AZERTY digits), the native dialogs, "changed on disk", "Like the
+      system": seen working.
+- [x] The gate, tremolo, phaser and flanger blocks in a guitar chain: fine.
+- [x] A tie entered after a rest or several beats back fills the beats between, also in
+      Guitar Pro 7: fine.
+- [x] `gscore-cli control` with `ui.find` and `ui.click` by name: in daily use by agents.
+- [x] ⌘Q on macOS and the file dialogs on a Mac: no Mac available; in the backlog's Mac
+      checks.
 
 ## Original text
 
