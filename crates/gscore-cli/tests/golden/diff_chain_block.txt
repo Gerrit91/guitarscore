@@ -1,0 +1,8 @@
+--- old.gp
++++ new.gp
+sound changed in 2 tracks; buses changed; master chain changed
+Sound:
+  Steel Guitar: output level: 100 % → 80 %; slot 1: Amp gain 4.5 → 6.0; slot 3: Delay added (time 380 ms, mix 25 %)
+  Rhythm: added (tone Clean)
+  Buses: reverb size: 2.0 → 3.0
+  Master: Compressor threshold -18 dB → -20 dB

@@ -1,0 +1,7 @@
+--- old.gp
++++ new.gp
+1 track changed
+
+Track 1: Steel Guitar
+  volume: 101 → 80
+  pan: 64 → 40

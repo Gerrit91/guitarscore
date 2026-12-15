@@ -1,0 +1,5 @@
+--- old.gp
++++ new.gp
+1 track changed
+
+Track 1: Lead (was Steel Guitar)

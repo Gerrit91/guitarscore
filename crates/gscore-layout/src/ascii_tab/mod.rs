@@ -54,6 +54,46 @@ pub fn render(song: &Song, only: Option<TrackIndex>, width: usize) -> Result<Str
     Ok(out)
 }
 
+/// The ASCII tablature of one track over a bar range `start..end` (zero-based, end
+/// exclusive), without the track heading. The first bar starts with its barline and every
+/// system ends with `|` (the song's last bar ends with `||`). `width` is the maximum line
+/// length before wrapping. An empty range renders nothing; a non-string track renders a
+/// single "[name]: no tablature" line (drums, voice, ...).
+pub fn render_range(
+    song: &Song,
+    track: TrackIndex,
+    start: usize,
+    end: usize,
+    width: usize,
+) -> Result<String, ModelError> {
+    let view = song
+        .track(track)
+        .ok_or_else(|| ModelError::Invalid(format!("no track {track}")))?;
+    let kind = view.instrument_kind();
+    if kind != InstrumentKind::Strings {
+        let what = view.instrument_name().unwrap_or(match kind {
+            InstrumentKind::Drums => "Drums",
+            _ => "not a string instrument",
+        });
+        return Ok(format!("{}: {what}, no tablature\n", view.name()));
+    }
+    let count = song.measure_count();
+    let start = start.min(count);
+    let end = end.min(count);
+    if start >= end {
+        return Ok(String::new());
+    }
+    let tuning = view.tuning()?;
+    let labels = string_labels(&view, tuning.as_deref());
+    let strings = labels.len();
+    let measures = (start..end)
+        .filter_map(|index| view.measure(gscore_model::MeasureIndex::new(index)))
+        .map(|m| render_measure(&m, strings, tuning.as_deref()))
+        .collect::<Result<Vec<_>, _>>()?;
+    let ends_song = end >= count;
+    Ok(render_systems(&measures, &labels, width, ends_song))
+}
+
 /// A heading line, then the systems (blocks of string rows) separated by blank lines.
 fn render_track(track: &TrackView<'_>, width: usize) -> Result<String, ModelError> {
     let kind = track.instrument_kind();
@@ -80,7 +120,19 @@ fn render_track(track: &TrackView<'_>, width: usize) -> Result<String, ModelErro
         .measures()
         .map(|m| render_measure(&m, strings, tuning.as_deref()))
         .collect::<Result<Vec<_>, _>>()?;
+    out.push_str(&render_systems(&measures, &labels, width, true));
+    Ok(out)
+}
 
+/// Lays `measures` out in systems no wider than `width` (except a single wider bar) and
+/// writes their string rows and annotation rows. The last system ends in `||` when
+/// `end_double_bar` is set.
+fn render_systems(
+    measures: &[RenderedMeasure],
+    labels: &[String],
+    width: usize,
+    end_double_bar: bool,
+) -> String {
     let label_width = labels.iter().map(String::len).max().unwrap_or(0);
     let prefix_width = label_width.saturating_add(2); // "D" + " |"
     let mut systems: Vec<&[RenderedMeasure]> = Vec::new();
@@ -101,6 +153,7 @@ fn render_track(track: &TrackView<'_>, width: usize) -> Result<String, ModelErro
     }
     systems.push(measures.get(start..).unwrap_or_default());
 
+    let mut out = String::new();
     let last_system = systems.len().saturating_sub(1);
     for (s, system) in systems.iter().enumerate() {
         if s > 0 {
@@ -112,7 +165,7 @@ fn render_track(track: &TrackView<'_>, width: usize) -> Result<String, ModelErro
                 out.push_str(measure.rows.get(row).map_or("", String::as_str));
                 out.push('|');
             }
-            if s == last_system {
+            if s == last_system && end_double_bar {
                 out.push('|');
             }
             out.push('\n');
@@ -145,7 +198,7 @@ fn render_track(track: &TrackView<'_>, width: usize) -> Result<String, ModelErro
             out.push('\n');
         }
     }
-    Ok(out)
+    out
 }
 
 /// Row labels, string 1 (highest) first: note names without octave, or string numbers if

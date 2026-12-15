@@ -1684,6 +1684,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "diffy"
+version = "0.5.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3e3dc2f773b6aaa63b1a7684b8589f670a8a0146a510b74d23a401c882364b49"
+dependencies = [
+ "hashbrown 0.17.1",
+]
+
+[[package]]
 name = "dify"
 version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2914,6 +2923,7 @@ name = "gscore-cli"
 version = "0.4.0"
 dependencies = [
  "clap",
+ "diffy",
  "gscore-audio",
  "gscore-automation",
  "gscore-edit",
@@ -2924,6 +2934,7 @@ dependencies = [
  "gscore-play",
  "gscore-plugin",
  "gscore-session",
+ "gscore-sound-state",
  "gscore-update",
  "gscore-version",
  "serde_json",
