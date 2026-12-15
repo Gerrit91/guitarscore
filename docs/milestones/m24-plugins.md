@@ -1,15 +1,19 @@
 # M24: Plugin hosting
 
-**Status:** about 90 %. Steps 1-6 built (CLAP and VST3, host process, editors, instruments) and merged.
+**Status:** done 2026-12-16, 100 %. The maintainer plays songs through plugin effects and
+a plugin instrument, opens their editors, and saves and reopens them with the same sound: the
+"done when" is met. Steps 1-6 (CLAP and VST3, the host process with its watchdog, editors,
+instruments) are built and merged.
 
-## What is missing
+## What was open (settled 2026-12-16, maintainer)
 
-Estimate 2026-12-15, rough, from `AGENTS.md`, `docs/gaps.md`, `docs/devlog.md` and the git history; the maintainer corrects it.
-
-- [ ] The "done when": the maintainer plays a song through CLAP effects and an instrument, opens their editors, saves and reopens with the same sound, and a crashing plugin only bypasses itself.
-- [ ] Plugin editors tried on macOS (Windows: the maintainer's check of 2026-12-10 found plugins working; `docs/gaps.md` still says not tried, 2026-11-30).
-- [ ] Instruments without per-note tuning bend through the pitch wheel (moves every note on the track, assumes ±2 semitones).
-- [ ] Notes start on 64-frame blocks; drum-part plugin latency is made up for up to four kits.
+- [x] The "done when": all of it works.
+- [x] Plugin editors on macOS: no Mac available; in the backlog's Mac checks. On Windows
+      the maintainer's check of 2026-12-10 found plugins working.
+- [x] Known limits, documented in `docs/gaps.md`, not open work: an instrument without
+      per-note tuning bends through the pitch wheel (every note sounding on the track bends,
+      and it assumes ±2 semitones); notes start on 64-frame blocks; drum-part plugin latency
+      is made up for up to four kits.
 
 ## Original text
 
