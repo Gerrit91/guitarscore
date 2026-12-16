@@ -388,11 +388,11 @@ impl SongDiff {
 
 /// Compares `before` and `after`, aligning bars and tracks.
 pub fn diff(before: &crate::Song, after: &crate::Song) -> SongDiff {
-    let bars = align::align_bars(before, after);
+    let matched = align::match_tracks(before, after);
+    let bars = align::align_bars(before, after, &matched);
     let song = content::compare_song(before, after);
     let headers = content::compare_headers(before, after, &bars);
-    let tracks = align::match_tracks(before, after);
-    let tracks = tracks
+    let tracks = matched
         .into_iter()
         .map(|matched| match matched {
             align::MatchedTrack::Added { new } => {

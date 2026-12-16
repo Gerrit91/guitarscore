@@ -157,10 +157,14 @@ fn layout_text(song: &Song) -> String {
                 })
             })
             .collect();
+        // A track with default layout says nothing; adding, removing or renaming a track
+        // is not a layout change of the existing bars.
+        if track.bars_per_system().is_none() && breaks.is_empty() && widths.is_empty() {
+            continue;
+        }
         parts.push(format!(
-            "track {} ({}): bars per line {}, line breaks [{}], bar widths [{}]",
+            "track {}: bars per line {}, line breaks [{}], bar widths [{}]",
             track.index().get().saturating_add(1),
-            track.name(),
             bars_per_line,
             if breaks.is_empty() {
                 "none".to_owned()

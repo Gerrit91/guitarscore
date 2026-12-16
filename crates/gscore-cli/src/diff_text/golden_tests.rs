@@ -1,7 +1,5 @@
 //! Golden outputs of the diff text renderer, with pairs built from `testdata/basic/` using
-//! edit commands. The model diff and sound diff engines are stubs in A0, so the
-//! `SongDiff`/`SoundDiff` values are hand-built here to match the edits; the old/new songs
-//! are real edited files, so the ASCII tab and beat wording come from real data.
+//! edit commands and compared through the real model and sound diff engines.
 //!
 //! `GSCORE_UPDATE_GOLDEN=1` rewrites the files in `tests/golden/diff_*.txt`.
 
@@ -15,11 +13,8 @@
 use std::path::PathBuf;
 
 use gscore_edit::{Editor, parse_line};
-use gscore_model::{
-    BarAlignment, BarDiff, BarPair, BeatChange, BeatPos, FieldChange, Fraction, HeaderChange,
-    NoteChange, Song, SongDiff, Summary, TrackDiff, VoiceDiff,
-};
-use gscore_sound_state::{BlockChange, BlockChangeKind, SoundDiff, TrackSoundDiff};
+use gscore_model::{Song, SongDiff};
+use gscore_sound_state::SoundDiff;
 
 use super::{ColorChoice, Paint, RenderOptions, render_diff};
 
@@ -48,36 +43,11 @@ fn edited(relative: &str, commands: &[&str]) -> Song {
     editor.into_song()
 }
 
-fn field(what: &'static str, before: &str, after: &str) -> FieldChange {
-    FieldChange {
-        what,
-        before: before.to_owned(),
-        after: after.to_owned(),
-    }
-}
-
-fn aligned(count: usize) -> BarAlignment {
-    BarAlignment(
-        (0..count)
-            .map(|index| BarPair::Same {
-                old: index,
-                new: index,
-            })
-            .collect(),
-    )
-}
-
-fn matched_track(old: usize, new: usize, mutated: impl FnOnce(&mut TrackDiff)) -> TrackDiff {
-    let mut track = TrackDiff::Matched {
-        old,
-        new,
-        renamed: None,
-        fields: Vec::new(),
-        sound_changes: Vec::new(),
-        bars: Vec::new(),
-    };
-    mutated(&mut track);
-    track
+fn diff_of(old: &Song, new: &Song) -> (SongDiff, SoundDiff) {
+    let song_diff = gscore_model::diff(old, new);
+    let pairings = song_diff.track_pairings();
+    let sound_diff = gscore_sound_state::sound_diff(old, new, &pairings);
+    (song_diff, sound_diff)
 }
 
 fn render(old: &Song, new: &Song, song_diff: &SongDiff, sound_diff: &SoundDiff) -> String {
@@ -88,6 +58,11 @@ fn render(old: &Song, new: &Song, song_diff: &SongDiff, sound_diff: &SoundDiff) 
         paint: Paint::new(ColorChoice::Never.enabled(false)),
     };
     render_diff(old, new, song_diff, sound_diff, &options)
+}
+
+fn render_pair(old: &Song, new: &Song) -> String {
+    let (song_diff, sound_diff) = diff_of(old, new);
+    render(old, new, &song_diff, &sound_diff)
 }
 
 fn check_golden(name: &str, output: &str) {

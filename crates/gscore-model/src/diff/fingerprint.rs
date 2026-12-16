@@ -78,7 +78,9 @@ fn hash_header(hasher: &mut Fingerprint, song: &Song, measure: usize) {
     hasher.u8(1);
     hasher.i32(i32::from(header.time_signature.numerator));
     hasher.u16(header.time_signature.denominator.value);
-    hasher.i32(header.tempo);
+    // Measure 1's tempo is the song's initial tempo, compared as a song-wide field; a
+    // redundant header value there is not a bar change (as in `compare.rs`).
+    hasher.i32(if measure == 0 { 0 } else { header.tempo });
     match &header.marker {
         Some(marker) => {
             hasher.u8(1);
@@ -102,22 +104,23 @@ fn hash_header(hasher: &mut Fingerprint, song: &Song, measure: usize) {
     hasher.debug(&header.mid_tempos);
 }
 
-/// The fingerprint of one bar: its header and every track's measure content.
-pub(crate) fn bar_fingerprints(song: &Song) -> Vec<u64> {
+/// The fingerprint of one bar: its header and every matched track's measure content, in
+/// the matched order.
+pub(crate) fn bar_fingerprints(song: &Song, tracks: &[usize]) -> Vec<u64> {
     let count = song.measure_count();
     let mut out = Vec::with_capacity(count);
     for index in 0..count {
-        out.push(bar_fingerprint(song, index));
+        out.push(bar_fingerprint(song, index, tracks));
     }
     out
 }
 
 /// One bar's fingerprint.
-fn bar_fingerprint(song: &Song, measure: usize) -> u64 {
+fn bar_fingerprint(song: &Song, measure: usize, tracks: &[usize]) -> u64 {
     let mut hasher = Fingerprint::new();
     hash_header(&mut hasher, song, measure);
-    hasher.usize(song.track_count());
-    for track in 0..song.track_count() {
+    hasher.usize(tracks.len());
+    for &track in tracks {
         hasher.u64(track_measure_content_hash(song, track, measure));
     }
     hasher.finish()

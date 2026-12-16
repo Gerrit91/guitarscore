@@ -24,13 +24,22 @@ pub(crate) enum MatchedTrack {
     },
 }
 
-/// Aligns the bars of two songs by their content fingerprints, with an LCS over the
-/// fingerprints.
-pub(crate) fn align_bars(before: &Song, after: &Song) -> BarAlignment {
+/// Aligns the bars of two songs by the content fingerprints of their matched tracks (plus
+/// their song-wide headers), with an LCS over the fingerprints. Added and removed tracks
+/// do not shift every bar, and their bars are reported on the track itself.
+pub(crate) fn align_bars(before: &Song, after: &Song, matched: &[MatchedTrack]) -> BarAlignment {
     let before_count = before.measure_count();
     let after_count = after.measure_count();
-    let before_fp = fingerprint::bar_fingerprints(before);
-    let after_fp = fingerprint::bar_fingerprints(after);
+    let mut old_tracks = Vec::new();
+    let mut new_tracks = Vec::new();
+    for track in matched {
+        if let MatchedTrack::Pair { old, new, .. } = *track {
+            old_tracks.push(old);
+            new_tracks.push(new);
+        }
+    }
+    let before_fp = fingerprint::bar_fingerprints(before, &old_tracks);
+    let after_fp = fingerprint::bar_fingerprints(after, &new_tracks);
     if before_count > MAX_LCS_BARS || after_count > MAX_LCS_BARS {
         return pair_by_index(before_count, after_count, &before_fp, &after_fp);
     }

@@ -3,7 +3,7 @@
 1 inserted in 1 track
 
 Track 1: Steel Guitar
-  bar 2 (new)
+  bar 2 (new), rhythm changed
     + beat 1: whole rest
     D |----------------------------||
     A |----------------------------||

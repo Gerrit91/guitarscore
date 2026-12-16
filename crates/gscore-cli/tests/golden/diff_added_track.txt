@@ -1,5 +1,7 @@
 --- old.gp
 +++ new.gp
-1 track added
+1 track added; sound changed in 1 track
 
 Track 2 added: Rhythm (Steel Guitar)
+Sound:
+  Rhythm: added (tone Steel String Guitar)
