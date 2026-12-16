@@ -79,6 +79,9 @@ pub struct Document {
     /// For a merge result: whether its file is chosen (else the first Save asks where,
     /// suggesting `path`).
     merge_output_chosen: bool,
+    /// A bar of a merge being edited for an own version: kept by the merge, never saved
+    /// to a file or on a timer.
+    merge_edit: bool,
 }
 
 impl Document {
@@ -177,6 +180,7 @@ impl Document {
             read_only: false,
             merge_result: false,
             merge_output_chosen: false,
+            merge_edit: false,
         }
     }
 
@@ -188,6 +192,19 @@ impl Document {
     /// Whether this is a merge tab's result, which Save writes to the merge's output.
     pub fn is_merge_result(&self) -> bool {
         self.merge_result
+    }
+
+    /// A bar of a merge, editable, for an own version: like [`Document::unsaved`], but the
+    /// merge keeps it, so it is never saved to a file or on a timer.
+    pub fn merge_edit(path: PathBuf, song: Song, format: FileFormat) -> Self {
+        let mut document = Document::unsaved(path, song, format);
+        document.merge_edit = true;
+        document
+    }
+
+    /// Whether this is a bar of a merge being edited ([`Document::merge_edit`]).
+    pub fn is_merge_edit(&self) -> bool {
+        self.merge_edit
     }
 
     /// Whether this merge result's file is chosen: Save writes it without asking.

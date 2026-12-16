@@ -416,6 +416,15 @@ Shift+F8 go to the next and previous conflict. The centre shows the chosen confl
   (the conflicts framed orange), then what each side changed in the bar, in words.
 - **Anything else** (a song or track field, a track's sound): mine's and theirs' values.
 
+**Edit bar…** (for a conflict in one bar of one track) writes your own version instead of
+mine or theirs: the merge tab holds that bar alone in the normal editor, under a banner
+with mine's and theirs' bar for reference. **Save** (or the Save key) keeps the edited bar
+as the conflict's choice ("Own" in the table, **Own version** in the view) and returns to
+the merge; **Discard** returns without it. The own version stays in the result through
+other choices until mine or theirs is taken for that bar again. Only the bar's music is
+kept: changes to its tempo or time signature are not. Closing the tab or quitting during
+an edit keeps the edit, then asks about the merge as usual.
+
 The header switches the staves shown (as in the diff) and the small grid of the merged
 song at the bottom (bars with conflicts marked). A choice re-merges at once. **Save merged file** (or Ctrl+S) writes the result to the merge
 output path like any save in the app (in the background, read back and checked; a `.bak`

@@ -31,8 +31,10 @@ pub(super) fn show(
                     let kind = kind_label(conflict.kind);
                     let place = place(song, conflict);
                     let choice = merge.choices.get(index).copied().unwrap_or_default();
-                    let taken = choice_label(choice);
-                    let right = [(taken.to_owned(), tokens.text_weak)];
+                    let own = merge.own_covers(conflict);
+                    let taken = if own { "Own" } else { choice_label(choice) };
+                    let color = if own { tokens.accent } else { tokens.text_weak };
+                    let right = [(taken.to_owned(), color)];
                     let label = format!("{kind} {place} {taken}");
                     let selected = merge.chosen == index;
                     let response =

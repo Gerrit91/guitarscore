@@ -482,6 +482,11 @@ impl GuitarScoreApp {
 
     /// Saves the active tab: to its own file if that is a `.gp` file, otherwise to a new one.
     pub fn save_song(&mut self, ctx: &egui::Context) {
+        // While a merge's bar is edited, Save keeps the edit and returns to the merge.
+        if self.tabs.get(self.active).is_some_and(Tab::is_merge_edit) {
+            self.finish_merge_edit(true);
+            return;
+        }
         let Some(id) = self.tabs.get(self.active).map(|tab| tab.id) else {
             return;
         };
@@ -497,6 +502,9 @@ impl GuitarScoreApp {
     /// once it is saved. While another save is running, nothing starts: its result could
     /// not tell the two apart.
     fn save_tab(&mut self, id: TabId, then: Option<Then>, ctx: &egui::Context) {
+        // A merge's bar being edited is kept as its own version first: Save writes the
+        // merged result, never the bar alone.
+        self.end_merge_edits();
         let Some(tab) = self.tab_index(id).and_then(|index| self.tabs.get(index)) else {
             return;
         };
@@ -1093,6 +1101,7 @@ impl GuitarScoreApp {
         if self.may_close {
             return;
         }
+        self.end_merge_edits();
         let requested = ctx.input(|i| i.viewport().close_requested());
         log::info!(
             target: "gscore_app::close",
@@ -1181,6 +1190,7 @@ impl GuitarScoreApp {
 
     /// Closes `index`, asking first if it has unsaved changes.
     pub(crate) fn close_tab(&mut self, index: usize) {
+        self.end_merge_edits();
         let Some(tab) = self.tabs.get(index) else {
             return;
         };
@@ -1273,6 +1283,7 @@ impl GuitarScoreApp {
                 Some("Another save is still running; try again when it is done".to_owned());
             return;
         }
+        self.end_merge_edits();
         self.pending_saves = self.dirty_tab_ids();
         self.save_next(ctx);
     }
@@ -1325,6 +1336,7 @@ impl GuitarScoreApp {
 
     /// Closes the next tab of a multi-tab close, asking first when it is dirty.
     fn close_next(&mut self) {
+        self.end_merge_edits();
         while let Some(id) = self.pending_close.first().copied() {
             self.pending_close.remove(0);
             let Some(index) = self.tab_index(id) else {

@@ -315,3 +315,23 @@ fn two_songs_alone_ask_about_a_bar_only_one_has() {
     let merged = merge_two(&theirs, &mine, &[Choice::Theirs]);
     assert_eq!(merged.song.measure_count(), 3, "mine's extra bar dropped");
 }
+
+#[test]
+fn a_bar_s_music_can_be_taken_from_another_song() {
+    // A one-bar excerpt with an edited note goes back into bar 2 of the song.
+    let mut song = base_song(3);
+    for measure in 0..3 {
+        set_fret(&mut song, measure, 0, 1);
+    }
+    let mut excerpt = base_song(1);
+    set_fret(&mut excerpt, 0, 0, 9);
+    let at = (TrackIndex::new(0), MeasureIndex::new(1));
+    let from = (TrackIndex::new(0), MeasureIndex::new(0));
+    song.take_bar_music(at, &excerpt, from).unwrap();
+    assert_eq!(fret_at(&song, 1, 0), Some(9));
+    assert_eq!(fret_at(&song, 0, 0), Some(1), "other bars stay");
+    assert_eq!(fret_at(&song, 2, 0), Some(1));
+    // A bar that does not exist is refused and nothing changes.
+    let beyond = (TrackIndex::new(0), MeasureIndex::new(5));
+    assert!(song.take_bar_music(beyond, &excerpt, from).is_err());
+}

@@ -341,7 +341,13 @@ impl Tab {
 
     /// Whether this tab is a merge view.
     pub(super) fn is_merge(&self) -> bool {
-        self.merge.is_some()
+        self.merge.as_ref().is_some_and(|merge| !merge.is_editing())
+    }
+
+    /// Whether this merge tab holds a bar being edited for an own version (the normal
+    /// editor shows it, with the merge's banner on top).
+    pub(super) fn is_merge_edit(&self) -> bool {
+        self.merge.as_ref().is_some_and(|merge| merge.is_editing())
     }
 
     /// The song whose sound playback is given: the document's, except in a diff tab whose

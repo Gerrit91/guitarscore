@@ -44,7 +44,11 @@ impl GuitarScoreApp {
             .iter()
             // A merge is saved by the person once its conflicts are resolved, never on a
             // timer.
-            .filter(|tab| tab.document.is_dirty() && !tab.document.is_merge_result())
+            .filter(|tab| {
+                tab.document.is_dirty()
+                    && !tab.document.is_merge_result()
+                    && !tab.document.is_merge_edit()
+            })
             .map(|tab| tab.id)
             .collect();
         self.auto_saving.since.retain(|id, _| dirty.contains(id));

@@ -1276,6 +1276,10 @@ impl GuitarScoreApp {
         egui::Panel::top("toolbar")
             .frame(style::chrome_frame(&ctx, 5))
             .show(ui, |ui| self.toolbar(ui));
+        // A merge's bar being edited: its banner (Save, Discard, mine and theirs) on top.
+        if self.tabs.get(self.active).is_some_and(Tab::is_merge_edit) {
+            self.merge_edit_banner(ui, &ctx);
+        }
         egui::Panel::bottom("status")
             .frame(style::chrome_frame(&ctx, 3))
             .show(ui, |ui| self.status_bar(ui));

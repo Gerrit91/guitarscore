@@ -222,6 +222,7 @@ pub(super) fn show(
                 };
                 let index = merge.chosen;
                 let choice = merge.choices.get(index).copied().unwrap_or_default();
+                let own = merge.own_covers(&conflict);
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(kind_label(conflict.kind)).size(18.0).strong());
                     ui.add_space(8.0);
@@ -232,7 +233,7 @@ pub(super) fn show(
                     for side in [Choice::Mine, Choice::Theirs] {
                         let text = format!("Take {}", choice_label(side).to_lowercase());
                         let response = ui
-                            .selectable_label(choice == side, text)
+                            .selectable_label(!own && choice == side, text)
                             .on_hover_text("Keep this side's version in the result");
                         let label = format!(
                             "{} for conflict {index} {}",
@@ -248,6 +249,23 @@ pub(super) fn show(
                                 conflict: index,
                                 choice: side,
                             });
+                        }
+                    }
+                    if MergeTab::can_edit(&conflict) {
+                        let text = if own {
+                            "Own version"
+                        } else {
+                            "Edit bar\u{2026}"
+                        };
+                        if ui
+                            .selectable_label(own, text)
+                            .on_hover_text(
+                                "Write your own version of this bar in the editor; it is \
+                                 then this conflict's choice",
+                            )
+                            .clicked()
+                        {
+                            actions.push(MergeAction::Edit);
                         }
                     }
                     if let Some(bar) = conflict.bar {
@@ -285,6 +303,31 @@ pub(super) fn show(
     });
 }
 
+/// Mine's and theirs' bar side by side above the editor while the chosen conflict's bar
+/// is edited (for reference: no clicks).
+pub(super) fn edit_sides(ui: &mut egui::Ui, merge: &mut MergeTab, look: Look<'_>) {
+    let Some(fonts) = look.fonts else {
+        return;
+    };
+    // The merged result is parked in the editing state: lay the previews out from it.
+    let Some(editing) = merge.editing.take() else {
+        return;
+    };
+    ensure_preview(
+        merge,
+        editing.result().song(),
+        fonts,
+        ui.available_width() / look.zoom,
+    );
+    let (bar, track) = (editing.bar, editing.track);
+    merge.editing = Some(editing);
+    let Some(preview) = merge.preview.as_ref() else {
+        return;
+    };
+    let in_bar = bar_conflicts(merge, bar, track);
+    let _ = sides(ui, merge, preview, &in_bar, look, false);
+}
+
 /// Mine and theirs side by side, the result below, and what each side changed.
 fn bar_section(
     ui: &mut egui::Ui,
@@ -306,78 +349,7 @@ fn bar_section(
     };
     let track = conflict.track.unwrap_or(merge.selected_track);
     let in_bar = bar_conflicts(merge, bar, track);
-    let tokens = style::tokens(ui);
-    let side_frames = |side: Choice| -> Vec<Frame> {
-        in_bar
-            .iter()
-            .map(|&(index, conflict)| {
-                let taken = merge.choices.get(index).copied().unwrap_or_default() == side;
-                let (color, fill, edge, width) = if taken {
-                    (tokens.accent, 0.16, 1.0, 2.0)
-                } else {
-                    (tokens.text_weak, 0.04, 0.6, 1.0)
-                };
-                Frame {
-                    measure: 0,
-                    target: target(conflict),
-                    color,
-                    fill,
-                    edge,
-                    width,
-                    hit: Some(index),
-                }
-            })
-            .collect()
-    };
-    let mut clicked = None;
-    ui.columns(2, |columns| {
-        for (column, (side, name, shown)) in columns.iter_mut().zip([
-            (Choice::Mine, "Mine", &preview.mine),
-            (Choice::Theirs, "Theirs", &preview.theirs),
-        ]) {
-            match shown {
-                Side::Shown {
-                    layout,
-                    span,
-                    scale,
-                    bar,
-                    ..
-                } => {
-                    column.label(
-                        RichText::new(format!("{name} \u{00b7} bar {}", bar.saturating_add(1)))
-                            .strong(),
-                    );
-                    match layout {
-                        Ok(layout) => {
-                            let hit = bar_preview::paint(
-                                column,
-                                &format!("{name} bar preview"),
-                                layout,
-                                *span,
-                                None,
-                                &side_frames(side),
-                                Look {
-                                    zoom: look.zoom * scale,
-                                    ..look
-                                },
-                            );
-                            if let Some(hit) = hit {
-                                clicked = Some((hit, side));
-                            }
-                        }
-                        Err(error) => {
-                            column.label(format!("The bar could not be drawn: {error}"));
-                        }
-                    }
-                }
-                Side::Absent(reason) => {
-                    column.label(RichText::new(name).strong());
-                    column.label(RichText::new(reason).weak());
-                }
-            }
-        }
-    });
-    if let Some((conflict, choice)) = clicked {
+    if let Some((conflict, choice)) = sides(ui, merge, preview, &in_bar, look, true) {
         actions.push(MergeAction::Choose { conflict, choice });
     }
     ui.add_space(8.0);
@@ -469,6 +441,91 @@ fn bar_section(
             }
         }
     });
+}
+
+/// Mine's and theirs' bar side by side, every conflict of `in_bar` framed (the side taken
+/// solid); with `clickable`, a click on a framed beat returns that conflict and side.
+fn sides(
+    ui: &mut egui::Ui,
+    merge: &MergeTab,
+    preview: &MergePreview,
+    in_bar: &[(usize, &MergeConflict)],
+    look: Look<'_>,
+    clickable: bool,
+) -> Option<(usize, Choice)> {
+    let tokens = style::tokens(ui);
+    let side_frames = |side: Choice| -> Vec<Frame> {
+        in_bar
+            .iter()
+            .map(|&(index, conflict)| {
+                let taken = !merge.own_covers(conflict)
+                    && merge.choices.get(index).copied().unwrap_or_default() == side;
+                let (color, fill, edge, width) = if taken {
+                    (tokens.accent, 0.16, 1.0, 2.0)
+                } else {
+                    (tokens.text_weak, 0.04, 0.6, 1.0)
+                };
+                Frame {
+                    measure: 0,
+                    target: target(conflict),
+                    color,
+                    fill,
+                    edge,
+                    width,
+                    hit: clickable.then_some(index),
+                }
+            })
+            .collect()
+    };
+    let mut clicked = None;
+    ui.columns(2, |columns| {
+        for (column, (side, name, shown)) in columns.iter_mut().zip([
+            (Choice::Mine, "Mine", &preview.mine),
+            (Choice::Theirs, "Theirs", &preview.theirs),
+        ]) {
+            match shown {
+                Side::Shown {
+                    layout,
+                    span,
+                    scale,
+                    bar,
+                    ..
+                } => {
+                    column.label(
+                        RichText::new(format!("{name} \u{00b7} bar {}", bar.saturating_add(1)))
+                            .strong(),
+                    );
+                    match layout {
+                        Ok(layout) => {
+                            let hit = bar_preview::paint(
+                                column,
+                                &format!("{name} bar preview"),
+                                layout,
+                                *span,
+                                None,
+                                &side_frames(side),
+                                Look {
+                                    zoom: look.zoom * scale,
+                                    ..look
+                                },
+                            );
+                            if let Some(hit) = hit {
+                                clicked = Some((hit, side));
+                            }
+                        }
+                        Err(error) => {
+                            column.label(format!("The bar could not be drawn: {error}"));
+                        }
+                    }
+                }
+                Side::Absent(reason) => {
+                    column.label(RichText::new(name).strong());
+                    column.label(RichText::new(reason).weak());
+                }
+            }
+        }
+    });
+    clicked
 }
 
 /// A conflict outside the bars: mine's and theirs' values, the side taken marked.

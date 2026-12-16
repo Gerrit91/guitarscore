@@ -409,3 +409,105 @@ fn the_grid_scrolls_to_the_chosen_conflict_in_a_long_song() {
     );
     std::fs::remove_dir_all(dir).ok();
 }
+
+/// Types `text` as a keyboard does: the key, then the text.
+fn type_text(harness: &mut Harness<'static, GuitarScoreApp>, text: &str) {
+    harness.event(egui::Event::Key {
+        key: egui::Key::from_name(text).expect("a key for the character"),
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    });
+    harness.event(egui::Event::Text(text.to_owned()));
+    harness.run();
+}
+
+#[test]
+fn a_conflicting_bar_can_be_edited_into_an_own_version() {
+    let (base, mine, theirs, out, dir) = merge_files("own", true);
+    let mut harness = merge_harness(base, mine, theirs, out);
+
+    // Edit bar opens the bar alone, editable, under the banner; Discard changes nothing.
+    harness.get_by_label("Edit bar\u{2026}").click();
+    harness.run();
+    let info = harness.state().merge_info().unwrap();
+    assert!(info.editing);
+    let document = harness.state().document().unwrap();
+    assert!(!document.is_read_only());
+    assert_eq!(document.song().measure_count(), 1);
+    assert_eq!(document.song().track_count(), 1);
+    harness.get_by_label("Discard").click();
+    harness.run();
+    let info = harness.state().merge_info().unwrap();
+    assert!(!info.editing);
+    assert_eq!(info.own, [false]);
+    assert!(has_fret(harness.state().document().unwrap().song(), 0, 5));
+
+    // An edit saved with the Save key becomes the conflict's own version.
+    harness.get_by_label("Edit bar\u{2026}").click();
+    harness.run();
+    type_text(&mut harness, "7");
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::S);
+    harness.run();
+    let info = harness.state().merge_info().unwrap();
+    assert!(!info.editing, "back in the merge view");
+    assert_eq!(info.own, [true]);
+    let song = harness.state().document().unwrap().song();
+    assert!(has_fret(song, 0, 7), "the own version is in the result");
+    assert!(
+        harness.state().document().unwrap().is_merge_result(),
+        "the merged file was not written by that Save"
+    );
+    harness.get_by_label("Own version");
+
+    // Taking a side drops it again.
+    harness
+        .get_by_label_contains("Theirs for conflict 0")
+        .click();
+    harness.run();
+    let info = harness.state().merge_info().unwrap();
+    assert_eq!(info.own, [false]);
+    assert!(has_fret(harness.state().document().unwrap().song(), 0, 9));
+
+    // Closing the tab during an edit keeps the edit and asks about the merge.
+    harness.get_by_label("Edit bar\u{2026}").click();
+    harness.run();
+    type_text(&mut harness, "3");
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::W);
+    harness.run();
+    assert!(harness.state().has_dialog());
+    harness.get_by_label("Cancel").click();
+    harness.run();
+    let info = harness.state().merge_info().unwrap();
+    assert!(!info.editing);
+    assert_eq!(info.own, [true]);
+    assert!(has_fret(harness.state().document().unwrap().song(), 0, 3));
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn editing_a_bar_matches_its_snapshot() {
+    let _gpu = common::lock_gpu();
+    let (base, mine, theirs, out, dir) = merge_files("edit-snapshot", true);
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1200.0, 800.0))
+        .wgpu()
+        .build_eframe(move |cc| {
+            let mut app = GuitarScoreApp::new(&cc.egui_ctx, None);
+            app.open_merge(
+                base.clone(),
+                mine.clone(),
+                theirs.clone(),
+                out.clone(),
+                &cc.egui_ctx,
+            );
+            app
+        });
+    wait_until_idle(&mut harness);
+    harness.get_by_label("Edit bar\u{2026}").click();
+    harness.run();
+    wait_until_idle(&mut harness);
+    harness.snapshot("merge_edit");
+    std::fs::remove_dir_all(dir).ok();
+}

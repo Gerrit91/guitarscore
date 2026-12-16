@@ -147,6 +147,68 @@ impl Song {
         Ok(value)
     }
 
+    /// Replaces the music of `track`'s bar `measure`, every staff of it, with the music of
+    /// `from_track`'s bar `from_measure` in `from`: its voices and beats, clef and repeat
+    /// mark. The bar keeps its place, header and signatures. Not undoable: for a merge's
+    /// own version of a bar, which is written into each new merge result. Fails, leaving
+    /// the song as it was, when the tracks have other staves or the music does not fit.
+    pub fn take_bar_music(
+        &mut self,
+        (track, measure): (TrackIndex, MeasureIndex),
+        from: &Song,
+        (from_track, from_measure): (TrackIndex, MeasureIndex),
+    ) -> Result<(), ModelError> {
+        let missing = |what: String| ModelError::Invalid(format!("{what}: no such bar"));
+        let source = from
+            .inner
+            .tracks
+            .get(from_track.get())
+            .ok_or_else(|| missing(from_track.to_string()))?;
+        let target = self
+            .inner
+            .tracks
+            .get(track.get())
+            .ok_or_else(|| missing(track.to_string()))?;
+        if source.staves.len() != target.staves.len() {
+            return Err(ModelError::Invalid(format!(
+                "{track}: the bar has another number of staves"
+            )));
+        }
+        let mut candidates = Vec::new();
+        for (list, from_list) in target.measure_lists().zip(source.measure_lists()) {
+            let slot = list
+                .get(measure.get())
+                .ok_or_else(|| missing(format!("{track}, {measure}")))?;
+            let music = from_list
+                .get(from_measure.get())
+                .ok_or_else(|| missing(format!("{from_track}, {from_measure}")))?;
+            let mut candidate = slot.clone();
+            candidate.voices = music.voices.clone();
+            for voice in &mut candidate.voices {
+                voice.measure_index = i16::try_from(measure.get()).unwrap_or(0);
+            }
+            candidate.clef = music.clef.clone();
+            candidate.has_clef = music.has_clef;
+            candidate.clef_ottava = music.clef_ottava.clone();
+            candidate.simile_mark = music.simile_mark.clone();
+            validate::check_measure_data(measure, &candidate)
+                .map_err(|e| validate::locate(e, &track.to_string()))?;
+            candidates.push(candidate);
+        }
+        let Some(target) = self.inner.tracks.get_mut(track.get()) else {
+            return Err(missing(track.to_string()));
+        };
+        for (list, candidate) in target.measure_lists_mut().zip(candidates) {
+            if let Some(slot) = list.get_mut(measure.get()) {
+                *slot = candidate;
+            }
+        }
+        if let Some(stamp) = self.stamps.get_mut(measure.get()) {
+            *stamp = new_stamp();
+        }
+        Ok(())
+    }
+
     /// Runs `edit` directly on the song data, for edits that insert or remove whole
     /// measures. `edit` must check everything before it changes anything, so that an error
     /// leaves the song untouched; it returns the result and how the measures moved, which

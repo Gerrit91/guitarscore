@@ -7,6 +7,7 @@
 mod bar_view;
 mod conflicts;
 mod grid;
+mod own;
 
 use std::cell::Cell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -36,6 +37,8 @@ pub(super) enum MergeAction {
     Choose { conflict: usize, choice: Choice },
     /// Decide every conflict of the shown bar and track the same way.
     TakeBar(Choice),
+    /// Edit the chosen conflict's bar (one track) for an own version.
+    Edit,
 }
 
 /// One merge tab's state: the three source songs, every conflict and choice, and the
@@ -77,6 +80,10 @@ pub(super) struct MergeTab {
     pub(super) revision: u64,
     /// The chosen conflict's previews, laid out once.
     preview: Option<bar_view::MergePreview>,
+    /// The person's own versions of bars, written into every merge result.
+    own: Vec<own::OwnBar>,
+    /// The bar being edited, the merged result parked meanwhile.
+    editing: Option<own::Editing>,
     /// Base to mine and base to theirs, for what each side changed in a bar.
     side_diffs: std::cell::OnceCell<(gscore_model::SongDiff, gscore_model::SongDiff)>,
 }
@@ -116,6 +123,8 @@ impl MergeTab {
             grid_shown: true,
             revision: 0,
             preview: None,
+            own: Vec::new(),
+            editing: None,
             side_diffs: std::cell::OnceCell::new(),
         };
         merge.select(0);
@@ -246,8 +255,10 @@ impl MergeTab {
                 self.revision = self.revision.wrapping_add(1);
                 self.preview = None;
                 self.chosen = self.chosen.min(self.conflicts.len().saturating_sub(1));
+                let mut song = song;
+                let failed = self.write_own(&mut song);
                 document.replace_read_only_song(song);
-                None
+                failed
             }
             Err(error) => Some(error),
         }
@@ -308,6 +319,14 @@ impl MergeTab {
                 if let Some(slot) = candidate.get_mut(conflict) {
                     *slot = choice;
                 }
+                // Taking a side drops an own version of that bar.
+                if let Some((Some(bar), Some(track))) = self
+                    .conflicts
+                    .get(conflict)
+                    .map(|conflict| (conflict.bar, conflict.track))
+                {
+                    self.drop_own(bar, track);
+                }
                 self.chosen = conflict;
                 self.remerge(document, candidate)
             }
@@ -326,8 +345,10 @@ impl MergeTab {
                 if !any {
                     return None;
                 }
+                self.drop_own(bar, track);
                 self.remerge(document, candidate)
             }
+            MergeAction::Edit => self.begin_edit(document),
         }
     }
 }
@@ -386,6 +407,12 @@ impl GuitarScoreApp {
             selected_track: merge.selected_track,
             chosen: merge.chosen,
             grid_scroll: merge.grid_scroll.get(),
+            editing: merge.is_editing(),
+            own: merge
+                .conflicts
+                .iter()
+                .map(|conflict| merge.own_covers(conflict))
+                .collect(),
         })
     }
 
@@ -537,6 +564,104 @@ impl GuitarScoreApp {
         }
     }
 
+    /// The banner over the editor while a merge's bar is edited: what is edited, Discard
+    /// and Save, and mine's and theirs' bar for reference.
+    pub(super) fn merge_edit_banner(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        let key_save = super::toolbar::menu_shortcut(&self.keymap, gscore_edit::ActionId::Save);
+        let palette = self
+            .view
+            .theme
+            .palette(self.applied_theme.is_some_and(|(_, dark)| dark));
+        let music = self.view.music_font;
+        let zoom = self.view.zoom();
+        let fonts = self.fonts.as_ref().ok();
+        let mut finish = None;
+        {
+            let Some(tab) = self.tabs.get_mut(self.active) else {
+                return;
+            };
+            let Some(merge) = tab.merge.as_deref_mut() else {
+                return;
+            };
+            let Some((bar, track)) = merge.editing.as_ref().map(|editing| {
+                let track_name = editing
+                    .result()
+                    .song()
+                    .track(gscore_model::TrackIndex::new(editing.track))
+                    .map(|view| view.name().to_owned())
+                    .filter(|name| !name.trim().is_empty())
+                    .unwrap_or_else(|| format!("Track {}", editing.track.saturating_add(1)));
+                (editing.bar, track_name)
+            }) else {
+                return;
+            };
+            egui::Panel::top("merge_edit")
+                .frame(style::panel_frame(ctx).inner_margin(egui::Margin::symmetric(12, 8)))
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            RichText::new(format!(
+                                "Your own version of bar {} \u{00b7} {track}",
+                                bar.saturating_add(1)
+                            ))
+                            .strong(),
+                        );
+                        ui.add_space(10.0);
+                        ui.label(
+                            RichText::new(
+                                "Edit the bar below. Save makes it this conflict's choice; \
+                                 Discard goes back to the merge unchanged.",
+                            )
+                            .weak(),
+                        );
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui
+                                .add(egui::Button::new("Save").shortcut_text(&key_save))
+                                .on_hover_text("Keep this bar as your own version")
+                                .clicked()
+                            {
+                                finish = Some(true);
+                            }
+                            if ui
+                                .button("Discard")
+                                .on_hover_text("Go back to the merge without this edit")
+                                .clicked()
+                            {
+                                finish = Some(false);
+                            }
+                        });
+                    });
+                    if fonts.is_some() {
+                        ui.add_space(4.0);
+                        let look = bar_view::Look {
+                            palette,
+                            music,
+                            zoom,
+                            fonts,
+                        };
+                        bar_view::edit_sides(ui, merge, look);
+                    }
+                });
+        }
+        if let Some(save) = finish {
+            self.finish_merge_edit(save);
+        }
+    }
+
+    /// Ends the active merge tab's bar edit: Save keeps it as the conflict's own version,
+    /// Discard drops it; either way the merge view is back.
+    pub fn finish_merge_edit(&mut self, save: bool) {
+        let Some(tab) = self.tabs.get_mut(self.active) else {
+            return;
+        };
+        let Some(merge) = tab.merge.as_deref_mut() else {
+            return;
+        };
+        if let Some(error) = merge.finish_edit(&mut tab.document, save) {
+            self.notice = Some(error);
+        }
+    }
+
     /// Applies `action` to the active merge tab (keys: arrows, F8).
     pub(super) fn apply_merge_action(&mut self, action: MergeAction) {
         let Some(tab) = self.tabs.get_mut(self.active) else {
@@ -547,6 +672,22 @@ impl GuitarScoreApp {
         };
         if let Some(error) = merge.apply(&mut tab.document, action) {
             self.notice = Some(error);
+        }
+    }
+
+    /// Ends every merge tab's bar edit, keeping a changed bar as its own version: before
+    /// closing, quitting or saving, so neither a question nor a save ever meets the bar
+    /// alone instead of the merged result.
+    pub(super) fn end_merge_edits(&mut self) {
+        for tab in &mut self.tabs {
+            let Some(merge) = tab.merge.as_deref_mut() else {
+                continue;
+            };
+            if merge.is_editing()
+                && let Some(error) = merge.finish_edit(&mut tab.document, true)
+            {
+                self.notice = Some(error);
+            }
         }
     }
 
@@ -575,4 +716,8 @@ pub struct MergeInfo {
     pub chosen: usize,
     /// How far the grid is scrolled to the right, in points.
     pub grid_scroll: f32,
+    /// Whether a bar is being edited for an own version.
+    pub editing: bool,
+    /// For each conflict, whether an own version decides it.
+    pub own: Vec<bool>,
 }
