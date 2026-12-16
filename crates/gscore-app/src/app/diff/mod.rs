@@ -8,10 +8,11 @@
 //! always show the user's keys.
 
 mod bar;
+mod changes;
 mod grid;
 mod sound;
 
-use egui::RichText;
+use egui::{Color32, RichText};
 use gscore_edit::ActionId;
 use gscore_model::diff::{BarDiff, BarPair, SongDiff, TrackDiff};
 use gscore_model::{FieldChange, Song};
@@ -19,6 +20,36 @@ use gscore_sound_state::SoundDiff;
 
 use super::GuitarScoreApp;
 use super::style;
+
+/// How the chosen bar's old and new previews are drawn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(super) enum DiffNotation {
+    /// Tablature only (compact, the default).
+    #[default]
+    Tablature,
+    /// Standard notation only.
+    Standard,
+    /// Slash notation only.
+    Slash,
+}
+
+impl DiffNotation {
+    /// Every choice, in button order.
+    pub(super) const ALL: [DiffNotation; 3] = [
+        DiffNotation::Tablature,
+        DiffNotation::Standard,
+        DiffNotation::Slash,
+    ];
+
+    /// The button label.
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            DiffNotation::Tablature => "Tablature",
+            DiffNotation::Standard => "Standard notation",
+            DiffNotation::Slash => "Slash notation",
+        }
+    }
+}
 
 /// What the grid, the header and the keys ask the diff tab to do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -87,6 +118,8 @@ pub(super) struct DiffTab {
     pub(super) selected_bar: usize,
     /// The chosen track (index into `song_diff.tracks`).
     pub(super) selected_track: usize,
+    /// How the chosen bar's previews are drawn.
+    pub(super) notation: DiffNotation,
     /// Aligned bar columns that are not `Same`.
     changes: Vec<usize>,
     /// The chosen bar's old/new preview, cached for the bar, track and width it was made.
@@ -116,6 +149,7 @@ impl DiffTab {
             sound_diff,
             selected_bar,
             selected_track: 0,
+            notation: DiffNotation::default(),
             changes,
             preview: None,
         };
@@ -451,6 +485,7 @@ impl GuitarScoreApp {
             labels: diff.labels.clone(),
             selected_bar: diff.selected_bar,
             selected_track: diff.selected_track,
+            notation: diff.notation.label().to_owned(),
             bar_count: diff.bar_count(),
             changed_bars: diff.changes.len(),
             summary: diff.summary(),
@@ -508,7 +543,13 @@ impl GuitarScoreApp {
                         actions.push(DiffAction::StepChange(true));
                     }
                 });
-                ui.label(diff.summary());
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(diff.summary());
+                    ui.add_space(10.0);
+                    legend_swatch(ui, Color32::from_rgb(0xF2, 0xB2, 0x1B), "changed");
+                    legend_swatch(ui, Color32::from_rgb(0x2E, 0xA0, 0x43), "inserted");
+                    legend_swatch(ui, Color32::from_rgb(0xD1, 0x3A, 0x43), "removed");
+                });
                 ui.add_space(4.0);
             });
         for action in actions.drain(..) {
@@ -530,24 +571,30 @@ impl GuitarScoreApp {
 
         egui::Panel::right("diff_sound")
             .resizable(true)
-            .min_size(200.0)
-            .max_size(520.0)
-            .default_size(300.0)
+            .min_size(220.0)
+            .max_size(560.0)
+            .default_size(330.0)
             .frame(style::panel_frame(ctx))
             .show(ui, |ui| {
-                sound::show(ui, diff, new_song);
+                changes::show(ui, diff, new_song, &mut actions);
             });
+        for action in actions.drain(..) {
+            diff.apply(action);
+        }
 
         egui::CentralPanel::default()
             .frame(style::canvas_frame(ctx))
             .show(ui, |ui| {
-                let width = ui.available_width();
-                if let Some(fonts) = fonts {
-                    bar::ensure_preview(diff, new_song, fonts, width);
-                }
-                bar::show(ui, diff, new_song, palette, music, fonts.is_some());
+                bar::show(ui, diff, new_song, fonts, palette, music);
             });
     }
+}
+
+/// A small coloured square and label in the header's change legend.
+fn legend_swatch(ui: &mut egui::Ui, color: Color32, label: &str) {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(9.0, 9.0), egui::Sense::hover());
+    ui.painter().rect_filled(rect, 1.5, color);
+    ui.label(RichText::new(label).weak().size(11.0));
 }
 
 /// A read-only snapshot of a diff tab's state, for tests and inspection.
@@ -561,6 +608,8 @@ pub struct DiffInfo {
     pub selected_bar: usize,
     /// The chosen track (index into `SongDiff::tracks`).
     pub selected_track: usize,
+    /// The preview's notation ("Tablature", "Standard notation" or "Slash notation").
+    pub notation: String,
     /// How many aligned bar columns there are.
     pub bar_count: usize,
     /// How many bars changed, were inserted or were removed.

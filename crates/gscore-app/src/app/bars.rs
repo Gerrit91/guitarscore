@@ -91,6 +91,15 @@ impl GuitarScoreApp {
                     if let Some(path) = chosen {
                         self.open(path, ui.ctx());
                     }
+                    #[cfg(not(target_arch = "wasm32"))]
+                    if ui
+                        .button("Compare with…")
+                        .on_hover_text("Compare two Guitar Pro songs in a read-only diff tab")
+                        .clicked()
+                    {
+                        self.open_compare_dialog(ui.ctx());
+                        ui.close();
+                    }
                     let has_document = self.document().is_some();
                     if self.action_button(ui, ActionId::Save, has_document) {
                         self.request(Request::Save, ui.ctx());

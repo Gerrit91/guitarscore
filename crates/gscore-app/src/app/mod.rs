@@ -15,6 +15,7 @@ mod block_icons;
 mod chord_editor;
 mod chorus_bus_window;
 mod circle_of_fifths;
+mod compare;
 mod compressor_bus_window;
 #[cfg(not(target_arch = "wasm32"))]
 mod control;
@@ -255,6 +256,8 @@ pub struct GuitarScoreApp {
     score_views: Option<score_views_dialog::ScoreViewsDialog>,
     /// The new-song dialog, while it is open.
     new_song_dialog: Option<new_song::NewSongDialog>,
+    /// The File › Compare with… dialog, while it is open.
+    compare_dialog: Option<compare::CompareDialog>,
     /// The Share Link window (a link made, or one to open).
     share_dialog: Option<share_dialog::ShareDialog>,
     /// The add-sync-marker dialogue, while it is open.
@@ -597,6 +600,7 @@ impl GuitarScoreApp {
             history: None,
             score_views: None,
             new_song_dialog: None,
+            compare_dialog: None,
             share_dialog: None,
             sync_marker_dialog: None,
             paste_around: None,
@@ -1742,6 +1746,7 @@ impl GuitarScoreApp {
         title_bar::resize_edges(&ctx);
         self.show_dialog(&ctx);
         self.show_new_song_dialog(&ctx);
+        self.show_compare_dialog(&ctx);
         self.show_rename_window(&ctx);
         self.show_paste_around(&ctx);
         self.show_tuning_dialog(&ctx);

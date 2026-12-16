@@ -902,6 +902,11 @@ impl GuitarScoreApp {
                     }
                     Err(error) => self.notice = Some(error),
                 },
+                Event::PickedCompareFile { old, path } => {
+                    if let Some(picked) = path {
+                        self.compare_dialog_picked(old, picked.path);
+                    }
+                }
                 Event::Diffed { result } => match result {
                     Ok(diffed) => self.push_diff_tab(*diffed),
                     Err(error) => {

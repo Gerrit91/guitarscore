@@ -54,6 +54,13 @@ pub(crate) enum Event {
     PickedMasterImpulse { place: usize, path: Option<PathBuf> },
     /// The dialog for a recording to play along with closed; `None` if cancelled.
     PickedRecording(Option<PathBuf>),
+    /// The Compare with dialog's file picker closed: `old` picks the old side, else new.
+    PickedCompareFile {
+        /// Whether the old side was chosen.
+        old: bool,
+        /// The chosen file, if not cancelled.
+        path: Option<Picked>,
+    },
     /// A recording was decoded, or why it could not be.
     DecodedRecording {
         /// The file.
@@ -153,6 +160,7 @@ impl Event {
         matches!(
             self,
             Event::Picked { .. }
+                | Event::PickedCompareFile { .. }
                 | Event::PickedSoundFont(_)
                 | Event::PickedSave(_)
                 | Event::PickedImpulse { .. }
@@ -882,6 +890,27 @@ impl Tasks {
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn pick_file(&mut self, ctx: &egui::Context) -> Result<(), String> {
         self.pick_files(ctx, "Open Guitar Pro files", "Guitar Pro", SCORE_EXTENSIONS)
+    }
+
+    /// Shows the Compare with dialog's picker for the old or new song.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn pick_compare_file(
+        &mut self,
+        old: bool,
+        ctx: &egui::Context,
+    ) -> Result<(), String> {
+        let title = if old {
+            "Choose the old song to compare"
+        } else {
+            "Choose the new song to compare"
+        };
+        let dialog = craft_dialogs::FileDialog::open()
+            .title(title)
+            .filter("Guitar Pro", SCORE_EXTENSIONS);
+        self.ask(ctx, dialog, move |paths| Event::PickedCompareFile {
+            old,
+            path: paths.into_iter().next().map(Picked::from_path),
+        })
     }
 
     /// Opens only MIDI files (File › Import › MIDI).

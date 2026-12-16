@@ -127,7 +127,7 @@ fn wait_until_idle(harness: &mut Harness<'static, GuitarScoreApp>) {
         harness.step();
         std::thread::sleep(Duration::from_millis(5));
     }
-    harness.run();
+    harness.run_steps(60);
 }
 
 fn diff_harness(
@@ -320,6 +320,68 @@ fn clicking_a_bar_and_track_row_chooses_them() {
     row.click();
     harness.run();
     assert_eq!(harness.state().diff_info().unwrap().selected_track, 5);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn the_change_list_navigates_to_bars_and_switches_notation() {
+    let (old, new, dir) = diff_pair("changes");
+    let mut harness = diff_harness(old, new, None, false, false, Keymap::default());
+    let start = harness.state().diff_info().unwrap();
+    harness.get_by_label_contains("Changes");
+    // An inserted bar in the right-hand list jumps to it.
+    let inserted = harness
+        .query_all_by_label_contains("\u{00b7} inserted")
+        .next()
+        .expect("the inserted bar in the change list");
+    inserted.scroll_to_me();
+    harness.run();
+    harness
+        .query_all_by_label_contains("\u{00b7} inserted")
+        .next()
+        .expect("the inserted bar in the change list")
+        .click();
+    harness.run();
+    let after = harness.state().diff_info().unwrap();
+    assert_ne!(after.selected_bar, start.selected_bar);
+    // The old side has context around the insertion instead of the missing bar.
+    harness.get_by_label_contains("Selected bar is not in the old version");
+    // The chosen bar's notation can be switched.
+    for label in ["Standard notation", "Slash notation", "Tablature"] {
+        harness.get_by_label(label).click();
+        harness.run();
+        assert_eq!(harness.state().diff_info().unwrap().notation, label);
+        harness.get_by_label("Old bar preview");
+        harness.get_by_label("New bar preview");
+    }
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn the_file_menu_compare_dialog_opens_a_diff() {
+    let (old, new, dir) = diff_pair("compare-dialog");
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1100.0, 800.0))
+        .build_eframe(|cc| GuitarScoreApp::new(&cc.egui_ctx, None));
+    harness.run();
+    harness.get_by_label("File").click();
+    harness.run();
+    harness.get_by_label("Compare with\u{2026}").click();
+    harness.run();
+    harness.get_by_label("Old song path").click();
+    harness
+        .get_by_label("Old song path")
+        .type_text(&old.display().to_string());
+    harness.run();
+    harness.get_by_label("New song path").click();
+    harness
+        .get_by_label("New song path")
+        .type_text(&new.display().to_string());
+    harness.run();
+    harness.get_by_label("Compare").click();
+    wait_until_idle(&mut harness);
+    assert!(harness.state().is_diff_tab());
+    harness.get_by_label("Diff grid");
     std::fs::remove_dir_all(dir).ok();
 }
 

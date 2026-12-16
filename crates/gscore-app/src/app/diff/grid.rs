@@ -19,11 +19,11 @@ const COLUMN_WIDTH: f32 = 28.0;
 /// Width of the track label column.
 const LABEL_WIDTH: f32 = 190.0;
 /// Colour of an inserted or added bar.
-const ADDED: Color32 = Color32::from_rgb(0x46, 0xA8, 0x6A);
+const ADDED: Color32 = Color32::from_rgb(0x2E, 0xA0, 0x43);
 /// Colour of a removed bar.
-const REMOVED: Color32 = Color32::from_rgb(0xD5, 0x53, 0x4D);
+const REMOVED: Color32 = Color32::from_rgb(0xD1, 0x3A, 0x43);
 /// Colour of a changed bar.
-const CHANGED: Color32 = Color32::from_rgb(0xF4, 0xC5, 0x4F);
+const CHANGED: Color32 = Color32::from_rgb(0xF2, 0xB2, 0x1B);
 /// The faint mark of a gap (a bar only on the other side).
 const GAP: Color32 = Color32::from_rgb(0x3A, 0x3D, 0x43);
 
@@ -248,13 +248,42 @@ fn cell_has_notes(
         .is_some_and(|view| view.has_notes())
 }
 
-/// The colour of a status cell.
-fn status_color(status: BarStatus, track_color: Color32) -> Color32 {
+/// Blends `color` into `background` by `percent` of the colour (the rest background).
+fn dim(color: Color32, background: Color32, color_percent: u32) -> Color32 {
+    let rest = 100_u32.saturating_sub(color_percent.min(100));
+    let mix = |foreground: u8, behind: u8| -> u8 {
+        let value = (u32::from(foreground)
+            .saturating_mul(color_percent.min(100))
+            .saturating_add(u32::from(behind).saturating_mul(rest)))
+        .saturating_div(100)
+        .min(255);
+        value as u8
+    };
+    Color32::from_rgb(
+        mix(color.r(), background.r()),
+        mix(color.g(), background.g()),
+        mix(color.b(), background.b()),
+    )
+}
+
+/// The colour of a status cell: unchanged bars are dimmed into the grid background so
+/// changed, inserted and removed bars stand out.
+fn status_color(status: BarStatus, track_color: Color32, background: Color32) -> Color32 {
     match status {
-        BarStatus::Same => track_color,
+        BarStatus::Same => dim(track_color, background, 30),
         BarStatus::Changed => CHANGED,
         BarStatus::Inserted => ADDED,
         BarStatus::Removed => REMOVED,
+    }
+}
+
+/// The colour of a column's status mark in the ruler.
+pub(super) fn status_mark_color(status: BarStatus) -> Option<Color32> {
+    match status {
+        BarStatus::Same => None,
+        BarStatus::Changed => Some(CHANGED),
+        BarStatus::Inserted => Some(ADDED),
+        BarStatus::Removed => Some(REMOVED),
     }
 }
 
@@ -366,11 +395,27 @@ pub(super) fn show(
                 );
                 match cell_status(diff, row, column, pair) {
                     Some(status) => {
-                        let color = status_color(status, row.color);
+                        let color = status_color(status, row.color, tokens.grid);
                         if cell_has_notes(row, column, old_song, new_song, diff) {
                             painter.rect_filled(cell, 2.0, color);
+                            if status != BarStatus::Same {
+                                painter.rect_stroke(
+                                    cell,
+                                    2.0,
+                                    Stroke::new(1.0, Color32::from_white_alpha(90)),
+                                    egui::StrokeKind::Inside,
+                                );
+                            }
                         } else {
-                            painter.rect_filled(cell, 2.0, color.gamma_multiply(0.18));
+                            painter.rect_filled(
+                                cell,
+                                2.0,
+                                if status == BarStatus::Same {
+                                    color
+                                } else {
+                                    color.gamma_multiply(0.28)
+                                },
+                            );
                             painter.rect_stroke(
                                 cell,
                                 2.0,
@@ -410,17 +455,12 @@ pub(super) fn show(
             };
             let status = BarStatus::of(pair);
             let left = matrix_left + column as f32 * mw;
-            let strip_color = match status {
-                BarStatus::Same => None,
-                BarStatus::Changed => Some(CHANGED),
-                BarStatus::Inserted => Some(ADDED),
-                BarStatus::Removed => Some(REMOVED),
-            };
+            let strip_color = status_mark_color(status);
             if let Some(color) = strip_color {
                 painter.rect_filled(
                     Rect::from_min_max(
                         pos2(left + 2.0, rect.top() + 1.0),
-                        pos2(left + mw - 2.0, rect.top() + 4.0),
+                        pos2(left + mw - 2.0, rect.top() + 5.0),
                     ),
                     1.0,
                     color,
