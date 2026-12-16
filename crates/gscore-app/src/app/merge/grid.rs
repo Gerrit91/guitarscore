@@ -334,5 +334,5 @@ pub(super) fn show(
             }
         }
     });
-    merge.grid_scroll.set(scrolled.state.offset().x);
+    merge.grid_scroll.set(scrolled.state.clamped_offset().x);
 }
