@@ -467,8 +467,12 @@ changes of both sides, mark and resolve conflicts (Mine/Theirs per beat/conflict
 bar), write valid Guitar Pro files safely with backups/read-back, and git/SVN/TortoiseSVN
 merge setups are documented.
 
-## Open (ask the maintainer when reached)
+## Open
 
-- The wording of the first golden diff (D1) and beat names (D2).
-- git external diff exit code default (C1), after checking real git behaviour.
-- Step 2 and 3 details: write them out here before starting each.
+- Pending the maintainer's whole review of the diff/merge views and their snapshots
+  (`diff_view.png`, `merge_view.png`, File menu snapshots).
+- Resolved earlier open items: the wording of the golden diff and beat names was accepted
+  with step 1; git's external-diff exit code behaviour was verified and documented;
+  step 2 details were written before starting (`b9d414bb`). The detailed step 3 write-up
+  landed with the implementation (`5b815016`) rather than before starting it; it is now
+  recorded above.
