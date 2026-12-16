@@ -335,13 +335,13 @@ fn the_change_list_navigates_to_bars_and_switches_notation() {
     harness.get_by_label_contains("Changes");
     // The inserted bar (bar 5, only additions) in the right-hand list jumps to it.
     let inserted = harness
-        .query_all_by_label("bar 5 +13")
+        .query_all_by_label_contains("bar 5")
         .next()
         .expect("the inserted bar in the change list");
     inserted.scroll_to_me();
     harness.run();
     harness
-        .query_all_by_label("bar 5 +13")
+        .query_all_by_label_contains("bar 5")
         .next()
         .expect("the inserted bar in the change list")
         .click();

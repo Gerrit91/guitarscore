@@ -179,7 +179,8 @@ one) and click Compare.
   red, half green). Clicking a column selects the bar, clicking a row selects the track; a
   bar chosen elsewhere (Changes panel, Next change) scrolls into view.
 - **Changes panel:** the right-hand panel lists every change, grouped into clickable bars
-  (each with its `+N −M`, then per-track beat/note changes and header changes), song and layout changes, track
+  (each with its `+N −M`; its per-track beat/note changes and header changes fold out
+  with its arrow, since the preview shows them; the chosen bar has a red/green wash), song and layout changes, track
   changes and sound switches, then the decoded sound differences per track (simple fields,
   chain blocks with slot and knob changes, added/removed tones, buses and master chain).
   Clicking a changed bar (or a track line or sound switch) jumps to that bar and track.
