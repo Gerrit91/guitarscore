@@ -472,19 +472,6 @@ const FAMILIES: [(&str, u8, u8); 16] = [
     ("Sound effects", 120, 127),
 ];
 
-/// The General MIDI drum kits SoundFonts put in the percussion bank (bank 128).
-const DRUM_KITS: [(u8, &str); 9] = [
-    (0, "Standard"),
-    (8, "Room"),
-    (16, "Power"),
-    (24, "Electronic"),
-    (25, "TR-808"),
-    (32, "Jazz"),
-    (40, "Brush"),
-    (48, "Orchestra"),
-    (56, "Sound effects"),
-];
-
 /// The name a track's tone shows under: the built-in or saved tone it is, else the one it
 /// was dialed in from with "(changed)", else "Unsaved tone".
 pub(super) fn tone_display_name(current: Option<&PickerChoice>, basis: Option<&str>) -> String {
@@ -663,14 +650,8 @@ pub(super) fn choice_program(choice: &PickerChoice) -> Option<u8> {
     }
 }
 
-/// The name of the percussion bank's kit `program` ("Standard", "Room", ...), or "Drum kit"
-/// for a program the bank has no kit at.
-pub(super) fn drum_kit_name(program: u8) -> &'static str {
-    DRUM_KITS
-        .iter()
-        .find(|(kit, _)| *kit == program)
-        .map_or("Drum kit", |(_, name)| *name)
-}
+/// The percussion bank's kits and kit names, shared with the model diff.
+pub(super) use gscore_model::{DRUM_KITS, drum_kit_name};
 
 /// The percussion bank's kits, grouped as one family.
 fn drum_kit_rows(program: u8) -> Vec<PickerRow> {

@@ -75,9 +75,13 @@ fn capo_text(capo: &Result<u8, ModelError>) -> String {
     }
 }
 
-/// A General MIDI program with its name.
-fn program_text(program: u8) -> String {
-    format!("{} ({})", program_name(program), program)
+/// A General MIDI program with its name, or a drum kit with its kit name on a drum track.
+fn program_text(program: u8, drums: bool) -> String {
+    if drums {
+        format!("{} ({program})", crate::drum_kit_name(program))
+    } else {
+        format!("{} ({program})", program_name(program))
+    }
 }
 
 /// A track's sound entries as readable text.
@@ -154,11 +158,20 @@ pub(crate) fn track_fields(
     let old_sound = before.track_sound(TrackIndex::new(old));
     let new_sound = after.track_sound(TrackIndex::new(new));
     if old_sound.map(|sound| sound.program) != new_sound.map(|sound| sound.program) {
+        let what = if old_track.is_percussion() || new_track.is_percussion() {
+            "drum kit"
+        } else {
+            "program"
+        };
         describe::push(
             &mut out,
-            "program",
-            opt_text(old_sound.map(|sound| sound.program), program_text),
-            opt_text(new_sound.map(|sound| sound.program), program_text),
+            what,
+            opt_text(old_sound.map(|sound| sound.program), |program| {
+                program_text(program, old_track.is_percussion())
+            }),
+            opt_text(new_sound.map(|sound| sound.program), |program| {
+                program_text(program, new_track.is_percussion())
+            }),
         );
     }
     for (what, pick) in [

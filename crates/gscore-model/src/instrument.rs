@@ -147,6 +147,29 @@ pub fn program_name(program: u8) -> &'static str {
         .unwrap_or("Unknown")
 }
 
+/// The General MIDI drum kits SoundFonts put in the percussion bank (bank 128).
+pub const DRUM_KITS: [(u8, &str); 9] = [
+    (0, "Standard"),
+    (8, "Room"),
+    (16, "Power"),
+    (24, "Electronic"),
+    (25, "TR-808"),
+    (32, "Jazz"),
+    (40, "Brush"),
+    (48, "Orchestra"),
+    (56, "Sound effects"),
+];
+
+/// The name of the percussion bank's kit `program` ("Standard", "Room", ...), or
+/// "Drum kit" for a program the bank has no kit at. On a drum track the program number is
+/// a kit, not a General MIDI instrument.
+pub fn drum_kit_name(program: u8) -> &'static str {
+    DRUM_KITS
+        .iter()
+        .find(|(kit, _)| *kit == program)
+        .map_or("Drum kit", |(_, name)| *name)
+}
+
 /// Classifies a track from its GP7 instrument type id (if the format stores one) and its
 /// percussion flag.
 pub(crate) fn classify(instrument_type: Option<&str>, percussion: bool) -> InstrumentKind {

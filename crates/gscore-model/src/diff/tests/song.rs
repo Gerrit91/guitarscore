@@ -224,3 +224,23 @@ fn guitar_pro_sound_fields_and_switches_are_compared() {
     assert_eq!(switch.before.as_deref(), Some("Clean"));
     assert_eq!(switch.after.as_deref(), Some("Lead Drive"));
 }
+
+#[test]
+fn a_drum_tracks_program_is_named_as_its_kit_not_a_general_midi_instrument() {
+    let track = TrackIndex::new(0);
+    let mut before = rest_bars(1);
+    before.set_track_drums(track, true).unwrap();
+    before.set_track_program(track, 16).unwrap();
+    let mut after = before.clone();
+    after.set_track_program(track, 0).unwrap();
+    let diff = diff(&before, &after);
+    let TrackDiff::Matched { fields, .. } = only_matched(&diff) else {
+        panic!("matched");
+    };
+    let program = fields
+        .iter()
+        .find(|field| field.what == "drum kit")
+        .unwrap_or_else(|| panic!("expected drum kit change: {fields:#?}"));
+    assert_eq!(program.before, "Power (16)");
+    assert_eq!(program.after, "Standard (0)");
+}

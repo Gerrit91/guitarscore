@@ -11188,6 +11188,10 @@ keeps title, artist and notices through a GP7 save.
   pairs edited from `testdata/basic/`. Added real-CLI tests (edited song, sound block and
   unreadable block) and real-tool tests for git and Subversion (`svn diff --force --diff-cmd`
   because Subversion marks `.gp` as binary; plain text files still use the fallback).
+- Drum tracks use the program number as a drum kit, not a General MIDI instrument: the
+  diff now says `drum kit: Power (16) → Standard (0)` instead of `program: Hammond Organ
+  (16) → Piano (0)`; the kit names moved to `gscore-model` and the app's drum-kit picker
+  shares the same table.
 - `docs/diff.md` describes what is compared and how to set up Subversion and git
   (`diff-cmd`, `*.gp diff=gscore`, `diff.gscore.command` / `diff.gscore.textconv`);
   `docs/usage.md` lists `diff` and `diff-text`; `docs/parity.md` notes Guitar Pro has no
