@@ -918,6 +918,21 @@ impl GuitarScoreApp {
                 }
                 #[cfg(target_arch = "wasm32")]
                 Event::PickedCompareFile(_) => {}
+                #[cfg(not(target_arch = "wasm32"))]
+                Event::PickedMergeFile {
+                    picked,
+                    base,
+                    theirs,
+                } => {
+                    if let Some(picked) = picked
+                        && let Err(error) =
+                            self.tasks.merge_into_file(*base, *theirs, picked.path, ctx)
+                    {
+                        self.notice = Some(error);
+                    }
+                }
+                #[cfg(target_arch = "wasm32")]
+                Event::PickedMergeFile { .. } => {}
                 Event::Diffed { result } => match result {
                     Ok(diffed) => self.push_diff_tab(*diffed),
                     Err(error) => {

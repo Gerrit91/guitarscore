@@ -587,6 +587,51 @@ fn a_diff_merges_into_a_song_open_in_another_tab() {
     std::fs::remove_dir_all(dir).ok();
 }
 
+#[test]
+fn a_diff_merges_into_a_chosen_file_that_is_not_open() {
+    // Nothing else is open: Merge into still offers a file, and the merge saves into it.
+    let dir = temp_dir("merge-into-file");
+    let old_path = dir.join("old.gp");
+    let new_path = dir.join("new.gp");
+    let mine_path = dir.join("mine.gp");
+    let base = load(&testdata("basic/ornaments.gp"));
+    write_song(&old_path, &base);
+    let mut theirs = base.clone();
+    set_fret(&mut theirs, 2, 7);
+    write_song(&new_path, &theirs);
+    let mut mine = base.clone();
+    set_fret(&mut mine, 0, 5);
+    write_song(&mine_path, &mine);
+
+    let (old, new) = (old_path.clone(), new_path.clone());
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1200.0, 800.0))
+        .build_eframe(move |cc| {
+            let mut app = GuitarScoreApp::new(&cc.egui_ctx, None);
+            app.open_diff(old.clone(), new.clone(), None, &cc.egui_ctx);
+            app
+        });
+    wait_until_idle(&mut harness);
+    assert!(harness.state().is_diff_tab());
+    harness.get_by_label("Merge into\u{2026}").click();
+    harness.run();
+    harness.get_by_label("Choose a file\u{2026}");
+
+    // What choosing mine.gp in the file dialog does:
+    let ctx = harness.ctx.clone();
+    harness
+        .state_mut()
+        .merge_diff_into_path(mine_path.clone(), &ctx);
+    wait_until_idle(&mut harness);
+    let info = harness.state().merge_info().expect("a merge tab opened");
+    assert_eq!(info.output_path, mine_path);
+    assert!(info.conflicts.is_empty());
+    let merged = harness.state().document().unwrap().song();
+    assert!(plays_fret(merged, 0, 5), "mine's change is kept");
+    assert!(plays_fret(merged, 2, 7), "the diff's change is merged in");
+    std::fs::remove_dir_all(dir).ok();
+}
+
 /// `song` with track 1 playing a steel tone whose palm mute is `palm_mute` and whose
 /// chain has an amp with `drive`.
 fn with_tone(song: &Song, palm_mute: f32, drive: f32) -> Song {

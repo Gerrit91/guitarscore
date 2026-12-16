@@ -721,8 +721,10 @@ impl GuitarScoreApp {
                 }
                 entry => detail::show(ui, diff, new_song, entry),
             });
-        if let Some(target) = merge_into {
-            self.merge_diff_into(target, ctx);
+        match merge_into {
+            Some(MergeTarget::Tab(target)) => self.merge_diff_into(target, ctx),
+            Some(MergeTarget::File) => self.merge_diff_into_file(ctx),
+            None => {}
         }
         if let Some(play) = bar_play {
             self.play_diff_bars(play);
@@ -901,23 +903,60 @@ impl GuitarScoreApp {
     fn merge_diff_into(&mut self, _target: super::tab::TabId, _ctx: &egui::Context) {
         self.notice = Some("Merging is not available in the browser".to_owned());
     }
+
+    /// Asks for a song file and merges the active diff's changes into it.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn merge_diff_into_file(&mut self, ctx: &egui::Context) {
+        let Some(diff_tab) = self.tabs.get(self.active) else {
+            return;
+        };
+        let Some(diff) = diff_tab.diff.as_deref() else {
+            return;
+        };
+        let base = diff.old_song.clone();
+        let theirs = diff_tab.document.song().clone();
+        if let Err(error) = self.tasks.pick_merge_file(base, theirs, ctx) {
+            self.notice = Some(error);
+        }
+    }
+
+    /// Merges the active diff's changes into the song file `mine` (what choosing it in
+    /// Merge into › Choose a file does); the merge view saves into that file.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn merge_diff_into_path(&mut self, mine: std::path::PathBuf, ctx: &egui::Context) {
+        let Some(diff_tab) = self.tabs.get(self.active) else {
+            return;
+        };
+        let Some(diff) = diff_tab.diff.as_deref() else {
+            return;
+        };
+        let base = diff.old_song.clone();
+        let theirs = diff_tab.document.song().clone();
+        if let Err(error) = self.tasks.merge_into_file(base, theirs, mine, ctx) {
+            self.notice = Some(error);
+        }
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn merge_diff_into_file(&mut self, _ctx: &egui::Context) {
+        self.notice = Some("Merging is not available in the browser".to_owned());
+    }
+}
+
+/// What the Merge into menu chose: a song open in another tab, or a file to pick.
+#[derive(Debug, Clone, Copy)]
+enum MergeTarget {
+    Tab(super::tab::TabId),
+    File,
 }
 
 /// The "Merge into" menu: the diff's changes (old to new) merged into a song open in
-/// another tab, in a merge view. Disabled while no such song is open.
+/// another tab or a song file chosen in a file dialog, in a merge view.
 fn merge_menu(
     ui: &mut egui::Ui,
     targets: &[(super::tab::TabId, String)],
-    chosen: &mut Option<super::tab::TabId>,
+    chosen: &mut Option<MergeTarget>,
 ) {
-    if targets.is_empty() {
-        let _ = ui
-            .add_enabled(false, egui::Button::new("Merge into\u{2026}"))
-            .on_disabled_hover_text(
-                "Open the song to merge these changes into in another tab (a saved .gp file)",
-            );
-        return;
-    }
     ui.menu_button("Merge into\u{2026}", |ui| {
         ui.label(
             RichText::new("Merge the changes from old to new into:")
@@ -926,15 +965,26 @@ fn merge_menu(
         );
         for (id, title) in targets {
             if ui.button(title).clicked() {
-                *chosen = Some(*id);
+                *chosen = Some(MergeTarget::Tab(*id));
                 ui.close();
             }
+        }
+        if !targets.is_empty() {
+            ui.separator();
+        }
+        if ui
+            .button("Choose a file\u{2026}")
+            .on_hover_text("A song file that is not open: the merged result is saved into it")
+            .clicked()
+        {
+            *chosen = Some(MergeTarget::File);
+            ui.close();
         }
     })
     .response
     .on_hover_text(
-        "Merge these changes into a song open in another tab: the old version is the common \
-         base, the new one the other side",
+        "Merge these changes into another song: the old version is the common base, the new \
+         one the other side",
     );
 }
 

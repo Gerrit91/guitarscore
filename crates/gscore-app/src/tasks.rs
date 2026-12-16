@@ -58,6 +58,14 @@ pub(crate) enum Event {
     /// `None` if cancelled.
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))] // desktop only (file paths)
     PickedCompareFile(Option<Picked>),
+    /// The Merge into dialog closed: the song to merge a diff's changes into (`None` if
+    /// cancelled), with the diff's old song (the base) and new song (theirs).
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))] // desktop only (file paths)
+    PickedMergeFile {
+        picked: Option<Picked>,
+        base: Box<Song>,
+        theirs: Box<Song>,
+    },
     /// A recording was decoded, or why it could not be.
     DecodedRecording {
         /// The file.
@@ -165,6 +173,7 @@ impl Event {
             self,
             Event::Picked { .. }
                 | Event::PickedCompareFile(_)
+                | Event::PickedMergeFile { .. }
                 | Event::PickedSoundFont(_)
                 | Event::PickedSave(_)
                 | Event::PickedImpulse { .. }
@@ -745,6 +754,30 @@ impl Tasks {
         })
     }
 
+    /// Reads `mine` and merges the diff's change (`base` to `theirs`) into it in the
+    /// background; the result is saved back to `mine`. Reports with [`Event::Merged`].
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn merge_into_file(
+        &mut self,
+        base: Song,
+        theirs: Song,
+        mine: PathBuf,
+        ctx: &egui::Context,
+    ) -> Result<(), String> {
+        self.spawn("merge", ctx, move || {
+            let result = catch_unwind(AssertUnwindSafe(|| -> Result<Box<MergedLoad>, String> {
+                let mine_song = gscore_session::open(&mine)
+                    .map_err(|error| format!("cannot read {}: {error}", mine.display()))?
+                    .song;
+                Ok(merged_load(base, mine_song, theirs, mine))
+            }))
+            .unwrap_or_else(|_| {
+                Err("the merge failed unexpectedly; a crash report was written".to_owned())
+            });
+            Event::Merged { result }
+        })
+    }
+
     /// Merges three songs already in memory in the background (a diff tab's old and new
     /// song into a song open in another tab) and reports back with [`Event::Merged`].
     #[cfg(not(target_arch = "wasm32"))]
@@ -1050,6 +1083,24 @@ impl Tasks {
             .filter("Guitar Pro", SCORE_EXTENSIONS);
         self.ask(ctx, dialog, |paths| {
             Event::PickedCompareFile(paths.into_iter().next().map(Picked::from_path))
+        })
+    }
+
+    /// Shows the Merge into dialog's picker: the song a diff's changes go into.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn pick_merge_file(
+        &mut self,
+        base: Song,
+        theirs: Song,
+        ctx: &egui::Context,
+    ) -> Result<(), String> {
+        let dialog = craft_dialogs::FileDialog::open()
+            .title("Choose the song to merge the changes into")
+            .filter("Guitar Pro", SCORE_EXTENSIONS);
+        self.ask(ctx, dialog, move |paths| Event::PickedMergeFile {
+            picked: paths.into_iter().next().map(Picked::from_path),
+            base: Box::new(base),
+            theirs: Box::new(theirs),
         })
     }
 
