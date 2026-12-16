@@ -435,6 +435,25 @@ fn the_diff_view_matches_its_snapshot() {
 }
 
 #[test]
+fn the_merge_question_matches_its_snapshot() {
+    let _gpu = common::lock_gpu();
+    let (old, new, dir) = diff_pair("merge-question");
+    let mut harness = diff_harness(
+        old,
+        new,
+        Some(("theirs.gp".to_owned(), "mine.gp".to_owned())),
+        false,
+        true,
+        Keymap::default(),
+    );
+    harness.get_by_label("Merge\u{2026}").click();
+    harness.run();
+    harness.run();
+    harness.snapshot("diff_merge_question");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
 fn the_arrow_keys_step_through_the_changes_panel() {
     let (old, new, dir) = diff_pair("arrows");
     let mut harness = diff_harness(old, new, None, false, false, Keymap::default());
@@ -545,65 +564,25 @@ fn plays_fret(song: &Song, measure: usize, fret: u8) -> bool {
     })
 }
 
-#[test]
-fn a_diff_merges_into_a_song_open_in_another_tab() {
-    // Base: the test song. Theirs (the diff's new side) changes bar 3; mine (open in a tab)
-    // changes bar 1. Merging the diff into mine keeps both.
-    let dir = temp_dir("merge-into");
+/// Old, new and original song files: the original is the test song, old changes bar 3,
+/// new (mine) changes bar 1.
+fn merge_sides_files(name: &str) -> (PathBuf, PathBuf, PathBuf, PathBuf) {
+    let dir = temp_dir(name);
+    let original = dir.join("original.gp");
     let old_path = dir.join("old.gp");
     let new_path = dir.join("new.gp");
-    let mine_path = dir.join("mine.gp");
     let base = load(&testdata("basic/ornaments.gp"));
-    write_song(&old_path, &base);
+    write_song(&original, &base);
     let mut theirs = base.clone();
     set_fret(&mut theirs, 2, 7);
-    write_song(&new_path, &theirs);
+    write_song(&old_path, &theirs);
     let mut mine = base.clone();
     set_fret(&mut mine, 0, 5);
-    write_song(&mine_path, &mine);
-
-    let opened = mine_path.clone();
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(1200.0, 800.0))
-        .build_eframe(move |cc| GuitarScoreApp::new(&cc.egui_ctx, Some(opened.clone())));
-    wait_until_idle(&mut harness);
-    let ctx = harness.ctx.clone();
-    harness
-        .state_mut()
-        .open_diff(old_path.clone(), new_path.clone(), None, &ctx);
-    wait_until_idle(&mut harness);
-    assert!(harness.state().is_diff_tab());
-
-    harness.get_by_label("Merge into\u{2026}").click();
-    harness.run();
-    harness.get_by_label_contains("(mine.gp)").click();
-    wait_until_idle(&mut harness);
-    let info = harness.state().merge_info().expect("a merge tab opened");
-    assert_eq!(info.output_path, mine_path);
-    assert!(info.conflicts.is_empty());
-    let merged = harness.state().document().unwrap().song();
-    assert!(plays_fret(merged, 0, 5), "mine's change is kept");
-    assert!(plays_fret(merged, 2, 7), "the diff's change is merged in");
-    std::fs::remove_dir_all(dir).ok();
+    write_song(&new_path, &mine);
+    (dir, original, old_path, new_path)
 }
 
-#[test]
-fn a_diff_merges_into_a_chosen_file_that_is_not_open() {
-    // Nothing else is open: Merge into still offers a file, and the merge saves into it.
-    let dir = temp_dir("merge-into-file");
-    let old_path = dir.join("old.gp");
-    let new_path = dir.join("new.gp");
-    let mine_path = dir.join("mine.gp");
-    let base = load(&testdata("basic/ornaments.gp"));
-    write_song(&old_path, &base);
-    let mut theirs = base.clone();
-    set_fret(&mut theirs, 2, 7);
-    write_song(&new_path, &theirs);
-    let mut mine = base.clone();
-    set_fret(&mut mine, 0, 5);
-    write_song(&mine_path, &mine);
-
-    let (old, new) = (old_path.clone(), new_path.clone());
+fn plain_diff_harness(old: PathBuf, new: PathBuf) -> Harness<'static, GuitarScoreApp> {
     let mut harness = Harness::builder()
         .with_size(egui::vec2(1200.0, 800.0))
         .build_eframe(move |cc| {
@@ -613,22 +592,57 @@ fn a_diff_merges_into_a_chosen_file_that_is_not_open() {
         });
     wait_until_idle(&mut harness);
     assert!(harness.state().is_diff_tab());
-    harness.get_by_label("Merge into\u{2026}").click();
-    harness.run();
-    harness.get_by_label("Choose a file\u{2026}");
-
-    // What choosing mine.gp in the file dialog does:
-    let ctx = harness.ctx.clone();
     harness
-        .state_mut()
-        .merge_diff_into_path(mine_path.clone(), &ctx);
+}
+
+#[test]
+fn merge_asks_and_two_versions_make_every_difference_a_choice() {
+    let (dir, _original, old_path, new_path) = merge_sides_files("merge-two");
+    let mut harness = plain_diff_harness(old_path, new_path.clone());
+    harness.get_by_label("Merge\u{2026}").click();
+    harness.run();
+    assert!(harness.state().has_dialog(), "Merge asks how");
+    harness.get_by_label("Two versions only").click();
     wait_until_idle(&mut harness);
     let info = harness.state().merge_info().expect("a merge tab opened");
-    assert_eq!(info.output_path, mine_path);
-    assert!(info.conflicts.is_empty());
+    assert!(info.two_way);
+    assert_eq!(info.labels, ("new.gp".to_owned(), "old.gp".to_owned()));
+    // Bar 1 and bar 3 differ: both are choices, mine kept until decided.
+    assert_eq!(info.conflicts.len(), 2, "{:#?}", info.conflicts);
+    let merged = harness.state().document().unwrap().song();
+    assert!(plays_fret(merged, 0, 5), "mine's bar 1");
+    assert!(
+        !plays_fret(merged, 2, 7),
+        "theirs' bar 3 not taken by itself"
+    );
+    // Where to save is chosen at the first save (Save as suggests mine's file).
+    assert!(!info.output_chosen);
+    assert_eq!(info.output_path, new_path);
+    harness.get_by_label("Output: chosen when saving");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn merge_with_the_original_takes_one_sided_changes_by_themselves() {
+    let (dir, original, old_path, new_path) = merge_sides_files("merge-original");
+    let mut harness = plain_diff_harness(old_path, new_path);
+    harness.get_by_label("Merge\u{2026}").click();
+    harness.run();
+    harness.get_by_label("With the original version\u{2026}");
+    // What choosing the original in the file dialog does:
+    harness.get_by_label("Cancel").click();
+    harness.run();
+    assert!(!harness.state().has_dialog());
+    let ctx = harness.ctx.clone();
+    harness.state_mut().merge_diff(Some(original), &ctx);
+    wait_until_idle(&mut harness);
+    let info = harness.state().merge_info().expect("a merge tab opened");
+    assert!(!info.two_way);
+    assert!(info.conflicts.is_empty(), "{:#?}", info.conflicts);
+    assert!(!info.output_chosen);
     let merged = harness.state().document().unwrap().song();
     assert!(plays_fret(merged, 0, 5), "mine's change is kept");
-    assert!(plays_fret(merged, 2, 7), "the diff's change is merged in");
+    assert!(plays_fret(merged, 2, 7), "theirs' change is merged in");
     std::fs::remove_dir_all(dir).ok();
 }
 

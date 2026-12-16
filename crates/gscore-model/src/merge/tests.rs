@@ -255,3 +255,63 @@ fn each_merged_bar_knows_its_bar_on_every_side() {
         }
     );
 }
+
+#[test]
+fn two_songs_alone_make_every_difference_a_conflict() {
+    // Without the original, a beat only theirs changed is still a question.
+    let mut base = base_song(3);
+    // Each bar its own: a note on string 1 and another on strings 2 to 4.
+    for measure in 0..3 {
+        set_fret(&mut base, measure, 0, 1);
+        for string in 2..5 {
+            let _ = base
+                .set_note(
+                    at(measure, 0),
+                    StringNumber::new(string).unwrap(),
+                    Fret::new(u8::try_from(measure).unwrap() + string).unwrap(),
+                )
+                .unwrap();
+        }
+    }
+    let mut mine = base.clone();
+    set_fret(&mut mine, 0, 0, 5);
+    let mut theirs = base.clone();
+    set_fret(&mut theirs, 2, 0, 7);
+    let merged = merge_two(&mine, &theirs, &[]);
+    assert_eq!(merged.conflicts.len(), 2, "{:?}", merged.conflicts);
+    assert!(
+        merged
+            .conflicts
+            .iter()
+            .all(|conflict| conflict.kind == ConflictKind::Beat),
+        "{:#?}",
+        merged.conflicts
+    );
+    // Mine by default; theirs where chosen.
+    assert_eq!(fret_at(&merged.song, 0, 0), Some(5));
+    assert_eq!(fret_at(&merged.song, 2, 0), Some(1));
+    let chosen = merge_two(&mine, &theirs, &[Choice::Theirs, Choice::Theirs]);
+    assert_eq!(fret_at(&chosen.song, 0, 0), Some(1));
+    assert_eq!(fret_at(&chosen.song, 2, 0), Some(7));
+    // Equal songs have nothing to decide.
+    assert!(merge_two(&mine, &mine.clone(), &[]).conflicts.is_empty());
+}
+
+#[test]
+fn two_songs_alone_ask_about_a_bar_only_one_has() {
+    let mut mine = base_song(3);
+    for measure in 0..3 {
+        set_fret(&mut mine, measure, 0, u8::try_from(measure).unwrap() + 1);
+    }
+    let mut theirs = mine.clone();
+    let _ = theirs.insert_measure(MeasureIndex::new(1)).unwrap();
+    let merged = merge_two(&mine, &theirs, &[]);
+    assert_eq!(merged.conflicts.len(), 1, "{:?}", merged.conflicts);
+    assert_eq!(merged.conflicts[0].kind, ConflictKind::BarStructure);
+    assert_eq!(merged.song.measure_count(), 3, "mine: no extra bar");
+    let taken = merge_two(&mine, &theirs, &[Choice::Theirs]);
+    assert_eq!(taken.song.measure_count(), 4, "theirs' bar taken");
+    // The other way round: a bar only mine has.
+    let merged = merge_two(&theirs, &mine, &[Choice::Theirs]);
+    assert_eq!(merged.song.measure_count(), 3, "mine's extra bar dropped");
+}

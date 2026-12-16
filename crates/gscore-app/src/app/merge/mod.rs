@@ -14,7 +14,7 @@ use std::path::PathBuf;
 
 use egui::{Color32, RichText};
 use gscore_model::{BarOrigin, Choice, MergeConflict, Song, TrackOrigin, TrackStaves};
-use gscore_sound_state::merge::merge_all;
+use gscore_sound_state::merge::{merge_all, merge_all_two};
 
 use super::super::document::Document;
 use super::GuitarScoreApp;
@@ -45,9 +45,12 @@ pub(super) struct MergeTab {
     base: Song,
     mine: Song,
     theirs: Song,
-    pub(super) output_path: PathBuf,
     /// Name shown in messages ("song.gp").
     pub(super) name: String,
+    /// Mine's and theirs' names (file names or tab titles).
+    pub(super) labels: (String, String),
+    /// Merged without the original version: every difference is a conflict.
+    pub(super) two_way: bool,
     /// Choices for all conflicts: first the model conflicts, then the sound conflicts.
     pub(super) choices: Vec<Choice>,
     pub(super) model_conflicts: usize,
@@ -90,8 +93,9 @@ impl MergeTab {
             base: *loaded.base,
             mine: *loaded.mine,
             theirs: *loaded.theirs,
-            output_path: loaded.output_path,
             name: loaded.name,
+            labels: loaded.labels,
+            two_way: loaded.two_way,
             choices: vec![Choice::Mine; total],
             model_conflicts: loaded.model_conflicts.len(),
             sound_conflicts: loaded.sound_conflicts.len(),
@@ -128,10 +132,13 @@ impl MergeTab {
     }
 
     pub(super) fn summary(&self) -> String {
-        match self.conflicts.len() {
-            0 => "No conflicts: both sides' changes were merged".to_owned(),
-            1 => "1 conflict: choose mine or theirs".to_owned(),
-            count => format!("{count} conflicts: choose mine or theirs for each"),
+        match (self.conflicts.len(), self.two_way) {
+            (0, false) => "No conflicts: both sides' changes were merged".to_owned(),
+            (0, true) => "The two songs are the same".to_owned(),
+            (1, false) => "1 conflict: choose mine or theirs".to_owned(),
+            (1, true) => "1 difference: choose mine or theirs".to_owned(),
+            (count, false) => format!("{count} conflicts: choose mine or theirs for each"),
+            (count, true) => format!("{count} differences: choose mine or theirs for each"),
         }
     }
 
@@ -188,13 +195,17 @@ impl MergeTab {
         let model_choices: Vec<Choice> = choices.iter().take(model_count).copied().collect();
         let sound_choices: Vec<Choice> = choices.iter().skip(model_count).copied().collect();
         let merged = catch_unwind(AssertUnwindSafe(|| {
-            merge_all(
-                &self.base,
-                &self.mine,
-                &self.theirs,
-                &model_choices,
-                &sound_choices,
-            )
+            if self.two_way {
+                merge_all_two(&self.mine, &self.theirs, &model_choices, &sound_choices)
+            } else {
+                merge_all(
+                    &self.base,
+                    &self.mine,
+                    &self.theirs,
+                    &model_choices,
+                    &sound_choices,
+                )
+            }
         }))
         .map_err(|_| {
             "The merge failed unexpectedly; the previous merge state was kept. A crash report was written."
@@ -333,9 +344,10 @@ impl GuitarScoreApp {
     pub(super) fn push_merge_tab(&mut self, loaded: crate::tasks::MergedLoad) {
         let name = loaded.name.clone();
         let output_path = loaded.output_path.clone();
+        let output_chosen = loaded.output_chosen;
         let song = *loaded.song.clone();
         let merge = MergeTab::new(loaded);
-        let document = Document::merge_result(output_path, song);
+        let document = Document::merge_result(output_path, song, output_chosen);
         let id = self.next_tab_id;
         self.next_tab_id = self.next_tab_id.wrapping_add(1);
         self.tabs
@@ -353,10 +365,14 @@ impl GuitarScoreApp {
 
     /// The active merge tab's state, for tests and inspection.
     pub fn merge_info(&self) -> Option<MergeInfo> {
-        let merge = self.tabs.get(self.active)?.merge.as_deref()?;
+        let tab = self.tabs.get(self.active)?;
+        let merge = tab.merge.as_deref()?;
         Some(MergeInfo {
             title: merge.title(),
-            output_path: merge.output_path.clone(),
+            output_path: tab.document.path().to_path_buf(),
+            output_chosen: tab.document.merge_output_chosen(),
+            two_way: merge.two_way,
+            labels: merge.labels.clone(),
             conflicts: merge.conflicts.clone(),
             choices: merge.choices.clone(),
             selected_bar: merge.selected_bar,
@@ -409,12 +425,17 @@ impl GuitarScoreApp {
                             merge.grid_shown = !merge.grid_shown;
                         }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let hover = if document.merge_output_chosen() {
+                                format!(
+                                    "Write {} safely (a backup is kept when it exists)",
+                                    document.path().display()
+                                )
+                            } else {
+                                "Choose where to save the merged song".to_owned()
+                            };
                             if ui
                                 .add(egui::Button::new("Save merged file").shortcut_text(&key_save))
-                                .on_hover_text(format!(
-                                    "Write {} safely (a backup is kept when it exists)",
-                                    merge.output_path.display()
-                                ))
+                                .on_hover_text(hover)
                                 .clicked()
                             {
                                 do_save = true;
@@ -430,12 +451,27 @@ impl GuitarScoreApp {
                         };
                         ui.label(RichText::new(merge.summary()).color(color));
                         ui.add_space(10.0);
-                        let output_name = merge.output_path.file_name().map_or_else(
-                            || merge.output_path.display().to_string(),
-                            |name| name.to_string_lossy().into_owned(),
-                        );
-                        ui.label(RichText::new(format!("Output: {output_name}")).weak())
-                            .on_hover_text(merge.output_path.display().to_string());
+                        let (mine, theirs) = &merge.labels;
+                        let sides = if merge.two_way {
+                            format!("Mine: {mine} \u{00b7} Theirs: {theirs} \u{00b7} no original")
+                        } else {
+                            format!("Mine: {mine} \u{00b7} Theirs: {theirs}")
+                        };
+                        ui.label(RichText::new(sides).weak());
+                        ui.add_space(10.0);
+                        if document.merge_output_chosen() {
+                            let path = document.path();
+                            ui.label(
+                                RichText::new(format!(
+                                    "Output: {}",
+                                    crate::tasks::file_label(path)
+                                ))
+                                .weak(),
+                            )
+                            .on_hover_text(path.display().to_string());
+                        } else {
+                            ui.label(RichText::new("Output: chosen when saving").weak());
+                        }
                     });
                 });
 
@@ -517,7 +553,12 @@ impl GuitarScoreApp {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MergeInfo {
     pub title: String,
+    /// Where Save writes, or (not `output_chosen`) what Save as suggests.
     pub output_path: PathBuf,
+    pub output_chosen: bool,
+    pub two_way: bool,
+    /// Mine's and theirs' names.
+    pub labels: (String, String),
     pub conflicts: Vec<MergeConflict>,
     pub choices: Vec<Choice>,
     pub selected_bar: usize,

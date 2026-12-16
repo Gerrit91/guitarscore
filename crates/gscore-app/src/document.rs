@@ -76,6 +76,9 @@ pub struct Document {
     /// A merge tab's result: read-only for editing, but saved to the merge's output file
     /// and unsaved until it is (closing or quitting asks first).
     merge_result: bool,
+    /// For a merge result: whether its file is chosen (else the first Save asks where,
+    /// suggesting `path`).
+    merge_output_chosen: bool,
 }
 
 impl Document {
@@ -129,9 +132,10 @@ impl Document {
 
     /// A merge tab's merged song, written to `output` by Save. Nothing of it is saved yet:
     /// until it is, closing the tab or quitting asks first.
-    pub fn merge_result(output: PathBuf, song: Song) -> Self {
+    pub fn merge_result(output: PathBuf, song: Song, output_chosen: bool) -> Self {
         let mut document = Document::read_only(output, song, FileFormat::Gp);
         document.merge_result = true;
+        document.merge_output_chosen = output_chosen;
         document.saved_mark = None;
         document
     }
@@ -172,6 +176,7 @@ impl Document {
             journal_reported: false,
             read_only: false,
             merge_result: false,
+            merge_output_chosen: false,
         }
     }
 
@@ -183,6 +188,11 @@ impl Document {
     /// Whether this is a merge tab's result, which Save writes to the merge's output.
     pub fn is_merge_result(&self) -> bool {
         self.merge_result
+    }
+
+    /// Whether this merge result's file is chosen: Save writes it without asking.
+    pub fn merge_output_chosen(&self) -> bool {
+        self.merge_result && self.merge_output_chosen
     }
 
     /// Whether Save may write this document: every editable one, and a merge result.
@@ -326,6 +336,8 @@ impl Document {
         }
         self.path = path;
         self.format = FileFormat::Gp;
+        // A merge result saved once keeps going to that file.
+        self.merge_output_chosen = self.merge_result;
         // It is a real file now (a new song saved to disk can be reopened next time); a
         // merge tab stays a merge view, not a song to reopen.
         self.reopenable = !self.read_only;

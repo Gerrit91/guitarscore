@@ -133,6 +133,8 @@ pub(super) struct Resolver<'a> {
     choices: &'a [Choice],
     pub conflicts: Vec<MergeConflict>,
     next: usize,
+    /// A merge of two songs without their original: every difference is a conflict.
+    pub two_way: bool,
 }
 
 impl<'a> Resolver<'a> {
@@ -141,6 +143,24 @@ impl<'a> Resolver<'a> {
             choices,
             conflicts: Vec::new(),
             next: 0,
+            two_way: false,
+        }
+    }
+
+    /// The side to take without asking, or `None` when mine and theirs conflict. Three
+    /// ways: the side that changed from base (mine when both agree). Two ways (base is
+    /// mine): only when they are equal.
+    pub(super) fn auto<T: PartialEq>(&self, base: &T, mine: &T, theirs: &T) -> Option<Choice> {
+        if mine == theirs {
+            Some(Choice::Mine)
+        } else if self.two_way {
+            None
+        } else if mine == base {
+            Some(Choice::Theirs)
+        } else if theirs == base {
+            Some(Choice::Mine)
+        } else {
+            None
         }
     }
 
@@ -169,10 +189,11 @@ impl<'a> Resolver<'a> {
         meta: impl FnOnce() -> ConflictInfo,
         detail: impl FnOnce(&T, &T) -> String,
     ) -> T {
-        if mine == base {
-            theirs.clone()
-        } else if theirs == base || mine == theirs {
-            mine.clone()
+        if let Some(choice) = self.auto(base, mine, theirs) {
+            match choice {
+                Choice::Mine => mine.clone(),
+                Choice::Theirs => theirs.clone(),
+            }
         } else {
             let mut info = meta();
             info.detail = detail(mine, theirs);
@@ -225,12 +246,25 @@ fn plain_notes(song: &GpSong) -> Vec<String> {
 /// On conflict mine is kept unless `choices` says [`Choice::Theirs`] for that conflict's
 /// index. A changed result keeps mine's unknown Guitar Pro data and layout.
 pub fn merge(base: &Song, mine: &Song, theirs: &Song, choices: &[Choice]) -> Merge {
+    merge_with(Resolver::new(choices), base, mine, theirs)
+}
+
+/// Merges two songs without their original version: every difference between `mine` and
+/// `theirs` (a field, a beat, a bar or track only one of them has) is a conflict, mine
+/// kept unless `choices` says [`Choice::Theirs`]. Bar and track origins name mine's
+/// indices as the base.
+pub fn merge_two(mine: &Song, theirs: &Song, choices: &[Choice]) -> Merge {
+    let mut resolver = Resolver::new(choices);
+    resolver.two_way = true;
+    merge_with(resolver, mine, mine, theirs)
+}
+
+fn merge_with(mut resolver: Resolver<'_>, base: &Song, mine: &Song, theirs: &Song) -> Merge {
     let base_gp = base.inner();
     let mine_gp = mine.inner();
     let theirs_gp = theirs.inner();
     let mine_diff = crate::diff::diff(base, mine);
     let theirs_diff = crate::diff::diff(base, theirs);
-    let mut resolver = Resolver::new(choices);
 
     // 1. Song-wide fields.
     let mut out = mine_gp.clone();

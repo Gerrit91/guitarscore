@@ -53,6 +53,8 @@ pub(super) enum Dialog {
     ChangedOnDisk { path: PathBuf },
     /// Take the recording and its sync points away from the song?
     UnlinkAudio,
+    /// Merge a diff's two songs: two versions only, or with the original version?
+    MergeHow,
     /// A document was not closed normally; restore it?
     Recover(Box<FoundSession>),
     /// The browser kept a copy of a song whose page went with unsaved edits; restore it?
@@ -513,11 +515,15 @@ impl GuitarScoreApp {
         self.after_save = then;
         // On the desktop a song must have a real file to be saved to: a shared or new one
         // (its path only a name) asks where. The browser downloads either way.
-        // A merge result always goes to the merge's output file.
-        if tab.document.is_merge_result()
-            || (tab.document.saves_in_place()
-                && (cfg!(target_arch = "wasm32") || tab.document.reopen_path().is_some()))
-        {
+        // A merge result goes to the merge's output file once it is chosen; until then
+        // (a merge started from a diff) Save asks where.
+        let in_place = if tab.document.is_merge_result() {
+            tab.document.merge_output_chosen()
+        } else {
+            tab.document.saves_in_place()
+                && (cfg!(target_arch = "wasm32") || tab.document.reopen_path().is_some())
+        };
+        if in_place {
             let path = tab.document.path().to_path_buf();
             // Another program (Guitar Pro, a sync folder) changed the file since it was
             // opened or saved here: ask before overwriting it.
@@ -919,20 +925,15 @@ impl GuitarScoreApp {
                 #[cfg(target_arch = "wasm32")]
                 Event::PickedCompareFile(_) => {}
                 #[cfg(not(target_arch = "wasm32"))]
-                Event::PickedMergeFile {
-                    picked,
-                    base,
-                    theirs,
-                } => {
+                Event::PickedMergeOriginal { picked, sides } => {
                     if let Some(picked) = picked
-                        && let Err(error) =
-                            self.tasks.merge_into_file(*base, *theirs, picked.path, ctx)
+                        && let Err(error) = self.tasks.merge_sides(Some(picked.path), *sides, ctx)
                     {
                         self.notice = Some(error);
                     }
                 }
                 #[cfg(target_arch = "wasm32")]
-                Event::PickedMergeFile { .. } => {}
+                Event::PickedMergeOriginal { .. } => {}
                 Event::Diffed { result } => match result {
                     Ok(diffed) => self.push_diff_tab(*diffed),
                     Err(error) => {
@@ -1354,6 +1355,7 @@ impl GuitarScoreApp {
             #[cfg(not(target_arch = "wasm32"))]
             Dialog::ChangedOnDisk { path } => self.changed_on_disk_dialog(ctx, path),
             Dialog::UnlinkAudio => self.unlink_recording_dialog(ctx),
+            Dialog::MergeHow => self.merge_how_dialog(ctx),
             Dialog::Recover(session) => self.recover_dialog(ctx, *session),
             #[cfg(target_arch = "wasm32")]
             Dialog::RecoverCopy(copy) => self.recover_copy_dialog(ctx, copy),

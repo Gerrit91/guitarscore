@@ -177,6 +177,26 @@ pub(super) fn plan_tracks(
             });
         }
         for &theirs_track in t_ins.iter().skip(common) {
+            // Two songs alone: a track only theirs has is a question.
+            if resolver.two_way {
+                let track = out.len();
+                let name = theirs_gp
+                    .tracks
+                    .get(theirs_track)
+                    .map_or_else(String::new, |t| t.name.clone());
+                let choice = resolver.decide(ConflictInfo {
+                    kind: ConflictKind::TrackStructure,
+                    location: format!("Track {}: only in theirs", track.saturating_add(1)),
+                    detail: format!("theirs has the track {name:?}; mine does not"),
+                    bar: None,
+                    track: Some(track),
+                    voice: None,
+                    beat: None,
+                });
+                if choice == Choice::Mine {
+                    continue;
+                }
+            }
             out.push(TrackItem {
                 origin: TrackOrigin {
                     base: None,
@@ -223,6 +243,31 @@ pub(super) fn plan_tracks(
                             },
                         });
                     }
+                }
+            }
+            (Some(m), None) if resolver.two_way => {
+                let track = out.len();
+                let name = mine_gp
+                    .tracks
+                    .get(m)
+                    .map_or_else(String::new, |t| t.name.clone());
+                let choice = resolver.decide(ConflictInfo {
+                    kind: ConflictKind::TrackStructure,
+                    location: format!("Track {}: only in mine", track.saturating_add(1)),
+                    detail: format!("mine has the track {name:?}; theirs does not"),
+                    bar: None,
+                    track: Some(track),
+                    voice: None,
+                    beat: None,
+                });
+                if choice == Choice::Mine {
+                    out.push(TrackItem {
+                        origin: TrackOrigin {
+                            base: Some(base_track),
+                            mine: Some(m),
+                            theirs: None,
+                        },
+                    });
                 }
             }
             (Some(m), None) => {
@@ -390,13 +435,11 @@ fn merged_staves(
         }
         out
     } else {
-        let merge_meta = |a: &[gp::Staff], b: &[gp::Staff]| staves_meta(a) == staves_meta(b);
-        let chosen = if merge_meta(&mine.staves, &theirs.staves)
-            || merge_meta(&base.staves, &theirs.staves)
-        {
-            mine_meta
-        } else if merge_meta(&base.staves, &mine.staves) {
-            theirs_meta
+        let chosen = if let Some(choice) = resolver.auto(&base_meta, &mine_meta, &theirs_meta) {
+            match choice {
+                Choice::Mine => mine_meta,
+                Choice::Theirs => theirs_meta,
+            }
         } else {
             let choice = resolver.decide(ConflictInfo {
                 kind: ConflictKind::TrackField,

@@ -58,13 +58,12 @@ pub(crate) enum Event {
     /// `None` if cancelled.
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))] // desktop only (file paths)
     PickedCompareFile(Option<Picked>),
-    /// The Merge into dialog closed: the song to merge a diff's changes into (`None` if
-    /// cancelled), with the diff's old song (the base) and new song (theirs).
+    /// The picker for a merge's original version closed (`None` if cancelled), with the
+    /// two songs to merge.
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))] // desktop only (file paths)
-    PickedMergeFile {
+    PickedMergeOriginal {
         picked: Option<Picked>,
-        base: Box<Song>,
-        theirs: Box<Song>,
+        sides: Box<MergeSides>,
     },
     /// A recording was decoded, or why it could not be.
     DecodedRecording {
@@ -173,7 +172,7 @@ impl Event {
             self,
             Event::Picked { .. }
                 | Event::PickedCompareFile(_)
-                | Event::PickedMergeFile { .. }
+                | Event::PickedMergeOriginal { .. }
                 | Event::PickedSoundFont(_)
                 | Event::PickedSave(_)
                 | Event::PickedImpulse { .. }
@@ -281,16 +280,47 @@ pub(crate) struct MergedLoad {
     /// Where each merged bar and track came from on base, mine and theirs.
     pub(crate) bar_origins: Vec<gscore_model::BarOrigin>,
     pub(crate) track_origins: Vec<gscore_model::TrackOrigin>,
-    /// The path the merged file is written to.
+    /// The path the merged file is written to, or (not `output_chosen`) the one Save as
+    /// suggests.
     pub(crate) output_path: PathBuf,
+    /// Whether Save writes `output_path` without asking (a merge started by svn or the
+    /// command line names its output; one started from a diff asks at the first save).
+    pub(crate) output_chosen: bool,
     /// Name shown in messages ("song.gp").
     pub(crate) name: String,
+    /// Mine's and theirs' names (file names or tab titles).
+    pub(crate) labels: (String, String),
+    /// Merged without the original version: every difference is a conflict.
+    pub(crate) two_way: bool,
 }
 
-/// Merges `mine` and `theirs` against `base` into what a merge tab shows.
+/// The two songs of a merge started from a diff: mine (the diff's new side) and theirs
+/// (its old side), where Save as suggests saving and their names.
+#[derive(Debug)]
+pub(crate) struct MergeSides {
+    pub(crate) mine: Song,
+    pub(crate) theirs: Song,
+    pub(crate) output: PathBuf,
+    pub(crate) labels: (String, String),
+}
+
+/// Merges `mine` and `theirs` against `base` (without one, every difference is a
+/// conflict) into what a merge tab shows.
 #[cfg(not(target_arch = "wasm32"))]
-fn merged_load(base: Song, mine: Song, theirs: Song, output: PathBuf) -> Box<MergedLoad> {
-    let (model, sound, song) = gscore_sound_state::merge_all(&base, &mine, &theirs, &[], &[]);
+fn merged_load(
+    base: Option<Song>,
+    mine: Song,
+    theirs: Song,
+    (output, output_chosen): (PathBuf, bool),
+    labels: (String, String),
+) -> Box<MergedLoad> {
+    let two_way = base.is_none();
+    let (model, sound, song) = match &base {
+        Some(base) => gscore_sound_state::merge_all(base, &mine, &theirs, &[], &[]),
+        None => gscore_sound_state::merge_all_two(&mine, &theirs, &[], &[]),
+    };
+    // Without an original, mine stands in for it (as the two-way merge does).
+    let base = base.unwrap_or_else(|| mine.clone());
     let name = output.file_name().map_or_else(
         || output.display().to_string(),
         |name| name.to_string_lossy().into_owned(),
@@ -305,7 +335,10 @@ fn merged_load(base: Song, mine: Song, theirs: Song, output: PathBuf) -> Box<Mer
         bar_origins: model.bar_origins,
         track_origins: model.track_origins,
         output_path: output,
+        output_chosen,
         name,
+        labels,
+        two_way,
     })
 }
 
@@ -745,7 +778,14 @@ impl Tasks {
                 let theirs_song = gscore_session::open(&theirs)
                     .map_err(|error| format!("cannot read {}: {error}", theirs.display()))?
                     .song;
-                Ok(merged_load(base_song, mine_song, theirs_song, output))
+                let labels = (file_label(&mine), file_label(&theirs));
+                Ok(merged_load(
+                    Some(base_song),
+                    mine_song,
+                    theirs_song,
+                    (output, true),
+                    labels,
+                ))
             }))
             .unwrap_or_else(|_| {
                 Err("the merge failed unexpectedly; a crash report was written".to_owned())
@@ -754,44 +794,33 @@ impl Tasks {
         })
     }
 
-    /// Reads `mine` and merges the diff's change (`base` to `theirs`) into it in the
-    /// background; the result is saved back to `mine`. Reports with [`Event::Merged`].
+    /// Merges a diff's two songs in the background: against the original version read
+    /// from `original`, or, without one, every difference a choice. Reports back with
+    /// [`Event::Merged`].
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn merge_into_file(
+    pub(crate) fn merge_sides(
         &mut self,
-        base: Song,
-        theirs: Song,
-        mine: PathBuf,
+        original: Option<PathBuf>,
+        sides: MergeSides,
         ctx: &egui::Context,
     ) -> Result<(), String> {
         self.spawn("merge", ctx, move || {
             let result = catch_unwind(AssertUnwindSafe(|| -> Result<Box<MergedLoad>, String> {
-                let mine_song = gscore_session::open(&mine)
-                    .map_err(|error| format!("cannot read {}: {error}", mine.display()))?
-                    .song;
-                Ok(merged_load(base, mine_song, theirs, mine))
-            }))
-            .unwrap_or_else(|_| {
-                Err("the merge failed unexpectedly; a crash report was written".to_owned())
-            });
-            Event::Merged { result }
-        })
-    }
-
-    /// Merges three songs already in memory in the background (a diff tab's old and new
-    /// song into a song open in another tab) and reports back with [`Event::Merged`].
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn merge_songs(
-        &mut self,
-        base: Song,
-        mine: Song,
-        theirs: Song,
-        output: PathBuf,
-        ctx: &egui::Context,
-    ) -> Result<(), String> {
-        self.spawn("merge", ctx, move || {
-            let result = catch_unwind(AssertUnwindSafe(|| {
-                Ok(merged_load(base, mine, theirs, output))
+                let base = match original {
+                    Some(path) => Some(
+                        gscore_session::open(&path)
+                            .map_err(|error| format!("cannot read {}: {error}", path.display()))?
+                            .song,
+                    ),
+                    None => None,
+                };
+                let MergeSides {
+                    mine,
+                    theirs,
+                    output,
+                    labels,
+                } = sides;
+                Ok(merged_load(base, mine, theirs, (output, false), labels))
             }))
             .unwrap_or_else(|_| {
                 Err("the merge failed unexpectedly; a crash report was written".to_owned())
@@ -1086,21 +1115,19 @@ impl Tasks {
         })
     }
 
-    /// Shows the Merge into dialog's picker: the song a diff's changes go into.
+    /// Asks for the original version of a merge's two songs (the one both started from).
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn pick_merge_file(
+    pub(crate) fn pick_merge_original(
         &mut self,
-        base: Song,
-        theirs: Song,
+        sides: MergeSides,
         ctx: &egui::Context,
     ) -> Result<(), String> {
         let dialog = craft_dialogs::FileDialog::open()
-            .title("Choose the song to merge the changes into")
+            .title("Choose the original version both songs started from")
             .filter("Guitar Pro", SCORE_EXTENSIONS);
-        self.ask(ctx, dialog, move |paths| Event::PickedMergeFile {
+        self.ask(ctx, dialog, move |paths| Event::PickedMergeOriginal {
             picked: paths.into_iter().next().map(Picked::from_path),
-            base: Box::new(base),
-            theirs: Box::new(theirs),
+            sides: Box::new(sides),
         })
     }
 

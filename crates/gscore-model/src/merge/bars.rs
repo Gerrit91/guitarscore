@@ -155,6 +155,22 @@ pub(super) fn plan_bars(
             });
         }
         for &theirs_bar in t_ins.iter().skip(common) {
+            // Two songs alone: a bar only theirs has is a question.
+            if resolver.two_way {
+                let bar = out.len();
+                let choice = resolver.decide(ConflictInfo {
+                    kind: ConflictKind::BarStructure,
+                    location: format!("bar {}: only in theirs", bar.saturating_add(1)),
+                    detail: "theirs has this bar; mine does not".to_owned(),
+                    bar: Some(bar),
+                    track: None,
+                    voice: None,
+                    beat: None,
+                });
+                if choice == super::Choice::Mine {
+                    continue;
+                }
+            }
             out.push(BarItem::TheirsOnly {
                 base: None,
                 theirs: theirs_bar,
@@ -193,6 +209,24 @@ pub(super) fn plan_bars(
                             theirs: t,
                         });
                     }
+                }
+            }
+            (Some(m), None) if resolver.two_way => {
+                let bar = out.len();
+                let choice = resolver.decide(ConflictInfo {
+                    kind: ConflictKind::BarStructure,
+                    location: format!("bar {}: only in mine", bar.saturating_add(1)),
+                    detail: "mine has this bar; theirs does not".to_owned(),
+                    bar: Some(bar),
+                    track: None,
+                    voice: None,
+                    beat: None,
+                });
+                if choice == super::Choice::Mine {
+                    out.push(BarItem::MineOnly {
+                        base: Some(base_bar),
+                        mine: m,
+                    });
                 }
             }
             (Some(m), None) => {
@@ -469,11 +503,10 @@ fn merge_measure(
     let base_body = measure_body(base.clone());
     let mine_body = measure_body(mine.clone());
     let theirs_body = measure_body(theirs.clone());
-    if mine_body == theirs_body || theirs_body == base_body {
-        return mine.clone();
-    }
-    if mine_body == base_body {
-        return theirs.clone();
+    match resolver.auto(&base_body, &mine_body, &theirs_body) {
+        Some(super::Choice::Mine) => return mine.clone(),
+        Some(super::Choice::Theirs) => return theirs.clone(),
+        None => {}
     }
     // Both sides changed this bar.
     let can_merge_beats = !mine_rhythm_changed
@@ -592,10 +625,11 @@ fn merge_measure(
             bnorm.start = None;
             mnorm.start = None;
             tnorm.start = None;
-            let beat = if mnorm == bnorm || mnorm == tnorm {
-                mine_b.clone()
-            } else if tnorm == bnorm {
-                theirs_b.clone()
+            let beat = if let Some(choice) = resolver.auto(&bnorm, &mnorm, &tnorm) {
+                match choice {
+                    super::Choice::Mine => mine_b.clone(),
+                    super::Choice::Theirs => theirs_b.clone(),
+                }
             } else {
                 let choice = resolver.decide(ConflictInfo {
                     kind: ConflictKind::Beat,

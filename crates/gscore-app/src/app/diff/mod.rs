@@ -599,28 +599,7 @@ impl GuitarScoreApp {
             .show(ui, |ui| self.diff_status_bar(ui));
         let preview_zoom = self.view.zoom();
         let fonts = self.fonts.as_ref().ok();
-        // The songs this diff can be merged into: songs open in other tabs, saved as files.
-        let merge_targets: Vec<(super::tab::TabId, String)> = self
-            .tabs
-            .iter()
-            .filter(|tab| {
-                !tab.is_diff()
-                    && !tab.is_merge()
-                    && tab.document.saves_in_place()
-                    && tab.document.reopen_path().is_some()
-            })
-            .map(|tab| {
-                // The title and the file: two copies of one song differ only in the file.
-                let file = tab
-                    .document
-                    .path()
-                    .file_name()
-                    .map(|name| name.to_string_lossy().into_owned())
-                    .unwrap_or_default();
-                (tab.id, format!("{} ({file})", tab.display_title()))
-            })
-            .collect();
-        let mut merge_into = None;
+        let mut ask_merge = false;
         let mut bar_play = None;
         let mut swap = false;
         // A side's bars that finished (or were stopped elsewhere) no longer play; the
@@ -678,7 +657,13 @@ impl GuitarScoreApp {
                         // This row runs right to left: the counts' last part first.
                         count::total(diff).show_right_to_left(ui, true);
                         ui.add_space(10.0);
-                        merge_menu(ui, &merge_targets, &mut merge_into);
+                        if ui
+                            .button("Merge\u{2026}")
+                            .on_hover_text("Merge these two songs into one")
+                            .clicked()
+                        {
+                            ask_merge = true;
+                        }
                     });
                 });
                 ui.label(diff.summary());
@@ -721,10 +706,8 @@ impl GuitarScoreApp {
                 }
                 entry => detail::show(ui, diff, new_song, entry),
             });
-        match merge_into {
-            Some(MergeTarget::Tab(target)) => self.merge_diff_into(target, ctx),
-            Some(MergeTarget::File) => self.merge_diff_into_file(ctx),
-            None => {}
+        if ask_merge && self.dialog.is_none() {
+            self.dialog = Some(super::files::Dialog::MergeHow);
         }
         if let Some(play) = bar_play {
             self.play_diff_bars(play);
@@ -866,126 +849,108 @@ impl GuitarScoreApp {
         });
     }
 
-    /// Merges the active diff into the song of tab `target`: the diff's old song is the
-    /// common base, its new song "theirs", the open song "mine" (as it would be saved,
-    /// unsaved edits included), and the merge writes to that song's file.
+    /// The active diff's two songs as a merge's sides: mine is the new side (the open
+    /// tab's song, for a diff from Compare with), theirs the old one. Save as suggests the
+    /// new side's file.
+    fn diff_merge_sides(&self) -> Option<crate::tasks::MergeSides> {
+        let tab = self.tabs.get(self.active)?;
+        let diff = tab.diff.as_deref()?;
+        Some(crate::tasks::MergeSides {
+            mine: tab.document.song().clone(),
+            theirs: diff.old_song.clone(),
+            output: tab.document.path().to_path_buf(),
+            labels: (diff.labels.1.clone(), diff.labels.0.clone()),
+        })
+    }
+
+    /// Merges the active diff's two songs: against the original version in the file
+    /// `original`, or, without one, with every difference a choice. The merge view opens;
+    /// where it is saved is chosen at the first save.
     #[cfg(not(target_arch = "wasm32"))]
-    fn merge_diff_into(&mut self, target: super::tab::TabId, ctx: &egui::Context) {
-        let Some(diff_tab) = self.tabs.get(self.active) else {
+    pub fn merge_diff(&mut self, original: Option<std::path::PathBuf>, ctx: &egui::Context) {
+        let Some(sides) = self.diff_merge_sides() else {
             return;
         };
-        let Some(diff) = diff_tab.diff.as_deref() else {
-            return;
-        };
-        let base = diff.old_song.clone();
-        let theirs = diff_tab.document.song().clone();
-        let Some(index) = self.tab_index(target) else {
-            self.notice = Some("The song to merge into was closed".to_owned());
-            return;
-        };
-        let Some(mine_tab) = self.tabs.get(index) else {
-            return;
-        };
-        let Some(output) = mine_tab
-            .document
-            .reopen_path()
-            .map(std::path::Path::to_path_buf)
-        else {
-            return;
-        };
-        let (mine, _) = self.song_with_state_checked(mine_tab);
-        if let Err(error) = self.tasks.merge_songs(base, mine, theirs, output, ctx) {
+        if let Err(error) = self.tasks.merge_sides(original, sides, ctx) {
             self.notice = Some(error);
         }
     }
 
-    #[cfg(target_arch = "wasm32")]
-    fn merge_diff_into(&mut self, _target: super::tab::TabId, _ctx: &egui::Context) {
-        self.notice = Some("Merging is not available in the browser".to_owned());
-    }
-
-    /// Asks for a song file and merges the active diff's changes into it.
-    #[cfg(not(target_arch = "wasm32"))]
-    fn merge_diff_into_file(&mut self, ctx: &egui::Context) {
-        let Some(diff_tab) = self.tabs.get(self.active) else {
-            return;
-        };
-        let Some(diff) = diff_tab.diff.as_deref() else {
-            return;
-        };
-        let base = diff.old_song.clone();
-        let theirs = diff_tab.document.song().clone();
-        if let Err(error) = self.tasks.pick_merge_file(base, theirs, ctx) {
-            self.notice = Some(error);
-        }
-    }
-
-    /// Merges the active diff's changes into the song file `mine` (what choosing it in
-    /// Merge into › Choose a file does); the merge view saves into that file.
-    #[cfg(not(target_arch = "wasm32"))]
-    pub fn merge_diff_into_path(&mut self, mine: std::path::PathBuf, ctx: &egui::Context) {
-        let Some(diff_tab) = self.tabs.get(self.active) else {
-            return;
-        };
-        let Some(diff) = diff_tab.diff.as_deref() else {
-            return;
-        };
-        let base = diff.old_song.clone();
-        let theirs = diff_tab.document.song().clone();
-        if let Err(error) = self.tasks.merge_into_file(base, theirs, mine, ctx) {
-            self.notice = Some(error);
-        }
-    }
-
-    #[cfg(target_arch = "wasm32")]
-    fn merge_diff_into_file(&mut self, _ctx: &egui::Context) {
-        self.notice = Some("Merging is not available in the browser".to_owned());
-    }
-}
-
-/// What the Merge into menu chose: a song open in another tab, or a file to pick.
-#[derive(Debug, Clone, Copy)]
-enum MergeTarget {
-    Tab(super::tab::TabId),
-    File,
-}
-
-/// The "Merge into" menu: the diff's changes (old to new) merged into a song open in
-/// another tab or a song file chosen in a file dialog, in a merge view.
-fn merge_menu(
-    ui: &mut egui::Ui,
-    targets: &[(super::tab::TabId, String)],
-    chosen: &mut Option<MergeTarget>,
-) {
-    ui.menu_button("Merge into\u{2026}", |ui| {
-        ui.label(
-            RichText::new("Merge the changes from old to new into:")
-                .weak()
-                .size(11.0),
+    /// The question after Merge…: two versions only, or with the original version.
+    pub(in crate::app) fn merge_how_dialog(&mut self, ctx: &egui::Context) {
+        let (mine, theirs) = self
+            .tabs
+            .get(self.active)
+            .and_then(|tab| tab.diff.as_deref())
+            .map(|diff| (diff.labels.1.clone(), diff.labels.0.clone()))
+            .unwrap_or_default();
+        let reply = super::alert::alert(
+            ctx,
+            "Merge",
+            super::alert::AlertIcon::Merge,
+            &format!("Merge \u{201c}{mine}\u{201d} and \u{201c}{theirs}\u{201d}"),
+            |ui| {
+                ui.label("Two versions only: every difference between them is a choice for you.");
+                ui.add_space(4.0);
+                ui.label(
+                    "With the original version: choose the file both started from. Changes \
+                     only one side made are taken by themselves; only places both changed \
+                     are choices.",
+                );
+            },
+            &[
+                super::alert::Answer {
+                    text: "Cancel",
+                    main: false,
+                },
+                super::alert::Answer {
+                    text: "With the original version\u{2026}",
+                    main: false,
+                },
+                super::alert::Answer {
+                    text: "Two versions only",
+                    main: true,
+                },
+            ],
         );
-        for (id, title) in targets {
-            if ui.button(title).clicked() {
-                *chosen = Some(MergeTarget::Tab(*id));
-                ui.close();
+        match reply {
+            super::alert::Reply::Answer(1) => {
+                self.dialog = None;
+                self.pick_merge_original(ctx);
             }
+            super::alert::Reply::Answer(2) => {
+                self.dialog = None;
+                self.merge_two_versions(ctx);
+            }
+            super::alert::Reply::Answer(_) | super::alert::Reply::Closed => self.dialog = None,
+            super::alert::Reply::Open => {}
         }
-        if !targets.is_empty() {
-            ui.separator();
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn merge_two_versions(&mut self, ctx: &egui::Context) {
+        self.merge_diff(None, ctx);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn pick_merge_original(&mut self, ctx: &egui::Context) {
+        let Some(sides) = self.diff_merge_sides() else {
+            return;
+        };
+        if let Err(error) = self.tasks.pick_merge_original(sides, ctx) {
+            self.notice = Some(error);
         }
-        if ui
-            .button("Choose a file\u{2026}")
-            .on_hover_text("A song file that is not open: the merged result is saved into it")
-            .clicked()
-        {
-            *chosen = Some(MergeTarget::File);
-            ui.close();
-        }
-    })
-    .response
-    .on_hover_text(
-        "Merge these changes into another song: the old version is the common base, the new \
-         one the other side",
-    );
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn merge_two_versions(&mut self, _ctx: &egui::Context) {
+        self.notice = Some("Merging is not available in the browser".to_owned());
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn pick_merge_original(&mut self, _ctx: &egui::Context) {
+        self.notice = Some("Merging is not available in the browser".to_owned());
+    }
 }
 
 /// A header button with an icon before its text and the keymap's shortcut after it; true

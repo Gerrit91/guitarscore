@@ -427,14 +427,21 @@ fn bar_section(
         }
     }
     ui.add_space(8.0);
-    // What each side changed in the bar, from the common version.
+    // What each side changed in the bar, from the common version; without one, how
+    // theirs differs from mine (mine stands in for the original).
     let (mine_diff, theirs_diff) = merge.side_diffs();
+    let two_way = merge.two_way;
     ui.columns(2, |columns| {
         for (column, (name, shown, diff)) in columns.iter_mut().zip([
             ("Mine", &preview.mine, mine_diff),
             ("Theirs", &preview.theirs, theirs_diff),
         ]) {
-            column.label(RichText::new(format!("What {} changed", name.to_lowercase())).strong());
+            let heading = match (two_way, name) {
+                (true, "Mine") => continue,
+                (true, _) => "How theirs differs from mine".to_owned(),
+                (false, _) => format!("What {} changed", name.to_lowercase()),
+            };
+            column.label(RichText::new(heading).strong());
             let Side::Shown { bar, track, .. } = shown else {
                 continue;
             };

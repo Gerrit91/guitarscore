@@ -23,6 +23,8 @@ struct Resolver<'a> {
     choices: &'a [Choice],
     conflicts: Vec<MergeConflict>,
     next: usize,
+    /// Two songs without their original (base is mine): every difference is a conflict.
+    two_way: bool,
 }
 
 impl Resolver<'_> {
@@ -48,10 +50,10 @@ impl Resolver<'_> {
         theirs: &T,
         info: impl FnOnce() -> ConflictInfo,
     ) -> T {
-        if mine == base {
-            theirs.clone()
-        } else if theirs == base || mine == theirs {
+        if mine == theirs || (!self.two_way && theirs == base) {
             mine.clone()
+        } else if !self.two_way && mine == base {
+            theirs.clone()
         } else {
             match self.decide(info()) {
                 Choice::Mine => mine.clone(),
@@ -95,6 +97,18 @@ pub fn sound_merge(
     origins: &[TrackOrigin],
     choices: &[Choice],
 ) -> SoundMerge {
+    sound_merge_with(false, merged_song, base, mine, theirs, origins, choices)
+}
+
+fn sound_merge_with(
+    two_way: bool,
+    merged_song: &Song,
+    base: &Song,
+    mine: &Song,
+    theirs: &Song,
+    origins: &[TrackOrigin],
+    choices: &[Choice],
+) -> SoundMerge {
     let (Ok(base_state), Ok(mine_state), Ok(theirs_state)) =
         (decode(base), decode(mine), decode(theirs))
     else {
@@ -102,6 +116,7 @@ pub fn sound_merge(
             choices,
             conflicts: Vec::new(),
             next: 0,
+            two_way,
         };
         resolver.decide(ConflictInfo {
             kind: ConflictKind::SoundBlock,
@@ -119,6 +134,7 @@ pub fn sound_merge(
         choices,
         conflicts: Vec::new(),
         next: 0,
+        two_way,
     };
     let mut tracks = Vec::new();
     for (index, origin) in origins.iter().enumerate() {
@@ -218,6 +234,28 @@ pub fn merge_all(
     let sound = sound_merge(
         &model.song,
         base,
+        mine,
+        theirs,
+        &model.track_origins,
+        sound_choices,
+    );
+    let song = finish_song(&model.song, mine, &sound);
+    (model, sound, song)
+}
+
+/// Merges the music and sound of two songs without their original version: every
+/// difference is a conflict (see [`gscore_model::merge_two`]).
+pub fn merge_all_two(
+    mine: &Song,
+    theirs: &Song,
+    model_choices: &[Choice],
+    sound_choices: &[Choice],
+) -> (gscore_model::Merge, SoundMerge, Song) {
+    let model = gscore_model::merge_two(mine, theirs, model_choices);
+    let sound = sound_merge_with(
+        true,
+        &model.song,
+        mine,
         mine,
         theirs,
         &model.track_origins,

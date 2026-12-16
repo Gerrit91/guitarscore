@@ -82,6 +82,7 @@ pub use marks::{Direction, Feel, Fermata};
 pub use media::{EmbeddedAudio, EmbeddedSyncPoint};
 pub use merge::{
     BarOrigin, Choice, ConflictKind, Merge, MergeConflict, TrackOrigin, merge as merge_songs,
+    merge_two,
 };
 pub use metadata::{
     MAX_SONG_NOTES_CHARS, MAX_SONG_TEXT_CHARS, MAX_TEMPO, SONG_TEXT_FIELDS, SongInfo, SongTextField,
