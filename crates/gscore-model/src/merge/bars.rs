@@ -1,0 +1,679 @@
+//! Bar sequence planning, header merging and beat-by-beat measure merging for the
+//! three-way merge.
+
+use gscore_gp as gp;
+
+use super::{ConflictInfo, ConflictKind, Resolver, detail_pair};
+use crate::Song;
+use crate::diff::{BarPair, SongDiff};
+
+/// One bar of the merged song and the base/mine/theirs bars it comes from.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum BarItem {
+    ThreeWay {
+        base: usize,
+        mine: usize,
+        theirs: usize,
+    },
+    MineOnly {
+        base: Option<usize>,
+        mine: usize,
+    },
+    TheirsOnly {
+        base: Option<usize>,
+        theirs: usize,
+    },
+}
+
+impl BarItem {
+    pub(super) fn base(self) -> Option<usize> {
+        match self {
+            BarItem::ThreeWay { base, .. } => Some(base),
+            BarItem::MineOnly { base, .. } | BarItem::TheirsOnly { base, .. } => base,
+        }
+    }
+    pub(super) fn mine(self) -> Option<usize> {
+        match self {
+            BarItem::ThreeWay { mine, .. } | BarItem::MineOnly { mine, .. } => Some(mine),
+            BarItem::TheirsOnly { .. } => None,
+        }
+    }
+    pub(super) fn theirs(self) -> Option<usize> {
+        match self {
+            BarItem::ThreeWay { theirs, .. } | BarItem::TheirsOnly { theirs, .. } => Some(theirs),
+            BarItem::MineOnly { .. } => None,
+        }
+    }
+}
+
+/// How a side's bars align to base bars: matched base bars map to side bars, and inserted
+/// bars sit in the gaps between base bars.
+pub(super) struct SideBars {
+    map: Vec<Option<usize>>,
+    inserted: Vec<Vec<usize>>,
+}
+
+fn side_bars(diff: &SongDiff, base_count: usize) -> SideBars {
+    let mut map = vec![None; base_count];
+    let mut inserted = vec![Vec::new(); base_count.saturating_add(1)];
+    let mut next = 0_usize;
+    for pair in diff.bars.iter() {
+        match *pair {
+            BarPair::Same { old, new } | BarPair::Changed { old, new } => {
+                if let Some(slot) = map.get_mut(old) {
+                    *slot = Some(new);
+                }
+                next = next.max(old.saturating_add(1));
+            }
+            BarPair::Removed { old } => {
+                next = next.max(old.saturating_add(1));
+            }
+            BarPair::Inserted { new } => {
+                if let Some(slot) = inserted.get_mut(next.min(base_count)) {
+                    slot.push(new);
+                }
+            }
+        }
+    }
+    SideBars { map, inserted }
+}
+
+/// Whether a side changed the base bar's header or any matched track's content.
+fn base_bar_changed(diff: &SongDiff, base_bar: usize) -> bool {
+    let paired_changed = diff
+        .bars
+        .iter()
+        .any(|pair| matches!(pair, BarPair::Changed { old, .. } if *old == base_bar));
+    if paired_changed {
+        return true;
+    }
+    diff.headers
+        .iter()
+        .any(|header| header.old == Some(base_bar) && !header.fields.is_empty())
+}
+
+/// Plans the merged bar sequence, recording conflicts for bars deleted/changed on both
+/// sides and for different bars inserted at the same place.
+pub(super) fn plan_bars(
+    resolver: &mut Resolver<'_>,
+    base: &Song,
+    mine: &Song,
+    theirs: &Song,
+    mine_diff: &SongDiff,
+    theirs_diff: &SongDiff,
+) -> Vec<BarItem> {
+    let base_count = base.measure_count();
+    let mine_bars = side_bars(mine_diff, base_count);
+    let theirs_bars = side_bars(theirs_diff, base_count);
+    let mut out = Vec::new();
+    for gap in 0..=base_count {
+        let m_ins = mine_bars.inserted.get(gap).cloned().unwrap_or_default();
+        let t_ins = theirs_bars.inserted.get(gap).cloned().unwrap_or_default();
+        let common = m_ins.len().min(t_ins.len());
+        for offset in 0..common {
+            let (Some(&mine_bar), Some(&theirs_bar)) = (m_ins.get(offset), t_ins.get(offset))
+            else {
+                continue;
+            };
+            let mine_gp = mine.inner();
+            let theirs_gp = theirs.inner();
+            if bars_equal(mine_gp, mine_bar, theirs_gp, theirs_bar) {
+                out.push(BarItem::MineOnly {
+                    base: None,
+                    mine: mine_bar,
+                });
+            } else {
+                let bar = out.len();
+                let choice = resolver.decide(ConflictInfo {
+                    kind: ConflictKind::BarStructure,
+                    location: format!(
+                        "bar {}: both sides inserted different bars",
+                        bar.saturating_add(1)
+                    ),
+                    detail: "mine and theirs inserted bars at the same place".to_owned(),
+                    bar: Some(bar),
+                    track: None,
+                    voice: None,
+                    beat: None,
+                });
+                match choice {
+                    super::Choice::Mine => out.push(BarItem::MineOnly {
+                        base: None,
+                        mine: mine_bar,
+                    }),
+                    super::Choice::Theirs => out.push(BarItem::TheirsOnly {
+                        base: None,
+                        theirs: theirs_bar,
+                    }),
+                }
+            }
+        }
+        for &mine_bar in m_ins.iter().skip(common) {
+            out.push(BarItem::MineOnly {
+                base: None,
+                mine: mine_bar,
+            });
+        }
+        for &theirs_bar in t_ins.iter().skip(common) {
+            out.push(BarItem::TheirsOnly {
+                base: None,
+                theirs: theirs_bar,
+            });
+        }
+        if gap == base_count {
+            break;
+        }
+        let base_bar = gap;
+        let mine_bar = mine_bars.map.get(base_bar).copied().flatten();
+        let theirs_bar = theirs_bars.map.get(base_bar).copied().flatten();
+        match (mine_bar, theirs_bar) {
+            (Some(m), Some(t)) => out.push(BarItem::ThreeWay {
+                base: base_bar,
+                mine: m,
+                theirs: t,
+            }),
+            (None, Some(t)) => {
+                if base_bar_changed(theirs_diff, base_bar) {
+                    let bar = out.len();
+                    let choice = resolver.decide(ConflictInfo {
+                        kind: ConflictKind::BarStructure,
+                        location: format!(
+                            "bar {}: removed on mine, changed on theirs",
+                            bar.saturating_add(1)
+                        ),
+                        detail: "mine deleted this bar; theirs changed it".to_owned(),
+                        bar: Some(bar),
+                        track: None,
+                        voice: None,
+                        beat: None,
+                    });
+                    if choice == super::Choice::Theirs {
+                        out.push(BarItem::TheirsOnly {
+                            base: Some(base_bar),
+                            theirs: t,
+                        });
+                    }
+                }
+            }
+            (Some(m), None) => {
+                if base_bar_changed(mine_diff, base_bar) {
+                    let bar = out.len();
+                    let choice = resolver.decide(ConflictInfo {
+                        kind: ConflictKind::BarStructure,
+                        location: format!(
+                            "bar {}: changed on mine, removed on theirs",
+                            bar.saturating_add(1)
+                        ),
+                        detail: "theirs deleted this bar; mine changed it".to_owned(),
+                        bar: Some(bar),
+                        track: None,
+                        voice: None,
+                        beat: None,
+                    });
+                    if choice == super::Choice::Mine {
+                        out.push(BarItem::MineOnly {
+                            base: Some(base_bar),
+                            mine: m,
+                        });
+                    }
+                }
+            }
+            (None, None) => {}
+        }
+    }
+    out
+}
+
+/// A header without its positional number/start, for comparing bar content.
+fn header_content(mut header: gp::MeasureHeader) -> gp::MeasureHeader {
+    header.number = 0;
+    header.start = 0;
+    header
+}
+
+/// A measure without positional fields and without the header's copies of signatures, for
+/// comparing two bars' musical content.
+fn measure_body(mut measure: gp::Measure) -> gp::Measure {
+    measure.number = 0;
+    measure.start = 0;
+    measure.track_index = 0;
+    measure.header_index = 0;
+    measure.has_double_bar = false;
+    measure.key_signature = gp::KeySignature::default();
+    measure.time_signature = gp::TimeSignature::default();
+    for voice in &mut measure.voices {
+        voice.measure_index = 0;
+        for beat in &mut voice.beats {
+            beat.start = None;
+        }
+    }
+    measure
+}
+
+fn bars_equal(mine: &gp::Song, mine_bar: usize, theirs: &gp::Song, theirs_bar: usize) -> bool {
+    let (Some(mine_header), Some(theirs_header)) = (
+        mine.measure_headers.get(mine_bar),
+        theirs.measure_headers.get(theirs_bar),
+    ) else {
+        return false;
+    };
+    if header_content(mine_header.clone()) != header_content(theirs_header.clone()) {
+        return false;
+    }
+    if mine.tracks.len() != theirs.tracks.len() {
+        return false;
+    }
+    mine.tracks.iter().zip(&theirs.tracks).all(|(a, b)| {
+        let a_m = a.measures.get(mine_bar);
+        let b_m = b.measures.get(theirs_bar);
+        match (a_m, b_m) {
+            (Some(a), Some(b)) => measure_body(a.clone()) == measure_body(b.clone()),
+            (None, None) => true,
+            _ => false,
+        }
+    })
+}
+
+macro_rules! merge_header_field {
+    ($resolver:ident, $base:expr, $mine:expr, $theirs:expr, $out:expr, $field:ident, $bar:expr) => {{
+        let value = $resolver.pick_described(
+            &$base.$field,
+            &$mine.$field,
+            &$theirs.$field,
+            || ConflictInfo {
+                kind: ConflictKind::BarHeader,
+                location: format!(
+                    "bar {}: {}",
+                    $bar.saturating_add(1),
+                    stringify!($field).replace('_', " ")
+                ),
+                detail: String::new(),
+                bar: Some($bar),
+                track: None,
+                voice: None,
+                beat: None,
+            },
+            detail_pair,
+        );
+        $out.$field = value;
+    }};
+}
+
+/// Builds the merged measure headers (numbered in merged order).
+pub(super) fn merge_headers(
+    resolver: &mut Resolver<'_>,
+    base: &Song,
+    mine: &Song,
+    theirs: &Song,
+    bars: &[BarItem],
+    out: &mut gp::Song,
+) -> Vec<gp::MeasureHeader> {
+    let base_gp = base.inner();
+    let mine_gp = mine.inner();
+    let theirs_gp = theirs.inner();
+    let mut headers = Vec::with_capacity(bars.len());
+    for (bar, item) in bars.iter().enumerate() {
+        let number = u16::try_from(bar.saturating_add(1)).unwrap_or(u16::MAX);
+        let header = match *item {
+            BarItem::ThreeWay {
+                base: b,
+                mine: m,
+                theirs: t,
+            } => {
+                let base_h = base_gp.measure_headers.get(b).cloned().unwrap_or_default();
+                let mine_h = mine_gp.measure_headers.get(m).cloned().unwrap_or_default();
+                let theirs_h = theirs_gp
+                    .measure_headers
+                    .get(t)
+                    .cloned()
+                    .unwrap_or_default();
+                let mut merged = mine_h.clone();
+                merge_header_field!(
+                    resolver,
+                    base_h,
+                    mine_h,
+                    theirs_h,
+                    merged,
+                    time_signature,
+                    bar
+                );
+                merge_header_field!(resolver, base_h, mine_h, theirs_h, merged, tempo, bar);
+                merge_header_field!(resolver, base_h, mine_h, theirs_h, merged, marker, bar);
+                merge_header_field!(resolver, base_h, mine_h, theirs_h, merged, repeat_open, bar);
+                merge_header_field!(
+                    resolver,
+                    base_h,
+                    mine_h,
+                    theirs_h,
+                    merged,
+                    repeat_alternative,
+                    bar
+                );
+                merge_header_field!(
+                    resolver,
+                    base_h,
+                    mine_h,
+                    theirs_h,
+                    merged,
+                    repeat_close,
+                    bar
+                );
+                merge_header_field!(
+                    resolver,
+                    base_h,
+                    mine_h,
+                    theirs_h,
+                    merged,
+                    triplet_feel,
+                    bar
+                );
+                merge_header_field!(resolver, base_h, mine_h, theirs_h, merged, directions, bar);
+                merge_header_field!(
+                    resolver,
+                    base_h,
+                    mine_h,
+                    theirs_h,
+                    merged,
+                    key_signature,
+                    bar
+                );
+                merge_header_field!(resolver, base_h, mine_h, theirs_h, merged, double_bar, bar);
+                merge_header_field!(resolver, base_h, mine_h, theirs_h, merged, fermatas, bar);
+                merge_header_field!(resolver, base_h, mine_h, theirs_h, merged, end_tempos, bar);
+                merge_header_field!(resolver, base_h, mine_h, theirs_h, merged, mid_tempos, bar);
+                merge_header_field!(resolver, base_h, mine_h, theirs_h, merged, free_time, bar);
+                merge_header_field!(
+                    resolver,
+                    base_h,
+                    mine_h,
+                    theirs_h,
+                    merged,
+                    x_properties,
+                    bar
+                );
+                merged.number = number;
+                merged
+            }
+            BarItem::MineOnly { mine: m, .. } => {
+                let mut h = mine_gp.measure_headers.get(m).cloned().unwrap_or_default();
+                h.number = number;
+                h
+            }
+            BarItem::TheirsOnly { theirs: t, .. } => {
+                let mut h = theirs_gp
+                    .measure_headers
+                    .get(t)
+                    .cloned()
+                    .unwrap_or_default();
+                h.number = number;
+                h
+            }
+        };
+        headers.push(header);
+    }
+    // Keep the compile-time check that `out` is the song header list will go to.
+    let _ = out;
+    headers
+}
+
+/// Sets measure numbers and indices after assembling the merged songs.
+pub(super) fn renumber(song: &mut gp::Song) {
+    for (index, header) in song.measure_headers.iter_mut().enumerate() {
+        header.number = u16::try_from(index.saturating_add(1)).unwrap_or(u16::MAX);
+    }
+    for (track_index, track) in song.tracks.iter_mut().enumerate() {
+        for measures in track.measure_lists_mut() {
+            for (measure_index, measure) in measures.iter_mut().enumerate() {
+                measure.number = measure_index.saturating_add(1);
+                measure.header_index = measure_index;
+                measure.track_index = track_index;
+                if let Some(voice) = measure.voices.first_mut() {
+                    voice.measure_index = i16::try_from(measure_index).unwrap_or(0);
+                }
+            }
+        }
+    }
+}
+
+/// A beat's readable content for conflict details.
+fn beat_summary(beat: &gp::Beat) -> String {
+    let notes: Vec<String> = beat
+        .notes
+        .iter()
+        .map(|note| format!("string {} fret {}", note.string, note.value))
+        .collect();
+    let text = if beat.text.is_empty() {
+        String::new()
+    } else {
+        format!(" text {:?}", beat.text)
+    };
+    format!(
+        "note value {} duration, notes [{}]{}",
+        beat.duration.value,
+        notes.join(", "),
+        text
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn merge_measure(
+    resolver: &mut Resolver<'_>,
+    merged_bar: usize,
+    merged_track: usize,
+    base: &gp::Measure,
+    mine: &gp::Measure,
+    theirs: &gp::Measure,
+    mine_rhythm_changed: bool,
+    theirs_rhythm_changed: bool,
+) -> gp::Measure {
+    let base_body = measure_body(base.clone());
+    let mine_body = measure_body(mine.clone());
+    let theirs_body = measure_body(theirs.clone());
+    if mine_body == theirs_body || theirs_body == base_body {
+        return mine.clone();
+    }
+    if mine_body == base_body {
+        return theirs.clone();
+    }
+    // Both sides changed this bar.
+    let can_merge_beats = !mine_rhythm_changed
+        && !theirs_rhythm_changed
+        && base.voices.len() == mine.voices.len()
+        && base.voices.len() == theirs.voices.len()
+        && base
+            .voices
+            .iter()
+            .zip(&mine.voices)
+            .zip(&theirs.voices)
+            .all(|((base_v, mine_v), theirs_v)| {
+                base_v.beats.len() == mine_v.beats.len()
+                    && base_v.beats.len() == theirs_v.beats.len()
+            });
+    if !can_merge_beats {
+        let choice = resolver.decide(ConflictInfo {
+            kind: ConflictKind::BarRhythm,
+            location: format!(
+                "bar {}, Track {}: rhythm changed differently",
+                merged_bar.saturating_add(1),
+                merged_track.saturating_add(1)
+            ),
+            detail: format!(
+                "mine: {} beat(s); theirs: {} beat(s)",
+                mine.voices.iter().map(|v| v.beats.len()).sum::<usize>(),
+                theirs.voices.iter().map(|v| v.beats.len()).sum::<usize>()
+            ),
+            bar: Some(merged_bar),
+            track: Some(merged_track),
+            voice: None,
+            beat: None,
+        });
+        return match choice {
+            super::Choice::Mine => mine.clone(),
+            super::Choice::Theirs => theirs.clone(),
+        };
+    }
+    let mut merged = mine.clone();
+    // Measure-level fields (other than header copies and the beats).
+    macro_rules! merge_measure_field {
+        ($field:ident) => {{
+            let value = resolver.pick_described(
+                &base.$field,
+                &mine.$field,
+                &theirs.$field,
+                || ConflictInfo {
+                    kind: ConflictKind::BarHeader,
+                    location: format!(
+                        "bar {}, Track {}: {}",
+                        merged_bar.saturating_add(1),
+                        merged_track.saturating_add(1),
+                        stringify!($field).replace('_', " ")
+                    ),
+                    detail: String::new(),
+                    bar: Some(merged_bar),
+                    track: Some(merged_track),
+                    voice: None,
+                    beat: None,
+                },
+                detail_pair,
+            );
+            merged.$field = value;
+        }};
+    }
+    merge_measure_field!(line_break);
+    merge_measure_field!(simile_mark);
+    merge_measure_field!(clef);
+    merge_measure_field!(has_clef);
+    merge_measure_field!(clef_ottava);
+    merge_measure_field!(x_properties);
+    merge_measure_field!(sound_changes);
+    merge_measure_field!(sound_switches);
+
+    for (voice_index, ((base_v, mine_v), theirs_v)) in base
+        .voices
+        .iter()
+        .zip(&mine.voices)
+        .zip(&theirs.voices)
+        .enumerate()
+    {
+        let Some(out_voice) = merged.voices.get_mut(voice_index) else {
+            continue;
+        };
+        out_voice.measure_index = mine_v.measure_index;
+        out_voice.directions = resolver.pick_described(
+            &base_v.directions,
+            &mine_v.directions,
+            &theirs_v.directions,
+            || ConflictInfo {
+                kind: ConflictKind::BarHeader,
+                location: format!(
+                    "bar {}, Track {}, voice {}: directions",
+                    merged_bar.saturating_add(1),
+                    merged_track.saturating_add(1),
+                    voice_index.saturating_add(1)
+                ),
+                detail: String::new(),
+                bar: Some(merged_bar),
+                track: Some(merged_track),
+                voice: Some(voice_index),
+                beat: None,
+            },
+            detail_pair,
+        );
+        for (beat_index, ((base_b, mine_b), theirs_b)) in base_v
+            .beats
+            .iter()
+            .zip(&mine_v.beats)
+            .zip(&theirs_v.beats)
+            .enumerate()
+        {
+            let mut bnorm = base_b.clone();
+            let mut mnorm = mine_b.clone();
+            let mut tnorm = theirs_b.clone();
+            bnorm.start = None;
+            mnorm.start = None;
+            tnorm.start = None;
+            let beat = if mnorm == bnorm || mnorm == tnorm {
+                mine_b.clone()
+            } else if tnorm == bnorm {
+                theirs_b.clone()
+            } else {
+                let choice = resolver.decide(ConflictInfo {
+                    kind: ConflictKind::Beat,
+                    location: format!(
+                        "bar {}, Track {}, beat {}",
+                        merged_bar.saturating_add(1),
+                        merged_track.saturating_add(1),
+                        beat_index.saturating_add(1)
+                    ),
+                    detail: format!(
+                        "mine: {}; theirs: {}",
+                        beat_summary(mine_b),
+                        beat_summary(theirs_b)
+                    ),
+                    bar: Some(merged_bar),
+                    track: Some(merged_track),
+                    voice: Some(voice_index),
+                    beat: Some(beat_index),
+                });
+                match choice {
+                    super::Choice::Mine => mine_b.clone(),
+                    super::Choice::Theirs => theirs_b.clone(),
+                }
+            };
+            if let Some(slot) = out_voice.beats.get_mut(beat_index) {
+                *slot = beat;
+            }
+        }
+    }
+    merged
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn merge_measure_for(
+    resolver: &mut Resolver<'_>,
+    merged_bar: usize,
+    merged_track: usize,
+    base: &gp::Measure,
+    mine: &gp::Measure,
+    theirs: &gp::Measure,
+    mine_rhythm_changed: bool,
+    theirs_rhythm_changed: bool,
+) -> gp::Measure {
+    merge_measure(
+        resolver,
+        merged_bar,
+        merged_track,
+        base,
+        mine,
+        theirs,
+        mine_rhythm_changed,
+        theirs_rhythm_changed,
+    )
+}
+
+/// Make an empty measure for a track that has no measure in a bar inserted by the other
+/// side: matches the merged header and holds one rest.
+pub(super) fn empty_measure(
+    header: &gp::MeasureHeader,
+    track_index: usize,
+    measure_index: usize,
+) -> gp::Measure {
+    let mut measure = gp::Measure {
+        number: measure_index.saturating_add(1),
+        header_index: measure_index,
+        track_index,
+        time_signature: header.time_signature.clone(),
+        key_signature: header.key_signature.clone(),
+        has_double_bar: header.double_bar,
+        ..gp::Measure::default()
+    };
+    let rests = crate::edit::rests_for_merge(&header.time_signature).unwrap_or_default();
+    if !rests.is_empty() {
+        measure.voices = vec![gp::Voice {
+            measure_index: i16::try_from(measure_index).unwrap_or(0),
+            beats: rests,
+            ..gp::Voice::default()
+        }];
+    }
+    measure
+}

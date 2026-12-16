@@ -1,0 +1,224 @@
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
+
+use super::*;
+use crate::{
+    BeatIndex, BeatPosition, Fret, MeasureIndex, NoteValue, Song, SongTextField, StaffIndex,
+    StringNumber, TrackColor, TrackIndex, VoiceIndex,
+};
+
+fn base_song(measures: usize) -> Song {
+    let mut song = Song::new_score().unwrap();
+    for index in 1..measures {
+        let _ = song.insert_measure(MeasureIndex::new(index)).unwrap();
+    }
+    song
+}
+
+fn at(measure: usize, beat: usize) -> BeatPosition {
+    BeatPosition {
+        staff: StaffIndex::new(0),
+        track: TrackIndex::new(0),
+        measure: MeasureIndex::new(measure),
+        voice: VoiceIndex::new(0),
+        beat: BeatIndex::new(beat),
+    }
+}
+
+fn set_fret(song: &mut Song, measure: usize, beat: usize, fret: u8) {
+    let _ = song
+        .set_note(
+            at(measure, beat),
+            StringNumber::new(1).unwrap(),
+            Fret::new(fret).unwrap(),
+        )
+        .unwrap();
+}
+
+fn fret_at(song: &Song, measure: usize, beat: usize) -> Option<i16> {
+    let beat = song.beat(at(measure, beat))?;
+    beat.notes()
+        .next()
+        .map(|note| note.fret().map_or(-1, |f| i16::from(f.get())))
+}
+
+#[test]
+fn changes_to_different_bars_merge_without_conflicts() {
+    let mut base = base_song(3);
+    for measure in 0..3 {
+        set_fret(&mut base, measure, 0, 1);
+    }
+    let mut mine = base.clone();
+    let mut theirs = base.clone();
+    set_fret(&mut mine, 0, 0, 5);
+    set_fret(&mut theirs, 2, 0, 7);
+    let merged = merge(&base, &mine, &theirs, &[]);
+    assert!(merged.conflicts.is_empty(), "{:?}", merged.conflicts);
+    assert_eq!(fret_at(&merged.song, 0, 0), Some(5));
+    assert_eq!(fret_at(&merged.song, 1, 0), Some(1));
+    assert_eq!(fret_at(&merged.song, 2, 0), Some(7));
+}
+
+#[test]
+fn same_beat_changed_differently_is_one_conflict_and_choices_resolve_it() {
+    let mut base = base_song(2);
+    set_fret(&mut base, 0, 0, 1);
+    let mut mine = base.clone();
+    let mut theirs = base.clone();
+    set_fret(&mut mine, 0, 0, 5);
+    set_fret(&mut theirs, 0, 0, 7);
+    let merged = merge(&base, &mine, &theirs, &[]);
+    assert_eq!(merged.conflicts.len(), 1);
+    assert_eq!(merged.conflicts[0].kind, ConflictKind::Beat);
+    assert_eq!(merged.conflicts[0].bar, Some(0));
+    assert_eq!(merged.conflicts[0].track, Some(0));
+    assert_eq!(fret_at(&merged.song, 0, 0), Some(5), "mine kept by default");
+    let chosen = merge(&base, &mine, &theirs, &[Choice::Theirs]);
+    assert_eq!(chosen.conflicts.len(), 1);
+    assert_eq!(fret_at(&chosen.song, 0, 0), Some(7));
+}
+
+#[test]
+fn rhythm_change_on_one_side_and_a_change_on_the_other_is_a_bar_conflict() {
+    let mut base = base_song(2);
+    set_fret(&mut base, 0, 0, 1);
+    let mut mine = base.clone();
+    let mut theirs = base.clone();
+    // Mine inserts a beat at the end of bar 1 (rhythm changed).
+    let _ = mine
+        .insert_beat(at(0, 0), NoteValue::new(4, 0, None).unwrap())
+        .unwrap();
+    // Theirs changes a fret in the same bar.
+    set_fret(&mut theirs, 0, 0, 9);
+    let merged = merge(&base, &mine, &theirs, &[]);
+    assert_eq!(merged.conflicts.len(), 1, "{:?}", merged.conflicts);
+    assert_eq!(merged.conflicts[0].kind, ConflictKind::BarRhythm);
+    assert_eq!(
+        fret_at(&merged.song, 0, 1),
+        Some(1),
+        "mine's bar (with the inserted rest before the note) kept"
+    );
+    let chosen = merge(&base, &mine, &theirs, &[Choice::Theirs]);
+    assert_eq!(fret_at(&chosen.song, 0, 0), Some(9), "theirs' bar taken");
+}
+
+#[test]
+fn header_and_song_fields_merge_field_by_field() {
+    let mut base = base_song(3);
+    let _ = base.set_text(SongTextField::Title, "Base").unwrap();
+    let mut mine = base.clone();
+    let mut theirs = base.clone();
+    let _ = mine.set_measure_tempo(MeasureIndex::new(1), 140).unwrap();
+    let _ = theirs
+        .set_section(MeasureIndex::new(1), "Chorus", TrackColor::DEFAULT)
+        .unwrap();
+    let _ = mine.set_text(SongTextField::Artist, "Mine").unwrap();
+    let _ = theirs.set_text(SongTextField::Album, "Theirs").unwrap();
+    let merged = merge(&base, &mine, &theirs, &[]);
+    assert!(merged.conflicts.is_empty(), "{:?}", merged.conflicts);
+    assert_eq!(merged.song.title(), "Base");
+    assert_eq!(merged.song.artist(), "Mine");
+    assert_eq!(merged.song.album(), "Theirs");
+    assert_eq!(merged.song.tempo_change(MeasureIndex::new(1)), Some(140));
+    assert_eq!(
+        merged
+            .song
+            .section(MeasureIndex::new(1))
+            .map(|section| section.title),
+        Some("Chorus".to_owned())
+    );
+}
+
+#[test]
+fn same_song_field_changed_differently_conflicts() {
+    let mut base = base_song(1);
+    let _ = base.set_text(SongTextField::Title, "Base").unwrap();
+    let mut mine = base.clone();
+    let mut theirs = base.clone();
+    let _ = mine.set_text(SongTextField::Title, "Mine").unwrap();
+    let _ = theirs.set_text(SongTextField::Title, "Theirs").unwrap();
+    let merged = merge(&base, &mine, &theirs, &[]);
+    assert_eq!(merged.conflicts.len(), 1);
+    assert_eq!(merged.conflicts[0].kind, ConflictKind::SongField);
+    assert_eq!(merged.song.title(), "Mine");
+    let chosen = merge(&base, &mine, &theirs, &[Choice::Theirs]);
+    assert_eq!(chosen.song.title(), "Theirs");
+}
+
+#[test]
+fn inserted_and_removed_bars_are_carried_over() {
+    let mut base = base_song(3);
+    for measure in 0..3 {
+        set_fret(&mut base, measure, 0, (measure as u8) + 1);
+    }
+    let mut mine = base.clone();
+    let mut theirs = base.clone();
+    let _ = mine.insert_measure(MeasureIndex::new(1)).unwrap();
+    set_fret(&mut mine, 1, 0, 8);
+    let _ = theirs.delete_measure(MeasureIndex::new(2)).unwrap();
+    let merged = merge(&base, &mine, &theirs, &[]);
+    assert!(merged.conflicts.is_empty(), "{:?}", merged.conflicts);
+    assert_eq!(merged.song.measure_count(), 3, "3 + 1 inserted - 1 removed");
+    assert_eq!(fret_at(&merged.song, 0, 0), Some(1));
+    assert_eq!(fret_at(&merged.song, 1, 0), Some(8));
+    assert_eq!(fret_at(&merged.song, 2, 0), Some(2));
+}
+
+#[test]
+fn added_track_is_kept_and_removed_vs_changed_track_conflicts() {
+    let base = base_song(2);
+    let mut mine = base.clone();
+    let theirs = base.clone();
+    let _ = mine.insert_track(TrackIndex::new(1)).unwrap();
+    let _ = mine.rename_track(TrackIndex::new(1), "Lead").unwrap();
+    let merged = merge(&base, &mine, &theirs, &[]);
+    assert!(merged.conflicts.is_empty(), "{:?}", merged.conflicts);
+    assert_eq!(merged.song.track_count(), 2);
+    assert_eq!(
+        merged
+            .song
+            .track(TrackIndex::new(1))
+            .map(|track| track.name().to_owned()),
+        Some("Lead".to_owned())
+    );
+
+    // Theirs removes track 0 while mine changes it: a conflict; mine keeps it by default.
+    let mut base2 = base_song(2);
+    let _ = base2.insert_track(TrackIndex::new(1)).unwrap();
+    let _ = base2.rename_track(TrackIndex::new(1), "Bass").unwrap();
+    set_fret(&mut base2, 0, 0, 3);
+    let mut mine2 = base2.clone();
+    let mut theirs2 = base2.clone();
+    let _ = mine2.rename_track(TrackIndex::new(0), "Renamed").unwrap();
+    let _ = theirs2.delete_track(TrackIndex::new(0)).unwrap();
+    let merged2 = merge(&base2, &mine2, &theirs2, &[]);
+    assert!(
+        merged2
+            .conflicts
+            .iter()
+            .any(|c| c.kind == ConflictKind::TrackStructure),
+        "{:?}",
+        merged2.conflicts
+    );
+    assert_eq!(merged2.song.track_count(), 2);
+    assert_eq!(
+        merged2
+            .song
+            .track(TrackIndex::new(0))
+            .map(|track| track.name().to_owned()),
+        Some("Renamed".to_owned())
+    );
+    let chosen = merge(&base2, &mine2, &theirs2, &[Choice::Theirs]);
+    assert_eq!(chosen.song.track_count(), 1);
+    assert_eq!(
+        chosen
+            .song
+            .track(TrackIndex::new(0))
+            .map(|track| track.name().to_owned()),
+        Some("Bass".to_owned())
+    );
+}

@@ -128,6 +128,11 @@ pub(crate) enum Event {
         /// The two songs, their labels and both diffs.
         result: Result<Box<Diffed>, String>,
     },
+    /// Three songs were read and merged, or why they could not be.
+    Merged {
+        /// The merge result, or why it failed.
+        result: Result<Box<MergedLoad>, String>,
+    },
     /// A recent song's first page was laid out for the empty workspace's preview, or why
     /// it could not be.
     Previewed {
@@ -224,6 +229,29 @@ pub(crate) struct Diffed {
     pub(crate) song_diff: gscore_model::SongDiff,
     /// The sound diff.
     pub(crate) sound_diff: gscore_sound_state::SoundDiff,
+}
+
+/// A merge loaded for the merge tab.
+#[derive(Debug)]
+pub(crate) struct MergedLoad {
+    /// The common base song.
+    pub(crate) base: Box<Song>,
+    /// Mine song.
+    pub(crate) mine: Box<Song>,
+    /// Theirs song.
+    pub(crate) theirs: Box<Song>,
+    /// The initially merged song.
+    pub(crate) song: Box<Song>,
+    /// Model conflicts found in the initial merge.
+    pub(crate) model_conflicts: Vec<gscore_model::MergeConflict>,
+    /// Sound conflicts found in the initial merge.
+    pub(crate) sound_conflicts: Vec<gscore_model::MergeConflict>,
+    /// The path the merged file is written to.
+    pub(crate) output_path: PathBuf,
+    /// Name shown in messages ("song.gp").
+    pub(crate) name: String,
+    /// Mine's path.
+    pub(crate) mine_path: PathBuf,
 }
 
 /// A file's name for a label, or its whole path when it has none.
@@ -614,6 +642,53 @@ impl Tasks {
                 Err("the diff failed unexpectedly; a crash report was written".to_owned())
             });
             Event::Diffed { result }
+        })
+    }
+
+    /// Reads three songs in the background, merges them, and reports back with
+    /// [`Event::Merged`].
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn merge(
+        &mut self,
+        base: PathBuf,
+        mine: PathBuf,
+        theirs: PathBuf,
+        output: PathBuf,
+        ctx: &egui::Context,
+    ) -> Result<(), String> {
+        self.spawn("merge", ctx, move || {
+            let result = catch_unwind(AssertUnwindSafe(|| -> Result<Box<MergedLoad>, String> {
+                let base_song = gscore_session::open(&base)
+                    .map_err(|error| format!("cannot read {}: {error}", base.display()))?
+                    .song;
+                let mine_song = gscore_session::open(&mine)
+                    .map_err(|error| format!("cannot read {}: {error}", mine.display()))?
+                    .song;
+                let theirs_song = gscore_session::open(&theirs)
+                    .map_err(|error| format!("cannot read {}: {error}", theirs.display()))?
+                    .song;
+                let (model, sound, song) =
+                    gscore_sound_state::merge_all(&base_song, &mine_song, &theirs_song, &[], &[]);
+                let name = output.file_name().map_or_else(
+                    || output.display().to_string(),
+                    |name| name.to_string_lossy().into_owned(),
+                );
+                Ok(Box::new(MergedLoad {
+                    base: Box::new(base_song),
+                    mine: Box::new(mine_song),
+                    theirs: Box::new(theirs_song),
+                    song: Box::new(song),
+                    model_conflicts: model.conflicts,
+                    sound_conflicts: sound.conflicts,
+                    output_path: output,
+                    name,
+                    mine_path: mine,
+                }))
+            }))
+            .unwrap_or_else(|_| {
+                Err("the merge failed unexpectedly; a crash report was written".to_owned())
+            });
+            Event::Merged { result }
         })
     }
 

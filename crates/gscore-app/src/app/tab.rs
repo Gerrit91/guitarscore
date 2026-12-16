@@ -16,6 +16,7 @@ use crate::state::MeasureSelection;
 use super::diff::DiffTab;
 use super::edit_palette::EditPaletteState;
 use super::grid::{MixerState, RenameTrack};
+use super::merge::MergeTab;
 use super::new_track::NewTrackDialog;
 use super::song_state::{Buses, TrackSound};
 use super::track_panel::TrackPanelState;
@@ -143,6 +144,9 @@ pub(super) struct Tab {
     /// The diff data, when this tab compares two songs (M29 step 2). The document holds
     /// the new song read-only; no edit, save or playback touches a diff tab.
     pub(super) diff: Option<Box<DiffTab>>,
+    /// The merge data, when this tab is a three-way merge view (M29 step 3). The document
+    /// holds the merged song read-only; Save writes it to the merge output path.
+    pub(super) merge: Option<Box<MergeTab>>,
 }
 
 impl Tab {
@@ -297,6 +301,7 @@ impl Tab {
             sound_selection: std::collections::BTreeMap::new(),
             sound_pins: std::collections::BTreeMap::new(),
             diff: None,
+            merge: None,
         }
     }
 
@@ -307,8 +312,18 @@ impl Tab {
         tab
     }
 
-    /// The tab's title: the diff's title for a diff tab, else the document's.
+    /// A tab for `document` (the merged song, read-only) with its merge state.
+    pub(super) fn new_merge(id: u64, document: Document, merge: Box<MergeTab>) -> Self {
+        let mut tab = Tab::new(id, document);
+        tab.merge = Some(merge);
+        tab
+    }
+
+    /// The tab's title: the diff/merge title for those tabs, else the document's.
     pub(super) fn display_title(&self) -> String {
+        if let Some(merge) = &self.merge {
+            return merge.title();
+        }
         match &self.diff {
             Some(diff) => diff.title(),
             None => self.document.display_title(),
@@ -318,6 +333,11 @@ impl Tab {
     /// Whether this tab is a read-only diff.
     pub(super) fn is_diff(&self) -> bool {
         self.diff.is_some()
+    }
+
+    /// Whether this tab is a merge view.
+    pub(super) fn is_merge(&self) -> bool {
+        self.merge.is_some()
     }
 
     /// The document's sound state, read again only after the song changed.

@@ -24,6 +24,12 @@ Not taken over: upstream's CLI, web server, benches, test files, and the library
 GuitarScore does not use (`analysis`, `convert`, the optimized/MusicXML/MNX/MuseScore
 models; about 21k of 32k lines).
 
+## Changes by GuitarScore
+
+- 2026-12-16 (M29): derived `PartialEq` on the model structs/enums (display/logic neutral)
+  so the three-way merge can compare track, bar, beat and header values; no reader or
+  writer behaviour changed.
+
 ## History
 
 1. 2026-11-01: vendored unchanged as `vendor/guitarpro` to fix the GP7 tuning bug.

@@ -1,0 +1,580 @@
+//! Three-way merge of two edited songs against their common base (M29 step 3).
+//!
+//! The merge keeps mine's copy of the song and applies theirs' changes where mine did not
+//! touch the same thing. Where both sides changed the same thing differently a conflict is
+//! recorded and mine is kept unless the caller's [`Choice`] for that conflict says theirs.
+//! Choices are indexed by the order conflicts are found; finding conflicts does not depend
+//! on the choices, so a caller can merge again with new choices and resolve them.
+//!
+//! Bars and tracks are aligned to base with the same alignment as [`crate::diff`]; inserted
+//! and removed bars/tracks are carried over. Within a bar, beats are merged beat by beat;
+//! a bar whose rhythm changed on one side and anything changed on the other is one bar
+//! conflict. Song-wide fields and bar headers are merged field by field.
+
+mod bars;
+#[cfg(test)]
+mod tests;
+mod tracks;
+
+use std::fmt::Debug;
+
+use gp::Song as GpSong;
+use gscore_gp as gp;
+
+use crate::Song;
+use crate::error::ModelError;
+
+/// Which side's version to take for a conflict.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Choice {
+    /// Keep mine's version (the default).
+    #[default]
+    Mine,
+    /// Take theirs' version.
+    Theirs,
+}
+
+/// What kind of thing conflicted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConflictKind {
+    /// A song-wide field (title, tempo, ...).
+    SongField,
+    /// A bar header field (tempo change, section, time signature, ...).
+    BarHeader,
+    /// The whole bar's rhythm changed on both sides, or rhythm on one and other changes on
+    /// the other.
+    BarRhythm,
+    /// One beat changed differently on both sides.
+    Beat,
+    /// Both sides inserted or removed/changed bars at the same place.
+    BarStructure,
+    /// One track was added/removed on one side and changed on the other, or both added
+    /// different tracks at the same place.
+    TrackStructure,
+    /// A track field (name, tuning, color, ...).
+    TrackField,
+    /// GuitarScore sound settings of a track (resolved by the sound merge).
+    SoundTrack,
+    /// Mixer buses (reverb, compressor, chorus) as one unit.
+    Buses,
+    /// Master chain as one unit.
+    Master,
+    /// Other sound-block data (media, views, unreadable block).
+    SoundBlock,
+}
+
+/// One conflict found by a merge.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MergeConflict {
+    /// What kind of thing conflicted.
+    pub kind: ConflictKind,
+    /// Where it is, readable ("bar 5, Track 1, beat 2").
+    pub location: String,
+    /// What each side had ("mine: ...; theirs: ...").
+    pub detail: String,
+    /// Zero-based bar in the merged song, when the conflict is in or around a bar.
+    pub bar: Option<usize>,
+    /// Zero-based track in the merged song, when it concerns a track.
+    pub track: Option<usize>,
+    /// Zero-based voice within the bar, for a beat conflict.
+    pub voice: Option<usize>,
+    /// Zero-based beat within the voice, for a beat conflict.
+    pub beat: Option<usize>,
+}
+
+/// Where one track of the merged song came from on each side.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct TrackOrigin {
+    /// Zero-based base track, when it existed.
+    pub base: Option<usize>,
+    /// Zero-based mine track, when it exists.
+    pub mine: Option<usize>,
+    /// Zero-based theirs track, when it exists.
+    pub theirs: Option<usize>,
+}
+
+/// The result of a music/model merge.
+#[derive(Debug, Clone)]
+pub struct Merge {
+    /// The merged song, built on mine's song and content.
+    pub song: Song,
+    /// Every conflict found, in a stable order (the index is what [`Choice`] refers to).
+    pub conflicts: Vec<MergeConflict>,
+    /// Each merged track's source track on base, mine and theirs (for the sound merge).
+    pub track_origins: Vec<TrackOrigin>,
+}
+
+/// The details of one conflict, filled in only when both sides really differ.
+pub(super) struct ConflictInfo {
+    pub kind: ConflictKind,
+    pub location: String,
+    pub detail: String,
+    pub bar: Option<usize>,
+    pub track: Option<usize>,
+    pub voice: Option<usize>,
+    pub beat: Option<usize>,
+}
+
+/// Conflict detection and choice resolution for one merge.
+pub(super) struct Resolver<'a> {
+    choices: &'a [Choice],
+    pub conflicts: Vec<MergeConflict>,
+    next: usize,
+}
+
+impl<'a> Resolver<'a> {
+    pub(super) fn new(choices: &'a [Choice]) -> Self {
+        Resolver {
+            choices,
+            conflicts: Vec::new(),
+            next: 0,
+        }
+    }
+
+    /// Records a conflict and returns which side to use.
+    pub(super) fn decide(&mut self, info: ConflictInfo) -> Choice {
+        let choice = self.choices.get(self.next).copied().unwrap_or_default();
+        self.conflicts.push(MergeConflict {
+            kind: info.kind,
+            location: info.location,
+            detail: info.detail,
+            bar: info.bar,
+            track: info.track,
+            voice: info.voice,
+            beat: info.beat,
+        });
+        self.next = self.next.saturating_add(1);
+        choice
+    }
+
+    /// A three-way choice whose detail line is built from the values when they conflict.
+    pub(super) fn pick_described<T: Clone + PartialEq + Debug>(
+        &mut self,
+        base: &T,
+        mine: &T,
+        theirs: &T,
+        meta: impl FnOnce() -> ConflictInfo,
+        detail: impl FnOnce(&T, &T) -> String,
+    ) -> T {
+        if mine == base {
+            theirs.clone()
+        } else if theirs == base || mine == theirs {
+            mine.clone()
+        } else {
+            let mut info = meta();
+            info.detail = detail(mine, theirs);
+            match self.decide(info) {
+                Choice::Mine => mine.clone(),
+                Choice::Theirs => theirs.clone(),
+            }
+        }
+    }
+}
+
+/// A short readable value for conflict details.
+pub(super) fn short_debug<T: Debug>(value: &T) -> String {
+    let text = format!("{value:?}");
+    let mut out: String = text.chars().take(80).collect();
+    if text.chars().count() > 80 {
+        out.push('\u{2026}');
+    }
+    out
+}
+
+/// "mine: ...; theirs: ...".
+pub(super) fn detail_pair<T: Debug>(mine: &T, theirs: &T) -> String {
+    format!(
+        "mine: {}; theirs: {}",
+        short_debug(mine),
+        short_debug(theirs)
+    )
+}
+
+/// Whether a notes line is part of GuitarScore's own stored sound block (kept and merged
+/// by the sound merge, not as plain song text).
+fn is_state_line(line: &str) -> bool {
+    let start = line.trim_start();
+    start.starts_with("::GS")
+        || (start.starts_with("[GuitarScore ") && line.trim_end().ends_with("[/GuitarScore]"))
+}
+
+/// The plain notes lines of a song (without GuitarScore's state block).
+fn plain_notes(song: &GpSong) -> Vec<String> {
+    song.notice
+        .iter()
+        .filter(|line| !is_state_line(line))
+        .cloned()
+        .collect()
+}
+
+/// Merges the music and layout/model of `mine` and `theirs` against `base`.
+///
+/// On conflict mine is kept unless `choices` says [`Choice::Theirs`] for that conflict's
+/// index. A changed result keeps mine's unknown Guitar Pro data and layout.
+pub fn merge(base: &Song, mine: &Song, theirs: &Song, choices: &[Choice]) -> Merge {
+    let base_gp = base.inner();
+    let mine_gp = mine.inner();
+    let theirs_gp = theirs.inner();
+    let mine_diff = crate::diff::diff(base, mine);
+    let theirs_diff = crate::diff::diff(base, theirs);
+    let mut resolver = Resolver::new(choices);
+
+    // 1. Song-wide fields.
+    let mut out = mine_gp.clone();
+    merge_song_fields(&mut resolver, base_gp, mine_gp, theirs_gp, &mut out);
+
+    // 2. Tracks and bars (which maps which side bars/tracks survive).
+    let merged_tracks =
+        tracks::plan_tracks(&mut resolver, base, mine, theirs, &mine_diff, &theirs_diff);
+    let merged_bars = bars::plan_bars(&mut resolver, base, mine, theirs, &mine_diff, &theirs_diff);
+    let track_origins: Vec<TrackOrigin> = merged_tracks.iter().map(|item| item.origin).collect();
+
+    // 3. Bar headers and the merged track list with their measures.
+    let headers = bars::merge_headers(&mut resolver, base, mine, theirs, &merged_bars, &mut out);
+    let mut tracks_out = Vec::with_capacity(merged_tracks.len());
+    let mut channels: Vec<gp::MidiChannel> = Vec::new();
+    for (merged_track, item) in merged_tracks.iter().enumerate() {
+        let merged = tracks::merge_track(
+            &mut resolver,
+            merged_track,
+            item,
+            &merged_bars,
+            &headers,
+            base,
+            mine,
+            theirs,
+            &mine_diff,
+            &theirs_diff,
+            &mut channels,
+        );
+        tracks_out.push(merged);
+    }
+    out.measure_headers = headers;
+    out.tracks = tracks_out;
+    out.channels = if channels.is_empty() {
+        out.channels.clone()
+    } else {
+        channels
+    };
+    bars::renumber(&mut out);
+
+    let mut song = match Song::from_inner(out) {
+        Ok(song) => song,
+        Err(error) => {
+            resolver.decide(ConflictInfo {
+                kind: ConflictKind::SongField,
+                location: "merged song".to_owned(),
+                detail: format!("the merged song is not valid: {error}"),
+                bar: None,
+                track: None,
+                voice: None,
+                beat: None,
+            });
+            // Fall back to mine unchanged, which is always a valid song.
+            let mut fallback = mine.clone();
+            fallback.media_state = mine.media_state.clone();
+            fallback.score_views = mine.score_views.clone();
+            return Merge {
+                song: fallback,
+                conflicts: resolver.conflicts,
+                track_origins,
+            };
+        }
+    };
+    // Preserve mine's out-of-band app state (raw CLI songs have none; the sound merge
+    // replaces the notes block separately).
+    song.media_state = mine.media_state.clone();
+    song.score_views = mine.score_views.clone();
+    Merge {
+        song,
+        conflicts: resolver.conflicts,
+        track_origins,
+    }
+}
+
+macro_rules! merge_field {
+    ($resolver:ident, $base:expr, $mine:expr, $theirs:expr, $out:expr, $field:ident, $label:expr) => {{
+        let value = $resolver.pick_described(
+            &$base.$field,
+            &$mine.$field,
+            &$theirs.$field,
+            || ConflictInfo {
+                kind: ConflictKind::SongField,
+                location: $label.to_owned(),
+                detail: String::new(),
+                bar: None,
+                track: None,
+                voice: None,
+                beat: None,
+            },
+            detail_pair,
+        );
+        $out.$field = value;
+    }};
+}
+
+fn merge_song_fields(
+    resolver: &mut Resolver<'_>,
+    base: &GpSong,
+    mine: &GpSong,
+    theirs: &GpSong,
+    out: &mut GpSong,
+) {
+    merge_field!(resolver, base, mine, theirs, out, name, "title");
+    merge_field!(resolver, base, mine, theirs, out, subtitle, "subtitle");
+    merge_field!(resolver, base, mine, theirs, out, artist, "artist");
+    merge_field!(resolver, base, mine, theirs, out, album, "album");
+    merge_field!(resolver, base, mine, theirs, out, words, "lyricist");
+    merge_field!(resolver, base, mine, theirs, out, author, "composer");
+    merge_field!(resolver, base, mine, theirs, out, date, "date");
+    merge_field!(resolver, base, mine, theirs, out, copyright, "copyright");
+    merge_field!(resolver, base, mine, theirs, out, writer, "tab author");
+    merge_field!(
+        resolver,
+        base,
+        mine,
+        theirs,
+        out,
+        transcriber,
+        "transcriber"
+    );
+    merge_field!(
+        resolver,
+        base,
+        mine,
+        theirs,
+        out,
+        instructions,
+        "instructions"
+    );
+    merge_field!(resolver, base, mine, theirs, out, comments, "comments");
+    merge_field!(
+        resolver,
+        base,
+        mine,
+        theirs,
+        out,
+        words_and_music,
+        "words and music"
+    );
+    merge_field!(
+        resolver,
+        base,
+        mine,
+        theirs,
+        out,
+        page_header,
+        "page header"
+    );
+    merge_field!(
+        resolver,
+        base,
+        mine,
+        theirs,
+        out,
+        page_footer,
+        "page footer"
+    );
+    merge_field!(
+        resolver,
+        base,
+        mine,
+        theirs,
+        out,
+        first_page_header,
+        "first page header"
+    );
+    merge_field!(
+        resolver,
+        base,
+        mine,
+        theirs,
+        out,
+        first_page_footer,
+        "first page footer"
+    );
+    // Notes: merge the user's text without GuitarScore's stored sound block; the sound
+    // merge writes the merged block back.
+    let base_notes = plain_notes(base);
+    let mine_notes = plain_notes(mine);
+    let theirs_notes = plain_notes(theirs);
+    out.notice = resolver.pick_described(
+        &base_notes,
+        &mine_notes,
+        &theirs_notes,
+        || ConflictInfo {
+            kind: ConflictKind::SongField,
+            location: "notes".to_owned(),
+            detail: String::new(),
+            bar: None,
+            track: None,
+            voice: None,
+            beat: None,
+        },
+        detail_pair,
+    );
+    merge_field!(resolver, base, mine, theirs, out, tempo, "tempo");
+    merge_field!(resolver, base, mine, theirs, out, hide_tempo, "hide tempo");
+    merge_field!(resolver, base, mine, theirs, out, tempo_name, "tempo name");
+    merge_field!(resolver, base, mine, theirs, out, key, "key");
+    merge_field!(
+        resolver,
+        base,
+        mine,
+        theirs,
+        out,
+        triplet_feel,
+        "triplet feel"
+    );
+    merge_field!(resolver, base, mine, theirs, out, lyrics, "lyrics");
+    merge_field!(
+        resolver,
+        base,
+        mine,
+        theirs,
+        out,
+        sync_points,
+        "sync points"
+    );
+    merge_field!(resolver, base, mine, theirs, out, anacrusis, "anacrusis");
+    merge_field!(
+        resolver,
+        base,
+        mine,
+        theirs,
+        out,
+        orphan_tempos,
+        "orphan tempos"
+    );
+    merge_field!(
+        resolver,
+        base,
+        mine,
+        theirs,
+        out,
+        backing_track_audio,
+        "backing track audio"
+    );
+    merge_field!(
+        resolver,
+        base,
+        mine,
+        theirs,
+        out,
+        backing_track_audio_path,
+        "backing track audio path"
+    );
+    merge_field!(
+        resolver,
+        base,
+        mine,
+        theirs,
+        out,
+        master_effect,
+        "master effect"
+    );
+    merge_field!(
+        resolver,
+        base,
+        mine,
+        theirs,
+        out,
+        master_volume_pan,
+        "master volume and pan"
+    );
+    merge_field!(
+        resolver,
+        base,
+        mine,
+        theirs,
+        out,
+        gpif_master_effects,
+        "master effect chain"
+    );
+    merge_field!(
+        resolver,
+        base,
+        mine,
+        theirs,
+        out,
+        gpif_audio_tracks,
+        "audio tracks"
+    );
+    merge_field!(
+        resolver,
+        base,
+        mine,
+        theirs,
+        out,
+        gpif_score_views,
+        "score views metadata"
+    );
+    merge_field!(resolver, base, mine, theirs, out, gpif_assets, "assets");
+    merge_field!(
+        resolver,
+        base,
+        mine,
+        theirs,
+        out,
+        gpif_backing_track,
+        "backing track"
+    );
+    merge_field!(
+        resolver,
+        base,
+        mine,
+        theirs,
+        out,
+        backing_track_enabled,
+        "backing track enabled"
+    );
+    merge_field!(
+        resolver,
+        base,
+        mine,
+        theirs,
+        out,
+        backing_track_frame_padding,
+        "backing track padding"
+    );
+    merge_field!(
+        resolver,
+        base,
+        mine,
+        theirs,
+        out,
+        gpif_tempo_text,
+        "tempo text"
+    );
+    merge_field!(resolver, base, mine, theirs, out, page_setup, "page setup");
+    merge_field!(
+        resolver,
+        base,
+        mine,
+        theirs,
+        out,
+        score_systems_layout,
+        "systems layout"
+    );
+    merge_field!(
+        resolver,
+        base,
+        mine,
+        theirs,
+        out,
+        score_systems_default,
+        "default systems layout"
+    );
+    merge_field!(resolver, base, mine, theirs, out, stylesheet, "stylesheet");
+    merge_field!(
+        resolver,
+        base,
+        mine,
+        theirs,
+        out,
+        layout_configuration,
+        "layout configuration"
+    );
+    // `version`, `clipboard` and the parser's cursors stay mine.
+    let _: Result<(), ModelError> = Ok(());
+}

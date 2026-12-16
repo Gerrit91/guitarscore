@@ -128,6 +128,7 @@ pub(crate) fn run() -> i32 {
     let startup::CommandLine {
         file,
         diff,
+        merge,
         automation,
     } = startup::parse_command_line_or_exit(std::env::args_os().skip(1));
     startup::attach_logging(logger, file.as_deref());
@@ -164,7 +165,7 @@ pub(crate) fn run() -> i32 {
         .and_then(startup::Automation::connection_path)
         .map(Path::to_path_buf);
     let (settings_store, settings, problem) = startup::load_settings();
-    let startup = startup::Startup::new(file, diff, settings_store, settings, problem);
+    let startup = startup::Startup::new(file, diff, merge, settings_store, settings, problem);
 
     let application = gtk4::Application::builder().build();
     // `connect_activate` may run again (a second launch); the app is built once.

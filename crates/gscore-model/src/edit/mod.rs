@@ -1522,6 +1522,13 @@ mod tied_bend_tests;
 mod transpose;
 
 pub use transpose::MAX_TRANSPOSE;
+
+/// Rest beats filling a measure with `signature`, for the merge to build empty bars.
+pub(crate) fn rests_for_merge(
+    signature: &gscore_gp::TimeSignature,
+) -> Result<Vec<gscore_gp::Beat>, ModelError> {
+    measures::rests_for(signature)
+}
 #[cfg(test)]
 mod track_tests;
 #[cfg(test)]

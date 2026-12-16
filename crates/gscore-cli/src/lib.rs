@@ -19,6 +19,7 @@ mod info;
 mod input;
 mod keymap;
 mod legend;
+mod merge;
 mod play;
 mod plugins;
 mod render;
@@ -293,6 +294,30 @@ enum Command {
         )]
         args: Vec<OsString>,
     },
+    /// Three-way merge two songs against their common base
+    ///
+    /// Merges music and sound beat by beat where two edits diverge from a common base,
+    /// keeps non-conflicting changes from both sides and writes a valid Guitar Pro file.
+    /// Where both sides changed the same thing differently (a beat, a bar whose rhythm and
+    /// content both changed, a track added/removed against a change, a sound setting, the
+    /// mixer buses or master chain), mine is kept and the conflict is listed. Exit codes:
+    /// 0 merged cleanly, 1 merged with conflicts (mine kept in the output), 2 error. With
+    /// no --output the result replaces MINE (safe-save, keeping a .bak). --path names the
+    /// file in conflict messages for git's merge driver.
+    Merge {
+        /// The common base song
+        base: PathBuf,
+        /// Our song (conflicts keep its side)
+        mine: PathBuf,
+        /// Their song
+        theirs: PathBuf,
+        /// Where to write the merged song (default: MINE)
+        #[arg(short, long, value_name = "OUT")]
+        output: Option<PathBuf>,
+        /// Name shown in conflict messages (git's %P)
+        #[arg(long, value_name = "PATH")]
+        path: Option<String>,
+    },
     /// Print a song as stable text for git's textconv driver
     ///
     /// One block per bar and track: a header line, the bar's beats in words, then its
@@ -537,6 +562,15 @@ where
     };
     let output = match cli.command {
         Command::Diff { args } => return diff::run(&args, false),
+        Command::Merge {
+            base,
+            mine,
+            theirs,
+            output,
+            path,
+        } => {
+            return merge::run(&base, &mine, &theirs, output.as_deref(), path.as_deref());
+        }
         Command::DiffText { file } => {
             let imported = input::read_song(&file)?;
             Ok(diff_text::render_song_text(&imported.song))

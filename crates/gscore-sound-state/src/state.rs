@@ -1008,6 +1008,23 @@ fn is_ours(note: &str) -> bool {
     codec::is_ours(note) || is_legacy(note)
 }
 
+/// Whether a notes line is part of GuitarScore's own stored sound block (current or old
+/// form). Used when another tool merges the user's notes separately from the sound state.
+pub fn is_state_line(note: &str) -> bool {
+    is_ours(note)
+}
+
+impl SongState {
+    /// Whether the state holds nothing worth storing (all tracks default, buses default,
+    /// no views or media).
+    pub fn is_empty(&self) -> bool {
+        self.tracks.iter().all(|track| track.sound.is_default())
+            && self.buses.is_default()
+            && self.views.is_empty()
+            && self.media.is_none()
+    }
+}
+
 /// Whether `note` is the old one-line block.
 fn is_legacy(note: &str) -> bool {
     note.trim_start().starts_with(LEGACY_OPEN) && note.trim_end().ends_with(LEGACY_CLOSE)

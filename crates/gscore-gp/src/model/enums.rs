@@ -341,7 +341,7 @@ pub enum Fingering {
 
 /// Values of auto-accentuation on the beat found in track RSE settings
 #[repr(u8)]
-#[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq)]
 pub enum Accentuation {
     None,
     VerySoft,

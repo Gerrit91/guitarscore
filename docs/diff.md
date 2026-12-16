@@ -157,24 +157,34 @@ never enters the recovery journal, and closing it never asks about unsaved chang
 
 The diff tab is read-only: edits, saving, playback and recovery ignore or refuse it, and
 closing it leaves both songs unchanged. Its header shows the labels, a summary of changed,
-inserted and removed bars, tracks and sound, a read-only badge, and Previous change / Next
-change buttons. By default those buttons are `Shift+F8` / `F8`; like every shortcut they
-are looked up from the keymap, so a rebinding in Settings › Editor shows at once.
+inserted and removed bars, tracks and sound, a read-only badge, a colour legend, and
+Previous change / Next change buttons. By default those buttons are `Shift+F8` / `F8`;
+like every shortcut they are looked up from the keymap, so a rebinding in Settings ›
+Editor shows at once.
+
+The same read-only diff tab opens from the app's **File › Compare with…** dialog: type or
+browse the old and new song paths (it is prefilled with the active tab's file when there is
+one) and click Compare.
 
 - **Song grid:** columns are the aligned bars of the diff; each matched track has an old
   row and a new row, an added track only a new row and a removed track only an old row.
-  An inserted or removed bar is a gap on the missing side. Cells are coloured by status
-  (same, changed, inserted/added, removed); the ruler names bars by the new number with
-  the old in brackets when different. Clicking a column selects the bar, clicking a row
-  selects the track.
-- **Chosen bar:** the selected track's bar is shown old above new, laid out like the
-  score page; a missing side says it is not in that version. Changed beats are highlighted
-  amber, and the bar's beat and note changes and any bar-header changes are listed in
-  words below.
-- **Sound panel:** a right-hand panel lists the sound differences per track (simple
-  fields, chain blocks with slot and knob changes, added/removed tracks with their tone),
-  the song's buses and master chain, and each track's Guitar Pro fields such as tuning or
-  pan. A sound block that cannot be read is reported as unreadable, not as a failure.
+  An inserted or removed bar is a gap on the missing side. Unchanged bars are dimmed
+  (their track colours blended into the grid background) while changed rows are bright
+  (changed: amber, inserted/added: green, removed: red with a light outline), so changes
+  stand out; the ruler names bars by the new number with the old in brackets when
+  different. Clicking a column selects the bar, clicking a row selects the track.
+- **Changes panel:** the right-hand panel lists every change, grouped into clickable bars
+  (with per-track beat/note changes and header changes), song and layout changes, track
+  changes and sound switches, then the decoded sound differences per track (simple fields,
+  chain blocks with slot and knob changes, added/removed tones, buses and master chain).
+  Clicking a changed bar (or a track line or sound switch) jumps to that bar and track.
+- **Chosen bar:** the selected track's bar is shown old above new with the bars before and
+  after as context, laid out as compact tablature (switch between **Tablature**, **Standard
+  notation** and **Slash notation**). A bar missing on one side shows the surrounding
+  context and a note saying so. Changes are coloured like a code diff: additions green,
+  removals red, the old value of a modification darker red and the new value darker green;
+  the selected bar is outlined. The bar's beat and note changes and any bar-header changes
+  are listed in words below.
 
 ## TortoiseSVN Diff Viewer on Windows
 
@@ -325,8 +335,100 @@ directories, so `-d` does not work with them: it receives two directory paths an
 to read them as songs. Use per-file `git difftool` or `git diff` with the `gscore` driver
 instead. `git difftool -y` is the one-shot equivalent of `difftool.prompt false`.
 
+## Three-way merge
+
+Two people who changed the same song from a common version can merge their changes with
+`gscore-cli merge` or the app's merge view. Music is merged beat by beat: changes to
+different bars or beats combine, inserted and removed bars and tracks are carried over.
+Where both sides changed the same beat differently, or a bar's rhythm changed on one side
+and anything changed on the other, that bar is a conflict and mine is kept (the beat's
+other side is one choice). Song-wide fields and bar headers merge field by field; a track
+removed on one side and changed on the other is a conflict. GuitarScore's sound block
+merges per track as one unit, the mixer buses as one unit and the master chain as one
+unit, and linked media/views as units.
+
+```sh
+gscore-cli merge BASE MINE THEIRS [-o OUT] [--path PATH]
+```
+
+The merged song is written to `OUT` (default: `MINE`), using the same safe save as
+GuitarScore: a `.bak` of the file being replaced (if it exists), atomic replace, a
+write/read-back comparison, and nothing replaced on a loss or error. Exit codes: **0**
+merged without conflicts, **1** merged with conflicts (mine kept in `OUT`, conflicts
+listed on stdout), **2** error (unreadable input, invalid merge, save failure). `--path`
+names the file in conflict messages for git's driver (`%P`). A merge never overwrites a
+file without a `.bak`; a panic is contained and leaves the file untouched.
+
+### App merge view
+
+```sh
+guitarscore --merge BASE MINE THEIRS [-o OUT]
+guitarscore --merge-tool BASE THEIRS MINE MERGED     # TortoiseSVN Merge Tool order
+```
+
+The desktop app opens a merge tab: the merged song's grid marks conflicted bars in red/
+orange over dimmed track colours, the right panel lists every conflict with **Mine** and
+**Theirs** buttons and **Take my bar** (resolving all conflicts in the selected bar to
+mine), and the central view shows the chosen bar with conflicted beats highlighted. A
+choice re-merges at once. **Save merged file** (or Ctrl+S) writes the result to the merge
+output path with the safe-save backup and read-back check; the normal editing keys do not
+modify a merge tab.
+
+### git merge driver and `git mergetool`
+
+Enable the `.gp` merge driver in `.gitattributes` and configure it:
+
+```gitattributes
+*.gp diff=gscore merge=gscore
+```
+
+```sh
+git config merge.gscore.name "GuitarScore merge driver"
+git config merge.gscore.driver "gscore-cli merge %O %A %B -o %A --path %P"
+```
+
+A clean merge succeeds in git; a conflict exits 1 (git reports the file as conflicted)
+and leaves a valid `.gp` file with mine's side in the working copy. Open it in the app
+merge view to choose the other side and save, then `git add` the file.
+
+To resolve conflicts interactively with the app, configure `git mergetool` (git calls
+`BASE` the common base, `LOCAL` mine, `REMOTE` theirs and `MERGED` the output):
+
+```sh
+git config merge.tool gscore
+git config mergetool.prompt false
+git config mergetool.gscore.cmd 'guitarscore --merge-tool "$BASE" "$REMOTE" "$LOCAL" "$MERGED"'
+git mergetool -- song.gp
+```
+
+Resolve the conflicts, click **Save merged file**, close the merge window, then
+`git add song.gp` once you are happy with it.
+
+### Subversion and TortoiseSVN merge conflicts
+
+Subversion conflict files are `song.gp.rOLD` (base), `song.gp.rNEW` (theirs) and
+`song.gp.mine` (mine), with the working `song.gp` as the merged output:
+
+```sh
+guitarscore --merge-tool song.gp.rOLD song.gp.rNEW song.gp.mine song.gp
+```
+
+(TortoiseSVN's Merge Tool passes the same four placeholders in the order
+`%base %theirs %mine %merged`; configure the external merge tool with
+`"C:\Program Files\GuitarScore\guitarscore.exe" --merge-tool %base %theirs %mine %merged`.)
+For Subversion's `merge-tool-cmd` (called with base, theirs, mine, merged, and the
+working-copy path as a fifth argument), a tiny wrapper passes the first four on:
+
+```sh
+#!/bin/sh
+exec guitarscore --merge-tool "$1" "$2" "$3" "$4"
+```
+
+After saving the merged file, run `svn resolve --accept=working song.gp` (or choose
+Resolved in TortoiseSVN); resolving is the user's step.
+
 ## What is not in step 1
 
 Step 1 is the headless text diff. The app's diff view, TortoiseSVN Diff Viewer and
-`git difftool` are step 2 and documented above; the three-way merge is step 3 in
-`docs/milestones/m29-tab-diff.md`.
+`git difftool` are step 2; the three-way merge (CLI and app merge view, git/SVN/
+TortoiseSVN integration) is step 3 and is documented above.

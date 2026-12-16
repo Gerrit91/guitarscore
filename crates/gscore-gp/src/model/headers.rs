@@ -37,7 +37,7 @@ impl Default for Clipboard {
     }
 }
 
-#[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq)]
 pub struct MeasureHeader {
     pub number: u16,
     pub start: i64,
@@ -114,7 +114,7 @@ impl Default for MeasureHeader {
 }
 
 /// A marker annotation for beats.
-#[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq)]
 pub struct Marker {
     pub title: String,
     pub color: i32,
@@ -140,7 +140,7 @@ impl Default for Marker {
 }
 
 /// This class can store the information about a group of measures which are repeated.
-#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Default)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Default, PartialEq)]
 pub struct RepeatGroup {
     pub measure_headers: Vec<usize>,
     pub closings: Vec<usize>,

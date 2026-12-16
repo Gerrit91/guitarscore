@@ -9,7 +9,7 @@ use crate::model::*;
 ///
 /// Attribute :attr:`RSEEqualizer.knobs` is a list of values in range from -6.0 to 5.9. Master effect has 10 knobs, track effect has 3
 /// knobs. Gain is a value in range from -6.0 to 5.9 which can be found in both master and track effects and is named as "PRE" in Guitar Pro 5.
-#[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq)]
 pub struct RseEqualizer {
     pub knobs: Vec<f32>,
     pub gain: f32,
@@ -25,7 +25,7 @@ impl Default for RseEqualizer {
 }
 
 /// Master effect as seen in "Score information"
-#[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq)]
 pub struct RseMasterEffect {
     pub volume: f32,
     pub reverb: f32,
@@ -70,7 +70,7 @@ impl Default for RseInstrument {
     }
 }
 
-#[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq)]
 pub struct TrackRse {
     pub instrument: RseInstrument,
     pub equalizer: RseEqualizer,

@@ -480,6 +480,10 @@ impl GuitarScoreApp {
 
     /// Saves the active tab: to its own file if that is a `.gp` file, otherwise to a new one.
     pub fn save_song(&mut self, ctx: &egui::Context) {
+        if self.tabs.get(self.active).is_some_and(|tab| tab.is_merge()) {
+            self.save_merged(ctx);
+            return;
+        }
         let Some(id) = self.tabs.get(self.active).map(|tab| tab.id) else {
             return;
         };
@@ -911,6 +915,12 @@ impl GuitarScoreApp {
                     Ok(diffed) => self.push_diff_tab(*diffed),
                     Err(error) => {
                         self.notice = Some(format!("The diff could not be opened: {error}"));
+                    }
+                },
+                Event::Merged { result } => match result {
+                    Ok(loaded) => self.push_merge_tab(*loaded),
+                    Err(error) => {
+                        self.notice = Some(format!("The merge could not be opened: {error}"));
                     }
                 },
                 Event::FoundRecoverable(sessions) => self.found_recoverable(sessions),

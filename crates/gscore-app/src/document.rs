@@ -162,9 +162,23 @@ impl Document {
         }
     }
 
-    /// Whether this is a read-only view (a diff tab's song).
+    /// Whether this is a read-only view (a diff or merge tab's song).
     pub fn is_read_only(&self) -> bool {
         self.read_only
+    }
+
+    /// Replaces the song of a read-only view (a merge tab after a conflict choice),
+    /// dropping its cached layout/grid/timeline.
+    pub fn replace_read_only_song(&mut self, song: Song) {
+        if !self.read_only {
+            return;
+        }
+        self.editor = TabEditor::new(song, TrackIndex::new(0));
+        self.saved_mark = Some(self.editor.content_mark());
+        self.saving = None;
+        self.layouts = Layouts::default();
+        self.grid = None;
+        self.timeline = None;
     }
 
     /// Hands the edits since the last call to the recovery journal (the writing happens

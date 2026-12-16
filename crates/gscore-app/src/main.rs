@@ -50,6 +50,7 @@ fn main() -> ExitCode {
     let startup::CommandLine {
         file,
         diff,
+        merge,
         automation,
     } = startup::parse_command_line_or_exit(std::env::args_os().skip(1));
     startup::attach_logging(logger, file.as_deref());
@@ -114,7 +115,14 @@ fn main() -> ExitCode {
         clipboard_shortcuts: !cfg!(target_os = "windows"),
         ..eframe::NativeOptions::default()
     };
-    let startup = startup::Startup::new(file, diff, settings_store, settings, settings_problem);
+    let startup = startup::Startup::new(
+        file,
+        diff,
+        merge,
+        settings_store,
+        settings,
+        settings_problem,
+    );
     let started = eframe::run_native(
         "GuitarScore",
         options,

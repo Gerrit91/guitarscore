@@ -414,11 +414,23 @@ track).
   textconv. Exit codes: 0 equal, 1 different, 2 error. See `docs/diff.md` for git and
   Subversion setup, including `--tab-only`.
 - **Desktop app diff:** `guitarscore --diff OLD NEW [--labels A B]` (or two files with
-  `--labels`, as TortoiseSVN runs it) opens a read-only diff tab: an aligned song grid
-  with old/new rows and inserted/removed bars as gaps, the chosen bar old above new with
-  changed beats marked, the sound differences panel per track, and Next/Previous change
-  keys from the keymap (defaults F8 / Shift+F8). See `docs/diff.md` for TortoiseSVN Diff
-  Viewer and `git difftool` setup.
+  `--labels`, as TortoiseSVN runs it) opens a read-only diff tab, also available from
+  **File › Compare with…**: an aligned song grid with old/new rows and inserted/removed
+  bars as gaps (dimmed unchanged bars, bright change colours), a right-hand list of every
+  change (click a changed bar to jump to it), the chosen bar old above new with context
+  bars, coloured additions/removals/modifications and a Tablature / Standard notation /
+  Slash notation switch, and the sound differences panel per track. Next/Previous change
+  use keys from the keymap (defaults F8 / Shift+F8). See `docs/diff.md` for TortoiseSVN
+  Diff Viewer and `git difftool` setup.
+- **`merge`:** `gscore-cli merge BASE MINE THEIRS [-o OUT] [--path PATH]` merges two songs
+  three ways beat by beat (music and GuitarScore sound settings), keeping mine where both
+  sides conflict; exit codes 0 clean, 1 conflicts (mine kept in OUT), 2 error. Saves safely
+  with a `.bak` and read-back comparison. The desktop app merge view opens with
+  `guitarscore --merge BASE MINE THEIRS [-o OUT]` or `guitarscore --merge-tool BASE THEIRS
+  MINE MERGED` (TortoiseSVN's placeholder order), marks conflicts on the grid, lets you
+  choose Mine/Theirs per conflict or Take my bar, and saves the merged file. See
+  `docs/diff.md` for git merge driver, `git mergetool` and Subversion/TortoiseSVN merge
+  setup.
 
 ```bash
 cargo run -p gscore-cli -- commands
@@ -430,7 +442,9 @@ cargo run -p gscore-cli -- render testdata/basic/note_lengths.gp -o note_lengths
 cargo run -p gscore-cli -- render testdata/basic/ornaments.gp -o ornaments.pdf
 cargo run -p gscore-cli -- diff old.gp new.gp
 cargo run -p gscore-cli -- diff-text song.gp
+cargo run -p gscore-cli -- merge base.gp mine.gp theirs.gp -o merged.gp
 cargo run -p gscore-app -- --diff old.gp new.gp --labels before after
+cargo run -p gscore-app -- --merge base.gp mine.gp theirs.gp -o merged.gp
 ```
 
 A script has one command per line; blank lines and `#` comments are ignored. Positions are

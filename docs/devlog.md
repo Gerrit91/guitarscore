@@ -11244,3 +11244,53 @@ keeps title, artist and notices through a GP7 save.
 - Open: maintainer's visual check of `crates/gscore-app/tests/snapshots/diff_view.png`
   (and the dark theme if wanted); step 2 milestone box for the visual check left unticked
   until then. Step 3 (three-way merge) remains.
+
+## 2026-12-16 — M29 step 2 follow-up: change list, context previews, notation switch, Compare with
+
+- Diff view follow-ups (maintainer feedback): right panel now has a **Changes** section
+  listing every bar change (clickable rows, per-track beat/note lines and header changes),
+  song/layout summaries, track changes and clickable sound switches, followed by the
+  Sound differences section. Unchanged grid cells are dimmed (30 % track colour blended
+  into grid background); changed/inserted/removed cells are bright with an outline and a
+  header colour legend.
+- Chosen-bar previews now show one context bar before and after (and context around
+  insertion/removal when the chosen bar is only on one side), with code-diff colours:
+  additions green, removals red, old value of a modification darker red and new value
+  darker green (beat columns plus per-string highlights); the selected measure is
+  outlined. Notation can be switched between Tablature, Standard notation, Slash notation.
+- **File › Compare with…** opens a native dialog (prefilled with the active song's file,
+  browse buttons, Compare) and opens the diff tab without command-line arguments.
+- Tests added: change-list click navigation, notation switch, Compare dialog; snapshot
+  updated (`diff_view.png`).
+
+## 2026-12-16 — M29 step 3: three-way merge (`gscore-model`, `gscore-sound-state`, CLI, app)
+
+- `gscore-model::merge::merge(base, mine, theirs, choices) -> Merge { song, conflicts,
+  track_origins }`: reuses `SongDiff` alignment to plan bars/tracks; keeps mine's Guitar
+  Pro data/layout; merges song fields/headers/track fields/channels field by field, notes
+  without `::GS` block; inserted/removed bars and tracks carried; removed-vs-changed and
+  different simultaneous insertions are conflicts; beat-by-beat measure merge with
+  rhythm-change bar conflicts; choice vector indexed by stable conflict order (Mine
+  default, Theirs resolves). Added `PartialEq` derives on `gscore-gp` model types for
+  comparisons (docs/guitarpro.md). Unit tests 7 pass.
+- `gscore-sound-state::merge`: sound block three-way merge per track as one unit, buses
+  and master chain as units, views/media opaque; unreadable block conflict keeps mine's
+  notes; `merge_all`/`finish_song` re-encode the block. 3 tests pass.
+- `gscore-cli merge BASE MINE THEIRS [-o OUT] [--path P]`: default Mine choices, safe save
+  via `gscore_session::save` (`.bak`, atomic replace, read-back check), stdout conflict
+  list, exits 0 clean / 1 conflicts / 2 error. `tests/test_merge_tools.rs` covers clean
+  merge, conflict + backup, missing input exit 2 and real `git merge` with
+  `merge.gscore.driver` (4 tests pass).
+- App: `guitarscore --merge BASE MINE THEIRS [-o OUT]` and `guitarscore --merge-tool BASE
+  THEIRS MINE MERGED` (TortoiseSVN order); loading/merging runs off the UI thread via
+  `Tasks::merge`; merge tab is read-only (edits/playback blocked, Save routed to
+  `save_merged`), shows merged grid with dimmed track colours and red/orange conflict
+  cells, Conflicts panel with clickable locations and Mine/Theirs buttons + Take my bar,
+  central bar preview with conflict beats highlighted and Take my bar; choices re-merge
+  inside `catch_unwind` and replace the read-only document song; Save writes output via
+  `gscore_session::save` with backup/read-back. `tests/test_merge.rs` 4 tests (clean save,
+  conflict resolution/Take my bar/save backup, read-only, snapshot `merge_view.png`).
+- Docs: `docs/diff.md` three-way merge, git merge driver/mergetool, Subversion/
+  TortoiseSVN setup; `docs/usage.md`, `docs/parity.md`, milestone step 2/3 ticks, devlog.
+- Open: maintainer's whole review of the enhanced diff view, merge view and snapshots;
+  `cargo xtask ci` run pending before handover.

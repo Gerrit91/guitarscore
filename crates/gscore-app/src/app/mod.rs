@@ -56,6 +56,7 @@ mod media_recording;
 mod media_strip;
 mod media_video;
 mod media_video_sync;
+mod merge;
 mod messages;
 mod metronome;
 #[cfg(not(target_arch = "wasm32"))]
@@ -140,6 +141,7 @@ use tab::Tab;
 pub use diff::DiffInfo;
 pub(crate) use files::Then;
 pub use host::DesktopHost;
+pub use merge::MergeInfo;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use song_loudness::{Loudness, gain_for as loudness_gain_for};
 pub use video_player::{VideoPlayer, VideoStatus};
@@ -152,6 +154,22 @@ pub(crate) struct DiffRequest {
     pub(crate) old: PathBuf,
     pub(crate) new: PathBuf,
     pub(crate) labels: Option<(String, String)>,
+}
+
+/// A merge requested at startup (`--merge` or `--merge-tool`).
+#[derive(Debug, Clone)]
+pub(crate) struct MergeRequest {
+    pub(crate) base: PathBuf,
+    pub(crate) mine: PathBuf,
+    pub(crate) theirs: PathBuf,
+    pub(crate) output: PathBuf,
+}
+
+/// Requests from the command line that open a special read-only tab at startup.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct StartupRequests {
+    pub(crate) diff: Option<DiffRequest>,
+    pub(crate) merge: Option<MergeRequest>,
 }
 
 /// The GuitarScore application.
@@ -471,7 +489,7 @@ impl GuitarScoreApp {
         Self::with_settings_inner(
             ctx,
             file,
-            None,
+            StartupRequests::default(),
             keymap,
             recovery_dir,
             settings,
@@ -479,12 +497,12 @@ impl GuitarScoreApp {
         )
     }
 
-    /// Like [`Self::with_settings`], and with a diff requested on the command line instead
-    /// of restoring the tabs from last time.
+    /// Like [`Self::with_settings`], and with a diff or merge requested on the command
+    /// line instead of restoring the tabs from last time.
     pub(crate) fn with_settings_and_diff(
         ctx: &egui::Context,
         file: Option<PathBuf>,
-        diff: Option<DiffRequest>,
+        requests: StartupRequests,
         keymap: Keymap,
         recovery_dir: Option<PathBuf>,
         settings: Settings,
@@ -493,7 +511,7 @@ impl GuitarScoreApp {
         Self::with_settings_inner(
             ctx,
             file,
-            diff,
+            requests,
             keymap,
             recovery_dir,
             settings,
@@ -504,12 +522,14 @@ impl GuitarScoreApp {
     fn with_settings_inner(
         ctx: &egui::Context,
         file: Option<PathBuf>,
-        diff: Option<DiffRequest>,
+        requests: StartupRequests,
         keymap: Keymap,
         recovery_dir: Option<PathBuf>,
         mut settings: Settings,
         settings_store: Option<crate::SettingsStore>,
     ) -> Self {
+        let diff = requests.diff;
+        let merge = requests.merge;
         let settings_store = settings_store.unwrap_or_else(crate::settings_file::in_memory);
         crate::fonts::install(ctx);
         style::install(ctx);
@@ -523,7 +543,7 @@ impl GuitarScoreApp {
         let (startup_files, startup_active): (Vec<PathBuf>, Option<PathBuf>) =
             if let Some(file) = file {
                 (vec![file], None)
-            } else if diff.is_some() {
+            } else if diff.is_some() || merge.is_some() {
                 (Vec::new(), None)
             } else if settings.reopen_last_file {
                 let mut files = settings.open_files.clone();
@@ -692,6 +712,9 @@ impl GuitarScoreApp {
         app.restore_tabs(startup_files, startup_active, ctx);
         if let Some(diff) = diff {
             app.open_diff(diff.old, diff.new, diff.labels, ctx);
+        }
+        if let Some(merge) = merge {
+            app.open_merge(merge.base, merge.mine, merge.theirs, merge.output, ctx);
         }
         app
     }
@@ -1220,8 +1243,12 @@ impl GuitarScoreApp {
             .exact_size(title_bar::TITLE_BAR_HEIGHT)
             .resizable(false)
             .show(ui, |ui| self.title_bar(ui, true));
-        // A diff tab is read-only and has its own header, grid, bar view and sound panel.
-        if self.tabs.get(self.active).is_some_and(|tab| tab.is_diff()) {
+        // A diff or merge tab is read-only and has its own header, grid and panels.
+        let special_tab = self
+            .tabs
+            .get(self.active)
+            .is_some_and(|tab| tab.is_diff() || tab.is_merge());
+        if special_tab {
             if !self.tabs.is_empty() {
                 egui::Panel::top("tabs")
                     .frame(style::panel_frame(&ctx))
@@ -1231,7 +1258,11 @@ impl GuitarScoreApp {
                             .show(ui, |ui| self.tab_bar(ui));
                     });
             }
-            self.diff_ui(ui, &ctx);
+            if self.tabs.get(self.active).is_some_and(|tab| tab.is_merge()) {
+                self.merge_ui(ui, &ctx);
+            } else {
+                self.diff_ui(ui, &ctx);
+            }
             return;
         }
         egui::Panel::top("toolbar")

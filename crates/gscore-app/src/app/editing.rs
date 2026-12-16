@@ -295,7 +295,12 @@ impl GuitarScoreApp {
                 }
                 return;
             }
-            if self.tabs.get(self.active).is_some_and(|tab| tab.is_diff()) {
+            if self
+                .tabs
+                .get(self.active)
+                .is_some_and(|tab| tab.is_diff() || tab.is_merge())
+            {
+                let merge = self.tabs.get(self.active).is_some_and(|tab| tab.is_merge());
                 let allowed = matches!(
                     id,
                     ActionId::NextTab
@@ -310,12 +315,16 @@ impl GuitarScoreApp {
                         | ActionId::ZoomReset
                         | ActionId::ToggleFullscreen
                         | ActionId::ShowHistory
-                );
+                ) || (merge && matches!(id, ActionId::Save));
                 if !allowed {
                     return;
                 }
             }
-        } else if self.tabs.get(self.active).is_some_and(|tab| tab.is_diff()) {
+        } else if self
+            .tabs
+            .get(self.active)
+            .is_some_and(|tab| tab.is_diff() || tab.is_merge())
+        {
             return;
         }
         // A fret held back until it was complete is complete now: the next key came. An
