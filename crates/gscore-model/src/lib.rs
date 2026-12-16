@@ -20,6 +20,7 @@
 
 mod chord_name;
 mod compare;
+pub mod diff;
 mod duration;
 mod dynamics;
 mod edit;
@@ -56,6 +57,10 @@ mod tests;
 
 pub use chord_name::chord_name;
 pub use compare::{Difference, differences, gp7_format_losses, settings_differences};
+pub use diff::{
+    BarAlignment, BarDiff, BarPair, BeatChange, BeatPos, FieldChange, Fraction, HeaderChange,
+    NoteChange, SongDiff, SoundSwitchChange, Summary, TrackDiff, TrackPairing, VoiceDiff, diff,
+};
 pub use duration::{Duration, NoteValue, TimeSignature};
 pub use dynamics::Dynamic;
 pub use edit::{
@@ -69,7 +74,7 @@ pub use effects::{
 };
 pub use error::ModelError;
 pub use grace::{Grace, GraceSpeed};
-pub use instrument::{InstrumentKind, InstrumentSymbol, program_name};
+pub use instrument::{DRUM_KITS, InstrumentKind, InstrumentSymbol, drum_kit_name, program_name};
 pub use issues::{Issue, IssueKind};
 pub use lyrics::{LYRIC_LINES, LyricLine, LyricSyllable, MAX_LYRIC_LINE_CHARS};
 pub use marks::{Direction, Feel, Fermata};

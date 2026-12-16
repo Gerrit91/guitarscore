@@ -1,0 +1,6 @@
+--- old.gp
++++ new.gp
+1 other change
+
+Other changes:
+  layout: page A4 portrait 210×297 mm, margins top 15 right 10 bottom 10 left 10 mm, scale 100%, page numbers on, copyright on, running header off; multi-track line starts: bar 5; song bar widths: none; track 1: bars per line auto, line breaks [bar 4 line, bar 7 line], bar widths [none] → page Letter portrait 216×279 mm, margins top 15 right 10 bottom 10 left 10 mm, scale 100%, page numbers on, copyright on, running header off; multi-track line starts: bar 5; song bar widths: none; track 1: bars per line auto, line breaks [bar 4 line, bar 7 line], bar widths [none]

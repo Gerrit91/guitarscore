@@ -9,6 +9,8 @@ mod bench;
 mod commands;
 mod control;
 mod convert;
+mod diff;
+mod diff_text;
 mod dump;
 mod edit;
 mod format_arg;
@@ -262,6 +264,46 @@ enum Command {
     /// Prints every command id (and alias), what it does, and its parameters: whether they
     /// are required and their defaults. Positions are 1-based.
     Commands,
+    /// Compare two songs and show the changes in words and ASCII tab
+    ///
+    /// Compares two Guitar Pro files by their music and sound, aligning bars so inserted
+    /// and removed bars are named rather than shifting every later bar: song information,
+    /// bar headers, per-track field and sound changes, and changed bars drawn old and new
+    /// in small ASCII tab (side by side, or one above the other when wider than --width,
+    /// default 100). A file that is not a song falls back to a unified line diff.
+    ///
+    /// `--tab-only` prints only the header, summary line, bar labels and old/new ASCII
+    /// tab for changed, inserted and removed bars, leaving out beats in words, sound and
+    /// other sections.
+    ///
+    /// Forms accepted: `gscore-cli diff OLD NEW` (`-L LABEL` labels, `--width N`,
+    /// `--color auto|always|never`, `--tab-only`); Subversion's diff-cmd invocation
+    /// `-u -L OLD -L NEW
+    /// OLD NEW` (other GNU diff flags accepted and ignored); and git's external diff:
+    /// seven arguments `path old-file old-hex old-mode new-file new-hex new-mode` (with
+    /// `/dev/null` or the empty blob for an added or removed file), or one unmerged path.
+    /// Exit codes follow GNU diff (0 equal, 1 different, 2 error); git's form exits 0
+    /// when files differ unless GIT_EXTERNAL_DIFF_TRUST_EXIT_CODE is set, as git expects.
+    Diff {
+        /// The files, labels, or flags (see the forms above)
+        #[arg(
+            trailing_var_arg = true,
+            allow_hyphen_values = true,
+            value_name = "ARG"
+        )]
+        args: Vec<OsString>,
+    },
+    /// Print a song as stable text for git's textconv driver
+    ///
+    /// One block per bar and track: a header line, the bar's beats in words, then its
+    /// small ASCII tab. Song information and track headers come first; GuitarScore's own
+    /// sound block (decoded as sorted key = value lines per track) and summaries come
+    /// last. The text is stable across reading and saving, and an edit to one bar changes
+    /// only that bar's block.
+    DiffText {
+        /// The Guitar Pro file to read
+        file: PathBuf,
+    },
     /// Time the work behind a keystroke on real files
     ///
     /// Opens each file and reports medians of several runs: opening, laying out the
@@ -415,13 +457,16 @@ pub enum CliError {
     Usage(String),
     /// The command ran but failed (unreadable or invalid file). Exit code 1.
     Failed(String),
+    /// `diff` failed (unreadable file, or a song that is damaged). Exit code 2, as GNU
+    /// diff.
+    Diff(String),
 }
 
 impl CliError {
     /// The process exit code for this error.
     pub fn exit_code(&self) -> u8 {
         match self {
-            CliError::Usage(_) => 2,
+            CliError::Usage(_) | CliError::Diff(_) => 2,
             CliError::Failed(_) => 1,
         }
     }
@@ -430,10 +475,20 @@ impl CliError {
 impl fmt::Display for CliError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            CliError::Usage(msg) => f.write_str(msg),
+            CliError::Usage(msg) | CliError::Diff(msg) => f.write_str(msg),
             CliError::Failed(msg) => write!(f, "Error: {msg}"),
         }
     }
+}
+
+/// What a successful CLI run prints and the exit code it ends with. Most commands print
+/// text and exit 0; `diff` exits 1 when the files differ (GNU diff's convention).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CliOutput {
+    /// Text for stdout.
+    pub text: String,
+    /// Process exit code (0, 1 or 2).
+    pub exit_code: u8,
 }
 
 /// Installs the panic hook that writes crash reports to the per-user crash directory.
@@ -445,25 +500,47 @@ pub fn install_crash_reporting() {
 }
 
 /// Runs the CLI with the arguments after the program name. Returns the text to print on
-/// stdout on success (including `--help` and `--version` output).
+/// stdout on success (including `--help` and `--version` output); use
+/// [`run_cli_status`] to also see `diff`'s non-zero "files differ" exit code.
 pub fn run_cli<I, T>(args: I) -> Result<String, CliError>
 where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
-    let argv =
-        std::iter::once(OsString::from("gscore-cli")).chain(args.into_iter().map(Into::into));
+    run_cli_status(args).map(|output| output.text)
+}
+
+/// Runs the CLI with the arguments after the program name, returning stdout text and the
+/// process exit code (0 normally, 1 for `diff` differences, 2 for usage or `diff` errors).
+pub fn run_cli_status<I, T>(args: I) -> Result<CliOutput, CliError>
+where
+    I: IntoIterator<Item = T>,
+    T: Into<OsString> + Clone,
+{
+    let raw: Vec<OsString> = args.into_iter().map(Into::into).collect();
+    // Subversion runs `diff-cmd` without a subcommand (`gscore-cli -u -L ... old new`).
+    if diff::args::looks_like_gnu_diff(&raw) {
+        return diff::run(&raw, true);
+    }
+    let argv = std::iter::once(OsString::from("gscore-cli")).chain(raw);
     let cli = match Cli::try_parse_from(argv) {
         Ok(cli) => cli,
         Err(err) => {
             let text = err.render().to_string();
             return match err.kind() {
-                ErrorKind::DisplayHelp | ErrorKind::DisplayVersion => Ok(text),
+                ErrorKind::DisplayHelp | ErrorKind::DisplayVersion => {
+                    Ok(CliOutput { text, exit_code: 0 })
+                }
                 _ => Err(CliError::Usage(text)),
             };
         }
     };
-    match cli.command {
+    let output = match cli.command {
+        Command::Diff { args } => return diff::run(&args, false),
+        Command::DiffText { file } => {
+            let imported = input::read_song(&file)?;
+            Ok(diff_text::render_song_text(&imported.song))
+        }
         Command::Info { file } => info::run(&file),
         Command::Dump { file, track, width } => dump::run(&file, track, width),
         Command::Render {
@@ -587,7 +664,11 @@ where
             verbose,
         } => audit::run(&paths, check, verbose),
         Command::RoundtripCheck { file, to } => roundtrip::run(&file, to),
-    }
+    }?;
+    Ok(CliOutput {
+        text: output,
+        exit_code: 0,
+    })
 }
 
 #[cfg(test)]

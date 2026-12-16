@@ -32,6 +32,7 @@ pub(crate) const LAYERS: &[(&str, u8)] = &[
     ("gscore-win-console", 0),
     ("gscore-edit", 3),
     ("gscore-audio", 3),
+    ("gscore-sound-state", 3),
     ("gscore-worklet", 4),
     ("gscore-session", 4),
     ("gscore-update", 3),
@@ -50,6 +51,7 @@ pub(crate) const WASM_CRATES: &[&str] = &[
     "gscore-play",
     "gscore-guitar",
     "gscore-edit",
+    "gscore-sound-state",
 ];
 
 /// Crates the browser build compiles too, without the fs/thread ban (device crates are

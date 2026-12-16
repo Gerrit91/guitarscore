@@ -1,0 +1,23 @@
+[package]
+name = "gscore-sound-state"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+gscore-model = { path = "../gscore-model" }
+gscore-play = { path = "../gscore-play" }
+gscore-guitar = { path = "../gscore-guitar" }
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.149"
+miniz_oxide = "0.8"
+crc32fast = "1.5"
+
+[dev-dependencies]
+gscore-io = { path = "../gscore-io" }
+gscore-model = { path = "../gscore-model", features = ["test-support"] }
+
+[lints]
+workspace = true

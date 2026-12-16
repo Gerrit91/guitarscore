@@ -7,6 +7,7 @@ use gscore_play::StringKind;
 
 use crate::app::style;
 use crate::settings::{PickupSetting, StringSound};
+use gscore_sound_state::labels as knobs;
 
 /// The space one knob takes: the knob, its name and its value.
 pub(super) const CELL: Vec2 = vec2(78.0, 60.0);
@@ -14,15 +15,7 @@ pub(super) const CELL: Vec2 = vec2(78.0, 60.0);
 const RADIUS: f32 = 13.0;
 const CENTRE_Y: f32 = 16.0;
 
-/// The name of `kind` as the windows show it.
-pub(super) fn kind_name(kind: StringKind) -> &'static str {
-    match kind {
-        StringKind::Nylon => "Nylon guitar",
-        StringKind::Steel => "Steel guitar",
-        StringKind::Electric => "Electric guitar",
-        StringKind::Bass => "Bass",
-    }
-}
+pub(super) use gscore_sound_state::labels::kind_name;
 
 /// What a knob did this frame.
 #[derive(Default, Clone, Copy)]
@@ -253,10 +246,10 @@ impl StringsTab {
     fn label(self) -> &'static str {
         match self {
             StringsTab::Kind => "Kind",
-            StringsTab::Strike => "Strike",
+            StringsTab::Strike => knobs::PLUCK,
             StringsTab::String => "String",
-            StringsTab::Pickup => "Pickup",
-            StringsTab::Output => "Output",
+            StringsTab::Pickup => knobs::PICKUP,
+            StringsTab::Output => knobs::OUTPUT,
         }
     }
 
@@ -320,7 +313,7 @@ pub(super) fn sound_knobs(
             ui,
             &mut sound.sustain,
             ranges::SUSTAIN,
-            "Sustain",
+            knobs::SUSTAIN,
             " s",
             9.0,
             true,
@@ -331,7 +324,7 @@ pub(super) fn sound_knobs(
             ui,
             &mut sound.sustain_exponent,
             ranges::SUSTAIN_EXPONENT,
-            "Shorter when high",
+            knobs::SHORTER_WHEN_HIGH,
             "",
             0.2,
             false,
@@ -342,7 +335,7 @@ pub(super) fn sound_knobs(
             ui,
             &mut sound.brilliance,
             ranges::BRILLIANCE,
-            "Brilliance",
+            knobs::BRILLIANCE,
             " s",
             1.8,
             true,
@@ -355,7 +348,7 @@ pub(super) fn sound_knobs(
             ui,
             &mut treble,
             ranges::TREBLE_CORNER,
-            "Treble corner",
+            knobs::TREBLE_CORNER,
             " Hz",
             1_200.0,
             false,
@@ -372,7 +365,7 @@ pub(super) fn sound_knobs(
             ui,
             &mut sound.stiffness,
             ranges::STIFFNESS,
-            "Stiffness",
+            knobs::STIFFNESS,
             "",
             -0.5,
             false,
@@ -386,7 +379,7 @@ pub(super) fn sound_knobs(
             ui,
             &mut inharmonicity,
             (ranges::INHARMONICITY.0 * 1e4, ranges::INHARMONICITY.1 * 1e4),
-            "Inharmonicity",
+            knobs::INHARMONICITY,
             "",
             1.0,
             false,
@@ -405,7 +398,7 @@ pub(super) fn sound_knobs(
             ui,
             &mut fretted,
             ranges::FRETTED_SUSTAIN,
-            "Fretted sustain",
+            knobs::FRETTED_SUSTAIN,
             "",
             0.6,
             false,
@@ -426,7 +419,7 @@ pub(super) fn sound_knobs(
             ui,
             &mut stages,
             limits,
-            "Stiffness strength",
+            knobs::STIFFNESS_STRENGTH,
             "",
             3.0,
             false,
@@ -441,7 +434,7 @@ pub(super) fn sound_knobs(
             ui,
             &mut sound.second,
             ranges::SECOND,
-            "Second vibration",
+            knobs::SECOND_VIBRATION,
             "",
             0.5,
             false,
@@ -454,7 +447,7 @@ pub(super) fn sound_knobs(
             ui,
             &mut sound.detune,
             ranges::DETUNE,
-            "Detune",
+            knobs::DETUNE,
             " ct",
             1.5,
             false,
@@ -493,7 +486,7 @@ fn bridge_knob(ui: &mut egui::Ui, sound: &mut StringSound) -> bool {
         ui,
         &mut sound.bridge,
         ranges::BRIDGE,
-        "Bridge",
+        knobs::BRIDGE,
         "",
         0.85,
         false,
@@ -511,7 +504,7 @@ fn output_filter_knobs(ui: &mut egui::Ui, sound: &mut StringSound) -> bool {
         ui,
         &mut sound.low_cut,
         ranges::LOW_CUT,
-        "Low cut",
+        knobs::LOW_CUT,
         " Hz",
         110.0,
         true,
@@ -523,7 +516,7 @@ fn output_filter_knobs(ui: &mut egui::Ui, sound: &mut StringSound) -> bool {
         ui,
         &mut sound.tone,
         ranges::TONE,
-        "Tone",
+        knobs::TONE,
         " Hz",
         16_000.0,
         true,
@@ -536,7 +529,7 @@ fn output_filter_knobs(ui: &mut egui::Ui, sound: &mut StringSound) -> bool {
         ui,
         &mut sound.resonance,
         ranges::RESONANCE,
-        "Resonance",
+        knobs::RESONANCE,
         "",
         1.8,
         false,
@@ -553,7 +546,7 @@ fn level_knob(ui: &mut egui::Ui, sound: &mut StringSound) -> bool {
         ui,
         &mut sound.level,
         ranges::LEVEL,
-        "Level",
+        knobs::LEVEL,
         "",
         0.4,
         false,
@@ -584,7 +577,7 @@ fn strike_knobs(ui: &mut egui::Ui, sound: &mut StringSound) -> bool {
         ui,
         &mut sound.pick_position,
         ranges::PICK_POSITION,
-        "Pick position",
+        knobs::PICK_POSITION,
         "",
         0.2,
         false,
@@ -597,7 +590,7 @@ fn strike_knobs(ui: &mut egui::Ui, sound: &mut StringSound) -> bool {
         ui,
         &mut sound.hardness,
         ranges::HARDNESS,
-        "Hardness",
+        knobs::HARDNESS,
         "",
         0.9,
         false,
@@ -609,7 +602,7 @@ fn strike_knobs(ui: &mut egui::Ui, sound: &mut StringSound) -> bool {
         ui,
         &mut sound.softness,
         ranges::SOFTNESS,
-        "Roundness",
+        knobs::ROUNDNESS,
         "",
         0.0,
         false,
@@ -621,7 +614,7 @@ fn strike_knobs(ui: &mut egui::Ui, sound: &mut StringSound) -> bool {
         ui,
         &mut sound.pick_noise,
         ranges::PICK_NOISE,
-        "Pick noise",
+        knobs::PICK_NOISE,
         "",
         0.5,
         false,
@@ -634,7 +627,7 @@ fn strike_knobs(ui: &mut egui::Ui, sound: &mut StringSound) -> bool {
         ui,
         &mut sound.attack_pitch,
         ranges::ATTACK_PITCH,
-        "Attack pitch",
+        knobs::ATTACK_PITCH,
         " ct",
         4.0,
         false,
@@ -653,7 +646,7 @@ fn palm_knobs(ui: &mut egui::Ui, sound: &mut StringSound) -> bool {
         ui,
         &mut sound.palm_mute,
         ranges::PALM_MUTE,
-        "Palm mute",
+        knobs::PALM_MUTE,
         "",
         0.5,
         false,
@@ -667,7 +660,7 @@ fn palm_knobs(ui: &mut egui::Ui, sound: &mut StringSound) -> bool {
         ui,
         &mut palm_bridge,
         ranges::BRIDGE,
-        "Palm bridge",
+        knobs::PALM_BRIDGE,
         "",
         0.93,
         false,
@@ -735,7 +728,7 @@ fn pickup_knobs(ui: &mut egui::Ui, sound: &mut StringSound) -> bool {
         ui,
         &mut sound.pickup_position,
         ranges::PICKUP_POSITION,
-        "Position",
+        knobs::PICKUP_POSITION,
         "",
         gscore_guitar::pickup_positions::BRIDGE,
         false,
@@ -745,7 +738,7 @@ fn pickup_knobs(ui: &mut egui::Ui, sound: &mut StringSound) -> bool {
     )
     .changed;
     const PLACES: [(&str, f32); 3] = [
-        ("Bridge", gscore_guitar::pickup_positions::BRIDGE),
+        (knobs::BRIDGE, gscore_guitar::pickup_positions::BRIDGE),
         ("Middle", gscore_guitar::pickup_positions::MIDDLE),
         ("Neck", gscore_guitar::pickup_positions::NECK),
     ];
@@ -782,7 +775,7 @@ fn pickup_knobs(ui: &mut egui::Ui, sound: &mut StringSound) -> bool {
         ui,
         &mut blend,
         ranges::PICKUP_BLEND,
-        "Blend",
+        knobs::PICKUP_BLEND,
         "",
         0.0,
         false,
@@ -802,7 +795,7 @@ fn pickup_knobs(ui: &mut egui::Ui, sound: &mut StringSound) -> bool {
             ui,
             &mut second,
             ranges::PICKUP_POSITION,
-            "Second",
+            knobs::SECOND_PICKUP,
             "",
             gscore_guitar::pickup_positions::NECK,
             false,
@@ -938,15 +931,15 @@ pub(super) fn strike_table(ui: &mut egui::Ui, kind: StringKind, sound: &mut Stri
 fn spot_choice(ui: &mut egui::Ui, sound: &mut StringSound) -> bool {
     let items: [(&str, &str, &str, bool); 2] = [
         (
-            "Fixed spots",
-            "Fixed spots",
+            knobs::FIXED_SPOTS,
+            knobs::FIXED_SPOTS,
             "The pick and the pickups stay where they are on the instrument: a fretted note \
              is picked and heard further along its shorter string, as on a real one",
             true,
         ),
         (
-            "Moving spots",
-            "Moving spots",
+            knobs::MOVING_SPOTS,
+            knobs::MOVING_SPOTS,
             "The pick and the pickups move with the fret: every note is picked and heard at \
              the same share of its string",
             true,

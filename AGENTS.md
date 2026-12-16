@@ -305,7 +305,7 @@ rough until the maintainer calls a milestone done.
 | M26 craft-libs, automation channel | done 2026-12-03 (~98 %) | `m26-craft-libs-automation.md` |
 | M27 Play along with a recording or video | done 2026-12-16 | `m27-play-along.md` |
 | M28 Real audio input | proposed, 0 % | `m28-audio-input.md` |
-| M29 Diff and merge tabs in version control | planned, 0 % | `m29-tab-diff.md` |
+| M29 Diff and merge tabs in version control | step 1 done 2026-12-16; steps 2–3 planned | `m29-tab-diff.md` |
 | M30 Sound automation (numbered after it was built) | ~90 % | `m30-sound-automation.md` |
 
 Ideas without a milestone: `docs/milestones/backlog.md`.

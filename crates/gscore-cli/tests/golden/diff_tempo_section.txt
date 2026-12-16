@@ -1,0 +1,9 @@
+--- old.gp
++++ new.gp
+1 bar changed; song information changed; bar headers changed
+
+Song changes:
+  tempo: 120 BPM → 90 BPM
+
+Bar header changes:
+  bar 3: section: nothing → Intro; tempo change: nothing → 100 BPM

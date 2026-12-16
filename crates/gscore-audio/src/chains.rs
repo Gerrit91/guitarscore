@@ -15,13 +15,7 @@ use gscore_guitar::{BLOCKS, BlockKind, BlockSettings, Chain, ChainSpec};
 /// past it plays its kind's sound, dry.
 pub const MAX_TONES: usize = 64;
 
-/// A chain's knob values: its blocks' and the output level after them, in dB.
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub struct ChainKnobs {
-    pub settings: [BlockSettings; BLOCKS],
-    /// After every block, before the mixer's fader.
-    pub output_db: f32,
-}
+pub use gscore_guitar::ChainKnobs;
 
 /// Whether `spec` does nothing (every place empty): then it need not be run at all.
 pub fn chain_is_empty(spec: &ChainSpec) -> bool {

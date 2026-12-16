@@ -61,7 +61,7 @@ pub use external::{External, ExternalBlock, ExternalSource, Transport};
 pub use flanger::{FLANGER_MIN_MS, FlangerKnobs};
 pub use gate::GateKnobs;
 pub use impulse::{ImpulseError, ImpulseResponse, MAX_SECONDS};
-pub use knobs::{BlockSettings, ImpulseKnobs, ReverbKnobs, RoomKnobs, knob_ranges};
+pub use knobs::{BlockSettings, ChainKnobs, ImpulseKnobs, ReverbKnobs, RoomKnobs, knob_ranges};
 pub use measured_body::{measured_body_response, measured_nylon_body_response};
 pub use model::{BASS_LOW_E, GUITAR_LOW_E, GuitarModel, PluckStyle, StringModel, ranges};
 pub use phaser::PhaserKnobs;

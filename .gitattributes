@@ -5,3 +5,6 @@
 *.yml text eol=lf
 *.yaml text eol=lf
 *.sh text eol=lf
+# Guitar Pro songs use GuitarScore's readable diff when its git driver is configured
+# (`diff.gscore.command` / `diff.gscore.textconv`; see docs/diff.md).
+*.gp diff=gscore

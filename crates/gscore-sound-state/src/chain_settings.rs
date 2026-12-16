@@ -1005,8 +1005,8 @@ impl ChainSetting {
     }
 
     /// The knobs and the output level, as the engine takes them.
-    pub fn chain_knobs(&self) -> gscore_audio::ChainKnobs {
-        gscore_audio::ChainKnobs {
+    pub fn chain_knobs(&self) -> gscore_guitar::ChainKnobs {
+        gscore_guitar::ChainKnobs {
             settings: self.knobs(),
             output_db: self.output_db,
         }

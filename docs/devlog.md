@@ -11120,3 +11120,91 @@ keeps title, artist and notices through a GP7 save.
   sends change on the SoundFont/MIDI path); the window's look and the new score label need
   the owner's check; snapshots were updated for the new Sound row. GP5 RSE effect changes
   (not only the program) are still not read (gaps #34). `cargo xtask ci` green.
+
+## 2026-12-16 — M29 Track A: model diff engine (A1–A7)
+
+- `gscore-model::diff` now aligns bars by content fingerprints (header plus every track's
+  measure content, including chord/octave/note value/effects) with an own LCS bounded at
+  4000 bars per side (index pairing beyond), then pairs unmatched runs as changed,
+  inserted or removed. Track matching goes by name (including GP3-5 binary-form names),
+  rename-at-position for mostly same bars, same position, then instrument.
+- Bars/voices/beats/notes: beats are keyed by onset and use an LCS when the rhythm
+  changes (`rhythm_changed`); beat fields cover duration, note value, dots, tuplet, rest,
+  text, chord, octave, strokes and effects, notes cover fret/tie/kind and all effects,
+  with readable `what` names. Song-wide fields, bar headers, GP sound fields and sound
+  switches along aligned bars are compared; layout, score views, media/embedded audio/sync
+  points and GP file metadata are one-line summaries. `compare.rs` comparisons are
+  unchanged (only `BeatContent`/`NoteContent` gained `Clone` for reuse).
+- Tests: 24 diff tests in `gscore-model` (bar insert/delete/change/move/repeated riffs,
+  track add/remove/rename/reorder/binary name/instrument fallback, fret/effect/split
+  beat/chord note/second voice, all song and header fields, all GP sound fields and
+  switches, all four summaries, robustness pairings and the 300×8 release bench moved to
+  `gscore-cli` at <20 ms against the 200 ms limit). `gscore-io/tests/test_diff.rs` covers
+  all pairs of `testdata/basic` and GP5-vs-GP7 format-caused differences.
+- `cargo fmt`, clippy for `gscore-model`/`gscore-io`/bench test, model tests, io diff test
+  and `cargo xtask layers --skip-wasm` pass.
+
+## 2026-12-16 — M29 B: sound block moved down and sound diff (branch `m29-b-sound-state`)
+
+- Moved the serialized sound block out of `gscore-app` into `gscore-sound-state` (layer 3):
+  `SongState`, `TrackState`, `TrackSound`, `SoundSettings`, `Buses`, `ViewState`,
+  `DrumPartSound`, `SoundEngine`, `TrackIdentity`, the chain settings (`BlockChoice`,
+  `BlockSetting`, `ChainSetting`, `StringChains`, `Tone`, `DrumPart`, default chains) and
+  the serialized settings types (`PresetTone`, `StringSound`, `PickupSetting`,
+  `PluckSetting`, `ChainPreset`, `ReverbBus`, `CompressorBus`, `ChorusBus`,
+  `DrumPartTone`), `MidiOutRoute`, `TrackDrumPart`, the codec and base64. The app
+  re-exports them; JSON and `::GS1:` blocks are byte-for-byte unchanged (new golden test).
+  `ChainKnobs` moved to `gscore-guitar` and `gscore-audio` re-exports it; the new crate
+  is in the wasm-checked core list.
+- `SongState::of_song` decodes the notes block (current and legacy) or an opened song's
+  track/song state read-only; an unreadable block is reported as
+  "GuitarScore sound settings unreadable". `sound_text` writes sorted stable `key = value`
+  lines. `sound_diff` compares engines, MIDI routes, plugin instruments (settings blob
+  opaque "changed"), tones/string models, chains block by block by slot, output, sends,
+  transpose, drum parts, further sounds, buses and master. Knob labels live in
+  `gscore_sound_state::labels` and the Sound chain window uses the same constants.
+- Tests: `gscore-sound-state` 51 pass (moved `song_state`/`chain_settings` tests plus
+  golden block, decode, unreadable, `sound_text` and sound diff tests); `gscore-app`
+  lib 481 pass (1 ignored network test), `test_share` 4 pass; `cargo xtask layers` full
+  (including wasm) passes; changed-crate clippy `--no-deps -D warnings` passes. Workspace
+  clippy with `-D warnings` is blocked by existing `gscore-model/src/diff/mod.rs`
+  (A0 stub) `arithmetic_side_effects`; `cargo check --workspace --all-targets` passes.
+
+## 2026-12-16 — M29 C/D and step 1 integration: text diff, goldens, docs and checks
+
+- Merged track C/D into `m29-tab-diff`: `gscore-cli diff` accepts `OLD NEW`, Subversion's
+  `-u -L ...` form and git's seven-argument external-diff / one-argument unmerged forms,
+  falls back to `diffy` unified text or the binary message for non-songs, and returns GNU
+  diff exit codes (0 equal, 1 different, 2 error; git form defaults to 0 unless
+  `GIT_EXTERNAL_DIFF_TRUST_EXIT_CODE` is set). `gscore-cli diff-text` writes stable
+  per-bar/track text and the decoded sorted sound block. `gscore-layout::ascii_tab` gained
+  `render_range`. `diff_text` renders headers/summaries, fields, beats and notes in words,
+  side-by-side or stacked old/new ASCII tab (`--width`, default 100), sound chains/knobs,
+  summaries and optional colour (`--color auto|always|never`).
+- Integration after merging A and B: bars align by matched tracks (added/removed/renamed
+  tracks no longer shift every bar), measure-1 tempo is no longer a bar fingerprint,
+  layout summaries omit default tracks and track names, and the 10 `diff_*.txt` goldens
+  now come from the real `gscore_model::diff` and `gscore_sound_state::sound_diff` on
+  pairs edited from `testdata/basic/`. Added real-CLI tests (edited song, sound block and
+  unreadable block) and real-tool tests for git and Subversion (`svn diff --force --diff-cmd`
+  because Subversion marks `.gp` as binary; plain text files still use the fallback).
+- `gscore-cli diff --tab-only` shows only the header, summary line, bar labels and the
+  old/new ASCII tab of changed, inserted and removed bars (no beat words, sound or other
+  sections), for large changes. Git uses `diff.gscore.command "gscore-cli diff --tab-only"`
+  (or `git -c`); Subversion passes it via `-x "--tab-only"`; `docs/diff.md` documents both,
+  and `looks_like_gnu_diff` recognizes `--tab-only`, `--width` and `--color` when they lead
+  Subversion's `-x` arguments.
+- Drum tracks use the program number as a drum kit, not a General MIDI instrument: the
+  diff now says `drum kit: Power (16) → Standard (0)` instead of `program: Hammond Organ
+  (16) → Piano (0)`; the kit names moved to `gscore-model` and the app's drum-kit picker
+  shares the same table.
+- `docs/diff.md` describes what is compared and how to set up Subversion and git
+  (`diff-cmd`, `*.gp diff=gscore`, `diff.gscore.command` / `diff.gscore.textconv`);
+  `docs/usage.md` lists `diff` and `diff-text`; `docs/parity.md` notes Guitar Pro has no
+  diff. Step 1 boxes in `docs/milestones/m29-tab-diff.md` are ticked.
+- Checks: `cargo xtask ci` green (fmt, workspace clippy `-D warnings`, all workspace tests
+  in the sandbox, layers including wasm checks). Cross-target clippy for Windows/macOS
+  could not run here (no rustup / non-Linux target std in this environment); `gscore-cli`
+  is a console binary with no `gscore-win-console` dependency. Wording and beat names await
+  the maintainer's review of the goldens; steps 2 (app diff/TortoiseSVN) and 3 (merge)
+  remain.
